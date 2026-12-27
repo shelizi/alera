@@ -2,6 +2,7 @@ import 'package:alera_management/alera_management.dart';
 import 'package:flutter/material.dart';
 
 import 'management_assignment_card.dart';
+import 'management_cache_time.dart';
 import 'management_colors.dart';
 import 'management_localizations.dart';
 import 'management_room_working.dart';
@@ -27,21 +28,29 @@ class ManagementRoomWork {
     required this.name,
     required this.title,
     required this.actions,
+    this.asks,
+    this.cache,
   }) : item = null;
 
   ManagementRoomWork.worker(ManagementAssignment this.item, this.actions)
     : name = item.profileName,
-      title = item.title;
+      title = item.title,
+      asks = item.approval?.title,
+      cache = item.cache;
 
   final String name;
   final String title;
+
+  /// What it asks to be allowed.
+  final String? asks;
+  final ManagementCache? cache;
   final ManagementAssignment? item;
   final ManagementRoomWorkActions actions;
 
   /// Shows an approval or a question instead of working.
   bool get waits =>
       item?.activity == ManagementWorkerActivity.waiting ||
-      item?.approval != null ||
+      asks != null ||
       item?.state == ManagementAssignmentState.needsInput &&
           item?.activity != ManagementWorkerActivity.working;
   bool get works =>
@@ -102,7 +111,7 @@ class _Work extends StatelessWidget {
       ])
         if (action != null) _button(theme, label, action),
     ];
-    final asks = item?.approval?.title;
+    final asks = work.asks;
     if (!card) {
       return Padding(
         padding: const EdgeInsets.symmetric(horizontal: 6),
@@ -134,6 +143,14 @@ class _Work extends StatelessWidget {
                   style: muted,
                 ),
               ),
+              if (work.cache case final cache?)
+                Flexible(
+                  child: Align(
+                    alignment: AlignmentDirectional.centerEnd,
+                    widthFactor: 1,
+                    child: ManagementCacheTime(cache: cache, sized: !touch),
+                  ),
+                ),
               if (time != null) ...[const SizedBox(width: 8), time],
               ...buttons,
             ],
@@ -192,6 +209,11 @@ class _Work extends StatelessWidget {
             overflow: TextOverflow.ellipsis,
             style: muted,
           ),
+          if (work.cache case final cache?)
+            Align(
+              alignment: AlignmentDirectional.centerStart,
+              child: ManagementCacheTime(cache: cache),
+            ),
           if (said.isNotEmpty)
             Padding(
               padding: const EdgeInsets.only(top: 4),
@@ -306,6 +328,11 @@ Future<bool> confirmManagementRoomClosing(
                 if (answer.working)
                   const ManagementText(
                     'This Agent is still working, and its work ends now.',
+                  ),
+                // The Host asks only for one of the three reasons.
+                if (!answer.working && answer.changes == 0)
+                  const ManagementText(
+                    'Git could not tell whether its worktree has uncommitted changes.',
                   ),
                 if (answer.changes > 0)
                   ManagementText(

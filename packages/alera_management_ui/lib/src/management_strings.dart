@@ -1905,4 +1905,143 @@ const managementStrings = <String, List<String>>{
   'Fit to Window': ['符合視窗大小', '适应窗口大小', 'ウィンドウに合わせる'],
   'Show Message': ['顯示訊息', '显示消息', 'メッセージを表示'],
   'Hide Message': ['收合訊息', '收起消息', 'メッセージを折りたたむ'],
+  'Git could not tell whether its worktree has uncommitted changes.': [
+    'Git 無法確認它的 worktree 是否有未提交的變更。',
+    'Git 无法确认它的 worktree 是否有未提交的更改。',
+    'worktree に未コミットの変更があるか、Git で確認できませんでした。',
+  ],
+  'Undo': ['復原', '撤销', '元に戻す'],
+  'Take Back': ['收回', '收回', '取り消す'],
+  'Taking Back…': ['正在收回…', '正在收回…', '取り消し中…'],
+  'Asked to Ignore This': ['已要求收回', '已要求收回', '取り消しを依頼済み'],
+  'Not Taken Back': ['收回失敗', '收回失败', '取り消せませんでした'],
+  'The message could not be taken back.': [
+    '無法收回這則訊息。',
+    '无法收回这条消息。',
+    'メッセージを取り消せませんでした。',
+  ],
+  'Undo Sending': ['可復原送出', '可撤销发送', '送信の取り消し'],
+  'A message waits 3 seconds before it leaves.': [
+    '訊息會等 3 秒才送出。',
+    '消息会等 3 秒才发送。',
+    'メッセージは 3 秒待ってから送信されます。',
+  ],
+  'Progress, Not the Result': [
+    '進行中的進度，不是回報',
+    '进行中的进度，不是汇报',
+    '作業中の経過（報告ではありません）',
+  ],
+  'Cache Expired': ['快取已過期', '缓存已过期', 'キャッシュ期限切れ'],
+  '{count} min': ['{count} 分鐘', '{count} 分钟', '{count} 分'],
+  '<1 min': ['不到 1 分鐘', '不到 1 分钟', '1 分未満'],
+  'The provider has probably dropped this conversation from its cache.': [
+    '廠商的快取大概已經沒有這個對話了。',
+    '厂商的缓存大概已经没有这个对话了。',
+    '提供元のキャッシュから、この会話はおそらく消えています。',
+  ],
+  'Time until the provider drops this conversation from its cache.': [
+    '廠商的快取還會保留這個對話多久。',
+    '厂商的缓存还会保留这个对话多久。',
+    '提供元のキャッシュからこの会話が消えるまでの時間です。',
+  ],
+  'By your setting, not found out.': [
+    '依你的設定，不是查到的時間。',
+    '按你的设置，不是查到的时间。',
+    '設定した時間です。確認された時間ではありません。',
+  ],
+  'Reported by the Agent.': ['由 Agent 回報。', '由 Agent 报告。', 'Agent が報告した時間です。'],
+  'Estimated.': ['估計值。', '估计值。', '推定値です。'],
+  'Alera asks before it ends.': [
+    'Alera 會在到期前確認一次。',
+    'Alera 会在到期前确认一次。',
+    '期限が切れる前に Alera が確認します。',
+  ],
+  'Not kept alive: the last request did not come from the cache.': [
+    '沒有保溫：上一次沒有用到快取。',
+    '没有保温：上一次没有用到缓存。',
+    '維持していません：前回はキャッシュが使われませんでした。',
+  ],
+  'Not kept alive: you wrote nothing for a while.': [
+    '沒有保溫：你有一段時間沒有發言。',
+    '没有保温：你有一段时间没有发言。',
+    '維持していません：しばらく発言がありません。',
+  ],
+  'Not kept alive: no work is open.': [
+    '沒有保溫：沒有未結束的工作。',
+    '没有保温：没有未结束的工作。',
+    '維持していません：未完了の作業がありません。',
+  ],
+  'Not kept alive: switched off in the settings.': [
+    '沒有保溫：設定中已關閉。',
+    '没有保温：设置中已关闭。',
+    '維持していません：設定でオフになっています。',
+  ],
+  'Size of the conversation: {count} tokens': [
+    '對話大小：{count} tokens',
+    '对话大小：{count} tokens',
+    '会話のサイズ：{count} トークン',
+  ],
+  'Automatic Checks': ['自動確認', '自动确认', '自動確認'],
+  'Automatic Turns a Day': ['每日自動通知次數', '每日自动通知次数', '1 日の自動通知回数'],
+  'How often each Bot is told about its Agents without you. It then waits until tomorrow.':
+      [
+        '沒有你參與時，每個 Bot 每天最多被通知幾次。用完後等到隔天。',
+        '没有你参与时，每个 Bot 每天最多被通知几次。用完后等到第二天。',
+        'あなたの操作なしで各 Bot に Agent の状況を知らせる 1 日の上限です。使い切ると翌日まで待ちます。',
+      ],
+  'Keep the Cache Alive': ['快取保溫', '缓存保温', 'キャッシュを維持'],
+  'While work is open, Alera asks an Agent how things stand shortly before the provider drops its conversation. That finds stuck work and saves tokens.':
+      [
+        '還有未結束的工作時，Alera 會在快取到期前問 Agent 一次狀況。這樣能發現卡住的工作，也能節省 token。',
+        '还有未结束的工作时，Alera 会在缓存到期前问 Agent 一次状况。这样能发现卡住的工作，也能节省 token。',
+        '未完了の作業がある間、キャッシュが切れる直前に Alera が Agent に状況を確認します。止まった作業に気付き、トークンも節約できます。',
+      ],
+  'Without a request for so many minutes, the Agent is asked. Where the time of its cache is unknown, only you can switch it on.':
+      [
+        '超過這個分鐘數沒有請求時就確認一次。快取時間不明的 Agent 預設關閉，可以自己開啟。',
+        '超过这个分钟数没有请求时就确认一次。缓存时间不明的 Agent 默认关闭，可以自己开启。',
+        'この分数のあいだリクエストがないと確認します。キャッシュ時間が不明な Agent は初期状態でオフです。',
+      ],
+  'Stop After Hours Without You': [
+    '你沒有發言幾小時後停止',
+    '你没有发言几小时后停止',
+    '発言がないまま停止するまでの時間',
+  ],
+  'Check Silent Agents After Minutes': [
+    'Agent 幾分鐘沒動靜時確認',
+    'Agent 几分钟没动静时确认',
+    '応答がない Agent を確認するまでの分数',
+  ],
+  'Where no cache is kept alive.': [
+    '用於沒有保溫的 Agent。',
+    '用于没有保温的 Agent。',
+    'キャッシュを維持していない場合に使います。',
+  ],
+  'Asked today: {count}. This does not use up the automatic turns.': [
+    '今天已確認 {count} 次，不占用每日自動通知次數。',
+    '今天已确认 {count} 次，不占用每日自动通知次数。',
+    '本日の確認：{count} 回。自動通知回数には含まれません。',
+  ],
+  'Its cache time is unknown. Enter the minutes first.': [
+    '快取時間不明，請先填入分鐘數。',
+    '缓存时间不明，请先填入分钟数。',
+    'キャッシュ時間は不明です。先に分数を入力してください。',
+  ],
+  'Its cache time is unknown. This follows your setting.': [
+    '快取時間不明，依你的設定執行。',
+    '缓存时间不明，按你的设置执行。',
+    'キャッシュ時間は不明です。設定に従います。',
+  ],
+  '{name} has used {used} of {limit} automatic turns for today. When they are used up, reports of its Agents wait until tomorrow or until you raise the limit in the settings of the group chat.':
+      [
+        '{name} 今天的自動通知已用 {used} / {limit} 次。用完後，Agent 的回報會等到明天，或等你在群組聊天的設定中調高上限。',
+        '{name} 今天的自动通知已用 {used} / {limit} 次。用完后，Agent 的汇报会等到明天，或等你在群聊设置中调高上限。',
+        '{name} は本日の自動通知を {limit} 回中 {used} 回使いました。使い切ると、Agent の報告は翌日まで、またはグループチャットの設定で上限を上げるまで待ちます。',
+      ],
+  '{name} has used all {limit} automatic turns for today. New reports of its Agents wait until tomorrow or until you raise the limit in the settings of the group chat.':
+      [
+        '{name} 今天的 {limit} 次自動通知已用完。Agent 的新回報會等到明天，或等你在群組聊天的設定中調高上限。',
+        '{name} 今天的 {limit} 次自动通知已用完。Agent 的新汇报会等到明天，或等你在群聊设置中调高上限。',
+        '{name} は本日の自動通知 {limit} 回をすべて使いました。Agent の新しい報告は翌日まで、またはグループチャットの設定で上限を上げるまで待ちます。',
+      ],
 };

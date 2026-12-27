@@ -7,11 +7,12 @@ import 'package:alera_mobile/src/features/workbench/presentation/section_picker_
 import 'dart:async';
 import 'dart:convert';
 
-import 'package:alera_management/alera_management.dart';
 import 'package:alera_management_ui/alera_management_ui.dart';
 import 'package:alera_mobile/src/features/management_agent/application/mobile_management_memories.dart';
 import 'package:alera_mobile/src/features/management_agent/presentation/mobile_bots_screen.dart';
 import 'package:alera_mobile/src/features/management_agent/presentation/mobile_management_agent_sheet.dart';
+import 'package:alera_mobile/src/features/management_agent/presentation/mobile_management_entrance.dart';
+import 'package:alera_mobile/src/features/management_agent/presentation/mobile_worker_route.dart';
 
 import 'package:alera_mobile/src/app/theme/alera_tokens.dart';
 import 'package:alera_mobile/src/design_system/buttons/alera_icon_button.dart';
@@ -197,37 +198,6 @@ class _RuntimeWorkspacesScreenState
             ?.where((profile) => profile.id == widget.host.id)
             .firstOrNull ??
         widget.host;
-    final managementIdentity = mobileManagementIdentity(host);
-    final managementMemory = ref
-        .watch(mobileManagementMemoriesProvider)
-        .of(host.id, managementIdentity)
-        .agent;
-    final managementConnection = ref.watch(
-      hostConnectionControllerProvider(host.id),
-    );
-    final managementClient = managementConnection.value;
-    final attentionAvailable =
-        !managementConnection.isLoading &&
-        !managementConnection.hasError &&
-        managementClient != null &&
-        managementClient.isConnectionUsable &&
-        managementClient.runtimeCapabilities.contains(
-          'mobileManagementAttentionV1',
-        );
-    bool attentionScopeMatches() {
-      if (!mounted) return false;
-      final profiles = ref.read(pairedHostsControllerProvider);
-      final current = profiles.value?.where((p) => p.id == host.id).firstOrNull;
-      final state = ref.read(hostConnectionControllerProvider(host.id));
-      return !profiles.hasError &&
-          current != null &&
-          mobileManagementIdentity(current) == managementIdentity &&
-          !state.isLoading &&
-          !state.hasError &&
-          identical(state.value, managementClient) &&
-          managementClient != null &&
-          managementClient.isConnectionUsable;
-    }
 
     return Scaffold(
       body: WorkspaceTabSwipeRegion(
@@ -257,35 +227,12 @@ class _RuntimeWorkspacesScreenState
                 onSelected: _select,
               ),
             ),
-            ManagementAttentionButton(
-              key: ValueKey(('mobile-management-agent', managementIdentity)),
-              connectionIdentity: managementClient,
-              active:
-                  attentionAvailable &&
-                  ModalRoute.of(context)?.isCurrent == true,
-              load: () async {
-                if (!attentionScopeMatches()) {
-                  throw StateError('Management Host changed');
-                }
-                final result = await managementClient!.request(
-                  'mobile.management.attention',
-                  const {},
-                  const Duration(seconds: 10),
-                );
-                if (!attentionScopeMatches()) {
-                  throw StateError('Management Host changed');
-                }
-                return managementJson(result);
-              },
-              onTap: (target) {
-                if (ModalRoute.of(context)?.isCurrent != true) return;
-                if (target != null && attentionScopeMatches()) {
-                  managementMemory.selectedId = target;
-                }
-                unawaited(
-                  showMobileManagementAgent(context, host, managementMemory),
-                );
-              },
+            MobileManagementEntrance(
+              hostId: host.id,
+              host: host,
+              showWorker: (place) => unawaited(
+                Navigator.of(context).push(mobileWorkerRoute(host.id, place)),
+              ),
             ),
           ],
         ),

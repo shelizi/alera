@@ -1,5 +1,5 @@
 //! What Bots and the desktop apps can see and decide about workers.
-use super::bot_wake_queue::{today, MAX_WAKES};
+use super::bot_wake_queue::today;
 use super::bot_work_tools::requirements;
 use super::management_action_requests::action_error;
 use super::room_worker_start::stop_key;
@@ -265,7 +265,7 @@ impl ServerActor {
         Ok(
             json!({"botId":bot,"assignments":assignments,"waitingNotices":waiting,
             "dispatch":store.bot_dispatch_state(bot).await?,
-            "maxWorkers":MAX_ACTIVE_BOT_ASSIGNMENTS,"maxWakesADay":MAX_WAKES,
+            "maxWorkers":MAX_ACTIVE_BOT_ASSIGNMENTS,"maxWakesADay":store.bot_wakes_a_day().await?,
             "wakesToday":store.bot_wake_batches_since(bot, today(Utc::now())).await?}),
         )
     }

@@ -4,6 +4,7 @@
 use super::{
     bot_assignment_models::{BotAssignment, BotAssignmentState},
     bot_requirement_store::add_requirement,
+    bot_wake_limit_store::BOT_WAKE_NOTICE_TABLE,
     bot_wake_store::{from_column, to_column},
     room_attachment_store::{attach, RoomAttachment, ROOM_ATTACHMENT_TABLE},
     room_question_store::{close, ROOM_QUESTION_TABLE},
@@ -122,6 +123,7 @@ pub(super) async fn migrate_rooms(pool: &SqlitePool) -> Result<()> {
     sqlx::query(ROOM_QUESTION_TABLE).execute(pool).await?;
     sqlx::query(ROOM_ATTACHMENT_TABLE).execute(pool).await?;
     sqlx::query(ROOM_PIN_TABLE).execute(pool).await?;
+    sqlx::query(BOT_WAKE_NOTICE_TABLE).execute(pool).await?;
     for statement in ROOM_UNDO_TABLES {
         sqlx::query(*statement).execute(pool).await?;
     }

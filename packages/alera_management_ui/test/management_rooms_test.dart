@@ -239,6 +239,7 @@ class Rooms {
     Future<bool> Function(ManagementAssignment worker)? openWorker,
     Future<List<ManagementAttachment>> Function()? pickFiles,
     Future<List<ManagementAttachment>> Function()? pastedFiles,
+    Future<bool> Function()? hasPastedFiles,
     double? width,
   }) => MaterialApp(
     home: Scaffold(
@@ -265,6 +266,7 @@ class Rooms {
             openWorker: openWorker,
             pickFiles: pickFiles,
             pastedFiles: pastedFiles,
+            hasPastedFiles: hasPastedFiles,
           ),
         ),
       ),
@@ -427,6 +429,43 @@ void main() {
     await tester.tap(find.byTooltip('Hide Message'));
     await settle(tester);
     expect(find.textContaining('second paragraph'), findsNothing);
+    await close(tester);
+  });
+
+  testWidgets('what an Agent says on the way differs from its report', (
+    tester,
+  ) async {
+    final rooms = Rooms()
+      ..host.memory.selectedRoom = ''
+      ..say(
+        'The tests run, then I commit.',
+        more: {
+          'author': 'worker',
+          'authorId': worker,
+          'authorName': 'Codex',
+          'assignmentId': worker,
+        },
+      )
+      ..report('All done.');
+    await tester.pumpWidget(rooms.panel());
+    await settle(tester);
+    // All of it shows, without a click.
+    expect(find.text('The tests run, then I commit.'), findsOneWidget);
+    expect(find.text('Progress, Not the Result'), findsOneWidget);
+    Color? ground(String words) =>
+        (tester
+                    .widget<AnimatedContainer>(
+                      find
+                          .ancestor(
+                            of: find.text(words),
+                            matching: find.byType(AnimatedContainer),
+                          )
+                          .first,
+                    )
+                    .decoration
+                as BoxDecoration?)
+            ?.color;
+    expect(ground('The tests run, then I commit.'), isNot(ground('All done.')));
     await close(tester);
   });
 

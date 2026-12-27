@@ -34,6 +34,7 @@ class const _WorkbenchLayoutView({
     final groupId = node.groupId;
     if (groupId != null) {
       return _WorkbenchPane(
+        upperLeft: nodePath.every((side) => side == 0),
         workspace: workspace,
         sourceControlScope: sourceControlScope,
         tabs: tabs,

@@ -13,6 +13,7 @@ abstract final class ManagementColors {
   static const mine = Color(0xFF60A5FA);
   static const answer = Color(0xFFA78BFA);
   static const report = Color(0xFF2DD4BF);
+  static const progress = Color(0xFF94A3B8);
 
   /// Behind marked words. The gray of the theme is hard to read on the grounds
   /// of the entries.
@@ -30,6 +31,9 @@ enum ManagementEntryKind {
   /// What an Agent brought back at the end of a turn.
   report,
 
+  /// What an Agent says while it still works. Not a result.
+  progress,
+
   /// An Agent waits for the user.
   waiting,
 
@@ -44,6 +48,8 @@ enum ManagementEntryKind {
         ManagementRoomAuthor.user => mine,
         // A question already has a card of its own.
         _ when message.question != null => passing,
+        // Work stands still until the user or the next day changes it.
+        _ when message.wakes != null => waiting,
         ManagementRoomAuthor.bot => message.target == null ? answer : passing,
         _ => switch (message.event) {
           ManagementAssignmentState.reported => report,
@@ -51,6 +57,7 @@ enum ManagementEntryKind {
           ManagementAssignmentState.failed ||
           ManagementAssignmentState.lost ||
           ManagementAssignmentState.uncertain => problem,
+          null when message.author == ManagementRoomAuthor.worker => progress,
           _ => passing,
         },
       };
@@ -67,19 +74,20 @@ enum ManagementEntryKind {
     mine => ManagementColors.mine,
     answer => ManagementColors.answer,
     report => ManagementColors.report,
+    progress => ManagementColors.progress,
     waiting => ManagementColors.waiting,
     problem => colors.error,
     passing => null,
   };
 
-  /// The ground and the edge. Work of an Agent also has a thick edge at the
+  /// The ground and the edge. Results of an Agent also have a thick edge at the
   /// left, so the kinds differ without their colors.
   BoxDecoration? decoration(ColorScheme colors, {bool marked = false}) {
     final color = tint(colors);
     if (color == null) return null;
     final edge = color.withValues(alpha: marked ? 0.9 : 0.32);
     final side = BorderSide(color: edge);
-    final work = this != mine && this != answer;
+    final work = this != mine && this != answer && this != progress;
     return BoxDecoration(
       color: color.withValues(alpha: marked ? 0.24 : 0.12),
       borderRadius: BorderRadius.circular(work ? 6 : 14),

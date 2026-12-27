@@ -127,12 +127,6 @@ class ManagementContextRing extends StatelessWidget {
   const ManagementContextRing({super.key, required this.usage});
   final Object? usage;
 
-  static String _short(int tokens) => tokens < 1000
-      ? '$tokens'
-      : tokens < 1000000
-      ? '${(tokens / 1000).round()}k'
-      : '${(tokens / 1000000).toStringAsFixed(1)}M';
-
   @override
   Widget build(BuildContext context) {
     final value = usage;
@@ -150,8 +144,8 @@ class ManagementContextRing extends StatelessWidget {
       '{percent}% of the context left, {used} of {size} tokens used',
       {
         'percent': 100 - (share * 100).round(),
-        'used': _short(used),
-        'size': _short(size),
+        'used': managementShortCount(used),
+        'size': managementShortCount(size),
       },
     );
     return Tooltip(
@@ -175,3 +169,10 @@ class ManagementContextRing extends StatelessWidget {
     );
   }
 }
+
+/// Such as `186k`.
+String managementShortCount(int count) => count < 1000
+    ? '$count'
+    : count < 1000000
+    ? '${(count / 1000).round()}k'
+    : '${(count / 1000000).toStringAsFixed(1)}M';

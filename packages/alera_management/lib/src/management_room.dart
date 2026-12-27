@@ -1,5 +1,7 @@
 import 'management_agent_client.dart';
 import 'management_assignment.dart';
+import 'management_cache.dart';
+import 'management_lead_approval.dart';
 
 enum ManagementRoomAuthor { user, bot, worker }
 
@@ -17,6 +19,9 @@ enum ManagementRoomDelivery {
   /// Reported by a newer Host.
   unknown,
 }
+
+/// How far taking back a message came.
+enum ManagementRoomTakeBack { requested, delivered, failed }
 
 /// Who gets a message: a Bot, or the worker of an assignment.
 typedef ManagementRoomTarget = ({bool bot, String id, String name});
@@ -136,6 +141,9 @@ class ManagementRoomMessage {
     this.question,
     this.attachments = const [],
     this.changes,
+    this.held = false,
+    this.takenBack,
+    this.wakes,
   });
 
   static ManagementRoomMessage? fromJson(ManagementJson json) {
@@ -162,7 +170,7 @@ class ManagementRoomMessage {
         workspaceId: json['workspaceId'] as String?,
         authorId: json['authorId'] as String?,
         replyTo: json['replyTo'] as String?,
-        event: json['event'] == null
+        event: json['event'] == null || json['wakes'] is Map
             ? null
             : ManagementAssignmentState.values.firstWhere(
                 (state) => state.name == json['event'],
@@ -182,6 +190,13 @@ class ManagementRoomMessage {
                 (state) => state.name == json['delivery'],
                 orElse: () => ManagementRoomDelivery.unknown,
               ),
+        wakes: switch (json['wakes']) {
+          {'used': final int used, 'limit': final int limit} => (
+            used: used,
+            limit: limit,
+          ),
+          _ => null,
+        },
         problem: json['problem'] as String?,
         createdAt: DateTime.tryParse(json['createdAt'] as String? ?? ''),
         quote: quote is Map
@@ -196,6 +211,13 @@ class ManagementRoomMessage {
           messageId: json['id'] as String?,
         ),
         changes: ManagementRoomChanges.fromJson(json['changes']),
+        held: json['heldUntil'] != null,
+        takenBack: json['recall'] == null
+            ? null
+            : ManagementRoomTakeBack.values.firstWhere(
+                (state) => state.name == json['recall'],
+                orElse: () => ManagementRoomTakeBack.requested,
+              ),
       );
     }
     return null;
@@ -219,6 +241,15 @@ class ManagementRoomMessage {
   final ManagementRoomTarget? target;
   final ManagementRoomDelivery? delivery;
   final String? problem;
+
+  /// Waits a moment before it leaves, so it can still be undone.
+  final bool held;
+
+  /// The automatic turns of its Bot are nearly or all used up for today.
+  final ({int used, int limit})? wakes;
+
+  /// Whether the user asked its reader to ignore it.
+  final ManagementRoomTakeBack? takenBack;
   final DateTime? createdAt;
 
   /// How the message it answers begins, which may not be loaded.
@@ -409,6 +440,8 @@ class ManagementRoomLead {
     this.phase,
     this.suggestion,
     this.usage,
+    this.approval,
+    this.cache,
   });
 
   factory ManagementRoomLead.fromJson(ManagementJson json) {
@@ -432,6 +465,8 @@ class ManagementRoomLead {
       phase: json['phase'] as String?,
       suggestion: json['suggestion'] as String?,
       usage: json['usage'] is Map ? managementJson(json['usage']) : null,
+      approval: ManagementLeadApproval.fromJson(json['approval']),
+      cache: ManagementCache.fromJson(json['cache']),
     );
   }
 
@@ -459,6 +494,10 @@ class ManagementRoomLead {
 
   /// What its Agent expects the user to write next. Few Agents offer it.
   final String? suggestion;
+
+  /// What it asks to be allowed. Only a computer gets it.
+  final ManagementLeadApproval? approval;
+  final ManagementCache? cache;
 
   /// The tokens `used` of the `size` of its context, once its Agent said so.
   final ManagementJson? usage;
@@ -516,6 +555,9 @@ class ManagementRoomState {
     this.people = const ManagementRoomPage(),
     this.showsRelations = false,
     this.showsLive,
+    this.undoSeconds = 0,
+    this.wakesADay,
+    this.keepWarm,
     this.live = const [],
     this.features = const {},
     this.pins = const [],
@@ -537,6 +579,9 @@ class ManagementRoomState {
     readSequence: json['readSequence'] as int? ?? 0,
     showsRelations: json['showsRelations'] == true,
     showsLive: json['liveReplies'] as bool?,
+    undoSeconds: json['undoSeconds'] as int? ?? 0,
+    wakesADay: json['wakesADay'] as int?,
+    keepWarm: ManagementKeepWarm.fromJson(json['keepWarm']),
     features: {
       if (json['features'] case final List<Object?> features)
         ...features.whereType<String>(),
@@ -579,6 +624,14 @@ class ManagementRoomState {
   /// Whether everything an Agent says shows while it works, or only its
   /// answers. Null for an older Host, which knows only the latter.
   final bool? showsLive;
+
+  /// How long a message waits before it leaves. 0 when it does not.
+  final int undoSeconds;
+
+  /// How often a Bot may be told about its Agents in one day. Null for an
+  /// older Host.
+  final int? wakesADay;
+  final ManagementKeepWarm? keepWarm;
 
   /// What the Bots are saying right now.
   final List<ManagementRoomLiveReply> live;
@@ -668,6 +721,7 @@ extension ManagementRoomRequests on ManagementAgentClient {
     String? replyTo,
     ManagementRoomTarget? target,
     List<ManagementAttachment> attachments = const [],
+    bool undo = false,
   }) async => _stored(
     await request('postRoomMessage', {
       'messageId': id,
@@ -677,6 +731,7 @@ extension ManagementRoomRequests on ManagementAgentClient {
       'replyTo': ?replyTo,
       if (target != null)
         'target': {'kind': target.bot ? 'bot' : 'assignment', 'id': target.id},
+      if (undo) 'undo': true,
       ..._files(attachments),
     }),
   );
@@ -720,6 +775,13 @@ extension ManagementRoomRequests on ManagementAgentClient {
 
   Future<void> retryRoomMessage(String id) =>
       request('retryRoomMessage', {'messageId': id});
+  Future<void> setRoomUndo({required bool enabled}) =>
+      request('setRoomUndo', {'enabled': enabled});
+
+  /// Asks whoever got the message to ignore it.
+  Future<void> recallRoomMessage(String id) =>
+      request('recallRoomMessage', {'messageId': id});
+
   Future<void> setRoomLiveReplies({required bool live}) =>
       request('setRoomLiveReplies', {'live': live});
   Future<void> markRoomRead(String projectId, int sequence) =>

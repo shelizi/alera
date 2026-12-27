@@ -81,7 +81,7 @@ class _WorkspaceMermanViewerSurfaceState
     } else if (_loadError case final error?) {
       content = _MermanViewerMessage(message: _messageFor(error));
     } else if (_rendered case final rendered?) {
-      content = _MermanViewerCanvas(rendered: rendered);
+      content = WorkspaceMermanCanvas(rendered: rendered);
     } else {
       content = const _MermanViewerMessage(message: 'Diagram cannot be opened');
     }
@@ -241,7 +241,8 @@ class const _MermanViewerFileBar({
   }
 }
 
-class const _MermanViewerCanvas({
+class const WorkspaceMermanCanvas({
+  super.key,
   required final merman_native.MermanWorkspaceRender rendered,
 }) extends StatelessWidget {
   @override

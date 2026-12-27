@@ -1,3 +1,4 @@
+import 'management_cache.dart';
 import 'management_session_cache.dart';
 
 enum ManagementAssignmentState {
@@ -63,6 +64,7 @@ class ManagementAssignment {
     this.canClose = false,
     this.canReopen = false,
     this.approval,
+    this.cache,
   });
 
   static ManagementAssignment? fromJson(ManagementJson json) {
@@ -118,6 +120,7 @@ class ManagementAssignment {
           (id: id, title: title, detail: detail),
         _ => null,
       },
+      cache: ManagementCache.fromJson(json['cache']),
     );
   }
 
@@ -132,6 +135,7 @@ class ManagementAssignment {
   /// What it asks to be allowed. Null as well when the Host cannot answer
   /// exactly this request.
   final ManagementWorkerApproval? approval;
+  final ManagementCache? cache;
 
   final String id;
   final String title;

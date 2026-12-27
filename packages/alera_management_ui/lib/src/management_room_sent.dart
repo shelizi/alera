@@ -3,7 +3,6 @@ import 'package:flutter/material.dart';
 
 import 'management_colors.dart';
 import 'management_localizations.dart';
-import 'management_room_working.dart';
 
 /// Whether [message] is what a Bot told an Agent. It matters to that Agent, so
 /// the user sees one line of it at first.

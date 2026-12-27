@@ -10,11 +10,22 @@ extension _AleraShellPageBodyContent on _AleraShellPageBodyState {
     required List<WorkspaceTabRecord> tabs,
     required WorkbenchLayout? layout,
   }) {
-    if (!bootstrapped && !hasProjects) {
-      return const Center(child: CircularProgressIndicator());
-    }
     if (!hasProjects || project == null || workspace == null) {
-      return const WelcomeDashboard();
+      // There are no tabs, but the chat is still at its place.
+      return Column(
+        crossAxisAlignment: .stretch,
+        children: [
+          const _PinnedChatBar(),
+          const Divider(height: 1, color: AleraTokens.borderSubtle),
+          Expanded(
+            child: WorkbenchCoveredContent(
+              child: !bootstrapped && !hasProjects
+                  ? const Center(child: CircularProgressIndicator())
+                  : const WelcomeDashboard(),
+            ),
+          ),
+        ],
+      );
     }
     final controller = ref.read(workbenchControllerProvider.notifier);
     detachedTabWindows.onOpenFile = (descriptor, relativePath) =>
@@ -258,4 +269,15 @@ extension _AleraShellPageBodyContent on _AleraShellPageBodyState {
       },
     );
   }
+}
+
+class const _PinnedChatBar() extends StatelessWidget {
+  @override
+  Widget build(BuildContext context) => ColoredBox(
+    color: AleraTokens.surface,
+    child: SizedBox(
+      height: AleraTokens.sidebarHeaderHeight,
+      child: Row(children: [?WorkbenchCoverScope.pinnedOf(context)]),
+    ),
+  );
 }
