@@ -209,6 +209,9 @@ mod room_requests;
 mod room_search;
 #[cfg(test)]
 mod room_search_tests;
+mod agent_cache_reading;
+#[cfg(test)]
+mod agent_cache_reading_tests;
 mod room_undo;
 #[cfg(test)]
 mod room_undo_tests;
