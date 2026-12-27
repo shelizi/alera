@@ -31,6 +31,10 @@ class _ManagementMarkdownState extends State<ManagementMarkdown> {
   List<md.Node>? _nodes;
   final _codeSpans = <(String, String, Brightness), TextSpan?>{};
   final _usedCodeSpans = <(String, String, Brightness)>{};
+
+  /// Kept while nothing changes, because reading a long message again is most
+  /// of the work of drawing a chat.
+  Widget? _built;
   int _codeBlocks = 0;
   int _codeUnits = 0;
 
@@ -59,6 +63,16 @@ class _ManagementMarkdownState extends State<ManagementMarkdown> {
   void didUpdateWidget(covariant ManagementMarkdown oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (widget.source != oldWidget.source) _parse();
+    if (widget.source != oldWidget.source ||
+        widget.mouseOnly != oldWidget.mouseOnly) {
+      _built = null;
+    }
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _built = null;
   }
 
   TextSpan _inline(md.Node node, TextStyle style, int depth) {
@@ -378,7 +392,9 @@ class _ManagementMarkdownState extends State<ManagementMarkdown> {
   );
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => _built ??= _content();
+
+  Widget _content() {
     _codeBlocks = 0;
     _codeUnits = 0;
     _usedCodeSpans.clear();

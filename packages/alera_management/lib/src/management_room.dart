@@ -288,12 +288,14 @@ class ManagementRoomPage {
     this.chats = const {},
     this.agents = const [],
     this.worktrees = const [],
+    this.source = const {},
   });
 
   factory ManagementRoomPage.fromJson(ManagementJson json) {
     final work = managementItems(json['assignments']);
     final start = json['start'];
     return ManagementRoomPage(
+      source: json,
       messages: [
         for (final item in managementItems(json['messages']))
           ?ManagementRoomMessage.fromJson(item),
@@ -326,6 +328,9 @@ class ManagementRoomPage {
       ],
     );
   }
+
+  /// As the Host sent it, to see whether anything changed.
+  final ManagementJson source;
 
   /// Oldest first.
   final List<ManagementRoomMessage> messages;
@@ -473,34 +478,42 @@ class ManagementRoomState {
     this.showsRelations = false,
     this.showsLive,
     this.live = const [],
+    this.source = const {},
   });
 
-  factory ManagementRoomState.fromJson(ManagementJson json) =>
-      ManagementRoomState(
-        leadBotId: json['leadBotId'] as String?,
-        lead: json['lead'] is Map
-            ? ManagementRoomLead.fromJson(managementJson(json['lead']))
-            : null,
-        canSaveLead: json.containsKey('lead'),
-        unread: json['unread'] as int? ?? 0,
-        readSequence: json['readSequence'] as int? ?? 0,
-        showsRelations: json['showsRelations'] == true,
-        showsLive: json['liveReplies'] as bool?,
-        live: [
-          for (final item in managementItems(json['live'] ?? const []))
-            if (item['botId'] case final String id)
-              (
-                botId: id,
-                name: item['name'] as String? ?? '',
-                text: item['text'] as String? ?? '',
-                tool: item['tool'] as String?,
-              ),
-        ],
-        people: ManagementRoomPage.fromJson({
-          'assignments': json['workers'],
-          'start': json['start'],
-        }),
-      );
+  /// [source] is the whole answer, which also names the projects.
+  factory ManagementRoomState.fromJson(
+    ManagementJson json, {
+    ManagementJson? source,
+  }) => ManagementRoomState(
+    source: source ?? json,
+    leadBotId: json['leadBotId'] as String?,
+    lead: json['lead'] is Map
+        ? ManagementRoomLead.fromJson(managementJson(json['lead']))
+        : null,
+    canSaveLead: json.containsKey('lead'),
+    unread: json['unread'] as int? ?? 0,
+    readSequence: json['readSequence'] as int? ?? 0,
+    showsRelations: json['showsRelations'] == true,
+    showsLive: json['liveReplies'] as bool?,
+    live: [
+      for (final item in managementItems(json['live'] ?? const []))
+        if (item['botId'] case final String id)
+          (
+            botId: id,
+            name: item['name'] as String? ?? '',
+            text: item['text'] as String? ?? '',
+            tool: item['tool'] as String?,
+          ),
+    ],
+    people: ManagementRoomPage.fromJson({
+      'assignments': json['workers'],
+      'start': json['start'],
+    }),
+  );
+
+  /// As the Host sent it, to see whether anything changed.
+  final ManagementJson source;
 
   /// Gets the messages that name nobody.
   final String? leadBotId;
@@ -525,6 +538,23 @@ class ManagementRoomState {
   final ManagementRoomPage people;
 }
 
+/// Whether two answers of the Host say the same.
+bool managementSameJson(Object? a, Object? b) => switch ((a, b)) {
+  (final Map<Object?, Object?> a, final Map<Object?, Object?> b) =>
+    identical(a, b) ||
+        a.length == b.length &&
+            a.entries.every(
+              (entry) =>
+                  b.containsKey(entry.key) &&
+                  managementSameJson(entry.value, b[entry.key]),
+            ),
+  (final List<Object?> a, final List<Object?> b) =>
+    identical(a, b) ||
+        a.length == b.length &&
+            a.indexed.every((item) => managementSameJson(item.$2, b[item.$1])),
+  _ => a == b,
+};
+
 extension ManagementRoomRequests on ManagementAgentClient {
   /// The projects to filter by, and the chat itself. An older Host, which has
   /// a group for each project instead, does not send the latter.
@@ -536,7 +566,10 @@ extension ManagementRoomRequests on ManagementAgentClient {
           ManagementRoom.fromJson(room),
       ],
       json['room'] is Map
-          ? ManagementRoomState.fromJson(managementJson(json['room']))
+          ? ManagementRoomState.fromJson(
+              managementJson(json['room']),
+              source: json,
+            )
           : null,
     );
   }

@@ -26,7 +26,7 @@ class Host {
   int epoch = 0;
 
   /// Answers of a test, by method.
-  final answers = <String, ManagementJson Function(ManagementJson)>{};
+  final answers = <String, FutureOr<ManagementJson> Function(ManagementJson)>{};
   final memory = ManagementSessionMemory()..selectedId = id;
 
   ManagementJson get view => {

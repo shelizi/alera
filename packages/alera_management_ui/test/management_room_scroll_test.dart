@@ -1,8 +1,10 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:alera_management/alera_management.dart';
 import 'package:alera_management_ui/src/management_end_viewport.dart';
 import 'package:alera_management_ui/src/management_message_rail.dart';
+import 'package:alera_management_ui/src/management_room_entry.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -327,6 +329,58 @@ void main() {
     await tester.pumpWidget(rooms.panel(phone: true, expanded: false));
     await settle(tester);
     expect(rail, findsNothing);
+    await close(tester);
+  });
+
+  testWidgets('words stay until their message is there, and are said once', (
+    tester,
+  ) async {
+    final rooms = LongRoom();
+    await open(tester, rooms);
+    rooms.live = [for (var i = 0; i < 40; i++) 'line $i'].join('\n\n');
+    rooms.changes.add(null);
+    await settle(tester);
+    await wheel(tester, -300);
+    await settle(tester);
+    // The state of the room is read before the message.
+    final messages = rooms.host.answers['roomMessages']!;
+    final late = Completer<void>();
+    rooms.host.answers['roomMessages'] = (request) async {
+      await late.future;
+      return messages(request);
+    };
+    final words = rooms.live!;
+    await stays(tester, rooms, 'line 28', () => rooms.live = null);
+    rooms.say(
+      words,
+      more: {'author': 'bot', 'authorName': 'Scout', 'authorId': bot},
+    );
+    await stays(tester, rooms, 'line 28', late.complete);
+    expect(entry('line 28'), findsOneWidget);
+    // The other way round.
+    rooms.live = words;
+    await stays(tester, rooms, 'line 28', () {});
+    expect(entry('line 28'), findsOneWidget);
+    await close(tester);
+  });
+
+  testWidgets('nothing is drawn again when nothing changed', (tester) async {
+    final rooms = LongRoom();
+    await open(tester, rooms);
+    ManagementRoomEntry drawn() => tester
+        .widgetList<ManagementRoomEntry>(find.byType(ManagementRoomEntry))
+        .last;
+    final before = drawn();
+    await tester.enterText(input, 'Some words');
+    await settle(tester);
+    expect(drawn(), same(before));
+    rooms.changes.add(null);
+    await settle(tester);
+    expect(drawn(), same(before));
+    rooms.add('Entry 40');
+    rooms.changes.add(null);
+    await settle(tester);
+    expect(drawn(), isNot(same(before)));
     await close(tester);
   });
 }
