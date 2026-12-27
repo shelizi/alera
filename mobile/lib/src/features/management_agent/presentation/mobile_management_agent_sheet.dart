@@ -2,6 +2,7 @@ import 'package:alera_management/alera_management.dart';
 import 'package:alera_management_ui/alera_management_ui.dart';
 import 'package:alera_mobile/src/app/theme/alera_tokens.dart';
 import 'package:alera_mobile/src/features/hosts/domain/paired_host_profile.dart';
+import 'package:alera_mobile/src/features/management_agent/infra/mobile_management_file_export.dart';
 import 'package:alera_mobile/src/features/management_agent/infra/mobile_clipboard_pictures.dart';
 import 'package:alera_mobile/src/features/management_agent/presentation/mobile_agent_icon.dart';
 import 'package:alera_mobile/src/features/management_agent/presentation/mobile_chat_files.dart';
@@ -108,6 +109,7 @@ class _MobileManagementAgentSheetState
               hasPastedFiles: supportsMobileClipboardPictures
                   ? hasMobileClipboardPicture
                   : null,
+              exportFile: exportManagementFile,
               agentIcon: mobileAgentIcon,
               roomChanges: scope.roomChanges,
               openWorker: widget.openWorker == null ? null : _openWorker,

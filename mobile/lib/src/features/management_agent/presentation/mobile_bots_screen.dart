@@ -8,6 +8,7 @@ import 'package:alera_mobile/src/design_system/feedback/alera_empty_state.dart';
 import 'package:alera_mobile/src/design_system/layout/alera_confirm_dialog.dart';
 import 'package:alera_mobile/src/design_system/menus/alera_action_sheet.dart';
 import 'package:alera_mobile/src/features/hosts/domain/paired_host_profile.dart';
+import 'package:alera_mobile/src/features/management_agent/infra/mobile_management_file_export.dart';
 import 'package:alera_mobile/src/features/management_agent/infra/mobile_clipboard_pictures.dart';
 import 'package:alera_mobile/src/features/management_agent/presentation/mobile_agent_icon.dart';
 import 'package:alera_mobile/src/features/management_agent/presentation/mobile_bot_dialogs.dart';
@@ -431,6 +432,7 @@ class _MobileBotsScreenState extends State<MobileBotsScreen> {
                     removeChat: canControl
                         ? () => unawaited(_removeChat(bot, chat))
                         : null,
+                    exportFile: exportManagementFile,
                     agentIcon: mobileAgentIcon,
                     // The title of the page already names the Bot.
                     identity: ManagementChatIdentity(
