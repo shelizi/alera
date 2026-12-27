@@ -60,6 +60,7 @@ fn rail(
             .items_center()
             .justify_end()
             .cursor_pointer()
+            .occlude()
             .tooltip(move |window, cx| {
                 gpui_kit::component::tooltip::Tooltip::new(text.clone()).build(window, cx)
             })

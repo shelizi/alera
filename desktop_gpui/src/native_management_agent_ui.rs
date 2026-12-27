@@ -1,6 +1,7 @@
 //! App-global native ACP management panel. Host owns all processes and grants.
 use super::*;
-use alera_gpui_desktop::management_bot_work::BotWork;
+use alera_gpui_desktop::management_bot_work::{AssignmentState, BotWork};
+use alera_gpui_desktop::management_room_notices::RoomNotice;
 use alera_gpui_desktop::management_center::{
     self, ManagementAttention, ManagementCache, ManagementCaches, ManagementHistoryRow,
     ManagementMessage, ManagementScope,
@@ -2016,6 +2017,18 @@ impl Workbench {
                 {
                     view.switch_workspace_without_terminal(event.0.clone(), cx);
                 }
+            })
+            .detach();
+            cx.subscribe(&panel, |view, _, notice: &RoomNotice, cx| {
+                use alera_gpui_desktop::workbench_toast::ToastTone;
+                let locale = view.settings_menu_locale;
+                let (tone, state) = match notice.state {
+                    AssignmentState::NeedsInput => (ToastTone::Info, "Waits for Your Answer"),
+                    AssignmentState::Reported => (ToastTone::Success, notice.state.label()),
+                    state => (ToastTone::Error, state.label()),
+                };
+                let state = management_tr(locale, state);
+                view.show_toast(tone, format!("{} · {state} · {}", notice.name, notice.title), cx);
             })
             .detach();
             cx.subscribe(&panel, |view, _, event: &BotChatEvent, cx| {

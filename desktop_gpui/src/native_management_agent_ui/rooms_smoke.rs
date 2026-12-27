@@ -69,6 +69,7 @@ pub(super) fn poll(
         state: state(lead),
         page: None,
         board: None,
+        ended: Vec::new(),
     };
     panel.take_rooms(Ok(look), cx);
 }
@@ -498,6 +499,7 @@ fn check_step(
                 state: RoomState::read(&room),
                 page: Some(Ok(told(json!({"state":"working"})))),
                 board: None,
+                ended: Vec::new(),
             };
             panel.show_page(RoomPage::default());
             panel.take_rooms(Ok(look), cx);

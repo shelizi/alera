@@ -1,7 +1,7 @@
-//! An Agent that asks to be allowed something, above the composer. Only the
+//! The lead asks to be allowed something, above the composer. Only the
 //! user in person answers, and never by accident.
 use super::{
-    permission_view::{option_name, selectable},
+    permission_view::{exact_text, option_name, selectable},
     rooms_working::RoomPlace,
     *,
 };
@@ -24,12 +24,8 @@ pub(super) struct RoomAsk {
     /// Exactly this request.
     pub key: String,
     pub who: String,
-    pub place: String,
-    /// What the Agent works on.
-    pub work: String,
     pub title: String,
     pub detail: String,
-    pub method: &'static str,
     pub answers: Vec<AskAnswer>,
     pub open: Option<RoomPlace>,
 }
@@ -73,51 +69,23 @@ fn lead_ask(locale: UiLocale, name: &str, approval: &Value) -> Option<RoomAsk> {
     Some(RoomAsk {
         key: format!("{chat}:{}:{}", field(approval, "turnId"), asked.id),
         who: name.to_owned(),
-        place: String::new(),
-        work: String::new(),
         title: asked.title,
         detail: asked.detail,
-        method: "permission",
         answers,
         open: Some(RoomPlace::Chat(chat)),
     })
 }
 
 impl NativeManagementPanel {
-    /// Everyone who asks. The one on screen stays until it is answered.
-    pub(super) fn room_asks(&self) -> Vec<RoomAsk> {
-        let lead = self.known_lead();
-        let lead = lead.and_then(|lead| lead_ask(self.locale, &lead.name, &lead.approval));
-        let state = self.rooms.state.iter();
-        let state = state.filter(|state| state.can("approvals"));
-        let workers = state.flat_map(|state| &state.workers).filter_map(|item| {
-            let asked = item.approval.clone()?;
-            let answer = |label: &str, allows: bool| AskAnswer {
-                label: self.t(label),
-                allows,
-                payload: json!({"assignmentId":item.id,"approvalId":asked.id,"allow":allows}),
-            };
-            Some(RoomAsk {
-                key: format!("{}:{}", item.id, asked.id),
-                who: item.profile_name.clone(),
-                place: item.workspace_name.clone(),
-                work: item.title.clone(),
-                answers: vec![answer("Deny", false), answer("Allow", true)],
-                title: asked.title,
-                detail: asked.detail,
-                method: "answerWorkerApproval",
-                open: rooms_working::RoomBusy::worker(item).place,
-            })
-        });
-        let mut asks = lead.into_iter().chain(workers).collect::<Vec<_>>();
-        let shown = self.rooms.asked.as_ref().map(|(key, _)| key);
-        asks.sort_by_key(|ask| Some(&ask.key) != shown);
-        asks
+    /// Agents in a Terminal answer there, so only the lead asks here.
+    pub(super) fn room_ask(&self) -> Option<RoomAsk> {
+        let lead = self.known_lead()?;
+        lead_ask(self.locale, &lead.name, &lead.approval)
     }
 
     /// Runs with every look, so a new request starts its own wait.
     pub(super) fn note_ask(&mut self, cx: &mut Context<Self>) {
-        let first = self.room_asks().into_iter().next().map(|ask| ask.key);
+        let first = self.room_ask().map(|ask| ask.key);
         if first.as_ref() == self.rooms.asked.as_ref().map(|(key, _)| key) {
             return;
         }
@@ -138,8 +106,7 @@ impl NativeManagementPanel {
     }
 
     pub(super) fn answer_ask(&mut self, key: &str, index: usize, cx: &mut Context<Self>) {
-        let asks = self.room_asks();
-        let Some(ask) = asks.iter().find(|ask| ask.key == key) else {
+        let Some(ask) = self.room_ask().filter(|ask| ask.key == key) else {
             return;
         };
         let Some(answer) = ask.answers.get(index) else {
@@ -149,19 +116,14 @@ impl NativeManagementPanel {
             return;
         }
         let payload = answer.payload.clone();
-        self.change_room(ask.method, payload, NOT_ANSWERED, |_, _, _| {}, cx);
+        self.change_room("permission", payload, NOT_ANSWERED, |_, _, _| {}, cx);
     }
 
     pub(super) fn room_approval(&self, cx: &mut Context<Self>) -> Option<gpui::Div> {
-        let asks = self.room_asks();
-        let ask = asks.first()?;
+        let ask = self.room_ask()?;
         let settled = self.ask_settled() && !self.rooms.busy;
         let muted = || div().min_w_0().text_xs().text_color(rgb(MUTED));
-        let count = asks.len().to_string();
-        let place = Some(ask.place.clone()).filter(|place| !place.is_empty());
-        let more = (asks.len() > 1).then(|| self.tf("{count} are waiting", &[("count", &count)]));
         let who = self.tf("{name} asks for your permission", &[("name", &ask.who)]);
-        let head = std::iter::once(who).chain(place).chain(more);
         let answers = ask.answers.iter().enumerate().map(|(index, answer)| {
             let id = gpui::SharedString::from(format!("room-answer-{}-{index}", ask.key));
             let enabled = !self.rooms.busy && (settled || !answer.allows);
@@ -210,7 +172,7 @@ impl NativeManagementPanel {
                     .items_center()
                     .gap(px(6.))
                     .child(icon(UiIcon::ShieldQuestion, 14., AGENT_WAITING).flex_shrink_0())
-                    .child(div().min_w_0().child(head.collect::<Vec<_>>().join(" · "))),
+                    .child(div().min_w_0().child(who)),
             )
             .child(
                 div()
@@ -220,22 +182,12 @@ impl NativeManagementPanel {
                     .font_weight(gpui::FontWeight::MEDIUM)
                     .child(ask.title.clone()),
             )
-            .when(!ask.work.is_empty(), |card| {
-                card.child(muted().truncate().child(ask.work.clone()))
-            })
             .when(!ask.detail.is_empty(), |card| {
-                card.child(
-                    div()
-                        .id("management-room-ask-detail")
-                        .max_h(px(160.))
-                        .overflow_y_scroll()
-                        .p_2()
-                        .rounded_md()
-                        .bg(rgb(TOOLBAR))
-                        .font_family("JetBrains Mono")
-                        .text_xs()
-                        .child(ask.detail.clone()),
-                )
+                card.child(exact_text(
+                    "management-room-ask-detail",
+                    ask.detail.clone(),
+                    160.,
+                ))
             })
             .child(div().flex().flex_wrap().gap_2().children(answers).children(open));
         Some(transcript_view::column(card))
@@ -266,7 +218,7 @@ mod tests {
             json!({"managementSessionId":"chat","generation":"g","turnId":"t",
                 "permissionKey":"key","optionId":"once"})
         );
-        assert_eq!((ask.method, ask.detail.as_str()), ("permission", "cargo test"));
+        assert_eq!(ask.detail, "cargo test");
     }
 
     #[test]

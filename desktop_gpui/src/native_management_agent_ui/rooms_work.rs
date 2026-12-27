@@ -120,6 +120,9 @@ impl NativeManagementPanel {
         let working = closing
             .working
             .then(|| self.t("This Agent is still working, and its work ends now."));
+        // The Host asks back without a reason only when it could not find out.
+        let unsure = (!closing.working && closing.changes == 0)
+            .then(|| self.t("Git could not tell whether its worktree has uncommitted changes."));
         let left = (closing.changes > 0).then(|| {
             self.tf(
                 "Files with uncommitted changes in its worktree: {count}. They stay as they are.",
@@ -143,7 +146,7 @@ impl NativeManagementPanel {
                     .font_weight(gpui::FontWeight::MEDIUM)
                     .child(self.tf("Close {name}?", &[("name", &closing.name)])),
             )
-            .children(working.into_iter().chain(left).chain([kept]).map(line))
+            .children(working.into_iter().chain(unsure).chain(left).chain([kept]).map(line))
             .child(
                 div()
                     .pt_1()

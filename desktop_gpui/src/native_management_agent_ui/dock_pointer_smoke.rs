@@ -31,6 +31,7 @@ impl Render for Root {
         let drag = SidebarPathDrag {
             path: PathBuf::from("C:\\repo"),
             generation: 0,
+            place: None,
         };
         div()
             .size_full()

@@ -4,9 +4,10 @@ use super::{
     rooms_board::{RoomBoard, RoomPanel}, rooms_work::RoomClosing,
     rooms_lead_model::LeadOptions, prompt_queue::PromptRecall, *,
 };
+use alera_gpui_desktop::management_room_notices::{RoomNotice, RoomNotices};
 use alera_gpui_desktop::{
     management_bot_tabs::ROOM_TAB,
-    management_bot_work::{read_board, Assignment},
+    management_bot_work::{read_board, Assignment, AssignmentState},
     management_rooms::{
         read_rooms, Room, RoomAuthor, RoomDraft, RoomLive, RoomMessage, RoomPage, RoomState,
         RoomTarget,
@@ -80,6 +81,7 @@ pub(super) struct NativeRooms {
     pub(super) closing: Option<RoomClosing>,
     /// The request on screen, and since when.
     pub(super) asked: Option<(String, Instant)>,
+    notices: RoomNotices,
     /// The message that was just looked for.
     pub marked: Option<String>,
     /// The rows that the list shows.
@@ -141,6 +143,7 @@ impl Default for NativeRooms {
             diffs: Default::default(),
             closing: None,
             asked: None,
+            notices: RoomNotices::default(),
             marked: None,
             shown: Vec::new(),
             seen: Default::default(),
@@ -199,11 +202,15 @@ fn became(
     said.next().map(|message| message.id.clone())
 }
 
+impl gpui::EventEmitter<RoomNotice> for NativeManagementPanel {}
+
 pub(super) struct RoomLook {
     pub rooms: Vec<Room>,
     pub state: Option<RoomState>,
     pub page: Option<std::io::Result<RoomPage>>,
     pub board: Option<std::io::Result<Vec<Assignment>>>,
+    /// The newest messages, read when a worker is gone.
+    pub ended: Vec<(String, AssignmentState)>,
 }
 
 fn read_page(
@@ -445,6 +452,7 @@ impl NativeManagementPanel {
         let epoch = self.rooms.epoch;
         let open = shown.then(|| self.rooms.open.clone()).flatten();
         let worktree = self.rooms.worktree.clone();
+        let notices = self.rooms.notices.clone();
         let boards = shown && self.room_panel() == RoomPanel::Board;
         cx.spawn(async move |owner, cx| {
             let look = cx
@@ -463,7 +471,15 @@ impl NativeManagementPanel {
                         read_board(&answer).ok_or_else(|| std::io::ErrorKind::InvalidData.into())
                     });
                     let page = open.map(|room| read_page(&relay, &room, worktree.as_deref(), None));
+                    let workers = state.as_ref().map_or(&[][..], |state| &state.workers);
+                    let ended = notices.misses(workers);
+                    let ended = ended.then(|| read_page(&relay, "", None, None).ok()).flatten();
+                    let ended = ended.into_iter().flat_map(|page| page.messages);
+                    let ended = ended
+                        .filter_map(|message| message.assignment_id.zip(message.event))
+                        .collect();
                     Ok::<_, std::io::Error>(RoomLook {
+                        ended,
                         rooms,
                         state,
                         page,
@@ -509,6 +525,14 @@ impl NativeManagementPanel {
         self.ensure_lead(cx);
         self.load_room_commands(cx);
         self.note_ask(cx);
+        let workers = self.rooms.state.as_ref().map(|state| &state.workers);
+        let news = workers.map(|workers| self.rooms.notices.take(workers, &look.ended));
+        // Whoever reads the group chat sees it there.
+        if !self.in_room() || self.mode != Mode::Chat {
+            for notice in news.into_iter().flatten() {
+                cx.emit(notice);
+            }
+        }
         // Which project the words will belong to is known when they are posted.
         let shown = self.rooms.state.iter().filter(|_| self.shows_all_projects());
         let live = shown.flat_map(|state| &state.live);
