@@ -64,6 +64,8 @@ pub(super) struct NativeRooms {
     pub relations: Option<RoomRelations>,
     /// A message that is being looked for, and how often that was tried.
     pub seek: Option<(String, u8)>,
+    /// Whether the list of everyone who works is open.
+    pub working_open: bool,
     /// The message that was just looked for.
     pub marked: Option<String>,
     layout: Vec<u64>,
@@ -110,6 +112,7 @@ impl Default for NativeRooms {
             live: Vec::new(),
             relations: None,
             seek: None,
+            working_open: false,
             marked: None,
             layout: Vec::new(),
             choice: CompletionChoice::default(),

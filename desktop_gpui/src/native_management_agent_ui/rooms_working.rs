@@ -10,16 +10,24 @@ use gpui_kit::component::menu::DropdownMenu as _;
 
 const NOT_SET: &str = "The setting could not be changed. Try again.";
 
+/// Where someone can be seen working.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) enum RoomPlace {
+    Terminal { workspace: String, tab: String },
+    Chat(String),
+}
+
 /// Someone who has a message or a task right now.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(super) struct RoomBusy {
     /// Empty beside a message, which already names the Agent.
     pub name: String,
+    /// What it works on, or empty when nobody knows.
+    pub title: String,
     /// Shows an approval or a question instead of working.
     pub waits: bool,
     pub since: Option<String>,
-    /// Workspace and tab of its Terminal.
-    pub place: Option<(String, String)>,
+    pub place: Option<RoomPlace>,
 }
 
 /// None when nobody knows, and when a clock is behind.
@@ -29,23 +37,45 @@ fn elapsed(since: Option<&str>) -> Option<String> {
     Some(duration_text(u64::try_from(spent.num_milliseconds()).ok()?))
 }
 
+fn busy_label(waits: bool) -> (&'static str, u32) {
+    if waits {
+        ("Waits for Your Answer", AGENT_WAITING)
+    } else {
+        ("Working", AGENT_WORKING)
+    }
+}
+
+fn tinted(color: u32) -> gpui::HighlightStyle {
+    gpui::HighlightStyle {
+        color: Some(rgb(color).into()),
+        ..Default::default()
+    }
+}
+
 impl NativeManagementPanel {
-    /// Everyone who works, the lead and the Bots first.
+    /// Everyone who works. Those who need the user come first, then the lead
+    /// and the Bots.
     pub(super) fn room_busy(&self) -> Vec<RoomBusy> {
-        let mut bots = Vec::<(&str, &str)>::new();
-        let lead = self.known_lead().filter(|lead| lead.works);
-        bots.extend(lead.map(|lead| (lead.id.as_str(), lead.name.as_str())));
+        let mut bots = Vec::<(&str, &str, &str)>::new();
         for message in &self.rooms.page.messages {
             let answers = message.delivery.as_deref() == Some("answering");
             let target = message.target.as_ref().filter(|target| target.bot);
             if let Some(target) = target.filter(|_| answers && message.problem.is_none()) {
-                if bots.iter().all(|(id, _)| *id != target.id) {
-                    bots.push((&target.id, &target.name));
-                }
+                bots.retain(|(id, ..)| *id != target.id);
+                let title = message.text.trim().lines().next().unwrap_or_default();
+                bots.push((&target.id, &target.name, title));
             }
         }
-        let bots = bots.into_iter().map(|(_, name)| RoomBusy {
+        let lead = self.known_lead().filter(|lead| lead.works);
+        if let Some(lead) = lead {
+            if bots.iter().all(|(id, ..)| *id != lead.id) {
+                bots.insert(0, (&lead.id, &lead.name, ""));
+            }
+        }
+        let bots = bots.into_iter().map(|(id, name, title)| RoomBusy {
             name: name.to_owned(),
+            title: title.to_owned(),
+            place: self.rooms.page.chat_of("", id).cloned().map(RoomPlace::Chat),
             ..Default::default()
         });
         let state = self.rooms.state.iter();
@@ -57,14 +87,17 @@ impl NativeManagementPanel {
         });
         let workers = workers.map(|worker| RoomBusy {
             name: worker.profile_name.clone(),
+            title: worker.title.clone(),
             waits: worker.activity == WorkerActivity::Waiting,
             since: worker.active_since.clone(),
-            place: worker
-                .tab_id
-                .clone()
-                .map(|tab| (worker.workspace_id.clone(), tab)),
+            place: worker.tab_id.clone().map(|tab| RoomPlace::Terminal {
+                workspace: worker.workspace_id.clone(),
+                tab,
+            }),
         });
-        bots.chain(workers).collect()
+        let mut busy = bots.chain(workers).collect::<Vec<_>>();
+        busy.sort_by_key(|one| !one.waits);
+        busy
     }
 
     /// Who works on this message, or else what became of it.
@@ -97,28 +130,21 @@ impl NativeManagementPanel {
         }
     }
 
-    /// Turns with the polls while an Agent works, and says for how long.
-    pub(super) fn busy_mark(&self, busy: &RoomBusy) -> gpui::Div {
-        let color = if busy.waits {
-            AGENT_WAITING
-        } else {
-            AGENT_WORKING
-        };
+    /// Turns with the polls while someone works.
+    fn busy_sign(&self, waits: bool) -> gpui::AnyElement {
+        if waits {
+            let sign = icon(UiIcon::ShieldQuestion, 12., AGENT_WAITING);
+            return sign.flex_shrink_0().into_any_element();
+        }
         let step = self.pulse.elapsed().as_millis() as u64 / 175;
-        let sign = if busy.waits {
-            icon(UiIcon::ShieldQuestion, 12., color).flex_shrink_0()
-        } else {
-            crate::native_ui_icons::stepped_spinner(12., step, color)
-        };
-        let state = self.t(if busy.waits {
-            "Waits for Your Answer"
-        } else {
-            "Working"
-        });
-        let name = Some(busy.name.clone()).filter(|name| !name.is_empty());
-        let label = name.into_iter().chain([state]).collect::<Vec<_>>();
+        crate::native_ui_icons::stepped_spinner(12., step, AGENT_WORKING).into_any_element()
+    }
+
+    /// Says that an Agent works, and for how long.
+    pub(super) fn busy_mark(&self, busy: &RoomBusy) -> gpui::Div {
+        let (label, color) = busy_label(busy.waits);
         let time = elapsed(busy.since.as_deref()).filter(|_| !busy.waits);
-        let label = std::iter::once(label.join(" · ")).chain(time);
+        let label = std::iter::once(self.t(label)).chain(time);
         div()
             .flex()
             .min_w_0()
@@ -126,7 +152,7 @@ impl NativeManagementPanel {
             .gap(px(6.))
             .text_xs()
             .text_color(rgb(color))
-            .child(sign)
+            .child(self.busy_sign(busy.waits))
             .child(
                 div()
                     .min_w_0()
@@ -135,42 +161,159 @@ impl NativeManagementPanel {
             )
     }
 
-    /// Above the composer, so a silent Agent does not look like one that got
-    /// nothing.
+    /// What the one line says, in parts with their colors.
+    pub(super) fn working_summary(&self, busy: &[RoomBusy]) -> Vec<(String, u32)> {
+        if let [only] = busy {
+            let (label, color) = busy_label(only.waits);
+            let known = [&only.name, &only.title].into_iter();
+            let known = known.filter(|word| !word.is_empty());
+            return known
+                .map(|word| (word.clone(), MUTED))
+                .chain([(self.t(label), color)])
+                .collect();
+        }
+        let waiting = busy.iter().filter(|one| one.waits).count();
+        let counts = [
+            ("{count} Working", busy.len() - waiting, AGENT_WORKING),
+            ("{count} Waiting for Your Answer", waiting, AGENT_WAITING),
+        ];
+        let counts = counts.into_iter().filter(|(_, count, _)| *count > 0);
+        counts
+            .map(|(label, count, color)| {
+                let count = count.to_string();
+                (self.tf(label, &[("count", &count)]), color)
+            })
+            .collect()
+    }
+
+    pub(super) fn open_room_place(&mut self, place: RoomPlace, cx: &mut Context<Self>) {
+        match place {
+            RoomPlace::Terminal { workspace, tab } => {
+                cx.emit(BotChatEvent::OpenWorker { workspace, tab });
+            }
+            RoomPlace::Chat(chat) => self.open_room_chat(chat, cx),
+        }
+    }
+
+    /// Everyone who works, above the composer, so a silent Agent does not look
+    /// like one that got nothing. One line until it is opened, however many
+    /// there are. Only the button of a row leaves the chat.
     pub(super) fn room_working(&self, cx: &mut Context<Self>) -> Option<gpui::Div> {
         let busy = self.room_busy();
         if busy.is_empty() {
             return None;
         }
-        let marks = busy.into_iter().enumerate().map(|(index, one)| {
-            let mark = div()
-                .id(gpui::SharedString::from(format!("room-busy-{index}")))
-                .max_w_full()
-                .min_w_0()
-                .child(self.busy_mark(&one));
-            let Some((workspace, tab)) = one.place else {
-                return mark;
-            };
-            mark.cursor_pointer()
-                .on_click(cx.listener(move |_, _, _, cx| {
-                    cx.emit(BotChatEvent::OpenWorker {
-                        workspace: workspace.clone(),
-                        tab: tab.clone(),
-                    });
-                }))
+        let open = self.rooms.working_open;
+        let list = open.then(|| {
+            let rows = busy.iter().enumerate();
+            let rows = rows.map(|(index, one)| self.working_row(index, one, cx));
+            div()
+                .id("management-room-working-list")
+                .max_h(px(200.))
+                .overflow_y_scroll()
+                .children(rows.collect::<Vec<_>>())
         });
-        let marks = marks.collect::<Vec<_>>();
+        let (mut text, mut marks) = (String::new(), Vec::new());
+        for (part, color) in self.working_summary(&busy) {
+            if !text.is_empty() {
+                text.push_str(" · ");
+            }
+            let from = text.len();
+            text.push_str(&part);
+            marks.push((from..text.len(), tinted(color)));
+        }
+        let only = busy.first().filter(|_| busy.len() == 1);
+        let time = only.and_then(|one| elapsed(one.since.as_deref()));
+        let chevron = if open {
+            UiIcon::ChevronDown
+        } else {
+            UiIcon::ChevronUp
+        };
+        let line = div()
+            .id("management-room-working")
+            .flex()
+            .min_w_0()
+            .items_center()
+            .gap(px(6.))
+            .px(px(6.))
+            .py(px(4.))
+            .rounded_md()
+            .text_xs()
+            .text_color(rgb(MUTED))
+            .cursor_pointer()
+            .hover(|style| style.bg(rgb(ELEVATED)))
+            .child(self.busy_sign(busy.iter().all(|one| one.waits)))
+            .child(
+                div()
+                    .min_w_0()
+                    .truncate()
+                    .child(gpui::StyledText::new(text).with_highlights(marks)),
+            )
+            .children(time.map(|time| div().flex_shrink_0().child(time)))
+            .child(icon(chevron, 14., MUTED).flex_shrink_0())
+            .on_click(cx.listener(|panel, _, _, cx| {
+                panel.rooms.working_open = !panel.rooms.working_open;
+                cx.notify();
+            }));
         Some(column(
             div()
                 .w_full()
                 .min_w_0()
-                .px_2()
-                .py(px(2.))
+                .px(px(6.))
                 .flex()
-                .flex_wrap()
-                .gap_x_3()
-                .children(marks),
+                .flex_col()
+                .children(list)
+                .child(line),
         ))
+    }
+
+    fn working_row(&self, index: usize, one: &RoomBusy, cx: &mut Context<Self>) -> gpui::Div {
+        let (label, _) = busy_label(one.waits);
+        let state = self.t(label);
+        let sign = div()
+            .id(("room-busy-state", index))
+            .flex_shrink_0()
+            .tooltip(move |window, cx| {
+                gpui_kit::component::tooltip::Tooltip::new(state.clone()).build(window, cx)
+            })
+            .child(self.busy_sign(one.waits));
+        let mut text = one.name.clone();
+        let mut name = tinted(if one.waits { AGENT_WAITING } else { TEXT });
+        name.font_weight = Some(gpui::FontWeight::MEDIUM);
+        let marks = [(0..text.len(), name)];
+        if !one.title.is_empty() {
+            text.push_str(" · ");
+            text.push_str(&one.title);
+        }
+        let open = one.place.clone().map(|place| {
+            let id = gpui::SharedString::from(format!("room-busy-open-{index}"));
+            action(id, self.t("Open"), true)
+                .xsmall()
+                .child(icon(UiIcon::External, 12., MUTED).flex_shrink_0())
+                .on_click(cx.listener(move |panel, _, _, cx| {
+                    panel.open_room_place(place.clone(), cx);
+                }))
+        });
+        let time = elapsed(one.since.as_deref());
+        div()
+            .flex()
+            .min_w_0()
+            .items_center()
+            .gap(px(6.))
+            .px(px(6.))
+            .min_h(px(28.))
+            .text_xs()
+            .text_color(rgb(MUTED))
+            .child(sign)
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .truncate()
+                    .child(gpui::StyledText::new(text).with_highlights(marks)),
+            )
+            .children(time.map(|time| div().flex_shrink_0().child(time)))
+            .children(open)
     }
 
     /// What a Bot is saying, below the newest message.

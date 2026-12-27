@@ -72,6 +72,8 @@ mod rooms_view;
 mod rooms_working;
 #[cfg(all(test, windows, feature = "kit-interaction-smoke"))]
 mod rooms_smoke;
+#[cfg(all(test, windows, feature = "kit-interaction-smoke"))]
+mod rooms_tools_smoke;
 mod selectable_text;
 mod session_views;
 mod text_reveal;
