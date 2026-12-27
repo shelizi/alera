@@ -294,3 +294,73 @@ fn check_step(
 fn native_bot_chat_features_hidden_window() {
     run_steps("features", 10, features("running"), messages(), check_step);
 }
+
+fn suggestion_step(
+    step: usize,
+    page: &Entity<NativeManagementPanel>,
+    window: &mut Window,
+    cx: &mut gpui::App,
+) -> Vec<&'static str> {
+    const NEXT: &str = "Run the tests";
+    let mut failures = Vec::new();
+    let mut check = |ok: bool, name| {
+        if !ok {
+            failures.push(name);
+        }
+    };
+    let press = |key: &'static str, window: &mut Window, cx: &mut gpui::App| {
+        window.dispatch_keystroke(gpui::Keystroke::parse(key).unwrap(), cx);
+    };
+    let text = page.read(cx).local[CHAT].draft.read(cx).query().to_owned();
+    match step {
+        0 => page.update(cx, |panel, cx| {
+            let mut view = panel.view.clone();
+            view["live"]["suggestion"] = json!(NEXT);
+            panel.set_view(view);
+            panel.type_next();
+            cx.notify();
+        }),
+        1 => {
+            page.update(cx, |panel, cx| {
+                check(panel.chat_suggestion(cx).as_deref() == Some(NEXT), "nothing is offered");
+                let mut busy = panel.view.clone();
+                busy["live"]["phase"] = json!("running");
+                let ready = std::mem::replace(&mut panel.view, busy);
+                check(panel.chat_suggestion(cx).is_none(), "offered while it works");
+                panel.view = ready;
+            });
+            press("tab", window, cx);
+        }
+        2 => {
+            check(text == NEXT, "Tab does not write it");
+            page.update(cx, |panel, cx| {
+                check(panel.local[CHAT].chat.outgoing.is_none(), "it was sent");
+                check(panel.chat_suggestion(cx).is_none(), "offered beside a message");
+            });
+            // The caret is at the end, where typing goes on.
+            press("right", window, cx);
+            press("x", window, cx);
+        }
+        3 => {
+            check(text == "Run the testsx", "the caret is not at the end");
+            // The rest happens in the small window.
+            page.update(cx, |panel, cx| {
+                let draft = panel.local[CHAT].draft.clone();
+                draft.update(cx, |input, cx| input.set_query("", cx));
+                panel.center = false;
+                panel.type_next();
+                cx.notify();
+            });
+        }
+        4 => press("right", window, cx),
+        _ => check(text == NEXT, "Right does not write it in the small window"),
+    }
+    window.draw(cx).clear(cx);
+    failures
+}
+
+#[test]
+#[ignore = "requires Windows GPUI; run alone with kit-interaction-smoke"]
+fn native_chat_suggestion_hidden_window() {
+    run_steps("suggestion", 6, view("ready"), transcript(), suggestion_step);
+}

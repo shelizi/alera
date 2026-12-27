@@ -1,6 +1,6 @@
 //! The composer: one rounded box and one round button.
 use super::{chat_sending::SubmitRoute, transcript_view::column, *};
-use gpui_kit::component::input::{Escape, IndentInline, MoveDown, MoveUp, Paste};
+use gpui_kit::component::input::{Escape, IndentInline, MoveDown, MoveRight, MoveUp, Paste};
 
 /// Sends what is written, or stops who answers.
 pub(super) fn round_button(
@@ -202,7 +202,12 @@ impl NativeManagementPanel {
                 }
             }))
             .capture_action(cx.listener(|panel, _: &IndentInline, window, cx| {
-                if panel.accept_completion(None, window, cx) {
+                if panel.accept_completion(None, window, cx) || panel.take_suggestion(cx) {
+                    cx.stop_propagation();
+                }
+            }))
+            .capture_action(cx.listener(|panel, _: &MoveRight, _, cx| {
+                if panel.take_suggestion(cx) {
                     cx.stop_propagation();
                 }
             }))

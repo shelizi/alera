@@ -882,13 +882,13 @@ impl NativeManagementPanel {
             }))
             .capture_action(cx.listener(|panel, _: &IndentInline, window, cx| {
                 if panel.accept_room_completion(None, window, cx)
-                    || panel.take_room_suggestion(cx)
+                    || panel.take_suggestion(cx)
                 {
                     cx.stop_propagation();
                 }
             }))
             .capture_action(cx.listener(|panel, _: &MoveRight, _, cx| {
-                if panel.take_room_suggestion(cx) {
+                if panel.take_suggestion(cx) {
                     cx.stop_propagation();
                 }
             }))

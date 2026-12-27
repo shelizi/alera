@@ -66,6 +66,7 @@ mod model_menu;
 mod model_menu_parts;
 mod panel_view;
 mod permission_view;
+mod next_message;
 mod prompt_queue;
 mod rooms;
 mod rooms_approval;
@@ -84,7 +85,6 @@ mod rooms_question_view;
 mod effort_slider;
 mod rooms_recipient;
 mod rooms_relations;
-mod rooms_suggestion;
 mod rooms_view;
 mod rooms_work;
 mod rooms_working;
@@ -491,7 +491,7 @@ impl NativeManagementPanel {
             })
             .detach();
         }
-        cx.observe_self(Self::show_room_suggestion).detach();
+        cx.observe_self(Self::show_room_hint).detach();
         Self {
             locale,
             relay,

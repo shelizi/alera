@@ -396,14 +396,15 @@ impl Render for NativeManagementPanel {
                 });
             }
             if let Some(local) = self.selected.as_ref().and_then(|id| self.local.get(id)) {
-                let hint = if self.phase() == "cancelling" {
+                let idle = if self.phase() == "cancelling" {
                     "Queue a message to run after the stop"
                 } else if self.center {
                     "Ask anything, @ or /"
                 } else {
                     "Ask anything, @ to mention files, / for commands"
                 };
-                let hint = chat_text(self.locale, hint);
+                let hint = self.chat_suggestion(cx);
+                let hint = hint.unwrap_or_else(|| chat_text(self.locale, idle));
                 local
                     .draft
                     .update(cx, |input, cx| input.set_placeholder(hint, cx));
