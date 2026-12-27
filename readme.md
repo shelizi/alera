@@ -1,25 +1,29 @@
 <h1 align="center">
-  <a href="https://alera.build"><img src="assets/logo/alera-logo.png" alt="Alera" width="64" valign="middle" /></a> Alera
+  <img src="assets/logo/alera-logo.png" alt="Alera" width="64" valign="middle" /> Alera
 </h1>
 
 <p align="center">
   <img src="https://img.shields.io/badge/Platform-macOS%20%7C%20Windows%20%7C%20Linux-blue?style=for-the-badge" alt="Supported platforms" />
   <img src="https://img.shields.io/badge/Built%20with-Flutter%20%2B%20Rust-3DDC84?style=for-the-badge&logo=flutter&logoColor=white" alt="Built with Flutter and Rust" />
   <img src="https://img.shields.io/badge/Engine-Ghostty%20VTE-111111?style=for-the-badge" alt="Ghostty VTE engine" />
-  <a href="https://github.com/leynier/alera/blob/main/LICENSE"><img src="https://img.shields.io/badge/License-MIT-blue?style=for-the-badge" alt="License" /></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-blue?style=for-the-badge" alt="License" /></a>
 </p>
 
 <p align="center">
   <strong>The native, performance-first agentic development environment.</strong><br/>
   Run Claude Code, Codex, Grok Build, Amp, Antigravity, OpenCode, Copilot, Cursor, Devin, fx, Mistral Vibe or any other CLI agent side-by-side, each in its own Git worktree, all tracked in one place.<br/>
-  Built with <strong>Flutter + Rust + Ghostty</strong>. No Electron. No bundled Chromium. Available for <strong>macOS, Windows, and Linux</strong>.
+  Built with <strong>Flutter + Rust + Ghostty</strong>. No Electron. No bundled Chromium. Runs on <strong>macOS, Windows, and Linux</strong>.
 </p>
 
 <p align="center">
   <a href="#install"><strong>Get Alera →</strong></a> &nbsp;·&nbsp;
-  <a href="https://alera.build"><strong>alera.build</strong></a> &nbsp;·&nbsp;
-  <a href="https://alera.build/docs"><strong>Docs</strong></a> &nbsp;·&nbsp;
+  <a href="https://github.com/shelizi/alera/releases"><strong>Releases</strong></a> &nbsp;·&nbsp;
+  <a href="docs/"><strong>Docs</strong></a> &nbsp;·&nbsp;
   <a href="roadmap.md"><strong>Roadmap</strong></a>
+</p>
+
+<p align="center">
+  A fork of <a href="https://github.com/leynier/alera">leynier/alera</a>, the original project by Leynier Gutiérrez González.
 </p>
 
 <p align="center">
@@ -192,9 +196,9 @@ One codebase, three real desktops. Native window chrome, native keyboard shortcu
 
 The app is available in English, Traditional Chinese, Simplified Chinese, and Japanese, following the system language by default or chosen explicitly in Settings.
 
-### 🔄 Built-in update channel
+### 🔄 Built-in updates
 
-Stable and release-candidate update channels. Stable builds install updates automatically on macOS, Windows, and Linux tarball installations, verified through an Ed25519-signed manifest and per-artifact SHA-256. Package-manager installations update through their own manager instead. The app re-checks every 15 minutes while its window is visible.
+The published Windows and macOS builds can update themselves from this repository's releases. Each update is verified through an Ed25519 signature and a SHA-256 checksum before it is installed, and nothing is installed until you choose **Install Update**. Automatic checks are off by default. See [Updating](#updating).
 
 ### 📱 Mobile companion
 
@@ -242,59 +246,37 @@ See the full [roadmap](roadmap.md) for the complete picture, including difficult
 
 ## Install
 
-### Linux
+Prebuilt versions are published on [GitHub Releases](https://github.com/shelizi/alera/releases):
 
-Alera installs from a signed package repository so GTK and related system libraries resolve through your package manager. The same command installs and updates:
+| Platform | File | Where |
+|---|---|---|
+| Windows x64 | `alera-<version>-windows-x64.zip` | [Latest desktop release](https://github.com/shelizi/alera/releases/latest) |
+| macOS 14 or newer, Apple Silicon | `alera-<version>-macos-arm64.zip` or `.tar.gz` | [Latest desktop release](https://github.com/shelizi/alera/releases/latest) |
+| Android | `alera-<version>-android.apk` | Newest release whose tag ends in `-mobile` in [all releases](https://github.com/shelizi/alera/releases) |
 
-```bash
-curl -fsSL https://alera.build/install.sh | sh
-```
-
-The script detects apt or dnf, verifies the repository signing key against a fingerprint pinned inside the script, configures the repository, and installs the package. Pass `--dry-run` to see what it would do, or `--repo-only` to configure the repository without installing.
-
-Requires x86_64 and Ubuntu 24.04 or newer, Debian 13 or newer, or Fedora. openSUSE is not supported yet: the published RPM declares Fedora dependency names that openSUSE provides under different names.
-
-To add the repository by hand instead, see the manual setup on the [download page](https://alera.build/download). The signing key is published at `https://updates.alera.build/linux/alera-archive-keyring.asc` with fingerprint `5DE97E7CFE234A1C5869EC54708DA940734CF23A`.
-
-On a distribution with no package of ours, download `alera-<version>-linux-x64.tar.gz` from [GitHub Releases](https://github.com/leynier/alera/releases) and extract it somewhere you own, such as `~/.local/share/alera`. Install `gtk3` and the Vulkan loader through your own package manager first, since a tarball declares no dependencies. Alera updates a tarball installation in place; a repository installation keeps updating through apt or dnf, which is what resolves those dependencies.
-
-### macOS
-
-```bash
-brew tap leynier/tap
-brew install --cask alera
-```
-
-Requires Apple Silicon and macOS 14 or newer. The cask clears the quarantine attribute after installing, because the macOS build is not notarized yet.
-
-Or download `alera-<version>-macos.tar.gz` from [GitHub Releases](https://github.com/leynier/alera/releases) and move `Alera.app` to `/Applications`.
+There is no prebuilt version for Linux, Intel Macs, Windows on ARM, or iOS. On Linux, [run Alera from source](#run-from-source). Every download has a `.sha256` file next to it for checking its integrity.
 
 ### Windows
 
-```powershell
-scoop bucket add leynier https://github.com/leynier/scoop-bucket
-scoop install leynier/alera
+Extract the whole ZIP into a folder you can write to, such as one inside your user folder, and start `Alera.exe`. Keep the files together, because the app needs the ones beside it. The build has no Authenticode signature, so SmartScreen may warn about an unknown publisher the first time.
+
+### macOS
+
+Extract the archive and move `Alera.app` to `/Applications`. The build is not notarized, so macOS blocks the first start. Allow it under **System Settings → Privacy & Security**, or remove the quarantine attribute after you have checked the download:
+
+```bash
+xattr -dr com.apple.quarantine /Applications/Alera.app
 ```
 
-```powershell
-choco install alera
-```
+### Android
 
-Requires 64-bit Windows. Or download `alera-<version>-windows.zip` from [GitHub Releases](https://github.com/leynier/alera/releases) and extract it anywhere.
+Download the APK on the phone and open it. Android asks once for permission to install apps from that source. Then pair the phone from **Settings → Mobile Devices** in the desktop app.
 
 ### Updating
 
-Alera updates itself only when no package manager owns the installation. Under Homebrew or Scoop, **Settings → Updates** runs that manager's own upgrade and reopens Alera. For apt, dnf, and Chocolatey installations it shows the upgrade command and offers **Run Update**, which runs it in a built-in terminal where you can answer a `sudo` password prompt, because those upgrades need elevation or a dependency resolution Alera must not do itself.
-
-### Code signing policy
-
-Free code signing provided by SignPath.io, certificate by SignPath Foundation.
-
-[SignPath.io](https://about.signpath.io) runs the signing service and the [SignPath Foundation](https://signpath.org) issues the certificate to open source projects at no cost.
-
-Alera is maintained by one person, who fills every role: Leynier Gutiérrez González is the sole committer, reviewer, and approver of signing requests. Data handling is described in the [Privacy Policy](https://alera.build/privacy).
-
-Current status: Linux packages are distributed through a repository whose metadata is signed with the key above. Windows and macOS builds are not signed yet, so Windows SmartScreen reports an unknown publisher and macOS Gatekeeper asks you to allow the app explicitly. Windows signing through SignPath begins once the certificate is issued.
+- **Windows and macOS**: use **Check for Updates** in **Settings → Updates**, then **Install Update**. Turn on **Automatically check for updates** to have Alera look for a new version when its window becomes visible and every 15 minutes while it stays visible. You can also replace the app by hand with a newer download.
+- **Android**: the app looks for a newer APK once per launch and offers it. It never installs anything by itself.
+- **From source**: pull the changes and build again. Development builds do not update themselves.
 
 ### Run from source
 
@@ -303,7 +285,7 @@ Alera is a Flutter desktop app. Use Flutter 3.47.2 or newer with Dart 3.13.2 or 
 Linux source builds also require system development packages. Install the [Ubuntu and Debian prerequisites](.github/CONTRIBUTING.md#local-setup) before running the app.
 
 ```bash
-git clone https://github.com/leynier/alera.git
+git clone https://github.com/shelizi/alera.git
 cd alera
 make init-submodules
 flutter pub get
@@ -366,6 +348,7 @@ For more, see [`docs/architecture.md`](docs/architecture.md).
 
 Alera stands on the shoulders of brilliant work in the agentic dev and terminal space. Special thanks to:
 
+- **[Alera](https://github.com/leynier/alera)** by Leynier Gutiérrez González: the original project this repository is forked from
 - **[Orca](https://github.com/stablyai/orca)**: the primary inspiration for worktree-oriented, multi-agent product thinking
 - **[Ghostty](https://ghostty.org/)**: the bar for fast, high-quality terminal experiences
 - **[xterm.js](https://xtermjs.org/)**: ecosystem reference for terminal compatibility
@@ -380,7 +363,7 @@ Want to contribute or hack on Alera locally? Start with:
 
 - [`AGENTS.md`](AGENTS.md): contributor and agent governance rules
 - [`docs/architecture.md`](docs/architecture.md): architecture glossary and naming rules
-- [`docs/release-trust.md`](docs/release-trust.md): release signing, Linux package trust, and update manifest verification
+- [`docs/fork-classic-updates.md`](docs/fork-classic-updates.md): signed desktop updates of this repository
 - [`docs/testing.md`](docs/testing.md): unit, widget, golden, E2E, and coverage workflow
 - [`docs/ui-styleguide.md`](docs/ui-styleguide.md): design tokens and UI rules
 
@@ -434,21 +417,20 @@ See [`lib/src/core/build_flavor.dart`](lib/src/core/build_flavor.dart) for the c
 
 ## Releases and updates
 
-Public release cuts are maintainer-managed through GitHub Actions. Release artifacts are signed or packaged for platform trust, and the public update indexes are Ed25519-signed schema v2 manifests with SHA-256 metadata for each artifact. Stable automatic installation stays disabled unless the release build embeds the manifest public key and the platform apply path explicitly allows the artifact type. Stable Linux updates are installed through signed package repositories; release-candidate Linux builds remain manual downloads.
+GitHub Actions builds and publishes the releases of this repository. A desktop release gets a `vX.Y.Z` tag and an Android release a `vX.Y.Z-mobile` tag, with separate version numbers.
 
-- Stable manifest: `https://updates.alera.build/app-archive.json`
-- Release-candidate manifest: `https://updates.alera.build/app-archive-rc.json`
-- Updater payloads are hosted in Cloudflare R2 under `updates/stable/` and `updates/rc/`
-- Stable Linux repositories are hosted in Cloudflare R2 under `linux/apt/` and `linux/rpm/`
-- [GitHub Releases](https://github.com/leynier/alera/releases) remain the manual download surface
+- [GitHub Releases](https://github.com/shelizi/alera/releases) hold every download and its SHA-256 checksum
+- Desktop updates use one signed index and one signed descriptor per platform, attached to the same release
+- The Android updater reads the `-mobile` releases
+
+See [desktop updates](docs/fork-classic-updates.md) for signing and compatibility, and the [mobile readme](mobile/readme.md#android-releases) for Android.
 
 ---
 
 ## Community & support
 
 - ⭐ **Star this repo** to follow along. Alera ships often
-- 🐛 **Found a bug or want a feature?** [Open an issue](https://github.com/leynier/alera/issues)
-- 🌐 **Website:** [alera.build](https://alera.build)
+- 🌱 **Original project:** [leynier/alera](https://github.com/leynier/alera)
 - 📜 **License:** see [`LICENSE`](LICENSE)
 - 🛡️ **Security:** see [`SECURITY.md`](SECURITY.md)
 - 🤝 **Code of conduct:** see [`CODE_OF_CONDUCT.md`](CODE_OF_CONDUCT.md)
