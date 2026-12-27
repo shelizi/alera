@@ -13,15 +13,26 @@ export 'package:alera_mobile/src/features/management_agent/presentation/mobile_m
         mobileManagementCapability,
         mobileManagementIdentity;
 
+/// Finds the tab of an Agent and returns what goes there, or null when it is
+/// gone. The chat closes first.
+typedef MobileWorkerOpener = Future<VoidCallback?> Function(
+  ManagementAssignment worker,
+);
+
 Future<void> showMobileManagementAgent(
   BuildContext context,
   PairedHostProfile host,
-  ManagementSessionMemory memory,
-) => showModalBottomSheet<void>(
+  ManagementSessionMemory memory, {
+  MobileWorkerOpener? openWorker,
+}) => showModalBottomSheet<void>(
   context: context,
   isScrollControlled: true,
   useSafeArea: true,
-  builder: (_) => MobileManagementAgentSheet(host: host, memory: memory),
+  builder: (_) => MobileManagementAgentSheet(
+    host: host,
+    memory: memory,
+    openWorker: openWorker,
+  ),
 );
 
 class MobileManagementAgentSheet extends StatefulWidget {
@@ -29,9 +40,11 @@ class MobileManagementAgentSheet extends StatefulWidget {
     super.key,
     required this.host,
     required this.memory,
+    this.openWorker,
   });
   final PairedHostProfile host;
   final ManagementSessionMemory memory;
+  final MobileWorkerOpener? openWorker;
   @override
   State<MobileManagementAgentSheet> createState() =>
       _MobileManagementAgentSheetState();
@@ -40,6 +53,21 @@ class MobileManagementAgentSheet extends StatefulWidget {
 class _MobileManagementAgentSheetState
     extends State<MobileManagementAgentSheet> {
   bool _expanded = true;
+
+  Future<bool> _openWorker(ManagementAssignment worker) async {
+    final VoidCallback? go;
+    try {
+      go = await widget.openWorker!(worker);
+    } on Object {
+      return false;
+    }
+    if (go == null) return false;
+    // It was closed, or something else opened above it meanwhile.
+    if (!mounted || ModalRoute.of(context)?.isCurrent != true) return true;
+    Navigator.of(context).pop();
+    go();
+    return true;
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -75,6 +103,7 @@ class _MobileManagementAgentSheetState
               pickFiles: () => pickMobileChatFiles(context),
               agentIcon: mobileAgentIcon,
               roomChanges: scope.roomChanges,
+              openWorker: widget.openWorker == null ? null : _openWorker,
             ),
             onClose: () => Navigator.of(context).pop(),
             onToggleSize: () => setState(() => _expanded = !_expanded),
