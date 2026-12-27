@@ -1,7 +1,7 @@
 use super::bot_worker_tracking_tests::working;
 use super::room_delivery_tests::{call, post, room};
 use alera_core::runtime::{
-    BotAssignmentEvent, NewBotAssignment, NewRoomMessage, Project, ProjectKind, USER_ASSIGNMENTS,
+    BotAssignmentAccepter, BotAssignmentEvent, NewBotAssignment, NewRoomMessage, Project, ProjectKind, USER_ASSIGNMENTS,
 };
 use chrono::Utc;
 use serde_json::{json, Value};
@@ -85,17 +85,26 @@ async fn the_board_shows_all_work_with_the_newest_change_first() {
         agent_type: old.agent_type.clone(),
     };
     second.bot_id = USER_ASSIGNMENTS.into();
-    let later = Utc::now() + chrono::Duration::seconds(5);
+    let mut later = Utc::now();
+    let mut next = || {
+        later += chrono::Duration::seconds(5);
+        later
+    };
+    let reported = BotAssignmentEvent::Reported {
+        report: Some("x".repeat(400)),
+    };
+    store
+        .advance_bot_assignment("assignment", reported, next())
+        .await
+        .unwrap();
     let asked = NewRoomMessage {
         id: uuid::Uuid::new_v4().to_string(),
         project_id: Some(old.project_id),
-        workspace_id: None,
         text: "Write docs".into(),
-        reply_to: None,
-        target: None,
+        ..Default::default()
     };
     store
-        .create_user_assignment(second, asked, later)
+        .create_user_assignment(second, asked, next())
         .await
         .unwrap();
     let ids = |board: &Value| -> Vec<String> {
@@ -106,12 +115,12 @@ async fn the_board_shows_all_work_with_the_newest_change_first() {
     assert_eq!(ids(&board), ["second", "assignment"]);
     assert_eq!(board["assignments"][0]["report"], Value::Null);
 
-    let reported = BotAssignmentEvent::Reported {
-        report: Some("x".repeat(400)),
+    let accepted = BotAssignmentEvent::Accepted {
+        by: BotAssignmentAccepter::User,
+        evidence: "Read it".into(),
     };
-    let later = later + chrono::Duration::seconds(5);
     store
-        .advance_bot_assignment("assignment", reported, later)
+        .advance_bot_assignment("assignment", accepted, next())
         .await
         .unwrap();
     let project = json!({"projectId":"project"});
@@ -119,9 +128,9 @@ async fn the_board_shows_all_work_with_the_newest_change_first() {
     assert_eq!(ids(&board), ["assignment", "second"]);
     let first = &board["assignments"][0];
     assert_eq!(first["report"].as_str().unwrap().len(), 300);
-    assert_eq!(first["state"], "reported");
+    assert_eq!(first["state"], "accepted");
     assert!(first["reportedAt"].is_string() && first["updatedAt"].is_string());
-    assert!(first["approval"].is_null() && first["endedAt"].is_null());
+    assert!(first["approval"].is_null() && first["endedAt"].is_string());
     let other = json!({"projectId":"other"});
     let board = call(&mut fixture, "roomBoard", other).await.unwrap();
     assert!(ids(&board).is_empty());
