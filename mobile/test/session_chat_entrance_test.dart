@@ -1,9 +1,14 @@
+import 'dart:async';
+
 import 'package:alera_management_ui/alera_management_ui.dart';
 import 'package:alera_mobile/src/app/app_navigation.dart';
 import 'package:alera_mobile/src/app/theme/alera_theme.dart';
 import 'package:alera_mobile/src/features/hosts/application/host_providers.dart';
 import 'package:alera_mobile/src/features/hosts/domain/paired_host_profile.dart';
 import 'package:alera_mobile/src/features/management_agent/presentation/mobile_management_gate.dart';
+import 'package:alera_mobile/src/features/management_agent/presentation/mobile_management_agent_sheet.dart';
+import 'package:alera_mobile/src/features/push_notifications/domain/push_navigation_intent.dart';
+import 'package:alera_mobile/src/features/push_notifications/presentation/push_intent_router.dart';
 import 'package:alera_mobile/src/features/runtime/application/host_connection_controller.dart';
 import 'package:alera_mobile/src/features/runtime/domain/project_summary.dart';
 import 'package:alera_mobile/src/features/runtime/domain/workspace_sidebar_snapshot.dart';
@@ -203,6 +208,9 @@ class Connection extends HostConnectionController {
   Future<MobileRuntimeClient> build(String hostId) async => client;
 }
 
+/// Outlives every page, as the one of the app does.
+late WidgetRef appRef;
+
 final entrance = find.byType(ManagementAttentionButton);
 final panel = find.byType(ManagementAgentPanel);
 final compose = find.byKey(const ValueKey('terminal-compose-field'));
@@ -252,6 +260,12 @@ Future<FakeTerminalClient> show(
       ],
       child: MaterialApp(
         navigatorKey: aleraNavigatorKey,
+        builder: (_, child) => Consumer(
+          builder: (_, ref, _) {
+            appRef = ref;
+            return child!;
+          },
+        ),
         theme: buildAleraMobileDarkTheme(),
         home: const Scaffold(body: Text('List')),
       ),
@@ -544,6 +558,29 @@ void main() {
     chat.tabs = [];
     await openAgent(tester, 'b');
     expect(panel, findsOneWidget);
+    await end(tester);
+  });
+
+  testWidgets('a notice of the group chat opens the group chat', (
+    tester,
+  ) async {
+    await show(tester);
+    final intent = PushNavigationIntent.fromData(const {
+      'runtimeId': 'runtime',
+      'kind': 'roomNotice',
+      'notice': 'lost',
+      'route': 'groupChat',
+      'workspaceId': 'workspace-1',
+      'tabId': 'a',
+    });
+    // It is kept as JSON until the app is ready.
+    final kept = PushNavigationIntent.fromData(intent.toJson());
+    expect(kept.eventKind, PushEventKind.roomNotice);
+    unawaited(routePushIntent(appRef, kept));
+    await settle(tester);
+    expect(find.byType(WorkspaceTabsScreen), findsNothing);
+    expect(find.byType(MobileManagementAgentSheet), findsOneWidget);
+    expect(find.text('Done a'), findsOneWidget);
     await end(tester);
   });
 }
