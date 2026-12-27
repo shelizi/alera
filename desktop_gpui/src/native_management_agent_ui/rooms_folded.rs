@@ -70,6 +70,7 @@ impl NativeManagementPanel {
                     });
                 }))
         });
+        let narrow = self.rooms.narrow.get();
         let label = self.t("Show Message");
         let toggled = id.clone();
         let line = div()
@@ -97,13 +98,15 @@ impl NativeManagementPanel {
                 name.font_weight(gpui::FontWeight::MEDIUM)
             }))
             .child(div().flex_1().min_w_0().truncate().child(first_line(&message.text)))
-            .children(busy.as_ref().map(|busy| self.busy_mark(busy).flex_shrink_0()))
+            .children(busy.as_ref().map(|busy| match narrow {
+                true => self.busy_time(busy),
+                false => self.busy_mark(busy).flex_shrink_0(),
+            }))
             .children(state)
-            .child(
-                div()
-                    .flex_shrink_0()
-                    .child(local_time(message.created_at.as_deref()).unwrap_or_default()),
-            )
+            .children((!narrow || busy.is_none()).then(|| {
+                let when = local_time(message.created_at.as_deref()).unwrap_or_default();
+                div().flex_shrink_0().child(when)
+            }))
             .children(open)
             .child(icon(UiIcon::ChevronRight, 14., MUTED).flex_shrink_0());
         let mut entry = div().w_full().min_w_0().flex().flex_col().child(line);

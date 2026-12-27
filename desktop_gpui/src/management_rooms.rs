@@ -208,6 +208,8 @@ pub struct RoomMessage {
     pub held: bool,
     /// Whether the user asked its reader to ignore it.
     pub taken_back: Option<TakenBack>,
+    /// How many automatic turns its Bot used today, and how many it may.
+    pub wakes: Option<(u64, u64)>,
 }
 
 /// How far taking back a message came.
@@ -303,6 +305,11 @@ impl RoomQuestions {
     }
 }
 
+fn wakes(message: &Value) -> Option<(u64, u64)> {
+    let wakes = &message["wakes"];
+    Some((wakes["used"].as_u64()?, wakes["limit"].as_u64()?))
+}
+
 fn known(value: &Value, key: &str) -> Option<String> {
     let text = value[key].as_str().filter(|text| !text.is_empty());
     text.map(str::to_owned)
@@ -325,8 +332,7 @@ impl RoomMessage {
             author_name: known(value, "authorName").unwrap_or_default(),
             text: known(value, "text").unwrap_or_default(),
             reply_to: known(value, "replyTo"),
-            event: value["event"]
-                .is_string()
+            event: (value["event"].is_string() && wakes(value).is_none())
                 .then(|| AssignmentState::read(&value["event"])),
             assignment_id: known(value, "assignmentId"),
             target: known(target, "id").map(|id| RoomTarget {
@@ -351,6 +357,7 @@ impl RoomMessage {
                 .filter_map(ManagementAttachment::from_value)
                 .collect(),
             changes: RoomChanges::read(&value["changes"]),
+            wakes: wakes(value),
             held: value["heldUntil"].is_string(),
             taken_back: value["recall"].as_str().map(|state| match state {
                 "delivered" => TakenBack::Delivered,
@@ -642,6 +649,7 @@ impl RoomDraft {
             changes: None,
             held: false,
             taken_back: None,
+            wakes: None,
         }
     }
 

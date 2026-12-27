@@ -13,7 +13,7 @@ use alera_gpui_desktop::{
         RoomTarget,
     },
 };
-use std::collections::BTreeSet;
+use std::{collections::BTreeSet, rc::Rc};
 
 const SHOWN_INTERVAL: Duration = Duration::from_millis(1200);
 const LIST_INTERVAL: Duration = Duration::from_secs(4);
@@ -86,6 +86,8 @@ pub(super) struct NativeRooms {
     pub marked: Option<String>,
     /// What a Bot told Agents and somebody opened, by message.
     pub(super) unfolded: std::collections::HashSet<String>,
+    /// Whether the messages have little room, as in the smallest dock.
+    pub(super) narrow: Rc<std::cell::Cell<bool>>,
     /// The rows that the list shows.
     shown: Vec<ManagementHistoryRow>,
     /// The newest message that was on screen.
@@ -148,6 +150,7 @@ impl Default for NativeRooms {
             notices: RoomNotices::default(),
             marked: None,
             unfolded: Default::default(),
+            narrow: Default::default(),
             shown: Vec::new(),
             seen: Default::default(),
             choice: CompletionChoice::default(),

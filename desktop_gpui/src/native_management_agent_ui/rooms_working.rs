@@ -1,6 +1,6 @@
 //! Who works on something in the group chat, and what they say meanwhile.
 use super::{
-    busy_motion::{BusySign, Motion}, center_tabs::BotChatEvent, markdown_view::markdown_blocks, rooms_board::RoomPanel, rooms_undo::undo_items, transcript_rows::duration_text,
+    busy_motion::{BusySign, Motion}, center_tabs::BotChatEvent, markdown_view::markdown_blocks, rooms_board::RoomPanel, rooms_kinds::EntryKind, rooms_undo::undo_items, transcript_rows::duration_text,
     transcript_view::column, *,
 };
 use alera_gpui_desktop::{
@@ -181,6 +181,23 @@ impl NativeManagementPanel {
             .children(time)
     }
 
+    /// The same where there is no room for words.
+    pub(super) fn busy_time(&self, busy: &RoomBusy) -> gpui::Div {
+        let (_, color) = busy_label(busy.waits);
+        let time = elapsed(busy.since.as_deref()).filter(|_| !busy.waits);
+        div()
+            .flex()
+            .flex_shrink_0()
+            .items_center()
+            .gap(px(6.))
+            .text_color(rgb(color))
+            .child(match busy.waits {
+                true => waiting_sign(),
+                false => BusySign(Motion::Spinner).into_any_element(),
+            })
+            .children(time)
+    }
+
     /// What the one line says, in parts with their colors.
     pub(super) fn working_summary(&self, busy: &[RoomBusy]) -> Vec<(String, u32)> {
         if let [only] = busy {
@@ -355,10 +372,12 @@ impl NativeManagementPanel {
             return div().into_any_element();
         };
         let prefix = format!("room-live-{}", said.bot);
-        let entry = div()
+        let entry = EntryKind::Progress
+            .decorate(div(), false)
             .w_full()
             .min_w_0()
-            .py(px(6.))
+            .px(px(10.))
+            .py(px(8.))
             .flex()
             .flex_col()
             .gap(px(2.))
@@ -397,7 +416,8 @@ impl NativeManagementPanel {
                         .child(said.tool.clone()),
                 )
             });
-        column(entry).into_any_element()
+        let row = div().w_full().min_w_0().py(px(6.)).child(entry);
+        column(row).into_any_element()
     }
 
     /// Whether everything an Agent says appears, or only its answers. An older

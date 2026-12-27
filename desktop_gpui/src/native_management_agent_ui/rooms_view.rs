@@ -13,6 +13,8 @@ use gpui_kit::component::menu::DropdownMenu as _;
 
 const NOT_ACCEPTED: &str = "The result could not be accepted. Its state may have changed.";
 const NOT_STOPPED: &str = "The worker could not be stopped. Open its Terminal to check it.";
+/// Below this a heading has no room for a second label.
+const NARROW: f32 = 520.;
 pub(super) const ON_ITS_WAY: &str = "The message is already on its way.";
 const NOT_INTERRUPTED: &str = "The worker could not be interrupted. Its state may have changed.";
 
@@ -157,6 +159,22 @@ impl NativeManagementPanel {
                 .child(messages)
                 .into_any_element()
         };
+        let (narrow, owner) = (self.rooms.narrow.clone(), cx.entity().downgrade());
+        let measure = gpui::canvas(
+            move |bounds, _, cx| {
+                let little = bounds.size.width < px(NARROW);
+                if narrow.replace(little) != little {
+                    let owner = owner.clone();
+                    cx.defer(move |cx| {
+                        let _ = owner.update(cx, |panel, cx| {
+                            panel.rooms.rows.remeasure();
+                            cx.notify();
+                        });
+                    });
+                }
+            },
+            |_, _, _, _| {},
+        );
         div()
             .id("management-room-messages")
             .relative()
@@ -164,6 +182,7 @@ impl NativeManagementPanel {
             .min_h_0()
             .flex()
             .flex_col()
+            .child(measure.absolute().inset_0())
             .child(messages)
             .children(self.room_rail(cx))
             .children(self.room_jump(cx))

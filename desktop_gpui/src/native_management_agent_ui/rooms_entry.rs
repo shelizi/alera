@@ -75,15 +75,23 @@ impl NativeManagementPanel {
                     panel.open_room(Some(id.clone()), cx);
                 }))
         });
+        let progress = (kind == EntryKind::Progress).then(|| {
+            // Never cut: without it this would look like a result.
+            let label = muted().flex_shrink_0().text_color(rgb(tint));
+            label.child(self.t("Progress, Not the Result"))
+        });
+        let narrow = self.rooms.narrow.get();
+        let (beside, below) = if narrow { (None, progress) } else { (progress, None) };
         let glyph = match message.author {
             RoomAuthor::User => None,
+            RoomAuthor::Worker if kind == EntryKind::Progress => Some(UiIcon::More),
             RoomAuthor::Bot => Some(UiIcon::Bot),
             RoomAuthor::Worker => Some(UiIcon::Terminal),
         };
         // Who speaks stays readable where the rest has no room.
         let name = div()
             .flex_shrink_0()
-            .max_w(gpui::relative(0.6))
+            .max_w(gpui::relative(if beside.is_some() { 0.3 } else { 0.6 }))
             .truncate()
             .font_weight(gpui::FontWeight::MEDIUM);
         let name = match message.author {
@@ -109,12 +117,14 @@ impl NativeManagementPanel {
                     let label = muted().text_color(rgb(tint)).child(self.t(label));
                     label.truncate()
                 }))
+                .children(beside)
                 .children(project)
                 .child(div().flex_1())
                 .child(muted().flex_shrink_0().child(when))
                 .child(self.entry_buttons(message, cx))
                 .children(self.fold_button(message, cx)),
         );
+        entry = entry.children(below.map(|label| label.pl(px(20.))));
         let quote = message.quote.clone().or_else(|| {
             let answered = self.rooms.page.message(message.reply_to.as_deref()?)?;
             Some((answered.author_name.clone(), answered.text.clone()))
@@ -229,7 +239,7 @@ impl NativeManagementPanel {
             let id = gpui::SharedString::from(format!("room-{part}-{}", message.id));
             icon_button(id, kind, self.t(label), false).xsmall()
         };
-        let text = message.text.trim().to_owned();
+        let text = self.said(message).trim().to_owned();
         let copy = (!text.is_empty()).then(|| {
             button("copy", UiIcon::Copy, "Copy message").on_click(move |_, _, cx| {
                 cx.write_to_clipboard(gpui::ClipboardItem::new_string(text.clone()));
@@ -257,7 +267,7 @@ impl NativeManagementPanel {
     ) -> gpui::AnyElement {
         let id = message.id.clone();
         let replies = self.can_reply(message);
-        let text = message.text.trim().to_owned();
+        let text = self.said(message).trim().to_owned();
         let (reply, copy) = (self.t("Reply"), self.t("Copy message"));
         let related = message.confirmed() && self.shows_relations();
         let relations = related.then(|| self.t("Show Related Messages"));
@@ -343,12 +353,27 @@ impl NativeManagementPanel {
             .into_any_element()
     }
 
+    /// What the Host writes itself is written here again in the own language.
+    fn said(&self, message: &RoomMessage) -> String {
+        let Some((used, limit)) = message.wakes else {
+            return message.text.clone();
+        };
+        let text = if used < limit {
+            "{name} has used {used} of {limit} automatic turns for today. When they are used up, reports of its Agents wait until tomorrow or until you raise the limit in the settings of the group chat."
+        } else {
+            "{name} has used all {limit} automatic turns for today. New reports of its Agents wait until tomorrow or until you raise the limit in the settings of the group chat."
+        };
+        let (used, limit) = (used.to_string(), limit.to_string());
+        let name = message.author_name.as_str();
+        self.tf(text, &[("name", name), ("used", &used), ("limit", &limit)])
+    }
+
     fn room_words(&self, message: &RoomMessage, cx: &mut Context<Self>) -> gpui::AnyElement {
         if let Some(blocks) = self
             .rooms
             .markdown
             .get(&message.id)
-            .filter(|_| message.author != RoomAuthor::User)
+            .filter(|_| message.author != RoomAuthor::User && message.wakes.is_none())
         {
             let prefix = format!("room-{}", message.id);
             return div()
@@ -363,7 +388,7 @@ impl NativeManagementPanel {
             .as_ref()
             .map(|target| format!("@{} ", target.name));
         let mention = name.as_ref().map_or(0, String::len);
-        let text = format!("{}{}", name.unwrap_or_default(), message.text);
+        let text = format!("{}{}", name.unwrap_or_default(), self.said(message));
         let color = gpui::HighlightStyle {
             color: Some(rgb(LINK).into()),
             ..Default::default()

@@ -9,6 +9,7 @@ use alera_gpui_desktop::{
 
 const ANSWER: u32 = 0xA78BFA;
 const REPORT: u32 = 0x2DD4BF;
+const PROGRESS: u32 = 0x94A3B8;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum EntryKind {
@@ -16,6 +17,8 @@ pub(super) enum EntryKind {
     Mine,
     /// A Bot speaks to the user.
     Answer,
+    /// What someone says while they still work. Not a result.
+    Progress,
     /// What an Agent brought back at the end of a turn.
     Report,
     /// An Agent waits for the user.
@@ -31,6 +34,8 @@ impl EntryKind {
         use AssignmentState as State;
         match (message.author, message.event) {
             (RoomAuthor::User, _) => Self::Mine,
+            // Work stands still until the user or the next day changes it.
+            _ if message.wakes.is_some() => Self::Waiting,
             // A question already has a card of its own.
             _ if message.question.is_some() => Self::Passing,
             (RoomAuthor::Bot, _) if message.target.is_none() => Self::Answer,
@@ -39,6 +44,7 @@ impl EntryKind {
             (RoomAuthor::Worker, Some(State::Failed | State::Lost | State::Uncertain)) => {
                 Self::Problem
             }
+            (RoomAuthor::Worker, None) => Self::Progress,
             _ => Self::Passing,
         }
     }
@@ -48,14 +54,15 @@ impl EntryKind {
             Self::Mine => AGENT_WORKING,
             Self::Answer => ANSWER,
             Self::Report => REPORT,
+            Self::Progress => PROGRESS,
             Self::Waiting => AGENT_WAITING,
             Self::Problem => AGENT_BLOCKED,
             Self::Passing => return None,
         })
     }
 
-    /// The ground and the edge. Work of an Agent also has a thick edge at the
-    /// left, so the kinds differ without their colors.
+    /// The ground and the edge. Results of an Agent also have a thick edge at
+    /// the left, so the kinds differ without their colors.
     pub fn decorate<T: Styled>(self, card: T, marked: bool) -> T {
         let Some(tint) = self.tint() else {
             return card;
@@ -66,7 +73,7 @@ impl EntryKind {
             .bg(tint.opacity(ground))
             .border_1()
             .border_color(tint.opacity(edge));
-        if matches!(self, Self::Mine | Self::Answer) {
+        if matches!(self, Self::Mine | Self::Answer | Self::Progress) {
             card.rounded(px(14.))
         } else {
             card.rounded(px(6.)).border_l(px(4.))
@@ -93,7 +100,6 @@ fn management_room_entries_are_told_apart_by_what_they_are() {
         json!({"author":"bot","question":asked}),
         json!({"author":"worker","event":"running"}),
         json!({"author":"worker","event":"accepted"}),
-        json!({"author":"worker"}),
     ] {
         assert_eq!(kind(passing.clone()), EntryKind::Passing, "{passing}");
     }
@@ -109,4 +115,7 @@ fn management_room_entries_are_told_apart_by_what_they_are() {
         assert!(found.tint().is_some());
     }
     assert_eq!(EntryKind::Passing.tint(), None);
+    assert_eq!(kind(json!({"author":"worker"})), EntryKind::Progress);
+    let wakes = json!({"author":"bot","event":"wakes","wakes":{"used":180,"limit":200}});
+    assert_eq!(kind(wakes), EntryKind::Waiting);
 }
