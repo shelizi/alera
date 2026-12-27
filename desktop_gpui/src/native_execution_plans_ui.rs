@@ -104,6 +104,7 @@ impl Workbench {
         });
         let mut panel = div()
             .id("execution-plans-panel")
+            .occlude()
             .absolute()
             .right(px(8.))
             .bottom(px(STATUS_BAR_HEIGHT + 8.))

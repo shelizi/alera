@@ -21,6 +21,7 @@ impl NativeManagementPanel {
                 .justify_center()
                 .child(
                     div()
+                        .occlude()
                         .rounded_full()
                         .bg(rgb(ELEVATED))
                         .border_1()
