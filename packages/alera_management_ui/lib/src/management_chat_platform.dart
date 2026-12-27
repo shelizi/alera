@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'package:alera_management/alera_management.dart';
 import 'package:flutter/widgets.dart';
 
@@ -18,6 +20,12 @@ class ManagementChatPlatform {
     this.roomChanges,
     this.openRoom,
     this.openWorker,
+    this.openWorkspaceFile,
+    this.showFile,
+    this.openFile,
+    this.revealFile,
+    this.viewFile,
+    this.exportFile,
   });
 
   final Future<List<ManagementAttachment>> Function()? pickFiles;
@@ -59,4 +67,36 @@ class ManagementChatPlatform {
 
   /// Shows the Terminal of a worker. False when it is gone.
   final Future<bool> Function(ManagementAssignment worker)? openWorker;
+
+  /// Opens a file that belongs to a worktree in its own tab there. False when
+  /// it belongs to none.
+  final Future<bool> Function(String path)? openWorkspaceFile;
+
+  /// Shows any other file in a tab. Without tabs it lies over the window.
+  final void Function(ManagementOpenFile file)? showFile;
+
+  /// Opens a file with the program that the computer has for it.
+  final Future<bool> Function(String path)? openFile;
+
+  /// Shows a file in the file manager.
+  final Future<bool> Function(String path)? revealFile;
+
+  /// A view for a file that is neither a common picture nor text. Null leaves
+  /// the file to its own program.
+  final Widget? Function(String path)? viewFile;
+
+  /// Offers content that is not on this device to its other apps.
+  final Future<void> Function(String name, Uint8List bytes)? exportFile;
+}
+
+/// A file of a message that is open in a tab.
+class ManagementOpenFile {
+  const ManagementOpenFile({
+    required this.id,
+    required this.name,
+    required this.view,
+  });
+  final String id;
+  final String name;
+  final Widget view;
 }

@@ -44,6 +44,8 @@ class ManagementAttachment {
     this.id,
     this.image = false,
     this.bytes,
+    this.ref,
+    this.messageId,
   });
 
   /// A file on the computer of the Host.
@@ -77,10 +79,19 @@ class ManagementAttachment {
   /// Content that still has to be uploaded, kept for its preview.
   final Uint8List? bytes;
 
+  /// Names its content to the Host. Null for an older one.
+  final String? ref;
+
+  /// The message of the group chat that carries it.
+  final String? messageId;
+
   bool get ready => id != null || path != null;
   ManagementJson toRequest() => id != null ? {'id': id} : {'path': path};
 
-  static List<ManagementAttachment> listFrom(Object? value) => [
+  static List<ManagementAttachment> listFrom(
+    Object? value, {
+    String? messageId,
+  }) => [
     for (final item in managementItems(value))
       if (item['name'] case final String name)
         ManagementAttachment(
@@ -88,6 +99,8 @@ class ManagementAttachment {
           path: item['path'] as String?,
           id: item['id'] as String?,
           image: item['image'] == true,
+          ref: item['ref'] as String?,
+          messageId: messageId,
         ),
   ];
 }

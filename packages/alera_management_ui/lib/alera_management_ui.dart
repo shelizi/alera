@@ -17,6 +17,7 @@ import 'src/management_available_agents.dart';
 import 'src/management_changed_files.dart';
 import 'src/management_chat_find.dart';
 import 'src/management_chat_platform.dart';
+import 'src/management_file_access.dart';
 import 'src/management_empty_chat.dart';
 import 'src/management_localizations.dart';
 import 'src/management_message_rows.dart';
@@ -567,6 +568,15 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
       if (_sessionId case final id?) _memory.saveScroll(id, offset);
     },
     railKeyOf: _railKeyOf,
+  );
+  late final _files = ManagementFileAccess(
+    platform: () => widget.platform,
+    local: !_mobile,
+    fetch: (item, limit) => widget.client.attachmentContent(
+      item,
+      sessionId: _sessionId,
+      limit: limit,
+    ),
   );
   final _draft = TextEditingController();
   final _adapter = TextEditingController();
@@ -5140,157 +5150,161 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
 
   @override
   Widget build(BuildContext context) {
-    return Material(
-      color: Theme.of(context).colorScheme.surface,
-      elevation: _single || widget.page ? 0 : 12,
-      borderRadius: _single || widget.page ? null : BorderRadius.circular(12),
-      clipBehavior: _single || widget.page ? Clip.none : Clip.antiAlias,
-      child: Column(
-        children: [
-          if (_listed && !_sheet)
-            Padding(
-              padding: const EdgeInsets.only(left: 10, right: 2, top: 4),
-              child: Row(
-                children: [
-                  Icon(
-                    _mobile ? Icons.support_agent : Icons.smart_toy_outlined,
-                    size: 18,
-                  ),
-                  const SizedBox(width: 6),
-                  Expanded(
-                    child: Tooltip(
-                      message: managementText(context, 'Management Agent'),
-                      child: ManagementText(
-                        'Management Agent',
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        style: Theme.of(context).textTheme.titleMedium,
+    return ManagementFileScope(
+      access: _files,
+      child: Material(
+        color: Theme.of(context).colorScheme.surface,
+        elevation: _single || widget.page ? 0 : 12,
+        borderRadius: _single || widget.page ? null : BorderRadius.circular(12),
+        clipBehavior: _single || widget.page ? Clip.none : Clip.antiAlias,
+        child: Column(
+          children: [
+            if (_listed && !_sheet)
+              Padding(
+                padding: const EdgeInsets.only(left: 10, right: 2, top: 4),
+                child: Row(
+                  children: [
+                    Icon(
+                      _mobile ? Icons.support_agent : Icons.smart_toy_outlined,
+                      size: 18,
+                    ),
+                    const SizedBox(width: 6),
+                    Expanded(
+                      child: Tooltip(
+                        message: managementText(context, 'Management Agent'),
+                        child: ManagementText(
+                          'Management Agent',
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: Theme.of(context).textTheme.titleMedium,
+                        ),
                       ),
                     ),
-                  ),
-                  _refreshButton(),
-                  if (!_mobile)
-                    IconButton(
-                      tooltip: managementText(context, 'Settings'),
-                      onPressed: _busy
-                          ? null
-                          : () {
-                              _place.remember();
-                              _place.restoring = true;
-                              setState(() {
-                                _settings = !_settings;
-                                _showReceiptArchive = false;
-                              });
-                              _probeEpoch++;
-                              _probeTimer?.cancel();
-                              if (_settings)
-                                unawaited(_run(_loadPreferences));
-                              else
-                                _restoreScroll();
-                            },
-                      icon: const Icon(Icons.settings_outlined, size: 18),
-                    ),
-                  ..._panelButtons(),
-                ],
+                    _refreshButton(),
+                    if (!_mobile)
+                      IconButton(
+                        tooltip: managementText(context, 'Settings'),
+                        onPressed: _busy
+                            ? null
+                            : () {
+                                _place.remember();
+                                _place.restoring = true;
+                                setState(() {
+                                  _settings = !_settings;
+                                  _showReceiptArchive = false;
+                                });
+                                _probeEpoch++;
+                                _probeTimer?.cancel();
+                                if (_settings)
+                                  unawaited(_run(_loadPreferences));
+                                else
+                                  _restoreScroll();
+                              },
+                        icon: const Icon(Icons.settings_outlined, size: 18),
+                      ),
+                    ..._panelButtons(),
+                  ],
+                ),
               ),
-            ),
-          if (_mobile && !_canRead)
-            const Padding(
-              padding: EdgeInsets.all(6),
-              child: ManagementText('Disconnected · cached history only'),
-            ),
-          if (_mobile && _canRead && !_canControl)
-            const Padding(
-              padding: EdgeInsets.all(6),
-              child: ManagementText('Read-only access'),
-            ),
-          if (_busy &&
-              (_sessionId == null || _memory.outgoing(_sessionId!) == null))
-            const LinearProgressIndicator(minHeight: 2),
-          if (_error != null)
-            Padding(
-              padding: const EdgeInsets.all(6),
-              child: Text(
-                managementText(context, _error!),
-                style: TextStyle(color: Theme.of(context).colorScheme.error),
+            if (_mobile && !_canRead)
+              const Padding(
+                padding: EdgeInsets.all(6),
+                child: ManagementText('Disconnected · cached history only'),
               ),
-            ),
-          if (_syncWarning != null)
-            Padding(
-              padding: const EdgeInsets.all(6),
-              child: Text(
-                managementText(context, _syncWarning!),
-                style: Theme.of(context).textTheme.bodySmall,
+            if (_mobile && _canRead && !_canControl)
+              const Padding(
+                padding: EdgeInsets.all(6),
+                child: ManagementText('Read-only access'),
               ),
-            ),
-          if (_listed && _memory.pendingCreate != null)
-            const Padding(
-              padding: EdgeInsets.all(6),
-              child: ManagementText(
-                'Session creation is pending. Retry using the same session ID.',
+            if (_busy &&
+                (_sessionId == null || _memory.outgoing(_sessionId!) == null))
+              const LinearProgressIndicator(minHeight: 2),
+            if (_error != null)
+              Padding(
+                padding: const EdgeInsets.all(6),
+                child: Text(
+                  managementText(context, _error!),
+                  style: TextStyle(color: Theme.of(context).colorScheme.error),
+                ),
               ),
-            ),
-          if (_listed && !_sheet) const Divider(height: 1),
-          if (_gone && !_listed)
-            const Expanded(child: _GoneChat())
-          else if (_settings)
-            Expanded(
-              child: SingleChildScrollView(
-                padding: const EdgeInsets.all(12),
-                child: _configuration(),
+            if (_syncWarning != null)
+              Padding(
+                padding: const EdgeInsets.all(6),
+                child: Text(
+                  managementText(context, _syncWarning!),
+                  style: Theme.of(context).textTheme.bodySmall,
+                ),
               ),
-            )
-          else
-            Expanded(
-              child: LayoutBuilder(
-                builder: (context, constraints) {
-                  if (_listed &&
-                      (widget.expanded || widget.page) &&
-                      constraints.maxWidth >= _twoPaneWidth) {
-                    return Row(
+            if (_listed && _memory.pendingCreate != null)
+              const Padding(
+                padding: EdgeInsets.all(6),
+                child: ManagementText(
+                  'Session creation is pending. Retry using the same session ID.',
+                ),
+              ),
+            if (_listed && !_sheet) const Divider(height: 1),
+            if (_gone && !_listed)
+              const Expanded(child: _GoneChat())
+            else if (_settings)
+              Expanded(
+                child: SingleChildScrollView(
+                  padding: const EdgeInsets.all(12),
+                  child: _configuration(),
+                ),
+              )
+            else
+              Expanded(
+                child: LayoutBuilder(
+                  builder: (context, constraints) {
+                    if (_listed &&
+                        (widget.expanded || widget.page) &&
+                        constraints.maxWidth >= _twoPaneWidth) {
+                      return Row(
+                        children: [
+                          _sidebar(),
+                          const VerticalDivider(width: 1),
+                          Expanded(
+                            child: _inRoom
+                                ? _roomView(titled: true)
+                                : _gone
+                                ? const _GoneChat()
+                                : _conversation(),
+                          ),
+                        ],
+                      );
+                    }
+                    final inlineSessionSelector =
+                        !_mobile &&
+                        !_inRoom &&
+                        !_single &&
+                        constraints.maxWidth >= 360 &&
+                        MediaQuery.textScalerOf(context).scale(14) <= 16 &&
+                        !_showSessions &&
+                        !_showReceiptArchive &&
+                        _record != null &&
+                        _cache != null;
+                    return Column(
                       children: [
-                        _sidebar(),
-                        const VerticalDivider(width: 1),
+                        if (!inlineSessionSelector && _listed)
+                          _sessionSelector(),
                         Expanded(
-                          child: _inRoom
-                              ? _roomView(titled: true)
+                          child: _showSessions
+                              ? _sidebar(compact: true)
+                              : _inRoom
+                              ? _roomView()
                               : _gone
                               ? const _GoneChat()
-                              : _conversation(),
+                              : _conversation(
+                                  inlineSessionSelector: inlineSessionSelector,
+                                ),
                         ),
                       ],
                     );
-                  }
-                  final inlineSessionSelector =
-                      !_mobile &&
-                      !_inRoom &&
-                      !_single &&
-                      constraints.maxWidth >= 360 &&
-                      MediaQuery.textScalerOf(context).scale(14) <= 16 &&
-                      !_showSessions &&
-                      !_showReceiptArchive &&
-                      _record != null &&
-                      _cache != null;
-                  return Column(
-                    children: [
-                      if (!inlineSessionSelector && _listed) _sessionSelector(),
-                      Expanded(
-                        child: _showSessions
-                            ? _sidebar(compact: true)
-                            : _inRoom
-                            ? _roomView()
-                            : _gone
-                            ? const _GoneChat()
-                            : _conversation(
-                                inlineSessionSelector: inlineSessionSelector,
-                              ),
-                      ),
-                    ],
-                  );
-                },
+                  },
+                ),
               ),
-            ),
-        ],
+          ],
+        ),
       ),
     );
   }
