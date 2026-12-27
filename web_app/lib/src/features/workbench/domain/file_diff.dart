@@ -24,6 +24,12 @@ sealed class DiffRow();
 
 class DiffDivider(final String text) extends DiffRow;
 
+/// Where the changes of the next file start.
+class DiffFileStart(final String path) extends DiffRow;
+
+/// Something to know about the changes of a file.
+class DiffNote(final String text) extends DiffRow;
+
 class DiffPair({required final DiffLine? left, required final DiffLine? right})
     extends DiffRow {
   bool get isChange => left?.kind == .removed || right?.kind == .added;

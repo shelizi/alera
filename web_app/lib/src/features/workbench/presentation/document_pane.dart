@@ -9,10 +9,12 @@ import 'package:alera_web/src/features/workbench/application/document_drafts.dar
 import 'package:alera_web/src/features/workbench/application/host_connection.dart';
 import 'package:alera_web/src/features/workbench/domain/workbench_place.dart';
 import 'package:alera_web/src/features/workbench/presentation/changes_pane.dart';
+import 'package:alera_web/src/features/workbench/presentation/commit_graph_pane.dart';
+import 'package:alera_web/src/features/workbench/presentation/committed_changes_pane.dart';
 import 'package:alera_web/src/features/workbench/presentation/document_editor.dart';
 import 'package:alera_web/src/features/workbench/presentation/document_text_view.dart';
 import 'package:alera_web/src/features/workbench/presentation/file_icon.dart';
-import 'package:alera_web/src/features/workbench/presentation/history_pane.dart';
+import 'package:alera_web/src/features/workbench/presentation/file_history_pane.dart';
 import 'package:alera_web/src/features/workbench/presentation/icon_action.dart';
 import 'package:alera_web/src/features/workbench/presentation/image_document.dart';
 import 'package:flutter/material.dart';
@@ -20,7 +22,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 /// One file of a workspace: its changes, or its text in an editor. Or a list of
-/// commits.
+/// commits, or all changes of one.
 class const DocumentPane({
   super.key,
   required final String runtimeId,
@@ -40,6 +42,13 @@ class const DocumentPane({
           runtimeId: runtimeId,
           workspaceId: workspaceId,
           path: document.path,
+          onOpen: onOpen,
+        )
+      : document.isWholeCommit
+      ? CommittedChangesPane(
+          runtimeId: runtimeId,
+          workspaceId: workspaceId,
+          document: document,
           onOpen: onOpen,
         )
       : document.isFile

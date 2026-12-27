@@ -5,6 +5,7 @@ import 'package:alera_web/src/app/localization/web_localizations.dart';
 import 'package:alera_web/src/app/theme/alera_web_tokens.dart';
 import 'package:alera_web/src/features/workbench/application/workbench_layout_controller.dart';
 import 'package:alera_web/src/features/workbench/application/workspace_history.dart';
+import 'package:alera_web/src/features/workbench/domain/graph_options.dart';
 import 'package:alera_web/src/features/workbench/domain/workbench_place.dart';
 import 'package:alera_web/src/features/workbench/presentation/commit_list.dart';
 import 'package:alera_web/src/features/workbench/presentation/icon_action.dart';
@@ -39,7 +40,7 @@ class const CommitsSection({
     final provider = workspaceHistoryProvider(
       runtimeId,
       workspaceId,
-      allBranches: false,
+      view: headHistory,
     );
     final history = open ? ref.watch(provider) : null;
     final shown = math.max<double>(
@@ -109,7 +110,6 @@ class const CommitsSection({
             child: CommitList(
               runtimeId: runtimeId,
               workspaceId: workspaceId,
-              allBranches: false,
               onOpen: onOpen,
               run: run,
             ),

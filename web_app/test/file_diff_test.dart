@@ -21,7 +21,8 @@ index 1..2 100644
 ''';
 
 String _show(DiffRow row) => switch (row) {
-  DiffDivider(:final text) => text,
+  DiffDivider(:final text) || DiffNote(:final text) => text,
+  DiffFileStart(:final path) => path,
   DiffPair(:final left, :final right) => [
     for (final line in [left, right])
       line == null

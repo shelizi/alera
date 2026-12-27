@@ -5,6 +5,7 @@ import 'package:alera_web/src/app/localization/web_language.dart';
 import 'package:alera_web/src/app/localization/web_localizations.dart';
 import 'package:alera_web/src/app/localization/web_strings.dart';
 import 'package:alera_web/src/features/workbench/domain/diff_options.dart';
+import 'package:alera_web/src/features/workbench/domain/merged_branches.dart';
 import 'package:alera_web/src/features/workbench/domain/pane_layout.dart';
 import 'package:alera_web/src/features/workbench/domain/source_control.dart';
 import 'package:alera_web/src/features/workbench/domain/workbench_command.dart';
@@ -86,6 +87,7 @@ void main() {
       for (final value in SourceControlAction.values) value.label,
       for (final value in DiffWhitespace.values) value.label,
       for (final value in PaneSide.values) value.label,
+      for (final value in MergedBranches.values) value.label,
       for (final value in FileAction.values) value.label,
       for (final value in SidebarAgentState.values) value.label,
       for (final value in MobileAgentFeedGroup.values) value.label,

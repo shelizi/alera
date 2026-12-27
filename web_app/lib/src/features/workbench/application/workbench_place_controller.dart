@@ -77,8 +77,8 @@ class WorkbenchPlaceController extends _$WorkbenchPlaceController {
   }
 
   /// Browsing replaces the file shown last, as a preview tab does, unless
-  /// [keepCurrent] says it has to stay. A list of commits neither replaces a
-  /// file nor is replaced by one.
+  /// [keepCurrent] says it has to stay. What is not about one file neither
+  /// replaces a file nor is replaced by one.
   void openDocument(
     String workspaceId,
     WorkbenchDocument document, {
@@ -87,14 +87,18 @@ class WorkbenchPlaceController extends _$WorkbenchPlaceController {
     final place = state;
     if (place == null || place.workspaceId != workspaceId) return;
     final documents = [...place.documents];
-    if (!documents.contains(document)) {
+    final open = documents.indexOf(document);
+    if (open >= 0) {
+      // The branches may have new commits.
+      if (document.isComparison) documents[open] = document;
+    } else {
       final current = place.document == null
           ? -1
           : documents.indexOf(place.document!);
       if (keepCurrent ||
           current < 0 ||
-          document.history ||
-          documents[current].history) {
+          !document.isOneFile ||
+          !documents[current].isOneFile) {
         documents.add(document);
       } else {
         documents[current] = document;
@@ -123,7 +127,7 @@ class WorkbenchPlaceController extends _$WorkbenchPlaceController {
         tabId: place.tabId,
         documents: [
           for (final open in place.documents)
-            open == document && !open.history
+            open == document && open.isOneFile
                 ? .new(
                     path: open.path,
                     area: open.area,
@@ -147,6 +151,11 @@ class WorkbenchPlaceController extends _$WorkbenchPlaceController {
       for (final open in place.documents)
         if (open != document) open,
     ];
+    if (place.workspaceId case final workspaceId?) {
+      ref
+          .read(pageStateStoreProvider)
+          .write(changedFileKey(place.runtimeId, workspaceId, document), null);
+    }
     final wasCurrent = place.document == document;
     _go(
       .new(

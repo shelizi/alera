@@ -44,7 +44,7 @@ List<MenuEntry> workbenchTabMenu({
         onSelected: () => onPin(terminal),
       ),
     if (document != null &&
-        !document.history &&
+        document.isOneFile &&
         client.supportsWorkspaceGitFileHistory) ...[
       .new(
         label: 'View File History',
