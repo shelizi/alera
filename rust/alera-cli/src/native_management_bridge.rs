@@ -103,6 +103,7 @@ fn validate(value: &Value) -> Result<(u64, &str, &Value)> {
         ),
         "deleteBotSchedule" | "runBotSchedule" => (&["id"], false, false),
         "rooms" => (&[], false, false),
+        "roomRelations" => (&["messageId"], false, false),
         "roomMessages" => (
             &["projectId", "workspaceId", "beforeSequence", "limit"],
             false,
@@ -123,6 +124,7 @@ fn validate(value: &Value) -> Result<(u64, &str, &Value)> {
             (&["messageId"], false, false)
         }
         "markRoomRead" => (&["projectId", "sequence"], false, false),
+        "setRoomLiveReplies" => (&["live"], false, false),
         "setRoomLead" => (&["projectId", "botId"], false, false),
         "saveRoomLead" => (
             &["name", "instructions", "provider", "asksFirst", "model"],

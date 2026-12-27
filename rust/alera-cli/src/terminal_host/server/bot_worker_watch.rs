@@ -1,0 +1,220 @@
+//! Tells a Bot about two things no state of its worker shows: that nothing was
+//! heard from it for long, and that another Agent works in the same worktree.
+//! A failure here is only logged, like in `bot_worker_tracking`.
+use super::ServerActor;
+use crate::terminal_host::orchestration::agent_presence::AgentPresenceState;
+use alera_core::runtime::{
+    BotAssignment, BotAssignmentState, BotWake, BotWakeCause, USER_ASSIGNMENTS,
+};
+use anyhow::Result;
+use chrono::{DateTime, Duration, Utc};
+use serde_json::{json, Value};
+use std::collections::BTreeMap;
+
+/// Hooks fire when a tool starts and ends, so a long build is silent too.
+pub(super) const STALLED_AFTER: Duration = Duration::minutes(20);
+const MAX_OTHERS: usize = 10;
+const MAX_PROMPT_CHARS: usize = 120;
+
+impl ServerActor {
+    /// Every other Agent that is in the middle of a turn in this worktree.
+    pub(super) fn agents_at_work_beside(
+        &self,
+        workspace: &str,
+        handle: Option<&str>,
+    ) -> Vec<Value> {
+        let mut found: Vec<_> = self
+            .sessions
+            .iter()
+            .filter(|(id, session)| {
+                session.workspace_id == workspace
+                    && session.running()
+                    && Some(id.as_str()) != handle
+            })
+            .filter_map(|(id, session)| {
+                let seen = self.agent_presence.get(id)?;
+                (seen.state != AgentPresenceState::Done).then(|| {
+                    let prompt = seen.prompt.split_whitespace().collect::<Vec<_>>().join(" ");
+                    json!({"handle":id,"tabId":session.tab_id,"agent":seen.agent_type,
+                        "state":seen.state.as_str(),
+                        "prompt":prompt.chars().take(MAX_PROMPT_CHARS).collect::<String>()})
+                })
+            })
+            .collect();
+        found.sort_by_key(|other| other["handle"].as_str().map(str::to_owned));
+        found.truncate(MAX_OTHERS);
+        found
+    }
+
+    /// Adds who else works there, if anyone does.
+    pub(super) fn show_agents_beside(
+        &self,
+        item: &mut Value,
+        workspace: &str,
+        handle: Option<&str>,
+    ) {
+        let others = self.agents_at_work_beside(workspace, handle);
+        if !others.is_empty() {
+            item["othersWorkingHere"] = json!(others);
+            item["sharedWorktreeNote"] = json!(
+                "Other Agents work in this worktree right now, so their changes can collide."
+            );
+        }
+    }
+
+    /// The last sign of life, or None when the worker is not silently at work.
+    fn last_progress(&self, item: &BotAssignment) -> Option<DateTime<Utc>> {
+        if item.state != BotAssignmentState::Running || item.waiting_since.is_some() {
+            return None;
+        }
+        let handle = item.session_id.as_deref()?;
+        let same = self.sessions.get(handle).is_some_and(|live| {
+            live.running() && Some(live.instance_id()) == item.session_instance
+        });
+        let mut last = item.updated_at.max(super::host_status::host_started_at());
+        match self.agent_presence.get(handle) {
+            Some(seen) if seen.state == AgentPresenceState::Working => {
+                last = last.max(seen.updated_at)
+            }
+            Some(_) => return None,
+            // A new Host has not heard from it yet.
+            None => {}
+        }
+        same.then_some(last)
+    }
+
+    /// Returns when to look again. Without work under way nothing is timed.
+    pub(super) async fn notice_stalled_workers(&self, now: DateTime<Utc>) -> Option<DateTime<Utc>> {
+        match self.find_stalled_workers(now).await {
+            Ok(next) => next,
+            Err(error) => {
+                tracing::warn!("silent workers were not looked for: {error}");
+                None
+            }
+        }
+    }
+
+    async fn find_stalled_workers(&self, now: DateTime<Utc>) -> Result<Option<DateTime<Utc>>> {
+        let store = &self.runtime_store;
+        let mut next: Option<DateTime<Utc>> = None;
+        for item in store.open_bot_assignments().await? {
+            if item.state != BotAssignmentState::Running
+                || item.bot_id == USER_ASSIGNMENTS
+                || !self.reports_automatically(&item.agent_type).await
+            {
+                continue;
+            }
+            let mut due = now + STALLED_AFTER;
+            if let Some(progress) = self.last_progress(&item) {
+                if now - progress >= STALLED_AFTER {
+                    store.note_stalled_bot_worker(&item, progress, now).await?;
+                } else {
+                    due = progress + STALLED_AFTER;
+                }
+            }
+            next = Some(next.map_or(due, |known| known.min(due)));
+        }
+        Ok(next)
+    }
+
+    /// A worker that starts where another Agent already works.
+    pub(super) async fn note_shared_start(&self, id: &str) {
+        let result: Result<()> = async {
+            let store = &self.runtime_store;
+            let Some(item) = store.bot_assignment(id).await? else {
+                return Ok(());
+            };
+            let others = self.agents_at_work_beside(&item.workspace_id, item.session_id.as_deref());
+            if !others.is_empty() && item.bot_id != USER_ASSIGNMENTS {
+                store.note_shared_worktree(&[&item], Utc::now()).await?;
+            }
+            Ok(())
+        }
+        .await;
+        if let Err(error) = result {
+            tracing::warn!("a shared worktree was not noticed: {error}");
+        }
+    }
+
+    /// Call when the Agent in this Terminal begins a turn.
+    pub(super) async fn notice_shared_worktree(&self, handle: &str, now: DateTime<Utc>) {
+        let Some(workspace) = self
+            .sessions
+            .get(handle)
+            .map(|live| live.workspace_id.clone())
+        else {
+            return;
+        };
+        let others = self.agents_at_work_beside(&workspace, Some(handle));
+        if others.is_empty() {
+            return;
+        }
+        let result: Result<()> = async {
+            let open = self.runtime_store.open_bot_assignments().await?;
+            let mut by_bot: BTreeMap<&str, Vec<&BotAssignment>> = BTreeMap::new();
+            for item in &open {
+                let at_work = item.session_id.as_deref().is_some_and(|id| {
+                    id == handle || others.iter().any(|other| other["handle"] == id)
+                });
+                if at_work
+                    && item.workspace_id == workspace
+                    && item.state == BotAssignmentState::Running
+                    && item.bot_id != USER_ASSIGNMENTS
+                {
+                    by_bot.entry(&item.bot_id).or_default().push(item);
+                }
+            }
+            for (bot, items) in by_bot {
+                if self.runtime_store.note_shared_worktree(&items, now).await? {
+                    self.notice_bot_work(bot);
+                }
+            }
+            Ok(())
+        }
+        .await;
+        if let Err(error) = result {
+            tracing::warn!("a shared worktree was not noticed: {error}");
+        }
+    }
+
+    /// What the message to the Bot adds, or None when it has passed.
+    pub(super) async fn wake_detail(
+        &self,
+        wake: &BotWake,
+        item: &BotAssignment,
+        now: DateTime<Utc>,
+    ) -> Result<Option<String>> {
+        let store = &self.runtime_store;
+        match wake.cause {
+            BotWakeCause::Stalled => {
+                let silent = self
+                    .last_progress(item)
+                    .filter(|last| *last <= wake.created_at);
+                if silent.is_none() {
+                    store.consume_bot_wake(&wake.id).await?;
+                }
+                Ok(silent.map(|last| (now - last).num_minutes().to_string()))
+            }
+            BotWakeCause::Shared => {
+                let others =
+                    self.agents_at_work_beside(&item.workspace_id, item.session_id.as_deref());
+                if others.is_empty() {
+                    store.drop_bot_wake(&wake.id).await?;
+                    return Ok(None);
+                }
+                let names: Vec<_> = others
+                    .iter()
+                    .map(|other| {
+                        format!(
+                            "{} in tab {}",
+                            other["agent"].as_str().unwrap_or("Agent"),
+                            other["tabId"].as_str().unwrap_or_default()
+                        )
+                    })
+                    .collect();
+                Ok(Some(names.join(", ")))
+            }
+            _ => Ok(Some(String::new())),
+        }
+    }
+}

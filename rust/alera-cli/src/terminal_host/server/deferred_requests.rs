@@ -85,6 +85,12 @@ impl ServerActor {
             self.start_management_history_search(client_id, request_id, payload).await?;
             return Ok(true);
         }
+        if request_type == "managementMcp.call"
+            && payload["tool"].as_str().is_some_and(crate::management_work_mcp::is_lookup)
+        {
+            self.start_management_lookup(client_id, request_id, payload).await?;
+            return Ok(true);
+        }
         if request_type=="terminal.attach"
             && self.try_start_portable_attach(client_id,request_id,payload).await? {
             return Ok(true);

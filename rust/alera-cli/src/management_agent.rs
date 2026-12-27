@@ -125,8 +125,15 @@ struct State {
     turn: Option<String>,
     /// The message of the group chat that began this turn.
     answers: Option<String>,
+    /// The last message it read, whoever wrote it.
+    reads: Option<Value>,
+    /// What it said since the last tool, and the tool it uses.
+    words: String,
+    tool: Option<String>,
     waiting: VecDeque<joining::Waiting>,
     turn_started: Option<tokio::time::Instant>,
+    /// Until when the Agent may still say what the user could write next.
+    suggests_until: Option<tokio::time::Instant>,
     error: Option<String>,
     stage: &'static str,
     remote_error_code: Option<i64>,
@@ -166,7 +173,11 @@ impl State {
             mcp_discovered: false,
             turn: None,
             answers: None,
+            reads: None,
+            words: String::new(),
+            tool: None,
             waiting: VecDeque::new(),
+            suggests_until: None,
             turn_started: None,
             error: None,
             stage: "adapterInitialize",
@@ -193,6 +204,7 @@ impl State {
             value = json!({"kind":"omitted","reason":"eventTooLarge","originalBytes":bytes});
             bytes = serde_json::to_vec(&value).map_or(0, |v| v.len());
         }
+        self.follow_words(&value);
         self.last_activity = tokio::time::Instant::now();
         self.cursor += 1;
         self.event_bytes += bytes;
@@ -387,6 +399,8 @@ struct SessionPersistence {
     gate: Arc<tokio::sync::Mutex<()>>,
     choices: Option<PathBuf>,
     folder: PathBuf,
+    /// Only the group chat shows what the user may write next.
+    suggests: bool,
 }
 
 impl Run {
@@ -827,6 +841,7 @@ impl ManagementAgent {
                 gate: Arc::new(tokio::sync::Mutex::new(())),
                 choices,
                 folder,
+                suggests: self.kept.as_ref() == Some(&record.id),
             }),
             on_finished,
         )?;
@@ -1331,6 +1346,9 @@ async fn run_process(
         let result = async {
             let generation = state(&shared).generation.clone();
             let servers = management_mcp_servers(&shared, &cwd, provider)?;
+            if persistence.as_ref().is_some_and(|p| p.suggests) {
+                process.session.want_suggestions().await?;
+            }
             state(&shared).stage = if resume.is_some() {
                 "sessionLoad"
             } else {
@@ -1830,6 +1848,8 @@ async fn drive<R: AsyncRead + Unpin, W: AsyncWrite + Unpin>(
                     AcpEvent::Joined(at)=>state(shared).joined(at),
                     AcpEvent::PromptFinished{stop_reason}=>{
                         cancelling_until=None;
+                        let ended=stop_reason=="end_turn";
+                        {
                         let mut s=state(shared);
                         let turn=s.turn.clone();
                         if stop_reason != "end_turn" { s.actions.invalidate_pending(); }
@@ -1838,6 +1858,11 @@ async fn drive<R: AsyncRead + Unpin, W: AsyncWrite + Unpin>(
                         s.push(finished);
                         s.finish_turn();
                         s.next_turn();
+                        }
+                        if ended && persistence.is_some_and(|p|p.suggests) {
+                            state(shared).suggests_until=Some(tokio::time::Instant::now()+updates::SUGGESTION_WAIT);
+                        }
+                        if ended {timeout(WRITE_TIMEOUT,session.ask_suggestion()).await.map_err(|_|AcpError::Timeout)??;}
                     }
                     AcpEvent::PromptRejected{code}=>{
                         cancelling_until=None;
@@ -2416,6 +2441,7 @@ mod tests {
             gate: Arc::new(tokio::sync::Mutex::new(())),
             choices: None,
             folder: PathBuf::new(),
+            suggests: false,
         };
         flush_history(&shared, &persistence).await.unwrap();
         flush_history(&shared, &persistence).await.unwrap();
@@ -2643,6 +2669,7 @@ mod tests {
                     gate: Arc::new(tokio::sync::Mutex::new(())),
                     choices: None,
                     folder: PathBuf::new(),
+                    suggests: false,
                 };
 
                 let (client, adapter) = duplex(65536);

@@ -30,6 +30,8 @@ pub(crate) use bridge::{connect, Bridge};
 const VERSION_TIMEOUT: Duration = Duration::from_secs(10);
 /// Where a tested connection reports its kind of sign-in.
 pub(crate) const SIGN_IN: &str = "alera/signIn";
+/// Tells a program, before it starts, that suggestions are shown.
+pub(crate) const SUGGEST: &str = "alera/suggest";
 /// The stop reason of a message that became part of the turn before it.
 pub(crate) const JOINED: &str = "alera/joined";
 const MAX_TEXT: usize = 64 * 1024;

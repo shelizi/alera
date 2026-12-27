@@ -86,6 +86,10 @@ impl ServerActor {
                 option.category == "thought_level"
             }));
             let live = self.management_agent.named_status(&chat);
+            // Few Agents offer it. An app without it ignores the field.
+            lead["suggestion"] = live
+                .as_ref()
+                .map_or(Value::Null, |live| live["suggestion"].clone());
             lead["phase"] = json!(live.and_then(|live| live["phase"].as_str().map(str::to_owned)));
             lead["chatId"] = json!(chat);
             lead["provider"] = json!(provider);

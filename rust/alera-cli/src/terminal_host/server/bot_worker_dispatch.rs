@@ -1,6 +1,7 @@
 //! Starts the workers a management Agent hands tasks to. A worker of a Bot is
 //! recorded before it starts, so its Bot can be told about it later. Other
 //! management chats start workers without a record.
+use super::dispatch_profiles::dispatch_profile;
 use super::management_action_requests::{action_error, failed, uncertain};
 use super::ServerActor;
 use crate::management_actions::{ManagementAction, Outcome, WorkerTarget};
@@ -13,6 +14,15 @@ use alera_core::runtime::{
 use chrono::Utc;
 use serde_json::{json, Value};
 use std::collections::HashSet;
+
+/// A worker reads the words of the user as they are. "Let an Agent do this"
+/// made one start another Agent instead of doing the work.
+const FOR_YOU: &str = "\n\n[Alera] This task is yours. When the user asks here or later for an Agent or a worker to do something, you are that Agent: do the work yourself in this folder, do not start another Agent because of those words, and report when the work itself is finished.";
+
+/// The words of the user stay as they are.
+pub(super) fn worker_prompt(task: &str) -> String {
+    format!("{task}{FOR_YOU}")
+}
 
 /// What a Bot or the user is told when a worker may not start.
 pub(super) fn refusal(error: &anyhow::Error) -> String {
@@ -49,11 +59,8 @@ impl ServerActor {
         text: String,
     ) -> HostResult<Value> {
         let workspace = self.management_workspace_target(workspace_id).await?;
-        let profile = self
-            .runtime_store
-            .find_agent_profile(&profile_id)
-            .await
-            .map_err(|_| HostError::state("Agent profile unavailable."))?
+        let profile = dispatch_profile(&self.runtime_store, &profile_id)
+            .await?
             .ok_or_else(|| HostError::state("Configured Agent profile not found."))?;
         let chat = self
             .management_agent
@@ -72,7 +79,8 @@ impl ServerActor {
             profile_revision: profile.revision,
             profile_name: profile.name,
         };
-        self.management_agent
+        let mut proposal = self
+            .management_agent
             .propose_action(
                 generation,
                 ManagementAction::StartWorker {
@@ -81,7 +89,9 @@ impl ServerActor {
                     text,
                 },
             )
-            .map_err(action_error)
+            .map_err(action_error)?;
+        self.show_agents_beside(&mut proposal, workspace_id, None);
+        Ok(proposal)
     }
 
     pub(super) async fn start_management_worker(
@@ -102,9 +112,7 @@ impl ServerActor {
         {
             return failed("Workspace changed or is currently being mutated.");
         }
-        let profile = self
-            .runtime_store
-            .find_agent_profile(&target.profile_id)
+        let profile = dispatch_profile(&self.runtime_store, &target.profile_id)
             .await
             .ok()
             .flatten();
@@ -117,7 +125,7 @@ impl ServerActor {
         };
         // The action ID makes the launch idempotent.
         let request = json!({"workspaceId":workspace.workspace_id,"profileId":target.profile_id,
-            "prompt":text,"clientMutationId":id});
+            "prompt":worker_prompt(&text),"clientMutationId":id});
         let (Some(bot), Some(chat)) = (bot, chat) else {
             return match self.launch_agent_profile(Some(client_id), &request).await {
                 Ok(result) => self.started_worker(&workspace.workspace_id, &result),
@@ -145,8 +153,17 @@ impl ServerActor {
         {
             return failed(&refusal(&error));
         }
-        self.launch_recorded_worker(Some(client_id), &bot, id, target, &request)
-            .await
+        let about = self.message_behind(chat, None).await.unwrap_or_default();
+        let outcome = self
+            .launch_recorded_worker(Some(client_id), &bot, id, target, &request)
+            .await;
+        if let Some(about) = about {
+            match self.runtime_store.link_room_start(id, &about).await {
+                Ok(()) => self.notice_room(None),
+                Err(error) => tracing::warn!("a worker start names no message: {error}"),
+            }
+        }
+        outcome
     }
 
     /// Starts a worker whose record exists, and records how that went.
@@ -209,10 +226,16 @@ impl ServerActor {
                 tracing::warn!("a new worker is not watched: {error}");
             }
         }
+        if matches!(outcome, Outcome::Applied(_)) {
+            // The Bot reads it in the receipt, which settles this notice.
+            self.note_shared_start(id).await;
+        }
         if let Outcome::Applied(receipt) | Outcome::Failed(receipt) | Outcome::Uncertain(receipt) =
             &mut outcome
         {
             receipt["assignmentId"] = json!(id);
+            let session = receipt["sessionId"].as_str().map(str::to_owned);
+            self.show_agents_beside(receipt, &workspace.workspace_id, session.as_deref());
             receipt["reportsAutomatically"] = json!(reports);
             if !reports {
                 receipt["reportNote"] = json!("Status Hooks are off for this Agent, so its progress is not recorded. Read its Terminal to follow it.");

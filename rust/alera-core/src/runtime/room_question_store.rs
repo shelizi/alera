@@ -2,7 +2,9 @@
 //! question as text, so an app that knows no choices still shows all of it.
 use super::{
     bot_assignment_models::BotAssignment,
-    room_store::{find, post, prune, NewRoomMessage, RoomChat, RoomDelivery, RoomMessage},
+    room_store::{
+        find, origin_of, post, prune, NewRoomMessage, RoomChat, RoomDelivery, RoomMessage,
+    },
     store::format_timestamp,
     RuntimeStore,
 };
@@ -236,10 +238,11 @@ impl RuntimeStore {
         .execute(&mut *tx)
         .await?;
         let id = Uuid::new_v4().to_string();
+        let origin = origin_of(&mut tx, &item.id).await?;
         // The project may be gone while its worker still asks.
-        let added = sqlx::query("INSERT INTO roomMessages(id,projectId,workspaceId,author,authorId,authorName,text,assignmentId,createdAt) SELECT ?,?,?,'worker',?,?,?,?,? WHERE EXISTS(SELECT 1 FROM projects WHERE id=?)")
+        let added = sqlx::query("INSERT INTO roomMessages(id,projectId,workspaceId,author,authorId,authorName,text,replyTo,assignmentId,createdAt) SELECT ?,?,?,'worker',?,?,?,?,?,? WHERE EXISTS(SELECT 1 FROM projects WHERE id=?)")
             .bind(&id).bind(&item.project_id).bind(&item.workspace_id).bind(&item.id)
-            .bind(&item.profile_name).bind(written(items)).bind(&item.id)
+            .bind(&item.profile_name).bind(written(items)).bind(origin).bind(&item.id)
             .bind(format_timestamp(now)).bind(&item.project_id)
             .execute(&mut *tx).await?.rows_affected() == 1;
         if added {

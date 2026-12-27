@@ -392,6 +392,29 @@ pub fn canonical_agent_id(agent_type: &str) -> Option<&'static str> {
     agent_descriptor(agent_type).map(|descriptor| descriptor.id)
 }
 
+/// Whether the program keeps a prompt that is submitted while it works, and
+/// reads it within the turn or right after it. The others would lose the text
+/// or answer with an error, so a message to them waits. For `agy` a blocked
+/// executor is reported, and nothing is known about `fx`.
+pub fn reads_while_working(agent_type: &str) -> bool {
+    canonical_agent_id(agent_type).is_some_and(|id| {
+        matches!(
+            id,
+            "claude"
+                | "codex"
+                | "copilot"
+                | "cursor"
+                | "grok"
+                | "opencode"
+                | "opencode2"
+                | "vibe"
+                | "devin"
+                | "amp"
+                | "pi"
+        )
+    })
+}
+
 impl AgentDescriptor {
     fn matches(&self, agent_type: &str) -> bool {
         self.id == agent_type || self.aliases.contains(&agent_type)

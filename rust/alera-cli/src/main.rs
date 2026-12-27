@@ -44,6 +44,7 @@ mod management_permission_review;
 mod management_actions;
 mod management_settings;
 mod management_mcp;
+mod management_work_mcp;
 #[cfg(test)]
 mod managed_workspace_removal_tests;
 #[cfg(test)]

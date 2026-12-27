@@ -169,6 +169,14 @@ async fn a_worker_that_cannot_start_is_recorded_as_failed() {
     }
 }
 
+#[test]
+fn a_worker_hears_that_it_is_the_agent_the_user_means() {
+    let task = "/plan 請派一個 Agent 做這件事";
+    let prompt = super::bot_worker_dispatch::worker_prompt(task);
+    let added = prompt.strip_prefix(task).unwrap();
+    assert!(added.contains("you are that Agent: do the work yourself"));
+}
+
 #[tokio::test]
 async fn no_worker_starts_without_its_record() {
     let mut fixture = Fixture::new(true).await;

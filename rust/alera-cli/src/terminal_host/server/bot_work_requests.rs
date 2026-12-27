@@ -1,11 +1,12 @@
 //! What Bots and the desktop apps can see and decide about workers.
 use super::bot_wake_queue::{today, MAX_WAKES};
+use super::bot_work_tools::requirements;
 use super::management_action_requests::action_error;
 use super::room_worker_start::stop_key;
 use super::ServerActor;
 use crate::terminal_host::host_error::{HostError, HostResult};
 use alera_core::runtime::{
-    BotAssignment, BotAssignmentAccepter, BotAssignmentEvent, BotAssignmentState,
+    BotAssignment, BotAssignmentAccepter, BotAssignmentEvent, BotAssignmentState, BotProgress,
     MAX_ACTIVE_BOT_ASSIGNMENTS,
 };
 use anyhow::Result;
@@ -107,10 +108,20 @@ impl ServerActor {
             .bot_assignments(&bot)
             .await
             .map_err(stored)?;
+        let progress = self
+            .runtime_store
+            .bot_progress(&bot)
+            .await
+            .map_err(stored)?;
         let items: Vec<_> = all
             .iter()
             .take(MAX_LISTED)
-            .map(|item| for_bot(item, false))
+            .map(|item| {
+                let mut value = for_bot(item, false);
+                value["progress"] = json!(progress.get(&item.id));
+                self.show_neighbours(&mut value, item);
+                value
+            })
             .collect();
         Ok(json!({"kind":"assignments","items":items,"total":all.len()}))
     }
@@ -126,7 +137,35 @@ impl ServerActor {
             .consume_bot_assignment_wakes(id)
             .await
             .map_err(stored)?;
-        Ok(json!({"kind":"assignment","assignment":for_bot(&item, true)}))
+        let mut value = for_bot(&item, true);
+        let all = self
+            .runtime_store
+            .bot_requirements(id)
+            .await
+            .map_err(stored)?;
+        value["requirements"] = json!(requirements(&all));
+        value["progress"] = json!(self.progress(&item).await?);
+        self.show_neighbours(&mut value, &item);
+        Ok(json!({"kind":"assignment","assignment":value}))
+    }
+
+    async fn progress(&self, item: &BotAssignment) -> HostResult<Option<BotProgress>> {
+        let mut all = self
+            .runtime_store
+            .bot_progress(&item.bot_id)
+            .await
+            .map_err(stored)?;
+        Ok(all.remove(&item.id))
+    }
+
+    /// Only work that goes on can collide with other work.
+    fn show_neighbours(&self, value: &mut Value, item: &BotAssignment) {
+        if matches!(
+            item.state,
+            BotAssignmentState::Running | BotAssignmentState::NeedsInput
+        ) {
+            self.show_agents_beside(value, &item.workspace_id, item.session_id.as_deref());
+        }
     }
 
     pub(super) async fn accept_own_assignment(
@@ -139,7 +178,9 @@ impl ServerActor {
         let item = self
             .accept(id, BotAssignmentAccepter::Bot, evidence)
             .await?;
-        Ok(json!({"kind":"assignment","assignment":for_bot(&item, false)}))
+        let mut value = for_bot(&item, false);
+        value["progress"] = json!(self.progress(&item).await?);
+        Ok(json!({"kind":"assignment","assignment":value}))
     }
 
     async fn accept(

@@ -29,6 +29,9 @@ mod history_page;
 mod input_queue;
 mod instance_state;
 mod io_threads;
+
+/// Part of the error of a management input that never reached the Terminal.
+pub(crate) const NOT_TYPED: &str = "revoked before paste";
 mod line_checkpoint;
 mod mode_tracker;
 mod output_backpressure;

@@ -67,9 +67,13 @@ impl ServerActor {
         payload: &Value,
     ) -> HostResult<Value> {
         if super::management_session_requests::is_session_request(request_type) {
-            return self
+            let answer = self
                 .handle_management_session_request(request_type, payload)
                 .await;
+            if request_type == "managementAgent.switchAgent" && answer.is_ok() {
+                self.follow_lead_change();
+            }
+            return answer;
         }
         if super::bot_work_requests::is_bot_work_request(request_type) {
             return self.handle_bot_work_request(request_type, payload).await;
@@ -318,6 +322,7 @@ impl ServerActor {
                         "Invalid management configuration request.",
                     ));
                 }
+                self.follow_lead_change();
                 self.management_agent.set_config_option(
                     required(payload, "generation")?,
                     required(payload, "configId")?,

@@ -43,6 +43,12 @@ use crate::terminal_host::runtime_build_info;
 
 use super::ServerActor;
 
+/// Asked once when the Host starts, which fixes the time.
+pub(super) fn host_started_at() -> chrono::DateTime<chrono::Utc> {
+    static STARTED: std::sync::OnceLock<chrono::DateTime<chrono::Utc>> = std::sync::OnceLock::new();
+    *STARTED.get_or_init(chrono::Utc::now)
+}
+
 /// Identity of the exact Host process, invalidated on replacement.
 pub(super) fn app_quit_instance() -> &'static str {
     static INSTANCE: std::sync::OnceLock<String> = std::sync::OnceLock::new();

@@ -1,0 +1,219 @@
+use super::bot_work_requests_tests::tool;
+use super::bot_worker_dispatch_tests::Fixture;
+use super::bot_worker_tracking_tests::{hook, working};
+use crate::management_work_mcp::WorkRequest;
+use alera_core::runtime::{BotAssignment, RoomDelivery};
+use chrono::Utc;
+use serde_json::{json, Value};
+
+const NATIVE: &str = "2807512d-f440-4f4d-a575-f5763d2e0bfc";
+
+/// A followed Agent, because its assignment has an ID like a real one.
+async fn followed() -> (Fixture, BotAssignment) {
+    let mut fixture = working("claude").await;
+    let store = fixture.actor.runtime_store.clone();
+    sqlx::query("DELETE FROM botAssignments")
+        .execute(store.pool())
+        .await
+        .unwrap();
+    hook(&mut fixture, "claude", NATIVE, "UserPromptSubmit", "").await;
+    let target = json!({"workspaceId":"workspace","tabId":"tab-recipient","handle":"recipient"});
+    let agent = tool(&mut fixture, "alera.follow_agent", target)
+        .await
+        .unwrap();
+    let id = agent["assignmentId"].as_str().unwrap();
+    let item = store.bot_assignment(id).await.unwrap().unwrap();
+    (fixture, item)
+}
+
+/// Stored without being typed, so it still waits.
+async fn queue(fixture: &Fixture, item: &BotAssignment, text: &str) -> String {
+    let store = &fixture.actor.runtime_store;
+    let sent = store
+        .post_bot_instruction("Scout", item, text, None, Utc::now())
+        .await;
+    sent.unwrap().id
+}
+
+fn texts(items: &Value) -> Vec<&str> {
+    let items = items.as_array().unwrap();
+    items
+        .iter()
+        .map(|item| item["text"].as_str().unwrap())
+        .collect()
+}
+
+#[tokio::test]
+async fn a_bot_sees_moves_and_takes_back_what_still_waits() {
+    let (mut fixture, item) = followed().await;
+    let one = queue(&fixture, &item, "one").await;
+    let two = queue(&fixture, &item, "two").await;
+    let three = queue(&fixture, &item, "three").await;
+    let list = tool(&mut fixture, "alera.list_sent_messages", json!({}))
+        .await
+        .unwrap();
+    assert_eq!(texts(&list["items"]), ["one", "two", "three"]);
+    assert_eq!(list["items"][0]["deliveryStatus"], "queued");
+
+    let order = json!({"assignmentId":item.id,"messageIds":[three,one]});
+    let moved = tool(&mut fixture, "alera.reorder_sent_messages", order.clone())
+        .await
+        .unwrap();
+    assert_eq!(moved["changed"], true);
+    assert_eq!(texts(&moved["queued"]), ["three", "two", "one"]);
+
+    let gone = tool(
+        &mut fixture,
+        "alera.cancel_sent_message",
+        json!({"messageId":two}),
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        (&gone["cancelled"], &gone["deliveryStatus"]),
+        (&json!(true), &json!("cancelled"))
+    );
+    let store = fixture.actor.runtime_store.clone();
+    store
+        .move_room_message(
+            &three,
+            RoomDelivery::Queued,
+            RoomDelivery::Failed,
+            Some("It closed."),
+        )
+        .await
+        .unwrap();
+    let late = tool(
+        &mut fixture,
+        "alera.cancel_sent_message",
+        json!({"messageId":three}),
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        (&late["cancelled"], &late["reason"]),
+        (&json!(false), &json!("It closed."))
+    );
+    let same = tool(&mut fixture, "alera.reorder_sent_messages", order)
+        .await
+        .unwrap();
+    assert_eq!(same["changed"], false);
+
+    // The tool for Agent messages knows the ID too, without a workspace.
+    let request =
+        json!({"generation":fixture.generation,"capability":fixture.token,"messageId":three});
+    let status = fixture
+        .actor
+        .handle_mcp_agent_request(2, "agentControl.messageStatus", &request)
+        .await
+        .unwrap();
+    assert_eq!(
+        (&status["deliveryStatus"], &status["reason"]),
+        (&json!("failed"), &json!("It closed."))
+    );
+    assert_eq!(status["completionConfirmed"], false);
+
+    // Nothing of another Bot is shown or changed.
+    let mut other = item.clone();
+    other.bot_id = "other".into();
+    let foreign = queue(&fixture, &other, "foreign").await;
+    let foreign = json!({"messageId":foreign});
+    assert!(tool(&mut fixture, "alera.cancel_sent_message", foreign)
+        .await
+        .is_err());
+    let list = tool(&mut fixture, "alera.list_sent_messages", json!({}))
+        .await
+        .unwrap();
+    assert!(!texts(&list["items"]).contains(&"foreign"));
+}
+
+#[tokio::test]
+async fn an_assignment_shows_each_requirement_and_who_checked_it() {
+    let (mut fixture, item) = followed().await;
+    let second = queue(&fixture, &item, "Add a test").await;
+    hook(&mut fixture, "claude", NATIVE, "Stop", "All done").await;
+    let read = json!({"assignmentId":item.id});
+    let seen = tool(&mut fixture, "alera.get_assignment", read.clone())
+        .await
+        .unwrap();
+    let all = &seen["assignment"]["requirements"];
+    assert_eq!(texts(all), [item.task.as_str(), "Add a test"]);
+    assert_eq!(
+        (&all[0]["state"], &all[1]["state"]),
+        (&json!("notStarted"), &json!("notStarted"))
+    );
+    assert_eq!(all[1]["messageId"], second);
+
+    let done =
+        json!({"assignmentId":item.id,"requirementId":second,"state":"done","note":"Ran it"});
+    tool(&mut fixture, "alera.set_requirement_state", done)
+        .await
+        .unwrap();
+    let list = tool(&mut fixture, "alera.list_assignments", json!({}))
+        .await
+        .unwrap();
+    let progress = &list["items"][0]["progress"];
+    assert_eq!(
+        (&progress["total"], &progress["done"]),
+        (&json!(2), &json!(1))
+    );
+    let wrong = json!({"assignmentId":item.id,"requirementId":NATIVE,"state":"done"});
+    assert!(tool(&mut fixture, "alera.set_requirement_state", wrong)
+        .await
+        .is_err());
+}
+
+async fn look(fixture: &Fixture, request: WorkRequest) -> Value {
+    let task = fixture
+        .actor
+        .management_lookup(&fixture.generation, request)
+        .await;
+    task.unwrap()().unwrap()
+}
+
+#[tokio::test]
+async fn changes_and_health_say_only_what_is_known() {
+    let (mut fixture, item) = followed().await;
+    let changes = || WorkRequest::Changes {
+        assignment_id: item.id.clone(),
+    };
+    let plain = look(&fixture, changes()).await;
+    assert_eq!(
+        (&plain["repository"], &plain["deployment"]),
+        (&json!(false), &json!("unknown"))
+    );
+
+    let folder = fixture.dir.path().join("project");
+    git2::Repository::init(&folder).unwrap();
+    std::fs::write(folder.join("new.txt"), "new").unwrap();
+    hook(&mut fixture, "claude", NATIVE, "Stop", "12 tests pass").await;
+    let found = look(&fixture, changes()).await;
+    assert_eq!(found["git"]["uncommittedFiles"][0]["path"], "new.txt");
+    assert_eq!(
+        (&found["committed"], &found["pushState"]),
+        (&json!(false), &json!("noCommits"))
+    );
+    assert_eq!(
+        (&found["workerReport"], &found["tests"]["verified"]),
+        (&json!("12 tests pass"), &json!(false))
+    );
+    let foreign = WorkRequest::Changes {
+        assignment_id: NATIVE.into(),
+    };
+    assert!(fixture
+        .actor
+        .management_lookup(&fixture.generation, foreign)
+        .await
+        .is_err());
+
+    let client = fixture.actor.clients.get_mut(&1).unwrap();
+    client.app_version = Some("Classic 1.2.0".into());
+    let health = look(&fixture, WorkRequest::Health).await;
+    assert_eq!(
+        health["connectedApps"],
+        json!([{"kind":"desktop","version":"Classic 1.2.0"}])
+    );
+    assert_eq!(health["terminals"]["agents"]["done"], 1);
+    assert_eq!(health["relay"]["state"], "disabled");
+    assert!(health["host"]["uptimeSeconds"].is_i64() || health["host"]["uptimeSeconds"].is_u64());
+}

@@ -197,6 +197,7 @@ impl ServerActor {
             .filter(|entry| entry.state == normalized.state)
             .map(|entry| entry.state_started_at)
             .unwrap_or(now);
+        let previous_state = previous.map(|entry| entry.state);
         let was_busy = previous.is_some_and(|entry| entry.state != AgentPresenceState::Done);
         let previous_report = previous.and_then(|entry| {
             entry
@@ -253,6 +254,20 @@ impl ServerActor {
                 seed,
             )
             .await;
+        // The group chat shows whether a worker is busy right now.
+        if previous_state != Some(normalized.state)
+            && matches!(
+                self.bot_worker(&event.terminal_session_id).await,
+                Ok(Some(_))
+            )
+        {
+            self.notice_room(None);
+        }
+        if normalized.state == AgentPresenceState::Working
+            && identity.effective_agent_type == event.agent_type
+        {
+            self.read_worker_step(&event).await;
+        }
         // Retain raw work reports even when presence is cleared on SessionEnd
         // or the Host restarts. Never checkpoint an inherited or interrupted reply.
         if identity.effective_agent_type == event.agent_type {

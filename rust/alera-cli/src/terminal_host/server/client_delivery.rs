@@ -63,6 +63,7 @@ impl ServerActor {
             client.binary_frames = binary_frames;
             if client.kind == ClientKind::Local {
                 client.local_role = local_role;
+                client.app_version = app_version(payload);
             }
         }
         self.cancel_shutdown_timer();
@@ -207,6 +208,14 @@ impl ServerActor {
     }
 }
 
+/// Optional and only shown, so anything unusual is left out.
+fn app_version(payload: &Value) -> Option<String> {
+    let version = payload.get("appVersion")?.as_str()?.trim();
+    let plain = |c: char| c.is_ascii_alphanumeric() || " .+-_()".contains(c);
+    (!version.is_empty() && version.len() <= 64 && version.chars().all(plain))
+        .then(|| version.to_owned())
+}
+
 fn requested_local_role(payload: &Value) -> LocalClientRole {
     match payload.get("clientKind").and_then(Value::as_str) {
         Some("app") => LocalClientRole::App,
@@ -217,6 +226,14 @@ fn requested_local_role(payload: &Value) -> LocalClientRole {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_app_may_say_its_version() {
+        let said = |version: &str| app_version(&json!({"appVersion":version}));
+        assert_eq!(said("Classic 1.2.0+7").as_deref(), Some("Classic 1.2.0+7"));
+        assert_eq!(said("1\n2"), None);
+        assert_eq!(app_version(&json!({"clientKind":"app"})), None);
+    }
 
     #[test]
     fn hello_roles_are_additive_and_absent_means_cli() {
@@ -372,6 +389,7 @@ mod tests {
                     mobile_device_name: None,
                     cloud_device_id: None,
                     relay_client_id: None,
+                    app_version: None,
                 },
             )]),
             mobile_prompt_file_uploads: HashMap::new(),

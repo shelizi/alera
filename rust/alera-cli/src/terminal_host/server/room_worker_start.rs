@@ -1,6 +1,7 @@
 //! Workers a person starts from a group chat, and messages that do not wait
 //! until a worker is free.
 use super::bot_worker_dispatch::refusal;
+use super::dispatch_profiles::{dispatch_profile, dispatch_profiles};
 use super::room_delivery::ROOM_GENERATION;
 use super::room_requests::{check_text, stored};
 use super::{ServerActor, ServerCommand};
@@ -60,10 +61,8 @@ impl ServerActor {
     pub(super) async fn room_start_choices(&self, project: Option<&str>) -> HostResult<Value> {
         let store = &self.runtime_store;
         let busy: Vec<String> = store.busy_assignment_workspaces().await.map_err(stored)?;
-        let agents: Vec<Value> = store
-            .list_agent_profiles()
-            .await
-            .map_err(stored)?
+        let agents: Vec<Value> = dispatch_profiles(store)
+            .await?
             .into_iter()
             .map(|agent| json!({"id":agent.id,"name":agent.name,"agentType":agent.agent_type}))
             .collect();
@@ -97,10 +96,8 @@ impl ServerActor {
         if workspace.project_id != request.project_id {
             return Err(HostError::state("Workspace not found in this project."));
         }
-        let profile = store
-            .find_agent_profile(&request.profile_id)
-            .await
-            .map_err(stored)?
+        let profile = dispatch_profile(&store, &request.profile_id)
+            .await?
             .ok_or_else(|| HostError::state("Configured Agent profile not found."))?;
         let free = self
             .mutation_queue
@@ -149,7 +146,7 @@ impl ServerActor {
                 profile_name: profile.name,
             };
             let launch = json!({"workspaceId":target.workspace.workspace_id,
-                "profileId":target.profile_id,"prompt":text});
+                "profileId":target.profile_id,"prompt":super::bot_worker_dispatch::worker_prompt(&text)});
             let outcome = self
                 .launch_recorded_worker(None, USER_ASSIGNMENTS, &id, &target, &launch)
                 .await;
@@ -183,8 +180,13 @@ impl ServerActor {
         Ok(message)
     }
 
-    /// Interrupts a busy worker, so a waiting message reaches it now.
-    pub(super) async fn send_room_message_now(&mut self, id: &str) -> HostResult<RoomMessage> {
+    /// Interrupts a busy worker, so a waiting message reaches it now. Only an
+    /// answer to what it shows may close that.
+    pub(super) async fn send_room_message_now(
+        &mut self,
+        id: &str,
+        answers: bool,
+    ) -> HostResult<RoomMessage> {
         use RoomDelivery::{Queued, Sending};
         let store = self.runtime_store.clone();
         let message = store
@@ -201,6 +203,12 @@ impl ServerActor {
         };
         let item = item.ok_or_else(|| HostError::state(GONE))?;
         let session = self.room_worker_input(&item).await?;
+        // The key that interrupts could also answer what it shows.
+        if !answers && self.agent_presence.asks_the_user(&session) {
+            return Err(HostError::state(
+                "The worker shows a question or an approval in its Terminal.",
+            ));
+        }
         if !store
             .move_room_message(id, Queued, Sending, None)
             .await

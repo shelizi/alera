@@ -172,6 +172,12 @@ impl ServerActor {
                 }
             }
             "agentControl.messageStatus" => {
+                if let Some(generation) = payload["generation"].as_str() {
+                    let id = agent_short(payload, "messageId", 128)?;
+                    if let Some(status) = self.sent_message_status(generation, &id).await {
+                        return Ok(status);
+                    }
+                }
                 if workspace.is_empty() {
                     return Err(HostError::format("An exact active workspaceId is required."));
                 }

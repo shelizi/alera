@@ -687,3 +687,24 @@ fn codex_reads_messages_while_it_works_or_starts_again() {
     assert_eq!(out.to_agent[0]["params"]["expectedTurnId"], "v");
     assert_eq!(out.to_agent[0]["params"]["input"][0]["text"], "Last");
 }
+
+#[test]
+fn claude_suggests_only_where_it_is_shown() {
+    let suggested =
+        json!({"type":"prompt_suggestion","suggestion":"Run the tests","session_id":"s"});
+    let (mut quiet, _) = claude(json!({}));
+    assert!(program(&mut quiet, suggested.clone()).to_client.is_empty());
+
+    let mut lead = claude::Claude::default();
+    host(&mut lead, json!({"id":1,"method":"initialize"}));
+    host(&mut lead, json!({"method":SUGGEST}));
+    let out = host(
+        &mut lead,
+        json!({"id":2,"method":"session/new","params":{"cwd":"x","mcpServers":[]}}),
+    );
+    assert_eq!(out.to_agent[0]["request"]["promptSuggestions"], true);
+    let out = program(&mut lead, suggested);
+    let update = &out.to_client[0]["params"]["update"];
+    assert_eq!(update["sessionUpdate"], "prompt_suggestion");
+    assert_eq!(update["suggestion"], "Run the tests");
+}

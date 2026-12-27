@@ -33,6 +33,9 @@ mod bot_assignment_store;
 #[cfg(test)]
 mod bot_assignment_store_tests;
 mod bot_followed_store;
+mod bot_requirement_store;
+#[cfg(test)]
+mod bot_requirement_store_tests;
 mod bot_wake_store;
 mod agent_activity_store;
 #[cfg(test)]
@@ -125,6 +128,7 @@ pub use bot_assignment_store::{
 };
 pub use agent_activity_store::{AgentActivity, AgentActivityMark, FinishedAgentTurn};
 pub use bot_wake_store::{BotWake, BotWakeCause, BotWakeState};
+pub use bot_requirement_store::{BotProgress, BotRequirement, BotRequirementState};
 pub use bot_followed_store::{FollowedTerminal, FOLLOWED_AGENT};
 pub use room_question_store::{check_room_questions, RoomOption, RoomQuestion, RoomQuestions};
 pub use room_store::{

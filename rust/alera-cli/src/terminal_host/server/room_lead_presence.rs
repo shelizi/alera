@@ -1,7 +1,9 @@
 //! Keeps the Agent of the group lead running, so it answers at once and its
 //! models are always known. Starting it sends nothing to it.
+use super::room_lead_changes::CONFIRM;
 use super::{ServerActor, ServerCommand};
 use anyhow::Result;
+use serde_json::Value;
 use std::time::Duration;
 use tokio::time::Instant;
 
@@ -20,6 +22,8 @@ pub(super) struct LeadPresence {
     /// Its conversation was given up, and the new one has not opened yet.
     renewed: bool,
     not_before: Option<Instant>,
+    /// The Agent and model the apps were told about last.
+    pub(super) shown: Option<Value>,
 }
 
 impl Drop for LeadPresence {
@@ -60,7 +64,7 @@ impl LeadPresence {
 }
 
 impl ServerActor {
-    fn look_at_lead_in(&mut self, wait: Duration) {
+    pub(super) fn look_at_lead_in(&mut self, wait: Duration) {
         let inbox = self.inbox.clone();
         let timer = tokio::spawn(async move {
             tokio::time::sleep(wait).await;
@@ -78,6 +82,13 @@ impl ServerActor {
         }
     }
 
+    /// It comes a moment after the answer.
+    pub(super) fn look_for_suggestion(&mut self) {
+        if self.management_agent.awaits_suggestion() {
+            self.look_at_lead_in(CONFIRM);
+        }
+    }
+
     /// Without an app or a phone the Host may still end by itself.
     fn lead_is_wanted(&self) -> bool {
         self.has_authenticated_clients()
@@ -90,6 +101,7 @@ impl ServerActor {
         if self.disposed || !self.rooms.enabled {
             return;
         }
+        self.show_lead_changes().await;
         if !self.lead_is_wanted() {
             return self.management_agent.keep_online(None);
         }
@@ -107,7 +119,20 @@ impl ServerActor {
             .await
             .map_err(|error| anyhow::anyhow!("{error}"))?;
         let lead = state.lead_bot_id.as_deref().and_then(|id| bots.bot(id));
-        let Some(lead) = lead.filter(|bot| !bot.archived) else {
+        // It is always there. An earlier version could archive it.
+        if let Some(id) = lead.filter(|bot| bot.archived).map(|bot| bot.id.clone()) {
+            self.runtime_store
+                .edit_management_bots(None, |all| {
+                    for bot in all.bots.iter_mut().filter(|bot| bot.id == id) {
+                        bot.archived = false;
+                    }
+                    Ok(())
+                })
+                .await?;
+            self.look_at_lead_in(Duration::ZERO);
+            return Ok(());
+        }
+        let Some(lead) = lead else {
             self.management_agent.keep_online(None);
             return Ok(());
         };
@@ -137,6 +162,12 @@ impl ServerActor {
                     self.rooms.lead.renewed = false;
                     if std::mem::take(&mut self.rooms.lead.starting) {
                         self.notice_room(None);
+                    }
+                    let live = live.as_ref();
+                    if live.is_some_and(|live| live["configChangePending"] == true) {
+                        self.look_at_lead_in(CONFIRM);
+                    } else {
+                        self.look_for_suggestion();
                     }
                 }
             }

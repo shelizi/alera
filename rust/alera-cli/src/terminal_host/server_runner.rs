@@ -122,6 +122,7 @@ pub async fn run_terminal_host_server(
     });
 
     let language_approvals = mobile_workspace_file_requests::LocalLanguageApprovals::load(&runtime_dir).await;
+    host_status::host_started_at();
     let mut actor = ServerActor {
         runtime_dir,
         control_file_path,

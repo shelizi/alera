@@ -62,6 +62,8 @@ pub(super) struct Claude {
     fresh: bool,
     choices: Choices,
     probing: bool,
+    /// Whether it says what the user may write next, a small extra request.
+    suggests: bool,
     turn: Option<Turn>,
     /// Messages the program has but did not read yet, oldest first.
     waiting: VecDeque<Turn>,
@@ -109,7 +111,11 @@ impl Claude {
         );
         arguments.push(self.session.clone());
         out.launch = Some(arguments);
-        self.ask(out, json!({"subtype":"initialize"}), Asked::Initialize);
+        let mut hello = json!({"subtype":"initialize"});
+        if self.suggests {
+            hello["promptSuggestions"] = json!(true);
+        }
+        self.ask(out, hello, Asked::Initialize);
     }
 
     fn opened(&mut self, out: &mut Outbox) {
@@ -561,6 +567,7 @@ impl Translator for Claude {
                     self.ask(out, json!({"subtype":"interrupt"}), Asked::Nothing);
                 }
             }
+            Some(super::SUGGEST) => self.suggests = true,
             Some(_) if !id.is_null() => out.refuse(&id, -32601, "Not supported"),
             Some(_) => {}
             None => self.decided(out, &id, &message["result"]["outcome"]),
@@ -583,6 +590,10 @@ impl Translator for Claude {
             Some("user") if message["isReplay"] == true => self.joined(out, &message["uuid"]),
             Some("user") if !helper => self.returned(out, &message),
             Some("result") => self.finished(out, &message),
+            Some("prompt_suggestion") if self.suggests => out.update(
+                &self.session,
+                crate::management_acp_transport::suggestion_update(&message["suggestion"]),
+            ),
             _ => {}
         }
     }

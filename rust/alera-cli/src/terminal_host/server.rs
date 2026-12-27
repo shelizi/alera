@@ -133,6 +133,7 @@ mod deferred_requests;
 #[cfg(test)]
 mod deferred_requests_tests;
 mod disconnect_reason;
+mod dispatch_profiles;
 mod dispatch_context_continuations;
 mod dispatch_context_install;
 #[cfg(test)]
@@ -168,10 +169,12 @@ mod room_delivery;
 #[cfg(test)]
 mod room_delivery_tests;
 mod room_lead;
+mod room_lead_changes;
 mod room_lead_options;
 mod room_lead_presence;
 #[cfg(test)]
 mod room_lead_tests;
+mod room_live_replies;
 mod room_prompt;
 mod room_questions;
 #[cfg(test)]
@@ -188,6 +191,14 @@ mod bot_work_requests_tests;
 mod bot_wake_queue_tests;
 mod bot_worker_dispatch;
 mod bot_worker_tracking;
+mod bot_worker_watch;
+#[cfg(test)]
+mod bot_worker_watch_tests;
+mod bot_work_tools;
+#[cfg(test)]
+mod bot_work_tools_tests;
+mod host_problems;
+mod management_lookups;
 #[cfg(test)]
 mod bot_worker_tracking_tests;
 #[cfg(test)]
@@ -367,6 +378,8 @@ struct ClientState {
     mobile_device_name: Option<String>,
     cloud_device_id: Option<String>,
     relay_client_id: Option<String>,
+    /// What a desktop app calls itself, when it says so.
+    app_version: Option<String>,
 }
 
 struct SshBootstrapJobState {
@@ -464,6 +477,7 @@ impl ServerActor {
                         mobile_device_name: None,
                         cloud_device_id: None,
                         relay_client_id: None,
+                        app_version: None,
                     },
                 );
             }
@@ -477,6 +491,9 @@ impl ServerActor {
             ServerCommand::LeadTick => self.keep_lead_online().await,
             ServerCommand::RoomWorkerInterrupted(id) => {
                 self.handle_room_worker_interrupted(&id).await
+            }
+            ServerCommand::RoomWorkerStep { assignment, text } => {
+                self.handle_room_worker_step(&assignment, &text).await
             }
             ServerCommand::BotWorkerStillWaiting(id) => {
                 self.handle_bot_worker_still_waiting(&id, chrono::Utc::now()).await
@@ -526,6 +543,9 @@ impl ServerActor {
             }
             ServerCommand::ManagementHistorySearchFinished {client_id,request_id,lease,revision,result} => {
                 self.finish_management_history_search(client_id,request_id,lease,revision,result).await;
+            }
+            ServerCommand::ManagementLookupFinished { client_id, request_id, lease, result } => {
+                self.finish_management_lookup(client_id, request_id, lease, result);
             }
             ServerCommand::PortableAttachPrepared {job,window} => {
                 self.finish_portable_attach(job,window).await;

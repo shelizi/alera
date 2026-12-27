@@ -274,7 +274,7 @@ async fn a_new_host_repeats_nothing() {
 }
 
 #[tokio::test]
-async fn a_worker_gets_a_message_when_it_is_free_and_answers_with_its_report() {
+async fn a_busy_worker_gets_a_message_at_once_and_answers_with_its_report() {
     let native = id();
     let mut fixture = working("claude").await;
     fixture.actor.rooms.enabled = true;
@@ -283,11 +283,9 @@ async fn a_worker_gets_a_message_when_it_is_free_and_answers_with_its_report() {
     let mut typed = session.capture_test_input();
     let worker = json!({"target":{"kind":"assignment","id":"assignment"}});
     let message = post(&mut fixture, "Add a test", worker).await.unwrap();
-    assert_eq!(state(&fixture, &message).await, Some(RoomDelivery::Queued));
-    assert!(typed().is_none());
-    hook(&mut fixture, "claude", &native, "Stop", "Fixed").await;
-    fixture.actor.handle_room_tick(Utc::now()).await;
     assert_eq!(state(&fixture, &message).await, Some(RoomDelivery::Sending));
+    let worker = &page(&mut fixture).await["assignments"][0];
+    assert_eq!(worker["activity"]["state"], "working");
 
     let (text, _) = typed().unwrap();
     assert!(String::from_utf8(text).unwrap().contains("Add a test"));
@@ -302,7 +300,8 @@ async fn a_worker_gets_a_message_when_it_is_free_and_answers_with_its_report() {
         state(&fixture, &message).await,
         Some(RoomDelivery::Delivered)
     );
-    hook(&mut fixture, "claude", &native, "UserPromptSubmit", "").await;
+    // The next tool does not disturb it.
+    hook(&mut fixture, "claude", &native, "PostToolUse", "").await;
     hook(&mut fixture, "claude", &native, "Stop", "Test added").await;
     let page = page(&mut fixture).await;
     let last = page["messages"].as_array().unwrap().last().unwrap();
@@ -316,6 +315,78 @@ async fn a_worker_gets_a_message_when_it_is_free_and_answers_with_its_report() {
     );
     assert_eq!(page["assignments"][0]["state"], "reported");
     assert_eq!(page["assignments"][0]["canBeTold"], true);
+}
+
+#[tokio::test]
+async fn every_message_names_what_it_came_from() {
+    let mut fixture = room().await;
+    let bot = json!({"target":{"kind":"bot","id":fixture.bot}});
+    let asked = post(&mut fixture, "Fix the build", bot.clone()).await.unwrap();
+    let chat = fixture.chat.clone();
+    let behind = fixture.actor.message_behind(&chat, None).await.unwrap();
+    assert_eq!(json!(behind), asked["id"]);
+    answer(&mut fixture, 1, Some("room"), "I started one.").await;
+    // Nothing is guessed after the turn.
+    assert_eq!(fixture.actor.message_behind(&chat, None).await.unwrap(), None);
+    let other = post(&mut fixture, "Hello", bot).await.unwrap();
+    let answered = page(&mut fixture).await["messages"][1].clone();
+    assert_eq!(answered["replyTo"], asked["id"]);
+    for id in [&asked["id"], &answered["id"]] {
+        let story = call(&mut fixture, "roomRelations", json!({"messageId":id}))
+            .await
+            .unwrap()["messages"]
+            .clone();
+        let ids: Vec<_> = story.as_array().unwrap().iter().map(|m| &m["id"]).collect();
+        assert_eq!(ids, [&asked["id"], &answered["id"]]);
+    }
+    let alone = json!({"messageId":other["id"]});
+    let alone = call(&mut fixture, "roomRelations", alone).await.unwrap();
+    assert_eq!(alone["messages"].as_array().unwrap().len(), 1);
+    let gone = json!({"messageId":id()});
+    assert!(call(&mut fixture, "roomRelations", gone).await.is_err());
+}
+
+#[tokio::test]
+async fn what_an_agent_says_on_the_way_shows_only_when_asked_for() {
+    let mut fixture = room().await;
+    let bot = json!({"target":{"kind":"bot","id":fixture.bot}});
+    let state = call(&mut fixture, "rooms", json!({})).await.unwrap();
+    assert_eq!(state["room"]["liveReplies"], false);
+    for (first, live) in [(1, false), (4, true)] {
+        let request = json!({"live":live});
+        call(&mut fixture, "setRoomLiveReplies", request)
+            .await
+            .unwrap();
+        post(&mut fixture, "Fix the build", bot.clone())
+            .await
+            .unwrap();
+        let state = call(&mut fixture, "rooms", json!({})).await.unwrap();
+        assert_eq!(state["room"]["live"].is_array(), live);
+        assert_eq!(state["room"]["live"][0]["text"] == "", live);
+        answer(&mut fixture, first, Some("room"), "Done.").await;
+    }
+}
+
+#[tokio::test]
+async fn the_lead_can_be_neither_archived_nor_deleted() {
+    let mut fixture = room().await;
+    let lead = json!({"projectId":"","botId":fixture.bot});
+    let bots = call(&mut fixture, "bots", json!({})).await.unwrap();
+    let mut archived = bots["bots"].clone();
+    archived[0]["archived"] = json!(true);
+    call(&mut fixture, "setRoomLead", lead).await.unwrap();
+    let bots = call(&mut fixture, "bots", json!({})).await.unwrap();
+    assert_eq!(bots["leadBotId"], json!(fixture.bot));
+    for wrong in [archived, json!([])] {
+        let request = json!({"expectedRevision":bots["revision"],"bots":wrong});
+        let refused = call(&mut fixture, "saveBots", request).await.unwrap_err();
+        assert!(refused.contains("The lead"), "{refused}");
+    }
+    let mut renamed = bots["bots"].clone();
+    renamed[0]["name"] = json!("Chief");
+    let request = json!({"expectedRevision":bots["revision"],"bots":renamed});
+    let saved = call(&mut fixture, "saveBots", request).await.unwrap();
+    assert_eq!(saved["bots"][0]["name"], "Chief");
 }
 
 #[tokio::test]
@@ -459,6 +530,10 @@ async fn send_now_interrupts_a_busy_worker_and_then_types() {
     let mut fixture = working("claude").await;
     fixture.actor.rooms.enabled = true;
     hook(&mut fixture, "claude", &native, "UserPromptSubmit", "").await;
+    // One that does not keep what is typed while it works.
+    let mut busy = fixture.actor.agent_presence.get("recipient").unwrap().clone();
+    busy.agent_type = "agy".into();
+    fixture.actor.agent_presence.update_full("recipient", busy);
     let session = fixture.actor.sessions.get_mut("recipient").unwrap();
     let mut typed = session.capture_test_input();
     let worker = json!({"target":{"kind":"assignment","id":"assignment"}});

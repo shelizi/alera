@@ -3,10 +3,11 @@
 //! leave it unknown but never sends it twice.
 use super::bot_chat_delivery::{waits_for_user, ChatDelivery, DeliveryProgress};
 use super::management_bot_requests::can_continue;
-use super::room_prompt::{compose, TurnReader};
+use super::room_prompt::{compose, TurnReader, ABOUT};
 use super::room_worker_start::AFTER_INTERRUPT;
 use super::{ServerActor, ServerCommand};
 use crate::management_actions::Outcome;
+use crate::terminal_host::session::NOT_TYPED;
 use alera_core::runtime::{
     BotAssignment, BotAssignmentState, ManagementBots, RoomAnswer, RoomChat, RoomDelivery,
     RoomMessage, RoomTargetKind,
@@ -23,6 +24,18 @@ const LOOK_AGAIN_AFTER: Duration = Duration::from_secs(30);
 const THREAD: usize = 6;
 const NEEDS_YOU: &str = "The Bot waits for your answer in its chat.";
 const BUSY_WORKER: &str = "Waits until the worker is free.";
+const ASKING_WORKER: &str = "Not sent yet: the worker shows a question or an approval in its Terminal. It is sent after you answered there.";
+
+/// Names a step after its place in the history.
+fn step_id(chat: &str, sequence: i64) -> String {
+    use sha2::{Digest, Sha256};
+    let digest = Sha256::digest(format!("{chat}:{sequence}"));
+    let mut bytes = [0; 16];
+    bytes.copy_from_slice(&digest[..16]);
+    uuid::Builder::from_random_bytes(bytes)
+        .into_uuid()
+        .to_string()
+}
 
 #[derive(Default)]
 pub(super) struct RoomCourier {
@@ -31,6 +44,7 @@ pub(super) struct RoomCourier {
     pub(super) keeps_host: bool,
     pub(super) opening: HashMap<String, ChatDelivery>,
     pub(super) lead: super::room_lead_presence::LeadPresence,
+    pub(super) live: super::room_live_replies::LiveReplies,
     timer: Option<tokio::task::JoinHandle<()>>,
 }
 
@@ -71,6 +85,9 @@ impl ServerActor {
                 Some(LOOK_AGAIN_AFTER)
             }
         };
+        self.show_live_replies().await;
+        self.show_lead_changes().await;
+        self.look_for_suggestion();
         self.rooms.keeps_host = watch.is_some();
         self.schedule_shutdown_if_idle();
         if let Some(timer) = self.rooms.timer.take() {
@@ -89,9 +106,10 @@ impl ServerActor {
     async fn carry_room_messages(&mut self, now: DateTime<Utc>) -> Result<bool> {
         let store = self.runtime_store.clone();
         let mut open = store.open_room_messages().await?;
+        let live = store.room_state().await?.live_replies;
         for chat in store.room_chats_with_news().await? {
-            if !self.is_in_turn(&chat.chat_id) || self.owes_a_reply(&chat, &open) {
-                self.post_room_turns(chat, &open, now).await?;
+            if live || !self.is_in_turn(&chat.chat_id) || self.owes_a_reply(&chat, &open) {
+                self.post_room_turns(chat, &open, live, now).await?;
             }
         }
         open = store.open_room_messages().await?;
@@ -214,6 +232,7 @@ impl ServerActor {
         &mut self,
         mut chat: RoomChat,
         open: &[RoomMessage],
+        live: bool,
         now: DateTime<Utc>,
     ) -> Result<()> {
         let store = self.runtime_store.clone();
@@ -241,6 +260,21 @@ impl ServerActor {
             for item in page["items"].as_array().into_iter().flatten() {
                 let sequence = item["sequence"].as_i64().unwrap_or_default();
                 let turn = reader.read(sequence, &item["event"]);
+                for step in reader.take_steps().into_iter().filter(|_| live) {
+                    let id = step_id(&chat.chat_id, step.until);
+                    let said = RoomAnswer {
+                        bot_name: bot_name.clone(),
+                        text: step.text,
+                        about: step.about,
+                    };
+                    let question = step.answers.as_deref();
+                    if store
+                        .post_room_step(&chat, &id, said, question, now)
+                        .await?
+                    {
+                        self.notice_room(None);
+                    }
+                }
                 for reply in reader.take_early() {
                     let answer = RoomAnswer {
                         bot_name: bot_name.clone(),
@@ -273,8 +307,10 @@ impl ServerActor {
                     text: turn.text,
                     about: turn.about,
                 });
+                let step = turn.step.map(|step| step_id(&chat.chat_id, step));
+                let step = step.as_deref();
                 let posted = store
-                    .post_room_answer(&chat, turn.until, answer, &answered, state, now)
+                    .post_room_answer(&chat, turn.until, answer, &answered, state, step, now)
                     .await?;
                 if !posted {
                     return Ok(());
@@ -471,7 +507,41 @@ impl ServerActor {
         }
     }
 
-    async fn tell_room_worker(&mut self, message: &RoomMessage, assignment: &str) -> Result<()> {
+    /// The message of the group chat because of which a Bot acts right now, for
+    /// what it does with `assignment` or with a new worker. None when nothing
+    /// says so for certain.
+    pub(super) async fn message_behind(
+        &self,
+        chat: &str,
+        assignment: Option<&str>,
+    ) -> Result<Option<String>> {
+        let Some(read) = self.management_agent.reads(chat) else {
+            return Ok(None);
+        };
+        if let Some(message) = read["message"].as_str() {
+            return Ok(Some(message.to_owned()));
+        }
+        if read["origin"] != "wake" {
+            return Ok(None);
+        }
+        let text = read["text"].as_str().unwrap_or_default();
+        let named: Vec<&str> = text
+            .lines()
+            .filter_map(|line| line.strip_prefix(ABOUT))
+            .collect();
+        let about = match (assignment, named.as_slice()) {
+            (Some(id), named) if named.contains(&id) => id,
+            (None, [only]) => only,
+            _ => return Ok(None),
+        };
+        self.runtime_store.last_room_event(about).await
+    }
+
+    pub(super) async fn tell_room_worker(
+        &mut self,
+        message: &RoomMessage,
+        assignment: &str,
+    ) -> Result<()> {
         use RoomDelivery::{Failed, Queued, Sending};
         let store = self.runtime_store.clone();
         let Some(item) = self.live_room_worker(assignment).await? else {
@@ -513,9 +583,15 @@ impl ServerActor {
             }
             return Ok(());
         }
-        // Refused while the Agent works or shows a question of its own.
+        // The Agent decides itself when it reads a message that comes while it
+        // works. One that asks something must not get it as the answer.
         let Ok(target) = self.capture_management_agent_input(workspace, tab, session) else {
-            return self.explain_room_message(message, BUSY_WORKER).await;
+            let why = if self.agent_presence.asks_the_user(session) {
+                ASKING_WORKER
+            } else {
+                BUSY_WORKER
+            };
+            return self.explain_room_message(message, why).await;
         };
         if !store
             .move_room_message(&message.id, Queued, Sending, None)
@@ -546,6 +622,8 @@ impl ServerActor {
             };
             let (next, problem) = match &error {
                 None => (RoomDelivery::Delivered, ""),
+                // Nothing was typed, so it can be tried again.
+                Some(error) if error.contains(NOT_TYPED) => (RoomDelivery::Queued, ""),
                 // The write may have stopped in the middle.
                 Some(error) => (RoomDelivery::Uncertain, error.as_str()),
             };

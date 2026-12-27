@@ -4,7 +4,7 @@ use std::sync::mpsc::Receiver;
 use std::sync::mpsc::{sync_channel, SyncSender};
 use std::sync::Arc;
 
-use super::{PtyEvent, PtyWrite};
+use super::{PtyEvent, PtyWrite, NOT_TYPED};
 
 const READ_CHUNK_BYTES: usize = 64 * 1024;
 // Each Windows PTY must apply backpressure rather than retaining an unlimited
@@ -163,7 +163,7 @@ pub(super) fn spawn_writer(
                     None
                 } else if management_permit.is_some_and(|permit| !permit.is_valid()) {
                     revoked = true;
-                    Some("Management input revoked before paste; no automatic replay.".into())
+                    Some(format!("Management input {NOT_TYPED}; no automatic replay."))
                 } else {
                     match writer_failure.as_ref() {
                         Some(message) => Some(message.clone()),

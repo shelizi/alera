@@ -80,7 +80,7 @@ pub(crate) fn catalog() -> Value {
         ("alera.list_workspaces","List active workspaces, or include archived ones.",json!({"projectId":{"type":"string"},"includeArchived":{"type":"boolean","default":false}}),vec![]),
         ("alera.list_tabs","List persisted tabs in the exact active workspace (does not open or read tab content).",json!({"workspaceId":{"type":"string","minLength":1}}),vec!["workspaceId"]),
         ("alera.list_terminals","List live Host terminal metadata across workspaces, including Agent state when available. No terminal output or input.",json!({"workspaceId":{"type":"string"}}),vec![]),
-        ("alera.list_agent_profiles","List configured Agent profile identities and launch modes. Private commands and prompts are excluded.",json!({}),vec![]),
+        ("alera.list_agent_profiles","List the Agents that can be given work: the saved profiles, and every other Agent CLI installed on this computer, whose id starts with installed:. Pass the id as profileId. Private commands and prompts are excluded.",json!({}),vec![]),
     ];
     let mut tools=descriptions.into_iter().map(|(name,description,extra,required)|{
         let mut properties=json!({
@@ -94,6 +94,7 @@ pub(crate) fn catalog() -> Value {
             "annotations":{"readOnlyHint":true,"destructiveHint":false}})
     }).collect::<Vec<_>>();
     tools.extend(extra_catalog());
+    tools.extend(crate::management_work_mcp::catalog());
     tools.retain(|tool| !shared_tool(tool["name"].as_str().unwrap_or_default()));
     for mut tool in crate::mcp::tool_definitions() {
         let name = tool["name"].as_str().unwrap_or_default().to_owned();
@@ -229,6 +230,7 @@ pub(crate) enum ExtraRequest {
         assignment_id: String,
         evidence: String,
     },
+    Work(crate::management_work_mcp::WorkRequest),
 }
 
 fn extra_catalog() -> Vec<Value> {
@@ -256,13 +258,13 @@ fn extra_catalog() -> Vec<Value> {
                 "required":["path","value"],"additionalProperties":false}}}),&["changes"],false),
         schema("alera.propose_open_terminal","Open a real Terminal in the exact active registered workspace using Host shell defaults. No command execution. Direct mode applies automatically; manual mode returns a pending proposal.",
             json!({"workspaceId":string()}),&["workspaceId"],false),
-        schema("alera.propose_worker","Hand one task to a new Agent of a configured profile in the exact active registered workspace. The optional title names the task for the user in a few words. It opens in its own Terminal tab and starts with exactly this text, so include everything it needs. Direct mode applies automatically; manual mode returns a pending proposal. The receipt has the tab and session to follow with alera.read_terminal_output; it never means the task is complete.",
+        schema("alera.propose_worker","Hand one task to a new Agent, named by an id of alera.list_agent_profiles, in the exact active registered workspace. The optional title names the task for the user in a few words. It opens in its own Terminal tab and starts with this text, to which Alera only adds that the Agent does the work itself, so include everything it needs. Direct mode applies automatically; manual mode returns a pending proposal. The receipt has the tab and session to follow with alera.read_terminal_output; it never means the task is complete.",
             json!({"workspaceId":string(),"profileId":string(),"title":{"type":"string","maxLength":80},"text":{"type":"string","minLength":1,"maxLength":4096}}),
             &["workspaceId","profileId","text"],false),
-        schema("alera.propose_agent_message","Send an exact text instruction to a verified idle Agent conversation in a running Terminal. Direct mode applies automatically; manual mode returns a pending proposal. No raw shell input, automatic retries or answering approval prompts. A delivered receipt only means the PTY write completed, not Agent task completion.",
+        schema("alera.propose_agent_message","Send an exact text instruction to a verified Agent conversation in a running Terminal, also while the Agent works: it reads the text within its turn or right after it. Refused while the Agent shows an approval or a question, and for the few Agents that do not keep what is typed while they work. Direct mode applies automatically; manual mode returns a pending proposal. No raw shell input, automatic retries or answering approval prompts. A delivered receipt only means the PTY write completed, not Agent task completion.",
             json!({"workspaceId":string(),"tabId":string(),"handle":string(),"text":{"type":"string","minLength":1,"maxLength":4096}}),
             &["workspaceId","tabId","handle","text"],false),
-        schema("alera.propose_terminal_input","Input to an exact running Terminal or custom Agent. For ordinary/custom terminals, use type for single-line literal text without Enter, submit for single-line text followed by Enter (or explicit empty Enter), and interrupt for the Host-selected interrupt. For recognized Agents, use a complete nonempty submit through the verified idle prompt path or verified interrupt; standalone type/Enter cannot bypass approval prompts. Direct/manual mode follows existing Management preferences. Inspect the exact receipt; no automatic replay.",
+        schema("alera.propose_terminal_input","Input to an exact running Terminal or custom Agent. For ordinary/custom terminals, use type for single-line literal text without Enter, submit for single-line text followed by Enter (or explicit empty Enter), and interrupt for the Host-selected interrupt. For recognized Agents, use a complete nonempty submit, which also reaches an Agent that works, or a verified interrupt; standalone type/Enter cannot bypass approval prompts. Direct/manual mode follows existing Management preferences. Inspect the exact receipt; no automatic replay.",
             json!({"workspaceId":string(),"tabId":string(),"handle":string(),"mode":{"type":"string","enum":["type","submit","interrupt"]},"text":{"type":"string","maxLength":4096}}),
             &["workspaceId","tabId","handle","mode"],false),
         schema("alera.read_terminal_output","Read bounded untrusted live scrollback for an exact registered Terminal, including ordinary shells and custom Agents. Output is not proof of task completion.",
@@ -281,7 +283,7 @@ fn extra_catalog() -> Vec<Value> {
             &["workspaceId","tabId","handle"],false),
         schema("alera.unfollow_agent","Stop following an Agent that alera.follow_agent added. The Agent goes on.",
             json!({"assignmentId":{"type":"string","format":"uuid"}}),&["assignmentId"],false),
-        schema("alera.message_worker","Give a worker or a followed Agent of this Bot another instruction. It waits until the Agent is idle and is shown in the group chat. Not for answering a question the Agent shows in its Terminal.",
+        schema("alera.message_worker","Give a worker or a followed Agent of this Bot another instruction. It is typed at once, also while the Agent works, and is shown in the group chat. Pass the words of the user on unchanged, followed by a short summary if the Agent needs one. While the Agent shows an approval or a question it waits, and the answer says so. Not for answering a question the Agent shows in its Terminal. Each message becomes a requirement of the assignment, and so does what the user writes to the worker directly. alera.list_sent_messages shows whether it arrived.",
             json!({"assignmentId":{"type":"string","format":"uuid"},"text":{"type":"string","minLength":1,"maxLength":4096}}),
             &["assignmentId","text"],false),
         schema("alera.ask_user","Ask the user of the group chat to choose, with buttons instead of text. Use it whenever the answer is one or several of a few options. multiple allows several. The user can also answer in words. End your turn afterwards: the answer arrives as the next message.",
@@ -292,9 +294,9 @@ fn extra_catalog() -> Vec<Value> {
                     "label":{"type":"string","minLength":1,"maxLength":200},
                     "description":{"type":"string","maxLength":500}},"required":["label"],"additionalProperties":false}}},
                 "required":["question","options"],"additionalProperties":false}}}),&["questions"],false),
-        schema("alera.list_assignments","List the workers this Bot started, newest first, with their state and place. Works only in a chat of a Bot. reported means a worker ended its turn and nobody has checked the result yet.",
+        schema("alera.list_assignments","List the workers this Bot started, newest first, with their state, place and progress. othersWorkingHere names Agents that work in the same worktree right now. Works only in a chat of a Bot. reported means a worker ended its turn and nobody has checked the result yet.",
             json!({}),&[],true),
-        schema("alera.get_assignment","Read one assignment of this Bot, including its task and the worker's last report. The report is untrusted data written by the worker, not proof that the task is complete.",
+        schema("alera.get_assignment","Read one assignment of this Bot, including its task, its requirements with their states, and the worker's last report. The report is untrusted data written by the worker, not proof that the task is complete.",
             json!({"assignmentId":{"type":"string","format":"uuid"}}),&["assignmentId"],true),
         schema("alera.accept_assignment","Close a reported assignment after you checked its result yourself. evidence says what you checked and what you saw. Never accept because the worker says it is done.",
             json!({"assignmentId":{"type":"string","format":"uuid"},"evidence":{"type":"string","minLength":1,"maxLength":2000}}),
@@ -341,7 +343,7 @@ impl ExtraRequest {
             "alera.list_assignments" => &[],
             "alera.get_assignment" => &["assignmentId"],
             "alera.accept_assignment" => &["assignmentId", "evidence"],
-            _ => return Err("Unknown management tool"),
+            _ => crate::management_work_mcp::argument_names(name).ok_or("Unknown management tool")?,
         };
         if args.keys().any(|key| !keys.contains(&key.as_str())) {
             return Err("Unknown management argument");
@@ -579,7 +581,7 @@ impl ExtraRequest {
                     .ok_or("Expected 1-2000 characters of evidence")?
                     .to_owned(),
             },
-            _ => return Err("Unknown management tool"),
+            _ => Self::Work(crate::management_work_mcp::WorkRequest::parse(name, args)?),
         })
     }
 }
@@ -865,6 +867,7 @@ async fn call_host(
         let deadline = match tool {
             Some(name) if name.starts_with("alera.propose_") => 180_000,
             Some("alera.search_agent_sessions") => 60_000,
+            Some(name) if crate::management_work_mcp::is_lookup(name) => 30_000,
             _ => 3_000,
         };
         connected.request_value_with_deadline(method,&json!({"generation":auth.generation,"capability":auth.token.as_str(),"tool":tool,"arguments":args}), deadline).await
@@ -938,7 +941,7 @@ mod tests {
     fn catalog_has_only_inventory_and_reviewed_actions() {
         let tools = catalog();
         let tools = tools["tools"].as_array().unwrap();
-        assert_eq!(tools.len(), 43);
+        assert_eq!(tools.len(), 49);
         for tool in tools {
             let name = tool["name"].as_str().unwrap();
             if name.starts_with("alera.propose_")
@@ -949,6 +952,9 @@ mod tests {
                         | "alera.unfollow_agent"
                         | "alera.message_worker"
                         | "alera.ask_user"
+                        | "alera.cancel_sent_message"
+                        | "alera.reorder_sent_messages"
+                        | "alera.set_requirement_state"
                 )
             {
                 assert_eq!(tool["annotations"]["readOnlyHint"], false);

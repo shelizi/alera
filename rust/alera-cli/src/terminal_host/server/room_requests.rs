@@ -21,6 +21,7 @@ pub(super) fn is_room_request(method: &str) -> bool {
         method,
         "managementAgent.rooms"
             | "managementAgent.roomMessages"
+            | "managementAgent.roomRelations"
             | "managementAgent.postRoomMessage"
             | "managementAgent.answerRoomQuestion"
             | "managementAgent.cancelRoomMessage"
@@ -28,6 +29,7 @@ pub(super) fn is_room_request(method: &str) -> bool {
             | "managementAgent.startRoomWorker"
             | "managementAgent.sendRoomMessageNow"
             | "managementAgent.markRoomRead"
+            | "managementAgent.setRoomLiveReplies"
             | "managementAgent.setRoomLead"
             | "managementAgent.saveRoomLead"
             | "managementAgent.roomLeadOptions"
@@ -72,6 +74,11 @@ struct OfMessage {
 struct Read {
     project_id: String,
     sequence: i64,
+}
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct Live {
+    live: bool,
 }
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -154,6 +161,10 @@ impl ServerActor {
                 room["workers"] = json!(self.work_in_room(&[], None).await?);
                 room["start"] = self.room_start_choices(None).await?;
                 room["lead"] = self.room_lead().await?;
+                room["showsRelations"] = json!(true);
+                if room["liveReplies"] == true {
+                    room["live"] = json!(self.live_replies().await?);
+                }
                 Ok(json!({"rooms":rooms,"room":room}))
             }
             "managementAgent.roomMessages" => {
@@ -200,6 +211,19 @@ impl ServerActor {
                 }
                 Ok(page)
             }
+            "managementAgent.roomRelations" => {
+                let request: OfMessage = parse(payload)?;
+                let messages = store
+                    .room_relations(&request.message_id, MAX_PAGE as usize)
+                    .await
+                    .map_err(stored)?;
+                if messages.is_empty() {
+                    return Err(HostError::state("Message not found."));
+                }
+                let work = self.work_in_room(&messages, None).await?;
+                let messages = self.with_quotes(&messages).await?;
+                Ok(json!({"messages":messages,"hasMore":false,"assignments":work}))
+            }
             "managementAgent.postRoomMessage" => {
                 let message = self.post_room_message(parse(payload)?).await?;
                 Ok(json!({"message":message}))
@@ -214,7 +238,7 @@ impl ServerActor {
             }
             "managementAgent.sendRoomMessageNow" => {
                 let request: OfMessage = parse(payload)?;
-                let message = self.send_room_message_now(&request.message_id).await?;
+                let message = self.send_room_message_now(&request.message_id, false).await?;
                 Ok(json!({"message":message}))
             }
             "managementAgent.cancelRoomMessage" => {
@@ -233,6 +257,16 @@ impl ServerActor {
                     .await
                     .map_err(stored)?;
                 self.notice_room(project);
+                Ok(json!({"saved":true}))
+            }
+            "managementAgent.setRoomLiveReplies" => {
+                let request: Live = parse(payload)?;
+                store
+                    .set_room_live_replies(request.live)
+                    .await
+                    .map_err(stored)?;
+                self.notice_room(None);
+                self.look_at_rooms();
                 Ok(json!({"saved":true}))
             }
             "managementAgent.setRoomLead" => {
@@ -341,9 +375,22 @@ impl ServerActor {
                     "workspaceInstanceId":item.workspace_instance_id,"createdAt":item.created_at,
                     "workspaceName":item.workspace_name,"profileName":item.profile_name,
                     "agentType":item.agent_type,"tabId":item.tab_id,"sessionId":item.session_id,
-                    "canBeTold":reachable})
+                    "canBeTold":reachable,"activity":self.worker_activity(item)})
             })
             .collect())
+    }
+
+    /// What the Agent does right now, as its own status says. An Agent without
+    /// status has none.
+    fn worker_activity(&self, item: &BotAssignment) -> Value {
+        let seen = item
+            .session_id
+            .as_deref()
+            .filter(|_| self.can_reach(item))
+            .and_then(|session| self.agent_presence.get(session));
+        seen.map_or(Value::Null, |seen| {
+            json!({"state":seen.state.as_str(),"since":seen.state_started_at})
+        })
     }
 
     async fn post_room_message(&mut self, request: Post) -> HostResult<RoomMessage> {

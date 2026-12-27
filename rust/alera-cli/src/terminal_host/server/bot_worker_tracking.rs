@@ -27,8 +27,13 @@ pub(super) struct WorkerStatus<'a> {
 
 impl ServerActor {
     pub(super) async fn track_bot_worker(&self, status: WorkerStatus<'_>, now: DateTime<Utc>) {
+        let begins = status.state == AgentPresenceState::Working && !status.was_busy;
+        let session = status.session;
         if let Err(error) = self.follow_bot_worker(status, now).await {
             tracing::warn!("the status of a worker was not recorded: {error}");
+        }
+        if begins {
+            self.notice_shared_worktree(session, now).await;
         }
     }
 

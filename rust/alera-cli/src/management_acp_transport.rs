@@ -162,6 +162,16 @@ pub struct AcpSession<R, W> {
     pending_permissions: Vec<(Value, Value)>,
     native: bool,
     failed: bool,
+    /// Whether this Agent is asked what the user may write next.
+    suggests: bool,
+    suggestion: u64,
+}
+
+/// Its answer is optional, so it must not be mistaken for that of a request.
+const SUGGESTION_ID: &str = "alera-suggestion-";
+
+fn answers_suggestion(id: &Value) -> bool {
+    id.as_str().is_some_and(|id| id.starts_with(SUGGESTION_ID))
 }
 
 impl<R: AsyncRead + Unpin, W: AsyncWrite + Unpin> AcpSession<R, W> {
@@ -188,6 +198,8 @@ impl<R: AsyncRead + Unpin, W: AsyncWrite + Unpin> AcpSession<R, W> {
             pending_permissions: Vec::new(),
             native: false,
             failed: false,
+            suggests: false,
+            suggestion: 0,
         })
     }
 
@@ -448,6 +460,36 @@ impl<R: AsyncRead + Unpin, W: AsyncWrite + Unpin> AcpSession<R, W> {
         Ok(())
     }
 
+    /// Call before the conversation is opened. Agents without the feature are
+    /// not asked for anything.
+    pub async fn want_suggestions(&mut self) -> Result<(), AcpError> {
+        self.suggests = true;
+        if self.native {
+            let wanted = json!({"jsonrpc":"2.0","method":crate::management_native::SUGGEST});
+            self.wire.send(&wanted).await?;
+        }
+        Ok(())
+    }
+
+    /// Claude Code sends its suggestion by itself after a turn. Grok waits for
+    /// this request, which is an extension of its own.
+    pub async fn ask_suggestion(&mut self) -> Result<(), AcpError> {
+        let session = self.session_id.as_deref().filter(|_| {
+            self.suggests
+                && !self.failed
+                && self.prompt_id.is_none()
+                && self.provider == Some(ManagementProvider::Grok)
+        });
+        let Some(session) = session else {
+            return Ok(());
+        };
+        self.suggestion += 1;
+        let request = json!({"jsonrpc":"2.0","id":format!("{SUGGESTION_ID}{}", self.suggestion),
+            "method":"_x.ai/suggestPrompt",
+            "params":{"sessionId":session,"generation":self.suggestion}});
+        self.wire.send(&request).await
+    }
+
     /// Only for a program that takes a message while it works. Without a
     /// running turn the message starts one.
     pub async fn join_prompt(&mut self, text: &str) -> Result<(), AcpError> {
@@ -583,6 +625,13 @@ impl<R: AsyncRead + Unpin, W: AsyncWrite + Unpin> AcpSession<R, W> {
                 self.wire.send(&acp::unsupported_response(&id)?).await?;
             }
             Incoming::Notification { .. } => {}
+            Incoming::Response { id, result } if answers_suggestion(&id) => {
+                let newest = id == json!(format!("{SUGGESTION_ID}{}", self.suggestion));
+                let text = result.ok().map(|answer| answer["suggestion"].clone());
+                return Ok(text
+                    .filter(|text| newest && text.is_string())
+                    .map(|text| AcpEvent::Update(suggestion_update(&text))));
+            }
             Incoming::Response { id, result } => {
                 if let Some(at) = self.waiting.iter().position(|w| json!(w) == id) {
                     self.waiting.remove(at);
@@ -642,6 +691,11 @@ fn unexpected(reason: &'static str) -> AcpError {
     AcpError::UnexpectedResponse
 }
 
+/// What an Agent expects the user to write next.
+pub(crate) fn suggestion_update(text: &Value) -> Value {
+    json!({"sessionUpdate":"prompt_suggestion","suggestion":text})
+}
+
 async fn await_setup_response<R: AsyncRead + Unpin, W: AsyncWrite + Unpin>(
     wire: &mut AcpWire<R, W>,
     id: u64,
@@ -682,6 +736,7 @@ async fn await_bounded_response<R: AsyncRead + Unpin, W: AsyncWrite + Unpin>(
                     .await?
             }
             Incoming::Notification { .. } => {}
+            Incoming::Response { id, .. } if answers_suggestion(&id) => {}
             Incoming::Response { .. } => {
                 return Err(unexpected("setup response without a request"))
             }
@@ -1282,6 +1337,75 @@ mod tests {
         assert_eq!(client.config_options()[0].current_value, "auto");
         assert!(client.apply_preferred_management_mode().await.unwrap().0);
         client.start_prompt("continue").await.unwrap();
+        assert!(matches!(
+            client.next_event().await.unwrap(),
+            AcpEvent::PromptFinished { .. }
+        ));
+        mock.await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn grok_is_asked_for_a_suggestion_and_a_late_answer_harms_nothing() {
+        let (client, agent) = duplex(65536);
+        let (read, write) = split(client);
+        let (agent_read, mut agent_write) = split(agent);
+        let mut agent_read = BufReader::new(agent_read);
+        let mock = tokio::spawn(async move {
+            let init = read_request(&mut agent_read).await;
+            send_message(
+                &mut agent_write,
+                json!({"jsonrpc":"2.0","id":init["id"],"result":{"protocolVersion":1}}),
+            )
+            .await;
+            let new = read_request(&mut agent_read).await;
+            send_message(
+                &mut agent_write,
+                json!({"jsonrpc":"2.0","id":new["id"],"result":{"sessionId":"g"}}),
+            )
+            .await;
+            let old = read_request(&mut agent_read).await;
+            assert_eq!(old["method"], "_x.ai/suggestPrompt");
+            assert_eq!(old["params"], json!({"sessionId":"g","generation":1}));
+            let new = read_request(&mut agent_read).await;
+            for (id, text) in [(&old["id"], "Late"), (&new["id"], "Next")] {
+                send_message(
+                    &mut agent_write,
+                    json!({"jsonrpc":"2.0","id":id,"result":{"suggestion":text}}),
+                )
+                .await;
+            }
+            let last = read_request(&mut agent_read).await;
+            send_message(
+                &mut agent_write,
+                json!({"jsonrpc":"2.0","id":last["id"],"error":{"code":-32601,"message":"No"}}),
+            )
+            .await;
+            let prompt = read_request(&mut agent_read).await;
+            send_message(
+                &mut agent_write,
+                json!({"jsonrpc":"2.0","id":prompt["id"],"result":{"stopReason":"end_turn"}}),
+            )
+            .await;
+        });
+        let mut client = AcpSession::initialize(AcpWire::new(read, write), "test")
+            .await
+            .unwrap();
+        client.provider = Some(ManagementProvider::Grok);
+        client
+            .open(&std::env::current_dir().unwrap(), &[], None)
+            .await
+            .unwrap();
+        // Nobody shows it, so nothing is sent.
+        client.ask_suggestion().await.unwrap();
+        client.want_suggestions().await.unwrap();
+        client.ask_suggestion().await.unwrap();
+        client.ask_suggestion().await.unwrap();
+        let AcpEvent::Update(update) = client.next_event().await.unwrap() else {
+            panic!("no suggestion");
+        };
+        assert_eq!(update["suggestion"], "Next");
+        client.ask_suggestion().await.unwrap();
+        client.start_prompt("go").await.unwrap();
         assert!(matches!(
             client.next_event().await.unwrap(),
             AcpEvent::PromptFinished { .. }

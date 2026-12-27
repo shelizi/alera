@@ -1,7 +1,9 @@
 use super::bot_work_requests_tests::tool;
 use super::bot_worker_dispatch_tests::Fixture;
 use super::bot_worker_tracking_tests::{hook, working};
+use super::room_delivery::ROOM_GENERATION;
 use super::room_delivery_tests::{page, state};
+use crate::terminal_host::session::NOT_TYPED;
 use alera_core::runtime::{BotAssignmentState as State, RoomDelivery};
 use chrono::Utc;
 use serde_json::{json, Value};
@@ -100,7 +102,7 @@ async fn a_bot_sees_every_agent_and_follows_one() {
 }
 
 #[tokio::test]
-async fn an_instruction_waits_until_the_agent_is_idle() {
+async fn an_instruction_reaches_a_busy_agent_but_waits_behind_a_question() {
     let native = id();
     let mut fixture = own(&native).await;
     fixture.actor.rooms.enabled = true;
@@ -108,22 +110,66 @@ async fn an_instruction_waits_until_the_agent_is_idle() {
         .await
         .unwrap();
     let request = json!({"assignmentId":followed["assignmentId"],"text":"Add a test"});
-    tool(&mut fixture, "alera.message_worker", request)
+    let session = fixture.actor.sessions.get_mut("recipient").unwrap();
+    let instance = session.instance_id();
+    let mut typed = session.capture_test_input();
+    // It works, and gets both at once in the order they were written.
+    let first = tool(&mut fixture, "alera.message_worker", request)
         .await
         .unwrap();
-    let message = page(&mut fixture).await["messages"][0].clone();
-    assert_eq!(message["author"], "bot");
-    assert_eq!(message["target"]["kind"], "assignment");
-    let session = fixture.actor.sessions.get_mut("recipient").unwrap();
-    let mut typed = session.capture_test_input();
-    fixture.actor.handle_room_tick(Utc::now()).await;
-    assert!(typed().is_none());
-    assert_eq!(state(&fixture, &message).await, Some(RoomDelivery::Queued));
-
-    hook(&mut fixture, "claude", &native, "Stop", "Done").await;
-    fixture.actor.handle_room_tick(Utc::now()).await;
+    assert_eq!(first["kind"], "messageSent", "{first}");
+    let request = json!({"assignmentId":followed["assignmentId"],"text":"And a note"});
+    let second = tool(&mut fixture, "alera.message_worker", request)
+        .await
+        .unwrap();
+    assert_eq!(second["kind"], "messageQueued", "{second}");
     let (text, _) = typed().unwrap();
     assert!(String::from_utf8(text).unwrap().contains("Add a test"));
+    assert!(typed().is_none());
+    let messages = page(&mut fixture).await["messages"].clone();
+    assert_eq!(messages[0]["author"], "bot");
+    assert_eq!(messages[0]["target"]["kind"], "assignment");
+    let sent = messages[0]["id"].as_str().unwrap().to_owned();
+    let written = |fixture: &mut Fixture| {
+        fixture
+            .actor
+            .agent_presence
+            .revoke_management_input("recipient");
+    };
+    written(&mut fixture);
+    fixture
+        .actor
+        .finish_management_agent_message("recipient", instance, ROOM_GENERATION, &sent, None)
+        .await;
+    fixture.actor.handle_room_tick(Utc::now()).await;
+    let (text, _) = typed().unwrap();
+    assert!(String::from_utf8(text).unwrap().contains("And a note"));
+    // Something else took the Terminal before a word was typed.
+    let sent = messages[1]["id"].as_str().unwrap().to_owned();
+    let error = Some(format!(
+        "Management input {NOT_TYPED}; no automatic replay."
+    ));
+    hook(&mut fixture, "claude", &native, "PermissionRequest", "").await;
+    written(&mut fixture);
+    fixture
+        .actor
+        .finish_management_agent_message("recipient", instance, ROOM_GENERATION, &sent, error)
+        .await;
+    fixture.actor.handle_room_tick(Utc::now()).await;
+    assert!(typed().is_none());
+    assert_eq!(
+        state(&fixture, &messages[1]).await,
+        Some(RoomDelivery::Queued)
+    );
+    let waiting = page(&mut fixture).await["messages"][1].clone();
+    let why = waiting["problem"].as_str().unwrap();
+    assert!(why.contains("shows a question"), "{why}");
+
+    hook(&mut fixture, "claude", &native, "PostToolUse", "").await;
+    fixture.actor.handle_room_tick(Utc::now()).await;
+    let (text, _) = typed().unwrap();
+    assert!(String::from_utf8(text).unwrap().contains("And a note"));
+    assert!(typed().is_none());
 }
 
 #[tokio::test]

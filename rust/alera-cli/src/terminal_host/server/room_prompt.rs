@@ -6,7 +6,7 @@ const MAX_QUOTE_BYTES: usize = 4096;
 /// How `bot_wake_message` names a worker.
 pub(super) const ABOUT: &str = "Assignment: ";
 
-fn quoted(text: &str) -> String {
+pub(super) fn quoted(text: &str) -> String {
     let mut end = text.len().min(MAX_QUOTE_BYTES);
     while !text.is_char_boundary(end) {
         end -= 1;
@@ -72,6 +72,8 @@ pub(super) struct FinishedTurn {
     /// The first worker a wake speaks of.
     pub about: Option<String>,
     pub complete: bool,
+    /// The step whose words are the answer.
+    pub step: Option<i64>,
     /// The messages of the group chat it answers, oldest first.
     pub answers: Vec<String>,
 }
@@ -81,6 +83,16 @@ pub(super) struct FinishedTurn {
 pub(super) struct EarlyReply {
     pub answers: Vec<String>,
     pub text: String,
+}
+
+/// Something an Agent said before it went on with its turn.
+#[derive(Debug, PartialEq, Eq)]
+pub(super) struct Step {
+    /// The history event that ended these words.
+    pub until: i64,
+    pub text: String,
+    pub answers: Option<String>,
+    pub about: Option<String>,
 }
 
 /// Collects turns from the saved history of a chat.
@@ -99,21 +111,43 @@ pub(super) struct TurnReader {
     /// began the turn, unless the Agent goes on with that work.
     before: Option<String>,
     early: Vec<EarlyReply>,
+    steps: Vec<Step>,
+    /// The step that `previous` holds.
+    last_step: Option<i64>,
 }
 
 impl TurnReader {
+    pub(super) fn take_steps(&mut self) -> Vec<Step> {
+        std::mem::take(&mut self.steps)
+    }
+
+    /// The Agent goes on after these words. They only answer the turn when it
+    /// says nothing more.
+    fn step(&mut self, until: i64, said: String) {
+        if self.origin.is_some() {
+            self.steps.push(Step {
+                until,
+                text: said.trim().to_owned(),
+                answers: self.began.clone(),
+                about: self.about.clone(),
+            });
+        }
+        self.previous = said;
+        self.last_step = Some(until);
+    }
+
     /// Replies given before the end of the turn, since the last call.
     pub(super) fn take_early(&mut self) -> Vec<EarlyReply> {
         std::mem::take(&mut self.early)
     }
 
     /// The Agent read a message, so it had come to the end of something.
-    fn join(&mut self, message: Option<&str>) {
+    fn join(&mut self, sequence: i64, message: Option<&str>) {
         if !self.joined.is_empty() {
             if !self.current.trim().is_empty() {
                 self.answer_first();
             }
-            self.end_words();
+            self.end_words(sequence);
         } else if !self.current.trim().is_empty() {
             self.before = Some(std::mem::take(&mut self.current));
         }
@@ -134,13 +168,13 @@ impl TurnReader {
     }
 
     /// The Agent goes on with something else after these words.
-    fn end_words(&mut self) {
+    fn end_words(&mut self, sequence: i64) {
         if self.current.trim().is_empty() {
             return;
         }
         let said = std::mem::take(&mut self.current);
         if self.joined.is_empty() {
-            self.previous = said;
+            self.step(sequence, said);
             return;
         }
         self.previous.clear();
@@ -153,7 +187,7 @@ impl TurnReader {
     pub(super) fn read(&mut self, sequence: i64, event: &Value) -> Option<FinishedTurn> {
         match event["kind"].as_str()? {
             "userPrompt" if event["joined"] == true => {
-                self.join(event["message"].as_str());
+                self.join(sequence, event["message"].as_str());
                 None
             }
             "userPrompt" => {
@@ -168,6 +202,7 @@ impl TurnReader {
                     about: about.map(str::to_owned),
                     began: event["message"].as_str().map(str::to_owned),
                     early: std::mem::take(&mut self.early),
+                    steps: std::mem::take(&mut self.steps),
                     ..Self::default()
                 };
                 None
@@ -180,9 +215,9 @@ impl TurnReader {
                         .push_str(update["content"]["text"].as_str().unwrap_or_default()),
                     "tool_call" => {
                         if let Some(before) = self.before.take() {
-                            self.previous = before;
+                            self.step(sequence, before);
                         }
-                        self.end_words();
+                        self.end_words(sequence);
                     }
                     _ => {}
                 }
@@ -196,6 +231,7 @@ impl TurnReader {
                     turn.answer_first();
                 }
                 self.early = std::mem::take(&mut turn.early);
+                self.steps = std::mem::take(&mut turn.steps);
                 // Words for the group chat, whoever began the turn.
                 let origin = if turn.joined.is_empty() {
                     turn.origin
@@ -203,10 +239,10 @@ impl TurnReader {
                     Some("room".into())
                 };
                 // Words from before a message was read do not answer it.
-                let text = if turn.current.trim().is_empty() && turn.joined.is_empty() {
-                    turn.previous
+                let (text, step) = if turn.current.trim().is_empty() && turn.joined.is_empty() {
+                    (turn.previous, turn.last_step)
                 } else {
-                    turn.current
+                    (turn.current, None)
                 };
                 Some(FinishedTurn {
                     until: sequence,
@@ -214,6 +250,7 @@ impl TurnReader {
                     about: turn.about,
                     text: text.trim().to_owned(),
                     complete,
+                    step,
                     answers: turn.began.into_iter().chain(turn.joined).collect(),
                 })
             }
@@ -260,6 +297,50 @@ mod tests {
             (&turns[1].origin, &*turns[1].text),
             (&None, "Before the tool.")
         );
+    }
+
+    #[test]
+    fn what_was_said_on_the_way_is_a_step_of_the_turn() {
+        let tool = json!({"kind":"update","update":{"sessionUpdate":"tool_call"}});
+        let begin = json!({"kind":"userPrompt","text":"Work","origin":"room","message":"a"});
+        let end = json!({"kind":"promptFinished","stopReason":"end_turn"});
+        let mut reader = TurnReader::default();
+        let events = [
+            begin,
+            said("I look."),
+            tool.clone(),
+            said("Done."),
+            tool.clone(),
+            end,
+        ];
+        let turn = events
+            .iter()
+            .enumerate()
+            .find_map(|(at, event)| reader.read(at as i64, event));
+        let steps: Vec<_> = reader
+            .take_steps()
+            .into_iter()
+            .map(|step| (step.until, step.text, step.answers))
+            .collect();
+        let of_a = || Some("a".to_owned());
+        assert_eq!(
+            steps,
+            [(2, "I look.".into(), of_a()), (4, "Done.".into(), of_a())]
+        );
+        // The last one is the answer itself.
+        let turn = turn.unwrap();
+        assert_eq!((&*turn.text, turn.step), ("Done.", Some(4)));
+
+        // What a person asks in the chat of the Bot stays there.
+        let own = [
+            json!({"kind":"userPrompt","text":"Here"}),
+            said("Hm."),
+            tool,
+        ];
+        for event in &own {
+            reader.read(9, event);
+        }
+        assert!(reader.take_steps().is_empty());
     }
 
     #[test]

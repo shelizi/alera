@@ -26,6 +26,28 @@ impl State {
             && self.waiting.len() < MAX_WAITING
     }
 
+    pub(super) fn follow_words(&mut self, event: &Value) {
+        const MAX_WORDS: usize = 64 * 1024;
+        if event["kind"] == "userPrompt" {
+            self.reads = Some(event.clone());
+            self.words.clear();
+            self.tool = None;
+        }
+        let update = &event["update"];
+        match update["sessionUpdate"].as_str() {
+            Some("tool_call") => {
+                self.words.clear();
+                self.tool = update["title"].as_str().map(str::to_owned);
+            }
+            Some("agent_message_chunk") if self.words.len() < MAX_WORDS => {
+                self.tool = None;
+                self.words
+                    .push_str(update["content"]["text"].as_str().unwrap_or_default());
+            }
+            _ => {}
+        }
+    }
+
     /// The program read a waiting message without ending its turn.
     pub(super) fn joined(&mut self, at: usize) {
         if let Some(read) = self.waiting.remove(at) {
@@ -46,6 +68,7 @@ impl State {
             return;
         };
         self.push(event(Some(&next.turn), &next.text, &next.message));
+        self.forget_suggestion();
         self.turn = Some(next.turn);
         self.answers = Some(next.message);
         self.turn_started = Some(tokio::time::Instant::now());
@@ -84,6 +107,21 @@ impl ManagementAgent {
         let run = self.named.get(id)?;
         let answers = state(&run.shared).answers.clone();
         answers
+    }
+
+    /// What it says and does right now in a turn that Alera began.
+    pub(crate) fn live_words(&self, id: &str) -> Option<(String, Option<String>)> {
+        self.reads(id)?["origin"].as_str()?;
+        let run = state(&self.named.get(id)?.shared);
+        Some((run.words.clone(), run.tool.clone()))
+    }
+
+    /// The message the Agent read last, while it works on it.
+    pub(crate) fn reads(&self, id: &str) -> Option<Value> {
+        let run = self.named.get(id)?;
+        let run = state(&run.shared);
+        let reads = run.reads.clone();
+        reads.filter(|_| run.turn.is_some())
     }
 
     /// Sends a message of the group chat, also to an Agent that is working when

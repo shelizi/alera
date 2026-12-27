@@ -588,7 +588,9 @@ pub(crate) fn management_workspace_argument(name: &str) -> bool {
 // Navigation already has a workspaceId field in the ordinary MCP schema,
 // where a Terminal caller can omit it. A global Agent has no such default.
 pub(crate) fn management_requires_workspace(name: &str) -> bool {
-    (management_workspace_argument(name) && name != "alera.get_context")
+    // A message to a worker of a Bot is found without a workspace.
+    (management_workspace_argument(name)
+        && !matches!(name, "alera.get_context" | "alera.get_agent_message_status"))
         || matches!(name, "alera.open_file" | "alera.reveal_file" |
             "alera.focus_workspace" | "alera.select_tab")
 }
@@ -873,7 +875,9 @@ async fn execute_tool_connected(
         }
         "alera.get_agent_message_status" => {
             let identity = scoped_identity(client, None).await?;
-            identity.require_workspace()?;
+            if client.management.is_none() {
+                identity.require_workspace()?;
+            }
             let message_id = required_str(args, "messageId")?;
             client
                 .request_value(
