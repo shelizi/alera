@@ -5,6 +5,7 @@ import 'management_assignment_card.dart';
 import 'management_localizations.dart';
 import 'management_markdown.dart';
 import 'management_room_question.dart';
+import 'management_room_working.dart';
 import 'management_transcript_line.dart';
 
 /// What a person can do with an entry. Anything left out is hidden.
@@ -15,10 +16,13 @@ typedef ManagementRoomEntryActions = ({
   VoidCallback? retry,
   VoidCallback? openChat,
   VoidCallback? openWorker,
+  bool offersWorker,
+  VoidCallback? discard,
   VoidCallback? accept,
   VoidCallback? stop,
   VoidCallback? showProject,
   Future<bool> Function(List<List<int>> choices)? answer,
+  VoidCallback? showQuoted,
 });
 
 String? _deliveryLabel(ManagementRoomDelivery? state) => switch (state) {
@@ -43,6 +47,8 @@ class ManagementRoomEntry extends StatelessWidget {
     this.worker,
     this.answers,
     this.projectName,
+    this.told,
+    this.marked = false,
   });
   final ManagementRoomMessage message;
   final ManagementRoomEntryActions actions;
@@ -50,6 +56,12 @@ class ManagementRoomEntry extends StatelessWidget {
 
   /// The message this one replies to.
   final ManagementRoomMessage? answers;
+
+  /// The worker that has this message right now.
+  final ManagementAssignment? told;
+
+  /// Whether it was just looked for.
+  final bool marked;
 
   /// Shown where several projects are mixed.
   final String? projectName;
@@ -75,14 +87,31 @@ class ManagementRoomEntry extends StatelessWidget {
     final event = message.event;
     final buttons = [
       ('Open Chat', actions.openChat),
-      ('Open Agent', actions.openWorker),
+      ('Open Agent', actions.offersWorker ? actions.openWorker : null),
       ('Accept', actions.accept),
       ('Stop', actions.stop),
       ('Send Now', actions.sendNow),
       ('Cancel', actions.cancel),
       ('Retry', actions.retry),
+      ('Discard', actions.discard),
     ].where((button) => button.$2 != null);
-    final delivery = _deliveryLabel(message.delivery);
+    // The label turns into a sign of life while someone works on it.
+    final answering = message.delivery == ManagementRoomDelivery.answering;
+    final activity = told?.activity;
+    final busy =
+        answering && message.problem == null ||
+            activity == ManagementWorkerActivity.working ||
+            activity == ManagementWorkerActivity.waiting
+        ? ManagementBusyMark(
+            waits: activity == ManagementWorkerActivity.waiting,
+            since: told?.activeSince,
+          )
+        : null;
+    final delivery = busy != null
+        ? null
+        : told?.reportsActivity == false
+        ? 'Delivered, This Agent Reports No Progress'
+        : _deliveryLabel(message.delivery);
     final time = message.createdAt?.toLocal();
     final local = MaterialLocalizations.of(context);
     final when = time == null
@@ -110,11 +139,15 @@ class ManagementRoomEntry extends StatelessWidget {
         ),
         const SizedBox(width: 6),
         Flexible(
-          child: Text(
-            message.authorName,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: theme.textTheme.labelLarge,
+          child: _toWorker(
+            context,
+            message.author == ManagementRoomAuthor.worker,
+            Text(
+              message.authorName,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: theme.textTheme.labelLarge,
+            ),
           ),
         ),
         const SizedBox(width: 8),
@@ -147,7 +180,7 @@ class ManagementRoomEntry extends StatelessWidget {
           ),
         ),
     ];
-    return Column(
+    final entry = Column(
       crossAxisAlignment: _mine
           ? CrossAxisAlignment.end
           : CrossAxisAlignment.stretch,
@@ -163,33 +196,54 @@ class ManagementRoomEntry extends StatelessWidget {
                   ],
                 ),
         if (_quote case (final author, final text)?)
-          Container(
-            margin: EdgeInsets.only(left: _mine ? 0 : 20, top: 4, bottom: 2),
-            padding: const EdgeInsets.only(left: 8),
-            decoration: BoxDecoration(
-              border: Border(left: BorderSide(color: colors.outline, width: 2)),
-            ),
-            child: Text(
-              [
-                author == 'You' ? managementText(context, author) : author,
-                text,
-              ].where((part) => part.isNotEmpty).join(': '),
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
-              style: muted,
+          Padding(
+            padding: EdgeInsets.only(left: _mine ? 0 : 20, top: 4, bottom: 2),
+            child: Tooltip(
+              message: actions.showQuoted == null
+                  ? ''
+                  : managementText(context, 'Go to Original Message'),
+              child: InkWell(
+                key: ValueKey('management-quote-${message.id}'),
+                onTap: actions.showQuoted,
+                child: Container(
+                  padding: const EdgeInsets.only(left: 8),
+                  decoration: BoxDecoration(
+                    border: Border(
+                      left: BorderSide(color: colors.outline, width: 2),
+                    ),
+                  ),
+                  child: Text(
+                    [
+                      author == 'You'
+                          ? managementText(context, author)
+                          : author,
+                      text,
+                    ].where((part) => part.isNotEmpty).join(': '),
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: muted,
+                  ),
+                ),
+              ),
             ),
           ),
         if (event != null && worker != null)
           Padding(
             padding: const EdgeInsets.only(left: 20),
-            child: Text(
-              [
-                worker!.title,
-                if (worker!.workspaceName.isNotEmpty) worker!.workspaceName,
-              ].join(' · '),
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: muted,
+            child: _toWorker(
+              context,
+              true,
+              Text(
+                [
+                  worker!.title,
+                  if (worker!.workspaceName.isNotEmpty) worker!.workspaceName,
+                ].join(' · '),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: muted?.copyWith(
+                  color: actions.openWorker == null ? null : colors.primary,
+                ),
+              ),
             ),
           ),
         // The words of the question are in its card.
@@ -203,14 +257,24 @@ class ManagementRoomEntry extends StatelessWidget {
         if (message.target case final target? when !_mine)
           Padding(
             padding: const EdgeInsets.only(left: 20, top: 2),
-            child: Text(
-              [
-                managementText(context, 'To: {name}', {'name': target.name}),
-                if (delivery != null) managementText(context, delivery),
-              ].join(' · '),
-              style: muted,
+            child: _toWorker(
+              context,
+              !target.bot,
+              Text(
+                [
+                  managementText(context, 'To: {name}', {'name': target.name}),
+                  if (delivery != null) managementText(context, delivery),
+                ].join(' · '),
+                style: muted?.copyWith(
+                  color: target.bot || actions.openWorker == null
+                      ? null
+                      : colors.primary,
+                ),
+              ),
             ),
           ),
+        if (busy != null && !_mine)
+          Padding(padding: const EdgeInsets.only(left: 20), child: busy),
         if (message.problem case final problem?)
           Padding(
             padding: const EdgeInsets.only(top: 2),
@@ -221,6 +285,7 @@ class ManagementRoomEntry extends StatelessWidget {
             crossAxisAlignment: WrapCrossAlignment.center,
             spacing: 4,
             children: [
+              if (_mine) ?busy,
               if (_mine)
                 Padding(
                   padding: const EdgeInsets.symmetric(vertical: 4),
@@ -247,6 +312,35 @@ class ManagementRoomEntry extends StatelessWidget {
             ],
           ),
       ],
+    );
+    return AnimatedContainer(
+      duration: const Duration(milliseconds: 200),
+      decoration: BoxDecoration(
+        color: marked
+            ? colors.secondaryContainer
+            : colors.secondaryContainer.withValues(alpha: 0),
+        borderRadius: BorderRadius.circular(8),
+      ),
+      child: entry,
+    );
+  }
+
+  /// Leads to the Terminal of the worker that [child] names.
+  Widget _toWorker(BuildContext context, bool names, Widget child) {
+    final open = names ? actions.openWorker : null;
+    if (open == null) return child;
+    return Align(
+      alignment: AlignmentDirectional.centerStart,
+      widthFactor: 1,
+      heightFactor: 1,
+      child: Tooltip(
+        message: managementText(context, 'Open Agent'),
+        child: InkWell(
+          onTap: open,
+          borderRadius: BorderRadius.circular(4),
+          child: child,
+        ),
+      ),
     );
   }
 

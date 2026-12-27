@@ -136,6 +136,15 @@ extension _SocketTerminalHostClientConnections on SocketTerminalHostClient {
       }
 
       if (!await _portIsListening(control.port)) {
+        // A new Host may have published itself here since [control] was read.
+        // Removing its file would leave a live Host that nobody finds.
+        final current = await _readControl(controlFile);
+        if (current != null &&
+            (current.port != control.port || current.token != control.token) &&
+            DateTime.now().isBefore(deadline)) {
+          control = current;
+          continue;
+        }
         await _deleteControlFile(controlFile);
         throw _PublishedHostUnavailableException(lastError);
       }

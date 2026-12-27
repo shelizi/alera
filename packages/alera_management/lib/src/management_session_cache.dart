@@ -2,6 +2,8 @@ import 'dart:collection';
 import 'dart:convert';
 import 'dart:typed_data';
 
+import 'management_room.dart';
+
 typedef ManagementJson = Map<String, Object?>;
 
 ManagementJson managementJson(Object? value) {
@@ -581,6 +583,7 @@ class ManagementSessionCache {
     String? chunkKey;
     StringBuffer? chunk;
     final tools = <String, int>{};
+    final actions = <String, int>{};
     String? toolGeneration;
     void flush() {
       if (chunk != null && chunk!.isNotEmpty) {
@@ -677,7 +680,9 @@ class ManagementSessionCache {
 
     for (final e in [..._saved.values, ..._live.values]) {
       final event = e.event;
-      if (toolGeneration != e.generation || event['kind'] == 'userPrompt') {
+      // A message read during a turn leaves the tools of that turn running.
+      if (toolGeneration != e.generation ||
+          event['kind'] == 'userPrompt' && event['joined'] != true) {
         tools.clear();
         toolGeneration = e.generation;
       }
@@ -738,15 +743,24 @@ class ManagementSessionCache {
             'interrupted',
           );
         case 'managementActionResult':
-          flush();
-          messages.add(
-            ManagementMessage(
-              'status',
-              'Management action: ${event['status']}',
-              key: '${e.generation}:${e.cursor}',
-              actionId: event['actionId'] as String?,
-            ),
+          // What became of it later belongs to the line it already has.
+          final action = event['actionId'] as String?;
+          final index = actions[action];
+          final line = ManagementMessage(
+            'status',
+            'Management action: ${event['status']}',
+            key: index == null
+                ? '${e.generation}:${e.cursor}'
+                : messages[index].key,
+            actionId: action,
           );
+          if (index != null) {
+            messages[index] = line;
+            break;
+          }
+          flush();
+          if (action != null) actions[action] = messages.length;
+          messages.add(line);
         case 'historyGap':
         case 'omitted':
           add(e, 'status', 'Part of the conversation is unavailable.');
@@ -835,6 +849,9 @@ class ManagementPromptQueue {
 }
 
 class _Conversations {
+  List<ManagementJson> summaries = const [];
+  bool includeArchived = false;
+  ManagementJson? pendingCreate;
   final caches = LinkedHashMap<String, ManagementSessionCache>();
   final drafts = <String, String>{};
   final attachments = <String, List<ManagementAttachment>>{};
@@ -846,6 +863,7 @@ class _Conversations {
   final queues = <String, ManagementPromptQueue>{};
   final readingBack = <String>{};
   String roomDraft = '';
+  final roomOutgoing = <ManagementRoomOutgoing>[];
 }
 
 /// View-local data is retained while the panel is collapsed, but belongs
@@ -880,9 +898,17 @@ class ManagementSessionMemory {
   String? selectedRoom;
   String get roomDraft => _conversations.roomDraft;
   set roomDraft(String value) => _conversations.roomDraft = value;
-  List<ManagementJson> sessionSummaries = const [];
-  bool includeArchived = false;
-  ManagementJson? pendingCreate;
+
+  /// Sent in the group chat and not confirmed. It outlives the view.
+  List<ManagementRoomOutgoing> get roomOutgoing => _conversations.roomOutgoing;
+  List<ManagementJson> get sessionSummaries => _conversations.summaries;
+  set sessionSummaries(List<ManagementJson> value) =>
+      _conversations.summaries = value;
+  bool get includeArchived => _conversations.includeArchived;
+  set includeArchived(bool value) => _conversations.includeArchived = value;
+  ManagementJson? get pendingCreate => _conversations.pendingCreate;
+  set pendingCreate(ManagementJson? value) =>
+      _conversations.pendingCreate = value;
 
   ManagementSessionCache cache(String id) {
     final cached = _caches.remove(id) ?? ManagementSessionCache(id);

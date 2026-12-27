@@ -30,6 +30,10 @@ pub(crate) use bridge::{connect, Bridge};
 const VERSION_TIMEOUT: Duration = Duration::from_secs(10);
 /// Where a tested connection reports its kind of sign-in.
 pub(crate) const SIGN_IN: &str = "alera/signIn";
+/// Tells a program, before it starts, that suggestions are shown.
+pub(crate) const SUGGEST: &str = "alera/suggest";
+/// The stop reason of a message that became part of the turn before it.
+pub(crate) const JOINED: &str = "alera/joined";
 const MAX_TEXT: usize = 64 * 1024;
 
 /// What a translator wants to happen after one message.
@@ -69,6 +73,10 @@ impl Outbox {
 
 /// Turns the messages of one side into those of the other. It performs no
 /// input or output, so every rule can be tested with plain values.
+///
+/// A second `session/prompt` while one is running is given to the program at
+/// once, which decides when to read it. Its answer is `JOINED` when the program
+/// read it within the running turn. Otherwise it is the next turn.
 trait Translator: Send {
     fn client(&mut self, message: Value, out: &mut Outbox);
     fn agent(&mut self, message: Value, out: &mut Outbox);

@@ -58,18 +58,18 @@ final class ManagementBotTabsRepositoryProvider
 String _$managementBotTabsRepositoryHash() =>
     r'815c7808ae2d67d334239448079adad2c022f7a6';
 
-/// Bot chats opened in the main work area of this window. Closing a tab only
-/// closes the view: the conversation, its Agent and the draft are untouched.
+/// The chat in the main work area of this window. Closing its tab only closes
+/// the view: the conversation, its Agent and the draft are untouched.
 
 @ProviderFor(ManagementBotTabs)
 final managementBotTabsProvider = ManagementBotTabsProvider._();
 
-/// Bot chats opened in the main work area of this window. Closing a tab only
-/// closes the view: the conversation, its Agent and the draft are untouched.
+/// The chat in the main work area of this window. Closing its tab only closes
+/// the view: the conversation, its Agent and the draft are untouched.
 final class ManagementBotTabsProvider
     extends $NotifierProvider<ManagementBotTabs, ManagementBotTabsState> {
-  /// Bot chats opened in the main work area of this window. Closing a tab only
-  /// closes the view: the conversation, its Agent and the draft are untouched.
+  /// The chat in the main work area of this window. Closing its tab only closes
+  /// the view: the conversation, its Agent and the draft are untouched.
   ManagementBotTabsProvider._()
     : super(
         from: null,
@@ -97,10 +97,10 @@ final class ManagementBotTabsProvider
   }
 }
 
-String _$managementBotTabsHash() => r'aaa42d64f69cf8d5155d17d976459a3a4646e4dd';
+String _$managementBotTabsHash() => r'1985452c464f083f5def7eb8c1253481d8f8a8bb';
 
-/// Bot chats opened in the main work area of this window. Closing a tab only
-/// closes the view: the conversation, its Agent and the draft are untouched.
+/// The chat in the main work area of this window. Closing its tab only closes
+/// the view: the conversation, its Agent and the draft are untouched.
 
 abstract class _$ManagementBotTabs extends $Notifier<ManagementBotTabsState> {
   ManagementBotTabsState build();

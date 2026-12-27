@@ -1,0 +1,175 @@
+//! What a Bot sent to its workers, and how far each requirement is.
+use super::room_requests::stored;
+use super::ServerActor;
+use crate::management_work_mcp::WorkRequest;
+use crate::terminal_host::host_error::{HostError, HostResult};
+use alera_core::runtime::{BotRequirement, RoomAuthor, RoomDelivery, RoomMessage, RoomTargetKind};
+use chrono::Utc;
+use serde_json::{json, Value};
+
+const MAX_SHOWN_CHARS: usize = 500;
+/// The newest matter most when there are more.
+const MAX_REQUIREMENTS: usize = 100;
+
+fn shown(text: &str) -> String {
+    text.chars().take(MAX_SHOWN_CHARS).collect()
+}
+
+fn sent(message: &RoomMessage) -> Value {
+    json!({"messageId":message.id,"assignmentId":message.target.as_ref().map(|target| &target.id),
+        "worker":message.target.as_ref().map(|target| &target.name),
+        "text":shown(&message.text),"deliveryStatus":message.delivery,
+        "reason":message.problem,"createdAt":message.created_at})
+}
+
+pub(super) fn requirements(all: &[BotRequirement]) -> Vec<Value> {
+    let from = all.len().saturating_sub(MAX_REQUIREMENTS);
+    all[from..]
+        .iter()
+        .map(|entry| {
+            json!({"requirementId":entry.id,"text":shown(&entry.text),"state":entry.state,
+                "note":entry.note,"messageId":entry.message_id,"fromUser":entry.author == Some(RoomAuthor::User),"deliveryStatus":entry.delivery,
+                "updatedAt":entry.updated_at})
+        })
+        .collect()
+}
+
+impl ServerActor {
+    pub(super) async fn handle_bot_work_tool(
+        &mut self,
+        generation: &str,
+        request: WorkRequest,
+    ) -> HostResult<Value> {
+        let store = self.runtime_store.clone();
+        match request {
+            WorkRequest::ListSent {
+                assignment_id,
+                limit,
+            } => {
+                let bot = self.calling_bot(generation).await?;
+                let all = store
+                    .bot_sent_messages(&bot, assignment_id.as_deref(), limit)
+                    .await;
+                let items: Vec<_> = all.map_err(stored)?.iter().map(sent).collect();
+                Ok(json!({"kind":"sentMessages","items":items,"completionConfirmed":false}))
+            }
+            WorkRequest::CancelSent { message_id } => {
+                self.cancel_sent_message(generation, &message_id).await
+            }
+            WorkRequest::ReorderSent {
+                assignment_id,
+                message_ids,
+            } => {
+                let item = self.own_assignment(generation, &assignment_id).await?;
+                let changed = store
+                    .reorder_bot_messages(&item.bot_id, &assignment_id, &message_ids)
+                    .await
+                    .map_err(stored)?;
+                self.look_at_rooms();
+                let all = store
+                    .bot_sent_messages(&item.bot_id, Some(&assignment_id), 50)
+                    .await;
+                let waiting: Vec<_> = all
+                    .map_err(stored)?
+                    .iter()
+                    .filter(|message| message.delivery == Some(RoomDelivery::Queued))
+                    .map(sent)
+                    .collect();
+                let mut result = json!({"kind":"sentMessagesReordered","changed":changed,
+                    "assignmentId":assignment_id,"queued":waiting});
+                if !changed {
+                    result["reason"] = json!("One of these messages is not queued for this worker any more, so nothing changed.");
+                }
+                Ok(result)
+            }
+            WorkRequest::SetRequirement {
+                assignment_id,
+                requirement_id,
+                state,
+                note,
+            } => {
+                self.own_assignment(generation, &assignment_id).await?;
+                if !store
+                    .set_bot_requirement(
+                        &assignment_id,
+                        &requirement_id,
+                        state,
+                        note.as_deref(),
+                        Utc::now(),
+                    )
+                    .await
+                    .map_err(stored)?
+                {
+                    return Err(HostError::state("This assignment has no such requirement."));
+                }
+                let all = store
+                    .bot_requirements(&assignment_id)
+                    .await
+                    .map_err(stored)?;
+                Ok(
+                    json!({"kind":"requirementUpdated","assignmentId":assignment_id,
+                    "requirements":requirements(&all)}),
+                )
+            }
+            WorkRequest::Changes { .. } | WorkRequest::Health => Err(HostError::state(
+                "This tool requires a deferred request with an explicit request ID.",
+            )),
+        }
+    }
+
+    /// Never tells a Bot about a message of someone else.
+    async fn own_sent_message(
+        &self,
+        generation: &str,
+        id: &str,
+    ) -> HostResult<Option<RoomMessage>> {
+        let bot = self.calling_bot(generation).await?;
+        let message = self.runtime_store.room_message(id).await.map_err(stored)?;
+        Ok(message.filter(|message| {
+            let target = message.target.as_ref();
+            message.author == RoomAuthor::Bot
+                && message.author_id.as_ref() == Some(&bot)
+                && target.is_some_and(|target| target.kind == RoomTargetKind::Assignment)
+        }))
+    }
+
+    /// Lets `alera.get_agent_message_status` know these messages too. None
+    /// when it has to be one of the other kind.
+    pub(super) async fn sent_message_status(&self, generation: &str, id: &str) -> Option<Value> {
+        let message = self.own_sent_message(generation, id).await.ok()??;
+        let mut status = sent(&message);
+        status["kind"] = json!("agentMessageStatus");
+        status["completionConfirmed"] = json!(false);
+        Some(status)
+    }
+
+    async fn cancel_sent_message(&self, generation: &str, id: &str) -> HostResult<Value> {
+        let store = &self.runtime_store;
+        let missing = || HostError::state("This Bot sent no such message.");
+        let message = self
+            .own_sent_message(generation, id)
+            .await?
+            .ok_or_else(missing)?;
+        let cancelled = store
+            .move_room_message(id, RoomDelivery::Queued, RoomDelivery::Cancelled, None)
+            .await
+            .map_err(stored)?;
+        if cancelled {
+            self.notice_room(message.project_id.as_deref());
+            self.look_at_rooms();
+        }
+        let now = store
+            .room_message(id)
+            .await
+            .map_err(stored)?
+            .ok_or_else(missing)?;
+        let mut result = sent(&now);
+        result["kind"] = json!("sentMessageCancelled");
+        result["cancelled"] = json!(now.delivery == Some(RoomDelivery::Cancelled));
+        if !cancelled {
+            result["note"] =
+                json!("Only a queued message can be taken back. This one was not changed.");
+        }
+        Ok(result)
+    }
+}

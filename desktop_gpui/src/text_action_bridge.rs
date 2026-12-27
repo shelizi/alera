@@ -544,18 +544,35 @@ impl RuntimeCliBridge {
 
     pub fn resource_snapshot(&self, expanded: bool) -> io::Result<crate::resource_monitor::Snapshot> {
         let pid = std::process::id();
-        let mut args = vec![
-            OsString::from("quota"), "--no-start".into(), "--json".into(), "--runtime-dir".into(),
-            self.agent_cli_paths().1.as_os_str().to_owned(), "resources".into(),
-            "--app-pid".into(), pid.to_string().into(),
-        ];
+        let mut payload = serde_json::json!({
+            "appPid": pid,
+            "intervalMs": if expanded { 2000 } else { 15000 },
+        });
         if let Some(created) = crate::resource_monitor::creation() {
-            args.extend(["--app-creation".into(), created.to_string().into()]);
+            payload["appCreationFiletime"] = serde_json::json!(created.to_string());
         }
-        if expanded {
-            args.push("--expanded".into());
-        }
-        let bytes = self.text_action_request(args, None, &AtomicBool::new(false), Duration::from_secs(6))?;
+        let value = self.rpc_json_with_fallback(
+            "resources.snapshot",
+            payload,
+            || {
+                let mut args = vec![
+                    OsString::from("quota"), "--no-start".into(), "--json".into(), "--runtime-dir".into(),
+                    self.agent_cli_paths().1.as_os_str().to_owned(), "resources".into(),
+                    "--app-pid".into(), pid.to_string().into(),
+                ];
+                if let Some(created) = crate::resource_monitor::creation() {
+                    args.extend(["--app-creation".into(), created.to_string().into()]);
+                }
+                if expanded {
+                    args.push("--expanded".into());
+                }
+                let bytes = self.text_action_request(args, None, &AtomicBool::new(false), Duration::from_secs(6))?;
+                serde_json::from_slice(&bytes)
+                    .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))
+            },
+        )?;
+        let bytes = serde_json::to_vec(&value)
+            .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?;
         crate::resource_monitor::parse(&bytes, pid)
     }
 

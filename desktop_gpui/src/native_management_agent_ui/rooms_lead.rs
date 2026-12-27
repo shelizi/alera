@@ -4,7 +4,7 @@ use super::{rooms_lead_model::NOT_CHANGED, *};
 use alera_gpui_desktop::management_rooms::RoomLead;
 use gpui_kit::component::switch::Switch;
 
-const DEFAULT_INSTRUCTIONS: &str = "Answer short questions yourself. For work on a project, make a short plan first, hand each part to the Agent that suits it, check what comes back and report the result briefly.";
+const DEFAULT_INSTRUCTIONS: &str = "Answer short questions yourself. When you pass a message on to an Agent, quote the user's words and add a short summary: what to do, what is decided and what the Agent needs to know. For larger work, make a short plan, hand each part to the Agent that suits it, check what comes back and report the result briefly.";
 /// Tried from beginning to end with the group chat.
 const RECOMMENDED: [&str; 2] = ["claude", "codex"];
 const MAX_INSTRUCTIONS: usize = 500;

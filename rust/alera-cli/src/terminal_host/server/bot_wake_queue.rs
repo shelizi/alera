@@ -93,6 +93,7 @@ impl ServerActor {
         if self.disposed || !self.bot_wakes.enabled {
             return;
         }
+        let silent = self.notice_stalled_workers(now).await;
         let next = match self.send_bot_wakes(now).await {
             Ok(next) => next,
             Err(error) => {
@@ -100,6 +101,7 @@ impl ServerActor {
                 Some(now + Duration::minutes(1))
             }
         };
+        let next = next.into_iter().chain(silent).min();
         let working = self.runtime_store.has_bot_work_under_way().await;
         self.bot_wakes.keeps_host = self.bot_wakes.sendable || working.unwrap_or(false);
         self.schedule_shutdown_if_idle();
@@ -255,6 +257,9 @@ impl ServerActor {
                 self.runtime_store.consume_bot_wake(&wake.id).await?;
                 continue;
             };
+            let Some(detail) = self.wake_detail(wake, &assignment, now).await? else {
+                continue;
+            };
             let project = self
                 .runtime_store
                 .find_project(&assignment.project_id)
@@ -262,6 +267,11 @@ impl ServerActor {
             updates.push(Update {
                 assignment,
                 cause: wake.cause,
+                detail,
+                from_user: self
+                    .runtime_store
+                    .user_messages_since_told(&wake.assignment_id)
+                    .await?,
                 project: project.map_or_else(|| "Removed project".into(), |project| project.name),
             });
             current.push(wake.id.clone());

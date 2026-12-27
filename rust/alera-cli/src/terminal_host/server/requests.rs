@@ -53,7 +53,7 @@ fn shared_desktop_settings_error(error: anyhow::Error) -> HostError {
         HostError::state(error.to_string())
     }
 }
-fn git_favorites_error(error: anyhow::Error) -> HostError {
+pub(super) fn git_favorites_error(error: anyhow::Error) -> HostError {
     if error
         .to_string()
         .contains("git_favorites_revision_conflict")
@@ -69,6 +69,7 @@ fn git_favorites_error(error: anyhow::Error) -> HostError {
 }
 
 mod runtime_settings;
+pub(super) use runtime_settings::load_runtime_settings_snapshot;
 mod runtime_settings_store;
 mod runtime_settings_validation;
 pub(super) use runtime_settings_validation::validate_mobile_runtime_settings_payload;
@@ -312,6 +313,7 @@ impl ServerActor {
                 self.deferred_request_scheduler(),
                 self.runtime_dir.clone(),
                 self.history_search_state.clone(),
+                self.deferred_read_actor_snapshot(route, payload),
             )
             .execute_inline(route, payload)
             .await;

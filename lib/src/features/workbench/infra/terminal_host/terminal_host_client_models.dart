@@ -381,7 +381,8 @@ final class const TerminalHostPulseChangedEvent(
   final TerminalPulseState state,
 ) extends TerminalHostEvent;
 
-/// Broadcast event names surfaced on the runtime host event stream.
+/// Broadcast event names surfaced on the runtime host event stream. Any other
+/// name is dropped without a word, so a new listener needs its name here.
 const Set<String> runtimeHostEventNames = <String>{
   'projectsChanged',
   'workspacesChanged',
@@ -406,6 +407,18 @@ const Set<String> runtimeHostEventNames = <String>{
   'builtinMcpChanged',
   'codexThreadChanged',
   'codexServerChanged',
+  'roomsChanged',
+  'botWorkChanged',
+  'agentActivityChanged',
+  'agentProfilesChanged',
+  'workspaceSectionsChanged',
+  'gitFavoritesChanged',
+  'automationsChanged',
+  'automationRunChanged',
+  'aleraAccountChanged',
+  'aleraAccountSignInFailed',
+  'accountDevicesChanged',
+  'privateCloudChanged',
   // Host-authorized MCP UI requests must reach the mounted Flutter Shell.
   // This only delivers the request; it does not imply visual application.
   'mcpUiCommand',

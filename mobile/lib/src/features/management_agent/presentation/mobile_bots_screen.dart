@@ -215,8 +215,11 @@ class _MobileBotsScreenState extends State<MobileBotsScreen> {
             _BotAction.edit,
             bot.pinned ? _BotAction.unpin : _BotAction.pin,
           ],
-          bot.archived ? _BotAction.restore : _BotAction.archive,
-          _BotAction.delete,
+          if (bot.archived)
+            _BotAction.restore
+          else if (!_controller.isLead(bot))
+            _BotAction.archive,
+          if (!_controller.isLead(bot)) _BotAction.delete,
         ])
           AleraActionSheetEntry(
             value: action,

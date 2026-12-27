@@ -5,7 +5,13 @@ use alera_core::management_acp::{
     NegotiatedCapabilities, StdioMcpServer,
 };
 use serde_json::{json, Value};
-use std::{collections::BTreeMap, io, path::Path, process::Stdio, time::Duration};
+use std::{
+    collections::{BTreeMap, VecDeque},
+    io,
+    path::Path,
+    process::Stdio,
+    time::Duration,
+};
 use tokio::{
     io::{AsyncBufReadExt, AsyncRead, AsyncWrite, AsyncWriteExt, BufReader},
     process::{Child, Command},
@@ -123,9 +129,18 @@ impl<R: AsyncRead + Unpin, W: AsyncWrite + Unpin> AcpWire<R, W> {
 #[derive(Debug, PartialEq)]
 pub enum AcpEvent {
     Update(Value),
-    Permission { id: Value, params: Value },
-    PromptFinished { stop_reason: String },
-    PromptRejected { code: i64 },
+    Permission {
+        id: Value,
+        params: Value,
+    },
+    /// The Agent read this one of the waiting messages in its running turn.
+    Joined(usize),
+    PromptFinished {
+        stop_reason: String,
+    },
+    PromptRejected {
+        code: i64,
+    },
 }
 
 /// One ACP process owns one management conversation; a future Host actor
@@ -141,10 +156,22 @@ pub struct AcpSession<R, W> {
     config_options: Vec<ManagementConfigOption>,
     legacy_model: Option<ManagementConfigOption>,
     prompt_id: Option<u64>,
+    /// Prompts sent while another one ran, oldest first.
+    waiting: VecDeque<u64>,
     cancelling: bool,
     pending_permissions: Vec<(Value, Value)>,
     native: bool,
     failed: bool,
+    /// Whether this Agent is asked what the user may write next.
+    suggests: bool,
+    suggestion: u64,
+}
+
+/// Its answer is optional, so it must not be mistaken for that of a request.
+const SUGGESTION_ID: &str = "alera-suggestion-";
+
+fn answers_suggestion(id: &Value) -> bool {
+    id.as_str().is_some_and(|id| id.starts_with(SUGGESTION_ID))
 }
 
 impl<R: AsyncRead + Unpin, W: AsyncWrite + Unpin> AcpSession<R, W> {
@@ -166,10 +193,13 @@ impl<R: AsyncRead + Unpin, W: AsyncWrite + Unpin> AcpSession<R, W> {
             config_options: Vec::new(),
             legacy_model: None,
             prompt_id: None,
+            waiting: VecDeque::new(),
             cancelling: false,
             pending_permissions: Vec::new(),
             native: false,
             failed: false,
+            suggests: false,
+            suggestion: 0,
         })
     }
 
@@ -430,6 +460,57 @@ impl<R: AsyncRead + Unpin, W: AsyncWrite + Unpin> AcpSession<R, W> {
         Ok(())
     }
 
+    /// Call before the conversation is opened. Agents without the feature are
+    /// not asked for anything.
+    pub async fn want_suggestions(&mut self) -> Result<(), AcpError> {
+        self.suggests = true;
+        if self.native {
+            let wanted = json!({"jsonrpc":"2.0","method":crate::management_native::SUGGEST});
+            self.wire.send(&wanted).await?;
+        }
+        Ok(())
+    }
+
+    /// Claude Code sends its suggestion by itself after a turn. Grok waits for
+    /// this request, which is an extension of its own.
+    pub async fn ask_suggestion(&mut self) -> Result<(), AcpError> {
+        let session = self.session_id.as_deref().filter(|_| {
+            self.suggests
+                && !self.failed
+                && self.prompt_id.is_none()
+                && self.provider == Some(ManagementProvider::Grok)
+        });
+        let Some(session) = session else {
+            return Ok(());
+        };
+        self.suggestion += 1;
+        let request = json!({"jsonrpc":"2.0","id":format!("{SUGGESTION_ID}{}", self.suggestion),
+            "method":"_x.ai/suggestPrompt",
+            "params":{"sessionId":session,"generation":self.suggestion}});
+        self.wire.send(&request).await
+    }
+
+    /// Only for a program that takes a message while it works. Without a
+    /// running turn the message starts one.
+    pub async fn join_prompt(&mut self, text: &str) -> Result<(), AcpError> {
+        if self.failed || !self.native {
+            return Err(AcpError::InvalidState);
+        }
+        let id = self.request_id()?;
+        let session = self.session_id.as_deref().ok_or(AcpError::InvalidState)?;
+        let request = acp::prompt(id, session, text, Vec::new())?;
+        self.failed = true;
+        self.wire.send(&request).await?;
+        if self.prompt_id.is_some() {
+            self.waiting.push_back(id);
+        } else {
+            self.prompt_id = Some(id);
+            self.cancelling = false;
+        }
+        self.failed = false;
+        Ok(())
+    }
+
     pub async fn answer_permission(
         &mut self,
         id: &Value,
@@ -544,7 +625,22 @@ impl<R: AsyncRead + Unpin, W: AsyncWrite + Unpin> AcpSession<R, W> {
                 self.wire.send(&acp::unsupported_response(&id)?).await?;
             }
             Incoming::Notification { .. } => {}
+            Incoming::Response { id, result } if answers_suggestion(&id) => {
+                let newest = id == json!(format!("{SUGGESTION_ID}{}", self.suggestion));
+                let text = result.ok().map(|answer| answer["suggestion"].clone());
+                return Ok(text
+                    .filter(|text| newest && text.is_string())
+                    .map(|text| AcpEvent::Update(suggestion_update(&text))));
+            }
             Incoming::Response { id, result } => {
+                if let Some(at) = self.waiting.iter().position(|w| json!(w) == id) {
+                    self.waiting.remove(at);
+                    if result.is_ok_and(|r| r["stopReason"] == crate::management_native::JOINED) {
+                        return Ok(Some(AcpEvent::Joined(at)));
+                    }
+                    self.failed = true;
+                    return Err(unexpected("waiting message answered before its turn"));
+                }
                 if self.prompt_id.map(|expected| json!(expected)).as_ref() != Some(&id)
                     || (!self.pending_permissions.is_empty() && !self.native)
                 {
@@ -553,7 +649,7 @@ impl<R: AsyncRead + Unpin, W: AsyncWrite + Unpin> AcpSession<R, W> {
                 }
                 // A vendor program can settle its own question and go on.
                 self.pending_permissions.clear();
-                self.prompt_id = None;
+                self.prompt_id = self.waiting.pop_front();
                 self.cancelling = false;
                 match result {
                     Ok(value) => {
@@ -593,6 +689,11 @@ impl<R: AsyncRead + Unpin, W: AsyncWrite + Unpin> AcpSession<R, W> {
 fn unexpected(reason: &'static str) -> AcpError {
     tracing::warn!(reason, "ACP adapter broke the protocol");
     AcpError::UnexpectedResponse
+}
+
+/// What an Agent expects the user to write next.
+pub(crate) fn suggestion_update(text: &Value) -> Value {
+    json!({"sessionUpdate":"prompt_suggestion","suggestion":text})
 }
 
 async fn await_setup_response<R: AsyncRead + Unpin, W: AsyncWrite + Unpin>(
@@ -635,6 +736,7 @@ async fn await_bounded_response<R: AsyncRead + Unpin, W: AsyncWrite + Unpin>(
                     .await?
             }
             Incoming::Notification { .. } => {}
+            Incoming::Response { id, .. } if answers_suggestion(&id) => {}
             Incoming::Response { .. } => {
                 return Err(unexpected("setup response without a request"))
             }
@@ -1235,6 +1337,75 @@ mod tests {
         assert_eq!(client.config_options()[0].current_value, "auto");
         assert!(client.apply_preferred_management_mode().await.unwrap().0);
         client.start_prompt("continue").await.unwrap();
+        assert!(matches!(
+            client.next_event().await.unwrap(),
+            AcpEvent::PromptFinished { .. }
+        ));
+        mock.await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn grok_is_asked_for_a_suggestion_and_a_late_answer_harms_nothing() {
+        let (client, agent) = duplex(65536);
+        let (read, write) = split(client);
+        let (agent_read, mut agent_write) = split(agent);
+        let mut agent_read = BufReader::new(agent_read);
+        let mock = tokio::spawn(async move {
+            let init = read_request(&mut agent_read).await;
+            send_message(
+                &mut agent_write,
+                json!({"jsonrpc":"2.0","id":init["id"],"result":{"protocolVersion":1}}),
+            )
+            .await;
+            let new = read_request(&mut agent_read).await;
+            send_message(
+                &mut agent_write,
+                json!({"jsonrpc":"2.0","id":new["id"],"result":{"sessionId":"g"}}),
+            )
+            .await;
+            let old = read_request(&mut agent_read).await;
+            assert_eq!(old["method"], "_x.ai/suggestPrompt");
+            assert_eq!(old["params"], json!({"sessionId":"g","generation":1}));
+            let new = read_request(&mut agent_read).await;
+            for (id, text) in [(&old["id"], "Late"), (&new["id"], "Next")] {
+                send_message(
+                    &mut agent_write,
+                    json!({"jsonrpc":"2.0","id":id,"result":{"suggestion":text}}),
+                )
+                .await;
+            }
+            let last = read_request(&mut agent_read).await;
+            send_message(
+                &mut agent_write,
+                json!({"jsonrpc":"2.0","id":last["id"],"error":{"code":-32601,"message":"No"}}),
+            )
+            .await;
+            let prompt = read_request(&mut agent_read).await;
+            send_message(
+                &mut agent_write,
+                json!({"jsonrpc":"2.0","id":prompt["id"],"result":{"stopReason":"end_turn"}}),
+            )
+            .await;
+        });
+        let mut client = AcpSession::initialize(AcpWire::new(read, write), "test")
+            .await
+            .unwrap();
+        client.provider = Some(ManagementProvider::Grok);
+        client
+            .open(&std::env::current_dir().unwrap(), &[], None)
+            .await
+            .unwrap();
+        // Nobody shows it, so nothing is sent.
+        client.ask_suggestion().await.unwrap();
+        client.want_suggestions().await.unwrap();
+        client.ask_suggestion().await.unwrap();
+        client.ask_suggestion().await.unwrap();
+        let AcpEvent::Update(update) = client.next_event().await.unwrap() else {
+            panic!("no suggestion");
+        };
+        assert_eq!(update["suggestion"], "Next");
+        client.ask_suggestion().await.unwrap();
+        client.start_prompt("go").await.unwrap();
         assert!(matches!(
             client.next_event().await.unwrap(),
             AcpEvent::PromptFinished { .. }

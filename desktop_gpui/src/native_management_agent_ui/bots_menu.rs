@@ -32,15 +32,20 @@ pub(super) enum BotCommand {
 
 pub(super) type BotMenuItem = Option<(&'static str, BotCommand)>;
 
-/// `None` separates groups. Without `work` the Host does not record workers.
-pub(super) fn bot_menu_items(bot: &BotProfile, work: Option<&BotWork>) -> Vec<BotMenuItem> {
+/// `None` separates groups. The lead of the group chat is neither archived nor
+/// deleted. Without `work` the Host does not record workers.
+pub(super) fn bot_menu_items(
+    bot: &BotProfile,
+    work: Option<&BotWork>,
+    leads: bool,
+) -> Vec<BotMenuItem> {
     let id = || bot.id.clone();
     if bot.archived {
-        return vec![
-            Some(("Restore Bot", BotCommand::Restore(id()))),
-            None,
-            Some(("Delete Bot", BotCommand::Delete(id()))),
-        ];
+        let mut items = vec![Some(("Restore Bot", BotCommand::Restore(id())))];
+        if !leads {
+            items.extend([None, Some(("Delete Bot", BotCommand::Delete(id())))]);
+        }
+        return items;
     }
     let mut items = vec![
         Some(("New Chat", BotCommand::NewChat(id()))),
@@ -67,10 +72,14 @@ pub(super) fn bot_menu_items(bot: &BotProfile, work: Option<&BotWork>) -> Vec<Bo
         )),
         Some(("Move Up", BotCommand::Move(id(), true))),
         Some(("Move Down", BotCommand::Move(id(), false))),
-        None,
-        Some(("Archive Bot", BotCommand::Archive(id()))),
-        Some(("Delete Bot", BotCommand::Delete(id()))),
     ]);
+    if !leads {
+        items.extend([
+            None,
+            Some(("Archive Bot", BotCommand::Archive(id()))),
+            Some(("Delete Bot", BotCommand::Delete(id()))),
+        ]);
+    }
     items
 }
 
@@ -119,4 +128,18 @@ pub(super) fn fill_bot_menu(
         );
     }
     menu
+}
+
+#[cfg(test)]
+#[test]
+fn management_bot_menu_keeps_the_lead() {
+    let mut bot = BotProfile::default();
+    let offers = |bot: &BotProfile, leads| {
+        let items = bot_menu_items(bot, None, leads).into_iter().flatten();
+        let mut labels = items.map(|(label, _)| label);
+        labels.any(|label| matches!(label, "Archive Bot" | "Delete Bot"))
+    };
+    assert!(offers(&bot, false) && !offers(&bot, true));
+    bot.archived = true;
+    assert!(offers(&bot, false) && !offers(&bot, true));
 }

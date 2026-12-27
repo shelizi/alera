@@ -7,6 +7,7 @@ use super::agent_history_resume::VerifiedHistoryResume;
 use super::agent_prompt_composition::compose_agent_prompt;
 use super::agent_title_state::AgentTitleState;
 use super::client_delivery::LocalClientRole;
+use super::dispatch_profiles::{dispatch_profile, installed_agent_launch};
 use super::host_service_requests::required_non_blank;
 use super::orchestration_profile_spawn::launch_for_profile;
 use super::tab_compatibility::redact_private_tab_payload;
@@ -229,11 +230,8 @@ impl ServerActor {
                 "Could not load project configuration: {error}"
             )));
         }
-        let profile = self
-            .runtime_store
-            .find_agent_profile(&profile_id)
-            .await
-            .map_err(|error| HostError::state(error.to_string()))?
+        let profile = dispatch_profile(&self.runtime_store, &profile_id)
+            .await?
             .ok_or_else(|| HostError::state(format!("Agent profile not found: {profile_id}")))?;
         if let Some(history) = verified_history.as_ref() {
             if profile.agent_type != history.provider
@@ -312,6 +310,7 @@ impl ServerActor {
                 ));
             }
         }
+        let installed = installed_agent_launch(&profile, managed_launch.as_ref());
         let launch_snapshot = AgentProfileLaunchSnapshotV1::new(
             &profile,
             descriptor,
@@ -339,12 +338,17 @@ impl ServerActor {
             "automationOwned": automation_owned,
             "agyAccountId": selected_agy_account,
         });
-        tab_payload[AGENT_PROFILE_LAUNCH_SNAPSHOT_KEY] = serde_json::to_value(launch_snapshot)
-            .map_err(|error| {
-                HostError::state(format!(
-                    "could not encode agent profile launch snapshot: {error}"
-                ))
-            })?;
+        if let Some(fields) = installed {
+            // The store refuses a tab that names a profile it does not have.
+            tab_payload.as_object_mut().expect("tab payload").extend(fields);
+        } else {
+            tab_payload[AGENT_PROFILE_LAUNCH_SNAPSHOT_KEY] = serde_json::to_value(launch_snapshot)
+                .map_err(|error| {
+                    HostError::state(format!(
+                        "could not encode agent profile launch snapshot: {error}"
+                    ))
+                })?;
+        }
         let mut tab = WorkspaceTabRecord {
             id: id.clone(),
             workspace_id: workspace_id.clone(),

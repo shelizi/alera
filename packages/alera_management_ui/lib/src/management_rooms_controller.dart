@@ -54,21 +54,14 @@ class ManagementRoomsController extends ChangeNotifier {
   bool _readingMessages = false;
   bool _messagesAgain = false;
   String? _error;
+  static const _notLoaded = 'The group chat could not be loaded. Try again.';
   String? _leadGoesTo;
   final _sent = <String>[];
   bool _leadOffered = false;
 
-  /// A message whose request failed keeps its ID, so sending it again cannot
-  /// store it twice.
-  ({
-    String id,
-    String text,
-    String project,
-    String? target,
-    String? replyTo,
-    String? startIn,
-  })?
-  _unsent;
+  /// In the order in which they were sent.
+  List<ManagementRoomOutgoing> _outgoing = [];
+  Future<void> _line = Future.value();
 
   /// False for a Host without a group chat.
   bool get supported => _supported;
@@ -220,13 +213,44 @@ class ManagementRoomsController extends ChangeNotifier {
   String? get worktree => _worktree;
 
   /// Oldest first.
-  List<ManagementRoomMessage> get messages => _messages;
+  List<ManagementRoomMessage> get messages => [
+    ..._messages,
+    for (final outgoing in _outgoing)
+      if (outgoing.message case final message
+          when _shows(message) &&
+              !_messages.any((stored) => stored.id == message.id))
+        message,
+  ];
+
+  /// Whether the filter lets it through.
+  bool _shows(ManagementRoomMessage message) =>
+      (showsAll || message.projectId == _project) &&
+      (_worktree == null || message.workspaceId == _worktree);
+
+  /// Shares what is on its way with whoever keeps it while this is closed.
+  void keepOutgoing(List<ManagementRoomOutgoing> outgoing) {
+    if (identical(outgoing, _outgoing)) return;
+    outgoing.addAll(_outgoing);
+    _outgoing = outgoing;
+  }
+
+  /// Whether it has not reached the Host.
+  bool isOutgoing(ManagementRoomMessage message) =>
+      message.sequence == ManagementRoomOutgoing.sequence;
+
+  /// Catches up with whatever was not announced, such as while the Host was
+  /// away.
+  void refresh() {
+    unawaited(_loadRooms());
+    if (_project != null) unawaited(_loadMessages());
+  }
+
   bool get hasMore => _hasMore;
 
   /// What the user wrote, also when the filter hides it.
   List<String> get sentTexts {
     final loaded = [
-      for (final message in _messages)
+      for (final message in messages)
         if (message.author == ManagementRoomAuthor.user) message.text,
     ];
     return [
@@ -242,7 +266,8 @@ class ManagementRoomsController extends ChangeNotifier {
   bool isReachable(String? id) => _reachable.contains(id);
   List<ManagementBot> get bots => _bots;
   ManagementRoomMessage? message(String? id) =>
-      _messages.where((message) => message.id == id).firstOrNull;
+      _messages.where((message) => message.id == id).firstOrNull ??
+      _outgoing.where((outgoing) => outgoing.id == id).firstOrNull?.message;
   String? chatOf(String project, String bot) =>
       _chats[(project, bot)] ??
       _chats.entries.where((chat) => chat.key.$2 == bot).firstOrNull?.value;
@@ -364,12 +389,24 @@ class ManagementRoomsController extends ChangeNotifier {
             continue;
           }
           final first = page.messages.firstOrNull?.sequence;
+          // After a long absence there may be messages in between.
+          final gap =
+              page.hasMore &&
+              first != null &&
+              _messages.every((message) => message.sequence < first);
           final older = [
-            if (first != null)
+            if (first != null && !gap)
               for (final message in _messages)
                 if (message.sequence < first) message,
           ];
-          _messages = [...older, ...page.messages];
+          // Written after this page was read.
+          final last = page.messages.lastOrNull?.sequence ?? 0;
+          final newer = _messages.where((message) => message.sequence > last);
+          _messages = [...older, ...page.messages, ...newer];
+          _outgoing.removeWhere(
+            (outgoing) =>
+                page.messages.any((message) => message.id == outgoing.id),
+          );
           if (older.isEmpty) _hasMore = page.hasMore;
           _workers = {
             ..._workers,
@@ -378,11 +415,11 @@ class ManagementRoomsController extends ChangeNotifier {
           // The page only knows the workers of the project shown.
           _reachable = {...?_state?.people.reachable, ...page.reachable};
           _chats = page.chats;
-          if (!_loaded) _error = null;
+          if (_error == _notLoaded) _error = null;
           _loaded = true;
         } catch (_) {
           if (epoch == _epoch) {
-            _error = 'The group chat could not be loaded. Try again.';
+            _error = _notLoaded;
           }
         }
         _notify();
@@ -390,6 +427,32 @@ class ManagementRoomsController extends ChangeNotifier {
     } finally {
       _readingMessages = false;
     }
+  }
+
+  /// Null for an older Host, which only shows answers.
+  bool? get showsLive => _state?.showsLive;
+  List<ManagementRoomLiveReply> get live => _state?.live ?? const [];
+  Future<bool> setShowsLive({required bool live}) => _act(() async {
+    await client.setRoomLiveReplies(live: live);
+    await _loadRooms();
+  }, 'The setting could not be changed. Try again.');
+
+  /// False for an older Host.
+  bool get showsRelations => _state?.showsRelations ?? false;
+  Future<List<ManagementRoomMessage>> relations(String id) async =>
+      (await client.roomRelations(id)).messages;
+
+  /// Reads back until [id] is there. False when it is too far away, or when
+  /// the filter hides it.
+  Future<bool> reach(String id) async {
+    for (var page = 0; page < 10; page++) {
+      if (message(id) != null) return true;
+      final first = _messages.firstOrNull?.sequence;
+      if (!_hasMore || _disposed) return false;
+      await loadOlder();
+      if (_messages.firstOrNull?.sequence == first) return false;
+    }
+    return message(id) != null;
   }
 
   Future<void> loadOlder() async {
@@ -431,8 +494,6 @@ class ManagementRoomsController extends ChangeNotifier {
     );
   }
 
-  /// With [startIn], a new Agent of the profile [target] starts in that
-  /// worktree and gets the text as its task.
   /// What a message is about. A new Agent and a worker bring their project
   /// along. Then the [chosen] one counts, then that of the answered message,
   /// and last the one shown.
@@ -452,66 +513,99 @@ class ManagementRoomsController extends ChangeNotifier {
       _project ??
       '';
 
-  Future<bool> post(
+  /// Shows the message at once and sends it. False when it cannot be sent at
+  /// all, so the text stays where it was written. With [startIn], a new Agent
+  /// of the profile [target] starts in that worktree and gets the text as its
+  /// task.
+  bool post(
     String text, {
     required String project,
     ManagementRoomTarget? target,
     String? replyTo,
     String? startIn,
   }) {
-    final known = _unsent;
-    final id =
-        known != null &&
-            known.text == text &&
-            known.project == project &&
-            known.target == target?.id &&
-            known.replyTo == replyTo &&
-            known.startIn == startIn
-        ? known.id
-        : const Uuid().v4();
-    final worker = target == null || target.bot ? null : _workers[target.id];
     if (project.isEmpty && _state == null && _rooms.isNotEmpty) {
       _error = 'Choose a project first. The Host is older than this app.';
       _notify();
-      return Future.value(false);
+      return false;
     }
-    _unsent = (
-      id: id,
+    final worker = target == null || target.bot ? null : _workers[target.id];
+    final answered = message(replyTo);
+    final outgoing = ManagementRoomOutgoing(
+      id: const Uuid().v4(),
       text: text,
-      project: project,
-      target: target?.id,
+      projectId: project,
+      workspaceId:
+          startIn ?? (worker == null && project == _project ? _worktree : null),
+      target: target,
       replyTo: replyTo,
+      quote: answered == null
+          ? null
+          : (author: answered.authorName, text: answered.text),
       startIn: startIn,
+      sentAt: DateTime.now(),
     );
-    return _act(
-      () async {
-        if (startIn != null) {
-          await client.startRoomWorker(
-            id: id,
-            projectId: project,
-            workspaceId: startIn,
-            profileId: target!.id,
-            text: text,
-          );
-          _unsent = null;
-          _sent.add(text);
-          return;
-        }
-        await client.postRoomMessage(
-          id: id,
-          projectId: project,
-          workspaceId: worker == null && project == _project ? _worktree : null,
-          text: text,
-          target: target,
-          replyTo: replyTo,
-        );
-        _unsent = null;
-        _sent.add(text);
-      },
-      startIn == null
+    _outgoing.add(outgoing);
+    _send(outgoing);
+    return true;
+  }
+
+  /// One after the other, so the Host stores them in this order. A start takes
+  /// long and holds up nothing.
+  void _send(ManagementRoomOutgoing outgoing) {
+    outgoing.problem = null;
+    _error = null;
+    _notify();
+    if (outgoing.startIn != null) {
+      unawaited(_deliver(outgoing));
+    } else {
+      _line = _line.then((_) => _deliver(outgoing));
+    }
+  }
+
+  Future<void> _deliver(ManagementRoomOutgoing outgoing) async {
+    final startIn = outgoing.startIn;
+    try {
+      final stored = await (startIn == null
+          ? client.postRoomMessage(
+              id: outgoing.id,
+              projectId: outgoing.projectId,
+              workspaceId: outgoing.workspaceId,
+              text: outgoing.text,
+              target: outgoing.target,
+              replyTo: outgoing.replyTo,
+            )
+          : client.startRoomWorker(
+              id: outgoing.id,
+              projectId: outgoing.projectId,
+              workspaceId: startIn,
+              profileId: outgoing.target!.id,
+              text: outgoing.text,
+            ));
+      _sent.add(outgoing.text);
+      if (stored == null) {
+        if (_project != null) await _loadMessages();
+      } else if (_shows(stored) && _loaded) {
+        _messages = [
+          for (final message in _messages)
+            if (message.id != stored.id) message,
+          stored,
+        ]..sort((a, b) => a.sequence.compareTo(b.sequence));
+      }
+      _outgoing.remove(outgoing);
+      if (!_disposed && _project != null) unawaited(_loadMessages());
+    } catch (_) {
+      outgoing.problem = startIn == null
           ? 'The message could not be sent. The recipient may be gone.'
-          : 'The Agent could not start. The worktree may be in use.',
-    );
+          : 'The Agent could not start. The worktree may be in use.';
+    }
+    _notify();
+  }
+
+  /// Drops a message that could not be sent.
+  void discard(ManagementRoomMessage message) {
+    _outgoing.removeWhere((outgoing) => outgoing.id == message.id);
+    _notify();
   }
 
   Future<bool> cancel(ManagementRoomMessage message) => _act(
@@ -531,10 +625,18 @@ class ManagementRoomsController extends ChangeNotifier {
         ),
         'The answer could not be sent. The question may be closed.',
       );
-  Future<bool> retry(ManagementRoomMessage message) => _act(
-    () => client.retryRoomMessage(message.id),
-    'The message could not be sent. The recipient may be gone.',
-  );
+  Future<bool> retry(ManagementRoomMessage message) async {
+    for (final outgoing in _outgoing) {
+      if (outgoing.id != message.id) continue;
+      if (outgoing.problem != null) _send(outgoing);
+      return true;
+    }
+    return _act(
+      () => client.retryRoomMessage(message.id),
+      'The message could not be sent. The recipient may be gone.',
+    );
+  }
+
   Future<bool> accept(ManagementAssignment item) => _act(
     () => client.acceptAssignment(item.id, 'Accepted by the user in Alera.'),
     'The result could not be accepted. Its state may have changed.',

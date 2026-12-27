@@ -57,6 +57,18 @@ impl AssignmentState {
     }
 }
 
+/// What an Agent does right now, as its own status says.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum WorkerActivity {
+    Working,
+    /// Shows an approval or a question.
+    Waiting,
+    Done,
+    /// It does not say, or the Host is older.
+    #[default]
+    Unknown,
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
 pub struct Assignment {
     /// Also the ID of the action that started it.
@@ -73,9 +85,21 @@ pub struct Assignment {
     pub report: String,
     pub report_truncated: bool,
     pub error: Option<String>,
+    pub activity: WorkerActivity,
+    pub active_since: Option<String>,
+    /// The Host knows no status of this Agent.
+    pub silent: bool,
 }
 
 impl Assignment {
+    /// Has something to do, or waits for an answer in its Terminal.
+    pub fn is_busy(&self) -> bool {
+        matches!(
+            self.activity,
+            WorkerActivity::Working | WorkerActivity::Waiting
+        )
+    }
+
     pub(crate) fn read(value: &Value) -> Option<Self> {
         let known = |key: &str| {
             let text = value[key].as_str().filter(|text| !text.is_empty());
@@ -95,6 +119,14 @@ impl Assignment {
             report: text("report").trim().to_owned(),
             report_truncated: value["reportTruncated"] == true,
             error: known("lastError"),
+            activity: match value["activity"]["state"].as_str() {
+                Some("working") => WorkerActivity::Working,
+                Some("waiting" | "blocked") => WorkerActivity::Waiting,
+                Some("done") => WorkerActivity::Done,
+                _ => WorkerActivity::Unknown,
+            },
+            active_since: value["activity"]["since"].as_str().map(str::to_owned),
+            silent: value.get("activity").is_some_and(Value::is_null),
         })
     }
 }

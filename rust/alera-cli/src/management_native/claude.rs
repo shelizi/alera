@@ -6,12 +6,12 @@ use super::{
     claude_tools as tools, initialized, parts, Outbox, Part, Translator,
 };
 use serde_json::{json, Value};
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
 const REFUSED: i64 = -32603;
 const MAX_CALLS: usize = 512;
 const USUAL: &str = "default";
-const ARGUMENTS: [&str; 11] = [
+const ARGUMENTS: [&str; 12] = [
     "-p",
     "--input-format",
     "stream-json",
@@ -19,6 +19,8 @@ const ARGUMENTS: [&str; 11] = [
     "stream-json",
     "--verbose",
     "--include-partial-messages",
+    // Tells when it reads a message that came while it worked.
+    "--replay-user-messages",
     "--permission-prompt-tool",
     "stdio",
     // Its questions need a form. Without the tool it asks in the chat.
@@ -37,6 +39,7 @@ enum Asked {
     Nothing,
 }
 
+#[derive(Default)]
 struct Turn {
     request: Value,
     message: String,
@@ -59,7 +62,11 @@ pub(super) struct Claude {
     fresh: bool,
     choices: Choices,
     probing: bool,
+    /// Whether it says what the user may write next, a small extra request.
+    suggests: bool,
     turn: Option<Turn>,
+    /// Messages the program has but did not read yet, oldest first.
+    waiting: VecDeque<Turn>,
     calls: BTreeMap<String, Value>,
     questions: BTreeMap<String, Question>,
     /// Messages whose text already arrived piece by piece.
@@ -104,7 +111,11 @@ impl Claude {
         );
         arguments.push(self.session.clone());
         out.launch = Some(arguments);
-        self.ask(out, json!({"subtype":"initialize"}), Asked::Initialize);
+        let mut hello = json!({"subtype":"initialize"});
+        if self.suggests {
+            hello["promptSuggestions"] = json!(true);
+        }
+        self.ask(out, hello, Asked::Initialize);
     }
 
     fn opened(&mut self, out: &mut Outbox) {
@@ -149,8 +160,8 @@ impl Claude {
     }
 
     fn prompt(&mut self, out: &mut Outbox, id: Value, params: &Value) {
-        if self.turn.is_some() || self.opening.is_some() || self.session.is_empty() {
-            return out.refuse(&id, REFUSED, "A turn is already running");
+        if self.opening.is_some() || self.session.is_empty() {
+            return out.refuse(&id, REFUSED, "No conversation is open");
         }
         let mut said = String::new();
         let content: Vec<Value> = parts(&params["prompt"])
@@ -169,12 +180,16 @@ impl Claude {
             json!({"type":"user","uuid":message,"session_id":self.session,
             "parent_tool_use_id":null,"message":{"role":"user","content":content}}),
         );
-        self.turn = Some(Turn {
+        let turn = Turn {
             request: id,
             message,
-            cancelled: false,
-            spoke: false,
-        });
+            ..Turn::default()
+        };
+        if self.turn.is_some() {
+            self.waiting.push_back(turn);
+        } else {
+            self.turn = Some(turn);
+        }
         if std::mem::take(&mut self.fresh) {
             let start: String = said.chars().take(1000).collect();
             self.ask(
@@ -432,6 +447,15 @@ impl Claude {
         }
     }
 
+    /// The program read a waiting message without ending its turn.
+    fn joined(&mut self, out: &mut Outbox, message: &Value) {
+        let found = self.waiting.iter().position(|w| *message == w.message);
+        if let Some(turn) = found.and_then(|at| self.waiting.remove(at)) {
+            self.speaking = None;
+            out.reply(&turn.request, json!({"stopReason":super::JOINED}));
+        }
+    }
+
     fn returned(&mut self, out: &mut Outbox, message: &Value) {
         let blocks = message["message"]["content"].as_array();
         for block in blocks.into_iter().flatten() {
@@ -469,7 +493,20 @@ impl Claude {
         if !ours {
             return;
         }
+        for message in result["user_message_uuids"]
+            .as_array()
+            .into_iter()
+            .flatten()
+        {
+            self.joined(out, message);
+        }
         let Some(turn) = self.turn.take() else { return };
+        self.close(out, turn, result);
+        // The program goes on with what still waits by itself.
+        self.turn = self.waiting.pop_front();
+    }
+
+    fn close(&mut self, out: &mut Outbox, turn: Turn, result: &Value) {
         self.calls.clear();
         self.questions.clear();
         self.streamed.clear();
@@ -530,6 +567,7 @@ impl Translator for Claude {
                     self.ask(out, json!({"subtype":"interrupt"}), Asked::Nothing);
                 }
             }
+            Some(super::SUGGEST) => self.suggests = true,
             Some(_) if !id.is_null() => out.refuse(&id, -32601, "Not supported"),
             Some(_) => {}
             None => self.decided(out, &id, &message["result"]["outcome"]),
@@ -549,8 +587,13 @@ impl Translator for Claude {
             }
             Some("stream_event") if !helper => self.streaming(out, &message),
             Some("assistant") if !helper => self.wrote(out, &message["message"]),
+            Some("user") if message["isReplay"] == true => self.joined(out, &message["uuid"]),
             Some("user") if !helper => self.returned(out, &message),
             Some("result") => self.finished(out, &message),
+            Some("prompt_suggestion") if self.suggests => out.update(
+                &self.session,
+                crate::management_acp_transport::suggestion_update(&message["suggestion"]),
+            ),
             _ => {}
         }
     }

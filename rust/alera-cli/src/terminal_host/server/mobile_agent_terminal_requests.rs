@@ -249,6 +249,33 @@ async fn agy_healthy(path: &Path, env: &BTreeMap<String, String>) -> bool {
     )
 }
 
+/// The installed Agent CLIs, or only the one asked for by its exact id.
+pub(super) async fn installed_agents(
+    store: &RuntimeStore,
+    only: Option<&str>,
+) -> HostResult<Vec<(&'static AgentDescriptor, String)>> {
+    let wanted: Vec<_> = AGENT_DESCRIPTORS
+        .iter()
+        .filter(|descriptor| only.is_none_or(|id| id == descriptor.id))
+        .collect();
+    if wanted.is_empty() {
+        return Ok(Vec::new());
+    }
+    let env = terminal_environment().await;
+    let overrides = read_desktop_overrides(store).await?;
+    tokio::task::spawn_blocking(move || {
+        wanted
+            .into_iter()
+            .filter_map(|descriptor| {
+                let path = resolve_host_agent(descriptor, &env, &overrides)?;
+                Some((descriptor, path.to_str()?.to_owned()))
+            })
+            .collect()
+    })
+    .await
+    .map_err(|_| HostError::state("Agent discovery failed."))
+}
+
 /// Deferred read: discovery (including the bounded AGY health check) must
 /// not block the Host actor that serves live terminal output and input.
 pub(super) async fn catalog(store: RuntimeStore) -> HostResult<Value> {

@@ -203,6 +203,9 @@ impl RuntimeStore {
             sqlx::query(*statement).execute(&self.pool).await?;
         }
         super::room_store::migrate_rooms(&self.pool).await?;
+        for statement in super::bot_requirement_store::BOT_REQUIREMENT_SCHEMA {
+            sqlx::query(*statement).execute(&self.pool).await?;
+        }
         for statement in super::project_clone_job_store::PROJECT_CLONE_JOB_SCHEMA {
             sqlx::query(*statement).execute(&self.pool).await?;
         }
@@ -2965,8 +2968,12 @@ mod tests {
                 .await
                 .unwrap();
         }
+        // Columns are named because another connection of the pool may not have
+        // seen yet that the tables were replaced.
         sqlx::query(
-            "INSERT INTO orchestrationTasks VALUES
+            "INSERT INTO orchestrationTasks (
+              id, parent_id, created_by_terminal_handle, task_title, display_name,
+              spec, status, deps, result, created_at, completed_at) VALUES
              ('task-v1', NULL, 'owner', NULL, 'Legacy Task', 'work', 'dispatched', '[]',
               NULL, '2026-01-01 00:00:00', NULL)",
         )
@@ -2974,7 +2981,9 @@ mod tests {
         .await
         .unwrap();
         sqlx::query(
-            "INSERT INTO orchestrationDispatchContexts VALUES
+            "INSERT INTO orchestrationDispatchContexts (
+              id, task_id, assignee_handle, status, failure_count,
+              last_failure, dispatched_at, completed_at, created_at, last_heartbeat_at) VALUES
              ('dispatch-v1', 'task-v1', 'worker', 'dispatched', 0, NULL,
               '2026-01-01 00:01:00', NULL, '2026-01-01 00:01:00', NULL)",
         )
@@ -2982,7 +2991,9 @@ mod tests {
         .await
         .unwrap();
         sqlx::query(
-            "INSERT INTO orchestrationMessages VALUES
+            "INSERT INTO orchestrationMessages (
+              id, from_handle, to_handle, subject, body, type,
+              priority, thread_id, payload, read, sequence, created_at, delivered_at) VALUES
              ('message-v1', 'worker', 'owner', 'done', 'body', 'status', 'normal',
               NULL, NULL, 0, 1, '2026-01-01 00:02:00', NULL)",
         )
@@ -2990,7 +3001,9 @@ mod tests {
         .await
         .unwrap();
         sqlx::query(
-            "INSERT INTO orchestrationDecisionGates VALUES
+            "INSERT INTO orchestrationDecisionGates (
+              id, task_id, question, options,
+              status, resolution, created_at, resolved_at) VALUES
              ('gate-v1', 'task-v1', 'Proceed?', '[]', 'pending', NULL,
               '2026-01-01 00:03:00', NULL)",
         )
@@ -2998,7 +3011,9 @@ mod tests {
         .await
         .unwrap();
         sqlx::query(
-            "INSERT INTO orchestrationCoordinatorRuns VALUES
+            "INSERT INTO orchestrationCoordinatorRuns (
+              id, spec, status,
+              coordinator_handle, poll_interval_ms, created_at, completed_at) VALUES
              ('run-v1', 'coordinate', 'running', 'owner', 2000,
               '2026-01-01 00:00:00', NULL)",
         )

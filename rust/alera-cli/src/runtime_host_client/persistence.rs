@@ -3,14 +3,18 @@ use std::path::Path;
 use anyhow::{anyhow, Result};
 use serde_json::json;
 
-use super::RuntimeHostRpcClient;
+use super::{HostConnectFailure, RuntimeHostRpcClient};
 
 pub(super) async fn connect_or_start_persistent(
     runtime_dir: &Path,
 ) -> Result<RuntimeHostRpcClient> {
-    let mut client = match RuntimeHostRpcClient::connect(runtime_dir).await? {
-        Some(client) => client,
-        None => RuntimeHostRpcClient::start(runtime_dir, None, true).await?,
+    let mut client = match RuntimeHostRpcClient::connect_classified(runtime_dir, None, false).await
+    {
+        Ok(client) => client,
+        Err(HostConnectFailure::NotRunning) => {
+            RuntimeHostRpcClient::start(runtime_dir, None, true).await?
+        }
+        Err(error) => return Err(error.into()),
     };
     let status = client.request_value("status.get", &json!({})).await?;
     if status

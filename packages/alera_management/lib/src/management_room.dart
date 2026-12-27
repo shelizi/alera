@@ -194,6 +194,59 @@ class ManagementRoomMessage {
   final ManagementRoomQuestions? question;
 }
 
+/// What the user sent and the Host has not confirmed yet. It is shown at once,
+/// and stays with its text when it could not be sent.
+class ManagementRoomOutgoing {
+  ManagementRoomOutgoing({
+    required this.id,
+    required this.text,
+    required this.projectId,
+    this.workspaceId,
+    this.target,
+    this.replyTo,
+    this.quote,
+    this.startIn,
+    required this.sentAt,
+  });
+
+  /// Kept when it is sent again, so the Host cannot store it twice.
+  final String id;
+  final String text;
+  final String projectId;
+  final String? workspaceId;
+  final ManagementRoomTarget? target;
+  final String? replyTo;
+  final ({String author, String text})? quote;
+
+  /// Where a new Agent of the profile [target] starts with this message.
+  final String? startIn;
+  final DateTime sentAt;
+
+  /// Why it could not be sent, or null while it is on its way.
+  String? problem;
+
+  /// Above every number the Host gives.
+  static const sequence = 1 << 52;
+
+  ManagementRoomMessage get message => ManagementRoomMessage(
+    sequence: sequence,
+    id: id,
+    projectId: projectId,
+    workspaceId: workspaceId,
+    author: ManagementRoomAuthor.user,
+    authorName: 'You',
+    text: text,
+    target: target,
+    replyTo: replyTo,
+    quote: quote,
+    delivery: problem == null
+        ? ManagementRoomDelivery.sending
+        : ManagementRoomDelivery.failed,
+    problem: problem,
+    createdAt: sentAt,
+  );
+}
+
 /// What the group chat holds about one project.
 class ManagementRoom {
   const ManagementRoom({
@@ -309,6 +362,8 @@ class ManagementRoomLead {
     this.choosesModel = false,
     this.modelName,
     this.effortName,
+    this.phase,
+    this.suggestion,
   });
 
   factory ManagementRoomLead.fromJson(ManagementJson json) {
@@ -329,6 +384,8 @@ class ManagementRoomLead {
       choosesModel: json['choosesModel'] == true,
       modelName: json['modelName'] as String?,
       effortName: json['effortName'] as String?,
+      phase: json['phase'] as String?,
+      suggestion: json['suggestion'] as String?,
     );
   }
 
@@ -353,6 +410,13 @@ class ManagementRoomLead {
   /// What it uses now, or with its next answer.
   final String? modelName;
   final String? effortName;
+
+  /// What its Agent expects the user to write next. Few Agents offer it.
+  final String? suggestion;
+
+  /// Of its conversation, such as `running` while it answers.
+  final String? phase;
+  bool get works => phase == 'running' || phase == 'queued';
 }
 
 /// What can be chosen for an Agent of the lead.
@@ -384,6 +448,14 @@ class ManagementRoomLeadOptions {
   final List<ManagementJson> configOptions;
 }
 
+/// The words of a Bot since its last tool, or the tool it uses.
+typedef ManagementRoomLiveReply = ({
+  String botId,
+  String name,
+  String text,
+  String? tool,
+});
+
 /// The group chat as a whole, with everyone who can be written to in it.
 class ManagementRoomState {
   const ManagementRoomState({
@@ -393,6 +465,9 @@ class ManagementRoomState {
     this.unread = 0,
     this.readSequence = 0,
     this.people = const ManagementRoomPage(),
+    this.showsRelations = false,
+    this.showsLive,
+    this.live = const [],
   });
 
   factory ManagementRoomState.fromJson(ManagementJson json) =>
@@ -404,6 +479,18 @@ class ManagementRoomState {
         canSaveLead: json.containsKey('lead'),
         unread: json['unread'] as int? ?? 0,
         readSequence: json['readSequence'] as int? ?? 0,
+        showsRelations: json['showsRelations'] == true,
+        showsLive: json['liveReplies'] as bool?,
+        live: [
+          for (final item in managementItems(json['live'] ?? const []))
+            if (item['botId'] case final String id)
+              (
+                botId: id,
+                name: item['name'] as String? ?? '',
+                text: item['text'] as String? ?? '',
+                tool: item['tool'] as String?,
+              ),
+        ],
         people: ManagementRoomPage.fromJson({
           'assignments': json['workers'],
           'start': json['start'],
@@ -418,6 +505,16 @@ class ManagementRoomState {
   final bool canSaveLead;
   final int unread;
   final int readSequence;
+
+  /// Whether it can tell which messages belong together.
+  final bool showsRelations;
+
+  /// Whether everything an Agent says shows while it works, or only its
+  /// answers. Null for an older Host, which knows only the latter.
+  final bool? showsLive;
+
+  /// What the Bots are saying right now.
+  final List<ManagementRoomLiveReply> live;
 
   /// Without messages.
   final ManagementRoomPage people;
@@ -452,38 +549,54 @@ extension ManagementRoomRequests on ManagementAgentClient {
     }),
   );
 
+  /// What led to a message and what came of it, oldest first.
+  Future<ManagementRoomPage> roomRelations(String id) async =>
+      ManagementRoomPage.fromJson(
+        await request('roomRelations', {'messageId': id}),
+      );
+
   /// The same [id] is stored once, so a failed request can be repeated.
-  Future<void> postRoomMessage({
+  static ManagementRoomMessage? _stored(ManagementJson answer) =>
+      answer['message'] is Map
+      ? ManagementRoomMessage.fromJson(managementJson(answer['message']))
+      : null;
+
+  /// The message as it was stored, or null when the Host does not say.
+  Future<ManagementRoomMessage?> postRoomMessage({
     required String id,
     required String projectId,
     required String text,
     String? workspaceId,
     String? replyTo,
     ManagementRoomTarget? target,
-  }) => request('postRoomMessage', {
-    'messageId': id,
-    'projectId': projectId,
-    'text': text,
-    'workspaceId': ?workspaceId,
-    'replyTo': ?replyTo,
-    if (target != null)
-      'target': {'kind': target.bot ? 'bot' : 'assignment', 'id': target.id},
-  });
+  }) async => _stored(
+    await request('postRoomMessage', {
+      'messageId': id,
+      'projectId': projectId,
+      'text': text,
+      'workspaceId': ?workspaceId,
+      'replyTo': ?replyTo,
+      if (target != null)
+        'target': {'kind': target.bot ? 'bot' : 'assignment', 'id': target.id},
+    }),
+  );
 
   /// Starts an Agent with [text] as its task. The same [id] starts it once.
-  Future<void> startRoomWorker({
+  Future<ManagementRoomMessage?> startRoomWorker({
     required String id,
     required String projectId,
     required String workspaceId,
     required String profileId,
     required String text,
-  }) => request('startRoomWorker', {
-    'messageId': id,
-    'projectId': projectId,
-    'workspaceId': workspaceId,
-    'profileId': profileId,
-    'text': text,
-  }, const Duration(seconds: 60));
+  }) async => _stored(
+    await request('startRoomWorker', {
+      'messageId': id,
+      'projectId': projectId,
+      'workspaceId': workspaceId,
+      'profileId': profileId,
+      'text': text,
+    }, const Duration(seconds: 60)),
+  );
 
   /// Interrupts the worker that a queued message waits for.
   Future<void> sendRoomMessageNow(String id) =>
@@ -505,6 +618,8 @@ extension ManagementRoomRequests on ManagementAgentClient {
 
   Future<void> retryRoomMessage(String id) =>
       request('retryRoomMessage', {'messageId': id});
+  Future<void> setRoomLiveReplies({required bool live}) =>
+      request('setRoomLiveReplies', {'live': live});
   Future<void> markRoomRead(String projectId, int sequence) =>
       request('markRoomRead', {'projectId': projectId, 'sequence': sequence});
 

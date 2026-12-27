@@ -4,6 +4,7 @@
 use super::{
     bot_assignment_models::*,
     bot_followed_store::FOLLOWED_AGENT,
+    bot_requirement_store::add_requirement,
     bot_wake_store::{enqueue, from_column, to_column, BotWakeCause},
     management_bot_store::bots_in,
     room_store::{forget_bot, post_assignment_event, post_start, NewRoomMessage},
@@ -272,6 +273,7 @@ pub(super) async fn insert(
         .bind(&new.workspace_name).bind(&new.profile_id).bind(&new.profile_name)
         .bind(&new.agent_type).bind(&at).bind(&at)
         .execute(&mut *connection).await?;
+    add_requirement(connection, &new.id, &new.task, None, now).await?;
     find(connection, &new.id)
         .await?
         .context("Assignment was not stored")

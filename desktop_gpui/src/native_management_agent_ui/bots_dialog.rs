@@ -28,7 +28,7 @@ impl crate::Workbench {
     pub(crate) fn sync_bot_dialog(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let has_form = |panel: &Entity<NativeManagementPanel>| panel.read(cx).bot_form_open();
         let shown = self.bot_tabs.dialog.clone();
-        let page = self.bot_chat_visible().then(|| self.bot_page()).flatten();
+        let page = self.bot_chat_visible().then(|| self.bot_chat_page()).flatten();
         let mut panels = self.management_panel.clone().into_iter().chain(page);
         let next = panels.find(has_form);
         if next == shown {

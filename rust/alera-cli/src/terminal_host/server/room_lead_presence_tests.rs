@@ -98,3 +98,45 @@ async fn a_lead_that_ended_too_early_waits_before_it_starts_again() {
     assert_eq!(fixture.actor.management_agent.active_count(), 0);
     assert!(fixture.actor.rooms.lead.timer.is_some());
 }
+
+/// How often an app was told since the last question.
+fn told(events: &mut mpsc::UnboundedReceiver<crate::terminal_host::client::ClientFrame>) -> usize {
+    let mut count = 0;
+    while let Ok(frame) = events.try_recv() {
+        count += usize::from(format!("{frame:?}").contains("roomsChanged"));
+    }
+    count
+}
+
+#[tokio::test]
+async fn every_app_hears_of_a_change_that_was_confirmed_later() {
+    let mut fixture = led().await;
+    let (control, mut events) = mpsc::unbounded_channel();
+    let (terminal, _) = mpsc::channel(8);
+    let handle = ClientHandle::new(control, terminal);
+    fixture.actor.clients.insert(4242, local_client(handle));
+    fixture.actor.show_lead_changes().await;
+    told(&mut events);
+    fixture.actor.show_lead_changes().await;
+    assert_eq!(told(&mut events), 0);
+
+    let chat = fixture.chat.clone();
+    let option = |now: &str| {
+        serde_json::from_value(json!([{"id":"model","name":"Model","category":"model",
+            "currentValue":now,"options":[{"value":"m1","name":"First"},
+            {"value":"m2","name":"Second"}]}]))
+        .unwrap()
+    };
+    let agent = &fixture.actor.management_agent;
+    agent.offer_for_test(&chat, option("m1"), true);
+    fixture.actor.keep_lead_online().await;
+    assert_eq!(told(&mut events), 1);
+    // Not confirmed yet, so it is looked at again.
+    assert!(fixture.actor.rooms.lead.timer.is_some());
+    let agent = &fixture.actor.management_agent;
+    agent.offer_for_test(&chat, option("m2"), false);
+    fixture.actor.keep_lead_online().await;
+    assert_eq!(told(&mut events), 1);
+    let rooms = call(&mut fixture, "rooms", json!({})).await.unwrap();
+    assert_eq!(rooms["room"]["lead"]["modelName"], "Second");
+}

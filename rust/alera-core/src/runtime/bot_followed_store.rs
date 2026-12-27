@@ -4,6 +4,7 @@
 use super::{
     bot_assignment_models::{BotAssignment, BotAssignmentState, NewBotAssignment},
     bot_assignment_store::{excerpt, find, insert},
+    bot_requirement_store::add_requirement,
     bot_wake_store::to_column,
     management_bot_store::bots_in,
     room_store::{find as find_message, prune, RoomDelivery, RoomMessage},
@@ -118,15 +119,17 @@ impl RuntimeStore {
         bot_name: &str,
         item: &BotAssignment,
         text: &str,
+        about: Option<&str>,
         now: DateTime<Utc>,
     ) -> Result<RoomMessage> {
         let id = uuid::Uuid::new_v4().to_string();
         let mut tx = self.pool().begin_with("BEGIN IMMEDIATE").await?;
-        sqlx::query("INSERT INTO roomMessages(id,projectId,workspaceId,author,authorId,authorName,text,targetKind,targetId,targetName,delivery,createdAt) VALUES(?,?,?,'bot',?,?,?,'assignment',?,?,?,?)")
+        sqlx::query("INSERT INTO roomMessages(id,projectId,workspaceId,author,authorId,authorName,text,replyTo,targetKind,targetId,targetName,delivery,createdAt) VALUES(?,?,?,'bot',?,?,?,?,'assignment',?,?,?,?)")
             .bind(&id).bind(&item.project_id).bind(&item.workspace_id).bind(&item.bot_id)
-            .bind(bot_name).bind(text).bind(&item.id).bind(&item.profile_name)
+            .bind(bot_name).bind(text).bind(about).bind(&item.id).bind(&item.profile_name)
             .bind(to_column(RoomDelivery::Queued)?).bind(format_timestamp(now))
             .execute(&mut *tx).await?;
+        add_requirement(&mut tx, &item.id, text, Some(&id), now).await?;
         prune(&mut tx, Some(&item.project_id)).await?;
         let stored = find_message(&mut tx, &id)
             .await?

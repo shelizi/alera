@@ -114,6 +114,7 @@ const Map<String, String> _simplifiedChineseShell = <String, String>{
       '此对话不再显示在此 Bot 下。若是为此 Bot 创建的对话，则会归档。',
   'Keep Private': '不提供',
   'Archive Bot': '归档 Bot',
+  'The lead of the group chat always stays.': '群组聊天的组长会一直保留。',
   'Restore Bot': '恢复 Bot',
   'Bot Options': 'Bot 选项',
   'Show Archived': '显示已归档',

@@ -78,6 +78,7 @@ class _LeadPickerState extends State<_LeadPicker> {
   late final _models = ManagementLeadModels(widget.rooms);
   List<String>? _agents;
   String? _shown;
+  (String?, String?)? _chosen;
 
   @override
   void initState() {
@@ -99,17 +100,20 @@ class _LeadPickerState extends State<_LeadPicker> {
     if (mounted) setState(() => _agents = agents);
   }
 
-  /// Another app may change the Agent while this is open.
+  /// Another app may change the Agent or the model while this is open.
   void _follow() {
     final lead = widget.rooms.lead;
-    if (lead == null ||
-        lead.archived ||
-        !lead.choosesModel ||
-        lead.provider == _shown) {
+    if (lead == null || lead.archived || !lead.choosesModel) {
       return;
     }
-    _shown = lead.provider;
-    unawaited(_models.show());
+    final chosen = (lead.modelName, lead.effortName);
+    if (lead.provider != _shown) {
+      _shown = lead.provider;
+      unawaited(_models.show());
+    } else if (chosen != _chosen) {
+      unawaited(_models.refresh());
+    }
+    _chosen = chosen;
   }
 
   void _choose(ManagementAgentOption option, String value) {

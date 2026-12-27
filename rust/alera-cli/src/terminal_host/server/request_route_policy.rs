@@ -35,6 +35,16 @@ pub(super) enum DeferredReadRoute {
     HostDirectoryList,
     AgentHistorySearch,
     AgentHistoryClear,
+    DesktopSettingsGet,
+    RuntimeSettingsGet,
+    GitFavoritesGet,
+    GitFavoritesForWorkspace,
+    GitFavoritesForDirectory,
+    ProjectList,
+    WorkspaceListAll,
+    WorkspaceSectionList,
+    WorkspaceTagList,
+    TabPinList,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -399,7 +409,9 @@ pub(super) fn request_route_policy(request_type: &str) -> RequestRoutePolicy {
         | "mobile.management.bots"
         | "mobile.management.rooms"
         | "mobile.management.roomMessages"
+        | "mobile.management.roomRelations"
         | "mobile.management.markRoomRead"
+        | "mobile.management.setRoomLiveReplies"
         | "mobile.management.sessions"
         | "mobile.management.sessionStatus"
         | "mobile.management.sessionHistory"
@@ -487,6 +499,16 @@ pub(super) fn request_route_policy(request_type: &str) -> RequestRoutePolicy {
         // dedicated, redacted history projection.
         "agentHistory.search" => local_deferred(DeferredReadRoute::AgentHistorySearch),
         "agentHistory.clear" => local_deferred(DeferredReadRoute::AgentHistoryClear),
+        "desktopSettings.get" => local_deferred(DeferredReadRoute::DesktopSettingsGet),
+        "runtimeSettings.get" => local_deferred(DeferredReadRoute::RuntimeSettingsGet),
+        "gitFavorites.get" => local_deferred(DeferredReadRoute::GitFavoritesGet),
+        "gitFavorites.forWorkspace" => local_deferred(DeferredReadRoute::GitFavoritesForWorkspace),
+        "gitFavorites.forDirectory" => local_deferred(DeferredReadRoute::GitFavoritesForDirectory),
+        "tab.pin.list" => local_deferred(DeferredReadRoute::TabPinList),
+        "project.list" => mobile_deferred(DeferredReadRoute::ProjectList),
+        "workspace.listAll" => mobile_deferred(DeferredReadRoute::WorkspaceListAll),
+        "workspaceSection.list" => mobile_deferred(DeferredReadRoute::WorkspaceSectionList),
+        "workspaceTag.list" => mobile_deferred(DeferredReadRoute::WorkspaceTagList),
         "agentHistory.locateExact" => LOCAL,
         "agentHistory.messages" | "agentContext.get" | "agentContext.summarize" => LOCAL,
         "agentHistory.resumeExact" => LOCAL_CONFLICT,
@@ -1158,7 +1180,6 @@ pub(super) fn request_route_policy(request_type: &str) -> RequestRoutePolicy {
         | "project.clone.cancel"
         | "project.clone.list"
         | "project.clone.start"
-        | "project.list"
         | "project.remove.preview"
         | "resize"
         | "setOutputPaused"
@@ -1169,11 +1190,8 @@ pub(super) fn request_route_policy(request_type: &str) -> RequestRoutePolicy {
         | "workbenchViewPrefs.get"
         | "workspace.find"
         | "workspace.list"
-        | "workspace.listAll"
         | "workspaceCascade.preview"
-        | "workspaceRelation.list"
-        | "workspaceSection.list"
-        | "workspaceTag.list" => MOBILE,
+        | "workspaceRelation.list" => MOBILE,
 
         _ => LOCAL,
     };
@@ -1838,5 +1856,43 @@ mod tests {
         );
         assert_eq!(early_deferred_route("account.status"), None);
         assert_eq!(early_deferred_route("workspace.list"), None);
+    }
+
+    #[test]
+    fn read_only_store_queries_are_deferred_with_preserved_mobile_access() {
+        let local_cases = [
+            ("desktopSettings.get", DeferredReadRoute::DesktopSettingsGet),
+            ("runtimeSettings.get", DeferredReadRoute::RuntimeSettingsGet),
+            ("gitFavorites.get", DeferredReadRoute::GitFavoritesGet),
+            (
+                "gitFavorites.forWorkspace",
+                DeferredReadRoute::GitFavoritesForWorkspace,
+            ),
+            (
+                "gitFavorites.forDirectory",
+                DeferredReadRoute::GitFavoritesForDirectory,
+            ),
+            ("tab.pin.list", DeferredReadRoute::TabPinList),
+        ];
+        for (request_type, expected) in local_cases {
+            let policy = request_route_policy(request_type);
+            assert!(!policy.mobile_allowed, "{request_type}");
+            assert_eq!(policy.deferred_read, Some(expected), "{request_type}");
+        }
+
+        let mobile_cases = [
+            ("project.list", DeferredReadRoute::ProjectList),
+            ("workspace.listAll", DeferredReadRoute::WorkspaceListAll),
+            (
+                "workspaceSection.list",
+                DeferredReadRoute::WorkspaceSectionList,
+            ),
+            ("workspaceTag.list", DeferredReadRoute::WorkspaceTagList),
+        ];
+        for (request_type, expected) in mobile_cases {
+            let policy = request_route_policy(request_type);
+            assert!(policy.mobile_allowed, "{request_type}");
+            assert_eq!(policy.deferred_read, Some(expected), "{request_type}");
+        }
     }
 }

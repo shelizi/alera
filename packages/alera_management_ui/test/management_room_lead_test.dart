@@ -130,6 +130,89 @@ void main() {
     await close(tester);
   });
 
+  testWidgets('an open menu follows what another app chooses', (tester) async {
+    final rooms = withLead();
+    await open(tester, rooms);
+    await tap(tester, find.byKey(pill));
+    // Once in the button and once in the menu.
+    expect(find.text('Low'), findsNWidgets(2));
+    final asked = rooms.asked.length;
+    rooms.changes.add(null);
+    await settle(tester);
+    expect(rooms.asked, hasLength(asked));
+    rooms.leadSettings = {
+      ...rooms.leadSettings!,
+      'modelName': 'Haiku',
+      'effortName': 'High',
+    };
+    rooms.options['claude'] = [
+      option('model', 'model', 'haiku', ['opus', 'haiku']),
+      option('effort', 'thought_level', 'high', ['low', 'high']),
+    ];
+    rooms.changes.add(null);
+    await settle(tester);
+    await settle(tester);
+    expect(rooms.asked, hasLength(asked + 1));
+    expect(find.text('High'), findsNWidgets(2));
+    expect(find.text('Low'), findsNothing);
+    await close(tester);
+  });
+
+  testWidgets('a suggestion is written with Tab or Right and never sent', (
+    tester,
+  ) async {
+    final rooms = withLead();
+    rooms.leadSettings!['suggestion'] = 'Run the tests';
+    await open(tester, rooms);
+    String draft() => tester.widget<TextField>(input).controller!.text;
+    final faint = find.text('Run the tests');
+    await tester.tap(input);
+    await tester.pump();
+    for (final key in [LogicalKeyboardKey.tab, LogicalKeyboardKey.arrowRight]) {
+      expect(draft(), isEmpty);
+      expect(faint, findsOneWidget);
+      await tester.sendKeyEvent(key);
+      await tester.pump();
+      expect(draft(), 'Run the tests');
+      expect(rooms.posted, isEmpty);
+      await tester.enterText(input, '');
+      await tester.pump();
+    }
+    // The first letters of an input method are not in the text yet for good.
+    tester.testTextInput.updateEditingValue(
+      const TextEditingValue(
+        text: 'ㄏㄠ',
+        selection: TextSelection.collapsed(offset: 2),
+        composing: TextRange(start: 0, end: 2),
+      ),
+    );
+    await tester.pump();
+    expect(
+      tester.widget<TextField>(input).decoration!.hintText,
+      isNot('Run the tests'),
+    );
+    await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+    await tester.pump();
+    expect(draft(), 'ㄏㄠ');
+    await tester.enterText(input, '');
+    rooms.leadSettings = {...rooms.leadSettings!, 'phase': 'running'};
+    rooms.changes.add(null);
+    await settle(tester);
+    await settle(tester);
+    expect(faint, findsNothing);
+  });
+
+  testWidgets('a phone writes a suggestion with a button', (tester) async {
+    final rooms = withLead();
+    rooms.leadSettings!['suggestion'] = 'Run the tests';
+    await open(tester, rooms, phone: true);
+    await tap(tester, find.byKey(const Key('management-room-suggestion')));
+    expect(tester.widget<TextField>(input).controller!.text, 'Run the tests');
+    expect(rooms.posted, isEmpty);
+    expect(find.byKey(const Key('management-room-suggestion')), findsNothing);
+  });
+
   testWidgets('the menu loads models only while it is open', (tester) async {
     final rooms = withLead();
     final known = rooms.options.remove('claude')!;

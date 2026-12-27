@@ -8,7 +8,8 @@ use crate::terminal_host::host_error::{HostError, HostResult};
 use crate::terminal_host::orchestration::agent_presence::AgentPresenceState;
 use alera_core::agent_descriptor::agent_descriptor;
 use alera_core::runtime::{
-    BotAssignment, FollowedTerminal, NewBotAssignment, Workspace, FOLLOWED_AGENT,
+    BotAssignment, FollowedTerminal, NewBotAssignment, RoomDelivery, RoomTargetKind, Workspace,
+    FOLLOWED_AGENT,
 };
 use chrono::{DateTime, Utc};
 use serde_json::{json, Value};
@@ -104,6 +105,9 @@ impl ServerActor {
             item["running"] = json!(session.running());
             item["prompt"] = json!(preview(&presence.prompt));
             item["lastAnswer"] = json!(presence.last_assistant_message.as_deref().map(preview));
+            if presence.state != AgentPresenceState::Done {
+                self.show_agents_beside(&mut item, &session.workspace_id, Some(handle));
+            }
             // The work of another Bot is only marked as taken.
             if let Some(work) = work.iter().find(|work| {
                 work.session_id.as_deref() == Some(handle)
@@ -241,19 +245,19 @@ impl ServerActor {
         Ok(json!({"kind":"agentUnfollowed","assignmentId":id}))
     }
 
-    /// Waits until the Agent is idle, and is shown in the group chat.
+    /// Typed at once, also while the Agent works, and shown in the group chat.
     pub(super) async fn message_worker(
-        &self,
+        &mut self,
         generation: &str,
         id: &str,
         text: &str,
     ) -> HostResult<Value> {
         let item = self.own_assignment(generation, id).await?;
-        let store = &self.runtime_store;
+        let store = self.runtime_store.clone();
         let preferences = store.management_preferences().await.map_err(stored)?;
         if !preferences.preferences.mcp_auto_approve {
             return Err(HostError::state(
-                "The user reviews every action. Use alera.propose_agent_message when the Agent is idle.",
+                "The user reviews every action. Use alera.propose_agent_message.",
             ));
         }
         let state = store
@@ -268,20 +272,49 @@ impl ServerActor {
         if !self.can_reach(&item) {
             return Err(HostError::state("This worker is no longer there."));
         }
+        let chat = self.management_agent.mcp_session_owner(generation);
+        let about = match chat.map_err(action_error)? {
+            Some(chat) => self.message_behind(&chat, Some(id)).await.map_err(stored)?,
+            None => None,
+        };
         let bots = self.bots().await?;
         let name = bots
             .bot(&item.bot_id)
             .map_or_else(String::new, |bot| bot.name.clone());
         let message = store
-            .post_bot_instruction(&name, &item, text, Utc::now())
+            .post_bot_instruction(&name, &item, text, about.as_deref(), Utc::now())
             .await
             .map_err(stored)?;
         self.notice_room(message.project_id.as_deref());
+        // Later messages keep their place behind earlier ones.
+        let first = store
+            .open_room_messages()
+            .await
+            .map_err(stored)?
+            .into_iter()
+            .find(|open| {
+                let target = open.target.as_ref();
+                target.is_some_and(|target| {
+                    target.kind == RoomTargetKind::Assignment && target.id == id
+                })
+            });
+        if first.is_some_and(|first| first.id == message.id) {
+            if let Err(error) = self.tell_room_worker(&message, id).await {
+                tracing::warn!("a message of a Bot waits for the next look: {error}");
+            }
+        }
         self.look_at_rooms();
-        Ok(
-            json!({"kind":"messageQueued","assignmentId":id,"messageId":message.id,
-            "note":"It is sent as soon as the Agent is idle. Alera sends you a message when the Agent has answered, so end your turn."}),
-        )
+        let now = store.room_message(&message.id).await.map_err(stored)?;
+        let waits = now.filter(|now| now.delivery == Some(RoomDelivery::Queued));
+        let (kind, note) = match waits {
+            None => ("messageSent", "It was handed to the Agent, which reads it as soon as it can, also while it works.".to_owned()),
+            Some(waits) => ("messageQueued", format!(
+                "It was not sent yet and is sent by itself. {}",
+                waits.problem.unwrap_or_else(|| "An earlier message goes first.".into())
+            )),
+        };
+        Ok(json!({"kind":kind,"assignmentId":id,"messageId":message.id,
+            "note":format!("{note} Alera sends you a message when the Agent has answered, so end your turn.")}))
     }
 
     /// Whether the Terminal the assignment names is still the same process.

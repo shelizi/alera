@@ -120,6 +120,8 @@ impl ServerActor {
         let bot = bot.filter(|bot| !bot.archived);
         let bot = bot.ok_or_else(|| HostError::state("There is no lead."))?;
         self.instruct(bot, chat).await?;
+        // What only the lead gets is decided when its Agent starts.
+        self.management_agent.keep_online(Some(chat));
         let start = json!({"managementSessionId":chat});
         Box::pin(self.dispatch_management_agent("managementAgent.startSession", &start)).await?;
         Ok(())
@@ -133,6 +135,7 @@ impl ServerActor {
         self.choose_lead_option(&chat, provider, &request.config_id, &request.value)
             .await?;
         self.notice_room(None);
+        self.follow_lead_change();
         Ok(self.lead_options_view(&chat, provider, true).await)
     }
 

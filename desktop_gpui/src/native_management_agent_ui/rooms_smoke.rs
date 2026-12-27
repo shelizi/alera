@@ -119,6 +119,13 @@ fn check_step(
             panel.rooms.loaded = true;
             panel.show_page(sample_page("reported"));
             check(panel.rooms.rows.item_count() == 4, "entries are missing");
+            let links = panel.rooms.page.messages.iter();
+            let links: Vec<_> = links.map(|message| panel.worker_link(message)).collect();
+            let tab = Some(("w".to_owned(), "t".to_owned()));
+            check(
+                links == [None, None, tab.clone(), tab],
+                "a worker does not lead to its Terminal",
+            );
             cx.notify();
         }),
         1 => window.focus(&draft.unwrap().read(cx).focus_handle(cx), cx),
@@ -150,16 +157,50 @@ fn check_step(
                 "the mention stayed in the text",
             );
             window.dispatch_keystroke(gpui::Keystroke::parse("enter").unwrap(), cx);
-            check(page_view.read(cx).rooms.busy, "the message was not sent");
+            let sent = |cx: &gpui::App| {
+                let messages = page_view.read(cx).rooms.page.messages.iter();
+                let sent = messages.filter(|message| !message.confirmed());
+                sent.map(|message| (message.text.clone(), message.delivery_label()))
+                    .collect::<Vec<_>>()
+            };
+            let on_its_way = |text: &str| (text.to_owned(), Some("Sending…"));
+            check(sent(cx) == [on_its_way("go")], "the message does not show at once");
+            // The next one does not wait for the first.
+            page_view.update(cx, |panel, cx| {
+                let draft = panel.room_draft().cloned().unwrap();
+                check(draft.read(cx).query().is_empty(), "the text stayed");
+                draft.update(cx, |input, cx| input.set_query("on", cx));
+                panel.send_room_message(cx);
+            });
+            check(
+                sent(cx) == [on_its_way("go"), on_its_way("on")],
+                "a second message had to wait",
+            );
         }
         5 => page_view.update(cx, |panel, cx| {
             // This Host does not exist, so the text has to stay.
-            check(panel.rooms.error.is_some(), "the failure is not shown");
-            check(panel.rooms.target.is_some(), "the recipient was lost");
+            let unsent: Vec<_> = panel.rooms.page.messages.iter().rev().take(2).cloned().collect();
             check(
-                draft.as_ref().unwrap().read(cx).query().trim() == "go",
-                "the text was lost",
+                unsent.iter().all(|message| {
+                    message.delivery_label() == Some("Not Sent") && message.problem.is_some()
+                }),
+                "the failure is not shown",
             );
+            check(
+                unsent[1].text == "go" && unsent[1].target.as_ref().is_some_and(|to| to.id == BOT),
+                "the text or the recipient was lost",
+            );
+            check(panel.rooms.target.is_none(), "the recipient stayed chosen");
+            panel.retry_outgoing(&unsent[1].id, cx);
+            let again = panel.rooms.page.message(&unsent[1].id);
+            check(
+                again.is_some_and(|message| message.delivery_label() == Some("Sending…")),
+                "it is not sent again",
+            );
+            for message in &unsent {
+                panel.discard_outgoing(&message.id, cx);
+            }
+            check(panel.rooms.rows.item_count() == 4, "a dropped message stayed");
             panel.show_page(sample_page("accepted"));
             panel.expanded = false;
             panel.rooms.error = None;
@@ -193,11 +234,16 @@ fn check_step(
                 "the Agent starts in the wrong project",
             );
             panel.send_room_message(cx);
-            check(panel.rooms.busy, "the Agent was not asked to start");
+            check(!panel.rooms.starts, "the Agent was not asked to start");
         }),
         9 => page_view.update(cx, |panel, cx| {
-            check(panel.rooms.error.is_some(), "the failed start is not shown");
-            check(panel.rooms.starts, "the choice was lost");
+            let failed = panel.rooms.page.messages.last().cloned().unwrap();
+            check(
+                !failed.confirmed() && failed.problem.is_some() && failed.project_id == "q",
+                "the failed start is not shown",
+            );
+            panel.discard_outgoing(&failed.id, cx);
+            panel.rooms.starts = true;
             // A filter only changes what is shown.
             draft
                 .as_ref()
@@ -282,19 +328,48 @@ fn check_step(
             );
             panel.rooms.state = state(lead("Boss"));
             check(panel.room_lead() == Some("Boss"), "the lead is not named");
-            panel.toggle_lead_form(cx);
+            let mut known = lead("Boss");
+            known["suggestion"] = json!("Run the tests");
+            panel.rooms.state = state(known);
+            let draft = draft.as_ref().unwrap();
+            draft.update(cx, |input, cx| input.set_query("", cx));
+            cx.notify();
         }),
         14 => {
+            let text = |cx: &gpui::App| draft.as_ref().unwrap().read(cx).query().to_owned();
+            for key in ["tab", "right"] {
+                check(text(cx).is_empty(), "a suggestion was written by itself");
+                window.dispatch_keystroke(gpui::Keystroke::parse(key).unwrap(), cx);
+                check(text(cx) == "Run the tests", "the suggestion was not taken");
+                check(!page_view.read(cx).rooms.busy, "the suggestion was sent");
+                let draft = draft.as_ref().unwrap();
+                draft.update(cx, |input, cx| input.set_query("", cx));
+            }
+            page_view.update(cx, |panel, cx| {
+                let draft = draft.clone().unwrap();
+                draft.update(cx, |input, cx| input.set_query("x", cx));
+                check(
+                    panel.room_suggestion(cx).is_none(),
+                    "the suggestion stayed beside the text",
+                );
+                draft.update(cx, |input, cx| input.set_query("", cx));
+                check(panel.room_suggestion(cx).is_some(), "it did not come back");
+                panel.rooms.old_suggestion = Some("Run the tests".into());
+                check(panel.room_suggestion(cx).is_none(), "an old one is shown");
+                panel.toggle_lead_form(cx);
+            });
+        }
+        15 => {
             let form = page_view.read(cx).rooms.lead_form.as_ref();
             let text = form.unwrap().instructions.clone();
             window.focus(&text.read(cx).focus_handle(cx), cx);
         }
-        15 => {
+        16 => {
             for key in ["end", "x"] {
                 window.dispatch_keystroke(gpui::Keystroke::parse(key).unwrap(), cx);
             }
         }
-        16 => {
+        17 => {
             page_view.update(cx, |panel, cx| {
                 let text = panel.rooms.lead_form.as_ref().unwrap().instructions.clone();
                 check(
@@ -323,7 +398,7 @@ fn check_step(
                 check(panel.rooms.busy, "the lead was not saved");
             });
         }
-        17 => page_view.update(cx, |panel, cx| {
+        18 => page_view.update(cx, |panel, cx| {
             // This Host does not exist either.
             check(
                 panel
@@ -372,10 +447,11 @@ fn check_step(
             );
             draft.update(cx, |input, cx| input.set_query("remember this", cx));
             panel.send_room_message(cx);
-            check(panel.rooms.busy, "the message was not sent");
         }),
-        18 => page_view.update(cx, |panel, cx| {
-            check(panel.rooms.error.is_some(), "the failure is not shown");
+        19 => page_view.update(cx, |panel, cx| {
+            let failed = panel.rooms.page.messages.last().cloned().unwrap();
+            check(failed.text == "remember this", "the message was not sent");
+            panel.discard_outgoing(&failed.id, cx);
             panel.show_page(question_page(json!(null)));
             panel.send_room_choices("ask", cx);
             check(!panel.rooms.busy, "an empty answer was sent");
@@ -392,18 +468,89 @@ fn check_step(
             panel.send_room_choices("ask", cx);
             check(panel.rooms.busy, "the answer was not sent");
         }),
-        19 => page_view.update(cx, |panel, cx| {
+        20 => page_view.update(cx, |panel, cx| {
             check(panel.rooms.error.is_some(), "the unsent answer is not shown");
             check(panel.rooms.choices.contains_key("ask"), "the choices are lost");
             panel.show_page(question_page(json!([[0], [0, 1]])));
             panel.choose_in_room("ask", 0, 1, cx);
             let asked = panel.rooms.page.messages[0].question.clone().unwrap();
             check(!asked.open && asked.answers.is_some(), "the answer is not shown");
+            // A worker that has a message, a Bot that speaks, and a busy lead.
+            let mut busy = lead("Boss");
+            busy["phase"] = json!("running");
+            let mut worker = work("running");
+            worker["activity"] = json!({"state":"working","since":"2026-12-25T10:00:00Z"});
+            let room = json!({"room":{"workers":[worker],"lead":busy,"showsRelations":true,
+                "liveReplies":true,"live":[{"botId":BOT,"name":"Boss","text":"I look at it.","tool":"Read"}]}});
+            let told = |state: Value| {
+                RoomPage::read(&json!({"hasMore":false,"assignments":[{"id":"a","state":"running",
+                    "profileName":"Codex","workspaceId":"w","tabId":"t","activity":state}],
+                    "messages":[{"sequence":1,"id":"told","author":"user","text":"Go on",
+                        "target":{"kind":"assignment","id":"a","name":"Codex"},"delivery":"delivered"},
+                        {"sequence":2,"id":"answer","author":"bot","authorId":BOT,"authorName":"Boss",
+                        "text":"Told.","replyTo":"told","quote":{"authorName":"You","text":"Go on"}}]}))
+                .unwrap()
+            };
+            let look = RoomLook {
+                rooms: panel.rooms.list.clone(),
+                state: RoomState::read(&room),
+                page: Some(Ok(told(json!({"state":"working"})))),
+            };
+            panel.show_page(RoomPage::default());
+            panel.take_rooms(Ok(look), cx);
+            check(
+                panel.room_busy().iter().map(|one| one.name.as_str()).eq(["Boss", "Codex"]),
+                "those who work are not shown",
+            );
+            check(panel.rooms.rows.item_count() == 3, "the live words have no entry");
+            let progress = |panel: &NativeManagementPanel| {
+                panel.room_progress(panel.rooms.page.message("told").unwrap())
+            };
+            check(
+                progress(panel).0.is_some_and(|busy| !busy.waits),
+                "a worker with a message seems idle",
+            );
+            panel.show_page(told(json!({"state":"blocked"})));
+            check(
+                progress(panel).0.is_some_and(|busy| busy.waits),
+                "a worker that asks seems to work",
+            );
+            panel.show_page(told(Value::Null));
+            check(
+                progress(panel) == (None, Some("Delivered, This Agent Reports No Progress")),
+                "a silent Agent is not explained",
+            );
+            panel.show_page(told(json!({"state":"done"})));
+            check(progress(panel) == (None, Some("Delivered")), "a finished worker works");
+            panel.go_to_message("told".into(), cx);
+            check(
+                panel.rooms.marked.as_deref() == Some("told") && panel.rooms.relations.is_none(),
+                "the quoted message was not found",
+            );
+            panel.go_to_message("elsewhere".into(), cx);
+            check(
+                panel.rooms.relations.as_ref().is_some_and(|story| story.about == "elsewhere"),
+                "a message out of reach shows nothing",
+            );
+            cx.notify();
+        }),
+        21 => page_view.update(cx, |panel, cx| {
+            check(
+                panel.rooms.relations.as_ref().is_some_and(|story| {
+                    matches!(story.messages, Some(Err(())))
+                }),
+                "the failed relations are not explained",
+            );
+            panel.rooms.relations.as_mut().unwrap().messages =
+                Some(Ok(sample_page("accepted").messages));
+            cx.notify();
+        }),
+        22 => page_view.update(cx, |panel, cx| {
             panel.center = false;
             panel.open_room(None, cx);
             check(!panel.in_room(), "no way back to the chat");
         }),
-        _ => return lead_step(step - 20, page_view, window, cx),
+        _ => return lead_step(step - 23, page_view, window, cx),
     }
     window.draw(cx).clear(cx);
     failures
@@ -414,7 +561,7 @@ fn check_step(
 fn native_room_chat_hidden_window() {
     run_steps(
         "rooms",
-        20 + LEAD_STEPS,
+        23 + LEAD_STEPS,
         view("ready"),
         transcript(),
         check_step,

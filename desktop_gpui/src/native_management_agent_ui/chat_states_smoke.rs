@@ -194,13 +194,40 @@ fn check_step(
                     "profileId":"p","profileName":"Default"}}}]);
                 page.set_view(view);
                 check(
-                    page.pending_actions(cx).is_some() && page.action_cards(false, cx).is_empty(),
+                    page.pending_actions(cx).is_some() && page.action_cards(&|item| item["status"] != "pendingApproval", cx).is_empty(),
                     "a proposal is not above the composer",
                 );
                 cx.notify();
             });
         }
         6 => {
+            // A finished action has its place in the conversation.
+            page.update(cx, |page, cx| {
+                let mut view = configured("running");
+                let done = |id: &str| json!({"actionId":id,"turnId":"turn-1","status":"delivered",
+                    "action":{"kind":"agentMessage","text":"Go on"}});
+                view["live"]["actions"] = json!([done("told"), done("untold")]);
+                page.set_view(view);
+                let before = page.messages.clone();
+                let mut messages = before.as_ref().clone();
+                messages.push(ManagementMessage {
+                    key: "action:9".into(),
+                    kind: "Status",
+                    text: "Management action: delivered".into(),
+                    tool: None,
+                    elapsed_ms: None,
+                    attachments: Vec::new(),
+                    action_id: Some("told".into()),
+                });
+                page.messages = std::sync::Arc::new(messages);
+                let untold = |id: &str| page.untold(&json!({"actionId":id,"turnId":"turn-1"}));
+                check(!untold("told"), "a finished action is also at the end");
+                check(untold("untold"), "an action without a line is lost");
+                let message = page.messages.last().unwrap().clone();
+                page.local.get_mut(CHAT).unwrap().chat.open_actions.insert("told".into());
+                let _ = page.action_line("told", &message, &page.local[CHAT], cx);
+                page.messages = before;
+            });
             page.update(cx, |page, cx| {
                 page.set_view(configured("running"));
                 cx.notify();

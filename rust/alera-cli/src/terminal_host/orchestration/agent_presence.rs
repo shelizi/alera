@@ -6,6 +6,7 @@ use std::sync::{
 use std::time::{Duration, Instant};
 
 use super::agent_context::AgentContextOverview;
+use alera_core::agent_descriptor::reads_while_working;
 use chrono::{DateTime, Utc};
 
 /// Agent state as reported by the Flutter app's agent-status hooks.
@@ -164,23 +165,20 @@ impl AgentPresenceRegistry {
         {
             self.management_tasks.invalidate(handle);
         }
-        let same_idle_epoch = self.entries.get(handle).is_some_and(|old| {
-            old.agent_type == presence.agent_type
-                && old.conversation_id == presence.conversation_id
-                && old.state_started_at == presence.state_started_at
-                && old.state.accepts_injection()
-                && presence.state.accepts_injection()
-                && presence.interrupted != Some(true)
+        let conversation = self.entries.get(handle).is_some_and(|old| {
+            old.agent_type == presence.agent_type && old.conversation_id == presence.conversation_id
         });
-        if !same_idle_epoch {
-            self.revoke_management_input(handle);
-        }
         let was_ready = self
             .entries
             .get(handle)
             .is_some_and(|entry| entry.state.accepts_injection());
         let is_ready = presence.state.accepts_injection();
         self.entries.insert(handle.to_string(), presence);
+        // A working Agent reports every tool, which must not cut an
+        // instruction off between its text and its Enter.
+        if !conversation || !self.takes_message(handle) {
+            self.revoke_management_input(handle);
+        }
         is_ready && !was_ready
     }
 
@@ -232,6 +230,41 @@ impl AgentPresenceRegistry {
                 .is_some_and(|(id, at)| id == conversation && *at == entry.state_started_at)
     }
 
+    /// Whether an instruction typed now reaches the Agent, also while it works.
+    /// Never while it shows an approval or a question, which the text or its
+    /// Enter could answer.
+    pub(crate) fn takes_message(&self, handle: &str) -> bool {
+        self.entries.get(handle).is_some_and(|entry| {
+            let named = entry
+                .conversation_id
+                .as_deref()
+                .is_some_and(|id| !id.trim().is_empty());
+            let open = match entry.state {
+                AgentPresenceState::Done => true,
+                AgentPresenceState::Working => reads_while_working(&entry.agent_type),
+                AgentPresenceState::Waiting | AgentPresenceState::Blocked => false,
+            };
+            named && open && entry.interrupted != Some(true)
+        })
+    }
+
+    /// Whether the Terminal of the Agent shows something only a person answers.
+    pub(crate) fn asks_the_user(&self, handle: &str) -> bool {
+        self.entries.get(handle).is_some_and(|entry| {
+            matches!(
+                entry.state,
+                AgentPresenceState::Waiting | AgentPresenceState::Blocked
+            )
+        })
+    }
+
+    /// Another instruction is being typed right now.
+    pub(crate) fn management_input_pending(&self, handle: &str) -> bool {
+        self.management_input_permits
+            .get(handle)
+            .is_some_and(ManagementInputPermit::is_valid)
+    }
+
     pub fn record_mobile_steer(&mut self, handle: &str, conversation: String, at: DateTime<Utc>) {
         self.mobile_steer_receipts
             .insert(handle.to_string(), (conversation, at));
@@ -241,8 +274,7 @@ impl AgentPresenceRegistry {
         &mut self,
         handle: &str,
     ) -> Option<ManagementInputPermit> {
-        if !self.mobile_steer_available(handle)
-            || self.management_input_permits.get(handle).is_some_and(ManagementInputPermit::is_valid) {
+        if !self.takes_message(handle) || self.management_input_pending(handle) {
             return None;
         }
         self.revoke_management_input(handle);
@@ -255,7 +287,7 @@ impl AgentPresenceRegistry {
     /// Generic Terminal input shares the revocable writer permit; never
     /// replace an admitted write while its acknowledgment is outstanding.
     pub(crate) fn terminal_management_input_permit(&mut self, handle: &str) -> Option<ManagementInputPermit> {
-        if self.management_input_permits.get(handle).is_some_and(ManagementInputPermit::is_valid) {
+        if self.management_input_pending(handle) {
             return None;
         }
         self.revoke_management_input(handle);
@@ -333,6 +365,51 @@ mod tests {
         let mut registry = AgentPresenceRegistry::default();
         assert!(registry.update("t1", "codex".into(), AgentPresenceState::Done));
         assert!(registry.is_injection_ready("t1"));
+    }
+
+    #[test]
+    fn an_instruction_goes_to_a_working_agent_but_never_into_a_question() {
+        use AgentPresenceState::{Blocked, Done, Waiting, Working};
+        let seen = |agent: &str, state, conversation: &str| AgentPresence {
+            agent_type: agent.into(),
+            state,
+            state_started_at: Utc::now(),
+            updated_at: Utc::now(),
+            prompt: String::new(),
+            tool_name: None,
+            tool_input: None,
+            last_assistant_message: None,
+            interrupted: None,
+            context: AgentContextOverview::default(),
+            conversation_id: Some(conversation.into()),
+        };
+        let mut registry = AgentPresenceRegistry::default();
+        for (agent, state, takes) in [
+            ("claude", Working, true),
+            ("claude", Done, true),
+            ("claude", Waiting, false),
+            ("claude", Blocked, false),
+            // It may not keep what is typed while it works.
+            ("agy", Working, false),
+            ("agy", Done, true),
+            ("something", Working, false),
+        ] {
+            registry.update_full("t1", seen(agent, state, "one"));
+            assert_eq!(registry.takes_message("t1"), takes, "{agent} {state:?}");
+        }
+        registry.update_full("t1", seen("claude", Working, "one"));
+        let permit = registry.management_input_permit("t1").unwrap();
+        assert!(registry.management_input_permit("t1").is_none());
+        // The next tool, and the end of the turn, change nothing.
+        registry.update_full("t1", seen("claude", Working, "one"));
+        registry.update_full("t1", seen("claude", Done, "one"));
+        assert!(permit.is_valid());
+        registry.update_full("t1", seen("claude", Waiting, "one"));
+        assert!(!permit.is_valid());
+        registry.update_full("t1", seen("claude", Working, "one"));
+        let permit = registry.management_input_permit("t1").unwrap();
+        registry.update_full("t1", seen("claude", Working, "two"));
+        assert!(!permit.is_valid());
     }
 
     #[test]

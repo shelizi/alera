@@ -31,6 +31,8 @@ pub(crate) struct CenterBotTabs {
     pub(crate) state: BotTabs,
     owner: Option<gpui::EntityId>,
     directory: PathBuf,
+    /// The chat that was drawn last.
+    shown: Option<String>,
     /// Closed chats keep their panel, and with it their draft.
     panels: HashMap<String, Entity<NativeManagementPanel>>,
     /// The panel whose form is shown in a dialog.
@@ -46,14 +48,13 @@ impl CenterBotTabs {
 }
 
 impl NativeManagementPanel {
-    /// Hands a chat over to the main work area. Returns whether it was taken.
+    /// Leaves a chat to the main work area. Returns whether it was taken. The
+    /// dock keeps every chat that is not on screen there.
     pub(super) fn show_elsewhere(&mut self, id: &str, cx: &mut Context<Self>) -> bool {
-        if self.center || !self.elsewhere.contains(id) {
+        if self.center || !self.hub && !self.elsewhere.contains(id) {
             return false;
         }
-        if !self.hub {
-            self.open = false;
-        }
+        self.open &= self.hub;
         self.mode = Mode::Chat;
         cx.emit(BotChatEvent::Open {
             chat: id.to_owned(),
@@ -63,11 +64,42 @@ impl NativeManagementPanel {
         true
     }
 
+    /// Whether the list shows this conversation as the current one, or the
+    /// group chat for none.
+    pub(super) fn is_current(&self, chat: Option<&str>) -> bool {
+        if self.hub {
+            self.beside.as_ref().map(|(id, _)| id.as_str()) == chat
+        } else {
+            match chat {
+                Some(id) => !self.in_room() && self.selected.as_deref() == Some(id),
+                None => self.in_room(),
+            }
+        }
+    }
+
+    pub(super) fn session_title(&self, chat: &str) -> Option<String> {
+        let mut records = self.sessions.iter().map(|row| &row["record"]);
+        let record = records.find(|record| record["id"] == chat)?;
+        Some(self.display_title(record))
+    }
+
+    /// Takes over what was written about a chat in another panel.
+    fn take_draft(&mut self, chat: &str, draft: Prompt, cx: &mut Context<Self>) {
+        self.ensure_local(chat, cx);
+        if self.draft_prompt(chat, cx).as_ref() == Some(&draft) {
+            return;
+        }
+        if let Some(local) = self.local.get_mut(chat) {
+            local.fill_draft(draft, cx);
+            cx.notify();
+        }
+    }
+
     fn tab_label(&self, tab: &str) -> Option<String> {
         if tab == ROOM_TAB {
             return Some(self.t("Group Chat"));
         }
-        self.bot_tab_label(tab)
+        self.bot_tab_label(tab).or_else(|| self.session_title(tab))
     }
 
     fn set_elsewhere(&mut self, chats: HashSet<String>, cx: &mut Context<Self>) {
@@ -93,12 +125,6 @@ impl NativeManagementPanel {
             .filter_map(|row| row["record"]["id"].as_str())
             .find(|id| !self.elsewhere.contains(*id))
             .map(str::to_owned)
-    }
-
-    /// The conversation beside the group chat, while one is shown there.
-    pub(super) fn hub_chat(&self) -> Option<&str> {
-        let shown = self.selected.as_deref();
-        shown.filter(|_| self.hub && !self.in_room())
     }
 
     fn set_page_open(&mut self, open: bool, cx: &mut Context<Self>) {
@@ -178,37 +204,26 @@ impl Workbench {
         }
     }
 
-    /// The page of the group chat, when it shows this conversation.
-    fn hub_with(&self, chat: &str, cx: &gpui::App) -> bool {
-        let tabs = &self.bot_tabs;
-        let open = tabs.state.tabs.iter().any(|tab| tab.chat == ROOM_TAB);
-        let page = tabs.panels.get(ROOM_TAB).filter(|_| open);
-        page.is_some_and(|page| page.read(cx).hub_chat() == Some(chat))
-    }
-
     fn open_bot_chat(&mut self, chat: &str, focus: bool, cx: &mut Context<Self>) {
-        let chat = if self.hub_with(chat, cx) {
-            ROOM_TAB
-        } else {
-            chat
-        };
+        // The page may list a chat that was made there a moment ago.
+        let hub = self.bot_tabs.panels.get(ROOM_TAB);
         let label = self
             .management_panel
-            .as_ref()
-            .and_then(|panel| panel.read(cx).tab_label(chat))
+            .iter()
+            .chain(hub)
+            .find_map(|panel| panel.read(cx).tab_label(chat))
             .unwrap_or_default();
-        if !self.bot_tabs.state.open(chat, &label) {
-            self.model.set_status(bot_text(
-                self.settings_menu_locale,
-                "Close a Bot tab before opening another one.",
-            ));
-            cx.notify();
-            return;
-        }
+        self.bot_tabs.state.open(chat, &label);
         self.global_agent_maximized = false;
         self.global_agent_history_open = false;
         self.bot_tabs.save();
         self.sync_bot_tabs(cx);
+        if let Some(hub) = self.bot_tabs.panels.get(ROOM_TAB) {
+            hub.update(cx, |hub, cx| {
+                hub.mode = Mode::Chat;
+                cx.notify();
+            });
+        }
         if let (true, Some(page)) = (focus, self.bot_tabs.panels.get(chat)) {
             page.update(cx, |page, _| {
                 if page.in_room() {
@@ -229,7 +244,8 @@ impl Workbench {
         }
     }
 
-    /// Next, previous and close act on the page that is on screen.
+    /// Closes the page that is on screen. There is no next or previous one, and
+    /// the tabs behind the page must not change unseen.
     pub(crate) fn bot_tab_shortcut(
         &mut self,
         shortcut: Option<bool>,
@@ -242,14 +258,8 @@ impl Workbench {
         let Some(active) = self.bot_tabs.state.active.clone() else {
             return false;
         };
-        match shortcut {
-            Some(forward) => {
-                self.bot_tabs.state.cycle(forward);
-                if let Some(next) = self.bot_tabs.state.active.clone() {
-                    self.open_bot_chat(&next, true, cx);
-                }
-            }
-            None => self.close_bot_chats(&[active], cx),
+        if shortcut.is_none() {
+            self.close_bot_chats(&[active], cx);
         }
         true
     }
@@ -267,6 +277,7 @@ impl Workbench {
                 state: BotTabs::load(&directory).unwrap_or_default(),
                 owner: Some(dock.entity_id()),
                 directory,
+                shown: None,
                 panels: HashMap::new(),
                 dialog: self.bot_tabs.dialog.take(),
             };
@@ -286,7 +297,8 @@ impl Workbench {
             .then(|| self.bot_tabs.state.active.clone())
             .flatten();
         let (locale, generation) = (self.settings_menu_locale, self.workspace_generation);
-        if let Some(chat) = &shown {
+        let room = ROOM_TAB.to_owned();
+        for chat in shown.iter().chain(shown.as_ref().map(|_| &room)) {
             if !self.bot_tabs.panels.contains_key(chat) {
                 let relay = bridge.management_relay();
                 let draft = dock.read(cx).draft_prompt(chat, cx);
@@ -310,44 +322,59 @@ impl Workbench {
                     view.on_bot_chat_event(event, cx);
                 })
                 .detach();
-                if chat == ROOM_TAB {
-                    // The dock gives up a conversation that is shown here.
-                    let mut shown = None;
-                    cx.observe(&page, move |_, page, cx| {
-                        let next = page.read(cx).hub_chat().map(str::to_owned);
-                        if next != shown {
-                            shown = next;
-                            cx.notify();
-                        }
-                    })
-                    .detach();
-                }
                 bots::follow_bot_forms(&page, cx);
                 self.bot_tabs.panels.insert(chat.clone(), page);
             }
         }
-        let tabs: HashSet<String> = self
-            .bot_tabs
-            .state
-            .tabs
-            .iter()
-            .map(|tab| tab.chat.clone())
+        let panels = &self.bot_tabs.panels;
+        // What is still on its way finishes where it was written.
+        let sends = |chat: &String, cx: &gpui::App| {
+            panels
+                .get(chat)
+                .is_some_and(|page| page.read(cx).has_unsent_messages())
+        };
+        let before = std::mem::replace(&mut self.bot_tabs.shown, shown.clone());
+        if before != shown {
+            // The draft goes along between the page and the dock.
+            if let Some(chat) = before.filter(|chat| chat != ROOM_TAB && !sends(chat, cx)) {
+                let draft = panels
+                    .get(&chat)
+                    .and_then(|page| page.read(cx).draft_prompt(&chat, cx));
+                if let Some(draft) = draft {
+                    dock.update(cx, |dock, cx| dock.take_draft(&chat, draft, cx));
+                }
+            }
+            if let Some(chat) = shown.as_ref().filter(|chat| *chat != ROOM_TAB) {
+                let draft = dock.read(cx).draft_prompt(chat, cx);
+                if let (Some(page), Some(draft)) = (panels.get(chat), draft) {
+                    if !sends(chat, cx) {
+                        page.update(cx, |page, cx| page.take_draft(chat, draft, cx));
+                    }
+                }
+            }
+        }
+        let mut elsewhere: HashSet<String> = panels
+            .keys()
+            .filter(|chat| *chat != ROOM_TAB && sends(chat, cx))
+            .cloned()
             .collect();
-        let mut elsewhere = tabs.clone();
-        for (tab, page) in &self.bot_tabs.panels {
-            let open = shown.as_ref() == Some(tab);
+        elsewhere.extend(shown.clone().filter(|chat| chat != ROOM_TAB));
+        let beside = shown.clone().filter(|chat| chat != ROOM_TAB);
+        let beside = beside.and_then(|chat| Some((chat.clone(), panels.get(&chat)?.clone())));
+        for (tab, page) in panels {
             let hub = tab == ROOM_TAB;
-            let beside = page.read(cx).hub_chat().map(str::to_owned);
-            let chat = beside.as_ref().unwrap_or(tab);
-            let worktree = dock.read(cx).bot_worktree(chat);
-            let bot = dock.read(cx).page_bot_of(chat);
-            let work = dock.read(cx).work_of_chat(chat).cloned();
+            let open = shown.as_ref() == Some(tab) || hub && shown.is_some();
+            let beside = beside.clone().filter(|_| hub);
+            let worktree = dock.read(cx).bot_worktree(tab);
+            let bot = dock.read(cx).page_bot_of(tab);
+            let work = dock.read(cx).work_of_chat(tab).cloned();
             let bots = hub.then(|| dock.read(cx).bots.profiles.clone());
             let works = hub.then(|| dock.read(cx).bots.work.clone());
-            if tabs.contains(tab) {
-                elsewhere.extend(beside);
-            }
             page.update(cx, |page, cx| {
+                if page.beside != beside {
+                    page.beside = beside;
+                    cx.notify();
+                }
                 page.set_page_open(open, cx);
                 page.drag_generation = generation;
                 page.files.source = worktree;
@@ -362,7 +389,6 @@ impl Workbench {
                         page.bots.work = works;
                         cx.notify();
                     }
-                    page.set_elsewhere(tabs.clone(), cx);
                 }
                 page.set_locale(locale, cx);
             });
@@ -398,11 +424,15 @@ impl Workbench {
         cx.notify();
     }
 
+    /// The list with the group chat or the open conversation beside it.
     pub(crate) fn bot_page(&self) -> Option<Entity<NativeManagementPanel>> {
-        self.bot_tabs
-            .panels
-            .get(self.bot_tabs.state.active.as_ref()?)
-            .cloned()
+        self.bot_tabs.panels.get(ROOM_TAB).cloned()
+    }
+
+    /// The panel of the page that has the conversation.
+    pub(super) fn bot_chat_page(&self) -> Option<Entity<NativeManagementPanel>> {
+        let active = self.bot_tabs.state.active.as_ref()?;
+        self.bot_tabs.panels.get(active).cloned()
     }
 
     pub(crate) fn bot_tab_strip(&self, cx: &mut Context<Self>) -> Option<gpui::AnyElement> {

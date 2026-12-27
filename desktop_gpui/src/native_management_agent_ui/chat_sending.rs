@@ -58,6 +58,8 @@ pub(super) struct ChatState {
     pub all_changes: HashSet<String>,
     /// Workers whose whole report is shown.
     pub open_reports: HashSet<String>,
+    /// Finished actions that show what was asked for.
+    pub open_actions: HashSet<String>,
     pub tasks_open: bool,
     pub queue_folded: bool,
     /// Permission requests whose whole review is shown.

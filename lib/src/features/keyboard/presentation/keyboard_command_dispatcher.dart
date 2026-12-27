@@ -118,10 +118,9 @@ class const KeyboardCommandDispatcher({
     switch (id) {
       case KeyboardActionId.closeTab:
         tabs.close(active);
-      case KeyboardActionId.nextTab:
-        tabs.cycle(1);
-      case KeyboardActionId.previousTab:
-        tabs.cycle(-1);
+      case KeyboardActionId.nextTab || KeyboardActionId.previousTab:
+        // There is only this one, and the tabs behind it stay as they are.
+        break;
       default:
         return false;
     }

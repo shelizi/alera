@@ -47,6 +47,8 @@ pub(super) struct NativeBots {
     ready: bool,
     owner: Option<ManagementRelay>,
     pub(super) profiles: Vec<BotProfile>,
+    /// The lead of the group chat, which always stays.
+    pub(super) lead: Option<String>,
     selected_bot: Option<String>,
     show_archived: bool,
     sort: BotSort,

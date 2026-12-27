@@ -326,6 +326,15 @@ impl ServerActor {
         self.create_bot_session(&request).await.map(|_| ())
     }
 
+    /// The list for an app, with the Bot that can neither be archived nor
+    /// deleted.
+    async fn with_lead(&self, all: ManagementBots) -> HostResult<Value> {
+        let state = self.runtime_store.room_state().await;
+        let mut all = json!(all);
+        all["leadBotId"] = json!(state.map_err(store_error)?.lead_bot_id);
+        Ok(all)
+    }
+
     pub(super) async fn handle_management_bot_request(
         &mut self,
         method: &str,
@@ -336,7 +345,8 @@ impl ServerActor {
                 if payload.as_object().is_none_or(|fields| !fields.is_empty()) {
                     return Err(HostError::format("Invalid Bot request field."));
                 }
-                Ok(json!(self.bots().await?))
+                let all = self.bots().await?;
+                self.with_lead(all).await
             }
             "managementAgent.saveBots" => {
                 let request: SaveBots = parse(payload)?;
@@ -372,7 +382,7 @@ impl ServerActor {
                     }
                 }
                 self.wake_bot_schedules();
-                Ok(json!(saved))
+                self.with_lead(saved).await
             }
             "managementAgent.createBotSession" => {
                 let request: CreateSession = parse(payload)?;

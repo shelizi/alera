@@ -15,7 +15,14 @@ use tokio::net::TcpStream;
 use tokio::time::{sleep, timeout, Instant};
 use uuid::Uuid;
 
+mod connection_health;
+mod multiplexed;
 mod persistence;
+
+pub(crate) use connection_health::{HostConnectFailure, CONNECT_TIMEOUT, REQUEST_TIMEOUT};
+pub(crate) use multiplexed::{ConnectionEvent, SharedHostSession};
+#[cfg(test)]
+pub(crate) use multiplexed::HeartbeatConfig;
 
 use crate::terminal_host::protocol::{
     DEFAULT_DETACHED_SESSION_SHUTDOWN_DELAY_SECONDS, DEFAULT_EMPTY_SHUTDOWN_DELAY_SECONDS,
@@ -26,8 +33,6 @@ use crate::terminal_host::protocol::{
 
 const CONTROL_FILE_NAME: &str = "host.json";
 const RUNTIME_CONTROL_FILE_NAME: &str = "runtime-host.json";
-const CONNECT_TIMEOUT: Duration = Duration::from_millis(750);
-const REQUEST_TIMEOUT: Duration = Duration::from_secs(3);
 const STARTUP_TIMEOUT: Duration = Duration::from_secs(10);
 const MAX_PENDING_UI_EVENTS: usize = 32;
 
@@ -115,9 +120,39 @@ impl RuntimeHostRpcClient {
         Ok(None)
     }
 
+    /// Connect and preserve the distinction between "no Host running" and
+    /// "Host is alive but busy/timed out". Never starts a Host.
+    pub(crate) async fn connect_classified(
+        runtime_dir: &Path,
+        required_capability: Option<&str>,
+        native_ui_app: bool,
+    ) -> std::result::Result<Self, HostConnectFailure> {
+        let mut last_failure = HostConnectFailure::NotRunning;
+        for control_path in [
+            runtime_dir.join(CONTROL_FILE_NAME),
+            runtime_dir.join(RUNTIME_CONTROL_FILE_NAME),
+        ] {
+            match Self::connect_control_file_classified(
+                runtime_dir,
+                &control_path,
+                required_capability,
+                native_ui_app,
+            )
+            .await
+            {
+                Ok(client) => return Ok(client),
+                Err(HostConnectFailure::NotRunning) => continue,
+                Err(failure) => last_failure = failure,
+            }
+        }
+        Err(last_failure)
+    }
+
     pub(crate) async fn connect_or_start(runtime_dir: &Path) -> Result<Self> {
-        if let Some(client) = Self::connect(runtime_dir).await? {
-            return Ok(client);
+        match Self::connect_classified(runtime_dir, None, false).await {
+            Ok(client) => return Ok(client),
+            Err(HostConnectFailure::NotRunning) => {}
+            Err(error) => return Err(error.into()),
         }
         Self::start(runtime_dir, None, false).await
     }
@@ -135,10 +170,10 @@ impl RuntimeHostRpcClient {
         runtime_dir: &Path,
         required_capability: &str,
     ) -> Result<Self> {
-        if let Some(client) =
-            Self::connect_with_required_capability(runtime_dir, required_capability).await?
-        {
-            return Ok(client);
+        match Self::connect_classified(runtime_dir, Some(required_capability), false).await {
+            Ok(client) => return Ok(client),
+            Err(HostConnectFailure::NotRunning) => {}
+            Err(error) => return Err(error.into()),
         }
         Self::start(runtime_dir, Some(required_capability), false).await
     }
@@ -254,44 +289,116 @@ impl RuntimeHostRpcClient {
         required_capability: Option<&str>,
         native_ui_app: bool,
     ) -> Result<Option<Self>> {
+        let runtime_dir = control_path.parent().unwrap_or_else(|| Path::new("."));
+        match Self::connect_control_file_classified(
+            runtime_dir,
+            control_path,
+            required_capability,
+            native_ui_app,
+        )
+        .await
+        {
+            Ok(client) => Ok(Some(client)),
+            Err(HostConnectFailure::NotRunning) => Ok(None),
+            Err(error) => Err(error.into()),
+        }
+    }
+
+    async fn connect_control_file_classified(
+        runtime_dir: &Path,
+        control_path: &Path,
+        required_capability: Option<&str>,
+        native_ui_app: bool,
+    ) -> std::result::Result<Self, HostConnectFailure> {
+        let started = Instant::now();
         let contents = match tokio::fs::read_to_string(control_path).await {
             Ok(contents) => contents,
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
-            Err(error) => return Err(error).context("failed reading runtime host control file"),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                return Err(HostConnectFailure::NotRunning);
+            }
+            Err(error) => {
+                return Err(HostConnectFailure::Failed {
+                    stage: "control_read",
+                    elapsed_ms: started.elapsed().as_millis() as u64,
+                    reason: format!("{:?}", error.kind()),
+                });
+            }
         };
         let control: RuntimeHostControl = match serde_json::from_str(&contents) {
             Ok(control) => control,
-            Err(_) => return Ok(None),
+            Err(_) => return Err(HostConnectFailure::NotRunning),
         };
         if !control.is_protocol_compatible() {
-            return Ok(None);
+            return Err(HostConnectFailure::NotRunning);
         }
         if required_capability.is_none() && !control.is_usable(None) {
-            return Ok(None);
+            return Err(HostConnectFailure::NotRunning);
         }
 
-        let Some(client) = Self::connect_control(&control, native_ui_app).await? else {
-            return Ok(None);
-        };
+        let client = Self::connect_control_classified(runtime_dir, &control, native_ui_app).await?;
         if !control.is_usable(required_capability) {
             let required = required_capability.unwrap_or("requested");
-            return Err(anyhow!(
-                "A live Alera runtime host does not support {required}. Restart Alera and retry."
-            ));
+            return Err(HostConnectFailure::Incompatible {
+                reason: format!(
+                    "A live Alera runtime host does not support {required}. Restart Alera and retry."
+                ),
+            });
         }
 
-        Ok(Some(client))
+        Ok(client)
     }
 
-    async fn connect_control(
+    async fn connect_control_classified(
+        runtime_dir: &Path,
         control: &RuntimeHostControl,
         native_ui_app: bool,
-    ) -> Result<Option<Self>> {
+    ) -> std::result::Result<Self, HostConnectFailure> {
+        Self::connect_control_classified_with_timeouts(
+            runtime_dir,
+            control,
+            native_ui_app,
+            CONNECT_TIMEOUT,
+            REQUEST_TIMEOUT,
+        )
+        .await
+    }
+
+    async fn connect_control_classified_with_timeouts(
+        runtime_dir: &Path,
+        control: &RuntimeHostControl,
+        native_ui_app: bool,
+        connect_timeout: Duration,
+        hello_timeout: Duration,
+    ) -> std::result::Result<Self, HostConnectFailure> {
         let address = SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), control.port);
-        let stream = match timeout(CONNECT_TIMEOUT, TcpStream::connect(address)).await {
+        let connect_started = Instant::now();
+        let stream = match timeout(connect_timeout, TcpStream::connect(address)).await {
             Ok(Ok(stream)) => stream,
-            Ok(Err(_)) | Err(_) => return Ok(None),
+            Err(_) => {
+                return Err(HostConnectFailure::Busy {
+                    stage: "connect",
+                    elapsed_ms: connect_started.elapsed().as_millis() as u64,
+                });
+            }
+            Ok(Err(error)) if error.kind() == std::io::ErrorKind::ConnectionRefused => {
+                return Err(HostConnectFailure::NotRunning);
+            }
+            Ok(Err(error)) => {
+                let elapsed_ms = connect_started.elapsed().as_millis() as u64;
+                if crate::terminal_host::runtime_owner::ensure_no_live_owner(runtime_dir).is_err() {
+                    return Err(HostConnectFailure::Busy {
+                        stage: "connect",
+                        elapsed_ms,
+                    });
+                }
+                return Err(HostConnectFailure::Failed {
+                    stage: "connect",
+                    elapsed_ms,
+                    reason: format!("{:?}", error.kind()),
+                });
+            }
         };
+        let _ = stream.set_nodelay(true);
         let (read_half, write_half) = stream.into_split();
         let mut client = RuntimeHostRpcClient {
             reader: BufReader::new(read_half).lines(),
@@ -303,9 +410,34 @@ impl RuntimeHostRpcClient {
         if native_ui_app {
             hello["clientKind"] = json!("app");
         }
-        match timeout(REQUEST_TIMEOUT, client.request_value("hello", &hello)).await {
-            Ok(Ok(_)) => Ok(Some(client)),
-            Ok(Err(_)) | Err(_) => Ok(None),
+        let hello_started = Instant::now();
+        match timeout(hello_timeout, client.request_value("hello", &hello)).await {
+            Ok(Ok(_)) => Ok(client),
+            Err(_) => Err(HostConnectFailure::Busy {
+                stage: "hello",
+                elapsed_ms: hello_started.elapsed().as_millis() as u64,
+            }),
+            Ok(Err(error)) => {
+                let elapsed_ms = hello_started.elapsed().as_millis() as u64;
+                // Only treat a dropped/aborted hello socket as busy when a live
+                // owner exists. Explicit Host rejections (e.g. wrong token) keep
+                // their non-busy classification.
+                let dropped = error
+                    .to_string()
+                    .contains("runtime host closed the connection")
+                    || error.downcast_ref::<std::io::Error>().is_some();
+                if dropped
+                    && crate::terminal_host::runtime_owner::ensure_no_live_owner(runtime_dir)
+                        .is_err()
+                {
+                    Err(HostConnectFailure::Busy {
+                        stage: "hello",
+                        elapsed_ms,
+                    })
+                } else {
+                    Err(HostConnectFailure::NotRunning)
+                }
+            }
         }
     }
 
@@ -711,6 +843,116 @@ mod tests {
         };
 
         assert!(error.to_string().contains("Restart Alera"));
+        server.await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn connect_classified_returns_not_running_on_connection_refused() {
+        let listener = tokio::net::TcpListener::bind((Ipv4Addr::LOCALHOST, 0))
+            .await
+            .unwrap();
+        let port = listener.local_addr().unwrap().port();
+        drop(listener);
+        let dir = tempfile::tempdir().unwrap();
+        let ctrl = RuntimeHostControl {
+            protocol_version: PROTOCOL_VERSION,
+            port,
+            token: "token".to_owned(),
+            runtime_capabilities: vec![RUNTIME_HOST_CAPABILITY.to_owned()],
+        };
+        let failure = match RuntimeHostRpcClient::connect_control_classified_with_timeouts(
+            dir.path(),
+            &ctrl,
+            false,
+            Duration::from_secs(5),
+            Duration::from_secs(5),
+        )
+        .await
+        {
+            Ok(_) => panic!("expected not_running"),
+            Err(failure) => failure,
+        };
+        assert!(failure.is_not_running());
+        assert_eq!(failure.error_kind(), "not_running");
+    }
+
+    #[tokio::test]
+    async fn connect_classified_returns_busy_on_hello_timeout() {
+        let listener = tokio::net::TcpListener::bind((Ipv4Addr::LOCALHOST, 0))
+            .await
+            .unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let server = tokio::spawn(async move {
+            let (_socket, _) = listener.accept().await.unwrap();
+            tokio::time::sleep(Duration::from_millis(250)).await;
+        });
+        let dir = tempfile::tempdir().unwrap();
+        let ctrl = RuntimeHostControl {
+            protocol_version: PROTOCOL_VERSION,
+            port,
+            token: "token".to_owned(),
+            runtime_capabilities: vec![RUNTIME_HOST_CAPABILITY.to_owned()],
+        };
+        let failure = match RuntimeHostRpcClient::connect_control_classified_with_timeouts(
+            dir.path(),
+            &ctrl,
+            false,
+            Duration::from_millis(500),
+            Duration::from_millis(60),
+        )
+        .await
+        {
+            Ok(_) => panic!("expected busy"),
+            Err(failure) => failure,
+        };
+        assert!(failure.is_busy());
+        assert_eq!(failure.error_kind(), "timeout");
+        assert!(failure.elapsed_ms() >= 40);
+        server.await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn connect_classified_does_not_treat_explicit_hello_rejection_as_busy() {
+        let listener = tokio::net::TcpListener::bind((Ipv4Addr::LOCALHOST, 0))
+            .await
+            .unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let server = tokio::spawn(async move {
+            let (socket, _) = listener.accept().await.unwrap();
+            let (read_half, mut write_half) = socket.into_split();
+            let mut lines = BufReader::new(read_half).lines();
+            let line = lines.next_line().await.unwrap().unwrap();
+            let request: Value = serde_json::from_str(&line).unwrap();
+            let response = json!({
+                "id": request["id"],
+                "ok": false,
+                "error": "invalid token",
+            });
+            let mut bytes = serde_json::to_vec(&response).unwrap();
+            bytes.push(b'\n');
+            write_half.write_all(&bytes).await.unwrap();
+        });
+        let dir = tempfile::tempdir().unwrap();
+        let ctrl = RuntimeHostControl {
+            protocol_version: PROTOCOL_VERSION,
+            port,
+            token: "wrong-token".to_owned(),
+            runtime_capabilities: vec![RUNTIME_HOST_CAPABILITY.to_owned()],
+        };
+        let failure = match RuntimeHostRpcClient::connect_control_classified_with_timeouts(
+            dir.path(),
+            &ctrl,
+            false,
+            Duration::from_secs(5),
+            Duration::from_secs(5),
+        )
+        .await
+        {
+            Ok(_) => panic!("expected rejection"),
+            Err(failure) => failure,
+        };
+        assert!(!failure.is_busy());
+        assert!(failure.is_not_running());
         server.await.unwrap();
     }
 

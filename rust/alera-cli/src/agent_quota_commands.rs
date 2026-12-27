@@ -23,7 +23,7 @@ fn validate_quota_response(response: &Value) -> Result<(), &'static str> {
 
 /// Filter Host runtime settings to provider IDs only; environment values
 /// remain private to the Runtime Host.
-fn quota_display_config(response: &Value) -> Result<Value, &'static str> {
+pub(crate) fn quota_display_config(response: &Value) -> Result<Value, &'static str> {
     let providers = response
         .get("agentQuotas")
         .and_then(|quotas| quotas.get("enabledProviders"))

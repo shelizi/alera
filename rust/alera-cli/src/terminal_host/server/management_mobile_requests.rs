@@ -33,6 +33,7 @@ pub(super) fn mobile_fields(method: &str) -> Option<(&'static [&'static str], bo
         ),
         "deleteBotSchedule" | "runBotSchedule" => (&["id"], false, false),
         "rooms" => (&[], false, false),
+        "roomRelations" => (&["messageId"], false, false),
         "roomMessages" => (
             &["projectId", "workspaceId", "beforeSequence", "limit"],
             false,
@@ -61,6 +62,7 @@ pub(super) fn mobile_fields(method: &str) -> Option<(&'static [&'static str], bo
             (&["messageId"], false, false)
         }
         "markRoomRead" => (&["projectId", "sequence"], false, false),
+        "setRoomLiveReplies" => (&["live"], false, false),
         "setRoomLead" => (&["projectId", "botId"], false, false),
         "saveRoomLead" => (
             &["name", "instructions", "provider", "asksFirst", "model"],
@@ -206,7 +208,7 @@ fn permitted(mode: ManagementMobileAccess, method: &str) -> bool {
     match method {
         "access" => true,
         "sessions" | "sessionStatus" | "sessionHistory" | "actionReceipts" | "attention"
-        | "bots" | "rooms" | "roomMessages" | "toolDetail" | "events" => mode != Disabled,
+        | "bots" | "rooms" | "roomMessages" | "roomRelations" | "toolDetail" | "events" => mode != Disabled,
         "permission" | "actionDecision" => mode == Review,
         "createSession" | "updateSession" | "startSession" | "prompt" | "cancel" | "stop"
         | "flushHistory" | "setConfigOption" | "saveBots" | "createBotSession"
@@ -214,7 +216,7 @@ fn permitted(mode: ManagementMobileAccess, method: &str) -> bool {
         | "rewindSession" | "forkBotSession" | "uploadAttachment" | "postRoomMessage"
         | "answerRoomQuestion"
         | "startRoomWorker" | "sendRoomMessageNow" | "cancelRoomMessage" | "retryRoomMessage"
-        | "markRoomRead" | "setRoomLead" | "saveRoomLead" | "roomLeadOptions"
+        | "markRoomRead" | "setRoomLiveReplies" | "setRoomLead" | "saveRoomLead" | "roomLeadOptions"
         | "setRoomLeadOption" => matches!(mode, Control | Review),
         _ => false,
     }

@@ -430,6 +430,7 @@ class _ManagementBotsSectionState extends State<_ManagementBotsSection>
   Widget _botRow(ManagementBot bot) {
     final presence = managementBotPresence(bot, _controller.chats);
     final work = _work.ofBot(bot.id);
+    final lead = _controller.isLead(bot);
     final row = ManagementBotRow<_BotAction>(
       key: ValueKey('management-bot-${bot.id}'),
       leading: ManagementBotAvatar(
@@ -468,6 +469,15 @@ class _ManagementBotsSectionState extends State<_ManagementBotsSection>
                       style: Theme.of(context).textTheme.labelSmall,
                     ),
                 ],
+              ),
+            ),
+          if (lead)
+            Tooltip(
+              message: context.tr('The lead of the group chat always stays.'),
+              child: const Icon(
+                Icons.star_outline,
+                size: AleraTokens.iconSm,
+                color: AleraTokens.foregroundMuted,
               ),
             ),
           if (bot.pinned)
@@ -518,18 +528,20 @@ class _ManagementBotsSectionState extends State<_ManagementBotsSection>
             enabled: true,
           ),
         ],
-        (
-          value: bot.archived ? _BotAction.restore : _BotAction.archive,
-          label: bot.archived ? 'Restore Bot' : 'Archive Bot',
-          icon: bot.archived ? AleraIcons.unarchive : AleraIcons.archive,
-          enabled: true,
-        ),
-        (
-          value: _BotAction.delete,
-          label: 'Delete Bot',
-          icon: AleraIcons.delete,
-          enabled: true,
-        ),
+        if (bot.archived || !lead)
+          (
+            value: bot.archived ? _BotAction.restore : _BotAction.archive,
+            label: bot.archived ? 'Restore Bot' : 'Archive Bot',
+            icon: bot.archived ? AleraIcons.unarchive : AleraIcons.archive,
+            enabled: true,
+          ),
+        if (!lead)
+          (
+            value: _BotAction.delete,
+            label: 'Delete Bot',
+            icon: AleraIcons.delete,
+            enabled: true,
+          ),
       ],
     );
     if (bot.archived) return row;

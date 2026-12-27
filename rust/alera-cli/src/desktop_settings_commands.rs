@@ -29,7 +29,7 @@ fn native_pin_projection(record: &Value) -> Option<Value> {
 // The exact Hook CAS contract is compiled by both this CLI and the
 // small isolated offline test harness; no duplicated production logic.
 #[path = "agent_hook_cas_contract.rs"]
-mod hook_cas_contract;
+pub(crate) mod hook_cas_contract;
 #[path = "desktop_runtime_quit.rs"]
 mod runtime_quit;
 #[path = "desktop_account_mobile.rs"]

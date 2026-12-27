@@ -1,5 +1,6 @@
 //! MCP can prepare an action; only a local desktop decision consumes its
 //! exact Host-reviewed payload. Do not route arbitrary model commands.
+use super::dispatch_profiles::dispatch_profile;
 use super::{client_delivery::LocalClientRole, ClientKind, ServerActor};
 use crate::management_actions::{
     AgentInputTarget, Decision, ManagementAction, Outcome, ResumeTarget, TerminalInputMode,
@@ -90,6 +91,7 @@ impl ServerActor {
                 self.read_own_assignment(generation, &assignment_id).await?,
             ExtraRequest::AcceptAssignment { assignment_id, evidence } =>
                 self.accept_own_assignment(generation, &assignment_id, evidence).await?,
+            ExtraRequest::Work(request) => self.handle_bot_work_tool(generation, request).await?,
             ExtraRequest::SearchAgentSessions(_) => {
                 return Err(HostError::state(
                     "History search requires a deferred request with an explicit request ID.",
@@ -193,11 +195,8 @@ impl ServerActor {
                         "Historical session project does not match its workspace.",
                     ));
                 }
-                let profile = self
-                    .runtime_store
-                    .find_agent_profile(&profile_id)
-                    .await
-                    .map_err(|_| HostError::state("Agent profile unavailable."))?
+                let profile = dispatch_profile(&self.runtime_store, &profile_id)
+                    .await?
                     .ok_or_else(|| HostError::state("Configured Agent profile not found."))?;
                 if profile.agent_type != provider {
                     return Err(HostError::format(
@@ -506,9 +505,7 @@ impl ServerActor {
                 {
                     return failed("Original worktree changed since review.");
                 }
-                let profile = self
-                    .runtime_store
-                    .find_agent_profile(&target.profile_id)
+                let profile = dispatch_profile(&self.runtime_store, &target.profile_id)
                     .await
                     .ok()
                     .flatten();
@@ -597,7 +594,7 @@ impl ServerActor {
         }
         if target.provider.as_deref().is_some_and(|p| alera_core::agent_descriptor::agent_descriptor(p).is_some()) {
             if mode != TerminalInputMode::Interrupt {
-                return Err(HostError::state("Use a complete nonempty submit for a verified idle Agent; standalone input is not allowed."));
+                return Err(HostError::state("Use a complete nonempty submit for a recognized Agent; standalone input is not allowed."));
             }
             self.verify_global_agent_control_target(&target.session_id, &json!({
                 "expectedWorkspaceId":target.workspace.workspace_id,"expectedTabId":target.tab_id
@@ -672,12 +669,22 @@ impl ServerActor {
             .agent_presence
             .get(handle)
             .ok_or_else(|| HostError::state("Agent presence unavailable."))?;
-        if !self.agent_presence.mobile_steer_available(handle)
+        if self.agent_presence.asks_the_user(handle) {
+            return Err(HostError::state(
+                "The Agent shows a question or an approval in its Terminal, which only the user answers. Nothing was sent.",
+            ));
+        }
+        if self.agent_presence.management_input_pending(handle)
             || self.orchestration_delivery_in_flight.contains(handle)
             || self.orchestration_delivery_backpressured.contains(handle)
         {
             return Err(HostError::state(
-                "Agent must be idle and available for one verified instruction.",
+                "Another message is being typed into this Agent. Nothing was sent; try again in a moment.",
+            ));
+        }
+        if !self.agent_presence.takes_message(handle) {
+            return Err(HostError::state(
+                "This Agent takes no message now: it was interrupted, or it does not keep what is typed while it works. Nothing was sent.",
             ));
         }
         let conversation_id = presence
@@ -709,7 +716,12 @@ impl ServerActor {
         ) else {
             return failed("Agent is no longer available for the reviewed instruction.");
         };
-        if current != *target {
+        // It may have started or ended a turn since then.
+        let same = AgentInputTarget {
+            state_started_at: target.state_started_at,
+            ..current.clone()
+        };
+        if same != *target {
             return failed(
                 "Agent conversation or PTY changed since review. Request a new proposal.",
             );
@@ -727,7 +739,7 @@ impl ServerActor {
             .agent_presence
             .management_input_permit(&target.session_id)
         else {
-            return failed("Agent idle epoch changed before admission.");
+            return failed("The Agent changed before the instruction was typed.");
         };
         let Some(session) = self.sessions.get_mut(&target.session_id) else {
             permit.revoke();
@@ -752,13 +764,18 @@ impl ServerActor {
                 .revoke_management_input(&target.session_id);
             return failed("PTY input queue did not accept the instruction.");
         }
-        // Share the ordinary mobile one-instruction-per-idle-epoch guard.
-        self.agent_presence.record_mobile_steer(
-            &target.session_id,
-            target.conversation_id.clone(),
-            target.state_started_at,
-        );
-        if generation != super::room_delivery::ROOM_GENERATION
+        let idle = self.agent_presence.is_injection_ready(&target.session_id);
+        if idle {
+            // Share the ordinary mobile one-instruction-per-idle-epoch guard.
+            self.agent_presence.record_mobile_steer(
+                &target.session_id,
+                target.conversation_id.clone(),
+                current.state_started_at,
+            );
+        }
+        // Only a turn that starts with the instruction can be recognized.
+        if idle
+            && generation != super::room_delivery::ROOM_GENERATION
             && !self.management_agent.matches_scope(None, generation)
         {
             self.agent_presence
@@ -1383,7 +1400,7 @@ mod tests {
             .unwrap();
         actor.agent_presence.update_full(
             "agent",
-            presence(AgentPresenceState::Working, "conversation-two", next),
+            presence(AgentPresenceState::Waiting, "conversation-two", next),
         );
         let result=actor.handle_management_action_decision(1,&json!({"generation":generation,"turnId":turn,"actionId":proposal["actionId"],"approved":true})).await.unwrap();
         assert_eq!(result["status"], "failed");

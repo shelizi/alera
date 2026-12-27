@@ -557,6 +557,7 @@ impl NativeManagementPanel {
             .cloned()
             .collect();
         self.bots.profiles = document.bots;
+        self.bots.lead = document.lead_bot_id;
         self.bots.schedules = document.schedules;
         if !gone.is_empty() {
             cx.emit(BotChatEvent::Closed(gone));

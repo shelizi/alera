@@ -7,6 +7,9 @@ use std::collections::BTreeSet;
 
 const MAX_COMMANDS: usize = 200;
 const MAX_TASKS: usize = 100;
+const MAX_SUGGESTION: usize = 500;
+/// Most take two or three seconds.
+pub(super) const SUGGESTION_WAIT: Duration = Duration::from_secs(12);
 const MAX_CALL_ID: usize = 512;
 const MAX_STARTUP_CALLS: usize = 64;
 
@@ -15,6 +18,8 @@ pub(super) struct Reported {
     commands: Value,
     plan: Value,
     usage: Value,
+    /// What the Agent expects the user to write next.
+    suggestion: Option<String>,
     details: BTreeMap<String, Detail>,
     /// Whether the person has written since this Agent process started.
     prompted: bool,
@@ -80,6 +85,15 @@ impl State {
                 }
                 return None;
             }
+            Some("prompt_suggestion") => {
+                // One that comes late belongs to what is over by now.
+                let text = update["suggestion"].as_str().unwrap_or_default().trim();
+                let fits = !text.is_empty() && text.chars().count() <= MAX_SUGGESTION;
+                if fits && !replay && self.phase == Phase::Ready {
+                    self.reported.suggestion = Some(short(&json!(text), MAX_SUGGESTION));
+                }
+                return None;
+            }
             Some("tool_call" | "tool_call_update") => {
                 if !replay {
                     if self.is_startup_call(&update) {
@@ -100,6 +114,11 @@ impl State {
 
     pub(super) fn prompted(&mut self) {
         self.reported.prompted = true;
+        self.forget_suggestion();
+    }
+
+    pub(super) fn forget_suggestion(&mut self) {
+        self.reported.suggestion = None;
     }
 
     /// Nobody asked for these, so they are no part of the conversation. One
@@ -133,6 +152,7 @@ impl State {
         status["commands"] = self.reported.commands.clone();
         status["plan"] = self.reported.plan.clone();
         status["usage"] = self.reported.usage.clone();
+        status["suggestion"] = json!(self.reported.suggestion);
         status["imagesSupported"] = json!(self.images);
     }
 }
@@ -179,6 +199,18 @@ pub(super) async fn save_details(shared: &Shared, p: &SessionPersistence) {
 }
 
 impl ManagementAgent {
+    /// Whether the lead just finished and may still suggest a message.
+    pub(crate) fn awaits_suggestion(&self) -> bool {
+        let lead = self.kept.as_ref().and_then(|id| self.named.get(id));
+        lead.is_some_and(|run| {
+            let s = state(&run.shared);
+            s.phase == Phase::Ready
+                && s.reported.suggestion.is_none()
+                && s.suggests_until
+                    .is_some_and(|until| tokio::time::Instant::now() < until)
+        })
+    }
+
     /// Newer than what is saved, while the call still runs.
     pub(crate) fn live_tool_detail(
         &self,
@@ -196,6 +228,20 @@ impl ManagementAgent {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_suggestion_lasts_until_the_next_message() {
+        let mut s = State::new(ManagementProvider::Claude);
+        let update = json!({"sessionUpdate":"prompt_suggestion","suggestion":" Run the tests\n"});
+        s.phase = Phase::Running;
+        assert!(s.digest(update.clone(), false).is_none());
+        assert!(s.status()["suggestion"].is_null());
+        s.phase = Phase::Ready;
+        assert!(s.digest(update, false).is_none());
+        assert_eq!(s.status()["suggestion"], "Run the tests");
+        s.prompted();
+        assert!(s.status()["suggestion"].is_null());
+    }
 
     #[test]
     fn reports_are_sorted_into_conversation_details_and_state() {

@@ -429,7 +429,9 @@ impl Render for NativeManagementPanel {
                             .flex_col()
                             .child(self.session_list(true, cx)),
                     )
-                    .child(if self.in_room() {
+                    .child(if let Some((_, page)) = &self.beside {
+                        div().flex_1().min_w_0().child(page.clone()).into_any_element()
+                    } else if self.in_room() {
                         self.room_view(false, cx)
                     } else {
                         self.chat(false, cx)
@@ -443,6 +445,16 @@ impl Render for NativeManagementPanel {
             }
             panel = panel.child(if sessions {
                 self.session_list(false, cx)
+            } else if let Some((chat, page)) = &self.beside {
+                let title = self.session_title(chat).unwrap_or_else(|| self.t("Sessions"));
+                div()
+                    .flex_1()
+                    .min_h_0()
+                    .flex()
+                    .flex_col()
+                    .child(self.dock_selector(title, false, None, cx))
+                    .child(div().flex_1().min_h_0().child(page.clone()))
+                    .into_any_element()
             } else if self.in_room() {
                 self.room_view(!self.center, cx)
             } else {

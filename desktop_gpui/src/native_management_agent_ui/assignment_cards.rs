@@ -382,7 +382,7 @@ impl Workbench {
         if let Some(handle) = handle {
             return self.open_sidebar_agent_tab(handle, workspace.into(), tab.into(), cx);
         }
-        let page = self.bot_page().filter(|_| self.bot_chat_visible());
+        let page = self.bot_chat_page().filter(|_| self.bot_chat_visible());
         if let Some(page) = page.or_else(|| self.management_panel.clone()) {
             page.update(cx, |page, cx| {
                 page.error = Some(WORKER_GONE.into());

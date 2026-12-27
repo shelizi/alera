@@ -210,6 +210,7 @@ final class ManagementBots {
     this.revision = 0,
     this.bots = const [],
     this.schedules = const [],
+    this.leadId,
   });
 
   factory ManagementBots.fromJson(ManagementJson json) {
@@ -226,12 +227,16 @@ final class ManagementBots {
         for (final row in managementItems(json['schedules'] ?? const []))
           ManagementBotSchedule.fromJson(row),
       ]),
+      leadId: json['leadBotId'] as String?,
     );
   }
 
   final int revision;
   final List<ManagementBot> bots;
   final List<ManagementBotSchedule> schedules;
+
+  /// The lead of the group chat, which always stays.
+  final String? leadId;
 }
 
 enum ManagementBotRunResult { running, needsYou, done, failed, missed }

@@ -110,8 +110,7 @@ impl ServerActor {
                 self.runtime_store.list_workspace_tabs(workspace).await.map_err(|_|HostError::state("Tab inventory unavailable."))?
                     .into_iter().filter_map(|v|serde_json::to_value(v).ok()).collect()
             }
-            InventoryKind::AgentProfiles=>self.runtime_store.list_agent_profiles().await
-                .map_err(|_|HostError::state("Agent profile inventory unavailable."))?
+            InventoryKind::AgentProfiles=>super::dispatch_profiles::dispatch_profiles(&self.runtime_store).await?
                 .into_iter().map(|p|json!({"id":p.id,"name":p.name,"agentType":p.agent_type,"launchMode":p.launch_mode,"revision":p.revision})).collect(),
             InventoryKind::Terminals=>{
                 self.sessions.iter().map(|(handle,session)|{
@@ -156,7 +155,7 @@ mod tests {
             .handle_management_mcp_request(1, "managementMcp.catalog", &proof)
             .await
             .unwrap();
-        assert_eq!(catalog["tools"].as_array().unwrap().len(), 43);
+        assert_eq!(catalog["tools"].as_array().unwrap().len(), 49);
         let mut call = proof.clone();
         call["tool"] = json!("alera.list_projects");
         call["arguments"] = json!({});

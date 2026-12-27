@@ -8564,8 +8564,12 @@ impl Workbench {
         self.terminals.status = "Listing existing Host sessions…".into();
         cx.notify();
         cx.spawn(async move |view, cx| {
-            let result = cx
-                .background_spawn(async move { bridge.list_terminals() })
+            let (result, elapsed_ms) = cx
+                .background_spawn(async move {
+                    let started = Instant::now();
+                    let result = bridge.list_terminals();
+                    (result, started.elapsed().as_millis() as u64)
+                })
                 .await;
             view.update(cx, |view, cx| {
                 if view.terminals.workspace_generation() != generation {
@@ -8768,22 +8772,44 @@ impl Workbench {
                         }
                     }
                     Err(error) => {
-                        // A failed list must not mark every PTY stopped or
-                        // erase the old VT preview. The Host may restart
-                        // and re-expose the same running Session later.
-                        if !view.terminals.session_list_is_stale() {
-                            native_diagnostics::record(native_diagnostics::Level::Warning, "runtime.session_list_failed");
-                        }
-                        view.terminals.note_session_list_failure();
-                        view.agent_notification_delivery.on_host_reconnected();
-                        // A stale Host list cannot substantiate a live
-                        // Working/Waiting/Blocked/Done status dot.
-                        view.mixed_tabs.refresh_agent_statuses(&[]);
-                        view.terminals.status = if error.kind() == std::io::ErrorKind::NotConnected {
-                            "Runtime Host is offline · use + → New Terminal to start one".into()
+                        let error_kind =
+                            alera_gpui_desktop::native_rpc_client::classify_io_error_kind(&error);
+                        if error.kind() == std::io::ErrorKind::TimedOut {
+                            // Match Classic: a single timeout means the Host may be
+                            // busy under CPU load, not offline. Preserve sessions
+                            // and status dots until heartbeat probing declares death.
+                            native_diagnostics::record_error(
+                                native_diagnostics::Level::Warning,
+                                "runtime.session_list_failed",
+                                error_kind,
+                                elapsed_ms,
+                            );
+                            view.terminals.status = "Host busy; retrying…".into();
                         } else {
-                            format!("Session refresh failed: {error}")
-                        };
+                            // A failed list must not mark every PTY stopped or
+                            // erase the old VT preview. The Host may restart
+                            // and re-expose the same running Session later.
+                            if !view.terminals.session_list_is_stale() {
+                                native_diagnostics::record_error(
+                                    native_diagnostics::Level::Warning,
+                                    "runtime.session_list_failed",
+                                    error_kind,
+                                    elapsed_ms,
+                                );
+                            }
+                            view.terminals.note_session_list_failure();
+                            view.agent_notification_delivery.on_host_reconnected();
+                            // A stale Host list cannot substantiate a live
+                            // Working/Waiting/Blocked/Done status dot.
+                            view.mixed_tabs.refresh_agent_statuses(&[]);
+                            view.terminals.status =
+                                if error.kind() == std::io::ErrorKind::NotConnected {
+                                    "Runtime Host is offline · use + → New Terminal to start one"
+                                        .into()
+                                } else {
+                                    format!("Session refresh failed: {error}")
+                                };
+                        }
                     }
                 }
                 view.drain_queued_terminal_creates(host_offline, cx);
@@ -12046,8 +12072,12 @@ impl Workbench {
         self.agent_hook_switches_request = self.agent_hook_switches_request.wrapping_add(1);
         let request = self.agent_hook_switches_request;
         cx.spawn(async move |view, cx| {
-            let result = cx
-                .background_spawn(async move { bridge.agent_hook_settings_versioned_snapshot() })
+            let (result, elapsed_ms) = cx
+                .background_spawn(async move {
+                    let started = Instant::now();
+                    let result = bridge.agent_hook_settings_versioned_snapshot();
+                    (result, started.elapsed().as_millis() as u64)
+                })
                 .await;
             view.update(cx, |view, cx| {
                 if view.agent_hook_switches_request != request {
@@ -12066,11 +12096,26 @@ impl Workbench {
                         }
                         view.agent_hook_switches = Some(switches);
                     }
-                    Err(_) => {
-                        // Older Host/CLI, malformed readback or disconnected:
-                        // never infer which hooks were enabled.
-                        view.agent_hook_switches = None;
-                        view.agent_notification_delivery.on_host_reconnected();
+                    Err(error) => {
+                        let error_kind =
+                            alera_gpui_desktop::native_rpc_client::classify_io_error_kind(&error);
+                        native_diagnostics::record_error(
+                            native_diagnostics::Level::Warning,
+                            "runtime.agent_hooks_refresh_failed",
+                            error_kind,
+                            elapsed_ms,
+                        );
+                        if error.kind() == std::io::ErrorKind::TimedOut
+                            && view.agent_hook_switches.is_some()
+                        {
+                            // Preserve already-confirmed hook switches across a
+                            // transient timeout; never infer unconfirmed hooks.
+                        } else {
+                            // Older Host/CLI, malformed readback or disconnected:
+                            // never infer which hooks were enabled.
+                            view.agent_hook_switches = None;
+                            view.agent_notification_delivery.on_host_reconnected();
+                        }
                     }
                 }
                 view.observe_agent_notification_status();

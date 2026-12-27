@@ -93,12 +93,11 @@ void main() {
         expect(output, isEmpty);
 
         await tester.sendKeyDownEvent(LogicalKeyboardKey.keyS, character: 's');
-        if (mac) {
-          // macOS delivers printable Latin text through the native text input.
-          expect(output, isEmpty);
-          tester.testTextInput.enterText('s');
-          await tester.pump();
-        }
+        // The key is left to the system's input method, which types the
+        // character through the native text input.
+        expect(output, isEmpty);
+        tester.testTextInput.enterText('s');
+        await tester.pump();
         await tester.sendKeyUpEvent(LogicalKeyboardKey.keyS);
         expect(output.join(), 's');
         expect(saveCalls, 1);

@@ -131,24 +131,26 @@ class const BotCommands({
           bot.pinned ? LucideIcons.pinOff : LucideIcons.pin,
           () => controller.setPinned(bot.id, pinned: !bot.pinned),
         ),
-        MenuEntry.divider,
+        if (!controller.isLead(bot)) MenuEntry.divider,
       ],
-      _entry(
-        bot.archived ? 'Restore Bot' : 'Archive Bot',
-        bot.archived ? LucideIcons.archiveRestore : LucideIcons.archive,
-        () => controller.setArchived(bot.id, archived: !bot.archived),
-      ),
-      _entry('Delete Bot', LucideIcons.trash2, () async {
-        if (await _confirm(
-          'Delete Bot',
-          'The Bot is removed and the chats made for it are archived. Chats linked by an earlier version stay in Management Agent. No project files are deleted.',
-        )) {
-          await controller.remove(bot.id);
-          if (!controller.bots.any((other) => other.id == bot.id)) {
-            _close(bot.sessionIds);
+      if (bot.archived || !controller.isLead(bot))
+        _entry(
+          bot.archived ? 'Restore Bot' : 'Archive Bot',
+          bot.archived ? LucideIcons.archiveRestore : LucideIcons.archive,
+          () => controller.setArchived(bot.id, archived: !bot.archived),
+        ),
+      if (!controller.isLead(bot))
+        _entry('Delete Bot', LucideIcons.trash2, () async {
+          if (await _confirm(
+            'Delete Bot',
+            'The Bot is removed and the chats made for it are archived. Chats linked by an earlier version stay in Management Agent. No project files are deleted.',
+          )) {
+            await controller.remove(bot.id);
+            if (!controller.bots.any((other) => other.id == bot.id)) {
+              _close(bot.sessionIds);
+            }
           }
-        }
-      }),
+        }),
     ]),
   );
 

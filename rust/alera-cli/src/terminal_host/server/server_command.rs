@@ -87,6 +87,12 @@ pub enum ServerCommand {
         revision: u64,
         result: HostResult<Value>,
     },
+    ManagementLookupFinished {
+        client_id: u64,
+        request_id: i64,
+        lease: crate::management_agent::ManagementSearchLease,
+        result: HostResult<Value>,
+    },
     PortableAttachPrepared {
         job: super::portable_attach::PortableAttachJob,
         window: Option<crate::terminal_host::session::portable_checkpoint::PortableHistoryWindow>,
@@ -130,6 +136,11 @@ pub enum ServerCommand {
     LeadTick,
     /// A worker had a moment after its interrupt and gets this message now.
     RoomWorkerInterrupted(String),
+    /// A worker said something before the end of its turn.
+    RoomWorkerStep {
+        assignment: String,
+        text: String,
+    },
     /// A worker of a Bot has waited for an answer long enough to say so.
     BotWorkerStillWaiting(String),
     RequestedShutdown,

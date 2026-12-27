@@ -213,6 +213,7 @@ const managementStrings = <String, List<String>>{
   'New session with options': ['選擇代理建立對話', '选择代理创建会话', 'オプション付きでセッションを作成'],
   'New management session': ['建立管理代理對話', '创建管理代理会话', '管理セッションを作成'],
   'Retry creating session': ['重試建立對話', '重试创建会话', 'セッション作成を再試行'],
+  'Discard': ['捨棄', '放弃', '破棄'],
   'Discard pending creation': ['捨棄待建立對話', '放弃待创建会话', '保留中の作成を破棄'],
   'Session options': ['對話選項', '会话选项', 'セッションのオプション'],
   'Session title': ['對話標題', '会话标题', 'セッションタイトル'],
@@ -742,7 +743,7 @@ const managementStrings = <String, List<String>>{
   'Session: {id}': ['對話：{id}', '会话：{id}', 'セッション：{id}'],
   'PTY instance: {id}': ['PTY 實例：{id}', 'PTY 实例：{id}', 'PTY インスタンス：{id}'],
   'Conversation: {id}': ['對話識別：{id}', '会话标识：{id}', '会話 ID：{id}'],
-  'Idle since: {time}': ['閒置起始：{time}', '空闲起始：{time}', 'アイドル開始：{time}'],
+  'Status since: {time}': ['狀態起始時間：{time}', '状态起始时间：{time}', 'この状態の開始: {time}'],
   'pendingApproval': ['待審核', '待审核', '承認待ち'],
   'approved': ['已核准', '已批准', '承認済み'],
   'declined': ['已拒絕', '已拒绝', '拒否済み'],
@@ -1486,11 +1487,11 @@ const managementStrings = <String, List<String>>{
       ],
   'Instructions': ['預設指令', '默认指令', '指示'],
   'Restore Default': ['還原預設值', '恢复默认', '既定に戻す'],
-  'Answer short questions yourself. For work on a project, make a short plan first, hand each part to the Agent that suits it, check what comes back and report the result briefly.':
+  'Answer short questions yourself. When you pass a message on to an Agent, quote the user\'s words and add a short summary: what to do, what is decided and what the Agent needs to know. For larger work, make a short plan, hand each part to the Agent that suits it, check what comes back and report the result briefly.':
       [
-        '簡單的問題自己回答。專案的工作先列出簡短計畫，再把每一部分派給合適的 Agent，檢查交回來的結果，最後簡短回報。',
-        '简单的问题自己回答。项目的工作先列出简短计划，再把每一部分派给合适的 Agent，检查交回来的结果，最后简短汇报。',
-        '簡単な質問には自分で答えてください。プロジェクトの作業は、まず短い計画を立て、各部分を適した Agent に任せ、結果を確認してから簡潔に報告してください。',
+        '簡短的問題自己回答。轉達訊息給 Agent 時，附上使用者原話，再加一段簡短彙總：要做什麼、已做的決定、Agent 需要知道的現況。較大的工作先擬簡短計畫，把每個部分交給適合的 Agent，檢查結果後簡短回報。',
+        '简短的问题自己回答。转达消息给 Agent 时，附上用户原话，再加一段简短汇总：要做什么、已做的决定、Agent 需要知道的现状。较大的工作先拟简短计划，把每个部分交给合适的 Agent，检查结果后简短汇报。',
+        '短い質問には自分で答えます。Agent にメッセージを伝えるときは、ユーザーの言葉をそのまま載せ、短い要約を添えます: やること、決まったこと、Agent に必要な現状。大きな作業は短い計画を立て、各部分を適した Agent に渡し、結果を確認して簡潔に報告します。',
       ],
   'Recommended': ['推薦', '推荐', 'おすすめ'],
   'Not Fully Tested': ['尚未完整測試', '尚未完整测试', '検証は一部のみ'],
@@ -1669,4 +1670,49 @@ const managementStrings = <String, List<String>>{
     '无法设置组长，请在右下角选择 Agent。',
     'リーダーを設定できませんでした。右下で Agent を選んでください。',
   ],
+  'Not sent yet: the worker shows a question or an approval in its Terminal. It is sent after you answered there.':
+      [
+        '尚未送出：工作者的終端機正在顯示提問或核准。你在那裡回答後就會送出。',
+        '尚未发送：工作者的终端正在显示提问或批准。你在那里回答后就会发送。',
+        '未送信: ワーカーのターミナルに質問または承認が表示されています。そこで回答すると送信されます。',
+      ],
+  'Waits for Your Answer': ['等你回答', '等你回答', '回答待ち'],
+  'Delivered, This Agent Reports No Progress': [
+    '已送達，這個 Agent 不回報進度',
+    '已送达，这个 Agent 不汇报进度',
+    '送達済み（この Agent は進捗を報告しません）',
+  ],
+  'Go to Original Message': ['前往原訊息', '前往原消息', '元のメッセージへ移動'],
+  'Select Text': ['選取文字', '选择文字', 'テキストを選択'],
+  'Related Messages': ['相關訊息', '相关消息', '関連メッセージ'],
+  'Show Related Messages': ['顯示相關訊息', '显示相关消息', '関連メッセージを表示'],
+  'The related messages could not be loaded. Try again.': [
+    '無法載入相關訊息，請再試一次。',
+    '无法加载相关消息，请重试。',
+    '関連メッセージを読み込めませんでした。もう一度お試しください。',
+  ],
+  'The lead of the group chat always stays.': [
+    '群組聊天的組長會一直保留。',
+    '群组聊天的组长会一直保留。',
+    'グループチャットのリーダーは常に残ります。',
+  ],
+  'How Replies Appear': ['回覆顯示方式', '回复显示方式', '返信の表示方法'],
+  'Final Answers Only': ['只顯示最後答案', '只显示最后答案', '最終回答のみ'],
+  'Short: one message when an Agent is done.': [
+    '簡潔：Agent 做完才出現一則訊息。',
+    '简洁：Agent 做完才出现一条消息。',
+    '簡潔: Agent が終わると 1 件だけ表示します。',
+  ],
+  'Show Everything Live': ['即時顯示全部', '实时显示全部', 'すべてリアルタイムで表示'],
+  'Everything an Agent says appears while it works.': [
+    'Agent 處理時說的每段話都會即時出現。',
+    'Agent 处理时说的每段话都会实时出现。',
+    'Agent の作業中の発言をすべてその場で表示します。',
+  ],
+  'The setting could not be changed. Try again.': [
+    '無法變更設定，請再試一次。',
+    '无法更改设置，请重试。',
+    '設定を変更できませんでした。もう一度お試しください。',
+  ],
+  'Use Suggestion': ['使用建議', '使用建议', '候補を使用'],
 };

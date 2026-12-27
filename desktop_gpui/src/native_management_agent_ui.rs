@@ -62,12 +62,17 @@ mod rooms_lead;
 mod rooms_lead_model;
 #[cfg(all(test, windows, feature = "kit-interaction-smoke"))]
 mod rooms_lead_smoke;
+mod rooms_outgoing;
 mod rooms_question_view;
 mod effort_slider;
 mod rooms_recipient;
+mod rooms_relations;
+mod rooms_suggestion;
 mod rooms_view;
+mod rooms_working;
 #[cfg(all(test, windows, feature = "kit-interaction-smoke"))]
 mod rooms_smoke;
+mod selectable_text;
 mod session_views;
 mod text_reveal;
 mod tool_details;
@@ -176,9 +181,10 @@ pub(super) struct NativeManagementPanel {
     open: bool,
     /// A page of the main work area, which shows one chat and nothing else.
     center: bool,
-    /// The group chat as a page, with the conversations beside it like in the
-    /// dock.
+    /// The page of the main work area: the list, and beside it the group chat
+    /// or the panel of the conversation in `beside`.
     hub: bool,
+    beside: Option<(String, Entity<NativeManagementPanel>)>,
     /// Chats open in the main work area. They never get a second composer here.
     elsewhere: std::collections::HashSet<String>,
     center_chat: Option<String>,
@@ -455,6 +461,7 @@ impl NativeManagementPanel {
             })
             .detach();
         }
+        cx.observe_self(Self::show_room_suggestion).detach();
         Self {
             locale,
             relay,
@@ -466,6 +473,7 @@ impl NativeManagementPanel {
             open: false,
             center: false,
             hub: false,
+            beside: None,
             elsewhere: Default::default(),
             center_chat: None,
             drag_generation: 0,

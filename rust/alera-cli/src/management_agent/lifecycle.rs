@@ -86,6 +86,18 @@ impl ManagementAgent {
     }
 
     #[cfg(test)]
+    pub(crate) fn offer_for_test(
+        &self,
+        id: &str,
+        options: Vec<alera_core::management_acp::ManagementConfigOption>,
+        pending: bool,
+    ) {
+        let mut s = state(&self.named[id].shared);
+        s.config_options = options;
+        s.config_change_pending = pending;
+    }
+
+    #[cfg(test)]
     pub(crate) fn is_kept_online(&self, id: &str) -> bool {
         self.kept.as_deref() == Some(id) && state(&self.named[id].shared).kept
     }

@@ -231,6 +231,7 @@ class Rooms {
     bool phone = false,
     List<String> providers = const [],
     Set<String> elsewhere = const {},
+    Future<bool> Function(ManagementAssignment worker)? openWorker,
   }) => MaterialApp(
     home: Scaffold(
       body: SizedBox(
@@ -251,7 +252,10 @@ class Rooms {
               : null,
           onClose: () {},
           sessionsElsewhere: elsewhere,
-          platform: ManagementChatPlatform(roomChanges: changes.stream),
+          platform: ManagementChatPlatform(
+            roomChanges: changes.stream,
+            openWorker: openWorker,
+          ),
         ),
       ),
     ),
@@ -304,16 +308,65 @@ void main() {
     rooms.refuse = true;
     await tester.sendKeyEvent(LogicalKeyboardKey.enter);
     await settle(tester);
+    // The text stays where it was sent, and the composer is free.
     expect(find.textContaining('could not be sent'), findsOneWidget);
+    expect(find.textContaining('Not Sent'), findsOneWidget);
+    expect(tester.widget<TextField>(input).controller!.text, isEmpty);
     rooms.refuse = false;
-    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.tap(find.text('Retry'));
     await settle(tester);
+    expect(find.textContaining('Not Sent'), findsNothing);
     expect(rooms.posted, hasLength(2));
     // The same message, so the Host stores it once.
     expect(rooms.posted[0], rooms.posted[1]);
     expect(rooms.posted[1]['text'], 'Ship it');
     expect(rooms.posted[1]['target'], {'kind': 'bot', 'id': bot});
     expect(tester.widget<TextField>(input).controller!.text, isEmpty);
+    await close(tester);
+  });
+
+  testWidgets('every mention of a worker leads to its Terminal', (
+    tester,
+  ) async {
+    final target = {'kind': 'assignment', 'id': worker, 'name': 'Codex'};
+    final rooms = Rooms()
+      ..report('First try')
+      ..report('Second try')
+      ..say(
+        'Check again',
+        more: {'author': 'bot', 'authorName': 'Scout', 'target': target},
+      )
+      ..say(
+        'And the docs',
+        more: {'author': 'user', 'authorName': 'You', 'target': target},
+      );
+    final opened = <String?>[];
+    var there = false;
+    await tester.pumpWidget(
+      rooms.panel(
+        openWorker: (item) async {
+          opened.add(item.tabId);
+          return there;
+        },
+      ),
+    );
+    await settle(tester);
+    await tester.tap(find.byKey(entrance));
+    await settle(tester);
+    // The older entry too, by what it was about.
+    await tester.tap(find.text('Fix the build · main').first);
+    await settle(tester);
+    expect(find.textContaining('The Terminal of this worker'), findsOneWidget);
+    there = true;
+    await tester.tap(find.text('Codex').first);
+    await settle(tester);
+    expect(find.textContaining('The Terminal of this worker'), findsNothing);
+    await tester.tap(find.text('To: Codex').first);
+    // Buttons stay at the newest report and at an own message.
+    expect(find.text('Open Agent'), findsNWidgets(2));
+    await tester.tap(find.text('Open Agent').last);
+    await settle(tester);
+    expect(opened, ['tab', 'tab', 'tab', 'tab']);
     await close(tester);
   });
 
@@ -744,7 +797,7 @@ void main() {
     await settle(tester);
     expect(find.textContaining('could not start'), findsOneWidget);
     rooms.refuse = false;
-    await tester.tap(send);
+    await tester.tap(find.text('Retry'));
     await settle(tester);
     expect(rooms.started, hasLength(2));
     // The same request, so the Host starts one Agent.

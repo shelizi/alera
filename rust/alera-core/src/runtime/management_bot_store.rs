@@ -277,6 +277,18 @@ impl RuntimeStore {
             return Ok(current);
         }
         next.validate()?;
+        let lead: Option<String> = sqlx::query_scalar("SELECT leadBotId FROM roomState")
+            .fetch_optional(&mut *tx)
+            .await?
+            .flatten();
+        if let Some(lead) = lead.and_then(|id| current.bot(&id)) {
+            let stays = next
+                .bot(&lead.id)
+                .is_some_and(|bot| lead.archived || !bot.archived);
+            if !stays {
+                bail!("The lead of the group chat stays. It cannot be archived or deleted.");
+            }
+        }
         if next.bots != current.bots {
             next.revision = current.revision + 1;
         }

@@ -1,10 +1,14 @@
 //! Render management transcript Markdown without changing its parsed content.
 
-use super::{transcript_view::TEXT_SIZE, *};
+use super::{
+    selectable_text::{selectable, SelectableStyledText},
+    transcript_view::TEXT_SIZE,
+    *,
+};
 
-fn markdown_inline(value: &MarkdownInline) -> gpui::StyledText {
-    gpui::StyledText::new(value.text.clone()).with_highlights(value.spans.iter().map(
-        |(range, style)| {
+/// `key` names the place of the text in what is shown.
+fn markdown_inline(key: String, value: &MarkdownInline) -> SelectableStyledText {
+    let highlights = value.spans.iter().map(|(range, style)| {
             (
                 range.clone(),
                 gpui::HighlightStyle {
@@ -24,8 +28,8 @@ fn markdown_inline(value: &MarkdownInline) -> gpui::StyledText {
                     ..Default::default()
                 },
             )
-        },
-    ))
+    });
+    selectable(key, value.text.clone(), highlights)
 }
 
 pub(super) fn markdown_blocks(
@@ -51,7 +55,7 @@ pub(super) fn markdown_blocks(
                         .text_size(px(TEXT_SIZE * scale))
                         .line_height(gpui::relative(1.4))
                 })
-                .child(markdown_inline(inline))
+                .child(markdown_inline(format!("{key}-text"), inline))
                 .into_any_element(),
             MarkdownBlock::Code {
                 language,
@@ -64,7 +68,9 @@ pub(super) fn markdown_blocks(
                 let palette = alera_gpui_desktop::editor_syntax_theme::palette_for_name(
                     management_markdown::CODE_THEME,
                 );
-                let code = gpui::StyledText::new(shown.to_owned()).with_highlights(
+                let code = selectable(
+                    format!("{key}-code"),
+                    shown.to_owned(),
                     spans
                         .iter()
                         .filter(|span| span.range.start < shown.len())
@@ -180,7 +186,7 @@ pub(super) fn markdown_blocks(
                 let mut table = div().flex().flex_col().flex_shrink_0();
                 for (j, row) in rows.iter().enumerate() {
                     let mut line = div().flex().flex_shrink_0();
-                    for cell in row {
+                    for (k, cell) in row.iter().enumerate() {
                         line = line.child(
                             div()
                                 .w(px(160.))
@@ -190,7 +196,7 @@ pub(super) fn markdown_blocks(
                                 .border_color(rgb(BORDER))
                                 .text_xs()
                                 .when(j == 0, |d| d.font_weight(gpui::FontWeight::SEMIBOLD))
-                                .child(markdown_inline(cell)),
+                                .child(markdown_inline(format!("{key}-{j}-{k}"), cell)),
                         );
                     }
                     table = table.child(line);

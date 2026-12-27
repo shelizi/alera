@@ -88,6 +88,14 @@ pub(super) async fn completed_hook_report(
     {
         return None;
     }
+    latest_words(store, event).await
+}
+
+/// The last thing the Agent of a Hook said, also in the middle of a turn.
+pub(super) async fn latest_words(store: &RuntimeStore, event: &AgentHookEvent) -> Option<String> {
+    if !matches!(event.agent_type.as_str(), "claude" | "codex") {
+        return None;
+    }
     let native = event.payload["session_id"]
         .as_str()
         .or_else(|| event.payload["sessionId"].as_str())?;

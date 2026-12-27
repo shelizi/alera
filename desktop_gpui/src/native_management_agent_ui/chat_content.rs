@@ -22,11 +22,12 @@ impl NativeManagementPanel {
             messages = messages.child(self.sending_bubble(id, &outgoing.prompt));
         }
         messages = messages.children(self.paused_work_line(cx));
-        messages = messages.children(self.action_cards(false, cx));
+        let decided = |item: &Value| item["status"] != "pendingApproval" && self.untold(item);
+        messages = messages.children(self.action_cards(&decided, cx));
         if let Some(saved) = self.view["recentActionReceipts"].as_array() {
             let recent = saved
                 .iter()
-                .filter(|receipt| !self.has_worker_card(receipt))
+                .filter(|receipt| self.untold(receipt))
                 .filter(|receipt| {
                     receipt["taskStatus"].is_string()
                         || !live["actions"].as_array().is_some_and(|rows| {
@@ -46,15 +47,6 @@ impl NativeManagementPanel {
                         .child(self.t("Saved action receipts")),
                 );
                 for receipt in recent {
-                    let task_note = match receipt["taskStatus"].as_str() {
-                        Some("startObserved") => "Matching native turn started; end not confirmed.",
-                        Some("turnEnded") => {
-                            "Matching native turn ended; work success is not verified."
-                        }
-                        Some("interrupted") => "Matching native turn was interrupted.",
-                        Some("notObserved") => "Agent turn not verified.",
-                        _ => "",
-                    };
                     messages = messages.child(
                         div()
                             .rounded_md()
@@ -68,13 +60,7 @@ impl NativeManagementPanel {
                                 self.t(&field(receipt, "actionKind")),
                                 self.t(&field(receipt, "status"))
                             ))
-                            .child(div().text_xs().child(format!(
-                                "{}\n{}\n{}\n{}",
-                                field(receipt, "updatedAt"),
-                                field(receipt, "actionId"),
-                                field(receipt, "note"),
-                                self.t(task_note)
-                            ))),
+                            .child(self.receipt_text(receipt)),
                     );
                 }
             }

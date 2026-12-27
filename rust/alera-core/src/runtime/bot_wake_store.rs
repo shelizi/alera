@@ -40,6 +40,11 @@ pub enum BotWakeCause {
     Failed,
     Lost,
     Uncertain,
+    /// It works, but nothing was heard from it for long. The turn is the
+    /// number of this stall, so each one is told once.
+    Stalled,
+    /// Another Agent works in the same worktree. Told once per assignment.
+    Shared,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -140,6 +145,10 @@ impl BotWake {
     /// Whether the notice still says something new about the work. A worker
     /// that went on, or was already accepted, needs no message.
     pub fn is_current(&self, assignment: &BotAssignment) -> bool {
+        if matches!(self.cause, BotWakeCause::Stalled | BotWakeCause::Shared) {
+            // Whether it still holds is only seen in the live Terminals.
+            return assignment.state == BotAssignmentState::Running;
+        }
         BotWakeCause::after(assignment.state) == Some(self.cause)
             && assignment.turn_sequence == self.turn_sequence
     }
@@ -191,6 +200,67 @@ impl RuntimeStore {
     /// arrived.
     pub async fn settle_interrupted_bot_wakes(&self) -> Result<()> {
         sqlx::query("UPDATE botWakes SET state='uncertain' WHERE state='sending'")
+            .execute(self.pool())
+            .await?;
+        Ok(())
+    }
+
+    /// Told once for each time nothing was heard since `progress`, also when
+    /// it is unknown whether the last notice arrived.
+    pub async fn note_stalled_bot_worker(
+        &self,
+        assignment: &BotAssignment,
+        progress: DateTime<Utc>,
+        now: DateTime<Utc>,
+    ) -> Result<bool> {
+        let mut tx = self.pool().begin_with("BEGIN IMMEDIATE").await?;
+        let (count, open, last): (i64, i64, Option<String>) = sqlx::query_as("SELECT COUNT(*),COALESCE(SUM(state IN ('queued','sending')),0),MAX(createdAt) FROM botWakes WHERE assignmentId=? AND cause='stalled'")
+            .bind(&assignment.id)
+            .fetch_one(&mut *tx)
+            .await?;
+        if open > 0 || last.is_some_and(|last| parse_timestamp(&last) >= progress) {
+            return Ok(false);
+        }
+        let stall = BotAssignment {
+            turn_sequence: count + 1,
+            ..assignment.clone()
+        };
+        enqueue(&mut tx, &stall, BotWakeCause::Stalled, now).await?;
+        tx.commit().await?;
+        Ok(true)
+    }
+
+    /// `running` is what one Bot has under way in one worktree. It is told
+    /// about the other Agent there once.
+    pub async fn note_shared_worktree(
+        &self,
+        running: &[&BotAssignment],
+        now: DateTime<Utc>,
+    ) -> Result<bool> {
+        let mut tx = self.pool().begin_with("BEGIN IMMEDIATE").await?;
+        for item in running {
+            let told: i64 = sqlx::query_scalar(
+                "SELECT COUNT(*) FROM botWakes WHERE assignmentId=? AND cause='shared'",
+            )
+            .bind(&item.id)
+            .fetch_one(&mut *tx)
+            .await?;
+            if told > 0 {
+                return Ok(false);
+            }
+        }
+        let Some(first) = running.first() else {
+            return Ok(false);
+        };
+        enqueue(&mut tx, first, BotWakeCause::Shared, now).await?;
+        tx.commit().await?;
+        Ok(true)
+    }
+
+    /// It passed before anyone was told, so it may be told another time.
+    pub async fn drop_bot_wake(&self, id: &str) -> Result<()> {
+        sqlx::query("DELETE FROM botWakes WHERE id=? AND state='queued'")
+            .bind(id)
             .execute(self.pool())
             .await?;
         Ok(())

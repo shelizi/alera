@@ -116,6 +116,7 @@ const Map<String, String> _japaneseShell = <String, String>{
       'このチャットは Bot に表示されなくなります。この Bot 用に作られたものはアーカイブされます。',
   'Keep Private': '渡さない',
   'Archive Bot': 'Bot をアーカイブ',
+  'The lead of the group chat always stays.': 'グループチャットのリーダーは常に残ります。',
   'Restore Bot': 'Bot を復元',
   'Bot Options': 'Bot オプション',
   'Show Archived': 'アーカイブ済みを表示',

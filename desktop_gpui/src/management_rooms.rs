@@ -30,6 +30,22 @@ pub struct RoomState {
     /// Workers that take another instruction.
     pub reachable: Vec<String>,
     pub start: RoomStart,
+    /// Whether it can tell which messages belong together.
+    pub shows_relations: bool,
+    /// Whether everything an Agent says shows while it works, or only its
+    /// answers. None from an older Host, which knows only the latter.
+    pub shows_live: Option<bool>,
+    /// What the Bots are saying right now.
+    pub live: Vec<RoomLive>,
+}
+
+/// The words of a Bot since its last tool, or the tool it uses.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
+pub struct RoomLive {
+    pub bot: String,
+    pub name: String,
+    pub text: String,
+    pub tool: String,
 }
 
 impl RoomState {
@@ -46,6 +62,22 @@ impl RoomState {
             workers: work.iter().filter_map(Assignment::read).collect(),
             reachable: reachable(work),
             start: RoomStart::read(&room["start"]),
+            shows_relations: room["showsRelations"] == true,
+            shows_live: room["liveReplies"].as_bool(),
+            live: room["live"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(|item| {
+                    let text = |key| known(item, key).unwrap_or_default().trim().to_owned();
+                    Some(RoomLive {
+                        bot: known(item, "botId")?,
+                        name: text("name"),
+                        text: text("text"),
+                        tool: text("tool"),
+                    })
+                })
+                .collect(),
         })
     }
 }
@@ -67,6 +99,10 @@ pub struct RoomLead {
     /// What it uses now, or from its next start on.
     pub model_name: Option<String>,
     pub effort_name: Option<String>,
+    /// It answers right now, or is about to.
+    pub works: bool,
+    /// What its Agent expects the user to write next. Few Agents offer it.
+    pub suggestion: Option<String>,
 }
 
 impl RoomLead {
@@ -86,6 +122,8 @@ impl RoomLead {
             chooses_model: value["choosesModel"] == true,
             model_name: known(value, "modelName"),
             effort_name: known(value, "effortName"),
+            works: matches!(value["phase"].as_str(), Some("running" | "queued")),
+            suggestion: known(value, "suggestion"),
         })
     }
 }
@@ -137,6 +175,10 @@ pub struct RoomMessage {
 }
 
 impl RoomMessage {
+    pub fn confirmed(&self) -> bool {
+        self.sequence != UNCONFIRMED
+    }
+
     pub fn mine(&self) -> bool {
         self.author == RoomAuthor::User
     }
@@ -187,7 +229,7 @@ fn known(value: &Value, key: &str) -> Option<String> {
 }
 
 impl RoomMessage {
-    fn read(value: &Value) -> Option<Self> {
+    pub fn read(value: &Value) -> Option<Self> {
         let target = &value["target"];
         Some(Self {
             sequence: value["sequence"].as_i64()?,
@@ -377,8 +419,11 @@ impl RoomPage {
     /// Takes the newest page and keeps the older messages already loaded.
     pub fn renew(&mut self, newest: Self) {
         let first = newest.messages.first().map(|message| message.sequence);
+        // After a long absence there may be messages in between.
+        let gap = newest.has_more
+            && first.is_some_and(|first| self.messages.iter().all(|m| m.sequence < first));
         self.messages
-            .retain(|message| first.is_some_and(|first| message.sequence < first));
+            .retain(|message| !gap && first.is_some_and(|first| message.sequence < first));
         if self.messages.is_empty() {
             self.has_more = newest.has_more;
         }
@@ -386,6 +431,15 @@ impl RoomPage {
         self.workers.extend(newest.workers);
         self.reachable = newest.reachable;
         self.chats = newest.chats;
+    }
+
+    /// A message the Host has just stored.
+    pub fn add_stored(&mut self, stored: RoomMessage) {
+        self.messages.retain(|message| message.id != stored.id);
+        let at = self
+            .messages
+            .partition_point(|message| message.sequence < stored.sequence);
+        self.messages.insert(at, stored);
     }
 
     pub fn add_older(&mut self, older: Self) {
@@ -406,6 +460,16 @@ impl RoomPage {
 
     pub fn message(&self, id: &str) -> Option<&RoomMessage> {
         self.messages.iter().find(|message| message.id == id)
+    }
+
+    /// The messages that a worker has right now: the last one each was given.
+    pub fn open_messages(&self) -> BTreeSet<&str> {
+        let given = self.messages.iter().filter_map(|message| {
+            let target = message.target.as_ref().filter(|target| !target.bot)?;
+            let given = message.delivery.as_deref() == Some("delivered");
+            given.then_some((target.id.as_str(), message.id.as_str()))
+        });
+        given.collect::<HashMap<_, _>>().into_values().collect()
     }
 
     /// Only the last entry of a worker offers what can be done with it now.
@@ -447,6 +511,9 @@ pub fn changed_rows(before: &[u64], after: &[u64]) -> (Range<usize>, usize) {
     (start..start + before.len() - end, after.len() - end)
 }
 
+/// The place of a message the Host has not confirmed, above all others.
+pub const UNCONFIRMED: i64 = i64::MAX;
+
 /// A message whose request failed keeps its ID, so sending it again cannot
 /// store it twice.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -462,14 +529,26 @@ pub struct RoomDraft {
 }
 
 impl RoomDraft {
-    pub fn repeats(mut self, unsent: Option<&Self>) -> Self {
-        if let Some(unsent) = unsent {
-            let id = std::mem::replace(&mut self.id, unsent.id.clone());
-            if self != *unsent {
-                self.id = id;
-            }
+    /// How it looks before the Host has it, or why it could not be sent.
+    pub fn message(&self, sent_at: &str, problem: Option<&str>) -> RoomMessage {
+        RoomMessage {
+            sequence: UNCONFIRMED,
+            id: self.id.clone(),
+            project_id: self.project_id.clone(),
+            author: RoomAuthor::User,
+            author_id: None,
+            author_name: "You".into(),
+            text: self.text.clone(),
+            reply_to: self.reply_to.clone(),
+            event: None,
+            assignment_id: None,
+            target: self.target.clone(),
+            delivery: Some(if problem.is_some() { "failed" } else { "sending" }.into()),
+            problem: problem.map(str::to_owned),
+            created_at: Some(sent_at.into()),
+            question: None,
+            quote: None,
         }
-        self
     }
 
     pub fn method(&self) -> &'static str {

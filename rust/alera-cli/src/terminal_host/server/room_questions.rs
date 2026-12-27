@@ -95,7 +95,7 @@ impl ServerActor {
         if kind == RoomTargetKind::Assignment && new {
             // The question fills the Terminal, so it is closed before the
             // answer is written. If that fails the message stays and says so.
-            match self.send_room_message_now(&message.id).await {
+            match self.send_room_message_now(&message.id, true).await {
                 Ok(sent) => return Ok(sent),
                 Err(error) => tracing::warn!("an answer waits for its worker: {error}"),
             }

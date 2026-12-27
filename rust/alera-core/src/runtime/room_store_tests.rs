@@ -216,8 +216,9 @@ async fn an_answer_and_the_place_it_was_read_to_are_stored_together() {
             about: None,
         })
     };
-    let question = Some((&*ask.id, RoomDelivery::Answered));
-    let post = |until| store.post_room_answer(&chat, until, answer(), question, start());
+    let asked = [ask.id.clone()];
+    let state = RoomDelivery::Answered;
+    let post = |until| store.post_room_answer(&chat, until, answer(), &asked, state, None, start());
     assert!(post(7).await.unwrap());
     // The same turn again, as after a restart.
     assert!(!post(7).await.unwrap());
@@ -226,7 +227,12 @@ async fn an_answer_and_the_place_it_was_read_to_are_stored_together() {
     assert_eq!(messages[0].delivery, Some(RoomDelivery::Answered));
     assert_eq!(messages[1].reply_to.as_deref(), Some(&*ask.id));
 
-    store.set_room_lead(Some(&id(1))).await.unwrap();
+    // It was answered, so nothing said during a turn answers it again.
+    let early = answer().unwrap();
+    let again = store.post_early_room_answer(&chat, early, &asked, start());
+    assert!(!again.await.unwrap());
+    assert_eq!(all(&store).await.len(), 2);
+
     let bot = Some((RoomTargetKind::Bot, id(1)));
     let late = store
         .post_room_message(say(2, "And now?", bot), start())
@@ -244,6 +250,40 @@ async fn an_answer_and_the_place_it_was_read_to_are_stored_together() {
         .unwrap()
         .unwrap();
     assert_eq!(late.delivery, Some(RoomDelivery::Failed));
-    assert_eq!(store.room_state().await.unwrap().lead_bot_id, None);
     assert!(store.room_chats().await.unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn words_on_the_way_are_stored_once_and_give_way_to_the_answer() {
+    let (_dir, store) = room().await;
+    assert!(!store.room_state().await.unwrap().live_replies);
+    store.set_room_live_replies(true).await.unwrap();
+    assert!(store.room_state().await.unwrap().live_replies);
+    let ask = store
+        .post_room_message(say(1, "Fix it", None), start())
+        .await
+        .unwrap();
+    store.set_room_chat(&id(1), &id(9)).await.unwrap();
+    let chat = store.room_chats().await.unwrap().remove(0);
+    let said = |text: &str| RoomAnswer {
+        bot_name: "Lead".into(),
+        text: text.into(),
+        about: None,
+    };
+    for (step, text) in [(id(20), "I look."), (id(21), "Done.")] {
+        for new in [true, false] {
+            let posted = store.post_room_step(&chat, &step, said(text), Some(&ask.id), start());
+            assert_eq!(posted.await.unwrap(), new);
+        }
+    }
+    let last = id(21);
+    let asked = [ask.id.clone()];
+    let state = RoomDelivery::Answered;
+    let answer = Some(said("Done."));
+    assert!(store
+        .post_room_answer(&chat, 5, answer, &asked, state, Some(&last), start())
+        .await
+        .unwrap());
+    let texts: Vec<_> = all(&store).await.into_iter().map(|m| m.text).collect();
+    assert_eq!(texts, ["Fix it", "I look.", "Done."]);
 }
