@@ -96,7 +96,9 @@ impl NativeManagementPanel {
     /// `picker` leads back to the list, which is not beside the room.
     pub(super) fn room_view(&self, picker: bool, cx: &mut Context<Self>) -> gpui::AnyElement {
         // The settings of the lead show their errors themselves.
-        let error = self.rooms.error.filter(|_| self.rooms.lead_form.is_none());
+        let error = self.rooms.error.filter(|_| {
+            self.rooms.lead_form.is_none() && self.rooms.checks.is_none()
+        });
         let uncovered =
             self.rooms.relations.is_none() && self.room_panel() == RoomPanel::Messages;
         let pins = uncovered.then(|| self.room_pins(cx)).flatten();
@@ -400,6 +402,12 @@ impl NativeManagementPanel {
                 })),
             );
         }
+        if message.wakes.is_some() && self.has_checks() {
+            buttons.push(
+                button("Automatic Checks")
+                    .on_click(cx.listener(|panel, _, _, cx| panel.open_checks(cx))),
+            );
+        }
         let mut change = |label: &'static str,
                           method: &'static str,
                           payload: Value,
@@ -515,6 +523,10 @@ impl NativeManagementPanel {
         } else {
             !self.needs_worktree() && !empty && !files.uploading()
         };
+        let cache = self.lead_cache_time(cx);
+        // Its tooltip tells the size too, where there is room for only one.
+        let ring = self.lead_context_ring();
+        let ring = ring.filter(|_| cache.is_none() || !self.rooms.narrow.get());
         let field = draft.clone();
         let shell = div()
             .on_key_down(
@@ -605,7 +617,8 @@ impl NativeManagementPanel {
                     .child(
                         div()
                             .flex_1()
-                            .min_w_0()
+                            // The model gives way first, never who gets it.
+                            .min_w(px(80.))
                             .pl_2()
                             .truncate()
                             .text_xs()
@@ -615,7 +628,8 @@ impl NativeManagementPanel {
                     .children(self.start_worktree_choice(cx))
                     .children(self.project_choice(cx))
                     .children(self.lead_pill(cx))
-                    .children(self.lead_context_ring())
+                    .children(ring)
+                    .children(cache)
                     .when(chosen, |row| {
                         row.child(
                             icon_button(

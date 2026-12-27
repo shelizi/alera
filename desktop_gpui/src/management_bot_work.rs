@@ -1,4 +1,5 @@
 //! Work a Bot handed to Agents in Terminals, as the Host reports it.
+use crate::management_cache::Cache;
 use serde_json::{json, Value};
 use std::io;
 
@@ -115,6 +116,7 @@ pub struct Assignment {
     pub can_close: bool,
     pub can_reopen: bool,
     pub approval: Option<WorkerApproval>,
+    pub cache: Option<Cache>,
 }
 
 /// Exactly one request of an Agent that the Host can answer.
@@ -177,6 +179,7 @@ impl Assignment {
             can_close: value["canClose"] == true,
             can_reopen: value["canReopen"] == true,
             approval: WorkerApproval::read(&value["approval"]),
+            cache: Cache::read(&value["cache"]),
             activity: match value["activity"]["state"].as_str() {
                 Some("working") => WorkerActivity::Working,
                 Some("waiting" | "blocked") => WorkerActivity::Waiting,

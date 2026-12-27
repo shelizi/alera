@@ -116,6 +116,7 @@ pub mod management_center;
 pub mod management_bot_chats;
 pub mod chat_file_kind;
 pub mod management_bot_tabs;
+pub mod management_cache;
 pub mod shown_places;
 pub mod management_bot_schedules;
 pub mod management_bot_work;

@@ -21,6 +21,7 @@ mod agent_picker;
 mod assignment_cards;
 mod bots;
 mod busy_motion;
+mod cache_time;
 use bots::{bot_text, BotWorktreeNavigation, NativeBots};
 mod center_tabs;
 use center_tabs::BotChatEvent;
@@ -76,6 +77,7 @@ mod rooms;
 mod rooms_approval;
 mod rooms_board;
 mod rooms_changes;
+mod rooms_checks;
 mod rooms_drops;
 mod rooms_entry;
 mod rooms_folded;
@@ -101,6 +103,8 @@ mod rooms_smoke;
 mod dock_place_smoke;
 #[cfg(all(test, windows, feature = "kit-interaction-smoke"))]
 mod rooms_scroll_smoke;
+#[cfg(all(test, windows, feature = "kit-interaction-smoke"))]
+mod rooms_sent_smoke;
 #[cfg(all(test, windows, feature = "kit-interaction-smoke"))]
 mod rooms_tools_smoke;
 mod selectable_text;
@@ -207,6 +211,7 @@ pub(super) struct NativeManagementPanel {
     locale: UiLocale,
     relay: ManagementRelay,
     attention: ManagementAttention,
+    cache_due: cache_time::CacheDue,
     attention_polling: bool,
     last_attention: Option<Instant>,
     open: bool,
@@ -502,6 +507,7 @@ impl NativeManagementPanel {
         cx.observe_self(Self::show_room_hint).detach();
         let motion = busy_motion::RoomMotion::new(cx);
         Self {
+            cache_due: Default::default(),
             locale,
             relay,
             bots: NativeBots::default(),

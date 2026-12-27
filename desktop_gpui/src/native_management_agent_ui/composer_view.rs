@@ -273,6 +273,7 @@ impl NativeManagementPanel {
                             .child(self.model_pill(cx)),
                     )
                     .children(self.context_ring())
+                    .children(self.chat_cache_time(cx))
                     .child(self.primary_button(local, cx)),
             );
         let shell = div().flex().flex_col().children(tray).child(shell);

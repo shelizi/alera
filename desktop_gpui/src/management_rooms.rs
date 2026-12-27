@@ -1,4 +1,5 @@
 //! The group chat, as the Host reports it. A project only filters it.
+use crate::management_cache::{Cache, KeepWarm};
 use crate::management_bot_work::{Assignment, AssignmentState};
 use crate::management_center::{ManagementAttachment, ManagementFileChange};
 use serde_json::{json, Value};
@@ -41,6 +42,9 @@ pub struct RoomState {
     pub features: Vec<String>,
     /// How long a message waits before it leaves, or 0.
     pub undo_seconds: u64,
+    /// How often a Bot may be told about its Agents in one day.
+    pub wakes_a_day: Option<u64>,
+    pub keep_warm: Option<KeepWarm>,
     /// The newest first, each cut to its beginning.
     pub pins: Vec<RoomMessage>,
 }
@@ -75,6 +79,8 @@ impl RoomState {
             shows_relations: room["showsRelations"] == true,
             shows_live: room["liveReplies"].as_bool(),
             undo_seconds: room["undoSeconds"].as_u64().unwrap_or(0),
+            wakes_a_day: room["wakesADay"].as_u64(),
+            keep_warm: KeepWarm::read(&room["keepWarm"]),
             live: room["live"]
                 .as_array()
                 .into_iter()
@@ -130,6 +136,7 @@ pub struct RoomLead {
     pub usage: Value,
     /// The request it waits for, with everything that belongs to it.
     pub approval: Value,
+    pub cache: Option<Cache>,
 }
 
 impl RoomLead {
@@ -153,6 +160,7 @@ impl RoomLead {
             suggestion: known(value, "suggestion"),
             usage: value["usage"].clone(),
             approval: value["approval"].clone(),
+            cache: Cache::read(&value["cache"]),
         })
     }
 }

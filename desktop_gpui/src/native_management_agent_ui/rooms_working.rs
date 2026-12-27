@@ -4,7 +4,7 @@ use super::{
     transcript_view::column, *,
 };
 use alera_gpui_desktop::{
-    management_bot_work::{Assignment, AssignmentState}, management_rooms::RoomMessage,
+    management_bot_work::{Assignment, AssignmentState}, management_cache::Cache, management_rooms::RoomMessage,
     visual_tokens::AGENT_WORKING,
 };
 use gpui_kit::component::menu::DropdownMenu as _;
@@ -32,6 +32,7 @@ pub(super) struct RoomBusy {
     /// Set for a Bot, whose answer can be stopped.
     pub bot: Option<String>,
     pub item: Option<Assignment>,
+    pub cache: Option<Cache>,
 }
 
 impl RoomBusy {
@@ -49,6 +50,7 @@ impl RoomBusy {
             }),
             bot: None,
             item: Some(item.clone()),
+            cache: item.cache.clone(),
         }
     }
 }
@@ -105,6 +107,7 @@ impl NativeManagementPanel {
             title: title.to_owned(),
             place: self.rooms.page.chat_of("", id).cloned().map(RoomPlace::Chat),
             bot: Some(id.to_owned()),
+            cache: lead.filter(|lead| lead.id == id).and_then(|lead| lead.cache.clone()),
             waits: lead.is_some_and(|lead| lead.id == id && !lead.approval.is_null()),
             ..Default::default()
         });
@@ -343,6 +346,10 @@ impl NativeManagementPanel {
             text.push_str(title);
         }
         let buttons = self.work_buttons(&format!("room-busy-{index}"), one, cx);
+        let cache = one.cache.as_ref().and_then(|cache| {
+            let sized = !self.rooms.narrow.get();
+            self.cache_time(format!("room-busy-cache-{index}"), cache, sized, false, cx)
+        });
         let time = elapsed(one.since.as_deref());
         div()
             .flex()
@@ -361,6 +368,7 @@ impl NativeManagementPanel {
                     .truncate()
                     .child(gpui::StyledText::new(text).with_highlights(marks)),
             )
+            .children(cache)
             .children(time.map(|time| div().flex_shrink_0().child(time)))
             .children(buttons)
     }

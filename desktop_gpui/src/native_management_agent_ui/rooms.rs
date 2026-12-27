@@ -50,6 +50,9 @@ pub(super) struct NativeRooms {
     pub(super) upload_chat: Option<String>,
     /// Shown in place of the messages.
     pub lead_form: Option<LeadForm>,
+    /// The settings of the automatic checks, above those of the lead.
+    pub(super) checks: Option<rooms_checks::ChecksForm>,
+    pub(super) check_changes: rooms_checks::CheckChanges,
     /// Whether the menu of its Agent and model is open.
     pub lead_menu: bool,
     /// A missing lead is set up once by itself.
@@ -126,6 +129,8 @@ impl Default for NativeRooms {
             files: Default::default(),
             upload_chat: None,
             lead_form: None,
+            checks: None,
+            check_changes: Default::default(),
             lead_menu: false,
             lead_ensured: false,
             lead_missing: false,
@@ -355,6 +360,7 @@ impl NativeManagementPanel {
         // A filter keeps the settings being edited, coming back does not.
         if id.is_none() || self.mode != Mode::Chat {
             self.rooms.lead_form = None;
+            self.close_checks(cx);
             self.rooms.lead_menu = false;
         }
         self.mode = Mode::Chat;
@@ -452,6 +458,9 @@ impl NativeManagementPanel {
 
     /// Runs with the tick of the dock and asks only for what is on screen.
     pub(super) fn refresh_rooms(&mut self, cx: &mut Context<Self>) {
+        if self.cache_due.passed() {
+            cx.notify();
+        }
         let listed = self.spreads() || self.mode == Mode::Sessions;
         // The dock counts what is new for the tab, also while it is closed.
         let counts = !self.open && !self.center && !self.hub;
@@ -528,6 +537,7 @@ impl NativeManagementPanel {
                     self.rooms.list.clear();
                     self.rooms.open = None;
                     self.rooms.lead_form = None;
+                    self.rooms.checks = None;
                     self.rooms.lead_menu = false;
                     cx.notify();
                 } else if !self.rooms.loaded && self.in_room() {
@@ -558,6 +568,7 @@ impl NativeManagementPanel {
             return;
         }
         self.follow_lead(cx);
+        self.follow_checks(cx);
         self.ensure_lead(cx);
         self.load_room_commands(cx);
         self.note_ask(cx);
@@ -700,6 +711,7 @@ impl NativeManagementPanel {
     fn mark_room_read(&mut self, cx: &mut Context<Self>) {
         // The settings of the lead or a conversation cover the messages.
         if self.rooms.lead_form.is_some()
+            || self.rooms.checks.is_some()
             || self.beside.is_some()
             || self.room_panel() != RoomPanel::Messages
         {

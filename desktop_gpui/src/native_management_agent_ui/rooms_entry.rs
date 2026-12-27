@@ -75,13 +75,22 @@ impl NativeManagementPanel {
                     panel.open_room(Some(id.clone()), cx);
                 }))
         });
-        let progress = (kind == EntryKind::Progress).then(|| {
-            // Never cut: without it this would look like a result.
-            let label = muted().flex_shrink_0().text_color(rgb(tint));
-            label.child(self.t("Progress, Not the Result"))
+        // Never cut: without it progress would look like a result.
+        let progress = kind == EntryKind::Progress;
+        let label = match progress {
+            true => Some("Progress, Not the Result"),
+            false => message.event_label(),
+        };
+        let label = label.map(|label| {
+            let label = muted().text_color(rgb(tint)).child(self.t(label));
+            if progress { label.flex_shrink_0() } else { label.truncate() }
         });
-        let narrow = self.rooms.narrow.get();
-        let (beside, below) = if narrow { (None, progress) } else { (progress, None) };
+        // Where there is little room, they get a line of their own.
+        let narrow = self.rooms.narrow.get() && label.is_some();
+        let about = label.into_iter().map(IntoElement::into_any_element);
+        let about = about.chain(project.map(IntoElement::into_any_element));
+        let about = about.collect::<Vec<_>>();
+        let (beside, below) = if narrow { (Vec::new(), about) } else { (about, Vec::new()) };
         let glyph = match message.author {
             RoomAuthor::User => None,
             RoomAuthor::Worker if kind == EntryKind::Progress => Some(UiIcon::More),
@@ -91,7 +100,7 @@ impl NativeManagementPanel {
         // Who speaks stays readable where the rest has no room.
         let name = div()
             .flex_shrink_0()
-            .max_w(gpui::relative(if beside.is_some() { 0.3 } else { 0.6 }))
+            .max_w(gpui::relative(if progress && !narrow { 0.3 } else { 0.6 }))
             .truncate()
             .font_weight(gpui::FontWeight::MEDIUM);
         let name = match message.author {
@@ -113,18 +122,16 @@ impl NativeManagementPanel {
                 .gap(px(6.))
                 .children(glyph.map(|glyph| icon(glyph, 14., tint).flex_shrink_0()))
                 .child(name)
-                .children(message.event_label().map(|label| {
-                    let label = muted().text_color(rgb(tint)).child(self.t(label));
-                    label.truncate()
-                }))
                 .children(beside)
-                .children(project)
                 .child(div().flex_1())
                 .child(muted().flex_shrink_0().child(when))
                 .child(self.entry_buttons(message, cx))
                 .children(self.fold_button(message, cx)),
         );
-        entry = entry.children(below.map(|label| label.pl(px(20.))));
+        if narrow {
+            let line = div().min_w_0().flex().items_center().gap(px(6.));
+            entry = entry.child(line.pl(px(20.)).children(below));
+        }
         let quote = message.quote.clone().or_else(|| {
             let answered = self.rooms.page.message(message.reply_to.as_deref()?)?;
             Some((answered.author_name.clone(), answered.text.clone()))

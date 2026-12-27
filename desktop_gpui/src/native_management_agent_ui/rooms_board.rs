@@ -246,6 +246,11 @@ impl NativeManagementPanel {
             )
             .child(div().min_w_0().text_sm().line_clamp(2).child(item.title.clone()))
             .child(muted().truncate().child(place.collect::<Vec<_>>().join(" · ")))
+            .children(item.cache.as_ref().and_then(|cache| {
+                let id = format!("room-card-cache-{}", item.id);
+                let shown = self.cache_time(id, cache, true, false, cx)?;
+                Some(div().flex().child(shown))
+            }))
             .when(!said.is_empty(), |card| {
                 card.child(div().min_w_0().text_xs().line_clamp(3).child(said))
             })

@@ -205,6 +205,11 @@ impl NativeManagementPanel {
                         cx.notify();
                     })),
             );
+        let checks = self.has_checks().then(|| {
+            let open = action("management-lead-checks", self.t("Automatic Checks"), true)
+                .on_click(cx.listener(|panel, _, _, cx| panel.open_checks(cx)));
+            div().flex().child(open)
+        });
         div()
             .w_full()
             .min_w_0()
@@ -220,6 +225,7 @@ impl NativeManagementPanel {
             .child(caption(self.t(
                 "The lead asks in the group chat and waits for your answer. This is an instruction to it, not a lock.",
             )))
+            .children(checks)
     }
 }
 
