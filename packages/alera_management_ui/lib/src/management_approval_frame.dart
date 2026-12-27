@@ -45,7 +45,7 @@ class ManagementApprovalFrame extends StatelessWidget {
     final read = SingleChildScrollView(
       primary: false,
       controller: scroll,
-      padding: const EdgeInsets.only(left: 20, right: 4, bottom: 8),
+      padding: const EdgeInsets.only(left: 20, right: 4),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: request,
@@ -86,7 +86,7 @@ class ManagementApprovalFrame extends StatelessWidget {
                     ),
             ),
             Padding(
-              padding: const EdgeInsets.only(left: 20),
+              padding: const EdgeInsets.only(left: 20, top: 8),
               child: Wrap(spacing: 6, runSpacing: 6, children: answers),
             ),
           ],

@@ -79,6 +79,8 @@ class _ManagementRoomChangesCardState extends State<ManagementRoomChangesCard> {
               ManagementText('The rest is too long to show.', style: muted),
           ],
         ),
+        if (widget.changes.more > 0 || widget.changes.shared)
+          const SizedBox(height: 4),
         if (widget.changes.more > 0)
           ManagementText(
             '{count} more files are not listed.',

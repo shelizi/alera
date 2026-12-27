@@ -171,7 +171,13 @@ class ManagementRoomArea extends StatelessWidget {
               child: ConstrainedBox(
                 constraints: BoxConstraints(
                   maxWidth: 760,
-                  maxHeight: math.min(320, size.maxHeight * 0.8),
+                  maxHeight: math.min(
+                    320,
+                    math.max(
+                      size.maxHeight / 2,
+                      math.min(200, size.maxHeight * 0.8),
+                    ),
+                  ),
                 ),
                 child: approval,
               ),

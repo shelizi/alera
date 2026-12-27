@@ -92,6 +92,8 @@ A message shows in the group chat as soon as it is sent, marked as on its way, a
 
 `usage` of the lead in `rooms` holds the `used` tokens and the `size` of its context, like `usage` in the status of a conversation, and `roomsChanged` follows a change. Apps show it as a ring beside the model of the lead and say how much is left. It is null until its Agent reported it, and an older Host does not send it, so then there is no ring.
 
+Apps show files, commands, stopping an answer, changed files, closing and reopening Agents, the board, search, pins and approvals only when `room.features` lists them. A phone shows no approvals and closes nothing. The Classic desktop tells `roomNotice` as a notification under the setting for those of Agents, and selecting it opens the group chat. The contract is in `docs/group-chat-tools-spec-20261227.md`.
+
 `tool/debug/test_rooms_live.py` checks this with the installed Claude and Codex and uses their quota.
 
 ## Providers
