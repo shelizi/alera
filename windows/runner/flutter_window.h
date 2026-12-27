@@ -8,6 +8,7 @@
 
 #include <memory>
 
+#include "floating_window_channel.h"
 #include "win32_desktop_presence.h"
 #include "win32_document_preview.h"
 #include "win32_tab_drag_preview.h"
@@ -58,6 +59,7 @@ class FlutterWindow : public Win32Window {
   std::unique_ptr<flutter::MethodChannel<flutter::EncodableValue>>
       detached_tab_channel_;
   Win32TabDragPreview tab_drag_preview_;
+  FloatingWindowChannel floating_window_;
 };
 
 #endif  // RUNNER_FLUTTER_WINDOW_H_
