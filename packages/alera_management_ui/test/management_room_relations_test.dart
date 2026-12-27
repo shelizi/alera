@@ -265,7 +265,7 @@ void main() {
     await tester.tap(find.byKey(const Key('management-room-replies')));
     await tester.pumpAndSettle();
     expect(find.text('Final Answers Only'), findsOneWidget);
-    await tester.tap(find.text('Show Everything Live'));
+    await tester.tap(find.text('Show Everything Live'), warnIfMissed: false);
     await settle(tester);
     await tester.pump(const Duration(seconds: 1));
     expect(requests, [

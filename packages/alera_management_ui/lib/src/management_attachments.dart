@@ -103,9 +103,17 @@ class ManagementAttachmentChips extends StatelessWidget {
               icon: const Icon(Icons.close),
             ),
           );
-    final named = Container(
+    Widget named({required bool removes}) => Container(
       constraints: const BoxConstraints(maxWidth: 240, minHeight: 32),
-      padding: EdgeInsets.only(left: 8, right: remove == null ? 8 : 2),
+      padding: EdgeInsets.only(
+        left: 8,
+        right: removes
+            ? 2
+            // Beside the button in the corner.
+            : remove == null
+            ? 8
+            : 28,
+      ),
       decoration: BoxDecoration(
         color: colors.secondaryContainer,
         borderRadius: BorderRadius.circular(8),
@@ -136,14 +144,14 @@ class ManagementAttachmentChips extends StatelessWidget {
               style: theme.textTheme.bodySmall,
             ),
           ),
-          ?remove,
+          if (removes) ?remove,
         ],
       ),
     );
     if (picture == null) {
       final access = ManagementFileScope.of(context);
       if (!item.image || item.ref == null || access == null || access.local) {
-        return named;
+        return named(removes: remove != null);
       }
       return FutureBuilder(
         future: access.picture(item),
@@ -151,19 +159,24 @@ class ManagementAttachmentChips extends StatelessWidget {
           AsyncSnapshot(:final data?) => _shown(
             _sized(MemoryImage(data)),
             item,
-            named,
+            named(removes: remove != null),
           ),
-          AsyncSnapshot(connectionState: ConnectionState.done) => named,
+          AsyncSnapshot(connectionState: ConnectionState.done) => named(
+            removes: remove != null,
+          ),
           _ => SizedBox(
             height: _height,
-            child: Align(alignment: Alignment.bottomLeft, child: named),
+            child: Align(
+              alignment: Alignment.bottomLeft,
+              child: named(removes: remove != null),
+            ),
           ),
         },
       );
     }
     return Stack(
       children: [
-        _shown(picture, item, named),
+        _shown(picture, item, named(removes: false)),
         if (remove != null)
           Positioned(
             right: 2,

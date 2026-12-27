@@ -242,9 +242,9 @@ class ManagementRoomLiveEntry extends StatelessWidget {
     final theme = Theme.of(context);
     final muted = theme.colorScheme.onSurfaceVariant;
     return Container(
-      // The card of the answer it turns into.
+      // As high as the card of the answer it turns into.
       padding: ManagementEntryKind.padding,
-      decoration: ManagementEntryKind.answer.decoration(theme.colorScheme),
+      decoration: ManagementEntryKind.progress.decoration(theme.colorScheme),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         mainAxisSize: MainAxisSize.min,
@@ -256,7 +256,7 @@ class ManagementRoomLiveEntry extends StatelessWidget {
                 Icon(
                   Icons.smart_toy_outlined,
                   size: 14,
-                  color: ManagementColors.answer,
+                  color: ManagementColors.progress,
                 ),
                 const SizedBox(width: 6),
                 Flexible(

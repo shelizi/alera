@@ -15,6 +15,8 @@ import 'management_transcript_line.dart';
 /// What a person can do with an entry. Anything left out is hidden.
 typedef ManagementRoomEntryActions = ({
   VoidCallback? reply,
+  VoidCallback? undo,
+  VoidCallback? takeBack,
   VoidCallback? sendNow,
   VoidCallback? cancel,
   VoidCallback? retry,
@@ -118,6 +120,8 @@ class ManagementRoomEntry extends StatelessWidget {
       ),
       ('Accept', actions.accept),
       ('Stop', actions.stop),
+      ('Undo', actions.undo),
+      ('Take Back', actions.takeBack),
       ('Send Now', actions.sendNow),
       ('Cancel', actions.cancel),
       ('Retry', actions.retry),
@@ -139,7 +143,15 @@ class ManagementRoomEntry extends StatelessWidget {
         ? null
         : told?.reportsActivity == false
         ? 'Delivered, This Agent Reports No Progress'
+        : message.held
+        ? 'Sending…'
         : _deliveryLabel(message.delivery);
+    final takenBack = switch (message.takenBack) {
+      null => null,
+      ManagementRoomTakeBack.requested => 'Taking Back…',
+      ManagementRoomTakeBack.delivered => 'Asked to Ignore This',
+      ManagementRoomTakeBack.failed => 'Not Taken Back',
+    };
     final time = message.createdAt?.toLocal();
     final local = MaterialLocalizations.of(context);
     final when = time == null
@@ -193,6 +205,8 @@ class ManagementRoomEntry extends StatelessWidget {
         Icon(
           message.author == ManagementRoomAuthor.bot
               ? Icons.smart_toy_outlined
+              : kind == ManagementEntryKind.progress
+              ? Icons.more_horiz
               : event == null
               ? Icons.terminal
               : managementAssignmentLook(event).$2,
@@ -217,6 +231,16 @@ class ManagementRoomEntry extends StatelessWidget {
         ),
         const SizedBox(width: 8),
       ],
+      if (kind == ManagementEntryKind.progress)
+        Flexible(
+          flex: 3,
+          child: ManagementText(
+            'Progress, Not the Result',
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: muted?.copyWith(color: ManagementColors.progress),
+          ),
+        ),
       if (event != null)
         // What happened says more than a long name or project.
         Flexible(
@@ -404,7 +428,8 @@ class ManagementRoomEntry extends StatelessWidget {
             padding: const EdgeInsets.only(top: 2),
             child: ManagementText(problem, style: muted),
           ),
-        if (_mine && (busy ?? delivery) != null || buttons.isNotEmpty)
+        if (_mine && (busy ?? delivery ?? takenBack) != null ||
+            buttons.isNotEmpty)
           Wrap(
             crossAxisAlignment: WrapCrossAlignment.center,
             spacing: 4,
@@ -414,6 +439,18 @@ class ManagementRoomEntry extends StatelessWidget {
                 Padding(
                   padding: const EdgeInsets.symmetric(vertical: 4),
                   child: ManagementText(delivery, style: muted),
+                ),
+              if (takenBack case final takenBack?)
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 4),
+                  child: ManagementText(
+                    takenBack,
+                    style: muted?.copyWith(
+                      color: message.takenBack == ManagementRoomTakeBack.failed
+                          ? colors.error
+                          : ManagementColors.waiting,
+                    ),
+                  ),
                 ),
               for (final (label, action) in buttons)
                 TextButton(

@@ -1910,4 +1910,25 @@ const managementStrings = <String, List<String>>{
     'Git 无法确认它的 worktree 是否有未提交的更改。',
     'worktree に未コミットの変更があるか、Git で確認できませんでした。',
   ],
+  'Undo': ['復原', '撤销', '元に戻す'],
+  'Take Back': ['收回', '收回', '取り消す'],
+  'Taking Back…': ['正在收回…', '正在收回…', '取り消し中…'],
+  'Asked to Ignore This': ['已要求收回', '已要求收回', '取り消しを依頼済み'],
+  'Not Taken Back': ['收回失敗', '收回失败', '取り消せませんでした'],
+  'The message could not be taken back.': [
+    '無法收回這則訊息。',
+    '无法收回这条消息。',
+    'メッセージを取り消せませんでした。',
+  ],
+  'Undo Sending': ['可復原送出', '可撤销发送', '送信の取り消し'],
+  'A message waits 3 seconds before it leaves.': [
+    '訊息會等 3 秒才送出。',
+    '消息会等 3 秒才发送。',
+    'メッセージは 3 秒待ってから送信されます。',
+  ],
+  'Progress, Not the Result': [
+    '進行中的進度，不是回報',
+    '进行中的进度，不是汇报',
+    '作業中の経過（報告ではありません）',
+  ],
 };

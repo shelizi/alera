@@ -631,6 +631,41 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
     }
   }
 
+  bool _takesBack(ManagementRoomMessage message) =>
+      _mine(message) &&
+      message.takenBack == null &&
+      _rooms.offers('recall') &&
+      const {
+        ManagementRoomDelivery.answering,
+        ManagementRoomDelivery.delivered,
+        ManagementRoomDelivery.answered,
+        ManagementRoomDelivery.interrupted,
+        ManagementRoomDelivery.uncertain,
+      }.contains(message.delivery);
+
+  /// Brings the words back into the composer, before those written since.
+  Future<void> _undo(ManagementRoomMessage message) async {
+    final (undone, made) = await _rooms.undo(message);
+    if (!undone || !mounted) return;
+    final since = _draft.text;
+    final text = [message.text, if (since.trim().isNotEmpty) since].join('\n');
+    if (_empty) {
+      setState(() {
+        _clearRecipient();
+        _target = message.target;
+        _replyTo = _rooms.message(message.replyTo);
+        _about = message.projectId.isEmpty ? null : message.projectId;
+        _offer();
+      });
+    }
+    _files.add(made?.attachments ?? const []);
+    _draft.value = TextEditingValue(
+      text: text,
+      selection: TextSelection.collapsed(offset: message.text.length),
+    );
+    _focus.requestFocus();
+  }
+
   static bool _mine(ManagementRoomMessage message) =>
       message.author == ManagementRoomAuthor.user;
 
@@ -670,17 +705,31 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
     final outgoing = _rooms.isOutgoing(message);
     // Nothing can refer to what the Host does not have.
     final answers = control && !outgoing ? _replyTarget(message) : null;
+    final held = message.held;
+    final takesBack = control && _takesBack(message);
     return (
+      undo: control && held ? () => unawaited(_undo(message)) : null,
+      // Later it is in the menu only, where nobody presses it by mistake.
+      takeBack:
+          takesBack &&
+              const {
+                ManagementRoomDelivery.answering,
+                ManagementRoomDelivery.delivered,
+              }.contains(message.delivery)
+          ? () => unawaited(_rooms.takeBack(message))
+          : null,
       reply: answers == null ? null : () => _reply(message, answers),
       sendNow:
           control &&
+              !held &&
               message.delivery == ManagementRoomDelivery.queued &&
               target != null &&
               !target.bot &&
               told?.activity != ManagementWorkerActivity.waiting
           ? () => unawaited(_rooms.sendNow(message))
           : null,
-      cancel: control && message.delivery == ManagementRoomDelivery.queued
+      cancel:
+          control && !held && message.delivery == ManagementRoomDelivery.queued
           ? () => unawaited(_rooms.cancel(message))
           : null,
       retry:
@@ -858,6 +907,9 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
       reply: actions.reply,
       showRelations: _rooms.showsRelations && !_rooms.isOutgoing(message)
           ? () => unawaited(_showRelations(message.id))
+          : null,
+      takeBack: widget.canControl && _takesBack(message)
+          ? () => unawaited(_rooms.takeBack(message))
           : null,
       pinned: _rooms.isPinned(message.id),
       pin:
@@ -1044,12 +1096,10 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
                 'Board',
               ),
             if (_rooms.showsLive case final live? when widget.canControl)
-              PopupMenuButton<bool>(
+              PopupMenuButton<VoidCallback>(
                 key: const Key('management-room-replies'),
                 tooltip: managementText(context, 'How Replies Appear'),
-                initialValue: live,
-                onSelected: (live) =>
-                    unawaited(_rooms.setShowsLive(live: live)),
+                onSelected: (change) => change(),
                 itemBuilder: (context) => [
                   for (final (value, title, detail) in [
                     (
@@ -1063,8 +1113,9 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
                       'Everything an Agent says appears while it works.',
                     ),
                   ])
-                    PopupMenuItem(
-                      value: value,
+                    CheckedPopupMenuItem(
+                      checked: value == live,
+                      value: () => unawaited(_rooms.setShowsLive(live: value)),
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         mainAxisSize: MainAxisSize.min,
@@ -1079,6 +1130,28 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
                         ],
                       ),
                     ),
+                  if (_rooms.undoes case final undoes?) ...[
+                    const PopupMenuDivider(),
+                    CheckedPopupMenuItem(
+                      key: const Key('management-room-undo'),
+                      checked: undoes,
+                      value: () =>
+                          unawaited(_rooms.setUndoes(enabled: !undoes)),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          const ManagementText('Undo Sending'),
+                          ManagementText(
+                            'A message waits 3 seconds before it leaves.',
+                            style: theme.textTheme.bodySmall?.copyWith(
+                              color: theme.colorScheme.onSurfaceVariant,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
                 ],
                 child: Padding(
                   padding: const EdgeInsets.all(6),

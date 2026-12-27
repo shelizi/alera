@@ -242,10 +242,12 @@ class ManagementRoomsController extends ChangeNotifier {
   String? get worktree => _worktree;
 
   /// Oldest first.
-  List<ManagementRoomMessage> get messages => _outgoing.isEmpty
+  List<ManagementRoomMessage> get messages =>
+      _outgoing.isEmpty && _undone.isEmpty
       ? _messages
       : [
-          ..._messages,
+          for (final message in _messages)
+            if (!_undone.contains(message.id)) message,
           for (final outgoing in _outgoing)
             if (outgoing.message case final message
                 when _shows(message) && !_byId.containsKey(message.id))
@@ -567,6 +569,35 @@ class ManagementRoomsController extends ChangeNotifier {
     await _loadRooms();
   }, 'The setting could not be changed. Try again.');
 
+  /// Null for an older Host.
+  bool? get undoes => offers('undo') ? (_state?.undoSeconds ?? 0) > 0 : null;
+  Future<bool> setUndoes({required bool enabled}) => _act(() async {
+    await client.setRoomUndo(enabled: enabled);
+    await _loadRooms();
+  }, 'The setting could not be changed. Try again.');
+
+  /// What the messages that wait a moment were made of.
+  final _held = <String, ManagementRoomOutgoing>{};
+  final _undone = <String>{};
+
+  /// Keeps a waiting message from leaving and gives back what it was made of,
+  /// if it was written here. False when it was too late.
+  Future<(bool, ManagementRoomOutgoing?)> undo(
+    ManagementRoomMessage message,
+  ) async {
+    final undone = await cancel(message);
+    if (undone) {
+      _undone.add(message.id);
+      _notify();
+    }
+    return (undone, undone ? _held.remove(message.id) : null);
+  }
+
+  Future<bool> takeBack(ManagementRoomMessage message) => _act(() async {
+    await client.recallRoomMessage(message.id);
+    if (_project != null) await _loadMessages();
+  }, 'The message could not be taken back.');
+
   /// False for an older Host.
   bool get showsRelations => _state?.showsRelations ?? false;
   Future<List<ManagementRoomMessage>> relations(String id) async =>
@@ -730,6 +761,7 @@ class ManagementRoomsController extends ChangeNotifier {
               target: outgoing.target,
               replyTo: outgoing.replyTo,
               attachments: outgoing.attachments,
+              undo: undoes ?? false,
             )
           : client.startRoomWorker(
               id: outgoing.id,
@@ -740,6 +772,7 @@ class ManagementRoomsController extends ChangeNotifier {
               attachments: outgoing.attachments,
             ));
       if (outgoing.text.isNotEmpty) _sent.add(outgoing.text);
+      if (stored != null && stored.held) _held[stored.id] = outgoing;
       if (stored == null) {
         if (_project != null) await _loadMessages();
       } else if (_shows(stored) && _loaded) {

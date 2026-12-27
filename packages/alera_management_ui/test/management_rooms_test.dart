@@ -432,6 +432,43 @@ void main() {
     await close(tester);
   });
 
+  testWidgets('what an Agent says on the way differs from its report', (
+    tester,
+  ) async {
+    final rooms = Rooms()
+      ..host.memory.selectedRoom = ''
+      ..say(
+        'The tests run, then I commit.',
+        more: {
+          'author': 'worker',
+          'authorId': worker,
+          'authorName': 'Codex',
+          'assignmentId': worker,
+        },
+      )
+      ..report('All done.');
+    await tester.pumpWidget(rooms.panel());
+    await settle(tester);
+    // All of it shows, without a click.
+    expect(find.text('The tests run, then I commit.'), findsOneWidget);
+    expect(find.text('Progress, Not the Result'), findsOneWidget);
+    Color? ground(String words) =>
+        (tester
+                    .widget<AnimatedContainer>(
+                      find
+                          .ancestor(
+                            of: find.text(words),
+                            matching: find.byType(AnimatedContainer),
+                          )
+                          .first,
+                    )
+                    .decoration
+                as BoxDecoration?)
+            ?.color;
+    expect(ground('The tests run, then I commit.'), isNot(ground('All done.')));
+    await close(tester);
+  });
+
   testWidgets('only the last entry of a worker offers actions', (tester) async {
     final rooms = Rooms()
       ..report('First try')
