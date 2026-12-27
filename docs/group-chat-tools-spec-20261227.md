@@ -42,3 +42,6 @@ The event `roomNotice` tells about what no Agent status reports: `{"kind":"faile
 - **Sidebar**: a project dropped on the composer is chosen like with `#`. A worktree chooses its project, and is also the place to start when a new Agent is addressed. An Agent of the sidebar that can be written to becomes the recipient, and otherwise its project is chosen.
 - **First view**: the small window at the lower right opens with the group chat. Once the user chose another conversation, the last one is remembered, also after a restart. If it is gone, the group chat opens.
 - **Notifications**: the existing notifications of Agent states stay the only source for done and waiting. `roomNotice` adds what they lack. Selecting it opens the group chat.
+- **Scrolling**: someone who scrolled up keeps the exact place while messages arrive, live replies grow or a message above changes its height. Someone at the end stays at the end in all these cases. A button leads back to the end and says that there is something new.
+- **Message rail**: the group chat has the same rail for quick jumps at the right as the chat of a Bot, with the messages of the user.
+- **Selecting text**: on a computer a selection reaches across lines, paragraphs, lists and code of a message, and copying gives plain text with its line breaks.
