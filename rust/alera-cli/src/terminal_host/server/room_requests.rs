@@ -14,7 +14,7 @@ use serde_json::{json, Value};
 
 pub(super) const MAX_PAGE: i64 = 60;
 /// What an app may offer. An older Host sends none of it.
-const FEATURES: &[&str] = &["attachments", "attachmentContent", "close", "reopen", "board", "commands", "stopAnswer", "changes", "search", "pins", "undo", "recall"];
+const FEATURES: &[&str] = &["attachments", "attachmentContent", "close", "reopen", "board", "commands", "stopAnswer", "changes", "search", "pins", "undo", "recall", "wakesADay"];
 /// Decided at the computer only, so a phone is not told about it.
 pub(super) const DESKTOP_FEATURES: &[&str] = &["close", "reopen", "approvals"];
 /// What one verified instruction to an Agent may hold.
@@ -47,6 +47,7 @@ pub(super) fn is_room_request(method: &str) -> bool {
             | "managementAgent.pinRoomMessage"
             | "managementAgent.stopRoomAnswer"
             | "managementAgent.setRoomUndo"
+            | "managementAgent.setBotWakesADay"
             | "managementAgent.recallRoomMessage"
     )
 }
@@ -185,6 +186,7 @@ impl ServerActor {
                 room["start"] = self.room_start_choices(None).await?;
                 room["lead"] = self.room_lead().await?;
                 room["pins"] = json!(self.room_pins().await?);
+                room["wakesADay"] = json!(store.bot_wakes_a_day().await.map_err(stored)?);
                 room["showsRelations"] = json!(true);
                 room["features"] = json!(FEATURES);
                 if room["liveReplies"] == true {
@@ -305,6 +307,7 @@ impl ServerActor {
                     .await
             }
             "managementAgent.roomCommands" => self.room_commands(payload).await,
+            "managementAgent.setBotWakesADay" => self.set_bot_wakes_a_day(payload).await,
             "managementAgent.setRoomUndo" => self.set_room_undo(payload).await,
             "managementAgent.recallRoomMessage" => {
                 let request: OfMessage = parse(payload)?;

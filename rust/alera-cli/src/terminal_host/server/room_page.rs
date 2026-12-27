@@ -81,6 +81,7 @@ impl ServerActor {
         let changes = store.room_changes(&ids).await.map_err(stored)?;
         let recalls = store.room_recalls(&ids).await.map_err(stored)?;
         let holds = store.room_holds(Utc::now()).await.map_err(stored)?;
+        let limits = store.bot_wake_notices().await.map_err(stored)?;
         let with = |message: &RoomMessage| {
             let mut value = json!(message);
             let answered = message.reply_to.as_deref();
@@ -101,6 +102,10 @@ impl ServerActor {
             }
             if let Some(changes) = changes.get(&message.id) {
                 value["changes"] = json!(changes);
+            }
+            if let Some(notice) = limits.get(&message.id) {
+                value["event"] = json!(notice.event);
+                value["wakes"] = json!(notice);
             }
             if let Some(recall) = recalls.get(&message.id) {
                 value["recall"] = json!(recall);

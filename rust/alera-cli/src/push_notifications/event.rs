@@ -163,6 +163,8 @@ impl PushEvent {
         let title = match kind {
             "failed" => format!("{who} could not start"),
             "lost" => format!("{who} ended without a report"),
+            "wakesLow" => format!("{who} is close to its limit for today"),
+            "wakesUsedUp" => format!("{who} reached its limit for today"),
             _ => format!("{who} needs a decision"),
         };
         Self {

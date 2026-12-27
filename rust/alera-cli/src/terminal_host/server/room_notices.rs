@@ -72,6 +72,21 @@ impl ServerActor {
         }
     }
 
+    /// Nothing here is about one project or Agent.
+    pub(super) fn announce_wake_limit(&self, kind: &'static str, id: String, title: &str, bot: &str) {
+        self.announce(RoomNotice {
+            kind,
+            id,
+            title: one_line(title),
+            agent_name: bot.to_owned(),
+            agent_type: None,
+            project_id: None,
+            workspace_id: None,
+            tab_id: None,
+            session_id: None,
+        });
+    }
+
     fn announce(&self, notice: RoomNotice) {
         let _ = self.inbox.send(ServerCommand::RoomNotice(Box::new(notice)));
     }
