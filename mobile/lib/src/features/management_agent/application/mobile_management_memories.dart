@@ -28,7 +28,9 @@ class _HostMemory {
   _HostMemory(this.identity);
 
   final Object identity;
-  final agent = ManagementSessionMemory();
+
+  /// The group chat is there until another conversation is chosen.
+  final agent = ManagementSessionMemory()..selectedRoom = '';
 
   /// Separate from Management Agent, whose selection must not follow a Bot.
   final bots = ManagementSessionMemory();

@@ -17,6 +17,7 @@ class ManagementPermissionCard extends StatefulWidget {
     required this.enabled,
     required this.touch,
     required this.onAnswer,
+    this.heading,
   }) : params = managementJson(permission['params']),
        review = permission['review'] is Map
            ? managementJson(permission['review'])
@@ -28,6 +29,9 @@ class ManagementPermissionCard extends StatefulWidget {
   final bool submitted;
   final bool enabled;
   final bool touch;
+
+  /// Who asks, where the chat does not say it.
+  final String? heading;
 
   /// Null cancels the request.
   final ValueChanged<String?> onAnswer;
@@ -118,7 +122,9 @@ class _ManagementPermissionCardState extends State<ManagementPermissionCard> {
 
     return ManagementApprovalFrame(
       key: const ValueKey('management-permission'),
-      heading: ManagementText('Agent permission request', style: muted),
+      heading: widget.heading == null
+          ? ManagementText('Agent permission request', style: muted)
+          : Text(widget.heading!, style: muted),
       trailing: IconButton(
         tooltip: managementText(context, 'Cancel'),
         onPressed: !widget.enabled || widget.submitted

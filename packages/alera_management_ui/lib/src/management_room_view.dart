@@ -11,6 +11,7 @@ import 'management_lead_pill.dart';
 import 'management_lead_settings.dart';
 import 'management_localizations.dart';
 import 'management_next_message.dart';
+import 'management_picture_paste.dart';
 import 'management_recall.dart';
 import 'management_room_sent.dart';
 import 'management_room_approval.dart';
@@ -56,6 +57,7 @@ class ManagementRoomView extends StatefulWidget {
     this.agentIcon,
     this.pickFiles,
     this.pastedFiles,
+    this.hasPastedFiles,
     this.composerBuilder,
   });
   final ManagementRoomsController controller;
@@ -77,6 +79,9 @@ class ManagementRoomView extends StatefulWidget {
   final Widget Function(String provider, double size)? agentIcon;
   final Future<List<ManagementAttachment>> Function()? pickFiles;
   final Future<List<ManagementAttachment>> Function()? pastedFiles;
+
+  /// As in the platform of the chat.
+  final Future<bool> Function()? hasPastedFiles;
   final ManagementComposerBuilder? composerBuilder;
 
   @override
@@ -580,6 +585,7 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
         ManagementRoomWork.bot(
           name: name,
           title: title,
+          asks: lead?.id == id ? lead?.approval?.title : null,
           actions: (
             stop: _stopOf(id),
             close: null,
@@ -791,8 +797,18 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
             ),
           ),
         if (widget.canControl)
-          widget.composerBuilder?.call(context, this, _composer(context)) ??
-              _composer(context),
+          // Without a key, a line that appears above would take its place and
+          // the text field would start anew.
+          KeyedSubtree(
+            key: const Key('management-room-composer'),
+            child:
+                widget.composerBuilder?.call(
+                  context,
+                  this,
+                  _composer(context),
+                ) ??
+                _composer(context),
+          ),
       ],
     );
   }
@@ -800,14 +816,26 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
   /// Always in sight, whatever is shown.
   Widget? _approval() {
     if (!widget.canControl || !widget.canDecide) return null;
-    final asking = _rooms.approvals;
-    final item = asking.firstOrNull;
-    if (item == null) return null;
+    final asked = _rooms.asked;
+    if (asked == null) return null;
+    final key = ValueKey('management-approval-${asked.key}');
+    if (asked.lead case final lead?) {
+      final approval = lead.approval!;
+      return ManagementLeadApprovalCard(
+        key: key,
+        name: lead.name,
+        approval: approval,
+        count: asked.count,
+        touch: widget.touch,
+        onAnswer: (option) => unawaited(_rooms.decideLead(approval, option)),
+      );
+    }
+    final item = asked.worker!;
     return ManagementRoomApprovalCard(
-      key: ValueKey('management-approval-${item.approval!.id}'),
+      key: key,
       item: item,
       approval: item.approval!,
-      count: asking.length,
+      count: asked.count,
       touch: widget.touch,
       onAnswer: (allow) => unawaited(_rooms.decide(item, allow: allow)),
       onOpen: item.tabId == null || widget.openWorker == null
@@ -1329,6 +1357,10 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
                       minLines: 1,
                       maxLines: widget.touch ? 6 : 10,
                       style: managementBody(context),
+                      contentInsertionConfiguration: _pastesPictures
+                          ? managementPictureInsertion(_takeFiles)
+                          : null,
+                      contextMenuBuilder: _pasteMenu,
                       decoration: InputDecoration(
                         hintText:
                             _suggestion ??
@@ -1367,10 +1399,37 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
     final files = widget.pastedFiles;
     if (files == null || !_takesFiles) return field;
     return Actions(
-      actions: {PasteTextIntent: ManagementPasteFilesAction(files, attach)},
+      actions: {
+        PasteTextIntent: ManagementPasteFilesAction(
+          files,
+          attach,
+          failed: _pastesPictures
+              ? (error) => _takeFiles(() => Future.error(error))
+              : null,
+        ),
+      },
       child: field,
     );
   }
+
+  bool get _pastesPictures =>
+      widget.hasPastedFiles != null &&
+      widget.pastedFiles != null &&
+      _takesFiles;
+
+  void _takeFiles(Future<List<ManagementAttachment>> Function() choose) {
+    if (_takesFiles) unawaited(_files.pick(choose));
+  }
+
+  Widget _pasteMenu(BuildContext context, EditableTextState field) =>
+      _pastesPictures
+      ? ManagementPasteMenu(
+          field: field,
+          hasFiles: widget.hasPastedFiles!,
+          files: widget.pastedFiles!,
+          take: _takeFiles,
+        )
+      : managementTextMenu(field);
 
   Widget? _attachButton(BuildContext context) {
     final pick = widget.pickFiles;

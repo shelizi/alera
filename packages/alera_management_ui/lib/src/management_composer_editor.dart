@@ -40,9 +40,12 @@ typedef ManagementComposerBuilder = Widget Function(
 
 /// Pastes files when there are any, and text as usual otherwise.
 class ManagementPasteFilesAction extends Action<PasteTextIntent> {
-  ManagementPasteFilesAction(this.files, this.attach);
+  ManagementPasteFilesAction(this.files, this.attach, {this.failed});
   final Future<List<ManagementAttachment>> Function() files;
   final ValueChanged<List<ManagementAttachment>> attach;
+
+  /// Told why the files could not be pasted.
+  final ValueChanged<Object>? failed;
 
   @override
   Object? invoke(PasteTextIntent intent) {
@@ -51,8 +54,9 @@ class ManagementPasteFilesAction extends Action<PasteTextIntent> {
       var found = const <ManagementAttachment>[];
       try {
         found = await files();
-      } catch (_) {
+      } catch (error) {
         // An unreadable picture must not take text pasting away.
+        failed?.call(error);
       }
       if (found.isEmpty) {
         text?.invoke(intent);

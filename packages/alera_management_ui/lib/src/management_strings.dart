@@ -1905,4 +1905,9 @@ const managementStrings = <String, List<String>>{
   'Fit to Window': ['符合視窗大小', '适应窗口大小', 'ウィンドウに合わせる'],
   'Show Message': ['顯示訊息', '显示消息', 'メッセージを表示'],
   'Hide Message': ['收合訊息', '收起消息', 'メッセージを折りたたむ'],
+  'Git could not tell whether its worktree has uncommitted changes.': [
+    'Git 無法確認它的 worktree 是否有未提交的變更。',
+    'Git 无法确认它的 worktree 是否有未提交的更改。',
+    'worktree に未コミットの変更があるか、Git で確認できませんでした。',
+  ],
 };

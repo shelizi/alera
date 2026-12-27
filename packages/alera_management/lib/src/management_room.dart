@@ -1,5 +1,6 @@
 import 'management_agent_client.dart';
 import 'management_assignment.dart';
+import 'management_lead_approval.dart';
 
 enum ManagementRoomAuthor { user, bot, worker }
 
@@ -409,6 +410,7 @@ class ManagementRoomLead {
     this.phase,
     this.suggestion,
     this.usage,
+    this.approval,
   });
 
   factory ManagementRoomLead.fromJson(ManagementJson json) {
@@ -432,6 +434,7 @@ class ManagementRoomLead {
       phase: json['phase'] as String?,
       suggestion: json['suggestion'] as String?,
       usage: json['usage'] is Map ? managementJson(json['usage']) : null,
+      approval: ManagementLeadApproval.fromJson(json['approval']),
     );
   }
 
@@ -459,6 +462,9 @@ class ManagementRoomLead {
 
   /// What its Agent expects the user to write next. Few Agents offer it.
   final String? suggestion;
+
+  /// What it asks to be allowed. Only a computer gets it.
+  final ManagementLeadApproval? approval;
 
   /// The tokens `used` of the `size` of its context, once its Agent said so.
   final ManagementJson? usage;
