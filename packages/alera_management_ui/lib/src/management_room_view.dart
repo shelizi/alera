@@ -11,6 +11,7 @@ import 'management_lead_pill.dart';
 import 'management_lead_settings.dart';
 import 'management_localizations.dart';
 import 'management_recall.dart';
+import 'management_room_commands.dart';
 import 'management_room_entry.dart';
 import 'management_room_files.dart';
 import 'management_room_message_menu.dart';
@@ -73,6 +74,10 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
     implements ManagementRoomComposerEditor {
   final _draft = TextEditingController();
   late final _files = ManagementRoomFiles(() => widget.memory);
+  late final _commands = ManagementRoomCommands(
+    ManagementSuggestionModel()..addListener(_redraw),
+    () => setState(_offer),
+  );
   final _focus = FocusNode();
   final _recall = ManagementRecall();
   final _scroll = ScrollController();
@@ -113,7 +118,7 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
   void initState() {
     super.initState();
     _draft.addListener(_draftChanged);
-    _files.addListener(_filesChanged);
+    _files.addListener(_redraw);
     _scroll.addListener(_scrolled);
     _rooms.addListener(_changed);
     _catchUp = Timer.periodic(Duration(seconds: widget.touch ? 30 : 10), (_) {
@@ -152,12 +157,13 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
     _lifecycle.dispose();
     _draft.dispose();
     _files.dispose();
+    _commands.dispose();
     _focus.dispose();
     _scroll.dispose();
     super.dispose();
   }
 
-  void _filesChanged() => setState(() {});
+  void _redraw() => setState(() {});
 
   bool get _takesFiles => widget.canControl && _rooms.offers('attachments');
 
@@ -335,6 +341,12 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
   }
 
   void _offer() {
+    final target = _target ?? _rooms.leadTarget;
+    _commands.update(
+      _rooms,
+      _draft.value,
+      !_starts && target?.bot == true ? target!.id : null,
+    );
     final place = managementCompletion(_draft.value);
     final project = managementProjectCompletion(_draft.value);
     final before = _offered.elementAtOrNull(_selected)?.target.id;
@@ -416,6 +428,7 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
           ? _rooms.worktree
           : free.singleOrNull;
     }
+    _offer();
   });
 
   void _choose(_Offer offer) {
@@ -450,6 +463,7 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
       _about = null;
       _replyTo = message;
       _target = target;
+      _offer();
     });
     _focus.requestFocus();
   }
@@ -974,6 +988,25 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
       return KeyEventResult.ignored;
     }
     final key = event.logicalKey;
+    final commands = _commands.suggestions;
+    if (commands.items.isNotEmpty) {
+      switch (key) {
+        case LogicalKeyboardKey.arrowUp:
+          commands.move(-1);
+          return KeyEventResult.handled;
+        case LogicalKeyboardKey.arrowDown:
+          commands.move(1);
+          return KeyEventResult.handled;
+        case LogicalKeyboardKey.escape:
+          commands.dismiss();
+          return KeyEventResult.handled;
+        case LogicalKeyboardKey.enter || LogicalKeyboardKey.tab
+            when key == LogicalKeyboardKey.tab ||
+                !commands.completes(_draft.value):
+          _command(commands.items[commands.selected]);
+          return KeyEventResult.handled;
+      }
+    }
     if (_offered.isNotEmpty) {
       final step = switch (key) {
         LogicalKeyboardKey.arrowUp => -1,
@@ -1006,6 +1039,7 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
       setState(() {
         _clearRecipient();
         _about = null;
+        _offer();
       });
       return KeyEventResult.handled;
     }
@@ -1020,6 +1054,11 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
     if (key != LogicalKeyboardKey.enter) return KeyEventResult.ignored;
     if (event is KeyDownEvent) _send();
     return KeyEventResult.handled;
+  }
+
+  void _command(ManagementSuggestion item) {
+    _draft.value = _commands.suggestions.choose(_draft.value, item);
+    _focus.requestFocus();
   }
 
   Widget _worktreeChoice(BuildContext context) => Flexible(
@@ -1098,7 +1137,17 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
         crossAxisAlignment: CrossAxisAlignment.stretch,
         mainAxisSize: MainAxisSize.min,
         children: [
-          if (_offered.isNotEmpty)
+          if (_commands.suggestions.items.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 6),
+              child: ManagementSuggestionList(
+                items: _commands.suggestions.items,
+                selected: _commands.suggestions.selected,
+                touch: widget.touch,
+                onChosen: _command,
+              ),
+            )
+          else if (_offered.isNotEmpty)
             Padding(
               padding: const EdgeInsets.only(bottom: 6),
               child: ManagementSuggestionList(
@@ -1277,7 +1326,10 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
           tooltip: managementText(context, 'Remove Recipient'),
           visualDensity: VisualDensity.compact,
           icon: const Icon(Icons.close, size: 14),
-          onPressed: () => setState(_clearRecipient),
+          onPressed: () => setState(() {
+            _clearRecipient();
+            _offer();
+          }),
         ),
       IconButton(
         key: const Key('management-room-send'),

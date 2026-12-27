@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'package:uuid/uuid.dart';
 
 import 'management_available_agents.dart';
+import 'management_suggestions.dart';
 
 /// What a lead starts with, in the language of the user.
 typedef ManagementLeadDefaults = ({String name, String instructions});
@@ -85,6 +86,10 @@ class ManagementRoomsController extends ChangeNotifier {
 
   /// Whether the Host can do it, such as `attachments`.
   bool offers(String feature) => _state?.features.contains(feature) ?? false;
+
+  /// What the Agent of a Bot takes after a `/`.
+  Future<List<ManagementCommand>> commands(String bot) async =>
+      managementCommands(await client.roomCommands(bot));
 
   /// Who gets the messages that name nobody, or null when nobody does.
   String? get leadName {
