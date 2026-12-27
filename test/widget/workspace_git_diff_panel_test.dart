@@ -1838,6 +1838,9 @@ Future<void> _pumpPanel(
                     onOpenFile: onOpenFile,
                     onRevealInExplorer: onRevealInExplorer,
                     onClearSourceControlRoot: onClearSourceControlRoot,
+                    // The test clock only moves with pumps, so a slow machine
+                    // cannot turn two quick taps into separate ones.
+                    now: tester.binding.clock.now,
                     onRefreshRepository: onRefreshRepository,
                   ),
           ),

@@ -70,7 +70,7 @@ extension on _WorkspaceGitDiffPanelState {
   }
 }
 
-final class _GitDiffPreviewOpening {
+final class _GitDiffPreviewOpening(final DateTime Function() _now) {
   String? _lastKey;
   DateTime? _lastAt;
 
@@ -80,7 +80,7 @@ final class _GitDiffPreviewOpening {
   }
 
   bool shouldKeep(String key) {
-    final now = DateTime.now();
+    final now = _now();
     if (_lastKey == key &&
         _lastAt != null &&
         now.difference(_lastAt!) <= kDoubleTapTimeout) {

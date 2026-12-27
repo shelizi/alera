@@ -117,6 +117,7 @@ class const WorkspaceGitDiffPanel({
   final ValueChanged<String>? onRevealInExplorer,
   final VoidCallback? onClearSourceControlRoot,
   final Future<void> Function()? onRefreshRepository,
+  final DateTime Function() now = DateTime.now,
 }) extends ConsumerStatefulWidget {
   @override
   ConsumerState<WorkspaceGitDiffPanel> createState() =>
@@ -152,7 +153,9 @@ class _WorkspaceGitDiffPanelState extends ConsumerState<WorkspaceGitDiffPanel> {
   late final WorkspaceGitCommitCompareCache _commitCompareCache;
   int _commitMessageGenerationId = 0;
   bool _seededMergeMessage = false;
-  final _GitDiffPreviewOpening _previewOpening = _GitDiffPreviewOpening();
+  late final _GitDiffPreviewOpening _previewOpening = _GitDiffPreviewOpening(
+    () => widget.now(),
+  );
   // Status objects are immutable and replaced by the controller on every
   // load, so identity-keyed caches let collapse toggles and unrelated
   // rebuilds skip the sort + tree rebuild.

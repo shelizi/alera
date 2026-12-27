@@ -134,6 +134,14 @@ void _registerWorkspaceGitDiffPanelPreviewTests() {
     expect(opened.map((open) => open.relativePath).toSet(), <String>{
       'lib/foo.dart',
     });
+
+    opened.clear();
+    await tester.tap(find.text('lib/foo.dart'));
+    await tester.pump(kDoubleTapTimeout + const Duration(milliseconds: 1));
+    await tester.tap(find.text('lib/foo.dart'));
+    await tester.pumpAndSettle();
+
+    expect(opened.map((open) => open.preview), <bool>[true, true]);
   });
 
   testWidgets('all changes stays a permanent diff tab', (tester) async {
