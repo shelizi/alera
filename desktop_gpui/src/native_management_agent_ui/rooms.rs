@@ -78,6 +78,8 @@ pub(super) struct NativeRooms {
     pub(super) diffs: rooms_changes::RoomDiffs,
     /// Waits for the user before it closes an Agent.
     pub(super) closing: Option<RoomClosing>,
+    /// The request on screen, and since when.
+    pub(super) asked: Option<(String, Instant)>,
     /// The message that was just looked for.
     pub marked: Option<String>,
     /// The rows that the list shows.
@@ -138,6 +140,7 @@ impl Default for NativeRooms {
             pins_open: false,
             diffs: Default::default(),
             closing: None,
+            asked: None,
             marked: None,
             shown: Vec::new(),
             seen: Default::default(),
@@ -505,6 +508,7 @@ impl NativeManagementPanel {
         self.follow_lead(cx);
         self.ensure_lead(cx);
         self.load_room_commands(cx);
+        self.note_ask(cx);
         // Which project the words will belong to is known when they are posted.
         let shown = self.rooms.state.iter().filter(|_| self.shows_all_projects());
         let live = shown.flat_map(|state| &state.live);

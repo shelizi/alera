@@ -60,6 +60,7 @@ mod panel_view;
 mod permission_view;
 mod prompt_queue;
 mod rooms;
+mod rooms_approval;
 mod rooms_board;
 mod rooms_changes;
 mod rooms_drops;

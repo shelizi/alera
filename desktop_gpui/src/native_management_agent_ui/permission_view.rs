@@ -12,7 +12,7 @@ fn exact_command<'a>(tool_call: &'a Value, title: &str) -> Option<&'a str> {
 
 /// Whether one answer may be given. The Host decides which options it could
 /// verify; everything else stays disabled.
-fn selectable(review: &Value, option: &Value) -> bool {
+pub(super) fn selectable(review: &Value, option: &Value) -> bool {
     matches!(
         option["kind"].as_str(),
         Some("allow_once" | "reject_once" | "allow_always" | "reject_always")
@@ -29,7 +29,7 @@ fn preferred_option(options: &[Value]) -> Option<usize> {
 }
 
 /// A lasting answer says so, even when the Agent named it otherwise.
-fn option_name(locale: UiLocale, option: &Value) -> String {
+pub(super) fn option_name(locale: UiLocale, option: &Value) -> String {
     let (name, kind) = (field(option, "name"), field(option, "kind"));
     if kind.ends_with("_always") && !name.to_lowercase().contains("always") {
         format!("{name} ({})", management_tr(locale, &kind))

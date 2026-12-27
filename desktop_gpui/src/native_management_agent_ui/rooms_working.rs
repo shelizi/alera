@@ -100,6 +100,7 @@ impl NativeManagementPanel {
             title: title.to_owned(),
             place: self.rooms.page.chat_of("", id).cloned().map(RoomPlace::Chat),
             bot: Some(id.to_owned()),
+            waits: lead.is_some_and(|lead| lead.id == id && !lead.approval.is_null()),
             ..Default::default()
         });
         let state = self.rooms.state.iter();

@@ -127,7 +127,7 @@ pub struct WorkerApproval {
 }
 
 impl WorkerApproval {
-    pub(crate) fn read(value: &Value) -> Option<Self> {
+    pub fn read(value: &Value) -> Option<Self> {
         let text = |key: &str| value[key].as_str().unwrap_or_default().to_owned();
         Some(Self {
             id: Some(text("id")).filter(|id| !id.is_empty())?,

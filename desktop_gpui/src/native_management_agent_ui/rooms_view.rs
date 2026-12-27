@@ -115,6 +115,7 @@ impl NativeManagementPanel {
                 (None, RoomPanel::Messages) => self.room_messages(cx),
             })
             .children(self.closing_question(cx))
+            .children(self.room_approval(cx))
             .children(error.map(|error| {
                 div()
                     .px_3()

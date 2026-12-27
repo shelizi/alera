@@ -628,3 +628,67 @@ fn search_step(
 fn native_room_search_hidden_window() {
     run_steps("room-search", 5, view("ready"), transcript(), search_step);
 }
+
+fn approval_step(
+    step: usize,
+    page: &Entity<NativeManagementPanel>,
+    window: &mut Window,
+    cx: &mut gpui::App,
+) -> Vec<&'static str> {
+    let mut failures = Vec::new();
+    let mut check = |ok: bool, name: &'static str| {
+        if !ok {
+            failures.push(name);
+        }
+    };
+    let room = |asks: bool| {
+        let approval = json!({"id":"key","title":"Run the tests","detail":"cargo test --workspace",
+            "managementSessionId":"chat","generation":"g","turnId":"t","permission":{
+                "params":{"options":[{"optionId":"once","name":"Allow","kind":"allow_once"},
+                    {"optionId":"no","name":"Deny","kind":"reject_once"}]},
+                "review":{"reason":"ready","selectableOptionIds":["once","no"]}}});
+        let approval = if asks { approval } else { Value::Null };
+        let mut one = worker("a", "waiting");
+        one["approval"] = json!({"id":"1","title":"Push the branch","detail":"git push"});
+        json!({"workers":[one],"features":["approvals"],
+            "lead":{"id":BOT,"name":"Scout","phase":"running","approval":approval}})
+    };
+    page.update(cx, |panel, cx| match step {
+        0 => {
+            show_room(panel, room(true), cx);
+            let asks = panel.room_asks();
+            check(asks.len() == 2 && asks[0].who == "Scout", "a request is missing");
+            check(panel.room_busy().iter().all(|one| one.waits), "nobody seems to wait");
+            panel.answer_ask(&asks[0].key, 1, cx);
+            check(!panel.rooms.busy, "a click right away allows");
+        }
+        // The picture of this step shows the request.
+        1 => {
+            check(panel.ask_settled(), "it can never be allowed");
+            // Another look with the same request does not start the wait again.
+            take(panel, room(true), sample_page("running"), cx);
+            check(panel.ask_settled(), "every look starts the wait again");
+            take(panel, room(false), sample_page("running"), cx);
+            let asks = panel.room_asks();
+            check(asks.len() == 1 && asks[0].who == "Codex", "the next one does not follow");
+            check(!panel.ask_settled(), "the next one can be allowed right away");
+        }
+        2 => {
+            let key = panel.room_asks()[0].key.clone();
+            panel.answer_ask("gone", 1, cx);
+            check(!panel.rooms.busy, "a request that is gone was answered");
+            panel.answer_ask(&key, 1, cx);
+            check(panel.rooms.busy, "the answer is not sent");
+        }
+        _ => {}
+    });
+    page.update(cx, |_, cx| cx.notify());
+    window.draw(cx).clear(cx);
+    failures
+}
+
+#[test]
+#[ignore = "requires Windows GPUI; run alone with kit-interaction-smoke"]
+fn native_room_approval_hidden_window() {
+    run_steps("room-approval", 4, view("ready"), transcript(), approval_step);
+}

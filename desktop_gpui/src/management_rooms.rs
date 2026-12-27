@@ -125,6 +125,8 @@ pub struct RoomLead {
     pub suggestion: Option<String>,
     /// The tokens `used` of the `size` of its context, once its Agent said so.
     pub usage: Value,
+    /// The request it waits for, with everything that belongs to it.
+    pub approval: Value,
 }
 
 impl RoomLead {
@@ -147,6 +149,7 @@ impl RoomLead {
             works: matches!(value["phase"].as_str(), Some("running" | "queued")),
             suggestion: known(value, "suggestion"),
             usage: value["usage"].clone(),
+            approval: value["approval"].clone(),
         })
     }
 }
