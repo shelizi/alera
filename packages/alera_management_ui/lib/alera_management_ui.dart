@@ -20,6 +20,7 @@ import 'src/management_chat_platform.dart';
 import 'src/management_empty_chat.dart';
 import 'src/management_localizations.dart';
 import 'src/management_message_rows.dart';
+import 'src/management_next_message.dart';
 import 'src/management_permission_card.dart';
 import 'src/management_queue_cards.dart';
 import 'src/management_room_entrance.dart';
@@ -4874,6 +4875,29 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
     );
   }
 
+  /// What the Agent expects next. It stands faintly in the empty composer.
+  String? _nextMessage(String id) {
+    final text = _status['suggestion'];
+    return text is String &&
+            text.isNotEmpty &&
+            _draft.text.isEmpty &&
+            _attached.isEmpty &&
+            _editing == null &&
+            _phase == 'ready' &&
+            _canSubmitDraft &&
+            _memory.outgoing(id) == null &&
+            _memory.queue(id).isEmpty
+        ? text
+        : null;
+  }
+
+  bool _takeNextMessage(String id) {
+    final text = _nextMessage(id);
+    if (text == null) return false;
+    managementWriteNextMessage(_draft, text);
+    return true;
+  }
+
   Widget _draftField(String id, bool archived) => Focus(
     canRequestFocus: false,
     onKeyEvent: (_, event) {
@@ -4924,6 +4948,11 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
         _cancelTurn!();
         return KeyEventResult.handled;
       }
+      if (event is KeyDownEvent &&
+          managementTakesNextMessage(key) &&
+          _takeNextMessage(id)) {
+        return KeyEventResult.handled;
+      }
       if (event is! KeyUpEvent && key == LogicalKeyboardKey.arrowUp) {
         return _recallStep(-1);
       }
@@ -4940,34 +4969,46 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
             when _view['chatVersion'] == 1)
           PasteTextIntent: ManagementPasteFilesAction(files, attach),
       },
-      child: TextField(
-        key: ValueKey('management-agent-input-$id'),
-        focusNode: _draftFocus,
-        controller: _draft,
-        minLines: 2,
-        maxLines: _mobile ? 8 : 14,
-        style: managementBody(context),
-        enabled:
-            !archived &&
-            (!_mobile || widget.mobileAccess!['canControl'] == true),
-        decoration: InputDecoration(
-          hintText: managementText(
-            context,
-            _phase == 'cancelling'
-                ? 'Queue a message to run after the stop'
-                : widget.platform.findFiles == null
-                ? 'Ask anything, / for commands'
-                : _single
-                ? 'Ask anything, @ or /'
-                : 'Ask anything, @ to mention files, / for commands',
+      // The suggestion goes as soon as something is written.
+      child: ListenableBuilder(
+        listenable: _draft,
+        builder: (context, _) => TextField(
+          key: ValueKey('management-agent-input-$id'),
+          focusNode: _draftFocus,
+          controller: _draft,
+          minLines: 2,
+          maxLines: _mobile ? 8 : 14,
+          style: managementBody(context),
+          enabled:
+              !archived &&
+              (!_mobile || widget.mobileAccess!['canControl'] == true),
+          decoration: InputDecoration(
+            hintText:
+                _nextMessage(id) ??
+                managementText(
+                  context,
+                  _phase == 'cancelling'
+                      ? 'Queue a message to run after the stop'
+                      : widget.platform.findFiles == null
+                      ? 'Ask anything, / for commands'
+                      : _single
+                      ? 'Ask anything, @ or /'
+                      : 'Ask anything, @ to mention files, / for commands',
+                ),
+            suffixIcon: _mobile && _nextMessage(id) != null
+                ? ManagementNextMessageButton(
+                    key: const Key('management-chat-suggestion'),
+                    onPressed: () => _takeNextMessage(id),
+                  )
+                : null,
+            filled: false,
+            border: InputBorder.none,
+            enabledBorder: InputBorder.none,
+            focusedBorder: InputBorder.none,
+            disabledBorder: InputBorder.none,
+            contentPadding: const EdgeInsets.fromLTRB(8, 6, 8, 6),
+            isDense: true,
           ),
-          filled: false,
-          border: InputBorder.none,
-          enabledBorder: InputBorder.none,
-          focusedBorder: InputBorder.none,
-          disabledBorder: InputBorder.none,
-          contentPadding: const EdgeInsets.fromLTRB(8, 6, 8, 6),
-          isDense: true,
         ),
       ),
     ),

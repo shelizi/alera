@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:alera_management/alera_management.dart';
 import 'package:flutter/material.dart';
 
+import 'management_busy_motion.dart';
 import 'management_colors.dart';
 import 'management_localizations.dart';
 import 'management_markdown.dart';
@@ -85,70 +86,83 @@ class _ManagementRoomWorkingState extends State<ManagementRoomWorking> {
                 ],
               ),
             ),
-          Row(
-            children: [
-              Expanded(
-                child: Semantics(
-                  button: true,
-                  expanded: _open,
-                  child: InkWell(
-                    key: const Key('management-room-working'),
-                    onTap: () => setState(() => _open = !_open),
-                    borderRadius: BorderRadius.circular(6),
-                    child: Padding(
-                      padding: EdgeInsets.symmetric(
-                        horizontal: 6,
-                        vertical: widget.touch ? 10 : 4,
-                      ),
-                      child: Row(
-                        children: [
-                          ManagementBusySign(waits: working == 0),
-                          const SizedBox(width: 6),
-                          Flexible(
-                            child: Text.rich(
-                              TextSpan(
-                                children: [
-                                  for (final (index, word)
-                                      in words.indexed) ...[
-                                    if (index > 0) const TextSpan(text: ' · '),
-                                    word,
-                                  ],
-                                ],
-                              ),
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: small?.copyWith(color: muted),
-                            ),
-                          ),
-                          if (only?.since case final since?) ...[
+          ManagementBusyGround(
+            color: working > 0
+                ? ManagementColors.working
+                : ManagementColors.waiting,
+            moves: working > 0,
+            child: Row(
+              children: [
+                Expanded(
+                  child: Semantics(
+                    button: true,
+                    expanded: _open,
+                    child: InkWell(
+                      key: const Key('management-room-working'),
+                      onTap: () => setState(() => _open = !_open),
+                      borderRadius: BorderRadius.circular(6),
+                      child: Padding(
+                        padding: EdgeInsets.symmetric(
+                          horizontal: 6,
+                          vertical: widget.touch ? 10 : 4,
+                        ),
+                        child: Row(
+                          children: [
+                            ManagementBusySign(waits: working == 0),
                             const SizedBox(width: 6),
-                            ManagementElapsed(since: since),
+                            Flexible(
+                              child: Text.rich(
+                                TextSpan(
+                                  children: [
+                                    for (final (index, word)
+                                        in words.indexed) ...[
+                                      if (index > 0)
+                                        const TextSpan(text: ' · '),
+                                      word,
+                                    ],
+                                  ],
+                                ),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: small?.copyWith(color: muted),
+                              ),
+                            ),
+                            if (working > 0) ...[
+                              const SizedBox(width: 6),
+                              const ManagementBusyDots(
+                                color: ManagementColors.working,
+                              ),
+                            ],
+                            if (only?.since case final since?) ...[
+                              const SizedBox(width: 6),
+                              ManagementElapsed(since: since),
+                            ],
+                            Icon(
+                              _open ? Icons.expand_more : Icons.expand_less,
+                              size: 16,
+                              color: muted,
+                            ),
                           ],
-                          Icon(
-                            _open ? Icons.expand_more : Icons.expand_less,
-                            size: 16,
-                            color: muted,
-                          ),
-                        ],
+                        ),
                       ),
                     ),
                   ),
                 ),
-              ),
-              if (widget.openBoard case final open?)
-                TextButton(
-                  key: const Key('management-room-board'),
-                  style: TextButton.styleFrom(
-                    visualDensity: VisualDensity.compact,
-                    padding: const EdgeInsets.symmetric(horizontal: 8),
-                    minimumSize: Size(0, widget.touch ? 40 : 26),
-                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                    textStyle: theme.textTheme.labelMedium,
+                if (widget.openBoard case final open?)
+                  TextButton(
+                    key: const Key('management-room-board'),
+                    style: TextButton.styleFrom(
+                      visualDensity: VisualDensity.compact,
+                      padding: const EdgeInsets.symmetric(horizontal: 8),
+                      minimumSize: Size(0, widget.touch ? 40 : 26),
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      textStyle: theme.textTheme.labelMedium,
+                    ),
+                    onPressed: open,
+                    child: const ManagementText('Board'),
                   ),
-                  onPressed: open,
-                  child: const ManagementText('Board'),
-                ),
-            ],
+              ],
+            ),
           ),
         ],
       ),
@@ -162,20 +176,14 @@ class ManagementBusySign extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => SizedBox.square(
-    dimension: 12,
+    dimension: 14,
     child: waits
         ? const Icon(
             Icons.notification_important_outlined,
-            size: 12,
+            size: 14,
             color: ManagementColors.waiting,
           )
-        : const Padding(
-            padding: EdgeInsets.all(1),
-            child: CircularProgressIndicator(
-              strokeWidth: 1.5,
-              color: ManagementColors.working,
-            ),
-          ),
+        : const ManagementBusySpinner(color: ManagementColors.working),
   );
 }
 
@@ -302,8 +310,12 @@ class ManagementBusyMark extends StatelessWidget {
                   ?.copyWith(color: color),
             ),
           ),
+          if (!waits) ...[
+            const SizedBox(width: 6),
+            ManagementBusyDots(color: color),
+          ],
           if (since case final since? when !waits) ...[
-            const SizedBox(width: 4),
+            const SizedBox(width: 6),
             ManagementElapsed(since: since, color: color),
           ],
         ],
