@@ -1,6 +1,6 @@
 //! Who works on something in the group chat, and what they say meanwhile.
 use super::{
-    busy_motion::{BusySign, Motion}, center_tabs::BotChatEvent, markdown_view::markdown_blocks, rooms_board::RoomPanel, transcript_rows::duration_text,
+    busy_motion::{BusySign, Motion}, center_tabs::BotChatEvent, markdown_view::markdown_blocks, rooms_board::RoomPanel, rooms_undo::undo_items, transcript_rows::duration_text,
     transcript_view::column, *,
 };
 use alera_gpui_desktop::{
@@ -408,6 +408,11 @@ impl NativeManagementPanel {
             (false, self.t("Final Answers Only")),
             (true, self.t("Show Everything Live")),
         ];
+        let undo = self.undo_setting();
+        let undo_words = [
+            self.t("Undo Sending"),
+            self.t("A message waits 3 seconds before it leaves."),
+        ];
         let owner = cx.entity().downgrade();
         let kind = if live { UiIcon::Activity } else { UiIcon::Text };
         let menu = icon_button(
@@ -418,7 +423,8 @@ impl NativeManagementPanel {
         )
         .disabled(self.rooms.busy)
         .dropdown_menu(move |menu, _, _| {
-            choices.iter().fold(menu, |menu, (value, label)| {
+            let undo_owner = owner.clone();
+            let menu = choices.iter().fold(menu, |menu, (value, label)| {
                 let (owner, value) = (owner.clone(), *value);
                 menu.item(
                     PopupMenuItem::new(label.clone())
@@ -436,7 +442,11 @@ impl NativeManagementPanel {
                             });
                         }),
                 )
-            })
+            });
+            match undo {
+                Some(on) => undo_items(menu, undo_words.clone(), on, undo_owner),
+                None => menu,
+            }
         });
         Some(menu.into_any_element())
     }

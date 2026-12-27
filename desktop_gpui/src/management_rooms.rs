@@ -39,6 +39,8 @@ pub struct RoomState {
     pub live: Vec<RoomLive>,
     /// What this Host can do that not every one can.
     pub features: Vec<String>,
+    /// How long a message waits before it leaves, or 0.
+    pub undo_seconds: u64,
     /// The newest first, each cut to its beginning.
     pub pins: Vec<RoomMessage>,
 }
@@ -72,6 +74,7 @@ impl RoomState {
             start: RoomStart::read(&room["start"]),
             shows_relations: room["showsRelations"] == true,
             shows_live: room["liveReplies"].as_bool(),
+            undo_seconds: room["undoSeconds"].as_u64().unwrap_or(0),
             live: room["live"]
                 .as_array()
                 .into_iter()
@@ -201,6 +204,18 @@ pub struct RoomMessage {
     pub attachments: Vec<ManagementAttachment>,
     /// What the work behind a report did to its worktree.
     pub changes: Option<RoomChanges>,
+    /// Waits a moment before it leaves, so it can still be undone.
+    pub held: bool,
+    /// Whether the user asked its reader to ignore it.
+    pub taken_back: Option<TakenBack>,
+}
+
+/// How far taking back a message came.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum TakenBack {
+    Requested,
+    Delivered,
+    Failed,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
@@ -336,11 +351,18 @@ impl RoomMessage {
                 .filter_map(ManagementAttachment::from_value)
                 .collect(),
             changes: RoomChanges::read(&value["changes"]),
+            held: value["heldUntil"].is_string(),
+            taken_back: value["recall"].as_str().map(|state| match state {
+                "delivered" => TakenBack::Delivered,
+                "failed" => TakenBack::Failed,
+                _ => TakenBack::Requested,
+            }),
         })
     }
 
     pub fn delivery_label(&self) -> Option<&'static str> {
         Some(match self.delivery.as_deref()? {
+            _ if self.held => "Sending…",
             "answered" => return None,
             "queued" => "Queued",
             "sending" => "Sending…",
@@ -351,6 +373,13 @@ impl RoomMessage {
             "cancelled" => "Cancelled",
             _ => "State Unknown",
         })
+    }
+
+    /// Whether its reader has it and nobody asked yet to ignore it.
+    pub fn can_take_back(&self) -> bool {
+        let read = ["answering", "delivered", "answered", "interrupted", "uncertain"];
+        let read = self.delivery.as_deref().is_some_and(|state| read.contains(&state));
+        self.mine() && self.confirmed() && self.taken_back.is_none() && read
     }
 
     pub fn event_label(&self) -> Option<&'static str> {
@@ -585,6 +614,8 @@ pub struct RoomDraft {
     /// The target is an Agent profile that starts in this worktree.
     pub start_in: Option<String>,
     pub attachments: Vec<ManagementAttachment>,
+    /// Asks the Host to wait a moment before it leaves.
+    pub undo: bool,
 }
 
 impl RoomDraft {
@@ -609,6 +640,8 @@ impl RoomDraft {
             quote: None,
             attachments: self.attachments.clone(),
             changes: None,
+            held: false,
+            taken_back: None,
         }
     }
 
@@ -626,6 +659,9 @@ impl RoomDraft {
             let files = self.attachments.iter();
             let files = files.filter_map(ManagementAttachment::request);
             request["attachments"] = files.collect();
+        }
+        if self.undo && self.start_in.is_none() {
+            request["undo"] = json!(true);
         }
         request
     }

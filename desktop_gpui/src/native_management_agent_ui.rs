@@ -91,6 +91,7 @@ mod rooms_question_view;
 mod effort_slider;
 mod rooms_recipient;
 mod rooms_relations;
+mod rooms_undo;
 mod rooms_view;
 mod rooms_work;
 mod rooms_working;

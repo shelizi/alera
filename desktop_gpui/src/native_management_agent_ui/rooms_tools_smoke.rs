@@ -308,6 +308,88 @@ fn native_room_files_hidden_window() {
     run_steps("room-files", 6, view("ready"), transcript(), files_step);
 }
 
+/// Undoing brings a message back in front of what was written since.
+fn undo_step(
+    step: usize,
+    page: &Entity<NativeManagementPanel>,
+    window: &mut Window,
+    cx: &mut gpui::App,
+) -> Vec<&'static str> {
+    let mut failures = Vec::new();
+    let mut check = |ok: bool, name: &'static str| {
+        if !ok {
+            failures.push(name);
+        }
+    };
+    let written = |held: Value| {
+        RoomPage::read(&json!({"hasMore":false,"assignments":[],"messages":[
+            {"sequence":1,"id":"read","projectId":"p","author":"user","authorName":"You",
+             "createdAt":"2026-12-27T10:00:00Z","text":"Look at this.","delivery":"delivered",
+             "target":{"kind":"bot","id":BOT,"name":"Scout"}},
+            {"sequence":2,"id":"asked","projectId":"p","author":"user","authorName":"You",
+             "createdAt":"2026-12-27T10:00:00Z","text":"And this.","delivery":"answered",
+             "recall":"delivered","target":{"kind":"bot","id":BOT,"name":"Scout"}},
+            {"sequence":3,"id":"held","projectId":"p","author":"user","authorName":"You",
+             "createdAt":"2026-12-27T10:00:00Z","text":"Wrong one.","delivery":"queued",
+             "heldUntil":held,"replyTo":"read",
+             "attachments":[{"name":"a.txt","path":"C:/a.txt"}],
+             "target":{"kind":"bot","id":BOT,"name":"Scout"}}]}))
+        .unwrap()
+    };
+    page.update(cx, |panel, cx| match step {
+        0 => {
+            let room = json!({"workers":[],"features":["undo","recall"],"undoSeconds":3,
+                "liveReplies":false});
+            show_room(panel, room, cx);
+            panel.rooms.page = RoomPage::default();
+            panel.show_page(written(json!("2026-12-27T10:00:03Z")));
+            check(panel.undo_setting() == Some(true), "the wait is not on");
+            let labels = |id: &str, cx: &mut Context<NativeManagementPanel>| {
+                let message = panel.rooms.page.message(id).unwrap();
+                panel.room_actions(message, cx).len()
+            };
+            check(labels("held", cx) == 1, "a waiting message offers not only its undo");
+            check(labels("read", cx) == 1, "a delivered message cannot be taken back");
+            check(labels("asked", cx) == 0, "a message is taken back twice");
+        }
+        1 => {
+            let message = panel.rooms.page.message("held").unwrap().clone();
+            panel.write_again(message, cx);
+            let text = panel.room_draft().unwrap().read(cx).query().to_owned();
+            check(text == "Wrong one.", "the words are not back");
+            let rooms = &panel.rooms;
+            check(rooms.page.message("held").is_none(), "it still shows in the chat");
+            check(
+                rooms.target.as_ref().is_some_and(|target| target.id == BOT)
+                    && rooms.about.as_deref() == Some("p")
+                    && rooms.reply.as_ref().is_some_and(|(id, ..)| id == "read"),
+                "recipient, project or quote are not back",
+            );
+            check(rooms.files.ready.len() == 1, "the file is not back");
+            panel.show_page(written(Value::Null));
+            check(panel.rooms.page.message("held").is_none(), "an undone message came back");
+        }
+        _ => {
+            let message = panel.rooms.page.message("read").unwrap().clone();
+            panel.write_again(message, cx);
+            let text = panel.room_draft().unwrap().read(cx).query().to_owned();
+            check(text == "Look at this.\nWrong one.", "what was written since is lost");
+            check(panel.rooms.files.ready.len() == 1, "a file of the composer is lost");
+            let room = json!({"workers":[]});
+            take(panel, room, RoomPage::default(), cx);
+            check(panel.undo_setting().is_none(), "an older Host has the setting");
+        }
+    });
+    window.draw(cx).clear(cx);
+    failures
+}
+
+#[test]
+#[ignore = "requires Windows GPUI; run alone with kit-interaction-smoke"]
+fn native_room_undo_hidden_window() {
+    run_steps("room-undo", 3, view("ready"), transcript(), undo_step);
+}
+
 fn drop_step(
     step: usize,
     page: &Entity<NativeManagementPanel>,

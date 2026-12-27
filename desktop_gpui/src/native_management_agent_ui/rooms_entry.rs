@@ -2,6 +2,7 @@
 //! card: the heading, the words, the files, and then what became of it.
 use super::{
     center_tabs::BotChatEvent, markdown_view::markdown_blocks, rooms_kinds::EntryKind,
+    rooms_undo::taken_back_label,
     rooms_view::{event_tint, first_line, LINK}, selectable_text::selectable,
     transcript_view::column, *,
 };
@@ -200,8 +201,12 @@ impl NativeManagementPanel {
             true => (busy, delivery),
             false => (None, None),
         };
+        let taken_back = message.taken_back.map(taken_back_label);
+        let taken_back = taken_back.map(|(label, tint)| {
+            muted().text_color(rgb(tint)).child(self.t(label))
+        });
         let actions = self.room_actions(message, cx);
-        if busy.is_some() || delivery.is_some() || !actions.is_empty() {
+        if busy.is_some() || delivery.is_some() || taken_back.is_some() || !actions.is_empty() {
             entry = entry.child(
                 div()
                     .flex()
@@ -211,6 +216,7 @@ impl NativeManagementPanel {
                     .when(!mine, |foot| foot.pl(px(16.)))
                     .children(busy.as_ref().map(|busy| self.busy_mark(busy)))
                     .children(delivery.map(|label| muted().child(self.t(label))))
+                    .children(taken_back)
                     .children(actions),
             );
         }
@@ -262,6 +268,7 @@ impl NativeManagementPanel {
         });
         let owner = cx.entity().downgrade();
         let (pin_owner, pin_id) = (owner.clone(), id.clone());
+        let take_back = self.takes_back(message).then(|| self.t("Take Back"));
         let kind = EntryKind::of(message);
         let mine = kind == EntryKind::Mine;
         let entry = match kind.tint() {
@@ -310,6 +317,15 @@ impl NativeManagementPanel {
                         }))
                     }
                     _ => menu,
+                };
+                let menu = match take_back.clone() {
+                    Some(label) => {
+                        let (owner, id) = (pin_owner.clone(), pin_id.clone());
+                        menu.item(PopupMenuItem::new(label).on_click(move |_, _, cx| {
+                            let _ = owner.update(cx, |panel, cx| panel.take_back(&id, cx));
+                        }))
+                    }
+                    None => menu,
                 };
                 if text.is_empty() {
                     return menu;

@@ -13,7 +13,7 @@ use gpui_kit::component::menu::DropdownMenu as _;
 
 const NOT_ACCEPTED: &str = "The result could not be accepted. Its state may have changed.";
 const NOT_STOPPED: &str = "The worker could not be stopped. Open its Terminal to check it.";
-const ON_ITS_WAY: &str = "The message is already on its way.";
+pub(super) const ON_ITS_WAY: &str = "The message is already on its way.";
 const NOT_INTERRUPTED: &str = "The worker could not be interrupted. Its state may have changed.";
 
 /// The color of links in what an Agent writes.
@@ -413,6 +413,11 @@ impl NativeManagementPanel {
             }
             return buttons;
         }
+        let undo = self.undo_button(message, cx);
+        if message.held {
+            buttons.extend(undo);
+            return buttons;
+        }
         let own = json!({"messageId":message.id});
         match message.delivery.as_deref() {
             Some("queued") => {
@@ -442,6 +447,7 @@ impl NativeManagementPanel {
             }
             _ => {}
         }
+        buttons.extend(undo);
         buttons
     }
 

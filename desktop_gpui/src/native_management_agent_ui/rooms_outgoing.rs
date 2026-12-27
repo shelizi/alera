@@ -2,9 +2,15 @@
 //! shows at once, so nothing has to wait for the Host.
 use super::{rooms::NOT_SENT, *};
 use alera_gpui_desktop::management_rooms::{RoomDraft, RoomMessage, RoomPage};
-use std::{cell::RefCell, collections::VecDeque, rc::Rc};
+use std::{
+    cell::RefCell,
+    collections::{HashSet, VecDeque},
+    rc::Rc,
+};
 
 const NOT_STARTED: &str = "The Agent could not start. The worktree may be in use.";
+/// More are not waiting at the same time.
+const MAX_HELD: usize = 20;
 
 struct Outgoing {
     draft: RoomDraft,
@@ -21,6 +27,10 @@ struct Line {
 #[derive(Default)]
 pub(super) struct RoomOutgoing {
     messages: Vec<Outgoing>,
+    /// What those were made of that wait at the Host and can be undone.
+    held: VecDeque<RoomDraft>,
+    /// Never to be shown again.
+    undone: HashSet<String>,
     /// Not part of the panel, so what waits is still sent when that closes.
     line: Rc<RefCell<Line>>,
 }
@@ -28,7 +38,8 @@ pub(super) struct RoomOutgoing {
 impl RoomOutgoing {
     /// Puts them below what the Host has stored.
     pub fn show_in(&mut self, page: &mut RoomPage, project: &str, worktree: Option<&str>) {
-        page.messages.retain(RoomMessage::confirmed);
+        page.messages
+            .retain(|message| message.confirmed() && !self.undone.contains(&message.id));
         self.messages
             .retain(|sent| page.message(&sent.draft.id).is_none());
         let shown = self.messages.iter().filter(|sent| {
@@ -42,6 +53,15 @@ impl RoomOutgoing {
         });
         let shown = shown.map(|sent| sent.draft.message(&sent.sent_at, sent.problem));
         page.messages.extend(shown);
+    }
+}
+
+impl RoomOutgoing {
+    /// Hides it, and gives back what it was made of if it was written here.
+    pub fn undone(&mut self, id: &str) -> Option<RoomDraft> {
+        self.undone.insert(id.to_owned());
+        let at = self.held.iter().position(|draft| draft.id == id)?;
+        self.held.remove(at)
     }
 }
 
@@ -135,6 +155,10 @@ impl NativeManagementPanel {
                 .outgoing
                 .messages
                 .retain(|sent| sent.draft.id != draft.id);
+            if stored.held {
+                rooms.outgoing.held.truncate(MAX_HELD - 1);
+                rooms.outgoing.held.push_front(draft.clone());
+            }
             let open = rooms.open.as_deref().unwrap_or_default();
             let place = answer["message"]["workspaceId"].as_str();
             if rooms.loaded

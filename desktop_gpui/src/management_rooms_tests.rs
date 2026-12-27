@@ -49,6 +49,7 @@ fn management_rooms_repeat_only_the_same_message() {
         }),
         start_in: None,
         attachments: Vec::new(),
+        undo: false,
     };
     let unsent = draft("1", "Go");
     let shown = unsent.message("now", None);
@@ -99,6 +100,7 @@ fn management_rooms_send_and_show_files_only_when_there_are_some() {
         target: None,
         start_in: None,
         attachments: Vec::new(),
+        undo: false,
     };
     assert!(draft.request().get("attachments").is_none());
     draft.attachments = vec![file(Some("C:/shot.png"), None), file(None, Some("u"))];
@@ -203,4 +205,46 @@ fn management_rooms_know_what_a_bot_tells_an_agent() {
     assert!(!told(json!({"target":null})));
     assert!(!told(json!({"event":"running"})));
     assert!(!told(json!({"question":{"open":true,"items":[]}})));
+}
+
+#[test]
+fn management_rooms_know_what_can_still_be_undone_or_taken_back() {
+    let read = |more: Value| {
+        let mut message = json!({"sequence":1,"id":"m","author":"user","text":"Go"});
+        for (key, value) in more.as_object().unwrap() {
+            message[key] = value.clone();
+        }
+        RoomMessage::read(&message).unwrap()
+    };
+    let held = read(json!({"delivery":"queued","heldUntil":"2026-12-28T10:00:03Z"}));
+    assert!(held.held && !held.can_take_back());
+    assert_eq!(held.delivery_label(), Some("Sending…"));
+    assert!(read(json!({"delivery":"delivered","heldUntil":null})).can_take_back());
+    for state in ["queued", "sending", "failed", "cancelled"] {
+        assert!(!read(json!({"delivery":state})).can_take_back(), "{state}");
+    }
+    let asked = read(json!({"delivery":"answered","recall":"delivered"}));
+    assert_eq!(asked.taken_back, Some(TakenBack::Delivered));
+    assert!(!asked.can_take_back());
+    let mut other = read(json!({"delivery":"delivered"}));
+    other.author = RoomAuthor::Bot;
+    assert!(!other.can_take_back());
+}
+
+#[test]
+fn management_rooms_ask_to_wait_only_for_messages() {
+    let mut draft = RoomDraft {
+        id: "1".into(),
+        project_id: "p".into(),
+        workspace_id: None,
+        text: "Go".into(),
+        reply_to: None,
+        target: Some(RoomTarget { bot: true, id: "b".into(), name: "Scout".into() }),
+        start_in: None,
+        attachments: Vec::new(),
+        undo: true,
+    };
+    assert_eq!(draft.request()["undo"], true);
+    draft.start_in = Some("w".into());
+    assert!(draft.request().get("undo").is_none());
 }

@@ -799,6 +799,7 @@ impl NativeManagementPanel {
             target: self.rooms.target.clone(),
             start_in: self.rooms.start_in.clone().filter(|_| self.rooms.starts),
             attachments: std::mem::take(&mut self.rooms.files.ready),
+            undo: self.undo_setting() == Some(true),
         };
         self.rooms.panel = RoomPanel::Messages;
         let lead = self.rooms.state.as_ref().and_then(|room| room.lead.as_ref());
