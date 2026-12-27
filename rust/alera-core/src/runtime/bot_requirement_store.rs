@@ -59,12 +59,15 @@ pub struct BotRequirement {
     pub delivery: Option<RoomDelivery>,
     /// Who wrote that message.
     pub author: Option<RoomAuthor>,
+    /// The user asked the worker to ignore it.
+    pub taken_back: bool,
     pub state: BotRequirementState,
     pub note: Option<String>,
     pub updated_at: DateTime<Utc>,
 }
 
-/// Entries whose message never reached the worker count as `not_delivered`.
+/// Entries whose message never reached the worker, or was taken back by the
+/// user, count as `not_delivered`.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct BotProgress {
@@ -93,7 +96,7 @@ pub(super) async fn add_requirement(
 impl RuntimeStore {
     /// In the order they were asked.
     pub async fn bot_requirements(&self, assignment: &str) -> Result<Vec<BotRequirement>> {
-        sqlx::query("SELECT r.*,m.delivery,m.author FROM botRequirements r LEFT JOIN roomMessages m ON m.id=r.messageId WHERE r.assignmentId=? ORDER BY r.position")
+        sqlx::query("SELECT r.*,m.delivery,m.author,EXISTS(SELECT 1 FROM roomRecalls c WHERE c.messageId=m.id) AS takenBack FROM botRequirements r LEFT JOIN roomMessages m ON m.id=r.messageId WHERE r.assignmentId=? ORDER BY r.position")
             .bind(assignment)
             .fetch_all(self.pool())
             .await?
@@ -111,6 +114,7 @@ impl RuntimeStore {
                         .try_get::<Option<String>, _>("author")?
                         .map(from_column)
                         .transpose()?,
+                    taken_back: row.try_get("takenBack")?,
                     state: from_column(row.try_get("state")?)?,
                     note: row.try_get("note")?,
                     updated_at: parse_timestamp(&row.try_get::<String, _>("updatedAt")?),
@@ -121,7 +125,7 @@ impl RuntimeStore {
 
     /// For every assignment of a Bot at once.
     pub async fn bot_progress(&self, bot: &str) -> Result<HashMap<String, BotProgress>> {
-        let rows = sqlx::query("SELECT r.assignmentId,CASE WHEN m.delivery IN ('failed','cancelled') THEN 'notDelivered' ELSE r.state END AS state,COUNT(*) AS n FROM botRequirements r JOIN botAssignments a ON a.id=r.assignmentId LEFT JOIN roomMessages m ON m.id=r.messageId WHERE a.botId=? GROUP BY 1,2")
+        let rows = sqlx::query("SELECT r.assignmentId,CASE WHEN m.delivery IN ('failed','cancelled') OR EXISTS(SELECT 1 FROM roomRecalls c WHERE c.messageId=m.id) THEN 'notDelivered' ELSE r.state END AS state,COUNT(*) AS n FROM botRequirements r JOIN botAssignments a ON a.id=r.assignmentId LEFT JOIN roomMessages m ON m.id=r.messageId WHERE a.botId=? GROUP BY 1,2")
             .bind(bot)
             .fetch_all(self.pool())
             .await?;
@@ -163,7 +167,7 @@ impl RuntimeStore {
     /// What the user told a worker directly since its Bot last got a message
     /// about that work, oldest first.
     pub async fn user_messages_since_told(&self, assignment: &str) -> Result<Vec<RoomMessage>> {
-        sqlx::query("SELECT * FROM roomMessages WHERE author='user' AND targetKind='assignment' AND targetId=?1 AND delivery NOT IN ('failed','cancelled') AND createdAt>COALESCE((SELECT MAX(sentAt) FROM botWakes WHERE assignmentId=?1 AND state='delivered'),'') ORDER BY sequence")
+        sqlx::query("SELECT * FROM roomMessages WHERE author='user' AND targetKind='assignment' AND targetId=?1 AND delivery NOT IN ('failed','cancelled') AND id NOT IN (SELECT messageId FROM roomRecalls) AND createdAt>COALESCE((SELECT MAX(sentAt) FROM botWakes WHERE assignmentId=?1 AND state='delivered'),'') ORDER BY sequence")
             .bind(assignment)
             .fetch_all(self.pool()).await?.iter().map(super::room_store::message).collect()
     }

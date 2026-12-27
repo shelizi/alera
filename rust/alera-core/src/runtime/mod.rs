@@ -53,6 +53,7 @@ mod room_search_store;
 #[cfg(test)]
 mod room_search_store_tests;
 mod room_store;
+mod room_undo_store;
 #[cfg(test)]
 mod room_store_tests;
 mod management_bot_store;
@@ -137,6 +138,7 @@ pub use bot_assignment_store::{
 };
 pub use agent_activity_store::{AgentActivity, AgentActivityMark, FinishedAgentTurn};
 pub use bot_wake_store::{BotWake, BotWakeCause, BotWakeState};
+pub use room_undo_store::{RoomRecall, ROOM_UNDO_SECONDS};
 pub use bot_requirement_store::{BotProgress, BotRequirement, BotRequirementState};
 pub use bot_closing_store::ClosingAgent;
 pub use bot_followed_store::{FollowedTerminal, FOLLOWED_AGENT};

@@ -5,6 +5,7 @@ use super::bot_chat_delivery::{waits_for_user, ChatDelivery, DeliveryProgress};
 use super::management_bot_requests::can_continue;
 use super::room_attachments::{for_a_bot, with_files};
 use super::room_commands::Meaning;
+use super::room_undo::RECALL;
 use super::room_prompt::{compose, TurnReader, ABOUT};
 use super::room_worker_start::AFTER_INTERRUPT;
 use super::{ServerActor, ServerCommand};
@@ -45,6 +46,7 @@ pub(super) struct RoomCourier {
     /// On once this Host has settled what the last one left.
     pub(super) enabled: bool,
     pub(super) keeps_host: bool,
+    pub(super) next_look: Option<Duration>,
     pub(super) opening: HashMap<String, ChatDelivery>,
     /// Reopened Agents, and since when each one said that it is there.
     pub(super) reopened: HashMap<String, Option<tokio::time::Instant>>,
@@ -52,6 +54,7 @@ pub(super) struct RoomCourier {
     pub(super) unnamed: HashMap<String, tokio::time::Instant>,
     pub(super) lead: super::room_lead_presence::LeadPresence,
     pub(super) live: super::room_live_replies::LiveReplies,
+    pub(super) begun: super::attachment_content::Begun,
     timer: Option<tokio::task::JoinHandle<()>>,
 }
 
@@ -86,7 +89,7 @@ impl ServerActor {
             return;
         }
         let watch = match self.carry_room_messages(now).await {
-            Ok(watch) => watch.then_some(WATCH_EVERY),
+            Ok(watch) => watch,
             Err(error) => {
                 tracing::warn!("the group chats could not go on: {error}");
                 Some(LOOK_AGAIN_AFTER)
@@ -96,6 +99,7 @@ impl ServerActor {
         self.show_lead_changes().await;
         self.look_for_suggestion();
         self.rooms.keeps_host = watch.is_some();
+        self.rooms.next_look = watch;
         self.schedule_shutdown_if_idle();
         if let Some(timer) = self.rooms.timer.take() {
             timer.abort();
@@ -109,21 +113,23 @@ impl ServerActor {
         }
     }
 
-    /// Whether anything is still under way.
-    async fn carry_room_messages(&mut self, now: DateTime<Utc>) -> Result<bool> {
+    /// When to look again. None when nothing is under way.
+    async fn carry_room_messages(&mut self, now: DateTime<Utc>) -> Result<Option<Duration>> {
         let store = self.runtime_store.clone();
-        let mut open = store.open_room_messages().await?;
+        let open = store.open_room_messages().await?;
         let live = store.room_state().await?.live_replies;
         for chat in store.room_chats_with_news().await? {
             if live || !self.is_in_turn(&chat.chat_id) || self.owes_a_reply(&chat, &open) {
                 self.post_room_turns(chat, &open, live, now).await?;
             }
         }
-        open = store.open_room_messages().await?;
         let all = self
             .bots()
             .await
             .map_err(|error| anyhow::anyhow!("{error}"))?;
+        self.carry_room_recalls(&all, now).await?;
+        let open = store.open_room_messages().await?;
+        let holds = store.room_holds(now).await?;
         // Whoever still has an earlier message on its way.
         let mut busy = HashSet::new();
         let mut answering = HashSet::new();
@@ -131,6 +137,11 @@ impl ServerActor {
             let Some(target) = message.target.clone() else {
                 continue;
             };
+            // The user may still undo it. What follows it waits too.
+            if holds.contains_key(&message.id) {
+                busy.insert(target.id);
+                continue;
+            }
             if target.kind == RoomTargetKind::Bot {
                 if message.delivery == Some(RoomDelivery::Answering) {
                     self.watch_room_bot(&message).await?;
@@ -165,7 +176,7 @@ impl ServerActor {
             }
             match (target.kind, message.delivery) {
                 (RoomTargetKind::Bot, Some(RoomDelivery::Queued)) => {
-                    self.tell_room_bot(&all, &message, now).await?;
+                    self.tell_room_bot(&all, &message, false, now).await?;
                 }
                 (RoomTargetKind::Assignment, Some(RoomDelivery::Queued)) => {
                     self.tell_room_worker(&message, &target.id).await?;
@@ -195,10 +206,19 @@ impl ServerActor {
         self.rooms
             .opening
             .retain(|chat, _| chats.iter().any(|known| known.chat_id == *chat));
-        Ok(!store.open_room_messages().await?.is_empty()
+        let open = store.open_room_messages().await?;
+        let active = open.iter().any(|message| !holds.contains_key(&message.id))
+            || !store.open_room_recalls().await?.is_empty()
             || chats.iter().any(|chat| {
                 self.is_in_turn(&chat.chat_id) || !self.is_history_saved(&chat.chat_id)
-            }))
+            });
+        let held = open.iter().filter_map(|message| holds.get(&message.id));
+        let ends = held.min().map(|until| {
+            let left = (*until - now).to_std().unwrap_or_default();
+            left + Duration::from_millis(1)
+        });
+        let watch = active.then_some(WATCH_EVERY);
+        Ok(watch.into_iter().chain(ends).min())
     }
 
     fn is_history_saved(&self, chat: &str) -> bool {
@@ -220,7 +240,7 @@ impl ServerActor {
     }
 
     /// The chat and process of a Bot that takes messages while it works.
-    async fn working_room_bot(&self, bot: &str) -> Result<Option<(String, String)>> {
+    pub(super) async fn working_room_bot(&self, bot: &str) -> Result<Option<(String, String)>> {
         let chats = self.runtime_store.room_chats().await?;
         Ok(chats
             .into_iter()
@@ -376,41 +396,39 @@ impl ServerActor {
         Ok(chat)
     }
 
-    async fn tell_room_bot(
+    /// `recall` asks to ignore the message instead of sending it.
+    pub(super) async fn tell_room_bot(
         &mut self,
         all: &ManagementBots,
         message: &RoomMessage,
+        recall: bool,
         now: DateTime<Utc>,
     ) -> Result<()> {
         let target = message.target.as_ref().context("No target")?;
-        let queued = RoomDelivery::Queued;
         let Some(bot) = all.bot(&target.id).filter(|bot| !bot.archived) else {
             return self
-                .settle_room_message(
-                    message,
-                    queued,
-                    RoomDelivery::Failed,
-                    "The Bot is archived.",
-                )
+                .refuse_room_errand(message, recall, "The Bot is archived.")
                 .await;
         };
         let chat = match self.room_chat(&bot.id, &bot.name).await {
             Ok(chat) => chat,
             Err(error) => {
                 return self
-                    .settle_room_message(message, queued, RoomDelivery::Failed, &error.to_string())
+                    .refuse_room_errand(message, recall, &error.to_string())
                     .await
             }
         };
+        // Another conversation never got it.
+        if recall && message.chat_id.as_ref() != Some(&chat) {
+            return self.refuse_room_errand(message, recall, "").await;
+        }
         let mut delivery = match self.rooms.opening.remove(&chat) {
             Some(delivery) => delivery,
             None => {
                 if !self.management_agent.named_is_active(&chat) {
                     if let Err(error) = self.instruct(bot, &chat).await {
                         let error = error.to_string();
-                        return self
-                            .settle_room_message(message, queued, RoomDelivery::Failed, &error)
-                            .await;
+                        return self.refuse_room_errand(message, recall, &error).await;
                     }
                 }
                 ChatDelivery::opening(bot.id.clone(), chat.clone())
@@ -420,19 +438,21 @@ impl ServerActor {
             DeliveryProgress::Ready { generation } => {
                 let live = self.management_agent.named_status(&chat);
                 if live.as_ref().is_some_and(waits_for_user) {
-                    self.explain_room_message(message, NEEDS_YOU).await?;
+                    if !recall {
+                        self.explain_room_message(message, NEEDS_YOU).await?;
+                    }
+                } else if recall {
+                    return self.recall_from_bot(message, &generation, false).await;
                 } else {
                     return self.send_to_room_bot(message, &chat, &generation).await;
                 }
             }
             DeliveryProgress::NotSent(error) => {
-                return self
-                    .settle_room_message(message, queued, RoomDelivery::Failed, &error)
-                    .await;
+                return self.refuse_room_errand(message, recall, &error).await;
             }
             _ => {
                 let live = self.management_agent.named_status(&chat);
-                if live.as_ref().is_some_and(waits_for_user) {
+                if !recall && live.as_ref().is_some_and(waits_for_user) {
                     self.explain_room_message(message, NEEDS_YOU).await?;
                 }
             }
@@ -658,6 +678,9 @@ impl ServerActor {
     /// The Terminal took the message, or refused it before it was typed.
     pub(super) async fn finish_room_worker_message(&mut self, id: &str, error: Option<String>) {
         let result: Result<()> = async {
+            if let Some(id) = id.strip_prefix(RECALL) {
+                return self.finish_worker_recall(id, error.as_deref()).await;
+            }
             let Some(message) = self.runtime_store.room_message(id).await? else {
                 return Ok(());
             };

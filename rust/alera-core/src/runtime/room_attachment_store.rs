@@ -1,8 +1,9 @@
 //! Files that came with a message of the group chat. The files stay where they
 //! are; only their names and places are stored.
 use super::RuntimeStore;
-use anyhow::Result;
+use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 use sqlx::SqliteConnection;
 use std::collections::HashMap;
 
@@ -37,7 +38,36 @@ pub(super) async fn attach(
     Ok(())
 }
 
+const REFERENCE_KEY: &str = "attachments.referenceKey";
+
 impl RuntimeStore {
+    /// The secret behind the references to files. It stays the same, so a
+    /// client may keep what it read.
+    pub async fn attachment_reference_key(&self) -> Result<String> {
+        if let Some(key) = self.get_metadata(REFERENCE_KEY).await? {
+            return Ok(key);
+        }
+        let [one, two] = [0; 2].map(|_| uuid::Uuid::new_v4().simple());
+        sqlx::query("INSERT OR IGNORE INTO runtimeMetadata(key,value,updatedAt) VALUES(?,?,strftime('%Y-%m-%dT%H:%M:%fZ','now'))")
+            .bind(REFERENCE_KEY)
+            .bind(format!("{one}{two}"))
+            .execute(self.pool())
+            .await?;
+        let key = self.get_metadata(REFERENCE_KEY).await?;
+        key.context("The key for files is missing")
+    }
+
+    /// The files of each saved message of one conversation.
+    pub async fn management_history_attachments(&self, session: &str) -> Result<Vec<Value>> {
+        let rows: Vec<String> = sqlx::query_scalar("SELECT json_extract(eventJson,'$.attachments') FROM managementSessionHistory WHERE sessionId=? AND instr(eventJson,'\"attachments\"')>0 AND json_type(eventJson,'$.attachments')='array'")
+            .bind(session)
+            .fetch_all(self.pool())
+            .await?;
+        rows.iter()
+            .map(|files| Ok(serde_json::from_str(files)?))
+            .collect()
+    }
+
     pub async fn room_attachments(
         &self,
         messages: &[&str],

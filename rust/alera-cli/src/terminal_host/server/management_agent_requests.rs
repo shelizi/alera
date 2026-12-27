@@ -64,9 +64,28 @@ impl ServerActor {
         Ok(())
     }
 
+    pub(super) async fn dispatch_management_agent(
+        &mut self,
+        request_type: &str,
+        payload: &Value,
+    ) -> HostResult<Value> {
+        let mut answer = self
+            .dispatch_management_request(request_type, payload)
+            .await?;
+        if matches!(
+            request_type,
+            "managementAgent.events" | "managementAgent.sessionHistory"
+        ) {
+            if let Some(id) = payload["managementSessionId"].as_str() {
+                self.refer_to_files(id, &mut answer).await?;
+            }
+        }
+        Ok(answer)
+    }
+
     /// Internal dispatch only. Both desktop and the separately scoped mobile
     /// admission layer authorize before reaching this shared owner.
-    pub(super) async fn dispatch_management_agent(
+    async fn dispatch_management_request(
         &mut self,
         request_type: &str,
         payload: &Value,

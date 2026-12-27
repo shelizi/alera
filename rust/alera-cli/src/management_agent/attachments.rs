@@ -182,6 +182,18 @@ pub(crate) fn listed(attachments: &[Attachment]) -> Value {
         .collect()
 }
 
+impl ManagementAgent {
+    /// The files of each message the running conversation still holds.
+    pub(crate) fn live_attachments(&self, id: &str) -> Vec<Value> {
+        let Some(run) = self.named.get(id) else {
+            return Vec::new();
+        };
+        let s = state(&run.shared);
+        let files = s.events.iter().map(|event| &event.value["attachments"]);
+        files.filter(|files| files.is_array()).cloned().collect()
+    }
+}
+
 /// Pictures travel inside the message when the Agent accepts them. Everything
 /// else is a link, which every Agent supports.
 pub(super) async fn blocks(attachments: &[Attachment], pictures: bool) -> Vec<Value> {

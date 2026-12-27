@@ -194,6 +194,14 @@ impl ServerActor {
             .map_err(stored)?
             .filter(|message| message.delivery == Some(Queued))
             .ok_or_else(|| HostError::state("The message is no longer in that state."))?;
+        // It only skips the wait. Nobody has to be interrupted for that.
+        let holds = store.room_holds(Utc::now()).await.map_err(stored)?;
+        if holds.contains_key(id) {
+            store.end_room_hold(id).await.map_err(stored)?;
+            self.notice_room(message.project_id.as_deref());
+            self.look_at_rooms();
+            return Ok(message);
+        }
         let item = match &message.target {
             Some(target) if target.kind == RoomTargetKind::Assignment => {
                 self.live_room_worker(&target.id).await.map_err(stored)?
@@ -280,7 +288,7 @@ impl ServerActor {
     }
 
     /// The Terminal of the worker, as long as nothing else writes to it.
-    async fn room_worker_input(&mut self, item: &BotAssignment) -> HostResult<String> {
+    pub(super) async fn room_worker_input(&mut self, item: &BotAssignment) -> HostResult<String> {
         let (Some(tab), Some(session)) = (&item.tab_id, &item.session_id) else {
             return Err(HostError::state(GONE));
         };
@@ -325,7 +333,7 @@ impl ServerActor {
         Ok(())
     }
 
-    fn queue_room_text(&mut self, session: &str, id: &str, text: &str) -> HostResult<()> {
+    pub(super) fn queue_room_text(&mut self, session: &str, id: &str, text: &str) -> HostResult<()> {
         let permit = self
             .agent_presence
             .terminal_management_input_permit(session)
