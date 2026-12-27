@@ -28,6 +28,12 @@ fn valid_id(value: &Value, max_len: usize) -> bool {
     })
 }
 
+fn valid_display_name(value: &Value, max_len: usize) -> bool {
+    value.as_str().is_some_and(|s| {
+        !s.is_empty() && s.len() <= max_len && s.trim() == s && !s.chars().any(char::is_control)
+    })
+}
+
 fn validate_envelope(value: &Value) -> Result<(u64, &str, &Value)> {
     let obj = value
         .as_object()
@@ -64,6 +70,23 @@ fn validate_envelope(value: &Value) -> Result<(u64, &str, &Value)> {
         "gitFavorites.forWorkspace" => &["rootPath"],
         "gitFavorites.forDirectory" => &["rootPath", "directory"],
         "tab.pin.list" => &["workspaceId", "includeTitles", "includeTitleGeneration"],
+        "workspace.setArchived" => &["id", "archived"],
+        "workspace.setPinned" => &["id", "isPinned"],
+        "workspace.rename" => &["workspaceId", "name"],
+        "workspaceSection.create" => &["workspaceId", "name"],
+        "workspaceSection.setForWorkspace" => &["workspaceId", "sectionId"],
+        "workspaceSection.remove"
+        | "workspaceTag.remove"
+        | "project.remove.preview"
+        | "project.remove" => &["id"],
+        "workspaceRelation.link" | "workspaceRelation.unlink" => {
+            &["parentWorkspaceId", "childWorkspaceId"]
+        }
+        "workspaceTag.create" => &["name"],
+        "workspaceTag.assign" | "workspaceTag.unassign" => &["workspaceId", "tagId"],
+        "project.rename" => &["id", "name"],
+        "projectConfig.effective" | "projectConfig.remove" => &["projectId"],
+        "projectConfig.upsert" => &["projectId", "config"],
         _ => return Err(anyhow!("Unsupported RPC method")),
     };
     if fields.keys().any(|key| !allowed.contains(&key.as_str())) {
@@ -177,6 +200,81 @@ fn validate_envelope(value: &Value) -> Result<(u64, &str, &Value)> {
                 return Err(anyhow!("Invalid tab pin flags"));
             }
         }
+        "workspace.setArchived" => {
+            if !valid_id(&payload["id"], 128) || !payload["archived"].is_boolean() {
+                return Err(anyhow!("Invalid workspace archive payload"));
+            }
+        }
+        "workspace.setPinned" => {
+            if !valid_id(&payload["id"], 128) || !payload["isPinned"].is_boolean() {
+                return Err(anyhow!("Invalid workspace pin payload"));
+            }
+        }
+        "workspace.rename" => {
+            if !valid_id(&payload["workspaceId"], 128)
+                || !valid_display_name(&payload["name"], 256)
+            {
+                return Err(anyhow!("Invalid workspace rename payload"));
+            }
+        }
+        "project.rename" => {
+            if !valid_id(&payload["id"], 128) || !valid_display_name(&payload["name"], 256) {
+                return Err(anyhow!("Invalid project rename payload"));
+            }
+        }
+        "workspaceSection.create" => {
+            if !valid_id(&payload["workspaceId"], 128)
+                || !valid_display_name(&payload["name"], 256)
+            {
+                return Err(anyhow!("Invalid workspace section create payload"));
+            }
+        }
+        "workspaceSection.setForWorkspace" => {
+            let section_ok = match payload.get("sectionId") {
+                Some(Value::Null) => true,
+                Some(value) => valid_id(value, 128),
+                None => false,
+            };
+            if !valid_id(&payload["workspaceId"], 128) || !section_ok {
+                return Err(anyhow!("Invalid workspace section assignment payload"));
+            }
+        }
+        "workspaceSection.remove"
+        | "workspaceTag.remove"
+        | "project.remove.preview"
+        | "project.remove" => {
+            if !valid_id(&payload["id"], 128) {
+                return Err(anyhow!("Invalid record id"));
+            }
+        }
+        "workspaceRelation.link" | "workspaceRelation.unlink" => {
+            if !valid_id(&payload["parentWorkspaceId"], 128)
+                || !valid_id(&payload["childWorkspaceId"], 128)
+                || payload["parentWorkspaceId"] == payload["childWorkspaceId"]
+            {
+                return Err(anyhow!("Invalid workspace relation payload"));
+            }
+        }
+        "workspaceTag.create" => {
+            if !valid_display_name(&payload["name"], 64) {
+                return Err(anyhow!("Invalid tag name"));
+            }
+        }
+        "workspaceTag.assign" | "workspaceTag.unassign" => {
+            if !valid_id(&payload["workspaceId"], 128) || !valid_id(&payload["tagId"], 128) {
+                return Err(anyhow!("Invalid workspace tag assignment payload"));
+            }
+        }
+        "projectConfig.effective" | "projectConfig.remove" => {
+            if !valid_id(&payload["projectId"], 128) {
+                return Err(anyhow!("Invalid projectId"));
+            }
+        }
+        "projectConfig.upsert" => {
+            if !valid_id(&payload["projectId"], 128) || !payload["config"].is_object() {
+                return Err(anyhow!("Invalid project config upsert payload"));
+            }
+        }
         _ => {}
     }
     Ok((id, method, payload))
@@ -200,6 +298,24 @@ fn translate_method(method: &str) -> &'static str {
         "workspace.listAll" => "workspace.listAll",
         "workspaceTag.list" => "workspaceTag.list",
         "workspaceSection.list" => "workspaceSection.list",
+        "workspace.setArchived" => "workspace.setArchived",
+        "workspace.setPinned" => "workspace.setPinned",
+        "workspace.rename" => "workspace.rename",
+        "workspaceSection.create" => "workspaceSection.create",
+        "workspaceSection.setForWorkspace" => "workspaceSection.setForWorkspace",
+        "workspaceSection.remove" => "workspaceSection.remove",
+        "workspaceRelation.link" => "workspaceRelation.link",
+        "workspaceRelation.unlink" => "workspaceRelation.unlink",
+        "workspaceTag.create" => "workspaceTag.create",
+        "workspaceTag.assign" => "workspaceTag.assign",
+        "workspaceTag.unassign" => "workspaceTag.unassign",
+        "workspaceTag.remove" => "workspaceTag.remove",
+        "project.remove.preview" => "project.remove.preview",
+        "project.remove" => "project.remove",
+        "project.rename" => "project.rename",
+        "projectConfig.effective" => "projectConfig.effective",
+        "projectConfig.remove" => "projectConfig.remove",
+        "projectConfig.upsert" => "projectConfig.upsert",
         _ => unreachable!("validated allowlist"),
     }
 }
@@ -406,6 +522,11 @@ mod tests {
         assert!(validate_envelope(&json!({"id":8,"method":"workspace.listAll","payload":{}})).is_ok());
         assert!(validate_envelope(&json!({"id":9,"method":"workspaceTag.list","payload":{}})).is_ok());
         assert!(validate_envelope(&json!({"id":10,"method":"workspaceSection.list","payload":{}})).is_ok());
+        assert!(validate_envelope(&json!({"id":15,"method":"workspace.setPinned","payload":{"id":"ws-1","isPinned":true}})).is_ok());
+        assert!(validate_envelope(&json!({"id":16,"method":"workspace.setArchived","payload":{"id":"ws-1","archived":false}})).is_ok());
+        assert!(validate_envelope(&json!({"id":17,"method":"workspaceTag.create","payload":{"name":"urgent"}})).is_ok());
+        assert!(validate_envelope(&json!({"id":18,"method":"projectConfig.effective","payload":{"projectId":"p-1"}})).is_ok());
+        assert!(validate_envelope(&json!({"id":19,"method":"workspaceRelation.link","payload":{"parentWorkspaceId":"a","childWorkspaceId":"a"}})).is_err());
 
         assert!(validate_envelope(&json!({"id":11,"method":"host.shutdown","payload":{}})).is_err());
         assert!(validate_envelope(&json!({"id":12,"method":"status.get","payload":{"extra":true}})).is_err());

@@ -28,7 +28,7 @@ use project_responses::{
 };
 
 const MAX_RESPONSE_BYTES: u64 = 128 * 1024;
-const PROBE_TIMEOUT: Duration = Duration::from_secs(5);
+const PROBE_TIMEOUT: Duration = Duration::from_secs(10);
 const QUOTA_TIMEOUT: Duration = Duration::from_secs(70);
 const MAX_QUOTA_RESPONSE_BYTES: u64 = 512 * 1024;
 
@@ -154,6 +154,18 @@ impl RuntimeCliBridge {
             }
             Err(error) => Err(error.into_io()),
         }
+    }
+
+    fn rpc_or_legacy_when_online(
+        &self,
+        method: &str,
+        payload: Value,
+        fallback: impl FnOnce() -> io::Result<Value>,
+    ) -> io::Result<Value> {
+        if self.has_control_file() {
+            return self.rpc_json_with_fallback(method, payload, fallback);
+        }
+        fallback()
     }
 
     pub fn management_relay(&self) -> crate::management_runtime_bridge::ManagementRelay {
@@ -1472,11 +1484,11 @@ impl RuntimeCliBridge {
     }
 
     fn catalog_list_json(&self, noun: &str) -> io::Result<Value> {
-        let method = match noun {
-            "project" => "project.list",
-            "workspace" => "workspace.listAll",
-            "tag" => "workspaceTag.list",
-            "workspace-section" => "workspaceSection.list",
+        let (method, kind) = match noun {
+            "project" => ("project.list", "projects"),
+            "workspace" => ("workspace.listAll", "workspaces"),
+            "tag" => ("workspaceTag.list", "tags"),
+            "workspace-section" => ("workspaceSection.list", "workspaceSections"),
             _ => {
                 return Err(io::Error::new(
                     io::ErrorKind::PermissionDenied,
@@ -1485,11 +1497,12 @@ impl RuntimeCliBridge {
             }
         };
         if self.has_control_file() {
-            return self.rpc_json_with_fallback(
+            let value = self.rpc_json_with_fallback(
                 method,
                 serde_json::json!({}),
                 || self.catalog_list_cli(noun),
-            );
+            )?;
+            return Ok(wrap_catalog_list_response(kind, value));
         }
         self.catalog_list_cli(noun)
     }
@@ -1681,22 +1694,29 @@ impl RuntimeCliBridge {
     /// are kept intact by Classic RuntimeStore.
     pub fn set_workspace_archived(&self, workspace_id: &str, archived: bool) -> io::Result<()> {
         validate_catalog_identifier(workspace_id)?;
-        let mut command = windowless_command(&self.executable);
-        command
-            .arg("workspace")
-            .arg("--json")
-            .arg("--runtime-dir")
-            .arg(&self.runtime_dir)
-            .arg(if archived { "archive" } else { "restore" })
-            .arg("--id")
-            .arg(workspace_id)
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null());
-        let mut child = command.spawn()?;
-        if !wait_with_timeout(&mut child, PROBE_TIMEOUT)?.success() {
-            return Err(io::Error::other("Classic workspace archive/restore failed"));
-        }
+        self.rpc_or_legacy_when_online(
+            "workspace.setArchived",
+            serde_json::json!({ "id": workspace_id, "archived": archived }),
+            || {
+                let mut command = windowless_command(&self.executable);
+                command
+                    .arg("workspace")
+                    .arg("--json")
+                    .arg("--runtime-dir")
+                    .arg(&self.runtime_dir)
+                    .arg(if archived { "archive" } else { "restore" })
+                    .arg("--id")
+                    .arg(workspace_id)
+                    .stdin(Stdio::null())
+                    .stdout(Stdio::null())
+                    .stderr(Stdio::null());
+                let mut child = command.spawn()?;
+                if !wait_with_timeout(&mut child, PROBE_TIMEOUT)?.success() {
+                    return Err(io::Error::other("Classic workspace archive/restore failed"));
+                }
+                Ok(Value::Null)
+            },
+        )?;
         Ok(())
     }
 
@@ -1711,49 +1731,63 @@ impl RuntimeCliBridge {
         if let Some(id) = section_id {
             validate_catalog_identifier(id)?;
         }
-        let mut command = windowless_command(&self.executable);
-        command
-            .arg("workspace")
-            .arg("--json")
-            .arg("--runtime-dir")
-            .arg(&self.runtime_dir)
-            .arg("section-set")
-            .arg("--workspace-id")
-            .arg(workspace_id);
-        if let Some(id) = section_id {
-            command.arg("--section-id").arg(id);
-        } else {
-            command.arg("--clear");
-        }
-        command
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null());
-        let mut child = command.spawn()?;
-        if !wait_with_timeout(&mut child, PROBE_TIMEOUT)?.success() {
-            return Err(io::Error::other("Classic workspace section update failed"));
-        }
+        self.rpc_or_legacy_when_online(
+            "workspaceSection.setForWorkspace",
+            serde_json::json!({ "workspaceId": workspace_id, "sectionId": section_id }),
+            || {
+                let mut command = windowless_command(&self.executable);
+                command
+                    .arg("workspace")
+                    .arg("--json")
+                    .arg("--runtime-dir")
+                    .arg(&self.runtime_dir)
+                    .arg("section-set")
+                    .arg("--workspace-id")
+                    .arg(workspace_id);
+                if let Some(id) = section_id {
+                    command.arg("--section-id").arg(id);
+                } else {
+                    command.arg("--clear");
+                }
+                command
+                    .stdin(Stdio::null())
+                    .stdout(Stdio::null())
+                    .stderr(Stdio::null());
+                let mut child = command.spawn()?;
+                if !wait_with_timeout(&mut child, PROBE_TIMEOUT)?.success() {
+                    return Err(io::Error::other("Classic workspace section update failed"));
+                }
+                Ok(Value::Null)
+            },
+        )?;
         Ok(())
     }
 
     pub fn remove_workspace_section(&self, section_id: &str) -> io::Result<()> {
         validate_catalog_identifier(section_id)?;
-        let mut command = windowless_command(&self.executable);
-        command
-            .arg("workspace")
-            .arg("--json")
-            .arg("--runtime-dir")
-            .arg(&self.runtime_dir)
-            .arg("section-remove")
-            .arg("--id")
-            .arg(section_id)
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null());
-        let mut child = command.spawn()?;
-        if !wait_with_timeout(&mut child, PROBE_TIMEOUT)?.success() {
-            return Err(io::Error::other("Classic section removal refused"));
-        }
+        self.rpc_or_legacy_when_online(
+            "workspaceSection.remove",
+            serde_json::json!({ "id": section_id }),
+            || {
+                let mut command = windowless_command(&self.executable);
+                command
+                    .arg("workspace")
+                    .arg("--json")
+                    .arg("--runtime-dir")
+                    .arg(&self.runtime_dir)
+                    .arg("section-remove")
+                    .arg("--id")
+                    .arg(section_id)
+                    .stdin(Stdio::null())
+                    .stdout(Stdio::null())
+                    .stderr(Stdio::null());
+                let mut child = command.spawn()?;
+                if !wait_with_timeout(&mut child, PROBE_TIMEOUT)?.success() {
+                    return Err(io::Error::other("Classic section removal refused"));
+                }
+                Ok(Value::Null)
+            },
+        )?;
         Ok(())
     }
 
@@ -1766,26 +1800,33 @@ impl RuntimeCliBridge {
                 "Others is a reserved section",
             ));
         }
-        let mut command = windowless_command(&self.executable);
-        command
-            .arg("workspace")
-            .arg("--json")
-            .arg("--runtime-dir")
-            .arg(&self.runtime_dir)
-            .arg("section-create")
-            .arg("--workspace-id")
-            .arg(workspace_id)
-            .arg("--name")
-            .arg(name)
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null());
-        let mut child = command.spawn()?;
-        if !wait_with_timeout(&mut child, PROBE_TIMEOUT)?.success() {
-            return Err(io::Error::other(
-                "Classic workspace section creation failed",
-            ));
-        }
+        self.rpc_or_legacy_when_online(
+            "workspaceSection.create",
+            serde_json::json!({ "workspaceId": workspace_id, "name": name }),
+            || {
+                let mut command = windowless_command(&self.executable);
+                command
+                    .arg("workspace")
+                    .arg("--json")
+                    .arg("--runtime-dir")
+                    .arg(&self.runtime_dir)
+                    .arg("section-create")
+                    .arg("--workspace-id")
+                    .arg(workspace_id)
+                    .arg("--name")
+                    .arg(name)
+                    .stdin(Stdio::null())
+                    .stdout(Stdio::null())
+                    .stderr(Stdio::null());
+                let mut child = command.spawn()?;
+                if !wait_with_timeout(&mut child, PROBE_TIMEOUT)?.success() {
+                    return Err(io::Error::other(
+                        "Classic workspace section creation failed",
+                    ));
+                }
+                Ok(Value::Null)
+            },
+        )?;
         Ok(())
     }
 
@@ -1804,23 +1845,30 @@ impl RuntimeCliBridge {
                 "Invalid workspace ID",
             ));
         }
-        let mut command = windowless_command(&self.executable);
-        command
-            .arg("workspace")
-            .arg("--json")
-            .arg("--runtime-dir")
-            .arg(&self.runtime_dir)
-            .arg(if pinned { "pin" } else { "unpin" })
-            .arg("--id")
-            .arg(workspace_id)
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null());
-        let mut child = command.spawn()?;
-        let status = wait_with_timeout(&mut child, PROBE_TIMEOUT)?;
-        if !status.success() {
-            return Err(io::Error::other("Alera CLI workspace pin/unpin failed"));
-        }
+        self.rpc_or_legacy_when_online(
+            "workspace.setPinned",
+            serde_json::json!({ "id": workspace_id, "isPinned": pinned }),
+            || {
+                let mut command = windowless_command(&self.executable);
+                command
+                    .arg("workspace")
+                    .arg("--json")
+                    .arg("--runtime-dir")
+                    .arg(&self.runtime_dir)
+                    .arg(if pinned { "pin" } else { "unpin" })
+                    .arg("--id")
+                    .arg(workspace_id)
+                    .stdin(Stdio::null())
+                    .stdout(Stdio::null())
+                    .stderr(Stdio::null());
+                let mut child = command.spawn()?;
+                let status = wait_with_timeout(&mut child, PROBE_TIMEOUT)?;
+                if !status.success() {
+                    return Err(io::Error::other("Alera CLI workspace pin/unpin failed"));
+                }
+                Ok(Value::Null)
+            },
+        )?;
         Ok(())
     }
 
@@ -1840,26 +1888,40 @@ impl RuntimeCliBridge {
                 "A workspace cannot be its own parent",
             ));
         }
-        let mut command = windowless_command(&self.executable);
-        command
-            .arg("workspace")
-            .arg("--json")
-            .arg("--runtime-dir")
-            .arg(&self.runtime_dir)
-            .arg(if link { "link" } else { "unlink" })
-            .arg("--parent-workspace-id")
-            .arg(parent_id)
-            .arg("--child-workspace-id")
-            .arg(child_id)
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null());
-        let mut child = command.spawn()?;
-        if !wait_with_timeout(&mut child, PROBE_TIMEOUT)?.success() {
-            return Err(io::Error::other(
-                "Classic workspace relation change rejected",
-            ));
-        }
+        self.rpc_or_legacy_when_online(
+            if link {
+                "workspaceRelation.link"
+            } else {
+                "workspaceRelation.unlink"
+            },
+            serde_json::json!({
+                "parentWorkspaceId": parent_id,
+                "childWorkspaceId": child_id,
+            }),
+            || {
+                let mut command = windowless_command(&self.executable);
+                command
+                    .arg("workspace")
+                    .arg("--json")
+                    .arg("--runtime-dir")
+                    .arg(&self.runtime_dir)
+                    .arg(if link { "link" } else { "unlink" })
+                    .arg("--parent-workspace-id")
+                    .arg(parent_id)
+                    .arg("--child-workspace-id")
+                    .arg(child_id)
+                    .stdin(Stdio::null())
+                    .stdout(Stdio::null())
+                    .stderr(Stdio::null());
+                let mut child = command.spawn()?;
+                if !wait_with_timeout(&mut child, PROBE_TIMEOUT)?.success() {
+                    return Err(io::Error::other(
+                        "Classic workspace relation change rejected",
+                    ));
+                }
+                Ok(Value::Null)
+            },
+        )?;
         Ok(())
     }
 
@@ -1869,44 +1931,50 @@ impl RuntimeCliBridge {
         if name.len() > 64 {
             return Err(io::Error::new(ErrorKind::InvalidInput, "Tag name too long"));
         }
-        let mut command = windowless_command(&self.executable);
-        command
-            .arg("tag")
-            .arg("--json")
-            .arg("--runtime-dir")
-            .arg(&self.runtime_dir)
-            .arg("create")
-            .arg("--name")
-            .arg(name)
-            .stdin(Stdio::null())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::null());
-        let mut child = command.spawn()?;
-        let stdout = child
-            .stdout
-            .take()
-            .ok_or_else(|| io::Error::other("Tag creation output unavailable"))?;
-        const LIMIT: u64 = 16 * 1024;
-        let reader = thread::spawn(move || -> io::Result<Vec<u8>> {
-            let mut bytes = Vec::new();
-            stdout.take(LIMIT + 1).read_to_end(&mut bytes)?;
-            Ok(bytes)
-        });
-        let status = match wait_with_timeout(&mut child, PROBE_TIMEOUT) {
-            Ok(status) => status,
-            Err(error) => {
-                let _ = reader.join();
-                return Err(error);
-            }
-        };
-        let bytes = reader
-            .join()
-            .map_err(|_| io::Error::other("Tag reader panicked"))??;
-        if !status.success() || bytes.len() as u64 > LIMIT {
-            return Err(io::Error::other("Classic tag creation refused"));
-        }
-        let value: Value = serde_json::from_slice(&bytes)
-            .map_err(|error| io::Error::new(ErrorKind::InvalidData, error))?;
+        let value = self.rpc_json_with_fallback(
+            "workspaceTag.create",
+            serde_json::json!({ "name": name }),
+            || {
+                let mut command = windowless_command(&self.executable);
+                command
+                    .arg("tag")
+                    .arg("--json")
+                    .arg("--runtime-dir")
+                    .arg(&self.runtime_dir)
+                    .arg("create")
+                    .arg("--name")
+                    .arg(name)
+                    .stdin(Stdio::null())
+                    .stdout(Stdio::piped())
+                    .stderr(Stdio::null());
+                let mut child = command.spawn()?;
+                let stdout = child
+                    .stdout
+                    .take()
+                    .ok_or_else(|| io::Error::other("Tag creation output unavailable"))?;
+                const LIMIT: u64 = 16 * 1024;
+                let reader = thread::spawn(move || -> io::Result<Vec<u8>> {
+                    let mut bytes = Vec::new();
+                    stdout.take(LIMIT + 1).read_to_end(&mut bytes)?;
+                    Ok(bytes)
+                });
+                let status = match wait_with_timeout(&mut child, PROBE_TIMEOUT) {
+                    Ok(status) => status,
+                    Err(error) => {
+                        let _ = reader.join();
+                        return Err(error);
+                    }
+                };
+                let bytes = reader
+                    .join()
+                    .map_err(|_| io::Error::other("Tag reader panicked"))??;
+                if !status.success() || bytes.len() as u64 > LIMIT {
+                    return Err(io::Error::other("Classic tag creation refused"));
+                }
+                serde_json::from_slice(&bytes)
+                    .map_err(|error| io::Error::new(ErrorKind::InvalidData, error))
+            },
+        )?;
         let id = value
             .get("id")
             .and_then(Value::as_str)
@@ -1919,22 +1987,29 @@ impl RuntimeCliBridge {
     /// Classic Host clears all workspace assignments in the same registry.
     pub fn remove_global_tag(&self, tag_id: &str) -> io::Result<()> {
         validate_catalog_identifier(tag_id)?;
-        let mut command = windowless_command(&self.executable);
-        command
-            .arg("tag")
-            .arg("--json")
-            .arg("--runtime-dir")
-            .arg(&self.runtime_dir)
-            .arg("remove")
-            .arg("--id")
-            .arg(tag_id)
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null());
-        let mut child = command.spawn()?;
-        if !wait_with_timeout(&mut child, PROBE_TIMEOUT)?.success() {
-            return Err(io::Error::other("Classic Host refused global tag removal"));
-        }
+        self.rpc_or_legacy_when_online(
+            "workspaceTag.remove",
+            serde_json::json!({ "id": tag_id }),
+            || {
+                let mut command = windowless_command(&self.executable);
+                command
+                    .arg("tag")
+                    .arg("--json")
+                    .arg("--runtime-dir")
+                    .arg(&self.runtime_dir)
+                    .arg("remove")
+                    .arg("--id")
+                    .arg(tag_id)
+                    .stdin(Stdio::null())
+                    .stdout(Stdio::null())
+                    .stderr(Stdio::null());
+                let mut child = command.spawn()?;
+                if !wait_with_timeout(&mut child, PROBE_TIMEOUT)?.success() {
+                    return Err(io::Error::other("Classic Host refused global tag removal"));
+                }
+                Ok(Value::Null)
+            },
+        )?;
         Ok(())
     }
 
@@ -1947,70 +2022,87 @@ impl RuntimeCliBridge {
     ) -> io::Result<()> {
         validate_catalog_identifier(workspace_id)?;
         validate_catalog_identifier(tag_id)?;
-        let mut command = windowless_command(&self.executable);
-        command
-            .arg("workspace")
-            .arg("--json")
-            .arg("--runtime-dir")
-            .arg(&self.runtime_dir)
-            .arg(if assign { "tag" } else { "untag" })
-            .arg("--workspace-id")
-            .arg(workspace_id)
-            .arg("--tag-id")
-            .arg(tag_id)
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null());
-        let mut child = command.spawn()?;
-        if !wait_with_timeout(&mut child, PROBE_TIMEOUT)?.success() {
-            return Err(io::Error::other("Classic workspace tag change rejected"));
-        }
+        self.rpc_or_legacy_when_online(
+            if assign {
+                "workspaceTag.assign"
+            } else {
+                "workspaceTag.unassign"
+            },
+            serde_json::json!({ "workspaceId": workspace_id, "tagId": tag_id }),
+            || {
+                let mut command = windowless_command(&self.executable);
+                command
+                    .arg("workspace")
+                    .arg("--json")
+                    .arg("--runtime-dir")
+                    .arg(&self.runtime_dir)
+                    .arg(if assign { "tag" } else { "untag" })
+                    .arg("--workspace-id")
+                    .arg(workspace_id)
+                    .arg("--tag-id")
+                    .arg(tag_id)
+                    .stdin(Stdio::null())
+                    .stdout(Stdio::null())
+                    .stderr(Stdio::null());
+                let mut child = command.spawn()?;
+                if !wait_with_timeout(&mut child, PROBE_TIMEOUT)?.success() {
+                    return Err(io::Error::other("Classic workspace tag change rejected"));
+                }
+                Ok(Value::Null)
+            },
+        )?;
         Ok(())
     }
 
     /// Query Classic Host for removal impact, without modifying any project.
     pub fn preview_project_removal(&self, project_id: &str) -> io::Result<ProjectRemovalPreview> {
         validate_catalog_identifier(project_id)?;
-        let mut command = windowless_command(&self.executable);
-        command
-            .arg("project")
-            .arg("--json")
-            .arg("--runtime-dir")
-            .arg(&self.runtime_dir)
-            .arg("remove-preview")
-            .arg("--id")
-            .arg(project_id)
-            .stdin(Stdio::null())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::null());
-        let mut child = command.spawn()?;
-        let stdout = child
-            .stdout
-            .take()
-            .ok_or_else(|| io::Error::other("Remove preview stdout unavailable"))?;
-        const LIMIT: u64 = 16 * 1024;
-        let reader = thread::spawn(move || -> io::Result<Vec<u8>> {
-            let mut bytes = Vec::new();
-            stdout.take(LIMIT + 1).read_to_end(&mut bytes)?;
-            Ok(bytes)
-        });
-        let status = match wait_with_timeout(&mut child, PROBE_TIMEOUT) {
-            Ok(status) => status,
-            Err(error) => {
-                let _ = reader.join();
-                return Err(error);
-            }
-        };
-        let bytes = reader
-            .join()
-            .map_err(|_| io::Error::other("Remove preview reader panicked"))??;
-        if !status.success() || bytes.len() as u64 > LIMIT {
-            return Err(io::Error::other(
-                "Classic project remove preview unavailable",
-            ));
-        }
-        let value: Value = serde_json::from_slice(&bytes)
-            .map_err(|error| io::Error::new(ErrorKind::InvalidData, error))?;
+        let value = self.rpc_json_with_fallback(
+            "project.remove.preview",
+            serde_json::json!({ "id": project_id }),
+            || {
+                let mut command = windowless_command(&self.executable);
+                command
+                    .arg("project")
+                    .arg("--json")
+                    .arg("--runtime-dir")
+                    .arg(&self.runtime_dir)
+                    .arg("remove-preview")
+                    .arg("--id")
+                    .arg(project_id)
+                    .stdin(Stdio::null())
+                    .stdout(Stdio::piped())
+                    .stderr(Stdio::null());
+                let mut child = command.spawn()?;
+                let stdout = child
+                    .stdout
+                    .take()
+                    .ok_or_else(|| io::Error::other("Remove preview stdout unavailable"))?;
+                const LIMIT: u64 = 16 * 1024;
+                let reader = thread::spawn(move || -> io::Result<Vec<u8>> {
+                    let mut bytes = Vec::new();
+                    stdout.take(LIMIT + 1).read_to_end(&mut bytes)?;
+                    Ok(bytes)
+                });
+                let status = match wait_with_timeout(&mut child, PROBE_TIMEOUT) {
+                    Ok(status) => status,
+                    Err(error) => {
+                        let _ = reader.join();
+                        return Err(error);
+                    }
+                };
+                let bytes = reader
+                    .join()
+                    .map_err(|_| io::Error::other("Remove preview reader panicked"))??;
+                if !status.success() || bytes.len() as u64 > LIMIT {
+                    return Err(io::Error::other(
+                        "Classic project remove preview unavailable",
+                    ));
+                }
+                serde_json::from_slice(&bytes)
+                    .map_err(|error| io::Error::new(ErrorKind::InvalidData, error))
+            },
+        )?;
         if value.get("projectId").and_then(Value::as_str) != Some(project_id) {
             return Err(io::Error::new(
                 ErrorKind::InvalidData,
@@ -2066,22 +2158,29 @@ impl RuntimeCliBridge {
                 "Project impact changed; review removal preview again",
             ));
         }
-        let mut command = windowless_command(&self.executable);
-        command
-            .arg("project")
-            .arg("--json")
-            .arg("--runtime-dir")
-            .arg(&self.runtime_dir)
-            .arg("remove")
-            .arg("--id")
-            .arg(project_id)
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null());
-        let mut child = command.spawn()?;
-        if !wait_with_timeout(&mut child, PROBE_TIMEOUT)?.success() {
-            return Err(io::Error::other("Classic Host refused project removal"));
-        }
+        self.rpc_or_legacy_when_online(
+            "project.remove",
+            serde_json::json!({ "id": project_id }),
+            || {
+                let mut command = windowless_command(&self.executable);
+                command
+                    .arg("project")
+                    .arg("--json")
+                    .arg("--runtime-dir")
+                    .arg(&self.runtime_dir)
+                    .arg("remove")
+                    .arg("--id")
+                    .arg(project_id)
+                    .stdin(Stdio::null())
+                    .stdout(Stdio::null())
+                    .stderr(Stdio::null());
+                let mut child = command.spawn()?;
+                if !wait_with_timeout(&mut child, PROBE_TIMEOUT)?.success() {
+                    return Err(io::Error::other("Classic Host refused project removal"));
+                }
+                Ok(Value::Null)
+            },
+        )?;
         Ok(())
     }
 
@@ -2092,50 +2191,67 @@ impl RuntimeCliBridge {
         project_id: &str,
     ) -> io::Result<HostProjectSettingsDocument> {
         validate_catalog_identifier(project_id)?;
-        let mut command = windowless_command(&self.executable);
-        command
-            .arg("project")
-            .arg("--json")
-            .arg("--runtime-dir")
-            .arg(&self.runtime_dir)
-            .arg("config-effective")
-            .arg("--id")
-            .arg(project_id)
-            .stdin(Stdio::null())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::null());
-        let mut child = command.spawn()?;
-        let stdout = child
-            .stdout
-            .take()
-            .ok_or_else(|| io::Error::other("Config stdout unavailable"))?;
-        const LIMIT: u64 = 64 * 1024;
-        let reader = thread::spawn(move || -> io::Result<Vec<u8>> {
-            let mut bytes = Vec::new();
-            stdout.take(LIMIT + 1).read_to_end(&mut bytes)?;
-            Ok(bytes)
-        });
-        let status = match wait_with_timeout(&mut child, PROBE_TIMEOUT) {
-            Ok(status) => status,
-            Err(error) => {
-                let _ = reader.join();
-                return Err(error);
-            }
+        let response = self.rpc_or_legacy_when_online(
+            "projectConfig.effective",
+            serde_json::json!({ "projectId": project_id }),
+            || {
+                let mut command = windowless_command(&self.executable);
+                command
+                    .arg("project")
+                    .arg("--json")
+                    .arg("--runtime-dir")
+                    .arg(&self.runtime_dir)
+                    .arg("config-effective")
+                    .arg("--id")
+                    .arg(project_id)
+                    .stdin(Stdio::null())
+                    .stdout(Stdio::piped())
+                    .stderr(Stdio::null());
+                let mut child = command.spawn()?;
+                let stdout = child
+                    .stdout
+                    .take()
+                    .ok_or_else(|| io::Error::other("Config stdout unavailable"))?;
+                const LIMIT: u64 = 64 * 1024;
+                let reader = thread::spawn(move || -> io::Result<Vec<u8>> {
+                    let mut bytes = Vec::new();
+                    stdout.take(LIMIT + 1).read_to_end(&mut bytes)?;
+                    Ok(bytes)
+                });
+                let status = match wait_with_timeout(&mut child, PROBE_TIMEOUT) {
+                    Ok(status) => status,
+                    Err(error) => {
+                        let _ = reader.join();
+                        return Err(error);
+                    }
+                };
+                let bytes = reader
+                    .join()
+                    .map_err(|_| io::Error::other("Config reader panicked"))??;
+                if !status.success() {
+                    return Err(io::Error::other("Classic project settings unavailable"));
+                }
+                if bytes.len() as u64 > LIMIT {
+                    return Err(io::Error::new(
+                        ErrorKind::InvalidData,
+                        "Project config too large",
+                    ));
+                }
+                serde_json::from_slice(&bytes)
+                    .map_err(|error| io::Error::new(ErrorKind::InvalidData, error))
+            },
+        )?;
+        let response = if response.get("kind").is_some() {
+            response
+        } else {
+            serde_json::json!({
+                "kind": "projectConfig",
+                "projectId": project_id,
+                "origin": response.get("origin").cloned().unwrap_or(Value::Null),
+                "config": response.get("config").cloned().unwrap_or(Value::Null),
+                "error": response.get("error").cloned().unwrap_or(Value::Null),
+            })
         };
-        let bytes = reader
-            .join()
-            .map_err(|_| io::Error::other("Config reader panicked"))??;
-        if !status.success() {
-            return Err(io::Error::other("Classic project settings unavailable"));
-        }
-        if bytes.len() as u64 > LIMIT {
-            return Err(io::Error::new(
-                ErrorKind::InvalidData,
-                "Project config too large",
-            ));
-        }
-        let response: Value = serde_json::from_slice(&bytes)
-            .map_err(|error| io::Error::new(ErrorKind::InvalidData, error))?;
         parse_host_project_settings_document(&response, project_id)
     }
 
@@ -2148,24 +2264,31 @@ impl RuntimeCliBridge {
     /// No implicit Host start or direct RuntimeStore/SQLite access in Native.
     pub fn clear_project_settings_override(&self, project_id: &str) -> io::Result<()> {
         validate_catalog_identifier(project_id)?;
-        let mut command = windowless_command(&self.executable);
-        command
-            .arg("project")
-            .arg("--json")
-            .arg("--runtime-dir")
-            .arg(&self.runtime_dir)
-            .arg("config-clear")
-            .arg("--id")
-            .arg(project_id)
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null());
-        let mut child = command.spawn()?;
-        if !wait_with_timeout(&mut child, PROBE_TIMEOUT)?.success() {
-            return Err(io::Error::other(
-                "Host refused ProjectConfig override removal or CLI is outdated",
-            ));
-        }
+        self.rpc_or_legacy_when_online(
+            "projectConfig.remove",
+            serde_json::json!({ "projectId": project_id }),
+            || {
+                let mut command = windowless_command(&self.executable);
+                command
+                    .arg("project")
+                    .arg("--json")
+                    .arg("--runtime-dir")
+                    .arg(&self.runtime_dir)
+                    .arg("config-clear")
+                    .arg("--id")
+                    .arg(project_id)
+                    .stdin(Stdio::null())
+                    .stdout(Stdio::null())
+                    .stderr(Stdio::null());
+                let mut child = command.spawn()?;
+                if !wait_with_timeout(&mut child, PROBE_TIMEOUT)?.success() {
+                    return Err(io::Error::other(
+                        "Host refused ProjectConfig override removal or CLI is outdated",
+                    ));
+                }
+                Ok(Value::Null)
+            },
+        )?;
         Ok(())
     }
 
@@ -2185,41 +2308,48 @@ impl RuntimeCliBridge {
                 "Project settings must be a JSON object",
             ));
         }
-        // The Alera CLI validates against the complete ProjectConfig type.
-        // Avoid enabling RuntimeStore/SQLx in the standalone GPUI binary.
-        // Use its explicit stdin sentinel rather than passing the entire
-        // ProjectConfig in argv: worktree setup commands and prompt text may
-        // contain secrets. Older CLI versions refuse this mode safely.
-        let mut command = windowless_command(&self.executable);
-        command
-            .arg("project")
-            .arg("--json")
-            .arg("--runtime-dir")
-            .arg(&self.runtime_dir)
-            .arg("config-set")
-            .arg("--id")
-            .arg(project_id)
-            .arg("--config-json")
-            .arg("-")
-            .stdin(Stdio::piped())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null());
-        let mut child = command.spawn()?;
-        let mut stdin = child
-            .stdin
-            .take()
-            .ok_or_else(|| io::Error::other("Project config stdin pipe missing"))?;
-        if let Err(error) = stdin.write_all(json.as_bytes()) {
-            let _ = child.kill();
-            let _ = child.wait();
-            return Err(error);
-        }
-        drop(stdin); // Required: signal end of input before CLI validates.
-        if !wait_with_timeout(&mut child, PROBE_TIMEOUT)?.success() {
-            return Err(io::Error::other(
-                "Classic project config update refused or CLI lacks stdin support",
-            ));
-        }
+        self.rpc_or_legacy_when_online(
+            "projectConfig.upsert",
+            serde_json::json!({ "projectId": project_id, "config": parsed }),
+            || {
+                // The Alera CLI validates against the complete ProjectConfig type.
+                // Avoid enabling RuntimeStore/SQLx in the standalone GPUI binary.
+                // Use its explicit stdin sentinel rather than passing the entire
+                // ProjectConfig in argv: worktree setup commands and prompt text may
+                // contain secrets. Older CLI versions refuse this mode safely.
+                let mut command = windowless_command(&self.executable);
+                command
+                    .arg("project")
+                    .arg("--json")
+                    .arg("--runtime-dir")
+                    .arg(&self.runtime_dir)
+                    .arg("config-set")
+                    .arg("--id")
+                    .arg(project_id)
+                    .arg("--config-json")
+                    .arg("-")
+                    .stdin(Stdio::piped())
+                    .stdout(Stdio::null())
+                    .stderr(Stdio::null());
+                let mut child = command.spawn()?;
+                let mut stdin = child
+                    .stdin
+                    .take()
+                    .ok_or_else(|| io::Error::other("Project config stdin pipe missing"))?;
+                if let Err(error) = stdin.write_all(json.as_bytes()) {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    return Err(error);
+                }
+                drop(stdin); // Required: signal end of input before CLI validates.
+                if !wait_with_timeout(&mut child, PROBE_TIMEOUT)?.success() {
+                    return Err(io::Error::other(
+                        "Classic project config update refused or CLI lacks stdin support",
+                    ));
+                }
+                Ok(Value::Null)
+            },
+        )?;
         Ok(())
     }
 
@@ -2233,27 +2363,38 @@ impl RuntimeCliBridge {
         }
         validate_catalog_identifier(record_id)?;
         validate_display_name(name)?;
-        let mut command = windowless_command(&self.executable);
-        command
-            .arg(noun)
-            .arg("--json")
-            .arg("--runtime-dir")
-            .arg(&self.runtime_dir)
-            .arg("rename")
-            .arg("--id")
-            .arg(record_id)
-            .arg("--name")
-            .arg(name)
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null());
-        let mut child = command.spawn()?;
-        let status = wait_with_timeout(&mut child, PROBE_TIMEOUT)?;
-        if !status.success() {
-            return Err(io::Error::other(format!(
-                "Classic {noun} rename was rejected"
-            )));
-        }
+        let (method, payload) = if noun == "project" {
+            ("project.rename", serde_json::json!({ "id": record_id, "name": name }))
+        } else {
+            (
+                "workspace.rename",
+                serde_json::json!({ "workspaceId": record_id, "name": name }),
+            )
+        };
+        self.rpc_or_legacy_when_online(method, payload, || {
+            let mut command = windowless_command(&self.executable);
+            command
+                .arg(noun)
+                .arg("--json")
+                .arg("--runtime-dir")
+                .arg(&self.runtime_dir)
+                .arg("rename")
+                .arg("--id")
+                .arg(record_id)
+                .arg("--name")
+                .arg(name)
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null());
+            let mut child = command.spawn()?;
+            let status = wait_with_timeout(&mut child, PROBE_TIMEOUT)?;
+            if !status.success() {
+                return Err(io::Error::other(format!(
+                    "Classic {noun} rename was rejected"
+                )));
+            }
+            Ok(Value::Null)
+        })?;
         Ok(())
     }
 
@@ -2421,6 +2562,18 @@ impl RuntimeCliBridge {
             ));
         }
         Ok(bytes)
+    }
+}
+
+fn wrap_catalog_list_response(kind: &str, value: Value) -> Value {
+    if value.is_array() {
+        serde_json::json!({
+            "kind": kind,
+            "items": value,
+            "filters": {},
+        })
+    } else {
+        value
     }
 }
 
@@ -3510,5 +3663,21 @@ mod tests {
         }
         assert!(!dir.path().join("host.json").exists());
         assert!(!dir.path().join("runtime-host.json").exists());
+    }
+
+    #[test]
+    fn catalog_list_rpc_arrays_are_wrapped_for_runtime_catalog_parser() {
+        let projects = wrap_catalog_list_response("projects", serde_json::json!([]));
+        let workspaces = wrap_catalog_list_response("workspaces", serde_json::json!([]));
+        let tags = wrap_catalog_list_response("tags", serde_json::json!([]));
+        let sections = wrap_catalog_list_response("workspaceSections", serde_json::json!([]));
+        let mut catalog = crate::runtime_catalog::parse_runtime_catalog(&projects, &workspaces).unwrap();
+        crate::runtime_catalog::attach_runtime_tags(&mut catalog, &tags).unwrap();
+        crate::runtime_catalog::attach_runtime_sections(&mut catalog, &sections).unwrap();
+        assert!(catalog.projects.is_empty());
+        assert!(catalog.workspaces.is_empty());
+        // Already-wrapped CLI fallback responses pass through untouched.
+        let cli_shape = serde_json::json!({"kind": "projects", "items": [], "filters": {}});
+        assert_eq!(wrap_catalog_list_response("projects", cli_shape.clone()), cli_shape);
     }
 }

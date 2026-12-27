@@ -3,7 +3,7 @@ use std::collections::HashMap;
 use serde_json::json;
 
 use super::actor_test_harness::{local_client, mobile_client, test_actor};
-use super::agent_settings_contract_tests::{read_response, wire_call};
+use super::agent_settings_contract_tests::{deferred_request, read_response, wire_call};
 use crate::terminal_host::client::ClientHandle;
 
 #[tokio::test]
@@ -48,8 +48,18 @@ async fn agy_registration_is_shared_across_clients_and_rejects_stale_revision() 
         "research"
     );
 
-    wire_call(&mut actor, 2, 311, "runtimeSettings.get", json!({})).await;
-    let classic = read_response(&mut classic_responses, 311).await;
+    let (inbox, mut inbox_receiver) = tokio::sync::mpsc::unbounded_channel();
+    actor.inbox = inbox;
+    let classic = deferred_request(
+        &mut actor,
+        2,
+        311,
+        "runtimeSettings.get",
+        json!({}),
+        &mut classic_responses,
+        &mut inbox_receiver,
+    )
+    .await;
     assert_eq!(
         classic["payload"]["agentQuotas"]["agyProfiles"][0]["alias"],
         "Research"
@@ -122,8 +132,18 @@ async fn classic_and_gpui_history_sync_share_revisioned_host_state() {
         "groups"
     );
 
-    wire_call(&mut actor, 2, 202, "runtimeSettings.get", json!({})).await;
-    let seen_in_classic = read_response(&mut classic_responses, 202).await;
+    let (inbox, mut inbox_receiver) = tokio::sync::mpsc::unbounded_channel();
+    actor.inbox = inbox;
+    let seen_in_classic = deferred_request(
+        &mut actor,
+        2,
+        202,
+        "runtimeSettings.get",
+        json!({}),
+        &mut classic_responses,
+        &mut inbox_receiver,
+    )
+    .await;
     assert_eq!(seen_in_classic["ok"], true, "{seen_in_classic}");
     assert_eq!(
         seen_in_classic["payload"]["agentQuotas"]["historySync"]["accountGroups"]
@@ -332,19 +352,29 @@ async fn agent_hook_host_cas_rejects_stale_classic_native_writers_and_preserves_
     )
     .await;
 
+    let (inbox, mut inbox_receiver) = tokio::sync::mpsc::unbounded_channel();
+    actor.inbox = inbox;
     // Both clients observe the same Host-owned snapshot.
-    for (client_id, request_id) in [(1, 100), (2, 200)] {
-        wire_call(
-            &mut actor,
-            client_id,
-            request_id,
-            "runtimeSettings.get",
-            json!({}),
-        )
-        .await;
-    }
-    let classic_before = read_response(&mut classic_responses, 100).await;
-    let native_before = read_response(&mut native_responses, 200).await;
+    let classic_before = deferred_request(
+        &mut actor,
+        1,
+        100,
+        "runtimeSettings.get",
+        json!({}),
+        &mut classic_responses,
+        &mut inbox_receiver,
+    )
+    .await;
+    let native_before = deferred_request(
+        &mut actor,
+        2,
+        200,
+        "runtimeSettings.get",
+        json!({}),
+        &mut native_responses,
+        &mut inbox_receiver,
+    )
+    .await;
     assert_eq!(classic_before["ok"], true, "{classic_before}");
     assert_eq!(native_before["ok"], true, "{native_before}");
     assert_eq!(
