@@ -87,6 +87,24 @@ void main() {
     await close(tester);
   });
 
+  testWidgets('a single chat shows how long its cache lives', (tester) async {
+    // The Host puts it beside the live state, not into it.
+    final host = Host()
+      ..cache = {
+        'expiresAt': DateTime.now()
+            .toUtc()
+            .add(const Duration(minutes: 42, seconds: 50))
+            .toIso8601String(),
+        'basis': 'estimated',
+        'contextTokens': 186000,
+        'keeping': true,
+      };
+    await tester.pumpWidget(chat(host));
+    await wait(tester);
+    expect(find.text('~42 min · 186k'), findsOneWidget);
+    await close(tester);
+  });
+
   testWidgets('a suggestion is written with Tab or Right and never sent', (
     tester,
   ) async {

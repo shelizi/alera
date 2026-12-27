@@ -4026,7 +4026,7 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
           ),
         ),
         ManagementContextRing(usage: _status['usage']),
-        if (ManagementCache.fromJson(_status['cache']) case final cache?)
+        if (ManagementCache.fromJson(_view['cache']) case final cache?)
           Flexible(
             child: ManagementCacheTime(cache: cache, sized: !_mobile),
           ),

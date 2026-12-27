@@ -24,6 +24,9 @@ class Host {
   final prompts = <String>[];
   final requests = <(String, ManagementJson)>[];
   final live = <String, Object?>{};
+
+  /// What the Host says of the cache of this conversation.
+  Object? cache;
   int epoch = 0;
 
   /// Answers of a test, by method.
@@ -56,6 +59,7 @@ class Host {
     },
     'canResume': true,
     'recoveryRequired': false,
+    'cache': ?cache,
   };
 
   void say(String text) => events.add({
