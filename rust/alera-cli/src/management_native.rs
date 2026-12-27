@@ -22,10 +22,13 @@ mod claude_tools;
 mod codex;
 mod codex_approvals;
 mod codex_items;
+mod ledger;
+mod plain;
 #[cfg(test)]
 mod tests;
 
-pub(crate) use bridge::{connect, Bridge};
+pub(crate) use bridge::{connect, reconnect, Bridge, Connect, Kept};
+pub(crate) use ledger::{Ledger, Progress};
 
 const VERSION_TIMEOUT: Duration = Duration::from_secs(10);
 /// Where a tested connection reports its kind of sign-in.
@@ -35,6 +38,9 @@ pub(crate) const SUGGEST: &str = "alera/suggest";
 /// The stop reason of a message that became part of the turn before it.
 pub(crate) const JOINED: &str = "alera/joined";
 const MAX_TEXT: usize = 64 * 1024;
+/// Requests of a Host that ended may still be answered. The next Host leaves
+/// this many numbers out, so it never takes such an answer for its own.
+pub(crate) const STRAY_REQUESTS: u64 = 1000;
 
 /// What a translator wants to happen after one message.
 #[derive(Default)]
@@ -85,6 +91,9 @@ trait Translator: Send {
     fn probe(&mut self);
     /// The program ended. Requests still open must be refused.
     fn ended(&mut self, out: &mut Outbox);
+    /// Everything it knows, for the Host that takes over.
+    fn save(&self) -> Value;
+    fn restored(&mut self) {}
 }
 
 fn translator(provider: ManagementProvider, version: &str) -> Option<Box<dyn Translator>> {
@@ -93,6 +102,25 @@ fn translator(provider: ManagementProvider, version: &str) -> Option<Box<dyn Tra
         ManagementProvider::Codex => Some(Box::new(codex::Codex::new(version))),
         _ => None,
     }
+}
+
+fn restore(
+    provider: ManagementProvider,
+    connection: ManagementConnection,
+    saved: Value,
+) -> Option<Box<dyn Translator>> {
+    let mut translator: Box<dyn Translator> = match (connection, provider) {
+        (ManagementConnection::Acp, _) => Box::new(plain::Plain::new(provider)),
+        (_, ManagementProvider::Claude) => {
+            Box::new(serde_json::from_value::<claude::Claude>(saved).ok()?)
+        }
+        (_, ManagementProvider::Codex) => {
+            Box::new(serde_json::from_value::<codex::Codex>(saved).ok()?)
+        }
+        _ => return None,
+    };
+    translator.restored();
+    Some(translator)
 }
 
 /// `sign_in` tells who bills the work: "subscription", "usage" or "provider".

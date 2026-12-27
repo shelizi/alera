@@ -2,7 +2,7 @@
 //! only the authenticated desktop owner can consume an exact reviewed action.
 use crate::management_settings::ReviewedChange;
 use alera_core::runtime::{Workspace, WorkspaceStatus};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::{
     collections::VecDeque,
@@ -14,7 +14,7 @@ const DELIVERY_TTL: Duration = Duration::from_secs(60);
 const MAX_RECORDS: usize = 32;
 const MAX_PENDING: usize = 8;
 
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct WorkspaceTarget {
     pub workspace_id: String,
@@ -50,12 +50,12 @@ impl WorkspaceTarget {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct ResumeTarget {
     pub workspace: WorkspaceTarget,
     pub provider: String,
-    #[serde(skip_serializing)]
+    #[serde(skip)]
     pub account_id: String,
     #[serde(rename = "accountId")]
     pub account_key: String,
@@ -67,7 +67,7 @@ pub(crate) struct ResumeTarget {
 }
 
 /// A configured Agent that is started for one task in an exact workspace.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct WorkerTarget {
     pub workspace: WorkspaceTarget,
@@ -77,7 +77,7 @@ pub(crate) struct WorkerTarget {
     pub profile_name: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct AgentInputTarget {
     pub workspace: WorkspaceTarget,
@@ -90,7 +90,7 @@ pub(crate) struct AgentInputTarget {
 }
 
 /// Exact live Terminal identity with any observed Agent state.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct TerminalInputTarget {
     pub workspace: WorkspaceTarget,
@@ -103,7 +103,7 @@ pub(crate) struct TerminalInputTarget {
     pub state_started_at: Option<chrono::DateTime<chrono::Utc>>,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) enum TerminalInputMode {
     Type,
@@ -111,7 +111,7 @@ pub(crate) enum TerminalInputMode {
     Interrupt,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(
     tag = "kind",
     rename_all = "camelCase",
@@ -144,7 +144,7 @@ pub(crate) enum ManagementAction {
     },
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 enum Phase {
     Pending,
     Applying,
@@ -233,7 +233,74 @@ pub(crate) enum Outcome {
     Uncertain(Value),
 }
 
+/// An entry for the next Host, whose clock starts anew.
+#[derive(Serialize, Deserialize)]
+pub(crate) struct SavedAction {
+    id: String,
+    turn: String,
+    action: ManagementAction,
+    created_ago_ms: u64,
+    phase: Phase,
+    result: Option<Value>,
+    automatic: Option<bool>,
+}
+
 impl ActionBook {
+    pub(crate) fn save(&self) -> Vec<SavedAction> {
+        let entries = self.entries.iter();
+        entries
+            .map(|e| SavedAction {
+                id: e.id.clone(),
+                turn: e.turn.clone(),
+                action: e.action.clone(),
+                created_ago_ms: e.created.elapsed().as_millis() as u64,
+                phase: e.phase,
+                result: e.result.clone(),
+                automatic: e.authorization_source.map(|s| s == "automaticMcp"),
+            })
+            .collect()
+    }
+
+    /// An open question can still be answered. What was being done when the
+    /// Host ended may have happened, so it is never done again.
+    pub(crate) fn restore(saved: Vec<SavedAction>) -> Self {
+        let now = Instant::now();
+        let entries = saved.into_iter().map(|saved| {
+            let interrupted = matches!(saved.phase, Phase::Applying | Phase::Queued);
+            // The account of a resumed session is not part of what was saved.
+            let incomplete = saved.phase == Phase::Pending
+                && matches!(saved.action, ManagementAction::ResumeSession { .. });
+            let age = Duration::from_millis(saved.created_ago_ms);
+            let created = now.checked_sub(age);
+            Entry {
+                id: saved.id,
+                turn: saved.turn,
+                action: saved.action,
+                created: created.unwrap_or(now),
+                queued_at: None,
+                phase: if interrupted {
+                    Phase::Uncertain
+                } else if incomplete || created.is_none() && saved.phase == Phase::Pending {
+                    Phase::Expired
+                } else {
+                    saved.phase
+                },
+                result: if interrupted {
+                    Some(json!({"message":"Alera was replaced meanwhile. Inspect the target before retrying.",
+                        "verifyBeforeRetry":true,"agentCompleted":false}))
+                } else {
+                    saved.result
+                },
+                authorization_source: saved
+                    .automatic
+                    .map(|yes| if yes { "automaticMcp" } else { "userReview" }),
+            }
+        });
+        Self {
+            entries: entries.collect(),
+        }
+    }
+
     fn expire(&mut self) {
         for e in &mut self.entries {
             if e.phase == Phase::Pending && e.created.elapsed() >= TTL {

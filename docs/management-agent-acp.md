@@ -32,6 +32,18 @@ A status contains `turnElapsedMs` while a turn exists and `null` otherwise, and 
 
 Bots live in the Host. `bots` returns `{revision, bots, schedules}` and `saveBots` replaces the Bots when `expectedRevision` matches, otherwise it fails with `management_bots_revision_conflict`. `createBotSession` creates a chat reserved by a Bot together with its instructions. `saveBotSchedule`, `deleteBotSchedule` and `runBotSchedule` return the whole document, and a schedule never changes `revision`. `switchAgent` continues a stopped or idle chat with another Agent. The next message brings a summary made by the Host (open workers with their reports and the last messages) and points at a file with the whole conversation. The model and mode chosen for each Agent are kept per chat and come back when it is chosen again. What each Agent offers to choose from is remembered in `management-agent-options` when it runs (`known_options.rs`), so `roomLeadOptions` can list the models of the lead and `setRoomLeadOption` can choose one while its Agent is not running. With `load: true` an Agent that never ran is started without a message. Changing the Agent and taking a message back give the provider session up, so the Host allows it one second to close instead of ten. Every change is announced with `managementBotsChanged`. The same methods exist under `mobile.management.` and are advertised to phones as `mobileManagementBotsV1`. All of this is additive.
 
+### Bots Outlive The Host
+
+A conversation goes on when the Host process is replaced or crashes. Its program is a child of a small process of its own, the Worker (`alera __alera-bot-worker`, `rust/alera-cli/src/bot_worker.rs`), and not of the Host.
+
+- The Worker does not understand what it carries. It holds the numbered lines of the program that the Host has not finished with, and a snapshot only the Host can read. The Host changes both with one `Commit`, which also carries what the Agent is told, so a Host that ends at any moment loses nothing and repeats nothing towards the Agent. Everything that knows the vendor stays in the Host, so a new version also uses its new translation.
+- The snapshot (`management_native/ledger.rs`, `management_agent/keeping.rs`) holds the turn, waiting messages, open questions, reviewed actions, the model choice and events not saved yet. The generation stays the same, so apps and the management MCP do not see another conversation. It has a format number. A Host that cannot read it closes the program, and the conversation opens again with its next message.
+- At startup the Host takes over the Bots before it delivers messages or wakes. A question is never answered by the interruption: it is shown again, also when an answer was clicked but not sent. An action that was being applied becomes `uncertain`.
+- `serve-management` waits up to 45 seconds for the next Host. When a Host ended after a request was sent, only tools marked as read-only are asked again. For any other the Agent is told that the outcome is unknown.
+- Without a Host, an idle program ends after 30 minutes and a working one after two hours without output. 64 MiB of unread output make the program wait; nothing is dropped.
+- Every deliberate end still ends the program: closing the conversation, a normal Host stop or restart, and the idle limit above. The registry `bot-workers` in the runtime directory holds process ids, port and a token for the Worker, private to the user. The snapshot, which contains the management MCP token, is only in memory.
+- `ALERA_BOT_WORKER_PROCESS=0` starts programs as children of the Host again. Probes, Vibe account reading and the unscoped conversation always do.
+
 ### Workers of Bots
 
 `alera.propose_worker` in a chat of a Bot stores an assignment before the Agent starts. Its ID is the action ID, so one approval never starts two workers. The states are `preparing`, `running`, `needsInput`, `reported`, `accepted`, `failed`, `lost`, `stopped` and `uncertain`. Only status Hooks of the exact Terminal and conversation change a running assignment. A new worker counts as waiting until its Agent says that it works, because a question before the first turn reaches no Hook. After one minute it becomes `needsInput`.
@@ -692,9 +704,9 @@ eight resident named runs, and up to 4096 history events or 8 MiB of retained
 history per session. Checkpoint live events every 750 ms in bounded batches,
 including prompt text, assistant text, tool summaries and action result
 events. Native replay is excluded from saved history. Tool input, output and changed files are saved apart from it, see below.
-Explicit stop/normal exit attempt a final flush. An abrupt Host crash can
-lose uncheckpointed events; durable mutation receipts and crash recovery
-reconciliation still need further acceptance work.
+Explicit stop/normal exit attempt a final flush. After an abrupt Host crash the next
+Host takes unsaved events from the Worker of the conversation. Without a Worker
+they can be lost.
 
 - A persistent Alera management session ID is independent of the provider's
   native ACP session ID and the live generation. Each session stores its

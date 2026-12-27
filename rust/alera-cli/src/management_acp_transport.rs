@@ -1,15 +1,20 @@
 //! Local ACP stdio connection. Deliberately independent of PTY and UI lifecycle.
-use crate::management_native::{self, Bridge, Launch, SIGN_IN};
+use crate::bot_worker::{Attached, WorkerLink};
+use crate::management_native::{
+    self, Bridge, Connect, Kept, Launch, Ledger, Progress, SIGN_IN, STRAY_REQUESTS,
+};
 use alera_core::management_acp::{
     self as acp, Incoming, ManagementConfigOption, ManagementConnection, ManagementProvider,
     NegotiatedCapabilities, StdioMcpServer,
 };
+use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::{
     collections::{BTreeMap, VecDeque},
     io,
     path::Path,
     process::Stdio,
+    sync::Arc,
     time::Duration,
 };
 use tokio::{
@@ -56,6 +61,8 @@ pub struct AcpWire<R, W> {
     writer: W,
     partial: Vec<u8>,
     failed: bool,
+    /// Whole messages of each side, to tell a kept conversation how far it is.
+    progress: Progress,
 }
 
 impl<R: AsyncRead + Unpin, W: AsyncWrite + Unpin> AcpWire<R, W> {
@@ -65,6 +72,7 @@ impl<R: AsyncRead + Unpin, W: AsyncWrite + Unpin> AcpWire<R, W> {
             writer,
             partial: Vec::new(),
             failed: false,
+            progress: Progress::default(),
         }
     }
 
@@ -82,6 +90,7 @@ impl<R: AsyncRead + Unpin, W: AsyncWrite + Unpin> AcpWire<R, W> {
         self.failed = true;
         self.writer.write_all(&bytes).await?;
         self.writer.flush().await?;
+        self.progress.sent += 1;
         self.failed = false;
         Ok(())
     }
@@ -117,6 +126,7 @@ impl<R: AsyncRead + Unpin, W: AsyncWrite + Unpin> AcpWire<R, W> {
             if newline.is_some() {
                 let decoded = acp::decode(&self.partial);
                 self.partial.clear();
+                self.progress.received += 1;
                 if decoded.is_err() {
                     self.failed = true;
                 }
@@ -165,6 +175,32 @@ pub struct AcpSession<R, W> {
     /// Whether this Agent is asked what the user may write next.
     suggests: bool,
     suggestion: u64,
+    ledger: Option<Arc<Ledger>>,
+    /// Requests of the Host before this one, whose answers mean nothing now.
+    strays: std::ops::Range<u64>,
+}
+
+/// A conversation as the next Host needs it.
+#[derive(Serialize, Deserialize)]
+struct SavedSession {
+    next_id: u64,
+    capabilities: NegotiatedCapabilities,
+    session_id: Option<String>,
+    config_options: Vec<ManagementConfigOption>,
+    legacy_model: Option<ManagementConfigOption>,
+    prompt_id: Option<u64>,
+    waiting: VecDeque<u64>,
+    cancelling: bool,
+    pending_permissions: Vec<(Value, Value)>,
+    suggests: bool,
+    suggestion: u64,
+}
+
+#[derive(Serialize, Deserialize)]
+struct Saved {
+    session: SavedSession,
+    /// Of the owner of the conversation.
+    owner: Value,
 }
 
 /// Its answer is optional, so it must not be mistaken for that of a request.
@@ -200,7 +236,56 @@ impl<R: AsyncRead + Unpin, W: AsyncWrite + Unpin> AcpSession<R, W> {
             failed: false,
             suggests: false,
             suggestion: 0,
+            ledger: None,
+            strays: 0..0,
         })
+    }
+
+    pub(crate) fn ledger(&self) -> Option<Arc<Ledger>> {
+        self.ledger.clone()
+    }
+
+    pub(crate) fn suggests(&self) -> bool {
+        self.suggests
+    }
+
+    pub(crate) fn progress(&self) -> Progress {
+        self.wire.progress
+    }
+
+    pub(crate) fn pending_permission_ids(&self) -> Vec<Value> {
+        let pending = self.pending_permissions.iter();
+        pending.map(|(id, _)| id.clone()).collect()
+    }
+
+    /// How many messages the Agent has: the one it works on and those waiting.
+    pub(crate) fn open_prompts(&self) -> (bool, usize) {
+        (self.prompt_id.is_some(), self.waiting.len())
+    }
+
+    /// Everything up to here, with the state of the owner, survives the Host.
+    /// Call it only after every received message was handled.
+    pub(crate) async fn keep(&self, busy: bool, owner: Value) {
+        let Some(ledger) = self.ledger.as_ref().filter(|_| !self.failed) else {
+            return;
+        };
+        let saved = Saved {
+            session: SavedSession {
+                next_id: self.next_id,
+                capabilities: self.capabilities.clone(),
+                session_id: self.session_id.clone(),
+                config_options: self.config_options.clone(),
+                legacy_model: self.legacy_model.clone(),
+                prompt_id: self.prompt_id,
+                waiting: self.waiting.clone(),
+                cancelling: self.cancelling,
+                pending_permissions: self.pending_permissions.clone(),
+                suggests: self.suggests,
+                suggestion: self.suggestion,
+            },
+            owner,
+        };
+        ledger.keep(self.wire.progress, busy, json!(saved)).await;
     }
 
     fn request_id(&mut self) -> Result<u64, AcpError> {
@@ -632,6 +717,8 @@ impl<R: AsyncRead + Unpin, W: AsyncWrite + Unpin> AcpSession<R, W> {
                     .filter(|text| newest && text.is_string())
                     .map(|text| AcpEvent::Update(suggestion_update(&text))));
             }
+            Incoming::Response { id, .. }
+                if id.as_u64().is_some_and(|id| self.strays.contains(&id)) => {}
             Incoming::Response { id, result } => {
                 if let Some(at) = self.waiting.iter().position(|w| json!(w) == id) {
                     self.waiting.remove(at);
@@ -858,29 +945,84 @@ impl AcpProcess {
         cwd: &Path,
         version: &str,
         probe: bool,
+        kept: Option<Kept>,
     ) -> Result<Self, AcpError> {
-        if launch.connection == ManagementConnection::Acp {
+        if launch.connection == ManagementConnection::Acp && kept.is_none() {
             return Self::spawn(provider, &launch.executable, cwd, version).await;
         }
         if !launch.executable.is_absolute() || !cwd.is_absolute() || !cwd.is_dir() {
             return Err(AcpError::InvalidLaunch);
         }
-        let (stream, bridge) = management_native::connect(
+        let connected = management_native::connect(Connect {
             provider,
-            launch.executable.clone(),
-            cwd.to_owned(),
+            connection: launch.connection,
+            executable: launch.executable.clone(),
+            cwd: cwd.to_owned(),
             version,
             probe,
-        )?;
-        let (reader, writer) = tokio::io::split(stream);
+            kept: kept.clone(),
+        })?;
+        let (reader, writer) = tokio::io::split(connected.stream);
         let (reader, writer): (AgentReader, AgentWriter) = (Box::new(reader), Box::new(writer));
         let mut session = AcpSession::initialize(AcpWire::new(reader, writer), version).await?;
         session.provider = Some(provider);
-        session.native = true;
+        session.native = launch.connection == ManagementConnection::Native;
+        session.ledger = kept.map(|_| connected.ledger);
         Ok(Self {
             session,
-            owner: Owner::Native(bridge),
+            owner: Owner::Native(connected.bridge),
         })
+    }
+
+    /// Goes on with a program that ran while the Host was replaced. Returns
+    /// what the owner of the conversation kept, or the link when it cannot be
+    /// continued, so the program can be closed.
+    pub(crate) fn resume(
+        attached: Attached,
+    ) -> Result<(Self, ManagementConnection, Value), WorkerLink> {
+        let known = || {
+            let restored = Ledger::restore(&attached.snapshot, attached.link.sender.clone())?;
+            let saved: Saved = serde_json::from_value(restored.above.clone()).ok()?;
+            let next_id = saved.session.next_id.checked_add(STRAY_REQUESTS)?;
+            Some((restored, saved, next_id))
+        };
+        let Some((restored, saved, next_id)) = known() else {
+            return Err(attached.link);
+        };
+        let Saved {
+            session: saved,
+            owner,
+        } = saved;
+        let connected = management_native::reconnect(restored.ledger, attached.link);
+        let (reader, writer) = tokio::io::split(connected.stream);
+        let (reader, writer): (AgentReader, AgentWriter) = (Box::new(reader), Box::new(writer));
+        let mut wire = AcpWire::new(reader, writer);
+        wire.progress = restored.progress;
+        let session = AcpSession {
+            wire,
+            next_id,
+            capabilities: saved.capabilities,
+            initialization: Value::Null,
+            session_id: saved.session_id,
+            provider: Some(restored.provider),
+            config_options: saved.config_options,
+            legacy_model: saved.legacy_model,
+            prompt_id: saved.prompt_id,
+            waiting: saved.waiting,
+            cancelling: saved.cancelling,
+            pending_permissions: saved.pending_permissions,
+            native: restored.connection == ManagementConnection::Native,
+            failed: false,
+            suggests: saved.suggests,
+            suggestion: saved.suggestion,
+            ledger: Some(connected.ledger),
+            strays: saved.next_id..next_id,
+        };
+        let process = Self {
+            session,
+            owner: Owner::Native(connected.bridge),
+        };
+        Ok((process, restored.connection, owner))
     }
 
     /// EOF gives the adapter time to persist its native conversation. Drain
@@ -937,7 +1079,7 @@ pub(crate) async fn probe_initialized_adapter(
     launch: &Launch,
     cwd: &Path,
 ) -> Value {
-    match AcpProcess::launch(provider, launch, cwd, env!("CARGO_PKG_VERSION"), true).await {
+    match AcpProcess::launch(provider, launch, cwd, env!("CARGO_PKG_VERSION"), true, None).await {
         Ok(process) => {
             let caps = process.session.capabilities.clone();
             let sign_in = process.session.initialization["_meta"][SIGN_IN].clone();

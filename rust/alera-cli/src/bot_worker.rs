@@ -20,9 +20,9 @@ use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 mod link;
 mod process;
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
 
-pub(crate) use link::{attach, launch, Attached, FromProgram, WorkerLink};
+pub(crate) use link::{attach, close, launch, Attached, FromProgram, WorkerLink, WorkerSender};
 
 pub(crate) const WORKER_ARGUMENT: &str = "__alera-bot-worker";
 pub(crate) const STOP_ARGUMENT: &str = "__alera-stop-bot-workers";
@@ -242,6 +242,13 @@ pub(crate) fn surviving(runtime: &Path) -> Vec<WorkerRecord> {
 /// False when a Worker still runs. Blocks for a few seconds at most.
 pub(crate) fn end_worker(runtime: &Path, session: &str) -> bool {
     let path = record_path(runtime, session);
+    // One that was just told to end first ends its program, then its record.
+    let deadline = Instant::now() + Duration::from_secs(2);
+    while Instant::now() < deadline
+        && matches!(WorkerRecord::read(&path), Ok(Some(record)) if record.is_alive())
+    {
+        std::thread::sleep(Duration::from_millis(50));
+    }
     match WorkerRecord::read(&path) {
         Ok(Some(record)) if record.is_alive() && !record.end() => return false,
         Ok(None) => return true,

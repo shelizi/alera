@@ -1,5 +1,6 @@
 //! Bounded, turn-local ACP tool-call evidence for permission review.
 //! The original request remains authoritative for the wire response.
+use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -95,7 +96,7 @@ fn details(value: &Value) -> bool {
         && serde_json::to_string_pretty(value).is_ok_and(|s| s.len() <= MAX_CALL_BYTES)
 }
 
-#[derive(Default)]
+#[derive(Clone, Default, Serialize, Deserialize)]
 pub(crate) struct ToolReviewCache {
     calls: BTreeMap<String, Value>,
     poisoned: BTreeSet<String>,

@@ -1,0 +1,284 @@
+use super::*;
+use crate::bot_worker::tests::abandon;
+
+/// An ACP adapter that writes down every message it gets.
+const ADAPTER: &str = r#"
+const fs = require('fs'), path = require('path');
+const log = path.join(__dirname, 'seen.txt');
+const say = m => process.stdout.write(JSON.stringify({jsonrpc:'2.0', ...m}) + '\n');
+const words = text => say({method:'session/update', params:{sessionId:'s',
+  update:{sessionUpdate:'agent_message_chunk', content:{type:'text', text}}}});
+let asking = null;
+require('readline').createInterface({input: process.stdin}).on('line', line => {
+  const m = JSON.parse(line);
+  if (m.method === 'initialize') return say({id:m.id, result:{protocolVersion:1, agentCapabilities:{loadSession:true}}});
+  if (m.method === 'session/new') return say({id:m.id, result:{sessionId:'s'}});
+  if (m.method === 'session/load') { fs.appendFileSync(log, 'load\n'); return say({id:m.id, result:{}}); }
+  if (m.method === 'session/prompt') {
+    const text = m.params.prompt[0].text;
+    fs.appendFileSync(log, text + '\n');
+    if (text.startsWith('count')) {
+      let n = 0;
+      const timer = setInterval(() => {
+        words(++n + ' ');
+        if (n === 40) { clearInterval(timer); say({id:m.id, result:{stopReason:'end_turn'}}); }
+      }, 40);
+      return;
+    }
+    if (text.startsWith('ask')) {
+      asking = m.id;
+      const toolCall = {toolCallId:'call', title:'Run it', kind:'execute', rawInput:{command:'ls'}};
+      say({method:'session/update', params:{sessionId:'s', update:{sessionUpdate:'tool_call', status:'pending', ...toolCall}}});
+      return say({id:'question', method:'session/request_permission', params:{sessionId:'s', toolCall,
+        options:[{optionId:'yes', name:'Allow', kind:'allow_once'}, {optionId:'no', name:'Reject', kind:'reject_once'}]}});
+    }
+    words('done: ' + text);
+    return say({id:m.id, result:{stopReason:'end_turn'}});
+  }
+  if (m.id === 'question') {
+    fs.appendFileSync(log, 'answer ' + m.result.outcome.optionId + '\n');
+    words('answered');
+    return say({id:asking, result:{stopReason:'end_turn'}});
+  }
+  if (m.id !== undefined) say({id:m.id, error:{code:-32601, message:'no'}});
+});
+"#;
+
+struct Fixture {
+    root: tempfile::TempDir,
+    store: RuntimeStore,
+    id: String,
+    executable: PathBuf,
+    folder: PathBuf,
+}
+
+impl Fixture {
+    async fn new() -> Option<Self> {
+        find_installed_program("node", &std::env::var_os("PATH")?)?;
+        let root = tempfile::tempdir().unwrap();
+        let tools = root.path().join("tools");
+        std::fs::create_dir(&tools).unwrap();
+        std::fs::write(tools.join("adapter.cjs"), ADAPTER).unwrap();
+        #[cfg(windows)]
+        let (name, script) = ("claude-agent-acp.cmd", "@node \"%~dp0adapter.cjs\"\r\n");
+        #[cfg(not(windows))]
+        let (name, script) = (
+            "claude-agent-acp",
+            "#!/bin/sh\nexec node \"$(dirname \"$0\")/adapter.cjs\"\n",
+        );
+        let executable = tools.join(name);
+        std::fs::write(&executable, script).unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&executable, std::fs::Permissions::from_mode(0o700)).unwrap();
+        }
+        let store = RuntimeStore::open(root.path()).await.unwrap();
+        let id = uuid::Uuid::new_v4().to_string();
+        store
+            .create_management_session(&id, ManagementProvider::Claude, "Test", true)
+            .await
+            .unwrap();
+        let folder = crate::management_bot_instructions::conversation_folder(root.path(), &id);
+        Some(Self {
+            root,
+            store,
+            id,
+            executable,
+            folder,
+        })
+    }
+
+    async fn record(&self) -> ManagementSessionRecord {
+        self.store
+            .management_session(&self.id)
+            .await
+            .unwrap()
+            .unwrap()
+    }
+
+    async fn start(&self) -> ManagementAgent {
+        let mut agent = ManagementAgent::default();
+        let store = self.store.clone();
+        let executable = Some(self.executable.clone());
+        let folder = self.folder.clone();
+        let record = self.record().await;
+        agent
+            .start_named(&record, store, executable, folder, || {})
+            .unwrap();
+        self.until(&agent, |status| status["phase"] == "ready").await;
+        agent
+    }
+
+    async fn until(&self, agent: &ManagementAgent, done: impl Fn(&Value) -> bool) -> Value {
+        for _ in 0..600 {
+            let status = agent.named_status(&self.id).unwrap();
+            assert_ne!(status["phase"], "failed", "{status}");
+            if done(&status) {
+                return status;
+            }
+            tokio::time::sleep(Duration::from_millis(25)).await;
+        }
+        panic!("{}", agent.named_status(&self.id).unwrap());
+    }
+
+    /// Ends one Host without a word and lets the next one take over.
+    async fn replace_host(&self, agent: ManagementAgent, pause: Duration) -> ManagementAgent {
+        abandon(&self.id);
+        drop(agent);
+        tokio::time::sleep(pause).await;
+        let attached = bot_worker::attach(self.root.path(), &self.id)
+            .await
+            .unwrap()
+            .expect("the Bot went on");
+        let record = self.record().await;
+        let survivor = survivor(&record, &self.store, attached).await.unwrap();
+        let mut agent = ManagementAgent::default();
+        let (store, folder) = (self.store.clone(), self.folder.clone());
+        agent.take_over(&record, store, folder, survivor, || {});
+        agent
+    }
+
+    fn seen(&self) -> Vec<String> {
+        let log = self.root.path().join("tools").join("seen.txt");
+        let text = std::fs::read_to_string(log).unwrap_or_default();
+        text.lines().map(str::to_owned).collect()
+    }
+
+    /// The conversation as it is saved.
+    async fn history(&self) -> Vec<Value> {
+        let page = self.store.management_history_tail(&self.id, None, 128);
+        let page = page.await.unwrap();
+        let items = page["items"].as_array().unwrap();
+        let mut cursors: Vec<_> = items.iter().map(|i| i["cursor"].as_u64()).collect();
+        cursors.dedup();
+        assert_eq!(cursors.len(), items.len());
+        items.iter().map(|item| item["event"].clone()).collect()
+    }
+}
+
+fn said(events: &[Value]) -> String {
+    let words = events
+        .iter()
+        .filter(|e| e["update"]["sessionUpdate"] == "agent_message_chunk");
+    words
+        .filter_map(|e| e["update"]["content"]["text"].as_str())
+        .collect()
+}
+
+fn generation(status: &Value) -> &str {
+    status["generation"].as_str().unwrap()
+}
+
+#[tokio::test]
+async fn an_answer_goes_on_through_several_hosts_without_a_gap_or_a_repetition() {
+    let Some(fixture) = Fixture::new().await else {
+        return;
+    };
+    let mut agent = fixture.start().await;
+    let before = agent.named_status(&fixture.id).unwrap();
+    let token = state(&agent.named[&fixture.id].shared).mcp_token.clone();
+    let token = token.unwrap();
+    let turn = agent.prompt(generation(&before), "count".into()).unwrap()["turnId"].clone();
+    for pause in [200, 0, 350] {
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        agent = fixture
+            .replace_host(agent, Duration::from_millis(pause))
+            .await;
+        let status = agent.named_status(&fixture.id).unwrap();
+        assert_eq!(status["generation"], before["generation"]);
+        assert_eq!((&status["phase"], &status["turnId"]), (&json!("running"), &turn));
+        // The Agent keeps its way to the tools of Alera.
+        assert!(agent.authorize_mcp(generation(&before), &token, true));
+    }
+    fixture.until(&agent, |s| s["phase"] == "ready").await;
+    // The next message works as if nothing had happened.
+    agent.prompt(generation(&before), "again".into()).unwrap();
+    fixture
+        .until(&agent, |s| {
+            s["phase"] == "ready" && s["historySavedThroughCursor"] == s["latestCursor"]
+        })
+        .await;
+    let count: String = (1..=40).map(|n| format!("{n} ")).collect();
+    let events = fixture.history().await;
+    assert_eq!(said(&events), format!("{count}done: again"));
+    let ends = events.iter().filter(|e| e["kind"] == "promptFinished");
+    assert_eq!(ends.count(), 2);
+    assert_eq!(fixture.seen(), ["count", "again"]);
+    agent.shutdown().await;
+    assert!(bot_worker::surviving(fixture.root.path()).is_empty());
+}
+
+#[tokio::test]
+async fn an_open_question_waits_for_the_next_host_and_is_answered_once() {
+    let Some(fixture) = Fixture::new().await else {
+        return;
+    };
+    let agent = fixture.start().await;
+    // Nothing may be approved by itself.
+    let mut preferences = fixture.store.management_preferences().await.unwrap();
+    preferences.preferences.mcp_auto_approve = false;
+    fixture
+        .store
+        .compare_and_set_management_preferences(preferences.revision, preferences.preferences)
+        .await
+        .unwrap();
+    let before = agent.named_status(&fixture.id).unwrap();
+    agent.prompt(generation(&before), "ask".into()).unwrap();
+    let asked = fixture.until(&agent, |s| s["permissions"][0].is_object()).await;
+    // Until it is kept, a question comes again with another key.
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    let agent = fixture
+        .replace_host(agent, Duration::from_millis(300))
+        .await;
+    let status = agent.named_status(&fixture.id).unwrap();
+    assert_eq!(status["permissions"], asked["permissions"]);
+    assert_eq!(fixture.seen(), ["ask"]);
+    let key = status["permissions"][0]["key"].as_str().unwrap();
+    let turn = status["turnId"].as_str().unwrap();
+    agent
+        .permission(generation(&before), turn, key, Some("no".into()))
+        .unwrap();
+    fixture.until(&agent, |s| s["phase"] == "ready").await;
+    assert_eq!(fixture.seen(), ["ask", "answer no"]);
+    // Also right after it, the next Host knows that it was answered.
+    let mut agent = fixture.replace_host(agent, Duration::ZERO).await;
+    assert_eq!(
+        agent.named_status(&fixture.id).unwrap()["permissions"],
+        json!([])
+    );
+    agent.shutdown().await;
+    assert_eq!(fixture.seen(), ["ask", "answer no"]);
+}
+
+#[tokio::test]
+async fn a_bot_that_cannot_go_on_is_closed_and_opens_again() {
+    let Some(fixture) = Fixture::new().await else {
+        return;
+    };
+    let agent = fixture.start().await;
+    let status = agent.named_status(&fixture.id).unwrap();
+    agent.prompt(generation(&status), "one".into()).unwrap();
+    fixture.until(&agent, |s| s["phase"] == "ready").await;
+    abandon(&fixture.id);
+    drop(agent);
+    let mut attached = bot_worker::attach(fixture.root.path(), &fixture.id)
+        .await
+        .unwrap()
+        .unwrap();
+    let mut other: Value = serde_json::from_slice(&attached.snapshot).unwrap();
+    other["format"] = json!(999);
+    attached.snapshot = other.to_string().into_bytes();
+    let record = fixture.record().await;
+    assert!(survivor(&record, &fixture.store, attached).await.is_none());
+    // Nothing of it is left that could write to the same conversation.
+    let mut agent = fixture.start().await;
+    let status = agent.named_status(&fixture.id).unwrap();
+    assert_eq!(status["sessionId"], "s");
+    agent.prompt(generation(&status), "two".into()).unwrap();
+    fixture
+        .until(&agent, |s| s["phase"] == "ready" && s["latestCursor"].as_u64() >= Some(3))
+        .await;
+    assert_eq!(fixture.seen(), ["one", "load", "two"]);
+    agent.shutdown().await;
+}

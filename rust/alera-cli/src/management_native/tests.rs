@@ -1,13 +1,24 @@
 use super::*;
 use crate::management_permission_review::{management_auto_allow_once, ToolReviewCache};
 
-fn host(translator: &mut impl Translator, message: Value) -> Outbox {
+trait Saved: Translator + serde::Serialize + serde::de::DeserializeOwned {}
+impl<T: Translator + serde::Serialize + serde::de::DeserializeOwned> Saved for T {}
+
+/// Every step of every test goes through another Host.
+fn hand_over(translator: &mut impl Saved) {
+    let saved = serde_json::to_vec(&translator.save()).unwrap();
+    *translator = serde_json::from_slice(&saved).unwrap();
+}
+
+fn host(translator: &mut impl Saved, message: Value) -> Outbox {
+    hand_over(translator);
     let mut out = Outbox::default();
     translator.client(message, &mut out);
     out
 }
 
-fn program(translator: &mut impl Translator, message: Value) -> Outbox {
+fn program(translator: &mut impl Saved, message: Value) -> Outbox {
+    hand_over(translator);
     let mut out = Outbox::default();
     translator.agent(message, &mut out);
     out

@@ -6,6 +6,7 @@ use crate::{
     runtime_host_client::RuntimeHostRpcClient,
 };
 use serde_json::{json, Map, Value};
+use std::time::{Duration, Instant};
 
 const TOKEN_ENV: &str = "ALERA_MANAGEMENT_MCP_TOKEN";
 const GENERATION_ENV: &str = "ALERA_MANAGEMENT_MCP_GENERATION";
@@ -816,7 +817,13 @@ pub(crate) async fn dispatch(
                 .cloned()
                 .unwrap_or_else(|| json!({}));
             if shared_tool(name) {
-                let result = crate::mcp::execute_scoped_tool(name, &args, runtime, client, Some(auth)).await;
+                wait_for_host(runtime, client).await;
+                let mut result = crate::mcp::execute_scoped_tool(name, &args, runtime, client, Some(auth)).await;
+                let left = result.as_ref().is_err_and(|error| error == crate::mcp::HOST_LEFT);
+                if left && only_reads(name) {
+                    wait_for_host(runtime, client).await;
+                    result = crate::mcp::execute_scoped_tool(name, &args, runtime, client, Some(auth)).await;
+                }
                 let result = match result {
                     Ok(value) => json!({"content":[{"type":"text","text":value.to_string()}],"structuredContent":value,"isError":false}),
                     Err(error) => json!({"content":[{"type":"text","text":error}],"isError":true}),
@@ -843,6 +850,9 @@ pub(crate) async fn dispatch(
                 Ok(value) => {
                     json!({"content":[{"type":"text","text":value.to_string()}],"structuredContent":value,"isError":false})
                 }
+                Err(error) if error.to_string() == crate::mcp::HOST_LEFT => {
+                    json!({"content":[{"type":"text","text":crate::mcp::HOST_LEFT}],"isError":true})
+                }
                 Err(_) => {
                     json!({"content":[{"type":"text","text":"Management request rejected or Host unavailable. Refresh the exact management state before retrying; never assume a proposed action was applied."}],"isError":true})
                 }
@@ -853,7 +863,70 @@ pub(crate) async fn dispatch(
     Some(json!({"jsonrpc":"2.0","id":id,"result":result}))
 }
 
+/// The Agent can outlive the Host it was started by, so its tools wait for the
+/// next one. Below the shortest limit an Agent sets for a tool, 60 seconds.
+const NEXT_HOST: Duration = Duration::from_secs(45);
+const LOOK_AGAIN: Duration = Duration::from_millis(250);
+
+async fn wait_for_host(runtime: &RuntimeDirArgs, client: &mut Option<RuntimeHostRpcClient>) {
+    if let Some(open) = client.as_mut() {
+        if !open.is_closed().await {
+            return;
+        }
+        *client = None;
+    }
+    let deadline = Instant::now() + NEXT_HOST;
+    let directory = crate::runtime_dir(runtime);
+    while client.is_none() {
+        if let Ok(Some(connected)) = RuntimeHostRpcClient::connect(&directory).await {
+            *client = Some(connected);
+        } else if Instant::now() >= deadline {
+            return;
+        } else {
+            tokio::time::sleep(LOOK_AGAIN).await;
+        }
+    }
+}
+
+/// Only these may be asked again when a Host ended before it answered.
+fn only_reads(tool: &str) -> bool {
+    let tools = catalog();
+    let mut tools = tools["tools"].as_array().into_iter().flatten();
+    tools.any(|known| known["name"] == tool && known["annotations"]["readOnlyHint"] == true)
+}
+
 async fn call_host(
+    runtime: &RuntimeDirArgs,
+    auth: &Auth,
+    client: &mut Option<RuntimeHostRpcClient>,
+    method: &str,
+    tool: Option<&str>,
+    args: Option<&Value>,
+) -> anyhow::Result<Value> {
+    wait_for_host(runtime, client).await;
+    if client.is_none() {
+        anyhow::bail!("Alera is not running");
+    }
+    let answer = call_host_once(runtime, auth, client, method, tool, args).await;
+    if answer.is_ok() {
+        return answer;
+    }
+    if client.take().is_some() {
+        return answer;
+    }
+    if !tool.is_none_or(only_reads) {
+        anyhow::bail!(crate::mcp::HOST_LEFT);
+    }
+    wait_for_host(runtime, client).await;
+    let answer = call_host_once(runtime, auth, client, method, tool, args).await;
+    if answer.is_err() {
+        *client = None;
+    }
+    answer
+}
+
+/// Leaves no client when the Host ended meanwhile.
+async fn call_host_once(
     runtime: &RuntimeDirArgs,
     auth: &Auth,
     client: &mut Option<RuntimeHostRpcClient>,
@@ -873,7 +946,11 @@ async fn call_host(
         connected.request_value_with_deadline(method,&json!({"generation":auth.generation,"capability":auth.token.as_str(),"tool":tool,"arguments":args}), deadline).await
     }.await;
     if result.is_err() {
-        *client = None;
+        if let Some(open) = client.as_mut() {
+            if open.is_closed().await {
+                *client = None;
+            }
+        }
     }
     result
 }
@@ -881,6 +958,94 @@ async fn call_host(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::terminal_host::protocol;
+
+    /// A Host that ends right after it got a request, and the one after it.
+    /// Returns every request but the greetings.
+    async fn two_hosts(directory: std::path::PathBuf) -> Vec<Value> {
+        use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+        let mut asked = Vec::new();
+        for ends in [true, false] {
+            let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
+            let control = json!({
+                "protocolVersion": protocol::PROTOCOL_VERSION,
+                "port": listener.local_addr().unwrap().port(),
+                "token": "token",
+                "runtimeCapabilities": [protocol::RUNTIME_HOST_CAPABILITY,
+                    protocol::RUNTIME_HOST_BOOTSTRAP_CAPABILITY,
+                    protocol::RUNTIME_HOST_MANAGED_WORKSPACE_CAPABILITY],
+            });
+            std::fs::write(directory.join("runtime-host.json"), control.to_string()).unwrap();
+            let (socket, _) = listener.accept().await.unwrap();
+            let (read, mut write) = socket.into_split();
+            let mut lines = BufReader::new(read).lines();
+            while let Ok(Some(line)) = lines.next_line().await {
+                let request: Value = serde_json::from_str(&line).unwrap();
+                let greeting = request["type"] == "hello";
+                if !greeting {
+                    asked.push(request.clone());
+                    if ends {
+                        break;
+                    }
+                }
+                let answer = json!({"id": request["id"], "ok": true, "payload": {"answered": true}});
+                write.write_all(format!("{answer}\n").as_bytes()).await.unwrap();
+                if !greeting {
+                    return asked;
+                }
+            }
+            drop((lines, write));
+            tokio::time::sleep(Duration::from_millis(400)).await;
+        }
+        asked
+    }
+
+    async fn ask(tool: &str, arguments: Value) -> (Value, Vec<Value>) {
+        let directory = tempfile::tempdir().unwrap();
+        let hosts = tokio::spawn(two_hosts(directory.path().to_owned()));
+        let runtime = RuntimeDirArgs {
+            runtime_dir: Some(directory.path().to_str().unwrap().to_owned()),
+        };
+        let auth = Auth {
+            generation: uuid::Uuid::new_v4().to_string(),
+            token: zeroize::Zeroizing::new("a".repeat(64)),
+        };
+        let mut client = None;
+        let line = |tool: &str, arguments: &Value| {
+            json!({"jsonrpc":"2.0","id":1,"method":"tools/call",
+                "params":{"name":tool,"arguments":arguments}})
+            .to_string()
+        };
+        let first = line(tool, &arguments);
+        let answer = dispatch(&first, &runtime, &auth, &mut client, false).await;
+        if !only_reads(tool) {
+            // The next request finds the next Host by itself.
+            let read = line("alera.list_projects", &json!({}));
+            let next = dispatch(&read, &runtime, &auth, &mut client, false).await;
+            assert_eq!(next.unwrap()["result"]["isError"], false);
+        }
+        let asked = tokio::time::timeout(Duration::from_secs(5), hosts).await;
+        (answer.unwrap()["result"].clone(), asked.expect("both hosts were asked").unwrap())
+    }
+
+    #[tokio::test]
+    async fn a_read_is_asked_again_when_the_host_is_replaced() {
+        let (answer, asked) = ask("alera.list_projects", json!({})).await;
+        assert_eq!(answer["structuredContent"]["answered"], true, "{answer}");
+        assert_eq!(asked.len(), 2);
+        assert_eq!(asked[0]["payload"], asked[1]["payload"]);
+    }
+
+    #[tokio::test]
+    async fn a_change_is_never_sent_twice_when_the_host_is_replaced() {
+        let id = uuid::Uuid::new_v4().to_string();
+        let (answer, asked) = ask("alera.accept_assignment", json!({"assignmentId": id, "evidence": "Looked at it."})).await;
+        assert_eq!(answer["isError"], true);
+        assert_eq!(answer["content"][0]["text"], crate::mcp::HOST_LEFT);
+        assert_eq!(asked.len(), 2);
+        assert_eq!(asked[1]["payload"]["tool"], "alera.list_projects", "{asked:?}");
+    }
+
     #[test]
     fn management_navigation_schema_requires_explicit_workspace_without_changing_terminal_schema() {
         let unified = catalog();

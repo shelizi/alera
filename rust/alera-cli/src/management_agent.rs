@@ -27,6 +27,7 @@ mod bot_live_probe;
 pub(crate) mod attachments;
 pub(crate) mod handoff;
 mod joining;
+pub(crate) mod keeping;
 pub(crate) mod known_options;
 mod lifecycle;
 mod updates;
@@ -98,6 +99,7 @@ struct RetainedEvent {
     value: Value,
 }
 
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
 struct Permission {
     key: String,
     id: Value,
@@ -118,7 +120,7 @@ struct State {
     native_session_id: Option<String>,
     config_options: Vec<ManagementConfigOption>,
     config_change_pending: bool,
-    config_change_error: Option<&'static str>,
+    config_change_error: Option<std::borrow::Cow<'static, str>>,
     load_session: bool,
     mcp_token: Option<zeroize::Zeroizing<String>>,
     mcp_discovered: bool,
@@ -147,10 +149,14 @@ struct State {
     events: VecDeque<RetainedEvent>,
     event_bytes: usize,
     cursor: u64,
+    /// The last event the next Host would know. Only those are saved, so an
+    /// event cannot get another number after the Host was replaced.
+    kept_cursor: Option<u64>,
     last_activity: tokio::time::Instant,
     /// Stays open while nobody writes to it.
     kept: bool,
     started_at: std::time::SystemTime,
+    clock: keeping::Clock,
 }
 
 impl State {
@@ -192,9 +198,11 @@ impl State {
             events: VecDeque::new(),
             event_bytes: 0,
             cursor: 0,
+            kept_cursor: None,
             last_activity: tokio::time::Instant::now(),
             kept: false,
             started_at: std::time::SystemTime::now(),
+            clock: keeping::Clock::default(),
         }
     }
 
@@ -1342,7 +1350,8 @@ async fn run_process(
         .map_err(|_| AcpError::Failed)??;
         state(&shared).connection = Some(launch.connection);
         let mut process =
-            AcpProcess::launch(provider, &launch, &cwd, env!("CARGO_PKG_VERSION"), false).await?;
+            AcpProcess::launch(provider, &launch, &cwd, env!("CARGO_PKG_VERSION"), false,
+                keeping::kept(&cwd, persistence.as_ref())).await?;
         let result = async {
             let generation = state(&shared).generation.clone();
             let servers = management_mcp_servers(&shared, &cwd, provider)?;
@@ -1390,12 +1399,12 @@ async fn run_process(
                 let (confirmed, updates) = process.session.apply_preferred_management_mode().await?;
                 replay.extend(updates);
                 if !confirmed {
-                    state(&shared).config_change_error = Some(match provider {
+                    state(&shared).config_change_error = Some(std::borrow::Cow::Borrowed(match provider {
                         ManagementProvider::Devin => "Devin Smart mode is unavailable or not confirmed by the Agent.",
                         ManagementProvider::Antigravity => "Antigravity Auto mode is unavailable or not confirmed by the Agent.",
                         ManagementProvider::Vibe => "Mistral Vibe Ask mode is unavailable or not confirmed by the Agent.",
                         _ => "Preferred mode is unavailable or not confirmed by the Agent.",
-                    });
+                    }));
                 }
             }
             if let Some(p) = &persistence {
@@ -1436,35 +1445,52 @@ async fn run_process(
             .await
         }
         .await;
+        finish_process(&shared, process, &result).await;
+        result
+    }
+    .await;
+    settle_run(&shared, &result, persistence.as_ref()).await;
+}
+
+async fn finish_process(
+    shared: &Shared,
+    mut process: AcpProcess,
+    result: &Result<(), AcpError>,
+) {
         // Explicit Stop remains stopping until cleanup completes. An
         // unexpected failure closes admission immediately as before.
-        if state(&shared).phase != Phase::Stopping {
-            close_run_admission(&shared, &result);
+        if state(shared).phase != Phase::Stopping {
+            close_run_admission(shared, result);
         }
         let _ = timeout(Duration::from_secs(2), process.session.prepare_shutdown()).await;
-        let grace = if state(&shared).discarded {
+        let grace = if state(shared).discarded {
             ACP_DISCARD_GRACE
         } else {
             ACP_SHUTDOWN_GRACE
         };
         let outcome = process.shutdown_gracefully(grace).await;
         {
-            let mut s = state(&shared);
+            let mut s = state(shared);
             s.shutdown_outcome = Some(outcome.map_or("unconfirmed", |outcome| outcome.wire()));
         }
-        result
-    }
-    .await;
-    close_run_admission(&shared, &result);
-    if let Some(p) = &persistence {
-        let _ = flush_history(&shared, p).await;
-        updates::save_details(&shared, p).await;
+}
+
+async fn settle_run(
+    shared: &Shared,
+    result: &Result<(), AcpError>,
+    persistence: Option<&SessionPersistence>,
+) {
+    close_run_admission(shared, result);
+    state(shared).kept_cursor = None;
+    if let Some(p) = persistence {
+        let _ = flush_history(shared, p).await;
+        updates::save_details(shared, p).await;
     }
 }
 
 fn revoke_run_admission(s: &mut State) {
     if s.config_change_pending {
-        s.config_change_error = Some("Configuration change outcome is unknown.");
+        s.config_change_error = Some("Configuration change outcome is unknown.".into());
     }
     s.config_change_pending = false;
     s.config_options.clear();
@@ -1582,10 +1608,12 @@ async fn checkpoint_history(shared: &Shared, p: &SessionPersistence) -> Result<b
     let _gate = p.gate.lock().await;
     let (generation, next, events) = {
         let s = state(shared);
-        if !s.native_bound || s.saved_cursor == s.cursor {
+        let known = s.kept_cursor.unwrap_or(s.cursor);
+        if !s.native_bound || s.saved_cursor >= known {
             return Ok(false);
         }
-        let page = s.page(s.saved_cursor, 64).map_err(|_| AcpError::Storage)?;
+        let limit = (known - s.saved_cursor).min(64) as usize;
+        let page = s.page(s.saved_cursor, limit).map_err(|_| AcpError::Storage)?;
         let next = page["nextCursor"].as_u64().ok_or(AcpError::Storage)?;
         let mut events = Vec::new();
         if page["historyGap"] == true {
@@ -1621,7 +1649,7 @@ async fn checkpoint_history(shared: &Shared, p: &SessionPersistence) -> Result<b
     }
     s.saved_cursor = s.saved_cursor.max(next);
     s.history_error = false;
-    Ok(s.saved_cursor < s.cursor)
+    Ok(s.saved_cursor < s.kept_cursor.unwrap_or(s.cursor))
 }
 
 async fn flush_history(shared: &Shared, p: &SessionPersistence) -> Result<(), AcpError> {
@@ -1698,15 +1726,21 @@ async fn drive<R: AsyncRead + Unpin, W: AsyncWrite + Unpin>(
     mut commands: mpsc::Receiver<Command>,
     persistence: Option<&SessionPersistence>,
 ) -> Result<(), AcpError> {
-    let mut cancelling_until: Option<tokio::time::Instant> = None;
+    let mut cancelling_until = (state(shared).phase == Phase::Cancelling)
+        .then(|| tokio::time::Instant::now() + CANCEL_TIMEOUT);
+    let ledger = session.ledger();
+    keeping::begin(shared, session).await?;
     let mut checkpoint = tokio::time::interval(CHECKPOINT_INTERVAL);
     checkpoint.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
     loop {
         if state(shared).phase == Phase::Stopping {
             return Ok(());
         }
+        keeping::follow(shared, session).await;
         tokio::select! {
+            ()=keeping::owes_input(ledger.as_deref())=>{}
             _=checkpoint.tick(), if persistence.is_some()=>{
+                keeping::keep(shared, session).await;
                 if let Some(p)=persistence {
                     let _=checkpoint_history(shared,p).await;
                     updates::save_details(shared,p).await;
@@ -1721,7 +1755,12 @@ async fn drive<R: AsyncRead + Unpin, W: AsyncWrite + Unpin>(
                             let s=state(shared);
                             if s.phase != Phase::Ready || !s.config_change_pending {continue}
                         }
-                        let (confirmed,updates)=match session.set_config_option(&config_id,&value).await {
+                        // Its answer comes before anything else, so there is
+                        // no state in between that could be kept.
+                        if let Some(ledger)=&ledger {ledger.set_direct(true);}
+                        let changed=session.set_config_option(&config_id,&value).await;
+                        if let Some(ledger)=&ledger {ledger.set_direct(false);}
+                        let (confirmed,updates)=match changed {
                             Ok(result)=>result,
                             Err(AcpError::InvalidState)=>(false,Vec::new()),
                             Err(error)=>return Err(error),
@@ -1735,7 +1774,7 @@ async fn drive<R: AsyncRead + Unpin, W: AsyncWrite + Unpin>(
                         s.config_options=session.config_options().to_vec();
                         if let Some(p)=persistence {known_options::remember(p,s.provider,s.config_options.clone(),false);}
                         s.config_change_pending=false;
-                        s.config_change_error=if confirmed {None}else{Some("Agent did not confirm the configuration change.")};
+                        s.config_change_error=if confirmed {None}else{Some("Agent did not confirm the configuration change.".into())};
                         for update in updates {
                             if !acp::is_management_config_update(&update) {
                                 if let Some(event)=s.digest(update,false) {s.push(event);}

@@ -18,13 +18,18 @@ pub(crate) enum FromProgram {
 
 type Frame = (u8, Vec<u8>, Vec<u8>, Vec<u8>);
 
+#[derive(Clone)]
+pub(crate) struct WorkerSender {
+    frames: mpsc::UnboundedSender<Frame>,
+    #[cfg(test)]
+    abandoned: std::sync::Arc<std::sync::atomic::AtomicBool>,
+}
+
 /// Dropping it ends the program, as dropping a child would. Only the end of
 /// the Host itself leaves the program running.
 pub(crate) struct WorkerLink {
     pub(crate) lines: mpsc::Receiver<FromProgram>,
-    frames: mpsc::UnboundedSender<Frame>,
-    #[cfg(test)]
-    abandoned: bool,
+    pub(crate) sender: WorkerSender,
 }
 
 pub(crate) struct Attached {
@@ -34,8 +39,12 @@ pub(crate) struct Attached {
     pub(crate) link: WorkerLink,
 }
 
-impl WorkerLink {
+impl WorkerSender {
     fn send(&self, kind: u8, parts: [Vec<u8>; 3]) {
+        #[cfg(test)]
+        if self.abandoned.load(std::sync::atomic::Ordering::Acquire) {
+            return;
+        }
         let [a, b, c] = parts;
         let _ = self.frames.send((kind, a, b, c));
     }
@@ -53,21 +62,11 @@ impl WorkerLink {
     pub(crate) fn close_input(&self) {
         self.send(CLOSE_INPUT, Default::default());
     }
-
-    /// What a Host that was killed leaves behind.
-    #[cfg(test)]
-    pub(crate) fn abandon(mut self) {
-        self.abandoned = true;
-    }
 }
 
 impl Drop for WorkerLink {
     fn drop(&mut self) {
-        #[cfg(test)]
-        if self.abandoned {
-            return;
-        }
-        self.send(DONE, Default::default());
+        self.sender.send(DONE, Default::default());
     }
 }
 
@@ -134,11 +133,26 @@ async fn connect(record: &WorkerRecord) -> io::Result<Attached> {
         snapshot,
         link: WorkerLink {
             lines: received,
-            frames,
-            #[cfg(test)]
-            abandoned: false,
+            sender: WorkerSender {
+                frames,
+                #[cfg(test)]
+                abandoned: tests::abandonable(&record.session_id),
+            },
         },
     })
+}
+
+/// Lets a program end by itself, so it can save its conversation.
+pub(crate) async fn close(mut link: WorkerLink) {
+    link.sender.close_input();
+    let ended = async {
+        while let Some(line) = link.lines.recv().await {
+            if matches!(line, FromProgram::Ended(_)) {
+                return;
+            }
+        }
+    };
+    let _ = timeout(Duration::from_secs(10), ended).await;
 }
 
 /// None when no Worker runs. An error means that one runs but does not answer.
@@ -239,7 +253,7 @@ pub(super) fn stop_all(runtime: &Path) -> i32 {
         let mut open = Vec::new();
         for record in &workers {
             if let Ok(attached) = connect(record).await {
-                attached.link.close_input();
+                attached.link.sender.close_input();
                 open.push(attached.link);
             }
         }

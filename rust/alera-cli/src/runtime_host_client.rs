@@ -454,6 +454,15 @@ impl RuntimeHostRpcClient {
     /// Like `request_value` but bounded by a client-side deadline. Used by
     /// wait-capable orchestration verbs so a vanished host cannot hang the
     /// CLI past the server-side wait timeout.
+    /// Whether the Host ended. Call it only between requests: a line that
+    /// arrived by itself meanwhile is dropped.
+    pub(crate) async fn is_closed(&mut self) -> bool {
+        match timeout(Duration::ZERO, self.reader.next_line()).await {
+            Err(_) | Ok(Ok(Some(_))) => false,
+            Ok(Ok(None) | Err(_)) => true,
+        }
+    }
+
     pub(crate) async fn request_value_with_deadline<P>(
         &mut self,
         request_type: &str,

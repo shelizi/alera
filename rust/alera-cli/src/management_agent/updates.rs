@@ -3,6 +3,7 @@
 use super::*;
 use alera_core::management_tool_detail::ManagementToolDetail;
 use alera_core::management_tool_summary::project_tool_update;
+use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 
 const MAX_COMMANDS: usize = 200;
@@ -13,7 +14,7 @@ pub(super) const SUGGESTION_WAIT: Duration = Duration::from_secs(12);
 const MAX_CALL_ID: usize = 512;
 const MAX_STARTUP_CALLS: usize = 64;
 
-#[derive(Default)]
+#[derive(Clone, Default, Serialize, Deserialize)]
 pub(super) struct Reported {
     commands: Value,
     plan: Value,
@@ -27,7 +28,7 @@ pub(super) struct Reported {
     startup_calls: BTreeSet<String>,
 }
 
-#[derive(Default)]
+#[derive(Clone, Default, Serialize, Deserialize)]
 struct Detail {
     detail: ManagementToolDetail,
     unsaved: bool,

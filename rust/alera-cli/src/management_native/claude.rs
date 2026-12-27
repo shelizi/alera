@@ -5,6 +5,7 @@ use super::{
     choices::{Choices, Model},
     claude_tools as tools, initialized, parts, Outbox, Part, Translator,
 };
+use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
@@ -29,6 +30,7 @@ const ARGUMENTS: [&str; 12] = [
 ];
 
 /// What an answer of Claude Code is for.
+#[derive(Serialize, Deserialize)]
 enum Asked {
     Initialize,
     Settings,
@@ -39,7 +41,7 @@ enum Asked {
     Nothing,
 }
 
-#[derive(Default)]
+#[derive(Default, Serialize, Deserialize)]
 struct Turn {
     request: Value,
     message: String,
@@ -47,12 +49,13 @@ struct Turn {
     spoke: bool,
 }
 
+#[derive(Serialize, Deserialize)]
 struct Question {
     input: Value,
     suggestions: Value,
 }
 
-#[derive(Default)]
+#[derive(Default, Serialize, Deserialize)]
 pub(super) struct Claude {
     asked: BTreeMap<String, Asked>,
     /// The request to open a conversation, until it is answered.
@@ -537,6 +540,10 @@ impl Claude {
 }
 
 impl Translator for Claude {
+    fn save(&self) -> Value {
+        json!(self)
+    }
+
     fn probe(&mut self) {
         self.probing = true;
     }

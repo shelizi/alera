@@ -189,6 +189,7 @@ mod bot_work_requests;
 mod bot_work_requests_tests;
 #[cfg(test)]
 mod bot_wake_queue_tests;
+mod bot_takeover;
 mod bot_worker_dispatch;
 mod bot_worker_tracking;
 mod bot_worker_watch;

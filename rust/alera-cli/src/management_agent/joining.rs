@@ -3,11 +3,13 @@
 //! turn, or as the next one. ACP has no such thing, so other Agents wait.
 use super::{json, state, Command, ManagementAgent, ManagerError, Phase, State};
 use alera_core::management_acp::{ManagementConnection, MAX_PROMPT_BYTES};
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 const MAX_WAITING: usize = 8;
 
 /// A message the program has, or is about to get, but did not read yet.
+#[derive(Clone, Serialize, Deserialize)]
 pub(super) struct Waiting {
     turn: String,
     text: String,

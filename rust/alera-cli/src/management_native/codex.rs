@@ -4,6 +4,7 @@ use super::{
     codex_approvals::{self, Approval},
     codex_items as items, initialized, line, parts, Outbox, Part, Translator,
 };
+use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
@@ -11,6 +12,7 @@ const REFUSED: i64 = -32603;
 const MAX_CALLS: usize = 512;
 
 /// What an answer of Codex is for.
+#[derive(Serialize, Deserialize)]
 enum Asked {
     Initialize { id: Value },
     Account { id: Value },
@@ -22,7 +24,7 @@ enum Asked {
 }
 
 /// The message Codex is working on.
-#[derive(Default)]
+#[derive(Default, Serialize, Deserialize)]
 struct Turn {
     request: Value,
     id: Option<String>,
@@ -30,6 +32,7 @@ struct Turn {
 }
 
 /// A message that came while Codex worked.
+#[derive(Serialize, Deserialize)]
 struct Waiting {
     request: Value,
     key: String,
@@ -37,6 +40,7 @@ struct Waiting {
     told: bool,
 }
 
+#[derive(Serialize, Deserialize)]
 pub(super) struct Codex {
     version: String,
     next: u64,
@@ -477,6 +481,14 @@ impl Codex {
 }
 
 impl Translator for Codex {
+    fn save(&self) -> Value {
+        json!(self)
+    }
+
+    fn restored(&mut self) {
+        self.next += super::STRAY_REQUESTS;
+    }
+
     fn probe(&mut self) {
         self.probing = true;
     }

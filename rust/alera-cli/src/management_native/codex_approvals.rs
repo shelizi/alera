@@ -1,8 +1,10 @@
 //! Questions of Codex that a person decides.
 use super::{codex_items, line};
+use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
 
+#[derive(Serialize, Deserialize)]
 pub(super) struct Approval {
     pub(super) call: Value,
     pub(super) options: Vec<Value>,

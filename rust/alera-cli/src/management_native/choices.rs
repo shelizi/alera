@@ -1,5 +1,6 @@
 //! The model and effort pickers, which both programs fill the same way.
 use super::select;
+use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
 /// "xhigh" reads as "Extra High", like in the profiles of terminal Agents.
@@ -13,7 +14,7 @@ fn effort_name(value: &str) -> String {
     })
 }
 
-#[derive(Default)]
+#[derive(Default, Serialize, Deserialize)]
 pub(super) struct Model {
     pub(super) id: String,
     pub(super) name: String,
@@ -23,7 +24,7 @@ pub(super) struct Model {
     pub(super) automatic: bool,
 }
 
-#[derive(Default)]
+#[derive(Default, Serialize, Deserialize)]
 pub(super) struct Choices {
     pub(super) models: Vec<Model>,
     pub(super) model: String,

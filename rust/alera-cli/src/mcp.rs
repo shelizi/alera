@@ -650,6 +650,9 @@ async fn scoped_identity(
     })
 }
 
+/// The Host ended before it answered, so what was asked may have happened.
+pub(crate) const HOST_LEFT: &str = "Alera was replaced before it answered. Check the current state before you try again; the request may have been carried out.";
+
 pub(crate) async fn execute_scoped_tool(
     name: &str,
     args: &Value,
@@ -661,6 +664,12 @@ pub(crate) async fn execute_scoped_tool(
     if result.is_err() {
         // A Host may have restarted. Reconnect on the next request; do not
         // automatically repeat it, even when later write tools are added.
+        if let Some(open) = client.as_mut() {
+            if open.is_closed().await {
+                *client = None;
+                return Err(HOST_LEFT.to_string());
+            }
+        }
         *client = None;
     }
     result

@@ -1,7 +1,7 @@
 #requires -Version 7.0
 <#
 .SYNOPSIS
-Replaces the running Alera Runtime Host with another build without closing its terminals.
+Replaces the running Alera Runtime Host with another build without closing its terminals and Bots.
 
 .DESCRIPTION
 Without -Apply this only checks and rehearses; nothing running is touched.
@@ -16,7 +16,7 @@ param(
     # Folder with the new Alera.exe. It must not be the folder of a build in use.
     [string]$NewBuild = (Join-Path $PSScriptRoot '..\..\build\windows\x64\runner\Release'),
     [switch]$Apply,
-    # Continue although Host work that is not a terminal would be interrupted.
+    # Continue although Host work that is neither a terminal nor a kept Bot would be interrupted.
     [switch]$InterruptOtherWork,
     [string]$RuntimeDir = (Join-Path $env:APPDATA 'dev.leynier\Alera\terminal_host'),
     [string]$BackupRoot = (Join-Path $env:LOCALAPPDATA 'Alera\host-switch-backups'),
@@ -61,6 +61,24 @@ function Get-LiveTerminal($all) {
     }
 }
 
+function Get-LiveBot($all) {
+    foreach ($file in Get-ChildItem (Join-Path $RuntimeDir 'bot-workers') -Filter *.json -ErrorAction Ignore) {
+        # The Host can remove a record at any moment.
+        $record = Get-Content -LiteralPath $file.FullName -Raw -ErrorAction Ignore | ConvertFrom-Json -ErrorAction Ignore
+        $worker = $all | Where-Object {
+            $record -and $_.ProcessId -eq $record.workerPid -and $_.CommandLine -match '__alera-bot-worker'
+        }
+        $program = $all | Where-Object { $record -and $_.ProcessId -eq $record.programPid }
+        if ($worker -and $program) {
+            [pscustomobject]@{ SessionId = $record.sessionId; Worker = $worker; Program = $program }
+        }
+    }
+}
+function Test-KeepsBot($file) {
+    # Hosts before 1.5.0 do not know these Workers and would start each Bot again.
+    [Text.Encoding]::Latin1.GetString([IO.File]::ReadAllBytes($file)).Contains('__alera-bot-worker')
+}
+
 $RuntimeDir = (Resolve-Path -LiteralPath $RuntimeDir).Path
 $NewBuild = (Resolve-Path -LiteralPath $NewBuild).Path
 $app = Join-Path $NewBuild 'Alera.exe'
@@ -77,12 +95,15 @@ if ($oldHost.Count -ne 1) { throw "Expected one running Host for $RuntimeDir, fo
 $oldHost = $oldHost[0]
 $oldExe = $oldHost.ExecutablePath
 $terminals = @(Get-LiveTerminal $all)
+$bots = @(Get-LiveBot $all)
+$keepsBots = Test-KeepsBot $newHost
 Write-Host "    Host $($oldHost.ProcessId): $oldExe"
 foreach ($terminal in $terminals) {
     Write-Host "    terminal $($terminal.SessionId.Substring(0, [Math]::Min(8, $terminal.SessionId.Length)))  $($terminal.Folder)"
 }
+foreach ($bot in $bots) { Write-Host "    Bot conversation $($bot.SessionId.Substring(0, 8))" }
 if ($terminals | Where-Object Schema -NE 2) { throw 'A terminal uses an unknown recovery format.' }
-$workerIds = @($terminals.Worker.ProcessId)
+$workerIds = @($terminals.Worker.ProcessId) + @(if ($keepsBots) { $bots.Worker.ProcessId })
 $other = @($all | Where-Object {
         $_.ParentProcessId -eq $oldHost.ProcessId -and $_.CreationDate -ge $oldHost.CreationDate -and
         $_.ProcessId -notin $workerIds -and $_.Name -ne 'conhost.exe'
@@ -132,7 +153,8 @@ if (-not $rehearsed) {
 Write-Host '    passed'
 
 if (-not $Apply) {
-    Write-Host "Ready: $($terminals.Count) terminals would be kept. Run again with -Apply to switch."
+    $keptBots = $keepsBots ? $bots.Count : 0
+    Write-Host "Ready: $($terminals.Count) terminals and $keptBots Bot conversations would be kept. Run again with -Apply to switch."
     Write-Host 'Save open editor files first: Alera windows are closed and reopened.'
     return
 }
@@ -149,6 +171,7 @@ if ($check.Count -ne 1 -or (Get-Identity $check[0]) -ne (Get-Identity $oldHost))
     throw 'The Host changed during the rehearsal. Nothing was changed.'
 }
 $terminals = @(Get-LiveTerminal $all)
+$bots = @(Get-LiveBot $all)
 $programs = @($terminals | ForEach-Object { Get-Descendant $all $_.Shell.ProcessId } | Where-Object Name -NE 'conhost.exe')
 $known = @($terminals.Worker.ProcessId)
 if ($all | Where-Object { $_.ParentProcessId -eq $oldHost.ProcessId -and $_.CommandLine -match '__pty-job-bootstrap|__alera-terminal-pty-worker' -and $_.ProcessId -notin $known }) {
@@ -173,6 +196,14 @@ if (-not $HostOnly) {
 # Ending only this process leaves the terminals running. Every graceful stop,
 # restart or update request makes the Host close them first.
 Stop-Process -Id $oldHost.ProcessId -Force
+if ($bots -and -not $keepsBots) {
+    # Two programs must not write to one conversation. These end by themselves,
+    # so each conversation continues with its next message.
+    Write-Warning "The new Host cannot take over Bots: $($bots.Count) conversations are closed and open again when they are used."
+    & $oldExe __alera-stop-bot-workers $RuntimeDir
+    if ($LASTEXITCODE -ne 0) { Write-Warning 'Some Bots did not end by themselves.' }
+    $bots = @()
+}
 $started = Get-Date
 # WMI starts it outside this shell, with none of this shell's variables.
 if ($HostOnly) {
@@ -213,6 +244,7 @@ foreach ($file in $settings) {
         Write-Warning "The new Host removed Alera's hooks from $file. They were restored."
     }
 }
+$lostBots = @($bots | Where-Object { (Get-Identity $_.Worker) -notin $alive -or (Get-Identity $_.Program) -notin $alive })
 if ($ended) {
     Write-Warning "Programs that ended meanwhile, possibly on their own: $(($ended | ForEach-Object { "$($_.Name) ($($_.ProcessId))" }) -join ', ')"
 }
@@ -234,4 +266,7 @@ if ($waiting) {
         Write-Warning "  $($terminal.SessionId.Substring(0, [Math]::Min(8, $terminal.SessionId.Length)))  $($terminal.Folder)"
     }
 }
-Write-Host "Done: all $($terminals.Count) terminals kept, $($terminals.Count - @($waiting).Count) reconnected. Backup: $backup"
+if ($lostBots) {
+    Write-Warning "$($lostBots.Count) of $($bots.Count) Bot conversations were closed. Each continues with its next message: $($lostBots.SessionId -join ', ')"
+}
+Write-Host "Done: all $($terminals.Count) terminals kept, $($terminals.Count - @($waiting).Count) reconnected. $($bots.Count - $lostBots.Count) of $($bots.Count) Bot conversations kept. Backup: $backup"
