@@ -443,6 +443,49 @@ pub(super) async fn post_start(
 }
 
 /// Runs in the transaction that removes the Bots. What they said stays.
+/// The newest of these messages that was still waiting for its answer.
+async fn settle_answered<'a>(
+    connection: &mut SqliteConnection,
+    questions: &'a [String],
+    state: RoomDelivery,
+) -> Result<Option<&'a String>> {
+    let mut last = None;
+    for id in questions {
+        let settled = sqlx::query(
+            "UPDATE roomMessages SET delivery=?,problem=NULL WHERE id=? AND delivery='answering'",
+        )
+        .bind(to_column(state)?)
+        .bind(id)
+        .execute(&mut *connection)
+        .await?;
+        if settled.rows_affected() == 1 {
+            last = Some(id);
+        }
+    }
+    Ok(last)
+}
+
+/// An answer belongs to the project of what it quotes.
+async fn insert_answer(
+    connection: &mut SqliteConnection,
+    chat: &RoomChat,
+    answer: RoomAnswer,
+    quoted: Option<RoomMessage>,
+    now: DateTime<Utc>,
+) -> Result<()> {
+    let project = match &quoted {
+        Some(quoted) => quoted.project_id.clone(),
+        None => chat.project_id.clone(),
+    };
+    sqlx::query("INSERT INTO roomMessages(id,projectId,workspaceId,author,authorId,authorName,text,replyTo,createdAt) VALUES(?,?,?,'bot',?,?,?,?,?)")
+        .bind(uuid::Uuid::new_v4().to_string()).bind(&project)
+        .bind(quoted.as_ref().and_then(|quoted| quoted.workspace_id.as_ref()))
+        .bind(&chat.bot_id).bind(answer.bot_name).bind(shorten(&answer.text))
+        .bind(quoted.as_ref().map(|quoted| &quoted.id)).bind(format_timestamp(now))
+        .execute(&mut *connection).await?;
+    prune(connection, project.as_deref()).await
+}
+
 pub(super) async fn forget_bot(connection: &mut SqliteConnection, bot: &str) -> Result<()> {
     for statement in [
         "DELETE FROM roomChats WHERE botId=?",
@@ -684,13 +727,14 @@ impl RuntimeStore {
     }
 
     /// Posts what a turn said and remembers how far the chat was read, both or
-    /// neither. `question` is the message the turn answered.
+    /// neither. `questions` are the messages the turn answered, oldest first.
     pub async fn post_room_answer(
         &self,
         chat: &RoomChat,
         until: i64,
         answer: Option<RoomAnswer>,
-        question: Option<(&str, RoomDelivery)>,
+        questions: &[String],
+        state: RoomDelivery,
         now: DateTime<Utc>,
     ) -> Result<bool> {
         let mut tx = self.pool().begin_with("BEGIN IMMEDIATE").await?;
@@ -705,31 +749,37 @@ impl RuntimeStore {
         if moved.rows_affected() != 1 {
             return Ok(false);
         }
-        if let Some((id, state)) = question {
-            sqlx::query("UPDATE roomMessages SET delivery=?,problem=NULL WHERE id=? AND delivery='answering'")
-                .bind(to_column(state)?).bind(id).execute(&mut *tx).await?;
-        }
+        let last = settle_answered(&mut tx, questions, state).await?;
         if let Some(answer) = answer {
             // An answer about a worker quotes what the worker did last. That the
             // Bot accepted it is not news from the worker.
-            let quoted = match (question, &answer.about) {
-                (Some((id, _)), _) => find(&mut tx, id).await?,
+            let quoted = match (last.or(questions.last()), &answer.about) {
+                (Some(id), _) => find(&mut tx, id).await?,
                 (None, Some(work)) => sqlx::query("SELECT * FROM roomMessages WHERE assignmentId=? AND event IS NOT NULL AND event<>'accepted' ORDER BY sequence DESC LIMIT 1")
                     .bind(work).fetch_optional(&mut *tx).await?.as_ref().map(message).transpose()?,
                 (None, None) => None,
             };
-            let project = match &quoted {
-                Some(quoted) => quoted.project_id.clone(),
-                None => chat.project_id.clone(),
-            };
-            sqlx::query("INSERT INTO roomMessages(id,projectId,workspaceId,author,authorId,authorName,text,replyTo,createdAt) VALUES(?,?,?,'bot',?,?,?,?,?)")
-                .bind(uuid::Uuid::new_v4().to_string()).bind(&project)
-                .bind(quoted.as_ref().and_then(|quoted| quoted.workspace_id.as_ref()))
-                .bind(&chat.bot_id).bind(answer.bot_name).bind(shorten(&answer.text))
-                .bind(quoted.as_ref().map(|quoted| &quoted.id)).bind(format_timestamp(now))
-                .execute(&mut *tx).await?;
-            prune(&mut tx, project.as_deref()).await?;
+            insert_answer(&mut tx, chat, answer, quoted, now).await?;
         }
+        tx.commit().await?;
+        Ok(true)
+    }
+
+    /// Posts what an Agent said about messages while its turn goes on. Does
+    /// nothing when they were answered before.
+    pub async fn post_early_room_answer(
+        &self,
+        chat: &RoomChat,
+        answer: RoomAnswer,
+        questions: &[String],
+        now: DateTime<Utc>,
+    ) -> Result<bool> {
+        let mut tx = self.pool().begin_with("BEGIN IMMEDIATE").await?;
+        let Some(last) = settle_answered(&mut tx, questions, RoomDelivery::Answered).await? else {
+            return Ok(false);
+        };
+        let quoted = find(&mut tx, last).await?;
+        insert_answer(&mut tx, chat, answer, quoted, now).await?;
         tx.commit().await?;
         Ok(true)
     }

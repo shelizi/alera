@@ -5,7 +5,13 @@ use alera_core::management_acp::{
     NegotiatedCapabilities, StdioMcpServer,
 };
 use serde_json::{json, Value};
-use std::{collections::BTreeMap, io, path::Path, process::Stdio, time::Duration};
+use std::{
+    collections::{BTreeMap, VecDeque},
+    io,
+    path::Path,
+    process::Stdio,
+    time::Duration,
+};
 use tokio::{
     io::{AsyncBufReadExt, AsyncRead, AsyncWrite, AsyncWriteExt, BufReader},
     process::{Child, Command},
@@ -123,9 +129,18 @@ impl<R: AsyncRead + Unpin, W: AsyncWrite + Unpin> AcpWire<R, W> {
 #[derive(Debug, PartialEq)]
 pub enum AcpEvent {
     Update(Value),
-    Permission { id: Value, params: Value },
-    PromptFinished { stop_reason: String },
-    PromptRejected { code: i64 },
+    Permission {
+        id: Value,
+        params: Value,
+    },
+    /// The Agent read this one of the waiting messages in its running turn.
+    Joined(usize),
+    PromptFinished {
+        stop_reason: String,
+    },
+    PromptRejected {
+        code: i64,
+    },
 }
 
 /// One ACP process owns one management conversation; a future Host actor
@@ -141,6 +156,8 @@ pub struct AcpSession<R, W> {
     config_options: Vec<ManagementConfigOption>,
     legacy_model: Option<ManagementConfigOption>,
     prompt_id: Option<u64>,
+    /// Prompts sent while another one ran, oldest first.
+    waiting: VecDeque<u64>,
     cancelling: bool,
     pending_permissions: Vec<(Value, Value)>,
     native: bool,
@@ -166,6 +183,7 @@ impl<R: AsyncRead + Unpin, W: AsyncWrite + Unpin> AcpSession<R, W> {
             config_options: Vec::new(),
             legacy_model: None,
             prompt_id: None,
+            waiting: VecDeque::new(),
             cancelling: false,
             pending_permissions: Vec::new(),
             native: false,
@@ -430,6 +448,27 @@ impl<R: AsyncRead + Unpin, W: AsyncWrite + Unpin> AcpSession<R, W> {
         Ok(())
     }
 
+    /// Only for a program that takes a message while it works. Without a
+    /// running turn the message starts one.
+    pub async fn join_prompt(&mut self, text: &str) -> Result<(), AcpError> {
+        if self.failed || !self.native {
+            return Err(AcpError::InvalidState);
+        }
+        let id = self.request_id()?;
+        let session = self.session_id.as_deref().ok_or(AcpError::InvalidState)?;
+        let request = acp::prompt(id, session, text, Vec::new())?;
+        self.failed = true;
+        self.wire.send(&request).await?;
+        if self.prompt_id.is_some() {
+            self.waiting.push_back(id);
+        } else {
+            self.prompt_id = Some(id);
+            self.cancelling = false;
+        }
+        self.failed = false;
+        Ok(())
+    }
+
     pub async fn answer_permission(
         &mut self,
         id: &Value,
@@ -545,6 +584,14 @@ impl<R: AsyncRead + Unpin, W: AsyncWrite + Unpin> AcpSession<R, W> {
             }
             Incoming::Notification { .. } => {}
             Incoming::Response { id, result } => {
+                if let Some(at) = self.waiting.iter().position(|w| json!(w) == id) {
+                    self.waiting.remove(at);
+                    if result.is_ok_and(|r| r["stopReason"] == crate::management_native::JOINED) {
+                        return Ok(Some(AcpEvent::Joined(at)));
+                    }
+                    self.failed = true;
+                    return Err(unexpected("waiting message answered before its turn"));
+                }
                 if self.prompt_id.map(|expected| json!(expected)).as_ref() != Some(&id)
                     || (!self.pending_permissions.is_empty() && !self.native)
                 {
@@ -553,7 +600,7 @@ impl<R: AsyncRead + Unpin, W: AsyncWrite + Unpin> AcpSession<R, W> {
                 }
                 // A vendor program can settle its own question and go on.
                 self.pending_permissions.clear();
-                self.prompt_id = None;
+                self.prompt_id = self.waiting.pop_front();
                 self.cancelling = false;
                 match result {
                     Ok(value) => {

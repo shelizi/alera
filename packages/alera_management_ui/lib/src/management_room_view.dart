@@ -341,9 +341,12 @@ class _ManagementRoomViewState extends State<ManagementRoomView> {
     setState(() => _sending = false);
   }
 
+  static bool _mine(ManagementRoomMessage message) =>
+      message.author == ManagementRoomAuthor.user;
+
   Future<void> _openWorker(ManagementAssignment item) async {
     final opened = await widget.openWorker!(item);
-    if (mounted && !opened) setState(() => _workerGone = true);
+    if (mounted) setState(() => _workerGone = !opened);
   }
 
   ManagementRoomEntryActions _actions(
@@ -353,6 +356,15 @@ class _ManagementRoomViewState extends State<ManagementRoomView> {
     final control = widget.canControl;
     final worker = _rooms.worker(message.assignmentId);
     final state = worker?.state;
+    final told = message.target?.bot == false
+        ? _rooms.worker(message.target!.id)
+        : null;
+    VoidCallback? open(ManagementAssignment? item) =>
+        item?.tabId == null ||
+            item!.state == ManagementAssignmentState.lost ||
+            widget.openWorker == null
+        ? null
+        : () => unawaited(_openWorker(item));
     final target = message.target;
     final chat = target != null && target.bot
         ? _rooms.chatOf(message.projectId, target.id)
@@ -387,13 +399,8 @@ class _ManagementRoomViewState extends State<ManagementRoomView> {
       openChat: stuck && chat != null && widget.onOpenChat != null
           ? () => widget.onOpenChat!(chat)
           : null,
-      openWorker:
-          newest &&
-              worker?.tabId != null &&
-              state != ManagementAssignmentState.lost &&
-              widget.openWorker != null
-          ? () => unawaited(_openWorker(worker!))
-          : null,
+      openWorker: open(worker ?? told),
+      offersWorker: newest || _mine(message) && told != null,
       accept: decide && state == ManagementAssignmentState.reported
           ? () => unawaited(_rooms.accept(worker!))
           : null,

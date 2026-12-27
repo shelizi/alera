@@ -480,3 +480,88 @@ async fn send_now_interrupts_a_busy_worker_and_then_types() {
     assert!(typed().is_none());
     assert_eq!(state(&fixture, &message).await, Some(RoomDelivery::Sending));
 }
+
+#[tokio::test]
+async fn an_agent_gets_messages_while_it_works() {
+    let mut fixture = room().await;
+    fixture
+        .actor
+        .management_agent
+        .test_connect_native(&fixture.generation);
+    let bot = json!({"target":{"kind":"bot","id":fixture.bot}});
+    let work = post(&mut fixture, "Do the work", bot.clone())
+        .await
+        .unwrap();
+    let quick = post(&mut fixture, "What is 5 + 6?", bot.clone())
+        .await
+        .unwrap();
+    let next = post(&mut fixture, "And then?", bot).await.unwrap();
+    for message in [&work, &quick, &next] {
+        assert_eq!(
+            state(&fixture, message).await,
+            Some(RoomDelivery::Answering)
+        );
+    }
+    // It shows in the chat once the Agent read it.
+    assert_eq!(prompts(&fixture).len(), 1);
+    fixture
+        .actor
+        .management_agent
+        .test_join(&fixture.generation);
+    let told = prompts(&fixture);
+    assert_eq!((told.len(), &told[1]["joined"]), (2, &json!(true)));
+    assert_eq!(told[1]["turnId"], told[0]["turnId"]);
+    assert_eq!(told[1]["message"], quick["id"]);
+
+    let said = |text: &str| json!({"kind":"update","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":text}}});
+    let tool = json!({"kind":"update","update":{"sessionUpdate":"tool_call"}});
+    let save = async |fixture: &mut Fixture, first: i64, events: Vec<Value>| {
+        let events: Vec<_> = (first..)
+            .zip(events)
+            .map(|(cursor, event)| ManagementStoredEvent { cursor, event })
+            .collect();
+        let store = &fixture.actor.runtime_store;
+        store
+            .append_management_history(&fixture.chat, &fixture.generation, &events)
+            .await
+            .unwrap();
+        // Looking twice must not say it twice.
+        fixture.actor.handle_room_tick(Utc::now()).await;
+        fixture.actor.handle_room_tick(Utc::now()).await;
+    };
+    let begun = vec![
+        told[0].clone(),
+        tool.clone(),
+        told[1].clone(),
+        said("11"),
+        tool,
+    ];
+    save(&mut fixture, 1, begun).await;
+    assert_eq!(state(&fixture, &quick).await, Some(RoomDelivery::Answered));
+    assert_eq!(state(&fixture, &work).await, Some(RoomDelivery::Answering));
+    let messages = page(&mut fixture).await["messages"].clone();
+    assert_eq!(messages.as_array().unwrap().len(), 4);
+    assert_eq!(
+        (&messages[3]["text"], &messages[3]["replyTo"]),
+        (&json!("11"), &quick["id"])
+    );
+
+    // The end of the turn answers the work, and the Agent goes on at once.
+    fixture
+        .actor
+        .management_agent
+        .test_finish(&fixture.generation);
+    let end = json!({"kind":"promptFinished","stopReason":"end_turn"});
+    save(&mut fixture, 6, vec![said("Done."), end]).await;
+    let messages = page(&mut fixture).await["messages"].clone();
+    assert_eq!(messages.as_array().unwrap().len(), 5);
+    assert_eq!(
+        (&messages[4]["text"], &messages[4]["replyTo"]),
+        (&json!("Done."), &work["id"])
+    );
+    assert_eq!(state(&fixture, &work).await, Some(RoomDelivery::Answered));
+    assert_eq!(state(&fixture, &next).await, Some(RoomDelivery::Answering));
+    let told = prompts(&fixture);
+    assert_eq!(told[2]["message"], next["id"]);
+    assert_ne!(told[2]["turnId"], told[0]["turnId"]);
+}

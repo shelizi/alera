@@ -677,7 +677,9 @@ class ManagementSessionCache {
 
     for (final e in [..._saved.values, ..._live.values]) {
       final event = e.event;
-      if (toolGeneration != e.generation || event['kind'] == 'userPrompt') {
+      // A message read during a turn leaves the tools of that turn running.
+      if (toolGeneration != e.generation ||
+          event['kind'] == 'userPrompt' && event['joined'] != true) {
         tools.clear();
         toolGeneration = e.generation;
       }

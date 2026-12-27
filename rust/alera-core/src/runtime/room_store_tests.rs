@@ -216,8 +216,9 @@ async fn an_answer_and_the_place_it_was_read_to_are_stored_together() {
             about: None,
         })
     };
-    let question = Some((&*ask.id, RoomDelivery::Answered));
-    let post = |until| store.post_room_answer(&chat, until, answer(), question, start());
+    let asked = [ask.id.clone()];
+    let state = RoomDelivery::Answered;
+    let post = |until| store.post_room_answer(&chat, until, answer(), &asked, state, start());
     assert!(post(7).await.unwrap());
     // The same turn again, as after a restart.
     assert!(!post(7).await.unwrap());
@@ -225,6 +226,12 @@ async fn an_answer_and_the_place_it_was_read_to_are_stored_together() {
     assert_eq!(messages.len(), 2);
     assert_eq!(messages[0].delivery, Some(RoomDelivery::Answered));
     assert_eq!(messages[1].reply_to.as_deref(), Some(&*ask.id));
+
+    // It was answered, so nothing said during a turn answers it again.
+    let early = answer().unwrap();
+    let again = store.post_early_room_answer(&chat, early, &asked, start());
+    assert!(!again.await.unwrap());
+    assert_eq!(all(&store).await.len(), 2);
 
     store.set_room_lead(Some(&id(1))).await.unwrap();
     let bot = Some((RoomTargetKind::Bot, id(1)));

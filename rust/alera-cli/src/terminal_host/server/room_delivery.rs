@@ -90,7 +90,7 @@ impl ServerActor {
         let store = self.runtime_store.clone();
         let mut open = store.open_room_messages().await?;
         for chat in store.room_chats_with_news().await? {
-            if !self.is_in_turn(&chat.chat_id) {
+            if !self.is_in_turn(&chat.chat_id) || self.owes_a_reply(&chat, &open) {
                 self.post_room_turns(chat, &open, now).await?;
             }
         }
@@ -99,11 +99,36 @@ impl ServerActor {
             .bots()
             .await
             .map_err(|error| anyhow::anyhow!("{error}"))?;
+        // Whoever still has an earlier message on its way.
         let mut busy = HashSet::new();
+        let mut answering = HashSet::new();
         for message in open {
             let Some(target) = message.target.clone() else {
                 continue;
             };
+            if target.kind == RoomTargetKind::Bot {
+                if message.delivery == Some(RoomDelivery::Answering) {
+                    self.watch_room_bot(&message).await?;
+                    answering.insert(target.id);
+                    continue;
+                }
+                // An Agent that takes messages while it works gets them now
+                // and decides itself what to do with them.
+                if !busy.contains(&target.id) {
+                    if let Some((chat, generation)) = self.working_room_bot(&target.id).await? {
+                        self.send_to_room_bot(&message, &chat, &generation).await?;
+                        let now = store.room_message(&message.id).await?;
+                        if now.is_some_and(|m| m.delivery == Some(RoomDelivery::Queued)) {
+                            busy.insert(target.id);
+                        }
+                        continue;
+                    }
+                }
+                if answering.contains(&target.id) {
+                    busy.insert(target.id);
+                    continue;
+                }
+            }
             // One message at a time, in the order they were written.
             if !busy.insert(target.id.clone()) {
                 continue;
@@ -111,9 +136,6 @@ impl ServerActor {
             match (target.kind, message.delivery) {
                 (RoomTargetKind::Bot, Some(RoomDelivery::Queued)) => {
                     self.tell_room_bot(&all, &message, now).await?;
-                }
-                (RoomTargetKind::Bot, Some(RoomDelivery::Answering)) => {
-                    self.watch_room_bot(&message).await?;
                 }
                 (RoomTargetKind::Assignment, Some(RoomDelivery::Queued)) => {
                     self.tell_room_worker(&message, &target.id).await?;
@@ -162,6 +184,30 @@ impl ServerActor {
             .is_some_and(|live| matches!(live["phase"].as_str(), Some("running" | "cancelling")))
     }
 
+    /// The chat and process of a Bot that takes messages while it works.
+    async fn working_room_bot(&self, bot: &str) -> Result<Option<(String, String)>> {
+        let chats = self.runtime_store.room_chats().await?;
+        Ok(chats
+            .into_iter()
+            .filter(|chat| chat.project_id.is_none() && chat.bot_id == bot)
+            .find(|chat| self.management_agent.takes_more(&chat.chat_id))
+            .and_then(|chat| {
+                let live = self.management_agent.named_status(&chat.chat_id)?;
+                Some((chat.chat_id, live["generation"].as_str()?.to_owned()))
+            }))
+    }
+
+    /// Whether an Agent may have said something for the group chat although
+    /// it goes on working: a finished turn, or about a message it read since.
+    fn owes_a_reply(&self, chat: &RoomChat, open: &[RoomMessage]) -> bool {
+        let began = self.management_agent.answers(&chat.chat_id);
+        open.iter().any(|message| {
+            message.delivery == Some(RoomDelivery::Answering)
+                && message.chat_id.as_ref() == Some(&chat.chat_id)
+                && Some(&message.id) != began.as_ref()
+        })
+    }
+
     /// Posts every turn that ended since the last look. Turns the user started
     /// in that chat itself stay there.
     async fn post_room_turns(
@@ -178,6 +224,7 @@ impl ServerActor {
         let Some(bot_name) = bots.bot(&chat.bot_id).map(|bot| bot.name.clone()) else {
             return Ok(());
         };
+        // Only a turn from before messages were named in the history needs it.
         let mut question = open
             .iter()
             .find(|message| {
@@ -193,11 +240,29 @@ impl ServerActor {
                 .await?;
             for item in page["items"].as_array().into_iter().flatten() {
                 let sequence = item["sequence"].as_i64().unwrap_or_default();
-                let Some(turn) = reader.read(sequence, &item["event"]) else {
+                let turn = reader.read(sequence, &item["event"]);
+                for reply in reader.take_early() {
+                    let answer = RoomAnswer {
+                        bot_name: bot_name.clone(),
+                        text: reply.text,
+                        about: None,
+                    };
+                    // Read again until the turn ends, but posted once.
+                    if store
+                        .post_early_room_answer(&chat, answer, &reply.answers, now)
+                        .await?
+                    {
+                        self.notice_room(None);
+                    }
+                }
+                let Some(turn) = turn else {
                     continue;
                 };
                 let of_room = turn.origin.as_deref() == Some("room");
-                let answered = question.take_if(|_| of_room);
+                let mut answered = turn.answers;
+                if answered.is_empty() && of_room {
+                    answered.extend(question.take());
+                }
                 let state = if turn.complete {
                     RoomDelivery::Answered
                 } else {
@@ -209,13 +274,7 @@ impl ServerActor {
                     about: turn.about,
                 });
                 let posted = store
-                    .post_room_answer(
-                        &chat,
-                        turn.until,
-                        answer,
-                        answered.as_deref().map(|id| (id, state)),
-                        now,
-                    )
+                    .post_room_answer(&chat, turn.until, answer, &answered, state, now)
                     .await?;
                 if !posted {
                     return Ok(());
@@ -336,13 +395,14 @@ impl ServerActor {
             None => None,
         };
         let thread = store.room_thread(&message.id, THREAD).await?;
-        let text = compose(project.as_deref(), worktree.as_deref(), &thread);
+        let working = self.management_agent.takes_more(chat);
+        let text = compose(working, project.as_deref(), worktree.as_deref(), &thread);
         if !store.send_room_message_to(&message.id, chat).await? {
             return Ok(());
         }
         let sent = self
             .management_agent
-            .prompt_with(generation, text, Vec::new(), Some("room"));
+            .tell_from_room(generation, text, &message.id);
         let problem = sent.as_ref().err().map(ToString::to_string);
         // A refused message was never sent, so the next look tries again.
         let next = if sent.is_ok() { Answering } else { Queued };

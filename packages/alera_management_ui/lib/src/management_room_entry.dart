@@ -15,6 +15,7 @@ typedef ManagementRoomEntryActions = ({
   VoidCallback? retry,
   VoidCallback? openChat,
   VoidCallback? openWorker,
+  bool offersWorker,
   VoidCallback? accept,
   VoidCallback? stop,
   VoidCallback? showProject,
@@ -75,7 +76,7 @@ class ManagementRoomEntry extends StatelessWidget {
     final event = message.event;
     final buttons = [
       ('Open Chat', actions.openChat),
-      ('Open Agent', actions.openWorker),
+      ('Open Agent', actions.offersWorker ? actions.openWorker : null),
       ('Accept', actions.accept),
       ('Stop', actions.stop),
       ('Send Now', actions.sendNow),
@@ -110,11 +111,15 @@ class ManagementRoomEntry extends StatelessWidget {
         ),
         const SizedBox(width: 6),
         Flexible(
-          child: Text(
-            message.authorName,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: theme.textTheme.labelLarge,
+          child: _toWorker(
+            context,
+            message.author == ManagementRoomAuthor.worker,
+            Text(
+              message.authorName,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: theme.textTheme.labelLarge,
+            ),
           ),
         ),
         const SizedBox(width: 8),
@@ -182,14 +187,20 @@ class ManagementRoomEntry extends StatelessWidget {
         if (event != null && worker != null)
           Padding(
             padding: const EdgeInsets.only(left: 20),
-            child: Text(
-              [
-                worker!.title,
-                if (worker!.workspaceName.isNotEmpty) worker!.workspaceName,
-              ].join(' · '),
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: muted,
+            child: _toWorker(
+              context,
+              true,
+              Text(
+                [
+                  worker!.title,
+                  if (worker!.workspaceName.isNotEmpty) worker!.workspaceName,
+                ].join(' · '),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: muted?.copyWith(
+                  color: actions.openWorker == null ? null : colors.primary,
+                ),
+              ),
             ),
           ),
         // The words of the question are in its card.
@@ -203,12 +214,20 @@ class ManagementRoomEntry extends StatelessWidget {
         if (message.target case final target? when !_mine)
           Padding(
             padding: const EdgeInsets.only(left: 20, top: 2),
-            child: Text(
-              [
-                managementText(context, 'To: {name}', {'name': target.name}),
-                if (delivery != null) managementText(context, delivery),
-              ].join(' · '),
-              style: muted,
+            child: _toWorker(
+              context,
+              !target.bot,
+              Text(
+                [
+                  managementText(context, 'To: {name}', {'name': target.name}),
+                  if (delivery != null) managementText(context, delivery),
+                ].join(' · '),
+                style: muted?.copyWith(
+                  color: target.bot || actions.openWorker == null
+                      ? null
+                      : colors.primary,
+                ),
+              ),
             ),
           ),
         if (message.problem case final problem?)
@@ -247,6 +266,25 @@ class ManagementRoomEntry extends StatelessWidget {
             ],
           ),
       ],
+    );
+  }
+
+  /// Leads to the Terminal of the worker that [child] names.
+  Widget _toWorker(BuildContext context, bool names, Widget child) {
+    final open = names ? actions.openWorker : null;
+    if (open == null) return child;
+    return Align(
+      alignment: AlignmentDirectional.centerStart,
+      widthFactor: 1,
+      heightFactor: 1,
+      child: Tooltip(
+        message: managementText(context, 'Open Agent'),
+        child: InkWell(
+          onTap: open,
+          borderRadius: BorderRadius.circular(4),
+          child: child,
+        ),
+      ),
     );
   }
 

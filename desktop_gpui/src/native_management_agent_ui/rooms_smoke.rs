@@ -119,6 +119,13 @@ fn check_step(
             panel.rooms.loaded = true;
             panel.show_page(sample_page("reported"));
             check(panel.rooms.rows.item_count() == 4, "entries are missing");
+            let links = panel.rooms.page.messages.iter();
+            let links: Vec<_> = links.map(|message| panel.worker_link(message)).collect();
+            let tab = Some(("w".to_owned(), "t".to_owned()));
+            check(
+                links == [None, None, tab.clone(), tab],
+                "a worker does not lead to its Terminal",
+            );
             cx.notify();
         }),
         1 => window.focus(&draft.unwrap().read(cx).focus_handle(cx), cx),

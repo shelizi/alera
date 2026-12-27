@@ -5,7 +5,7 @@ use super::{
     codex_items as items, initialized, line, parts, Outbox, Part, Translator,
 };
 use serde_json::{json, Value};
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
 const REFUSED: i64 = -32603;
 const MAX_CALLS: usize = 512;
@@ -29,6 +29,14 @@ struct Turn {
     cancelled: bool,
 }
 
+/// A message that came while Codex worked.
+struct Waiting {
+    request: Value,
+    key: String,
+    input: Vec<Value>,
+    told: bool,
+}
+
 pub(super) struct Codex {
     version: String,
     next: u64,
@@ -38,6 +46,7 @@ pub(super) struct Codex {
     choices: Choices,
     probing: bool,
     turn: Option<Turn>,
+    waiting: VecDeque<Waiting>,
     titled: bool,
     /// Calls the Host was told about, with the arguments it was told.
     calls: BTreeMap<String, Value>,
@@ -58,6 +67,7 @@ impl Codex {
             choices: Choices::default(),
             probing: false,
             turn: None,
+            waiting: VecDeque::new(),
             titled: false,
             calls: BTreeMap::new(),
             streamed: BTreeSet::new(),
@@ -129,11 +139,12 @@ impl Codex {
     }
 
     fn prompt(&mut self, out: &mut Outbox, id: Value, params: &Value) {
-        if self.turn.is_some() || self.thread.is_empty() {
-            return out.refuse(&id, REFUSED, "A turn is already running");
+        if self.thread.is_empty() {
+            return out.refuse(&id, REFUSED, "No conversation is open");
         }
         // The only command of its terminal that makes sense in a chat.
-        if params["prompt"][0]["text"].as_str().map(str::trim) == Some("/compact") {
+        let compact = params["prompt"][0]["text"].as_str().map(str::trim) == Some("/compact");
+        if compact && self.turn.is_none() {
             self.turn = Some(Turn {
                 request: id,
                 ..Turn::default()
@@ -164,6 +175,52 @@ impl Codex {
                 }
             });
         }
+        if self.turn.is_none() {
+            return self.start(out, id, input);
+        }
+        self.waiting.push_back(Waiting {
+            request: id,
+            key: uuid::Uuid::new_v4().to_string(),
+            input,
+            told: false,
+        });
+        self.steer(out);
+    }
+
+    /// Gives the running turn what waits. When Codex refuses, because the turn
+    /// just ended or takes nothing, the message starts the next turn.
+    fn steer(&mut self, out: &mut Outbox) {
+        let turn = self.turn.as_ref().filter(|turn| !turn.cancelled);
+        let Some(id) = turn.and_then(|turn| turn.id.clone()) else {
+            return;
+        };
+        let mut requests = Vec::new();
+        for waiting in self.waiting.iter_mut().filter(|waiting| !waiting.told) {
+            waiting.told = true;
+            requests.push(json!({"threadId":self.thread,"expectedTurnId":id,
+                "input":waiting.input,"clientUserMessageId":waiting.key}));
+        }
+        for request in requests {
+            self.ask(out, "turn/steer", request, Asked::Nothing);
+        }
+    }
+
+    /// Codex read a waiting message without ending its turn.
+    fn joined(&mut self, out: &mut Outbox, item: &Value) {
+        let found = self.waiting.iter().position(|waiting| {
+            waiting.told
+                && match item["clientId"].as_str() {
+                    Some(key) => key == waiting.key,
+                    None => item["content"][0]["text"] == waiting.input[0]["text"],
+                }
+        });
+        if let Some(waiting) = found.and_then(|at| self.waiting.remove(at)) {
+            self.speaking = None;
+            out.reply(&waiting.request, json!({"stopReason":super::JOINED}));
+        }
+    }
+
+    fn start(&mut self, out: &mut Outbox, id: Value, input: Vec<Value>) {
         let mut request = json!({"threadId":self.thread,"input":input,"summary":"auto"});
         if self.choices.current().is_some() {
             request["model"] = json!(self.choices.model);
@@ -184,6 +241,7 @@ impl Codex {
             if turn.id.is_none() {
                 turn.id = Some(id.to_owned());
                 self.interrupt(out);
+                self.steer(out);
             }
         }
     }
@@ -204,6 +262,17 @@ impl Codex {
 
     fn finish(&mut self, out: &mut Outbox, status: &str, error: &Value) {
         let Some(turn) = self.turn.take() else { return };
+        self.close(out, turn, status, error);
+        // Whatever Codex did not read is gone with the turn it was meant for.
+        if let Some(next) = self.waiting.pop_front() {
+            for waiting in &mut self.waiting {
+                waiting.told = false;
+            }
+            self.start(out, next.request, next.input);
+        }
+    }
+
+    fn close(&mut self, out: &mut Outbox, turn: Turn, status: &str, error: &Value) {
         self.calls.clear();
         self.streamed.clear();
         self.approvals.clear();
@@ -318,6 +387,9 @@ impl Codex {
             }
             "item/reasoning/summaryPartAdded" if self.streamed.contains(item) => {
                 self.say(out, item, "agent_thought_chunk", "\n\n");
+            }
+            "item/started" if params["item"]["type"] == "userMessage" => {
+                self.joined(out, &params["item"]);
             }
             "item/started" => self.started(out, &params["item"]),
             "item/completed" => self.completed(out, &params["item"]),

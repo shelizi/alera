@@ -427,7 +427,9 @@ impl NativeManagementPanel {
             .messages
             .iter()
             .map(|message| {
+                let told = message.target.as_ref().filter(|target| !target.bot);
                 let worker = message.assignment_id.as_ref();
+                let worker = worker.or(told.map(|target| &target.id));
                 history_hash(&(
                     message,
                     worker.and_then(|id| page.workers.get(id)),

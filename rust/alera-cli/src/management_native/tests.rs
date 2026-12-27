@@ -617,3 +617,73 @@ fn codex_skills_and_compaction_start_from_the_chat() {
     let out = program(&mut codex, done("completed", Value::Null));
     assert_eq!(out.to_client[0]["result"]["stopReason"], "cancelled");
 }
+
+fn asked(id: u64, text: &str) -> Value {
+    let mut prompt = prompt(text);
+    prompt["id"] = json!(id);
+    prompt
+}
+
+fn reasons(out: &Outbox) -> Vec<(u64, &str)> {
+    let answers = out.to_client.iter().filter(|m| m["id"].is_number());
+    answers
+        .map(|m| {
+            let reason = m["result"]["stopReason"].as_str().unwrap_or("refused");
+            (m["id"].as_u64().unwrap(), reason)
+        })
+        .collect()
+}
+
+#[test]
+fn claude_reads_messages_while_it_works_or_right_after() {
+    let (mut claude, first) = claude_turn();
+    let mut send = |claude: &mut claude::Claude, id, text| {
+        let out = host(claude, asked(id, text));
+        assert!(out.to_client.is_empty());
+        assert_eq!(out.to_agent[0]["message"]["content"][0]["text"], text);
+        out.to_agent[0]["uuid"].clone()
+    };
+    let read = send(&mut claude, 10, "And this?");
+    let late = send(&mut claude, 11, "Later");
+    let last = send(&mut claude, 12, "Last");
+    let seen = |id: &Value| json!({"type":"user","isReplay":true,"uuid":id});
+    // Its own message comes back as well and means nothing.
+    assert!(program(&mut claude, seen(&first)).to_client.is_empty());
+    let out = program(&mut claude, seen(&read));
+    assert_eq!(reasons(&out), [(10, JOINED)]);
+    let done = |ids: Value| json!({"type":"result","subtype":"success","result":"Ok","user_message_uuids":ids});
+    let out = program(&mut claude, done(json!([first, read])));
+    assert_eq!(reasons(&out), [(9, "end_turn")]);
+    // The program takes the rest by itself, both in one turn.
+    assert!(program(&mut claude, seen(&late)).to_client.is_empty());
+    let out = program(&mut claude, done(json!([late, last])));
+    assert_eq!(reasons(&out), [(12, JOINED), (11, "end_turn")]);
+}
+
+#[test]
+fn codex_reads_messages_while_it_works_or_starts_again() {
+    let mut codex = codex_turn();
+    let out = host(&mut codex, asked(10, "And this?"));
+    let steer = &out.to_agent[0];
+    assert_eq!(steer["method"], "turn/steer");
+    assert_eq!(steer["params"]["expectedTurnId"], "u");
+    let key = steer["params"]["clientUserMessageId"].clone();
+    let item = json!({"item":{"type":"userMessage","id":"i","clientId":key}});
+    let out = program(&mut codex, notice("item/started", item));
+    assert_eq!(reasons(&out), [(10, JOINED)]);
+
+    let refused = host(&mut codex, asked(11, "Later")).to_agent[0]["id"].clone();
+    host(&mut codex, asked(12, "Last"));
+    let refusal = json!({"id":refused,"error":{"code":-32600,"message":"no active turn"}});
+    assert!(program(&mut codex, refusal).to_client.is_empty());
+    let out = program(&mut codex, done("completed", Value::Null));
+    assert_eq!(reasons(&out), [(9, "end_turn")]);
+    assert_eq!(out.to_agent.len(), 1);
+    assert_eq!(out.to_agent[0]["method"], "turn/start");
+    assert_eq!(out.to_agent[0]["params"]["input"][0]["text"], "Later");
+    // The next one follows as soon as that turn has a name.
+    let begun = json!({"id":out.to_agent[0]["id"],"result":{"turn":{"id":"v"}}});
+    let out = program(&mut codex, begun);
+    assert_eq!(out.to_agent[0]["params"]["expectedTurnId"], "v");
+    assert_eq!(out.to_agent[0]["params"]["input"][0]["text"], "Last");
+}

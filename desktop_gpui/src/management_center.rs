@@ -624,7 +624,9 @@ impl ManagementCache {
         let mut tools = HashMap::<String, usize>::new();
         for event in self.saved.values().chain(self.live.values()) {
             let value = &*event.value;
-            if tool_generation != Some(event.generation.as_str()) || value["kind"] == "userPrompt" {
+            // A message read during a turn leaves the tools of that turn running.
+            let begins = value["kind"] == "userPrompt" && value["joined"] != true;
+            if begins || tool_generation != Some(event.generation.as_str()) {
                 tools.clear();
                 tool_generation = Some(&event.generation);
             }

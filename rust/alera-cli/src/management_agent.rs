@@ -26,6 +26,7 @@ use tokio::{
 mod bot_live_probe;
 pub(crate) mod attachments;
 pub(crate) mod handoff;
+mod joining;
 pub(crate) mod known_options;
 mod lifecycle;
 mod updates;
@@ -122,6 +123,9 @@ struct State {
     mcp_token: Option<zeroize::Zeroizing<String>>,
     mcp_discovered: bool,
     turn: Option<String>,
+    /// The message of the group chat that began this turn.
+    answers: Option<String>,
+    waiting: VecDeque<joining::Waiting>,
     turn_started: Option<tokio::time::Instant>,
     error: Option<String>,
     stage: &'static str,
@@ -161,6 +165,8 @@ impl State {
             mcp_token: None,
             mcp_discovered: false,
             turn: None,
+            answers: None,
+            waiting: VecDeque::new(),
             turn_started: None,
             error: None,
             stage: "adapterInitialize",
@@ -351,6 +357,10 @@ enum Command {
         turn: String,
         text: String,
         attached: Vec<attachments::Attachment>,
+    },
+    /// A message for an Agent that is still working.
+    Join {
+        text: String,
     },
     Cancel {
         turn: String,
@@ -1017,6 +1027,17 @@ impl ManagementAgent {
         attached: Vec<attachments::Attachment>,
         origin: Option<&'static str>,
     ) -> Result<Value, ManagerError> {
+        self.prompt_from(generation, text, attached, origin, None)
+    }
+
+    fn prompt_from(
+        &self,
+        generation: &str,
+        text: String,
+        attached: Vec<attachments::Attachment>,
+        origin: Option<&'static str>,
+        room_message: Option<&str>,
+    ) -> Result<Value, ManagerError> {
         if text.trim().is_empty() && attached.is_empty() || text.len() > acp::MAX_PROMPT_BYTES {
             return Err(ManagerError::Input);
         }
@@ -1046,6 +1067,10 @@ impl ManagementAgent {
         // Older apps show the text and ignore who sent it.
         if let Some(origin) = origin {
             message["origin"] = json!(origin);
+        }
+        s.answers = room_message.map(str::to_owned);
+        if let Some(id) = room_message {
+            message["message"] = json!(id);
         }
         s.push(message);
         Ok(json!({"accepted":true,"turnId":turn}))
@@ -1712,6 +1737,9 @@ async fn drive<R: AsyncRead + Unpin, W: AsyncWrite + Unpin>(
                         let mut s=state(shared);
                         if s.phase==Phase::Queued{s.phase=Phase::Running;}
                     }
+                    Command::Join{text}=>{
+                        timeout(WRITE_TIMEOUT,session.join_prompt(&text)).await.map_err(|_|AcpError::Timeout)??;
+                    }
                     Command::Cancel{turn}=>{
                         if state(shared).turn.as_deref()!=Some(turn.as_str()){continue}
                         timeout(WRITE_TIMEOUT,session.cancel()).await.map_err(|_|AcpError::Timeout)??;
@@ -1799,6 +1827,7 @@ async fn drive<R: AsyncRead + Unpin, W: AsyncWrite + Unpin>(
                             }
                         }
                     }
+                    AcpEvent::Joined(at)=>state(shared).joined(at),
                     AcpEvent::PromptFinished{stop_reason}=>{
                         cancelling_until=None;
                         let mut s=state(shared);
@@ -1808,6 +1837,7 @@ async fn drive<R: AsyncRead + Unpin, W: AsyncWrite + Unpin>(
                         if let Some(elapsed)=s.turn_elapsed_ms() { finished["elapsedMs"]=json!(elapsed); }
                         s.push(finished);
                         s.finish_turn();
+                        s.next_turn();
                     }
                     AcpEvent::PromptRejected{code}=>{
                         cancelling_until=None;
@@ -1816,6 +1846,7 @@ async fn drive<R: AsyncRead + Unpin, W: AsyncWrite + Unpin>(
                         s.actions.invalidate_pending();
                         s.push(json!({"kind":"promptRejected","turnId":turn,"code":code}));
                         s.finish_turn();
+                        s.next_turn();
                     }
                 }
             }

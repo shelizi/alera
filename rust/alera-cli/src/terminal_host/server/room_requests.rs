@@ -302,7 +302,15 @@ impl ServerActor {
     ) -> HostResult<Vec<Value>> {
         let named: HashSet<&str> = messages
             .iter()
-            .filter_map(|message| message.assignment_id.as_deref())
+            .flat_map(|message| {
+                let told = message.target.as_ref();
+                let told = told.filter(|target| target.kind == RoomTargetKind::Assignment);
+                [
+                    message.assignment_id.as_deref(),
+                    told.map(|target| target.id.as_str()),
+                ]
+            })
+            .flatten()
             .collect();
         let mut found = Vec::new();
         for id in &named {

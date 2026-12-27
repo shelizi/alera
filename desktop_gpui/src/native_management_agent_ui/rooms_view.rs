@@ -16,6 +16,9 @@ const NOT_STOPPED: &str = "The worker could not be stopped. Open its Terminal to
 const ON_ITS_WAY: &str = "The message is already on its way.";
 const NOT_INTERRUPTED: &str = "The worker could not be interrupted. Its state may have changed.";
 
+/// The color of links in what an Agent writes.
+const LINK: u32 = 0x8bb5ed;
+
 fn first_line(text: &str) -> String {
     text.trim().lines().next().unwrap_or_default().to_owned()
 }
@@ -263,6 +266,29 @@ impl NativeManagementPanel {
             .assignment_id
             .as_ref()
             .and_then(|id| self.rooms.page.workers.get(id));
+        let open = self.worker_link(message);
+        let to_worker = |part: &str, line: gpui::Div, cx: &mut Context<Self>| {
+            let line = line.id(gpui::SharedString::from(format!(
+                "room-worker-{part}-{}",
+                message.id
+            )));
+            let Some((workspace, tab)) = open.clone() else {
+                return line;
+            };
+            let label = self.t("Open Agent");
+            line.cursor_pointer()
+                .hover(|style| style.text_color(rgb(TEXT)))
+                .tooltip(move |window, cx| {
+                    gpui_kit::component::tooltip::Tooltip::new(label.clone()).build(window, cx)
+                })
+                .on_click(cx.listener(move |_, _, _, cx| {
+                    cx.emit(BotChatEvent::OpenWorker {
+                        workspace: workspace.clone(),
+                        tab: tab.clone(),
+                    });
+                }))
+        };
+        let linked = if open.is_some() { LINK } else { MUTED };
         let tint = event_tint(message.event);
         let when = local_time(message.created_at.as_deref()).unwrap_or_default();
         let muted = || div().min_w_0().text_xs().text_color(rgb(MUTED));
@@ -306,13 +332,18 @@ impl NativeManagementPanel {
                     .items_center()
                     .gap(px(6.))
                     .child(icon(glyph, 14., tint).flex_shrink_0())
-                    .child(
-                        div()
+                    .child({
+                        let name = div()
                             .min_w_0()
                             .truncate()
                             .font_weight(gpui::FontWeight::MEDIUM)
-                            .child(message.author_name.clone()),
-                    )
+                            .child(message.author_name.clone());
+                        if message.author == RoomAuthor::Worker {
+                            to_worker("name", name, cx).into_any_element()
+                        } else {
+                            name.into_any_element()
+                        }
+                    })
                     .children(message.event_label().map(|label| {
                         muted()
                             .flex_shrink_0()
@@ -350,7 +381,9 @@ impl NativeManagementPanel {
                 .map(String::as_str)
                 .collect::<Vec<_>>()
                 .join(" · ");
-            entry = entry.child(muted().pl(px(20.)).truncate().child(title));
+            let title = muted().truncate().text_color(rgb(linked)).child(title);
+            let title = to_worker("title", title, cx);
+            entry = entry.child(div().max_w_full().min_w_0().flex().pl(px(20.)).child(title));
         }
         // The start only repeats the title above.
         let started = message.event == Some(AssignmentState::Running) && worker.is_some();
@@ -372,7 +405,13 @@ impl NativeManagementPanel {
             let to = self.tf("To: {name}", &[("name", &target.name)]);
             let state = message.delivery_label().map(|label| self.t(label));
             let line = std::iter::once(to).chain(state).collect::<Vec<_>>();
-            entry = entry.child(muted().pl(px(20.)).child(line.join(" · ")));
+            let line = muted().child(line.join(" · "));
+            let line = if target.bot {
+                line.into_any_element()
+            } else {
+                to_worker("told", line.text_color(rgb(linked)), cx).into_any_element()
+            };
+            entry = entry.child(div().max_w_full().min_w_0().flex().pl(px(20.)).child(line));
         }
         let mut foot = div()
             .flex()
@@ -461,7 +500,7 @@ impl NativeManagementPanel {
         let mention = name.as_ref().map_or(0, String::len);
         let text = format!("{}{}", name.unwrap_or_default(), message.text);
         let color = gpui::HighlightStyle {
-            color: Some(rgb(0x8bb5ed).into()),
+            color: Some(rgb(LINK).into()),
             ..Default::default()
         };
         div()
@@ -478,6 +517,21 @@ impl NativeManagementPanel {
                     .with_highlights((mention > 0).then_some((0..mention, color))),
             )
             .into_any_element()
+    }
+
+    /// Where the worker of this entry runs: the one it is about, or the one
+    /// it was written to.
+    pub(super) fn worker_link(&self, message: &RoomMessage) -> Option<(String, String)> {
+        let told = message.target.as_ref().filter(|target| !target.bot);
+        let id = message
+            .assignment_id
+            .as_ref()
+            .or(told.map(|target| &target.id))?;
+        let worker = self.rooms.page.workers.get(id)?;
+        if worker.state == AssignmentState::Lost {
+            return None;
+        }
+        Some((worker.workspace_id.clone(), worker.tab_id.clone()?))
     }
 
     fn room_actions(
@@ -512,9 +566,10 @@ impl NativeManagementPanel {
                 })),
             );
         }
-        let tab = worker
-            .filter(|item| item.state != AssignmentState::Lost)
-            .and_then(|item| Some((item.workspace_id.clone(), item.tab_id.clone()?)));
+        let own = message.author == RoomAuthor::User;
+        let tab = self
+            .worker_link(message)
+            .filter(|_| worker.is_some() || own);
         if let Some((workspace, tab)) = tab {
             buttons.push(
                 button("Open Agent").on_click(cx.listener(move |_, _, _, cx| {
