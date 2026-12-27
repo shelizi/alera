@@ -1,9 +1,11 @@
 """Windows Host-process crash/restart integration test for PTY recovery.
 
 Usage:
-  python tool/debug/test_runtime_host_worker_recovery.py D:/c/t/debug/alera.exe [REPLACEMENT_EXE]
+  python tool/debug/test_runtime_host_worker_recovery.py [--expect-all-at-startup] D:/c/t/debug/alera.exe [REPLACEMENT_EXE]
 
 REPLACEMENT_EXE takes over from the first Host, to rehearse a version change.
+--expect-all-at-startup also requires that the replacement reconnects a terminal
+a person opened before anyone opens its tab, as Hosts from 1.3.1 do.
 A Host started with default settings removes Alera's hooks from the real
 ~/.claude/settings.json and ~/.gemini/config/hooks.json: back both up first.
 
@@ -114,10 +116,12 @@ def worker_record(runtime, session_id):
 
 
 def main():
-    if sys.platform != "win32" or len(sys.argv) not in (2, 3):
+    expect_all = "--expect-all-at-startup" in sys.argv
+    paths = [value for value in sys.argv[1:] if value != "--expect-all-at-startup"]
+    if sys.platform != "win32" or len(paths) not in (1, 2):
         raise SystemExit("Windows only. Usage: test_runtime_host_worker_recovery.py PATH_TO_ALERA_EXE [REPLACEMENT_EXE]")
-    exe = Path(sys.argv[1]).resolve()
-    replacement = Path(sys.argv[-1]).resolve()
+    exe = Path(paths[0]).resolve()
+    replacement = Path(paths[-1]).resolve()
     for path in (exe, replacement):
         if not path.is_file():
             raise FileNotFoundError(path)
@@ -131,7 +135,7 @@ def main():
         project_id = "project-" + uuid.uuid4().hex[:16]
         timestamp = now_iso()
         cwd = str(Path.cwd())
-        record = None
+        records = []
         try:
             host = Host(exe, runtime)
             hosts.append(host)
@@ -167,7 +171,15 @@ def main():
             }
             created = host.request("createOrAttach", terminal)
             assert created["running"] is True, "initial terminal not running"
+            # Opened by a person: no spawnOnCreate, and an id of its own for
+            # the session, as every client that asks the Host for a tab gets.
+            opened = host.request("terminal.create", {"workspaceId": workspace_id})
+            opened_tab = opened["tab"]["id"]
+            opened_session = opened["tab"]["payload"]["terminalSessionId"]
+            opened_record = worker_record(runtime, opened_session)
+            records.append(opened_record)
             record = worker_record(runtime, session_id)
+            records.append(record)
             # Token registry and directory must not inherit access for Users,
             # Everyone or Authenticated Users from the wider runtime profile.
             registry_file = runtime / "pty-workers" / (
@@ -205,6 +217,16 @@ def main():
             time.sleep(1)
             host2 = Host(replacement, runtime)
             hosts.append(host2)
+            # Nothing has been opened yet on the new Host.
+            ready = {item["tabId"] for item in host2.request("orchestration.terminals", {})["items"]
+                     if item["running"]}
+            if expect_all:
+                assert ready == {tab_id, opened_tab}, f"reconnected at startup: {ready}"
+            again = host2.request("terminal.attach", {"tabId": opened_tab})
+            after = worker_record(runtime, opened_session)
+            assert again and all(after[key] == opened_record[key] for key in ("workerPid", "shellPid")), (
+                "a terminal opened by a person was replaced"
+            )
             attached = host2.request("createOrAttach", terminal)
             record2 = worker_record(runtime, session_id)
             assert attached["running"] is True
@@ -238,7 +260,7 @@ def main():
             # Windows keeps localhost sockets / SQLite handles briefly after
             # a forced Host exit. Allow handles to settle before temp cleanup.
             # Tear down only the recorded Worker created under this test runtime.
-            if record is not None:
+            for record in records:
                 try:
                     pid = int(record["workerPid"])
                     safe_exe = str(exe).replace("'", "''")
@@ -257,9 +279,7 @@ def main():
             # Detect lingering test-only processes before TemporaryDirectory
             # removes its runtime; never kill any unrelated application.
             deadline = time.monotonic() + 5
-            while time.monotonic() < deadline:
-                if record is None:
-                    break
+            while records and time.monotonic() < deadline:
                 try:
                     import ctypes
                     kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
@@ -269,9 +289,10 @@ def main():
                     kernel32.OpenProcess.restype = ctypes.c_void_p
                     kernel32.CloseHandle.argtypes = [ctypes.c_void_p]
                     kernel32.CloseHandle.restype = ctypes.c_int
-                    handle = kernel32.OpenProcess(0x00100000, False, int(record["workerPid"]))
+                    handle = kernel32.OpenProcess(0x00100000, False, int(records[-1]["workerPid"]))
                     if not handle:
-                        break
+                        records.pop()
+                        continue
                     kernel32.CloseHandle(handle)
                 except (OSError, ValueError):
                     break

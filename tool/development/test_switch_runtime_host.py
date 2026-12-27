@@ -39,6 +39,8 @@ def switch(runtime, build, backups, *extra):
         capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=120,
     )
     print(ascii(result.stderr) if result.stderr else "", result.stdout, sep="\n")
+    if "-Apply" in extra and result.returncode == 0:
+        assert "2 terminals kept, 2 reconnected" in result.stdout, "a terminal was not reconnected"
     return result.returncode
 
 

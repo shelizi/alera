@@ -1008,7 +1008,7 @@ async fn closed_pi_terminal_keeps_native_id_and_refuses_shell_fallback_on_reopen
 
     drop(actor);
     let mut cold_host = test_actor(&dir, HashMap::new(), HashMap::new()).await;
-    cold_host.reconcile_spawn_on_create_tabs().await;
+    cold_host.restore_terminals_at_startup().await;
     assert!(cold_host.sessions.is_empty());
     let after = cold_host.runtime_store.find_workspace_tab("tab-s1").await.unwrap().unwrap();
     assert_eq!(AgentTitleState::read(&after).unwrap().native_id.as_deref(), Some(ID));
@@ -1073,7 +1073,7 @@ async fn closed_agy_and_grok_use_exact_saved_recovery_without_starting_fallback_
 
         drop(actor);
         let mut cold_host = test_actor(&dir, HashMap::new(), HashMap::new()).await;
-        cold_host.reconcile_spawn_on_create_tabs().await;
+        cold_host.restore_terminals_at_startup().await;
         assert!(cold_host.sessions.is_empty());
         let after = cold_host.runtime_store.find_workspace_tab("tab-s1").await.unwrap().unwrap();
         assert_eq!(AgentTitleState::read(&after).unwrap().native_id.as_deref(), Some(ID));

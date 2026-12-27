@@ -178,6 +178,11 @@ $started = Get-Date
 if ($HostOnly) {
     $options = $oldHost.CommandLine -replace '^("[^"]*"|\S+)\s+runtime-host\s', '' -replace '--token\s+\S+', "--token $([guid]::NewGuid().ToString('N'))"
     $command = "`"$newHost`" runtime-host-launch $options"
+    # An isolated test Host needs the one variable that keeps it away from the
+    # agent settings of the user.
+    if ($env:ALERA_TEST_ISOLATED_HOST -eq '1') {
+        $command = "cmd.exe /d /s /c `"set `"ALERA_TEST_ISOLATED_HOST=1`"&& $command`""
+    }
 }
 else { $command = "`"$app`"" }
 $launch = Invoke-CimMethod Win32_Process Create -Arguments @{ CommandLine = $command; CurrentDirectory = $NewBuild }
@@ -215,4 +220,17 @@ if ((Get-Item -LiteralPath $current.ExecutablePath).FullName -ne (Get-Item -Lite
     throw "Another build started the Host: $($current.ExecutablePath)"
 }
 if ($lost) { throw "$($lost.Count) of $($terminals.Count) terminals were lost: $($lost.SessionId -join ', ')" }
-Write-Host "Done: all $($terminals.Count) terminals kept. Backup: $backup"
+# A surviving terminal is of use only once the new Host serves it again.
+$waiting = $terminals
+for ($attempt = 0; $waiting -and $attempt -lt 5; $attempt++) {
+    if ($attempt) { Start-Sleep -Seconds 2 }
+    $connected = @(& $python (Join-Path $PSScriptRoot 'list_reconnected_terminals.py') $RuntimeDir)
+    $waiting = @($terminals | Where-Object SessionId -NotIn $connected)
+}
+if ($waiting) {
+    Write-Warning "$($waiting.Count) running terminals are not reconnected yet. Open their tabs to reconnect them:"
+    foreach ($terminal in $waiting) {
+        Write-Warning "  $($terminal.SessionId.Substring(0, [Math]::Min(8, $terminal.SessionId.Length)))  $($terminal.Folder)"
+    }
+}
+Write-Host "Done: all $($terminals.Count) terminals kept, $($terminals.Count - @($waiting).Count) reconnected. Backup: $backup"

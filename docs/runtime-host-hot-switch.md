@@ -18,7 +18,7 @@ pwsh -File tool/development/switch_runtime_host.ps1 -NewBuild F:\builds\alera -A
 2. Rehearses the switch from the current Host to the new one in an isolated folder. A build that types startup commands into surviving terminals fails here.
 3. Backs up the runtime database and the Claude and Antigravity hook settings to `%LOCALAPPDATA%\Alera\host-switch-backups`.
 4. Closes the Alera windows, ends only the old Host process, and opens the new build. Alera's native window is reopened if it was open. Save open editor files first.
-5. Compares process ids and start times to confirm that every terminal survived, and restores the hook settings if the new Host removed Alera's hooks.
+5. Compares process ids and start times to confirm that every terminal survived, asks the new Host which ones it has reconnected and names the others (Hosts before 1.3.1 reconnect a terminal a person opened only when its tab is opened), and restores the hook settings if the new Host removed Alera's hooks.
 
 Update Runtime, Force Stop And Quit and `alera runtime stop` are graceful stops: they close every terminal. If the new Host does not start, the terminals are still running; opening Alera reconnects them.
 

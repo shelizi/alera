@@ -107,20 +107,20 @@ impl<'a> TerminalStartupTabPersistence<'a> {
     }
 }
 
-struct TerminalSpawnPersistence<'a> {
+pub(super) struct TerminalSpawnPersistence<'a> {
     runtime_store: &'a RuntimeStore,
     tabs: WorkspaceTabStoreHandler<'a>,
 }
 
 impl<'a> TerminalSpawnPersistence<'a> {
-    const fn new(runtime_store: &'a RuntimeStore) -> Self {
+    pub(super) const fn new(runtime_store: &'a RuntimeStore) -> Self {
         Self {
             runtime_store,
             tabs: WorkspaceTabStoreHandler::new(runtime_store),
         }
     }
 
-    async fn list_workspaces(&self) -> HostResult<Vec<Workspace>> {
+    pub(super) async fn list_workspaces(&self) -> HostResult<Vec<Workspace>> {
         self.runtime_store
             .list_all_workspaces()
             .await
@@ -134,7 +134,7 @@ impl<'a> TerminalSpawnPersistence<'a> {
             .map_err(|error| HostError::state(error.to_string()))
     }
 
-    async fn list_tabs(&self, workspace_id: &str) -> HostResult<Vec<WorkspaceTabRecord>> {
+    pub(super) async fn list_tabs(&self, workspace_id: &str) -> HostResult<Vec<WorkspaceTabRecord>> {
         self.tabs.list(workspace_id).await
     }
 
@@ -142,7 +142,7 @@ impl<'a> TerminalSpawnPersistence<'a> {
         self.tabs.upsert(tab).await
     }
 
-    async fn remove_tab(&self, tab_id: &str) -> HostResult<()> {
+    pub(super) async fn remove_tab(&self, tab_id: &str) -> HostResult<()> {
         self.tabs.remove(tab_id).await
     }
 }
@@ -185,86 +185,6 @@ impl ServerActor {
         self.mutation_queue.permits_workspace_execution(
             &self.runtime_store, workspace_id, Some(cwd),
         ).await
-    }
-
-    pub(super) async fn reconcile_spawn_on_create_tabs(&mut self) {
-        let workspaces = match TerminalSpawnPersistence::new(&self.runtime_store)
-            .list_workspaces()
-            .await
-        {
-            Ok(workspaces) => workspaces,
-            Err(error) => {
-                tracing::error!("failed to list workspaces for terminal reconciliation: {error}");
-                return;
-            }
-        };
-        for workspace in workspaces {
-            let tabs = match TerminalSpawnPersistence::new(&self.runtime_store)
-                .list_tabs(&workspace.id)
-                .await
-            {
-                Ok(tabs) => tabs,
-                Err(error) => {
-                    tracing::error!(
-                        "failed to list terminal tabs for workspace {}: {error}",
-                        workspace.id
-                    );
-                    continue;
-                }
-            };
-            for tab in tabs.into_iter().filter(spawns_on_create) {
-                if let Err(error) = self.ensure_spawn_on_create_terminal(&tab).await {
-                    tracing::error!(
-                        "failed to restore spawn-on-create terminal {}: {}",
-                        tab.id,
-                        error.wire_message()
-                    );
-                    if tab
-                        .payload
-                        .get("lastTerminalTabTransfer")
-                        .is_some_and(Value::is_object)
-                    {
-                        // Never delete a moved tab just because its original
-                        // launch folder is no longer mounted on Host restart.
-                        // Keep its owner and transcript so the user can
-                        // recover the directory and reattach explicitly.
-                        tracing::warn!(
-                            "preserving transferred terminal {} after unsafe restart was refused",
-                            tab.id
-                        );
-                        continue;
-                    }
-                    if tab
-                        .payload
-                        .get("agyAccountId")
-                        .and_then(Value::as_str)
-                        .is_some_and(|id| id != "default")
-                    {
-                        // SSH unavailable on restart is temporary. Preserve
-                        // the owner's tab and transcript rather than deleting
-                        // a registered separate-user session.
-                        tracing::warn!(
-                            "preserving isolated AGY terminal {} after SSH startup refusal",
-                            tab.id
-                        );
-                        continue;
-                    }
-                    // Do not erase a recoverable provider conversation just
-                    // because its CLI or working directory is temporarily
-                    // unavailable on Host restart.
-                    if (matches!(tab_agent_type(&tab), Some("codex" | "claude" | "vibe"))
-                        && user_agent_recovery_allowed(&tab)) || uses_exact_local_terminal_recovery(&tab)
-                    {
-                        tracing::warn!(tab_id = %tab.id, "preserving Agent tab after failed restore");
-                        continue;
-                    }
-                    let _ = TerminalSpawnPersistence::new(&self.runtime_store)
-                        .remove_tab(&tab.id)
-                        .await;
-                    self.terminate_sessions_for_tab(&tab.id).await;
-                }
-            }
-        }
     }
 
     pub(super) async fn upsert_workspace_tab_and_spawn(
@@ -325,7 +245,7 @@ impl ServerActor {
     }
 
     #[cfg(any(windows, unix))]
-    fn worker_outlives_host(&self, session_id: &str, tab_id: &str) -> bool {
+    pub(super) fn worker_outlives_host(&self, session_id: &str, tab_id: &str) -> bool {
         crate::terminal_host::session::pty_worker::has_recoverable_worker(
             &self.runtime_dir, session_id, tab_id,
         )
@@ -1043,7 +963,7 @@ impl ServerActor {
     }
 }
 
-fn spawns_on_create(tab: &WorkspaceTabRecord) -> bool {
+pub(super) fn spawns_on_create(tab: &WorkspaceTabRecord) -> bool {
     tab.kind == "terminal"
         && tab.payload.get("spawnOnCreate").and_then(Value::as_bool) == Some(true)
 }
