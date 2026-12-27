@@ -181,6 +181,9 @@ mod room_live_replies;
 mod room_attachments;
 #[cfg(test)]
 mod room_attachments_tests;
+mod room_changes;
+#[cfg(test)]
+mod room_changes_tests;
 mod room_closing;
 #[cfg(test)]
 mod room_closing_tests;
@@ -504,6 +507,7 @@ impl ServerActor {
             ServerCommand::RoomWorkerInterrupted(id) => {
                 self.handle_room_worker_interrupted(&id).await
             }
+            ServerCommand::RoomChangesFound(project) => self.notice_room(Some(&project)),
             ServerCommand::RoomWorkerStep { assignment, text } => {
                 self.handle_room_worker_step(&assignment, &text).await
             }

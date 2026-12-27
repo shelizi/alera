@@ -51,6 +51,7 @@ impl ServerActor {
         let named = store.room_attachments(&wordless).await.map_err(stored)?;
         let questions = store.room_questions_of(&ids).await.map_err(stored)?;
         let files = store.room_attachments(&ids).await.map_err(stored)?;
+        let changes = store.room_changes(&ids).await.map_err(stored)?;
         let with = |message: &RoomMessage| {
             let mut value = json!(message);
             let answered = message.reply_to.as_deref();
@@ -67,6 +68,9 @@ impl ServerActor {
             }
             if let Some(files) = files.get(&message.id) {
                 value["attachments"] = json!(files);
+            }
+            if let Some(changes) = changes.get(&message.id) {
+                value["changes"] = json!(changes);
             }
             if let Some(question) = questions.get(&message.id) {
                 value["question"] = json!(question);

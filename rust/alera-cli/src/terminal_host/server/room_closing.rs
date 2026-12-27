@@ -644,6 +644,8 @@ impl ServerActor {
             .map(|live| live.instance_id())
             .ok_or_else(|| HostError::state("The Terminal of the Agent did not open."))?;
         self.rooms.reopened.insert(session.clone(), None);
+        // What happened there meanwhile is not its work.
+        store.drop_work_baseline(id).await.map_err(stored)?;
         let item = store
             .reopen_bot_assignment(id, &session, instance, Utc::now())
             .await

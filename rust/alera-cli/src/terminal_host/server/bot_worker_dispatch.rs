@@ -176,6 +176,10 @@ impl ServerActor {
         request: &Value,
     ) -> Outcome {
         let workspace = &target.workspace;
+        match self.runtime_store.bot_assignment(id).await {
+            Ok(Some(item)) => self.remember_work_start(&item).await,
+            _ => tracing::warn!("a new work was not found"),
+        }
         let before = self.workspace_tab_ids(&workspace.workspace_id).await;
         let mut outcome = match self.launch_agent_profile(client_id, request).await {
             Ok(result) => self.started_worker(&workspace.workspace_id, &result),

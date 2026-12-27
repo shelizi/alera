@@ -35,6 +35,7 @@ pub(super) fn mobile_fields(method: &str) -> Option<(&'static [&'static str], bo
         "rooms" => (&[], false, false),
         "roomBoard" => (&["projectId"], false, false),
         "stopRoomAnswer" => (&["botId"], false, false),
+        "roomChangeDiff" => (&["messageId", "path"], false, false),
         "roomCommands" => (&["botId"], false, false),
         "roomRelations" => (&["messageId"], false, false),
         "roomMessages" => (
@@ -212,7 +213,7 @@ fn permitted(mode: ManagementMobileAccess, method: &str) -> bool {
     match method {
         "access" => true,
         "sessions" | "sessionStatus" | "sessionHistory" | "actionReceipts" | "attention"
-        | "bots" | "rooms" | "roomMessages" | "roomRelations" | "roomBoard" | "roomCommands" | "toolDetail"
+        | "bots" | "rooms" | "roomMessages" | "roomRelations" | "roomBoard" | "roomCommands" | "roomChangeDiff" | "toolDetail"
         | "events" => mode != Disabled,
         "permission" | "actionDecision" => mode == Review,
         "createSession" | "updateSession" | "startSession" | "prompt" | "cancel" | "stopRoomAnswer" | "stop"

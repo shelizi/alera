@@ -144,6 +144,8 @@ pub enum ServerCommand {
     LeadTick,
     /// A worker had a moment after its interrupt and gets this message now.
     RoomWorkerInterrupted(String),
+    /// The changes of a report were stored after it. Names the project.
+    RoomChangesFound(String),
     /// A worker said something before the end of its turn.
     RoomWorkerStep {
         assignment: String,

@@ -111,6 +111,7 @@ fn validate(value: &Value) -> Result<(u64, &str, &Value)> {
         "reopenRoomWorker" => (&["assignmentId"], false, false),
         "roomBoard" => (&["projectId"], false, false),
         "stopRoomAnswer" => (&["botId"], false, false),
+        "roomChangeDiff" => (&["messageId", "path"], false, false),
         "roomCommands" => (&["botId"], false, false),
         "roomRelations" => (&["messageId"], false, false),
         "roomMessages" => (

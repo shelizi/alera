@@ -28,6 +28,7 @@ mod remote_sync;
 mod mobile_stash;
 mod repository_metadata;
 mod tag_operations;
+mod work_snapshot;
 pub use archive_operations::{create_archive, GitArchiveFormat};
 pub use branch_extended_operations::{
     checkout_remote_branch, create_branch_at_commit, rename_branch,
@@ -56,6 +57,7 @@ pub use remote_sync::{git_sync_state, verify_git_sync_state, git_sync_fetch_args
 pub use recent_work::{recent_work, uncommitted_count, GitChangedFile, GitRecentCommit, GitRecentWork};
 pub use repository_metadata::{current_branch, is_worktree_clean, repository_remote_url};
 pub use tag_operations::{create_tag, delete_tag};
+pub use work_snapshot::{work_since, work_snapshot, WorkChanges, WorkFile, WorkSnapshot};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct GitWorktreeEntry {
