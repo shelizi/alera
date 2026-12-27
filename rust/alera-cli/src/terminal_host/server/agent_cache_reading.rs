@@ -46,7 +46,7 @@ impl CacheReading {
 
 /// The record of one conversation, and what was read of it.
 #[derive(Clone, Debug, Default)]
-pub(super) struct CacheSource {
+pub(in crate::terminal_host) struct CacheSource {
     pub agent: String,
     pub native: String,
     file: Option<PathBuf>,
