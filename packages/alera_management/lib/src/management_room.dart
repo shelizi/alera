@@ -510,6 +510,7 @@ class ManagementRoomState {
     this.showsLive,
     this.live = const [],
     this.features = const {},
+    this.pins = const [],
   });
 
   factory ManagementRoomState.fromJson(ManagementJson json) =>
@@ -527,6 +528,10 @@ class ManagementRoomState {
           if (json['features'] case final List<Object?> features)
             ...features.whereType<String>(),
         },
+        pins: [
+          for (final item in managementItems(json['pins'] ?? const []))
+            ?ManagementRoomMessage.fromJson(item),
+        ],
         live: [
           for (final item in managementItems(json['live'] ?? const []))
             if (item['botId'] case final String id)
@@ -564,6 +569,9 @@ class ManagementRoomState {
 
   /// What this Host can do, such as `attachments`. Everything else is hidden.
   final Set<String> features;
+
+  /// The newest pin first. Long ones are cut.
+  final List<ManagementRoomMessage> pins;
 
   /// Without messages.
   final ManagementRoomPage people;

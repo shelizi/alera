@@ -17,6 +17,8 @@ class ManagementRoomMessageMenu extends StatelessWidget {
     required this.touch,
     required this.reply,
     this.showRelations,
+    this.pinned = false,
+    this.pin,
     required this.child,
   });
   final String text;
@@ -25,6 +27,10 @@ class ManagementRoomMessageMenu extends StatelessWidget {
 
   /// Shows what it belongs to. Null for an older Host.
   final VoidCallback? showRelations;
+
+  /// Pins it, or removes the pin when it is [pinned].
+  final VoidCallback? pin;
+  final bool pinned;
   final Widget child;
 
   /// What is marked in this entry. The menu takes the place of the one that
@@ -102,6 +108,12 @@ class ManagementRoomMessageMenu extends StatelessWidget {
         item(Icons.text_fields, 'Select Text', () => _select(context, words)),
       if (showRelations case final show?)
         item(Icons.account_tree_outlined, 'Show Related Messages', show),
+      if (pin case final pin?)
+        item(
+          Icons.push_pin_outlined,
+          pinned ? 'Unpin Message' : 'Pin Message',
+          pin,
+        ),
     ];
     if (items.isEmpty) return;
     final action = await showMenu<VoidCallback>(

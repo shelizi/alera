@@ -317,6 +317,29 @@ class ManagementRoomsController extends ChangeNotifier {
         (bot: false, id: worker.id, name: worker.profileName),
   ];
 
+  /// Every worker that was seen since the group chat was opened.
+  Iterable<ManagementAssignment> get knownWorkers => _workers.values;
+
+  /// The pinned messages of the projects shown, the newest pin first.
+  List<ManagementRoomMessage> get pins => !offers('pins')
+      ? const []
+      : [
+          for (final pin in _state!.pins)
+            if (_shows(pin)) pin,
+        ];
+  bool isPinned(String message) =>
+      _state?.pins.any((pin) => pin.id == message) ?? false;
+
+  Future<bool> pin(String message, {required bool pinned}) => _act(
+    () async {
+      await client.pinRoomMessage(message, pinned: pinned);
+      await _loadRooms();
+    },
+    pinned
+        ? 'The message could not be pinned. Try again.'
+        : 'The message could not be unpinned. Try again.',
+  );
+
   /// Those the Host still tells about, whether or not they can be written to.
   List<ManagementAssignment> get workers {
     final told = {

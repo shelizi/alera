@@ -17,8 +17,10 @@ import 'management_room_commands.dart';
 import 'management_room_entry.dart';
 import 'management_room_files.dart';
 import 'management_room_message_menu.dart';
+import 'management_room_pins.dart';
 import 'management_room_place.dart';
 import 'management_room_relations.dart';
+import 'management_room_search.dart';
 import 'management_room_work.dart';
 import 'management_room_working.dart';
 import 'management_rooms_controller.dart';
@@ -32,7 +34,7 @@ import 'management_turn_status.dart';
 typedef _Offer = ({ManagementRoomTarget target, bool starts, bool project});
 
 /// What takes the place of the messages.
-enum _Panel { board }
+enum _Panel { board, search }
 
 /// The group chat: everything that is said and done, or only what is about
 /// one project.
@@ -91,6 +93,7 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
   final _scroll = ScrollController();
   String? _shown;
   _Panel? _panel;
+  final _looked = ManagementRoomSearchState();
   ManagementRoomTarget? _target;
 
   /// The recipient is an Agent that starts with this message.
@@ -167,6 +170,7 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
     _draft.dispose();
     _files.dispose();
     _commands.dispose();
+    _looked.dispose();
     _focus.dispose();
     _scroll.dispose();
     super.dispose();
@@ -342,10 +346,15 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
   /// A Host may stop offering what is open.
   _Panel? get _covered => switch (_panel) {
     _Panel.board when !_rooms.offers('board') => null,
+    _Panel.search when !_rooms.offers('search') => null,
     final panel => panel,
   };
 
   void _show(_Panel? panel) {
+    if (panel == _Panel.search && _looked.text.text.isEmpty) {
+      // What is shown is where one looks first.
+      _looked.project = _rooms.showsAll ? null : _rooms.project;
+    }
     setState(() => _panel = panel);
     if (panel == null) _markRead();
   }
@@ -764,8 +773,20 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
         work: _work,
         onClose: () => _show(null),
       ),
+      _Panel.search => ManagementRoomSearch(
+        rooms: _rooms,
+        state: _looked,
+        touch: widget.touch,
+        onOpen: (message) => unawaited(
+          _rooms.showsRelations
+              ? _showRelations(message.id)
+              : _goTo(message.id),
+        ),
+        onClose: () => _show(null),
+      ),
       null => null,
     };
+    final pins = _rooms.pins;
     final problem = _workerGone
         ? 'The Terminal of this worker is gone.'
         : _files.problem ?? _rooms.error;
@@ -773,6 +794,15 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         _header(context),
+        if (pins.isNotEmpty && panel == null)
+          ManagementRoomPins(
+            pins: pins,
+            touch: widget.touch,
+            onOpen: (pin) => unawaited(_goTo(pin.id)),
+            onUnpin: widget.canControl
+                ? (pin) => unawaited(_rooms.pin(pin.id, pinned: false))
+                : null,
+          ),
         Expanded(
           child: Stack(
             fit: StackFit.expand,
@@ -879,6 +909,15 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
       reply: actions.reply,
       showRelations: _rooms.showsRelations && !_rooms.isOutgoing(message)
           ? () => unawaited(_showRelations(message.id))
+          : null,
+      pinned: _rooms.isPinned(message.id),
+      pin:
+          widget.canControl &&
+              _rooms.offers('pins') &&
+              !_rooms.isOutgoing(message)
+          ? () => unawaited(
+              _rooms.pin(message.id, pinned: !_rooms.isPinned(message.id)),
+            )
           : null,
       child: ManagementRoomEntry(
         message: message,
@@ -1033,6 +1072,13 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
                 ],
               ),
             ),
+            if (_rooms.offers('search'))
+              _panelButton(
+                context,
+                _Panel.search,
+                Icons.search,
+                'Search Messages',
+              ),
             if (_rooms.offers('board'))
               _panelButton(
                 context,
