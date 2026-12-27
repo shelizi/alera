@@ -52,6 +52,7 @@ pub(super) struct RoomCourier {
     pub(super) unnamed: HashMap<String, tokio::time::Instant>,
     pub(super) lead: super::room_lead_presence::LeadPresence,
     pub(super) live: super::room_live_replies::LiveReplies,
+    pub(super) begun: super::attachment_content::Begun,
     timer: Option<tokio::task::JoinHandle<()>>,
 }
 

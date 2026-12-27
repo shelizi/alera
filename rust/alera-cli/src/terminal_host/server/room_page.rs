@@ -1,5 +1,6 @@
 //! What belongs to a page of the group chat: the start of what each message
 //! answers, its question, and the work it speaks of.
+use super::attachment_content::add_references;
 use super::room_requests::{can_be_told, stored};
 use super::ServerActor;
 use crate::terminal_host::host_error::HostResult;
@@ -72,6 +73,10 @@ impl ServerActor {
         let named = store.room_attachments(&wordless).await.map_err(stored)?;
         let questions = store.room_questions_of(&ids).await.map_err(stored)?;
         let files = store.room_attachments(&ids).await.map_err(stored)?;
+        let key = match files.is_empty() {
+            true => String::new(),
+            false => store.attachment_reference_key().await.map_err(stored)?,
+        };
         let changes = store.room_changes(&ids).await.map_err(stored)?;
         let with = |message: &RoomMessage| {
             let mut value = json!(message);
@@ -89,6 +94,7 @@ impl ServerActor {
             }
             if let Some(files) = files.get(&message.id) {
                 value["attachments"] = json!(files);
+                add_references(&key, &message.id, &mut value["attachments"]);
             }
             if let Some(changes) = changes.get(&message.id) {
                 value["changes"] = json!(changes);
@@ -185,8 +191,9 @@ impl ServerActor {
             .as_deref()
             .filter(|_| self.can_reach(item))
             .and_then(|session| self.agent_presence.get(session));
-        seen.map_or(Value::Null, |seen| {
-            json!({"state":seen.state.as_str(),"since":seen.state_started_at})
-        })
+        seen.map_or(
+            Value::Null,
+            |seen| json!({"state":seen.state.as_str(),"since":seen.state_started_at}),
+        )
     }
 }

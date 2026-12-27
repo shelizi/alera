@@ -421,6 +421,7 @@ pub(super) fn request_route_policy(request_type: &str) -> RequestRoutePolicy {
         | "mobile.management.sessionHistory"
         | "mobile.management.actionReceipts"
         | "mobile.management.toolDetail"
+        | "mobile.management.attachmentContent"
         | "mobile.management.events" => MOBILE,
         "mobile.management.createSession"
         | "mobile.management.updateSession"

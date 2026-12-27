@@ -6,7 +6,7 @@ use crate::management_native::resolve_launch;
 use crate::terminal_host::host_error::{HostError, HostResult};
 use alera_core::{
     management_acp::ManagementProvider,
-    runtime::{ManagementMobileAccess, ManagementPreferences, MobileDevicePermission},
+    runtime::{ManagementMobileAccess, ManagementPreferences, ManagementPreferencesSnapshot, MobileDevicePermission},
 };
 use serde_json::{json, Value};
 
@@ -132,6 +132,11 @@ pub(super) fn mobile_fields(method: &str) -> Option<(&'static [&'static str], bo
             true,
             true,
         ),
+        "attachmentContent" => (
+            &["messageId", "managementSessionId", "ref", "offset"],
+            false,
+            false,
+        ),
         "uploadAttachment" => (
             &["managementSessionId", "uploadId", "name", "offset", "data"],
             true,
@@ -219,7 +224,7 @@ fn permitted(mode: ManagementMobileAccess, method: &str) -> bool {
     match method {
         "access" => true,
         "sessions" | "sessionStatus" | "sessionHistory" | "actionReceipts" | "attention"
-        | "bots" | "rooms" | "roomMessages" | "roomRelations" | "roomBoard" | "roomCommands" | "roomChangeDiff" | "searchRoomMessages" | "toolDetail"
+        | "bots" | "rooms" | "roomMessages" | "roomRelations" | "roomBoard" | "roomCommands" | "roomChangeDiff" | "searchRoomMessages" | "toolDetail" | "attachmentContent"
         | "events" => mode != Disabled,
         "permission" | "actionDecision" => mode == Review,
         "createSession" | "updateSession" | "startSession" | "prompt" | "cancel" | "stopRoomAnswer" | "stop"
@@ -354,12 +359,13 @@ impl ServerActor {
         }
         Ok(())
     }
-    pub(super) async fn handle_mobile_management_request(
-        &mut self,
+    /// The name of the request and what the desktop allows a phone.
+    pub(super) async fn admit_mobile_management<'a>(
+        &self,
         client_id: u64,
-        request_type: &str,
+        request_type: &'a str,
         payload: &Value,
-    ) -> HostResult<Value> {
+    ) -> HostResult<(&'a str, ManagementPreferencesSnapshot)> {
         self.require_request_allowed(client_id, request_type)?;
         self.require_management_mobile(client_id).await?;
         let method = request_type.strip_prefix(PREFIX).ok_or_else(denied)?;
@@ -369,10 +375,22 @@ impl ServerActor {
             .management_preferences()
             .await
             .map_err(|_| HostError::state("Management preferences unavailable."))?;
-        let mode = stored.preferences.mobile_access;
-        if !permitted(mode, method) {
+        if !permitted(stored.preferences.mobile_access, method) {
             return Err(denied());
         }
+        Ok((method, stored))
+    }
+
+    pub(super) async fn handle_mobile_management_request(
+        &mut self,
+        client_id: u64,
+        request_type: &str,
+        payload: &Value,
+    ) -> HostResult<Value> {
+        let (method, stored) = self
+            .admit_mobile_management(client_id, request_type, payload)
+            .await?;
+        let mode = stored.preferences.mobile_access;
         let review = mode == ManagementMobileAccess::Review;
         let control = matches!(
             mode,

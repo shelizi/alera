@@ -95,6 +95,7 @@ fn validate(value: &Value) -> Result<(u64, &str, &Value)> {
             true,
             true,
         ),
+        "attachmentContent" => (&["messageId", "managementSessionId", "ref", "offset"], false, false),
         "uploadAttachment" => (
             &["managementSessionId", "uploadId", "name", "offset", "data"],
             true,
