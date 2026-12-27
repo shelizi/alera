@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:alera_management/alera_management.dart';
 import 'package:alera_management_ui/alera_management_ui.dart';
@@ -90,7 +91,8 @@ class Host {
   late final client = ManagementAgentClient.mobile((method, payload, _) async {
     requests.add((method.split('.').last, payload));
     if (answers[method.split('.').last] case final answer?) {
-      return answer(payload);
+      // A copy, as it comes from the wire.
+      return managementJson(jsonDecode(jsonEncode(await answer(payload))));
     }
     switch (method.split('.').last) {
       case 'rewindSession':
