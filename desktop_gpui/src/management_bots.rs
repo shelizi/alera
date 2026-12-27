@@ -58,6 +58,9 @@ pub struct BotDocument {
     pub bots: Vec<BotProfile>,
     #[serde(default)]
     pub schedules: Vec<BotSchedule>,
+    /// The lead of the group chat, which always stays.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lead_bot_id: Option<String>,
 }
 
 pub struct BotStore<'a>(pub Request<'a>);

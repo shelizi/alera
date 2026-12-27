@@ -493,7 +493,7 @@ class ManagementAgentPanel extends StatefulWidget {
     this.navigationTarget,
     this.onlySessionId,
     this.page = false,
-    this.onShown,
+    this.onChoose,
     this.sessionsElsewhere = const {},
     this.onShowElsewhere,
     this.composerBuilder,
@@ -511,15 +511,16 @@ class ManagementAgentPanel extends StatefulWidget {
   final bool active;
   final ({Object request, String id})? navigationTarget;
 
-  /// Shows exactly this conversation as a plain page: no other one can be
-  /// chosen, and a missing one is explained instead of replaced.
+  /// Shows exactly this conversation as a plain page: it never changes to
+  /// another one, and a missing one is explained instead of replaced.
   final String? onlySessionId;
 
   /// Fills a page, so it neither floats nor can be collapsed.
   final bool page;
 
-  /// Told which conversation is on screen, or null for the group chat.
-  final ValueChanged<String?>? onShown;
+  /// Opens another conversation, or the group chat for null, in place of this
+  /// panel. With it, a page of one conversation has the list of all of them.
+  final void Function(String? id, String title)? onChoose;
 
   /// Conversations another panel already shows. They are handed to
   /// [onShowElsewhere], so a conversation never has two composers.
@@ -534,6 +535,9 @@ class ManagementAgentPanel extends StatefulWidget {
 class _ManagementAgentPanelState extends State<ManagementAgentPanel>
     implements ManagementComposerEditor {
   bool get _single => widget.onlySessionId != null;
+
+  /// Whether all conversations are listed beside or above this one.
+  bool get _listed => !_single || widget.onChoose != null;
   bool get _mobile => widget.mobileAccess != null;
   bool get _canControl =>
       widget.connected &&
@@ -560,7 +564,6 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
   final _openReports = <String>{};
   ManagementBotWorkController? _work;
   ManagementRoomsController? _rooms;
-  (String?,)? _reported;
   bool _tasksOpen = false;
   bool _queueOpen = true;
 
@@ -691,14 +694,14 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
       _work = ManagementBotWorkController(widget.client, changes)
         ..addListener(_workChanged);
     }
-    if (widget.platform.roomChanges case final changes? when !_single) {
+    if (widget.platform.roomChanges case final changes? when _listed) {
       _rooms =
           ManagementRoomsController(
               widget.client,
               changes,
               agents: _mobile ? _phoneAgents : null,
             )
-            ..open(_memory.selectedRoom)
+            ..open(_single ? null : _memory.selectedRoom)
             ..addListener(_roomsChanged);
     }
     _draft
@@ -708,20 +711,7 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
     _draftFocus.addListener(_prepareAgent);
     if (widget.navigationTarget != null) _focusComposer();
     _scroll.addListener(_rememberScroll);
-    _reportShown();
     unawaited(_refresh());
-  }
-
-  /// Later, because the selection may change while the panel is being built.
-  void _reportShown() {
-    if (widget.onShown == null) return;
-    scheduleMicrotask(() {
-      if (!mounted) return;
-      final shown = _inRoom ? null : _sessionId;
-      if (_reported == (shown,)) return;
-      _reported = (shown,);
-      widget.onShown?.call(shown);
-    });
   }
 
   void _workChanged() {
@@ -729,9 +719,9 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
   }
 
   void _roomsChanged() {
-    if (!mounted) return;
+    // The list beside a conversation only counts what is unread.
+    if (!mounted || _single) return;
     _memory.selectedRoom = _rooms!.project;
-    _reportShown();
     setState(() {});
   }
 
@@ -748,6 +738,7 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
   void _openRoom(String? id) {
     if (_rooms == null) return;
     _rememberScroll();
+    if (_single) return widget.onChoose!(null, '');
     _memory.selectedRoom = id;
     _rooms!.open(id);
     if (id == null) _restoreOffset = true;
@@ -1387,6 +1378,17 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
   /// [chosen] is false when only the list changed. Nobody asked to leave the
   /// group chat then.
   void _select(String? id, {bool refresh = true, bool chosen = true}) {
+    if (widget.onChoose case final choose?
+        when chosen && id != null && id != widget.onlySessionId) {
+      _rememberScroll();
+      final row = _sessions
+          .where((row) => managementJson(row['record'])['id'] == id)
+          .firstOrNull;
+      return choose(
+        id,
+        row == null ? '' : _displayTitle(managementJson(row['record'])),
+      );
+    }
     if (_single && id != widget.onlySessionId) return;
     if (id != null && widget.sessionsElsewhere.contains(id)) {
       if (_showSessions) _toggleSessionList();
@@ -1394,7 +1396,6 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
       return;
     }
     if (chosen && _inRoom) _openRoom(null);
-    _reportShown();
     if (_sessionId == id) {
       // Another panel may have shown it behind the group chat.
       if (id != null) _syncDraft(id);
@@ -1699,11 +1700,12 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
             _lastList = DateTime.now();
           });
           final pending = _memory.pendingCreate;
-          if (_single) {
-            if (!ids.contains(_sessionId)) return;
-          } else if (pending != null && ids.contains(pending['id'])) {
+          if (_listed && pending != null && ids.contains(pending['id'])) {
             _memory.pendingCreate = null;
             _select(pending['id'] as String, refresh: false);
+            if (_single) return;
+          } else if (_single) {
+            if (!ids.contains(_sessionId)) return;
           } else if (!(widget.page && _inRoom) &&
               (_sessionId == null || !ids.contains(_sessionId))) {
             _select(_firstSession(sessions), refresh: false, chosen: false);
@@ -2053,6 +2055,13 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
     if (!mounted) return;
     _listDirty = true;
     _settings = false;
+    if (widget.onChoose != null) {
+      _memory.sessionSummaries = [
+        result,
+        ..._sessions.where((row) => managementJson(row['record'])['id'] != id),
+      ];
+      return _select(id);
+    }
     _select(id, refresh: false);
     setState(() {
       _view = result;
@@ -2873,15 +2882,10 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
         completeTerminal &&
         (kind == 'settings' ? completeSettings : completeTarget);
     final children = <Widget>[
-      ManagementText(switch (kind) {
-        'settings' => 'Review settings changes',
-        'openTerminal' => 'Open Terminal',
-        'resumeSession' => 'Resume Agent session',
-        'agentMessage' => 'Review Agent instruction',
-        'startWorker' => 'Start an Agent for a task',
-        'terminalInput' => 'Review Terminal input',
-        _ => 'Management action',
-      }, style: const TextStyle(fontWeight: FontWeight.w600)),
+      ManagementText(
+        _actionTitle(kind),
+        style: const TextStyle(fontWeight: FontWeight.w600),
+      ),
     ];
     if (kind == 'settings' && known) {
       for (final change in managementItems(changes)) {
@@ -2918,7 +2922,7 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
     if (known && kind == 'agentMessage') {
       children.addAll([
         SelectableText(
-          '${targetDetails['provider']} · ${targetDetails['tabId']}\n${managementText(context, 'Session: {id}', {'id': targetDetails['sessionId']})}\n${managementText(context, 'PTY instance: {id}', {'id': targetDetails['sessionInstanceId']})}\n${managementText(context, 'Conversation: {id}', {'id': targetDetails['conversationId']})}\n${managementText(context, 'Idle since: {time}', {'time': targetDetails['stateStartedAt']})}',
+          '${targetDetails['provider']} · ${targetDetails['tabId']}\n${managementText(context, 'Session: {id}', {'id': targetDetails['sessionId']})}\n${managementText(context, 'PTY instance: {id}', {'id': targetDetails['sessionInstanceId']})}\n${managementText(context, 'Conversation: {id}', {'id': targetDetails['conversationId']})}\n${managementText(context, 'Status since: {time}', {'time': targetDetails['stateStartedAt']})}',
         ),
         const ManagementText('Exact instruction (submit once):'),
         SelectableText(action['text'] as String),
@@ -3169,19 +3173,19 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
       padding: _mobile ? const EdgeInsets.all(8) : EdgeInsets.zero,
       icon: const Icon(Icons.more_vert, size: 18),
       itemBuilder: (context) => [
-        if (!_single && _canControl && _memory.pendingCreate == null)
+        if (_listed && _canControl && _memory.pendingCreate == null)
           PopupMenuItem(
             value: 'newWithOptions',
             child: Text(label('New session with options')),
           ),
         if (record != null && _canControl && _fresh) ...[
           PopupMenuItem(value: 'rename', child: Text(label('Rename'))),
-          if (!_single)
+          if (_listed)
             PopupMenuItem(
               value: 'pin',
               child: Text(label(record['pinned'] == true ? 'Unpin' : 'Pin')),
             ),
-          if (!_single)
+          if (_listed)
             PopupMenuItem(
               value: 'archive',
               enabled: _fresh && !_active,
@@ -3211,13 +3215,13 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
           ),
         if (_single && widget.platform.removeChat != null)
           PopupMenuItem(value: 'remove', child: Text(label('Remove Chat'))),
-        if (!_single)
+        if (_listed)
           CheckedPopupMenuItem(
             value: 'showArchived',
             checked: _memory.includeArchived,
             child: Text(label('Show archived')),
           ),
-        if (!_single && _memory.pendingCreate != null)
+        if (_listed && _memory.pendingCreate != null)
           PopupMenuItem(
             value: 'discardCreate',
             child: Text(label('Discard pending creation')),
@@ -3398,6 +3402,10 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
                     ),
                   )
                 : ListView.builder(
+                    // Choosing a conversation may build another panel.
+                    key: PageStorageKey(
+                      'management-sessions${compact ? '-compact' : ''}',
+                    ),
                     padding: const EdgeInsets.symmetric(vertical: 6),
                     itemCount: rows.length,
                     itemBuilder: (context, index) {
@@ -3717,6 +3725,8 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
             if (answer != null) _revealed[answer] = count;
           },
         );
+      case 'status' when message.actionId != null:
+        return _actionRow(message, key);
       default:
         return ManagementTranscriptLine(
           label: _managementStatusText(context, message.text),
@@ -3725,6 +3735,96 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
         );
     }
   }
+
+  /// A reviewed action where it happened. Its line opens to what was asked for
+  /// and what became of it.
+  Widget _actionRow(ManagementMessage message, String key) {
+    ManagementJson? named(Object? rows) => _fresh
+        ? _reviewRows(rows)
+              .where((row) => row['actionId'] == message.actionId)
+              .firstOrNull
+        : null;
+    final scope = _scope;
+    final live = !_canReview || scope == null
+        ? null
+        : named(_status['actions']);
+    final saved = named(_view['recentActionReceipts']);
+    final target = live?['action'];
+    final kind =
+        (target is Map ? target['kind'] : null) ?? saved?['actionKind'];
+    final open = _openPrompts.contains(key);
+    final details = live != null || saved != null;
+    final label = _managementStatusText(context, message.text);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        ManagementTranscriptLine(
+          key: ValueKey('management-action-${message.actionId}'),
+          label: kind is String
+              ? '${managementText(context, _actionTitle(kind))} · $label'
+              : label,
+          icon: saved?['verifyBeforeRetry'] == true
+              ? Icons.warning_amber
+              : Icons.info_outline,
+          touch: _mobile && details,
+          open: details ? open : null,
+          onTap: !details
+              ? null
+              : () => _toggleRow(!open, () {
+                  open
+                      ? _openPrompts.remove(key)
+                      : _remember(_openPrompts, key);
+                }),
+        ),
+        if (open && live != null) _reviewCard(live, scope!),
+        if (open && saved != null)
+          Padding(
+            padding: const EdgeInsets.only(left: 20, top: 4),
+            child: SelectableText(
+              _receiptText(saved),
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
+          ),
+      ],
+    );
+  }
+
+  String _actionTitle(Object? kind) => switch (kind) {
+    'settings' => 'Review settings changes',
+    'openTerminal' => 'Open Terminal',
+    'resumeSession' => 'Resume Agent session',
+    'agentMessage' => 'Review Agent instruction',
+    'startWorker' => 'Start an Agent for a task',
+    'terminalInput' => 'Review Terminal input',
+    _ => 'Management action',
+  };
+
+  String _receiptText(ManagementJson receipt) => [
+    receipt['updatedAt'],
+    receipt['actionId'],
+    receipt['note'],
+    switch (receipt['taskStatus']) {
+      'startObserved' => managementText(
+        context,
+        'Matching native turn started; end not confirmed.',
+      ),
+      'turnEnded' => managementText(
+        context,
+        'Matching native turn ended; work success is not verified.',
+      ),
+      'interrupted' => managementText(
+        context,
+        'Matching native turn was interrupted.',
+      ),
+      'notObserved' => managementText(context, 'Agent turn not verified.'),
+      _ => null,
+    },
+    if (receipt['reportAvailable'] == true)
+      managementText(
+        context,
+        'A bounded Agent report is available to the management conversation.',
+      ),
+  ].whereType<String>().join('\n');
 
   /// The end of a running turn: what is happening now.
   Widget? _activity(String id, bool waitingForPerson) {
@@ -4066,11 +4166,19 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
         ? _reviewRows(_status['permissions'])
         : <ManagementJson>[];
     final turn = _turn;
+    // An action has a line where it happened. Below the newest message are only
+    // those that have none, unless the line is just not loaded.
+    final told = {for (final message in messages) ?message.actionId};
+    final complete = cache.historyLoaded && !cache.hasOlder;
+    bool untold(ManagementJson action) =>
+        !workers.containsKey(action['actionId']) &&
+        !told.contains(action['actionId']) &&
+        (complete || turn != null && action['turnId'] == turn);
     final savedReceipts = _fresh
         ? _reviewRows(_view['recentActionReceipts'])
               .where(
                 (saved) =>
-                    !workers.containsKey(saved['actionId']) &&
+                    untold(saved) &&
                     (saved['taskStatus'] is String ||
                         !actions.any(
                           (live) =>
@@ -4134,8 +4242,7 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
         ),
       if (scope != null)
         for (final receipt in actions.reversed)
-          if (receipt['status'] != 'pendingApproval' &&
-              !workers.containsKey(receipt['actionId']))
+          if (receipt['status'] != 'pendingApproval' && untold(receipt))
             _reviewCard(receipt, scope),
       if (savedReceipts.isNotEmpty)
         ExpansionTile(
@@ -4155,37 +4262,7 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
                   title: Text(
                     "${managementText(context, receipt['actionKind']?.toString() ?? '')} · ${managementText(context, receipt['status']?.toString() ?? '')}",
                   ),
-                  subtitle: SelectableText(
-                    [
-                      receipt['updatedAt'],
-                      receipt['actionId'],
-                      receipt['note'],
-                      switch (receipt['taskStatus']) {
-                        'startObserved' => managementText(
-                          context,
-                          'Matching native turn started; end not confirmed.',
-                        ),
-                        'turnEnded' => managementText(
-                          context,
-                          'Matching native turn ended; work success is not verified.',
-                        ),
-                        'interrupted' => managementText(
-                          context,
-                          'Matching native turn was interrupted.',
-                        ),
-                        'notObserved' => managementText(
-                          context,
-                          'Agent turn not verified.',
-                        ),
-                        _ => null,
-                      },
-                      if (receipt['reportAvailable'] == true)
-                        managementText(
-                          context,
-                          'A bounded Agent report is available to the management conversation.',
-                        ),
-                    ].whereType<String>().join('\n'),
-                  ),
+                  subtitle: SelectableText(_receiptText(receipt)),
                   trailing: receipt['verifyBeforeRetry'] == true
                       ? const Icon(Icons.warning_amber, size: 18)
                       : null,
@@ -4439,7 +4516,7 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
                     ),
               child: const ManagementText('Try Again'),
             ),
-          if (_single) _sessionMenu(_record),
+          if (!_listed) _sessionMenu(_record),
         ],
       ),
     );
@@ -5271,7 +5348,7 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
       clipBehavior: _single || widget.page ? Clip.none : Clip.antiAlias,
       child: Column(
         children: [
-          if (!_single)
+          if (_listed)
             Padding(
               padding: const EdgeInsets.only(left: 10, right: 2, top: 4),
               child: Row(
@@ -5376,26 +5453,16 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
                 style: Theme.of(context).textTheme.bodySmall,
               ),
             ),
-          if (!_single && _memory.pendingCreate != null)
+          if (_listed && _memory.pendingCreate != null)
             const Padding(
               padding: EdgeInsets.all(6),
               child: ManagementText(
                 'Session creation is pending. Retry using the same session ID.',
               ),
             ),
-          if (!_single) const Divider(height: 1),
-          if (_gone)
-            const Expanded(
-              child: Center(
-                child: Padding(
-                  padding: EdgeInsets.all(24),
-                  child: ManagementText(
-                    'This chat was archived or removed, so it cannot be shown here. Archived chats are listed in Management Agent.',
-                    textAlign: TextAlign.center,
-                  ),
-                ),
-              ),
-            )
+          if (_listed) const Divider(height: 1),
+          if (_gone && !_listed)
+            const Expanded(child: _GoneChat())
           else if (_settings)
             Expanded(
               child: SingleChildScrollView(
@@ -5407,7 +5474,8 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
             Expanded(
               child: LayoutBuilder(
                 builder: (context, constraints) {
-                  if ((widget.expanded || widget.page) &&
+                  if (_listed &&
+                      (widget.expanded || widget.page) &&
                       constraints.maxWidth >= 680) {
                     return Row(
                       children: [
@@ -5416,6 +5484,8 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
                         Expanded(
                           child: _inRoom
                               ? _roomView(titled: true)
+                              : _gone
+                              ? const _GoneChat()
                               : _conversation(),
                         ),
                       ],
@@ -5433,13 +5503,14 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
                       _cache != null;
                   return Column(
                     children: [
-                      if (!inlineSessionSelector && !_single)
-                        _sessionSelector(),
+                      if (!inlineSessionSelector && _listed) _sessionSelector(),
                       Expanded(
                         child: _showSessions
                             ? _sidebar(compact: true)
                             : _inRoom
                             ? _roomView()
+                            : _gone
+                            ? const _GoneChat()
                             : _conversation(
                                 inlineSessionSelector: inlineSessionSelector,
                               ),
@@ -5453,6 +5524,21 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
       ),
     );
   }
+}
+
+class _GoneChat extends StatelessWidget {
+  const _GoneChat();
+
+  @override
+  Widget build(BuildContext context) => const Center(
+    child: Padding(
+      padding: EdgeInsets.all(24),
+      child: ManagementText(
+        'This chat was archived or removed, so it cannot be shown here. Archived chats are listed in Management Agent.',
+        textAlign: TextAlign.center,
+      ),
+    ),
+  );
 }
 
 class _CreateManagementSessionDialog extends StatefulWidget {

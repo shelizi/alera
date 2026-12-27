@@ -392,6 +392,32 @@ class ManagementRoomsController extends ChangeNotifier {
     }
   }
 
+  /// Null for an older Host, which only shows answers.
+  bool? get showsLive => _state?.showsLive;
+  List<ManagementRoomLiveReply> get live => _state?.live ?? const [];
+  Future<bool> setShowsLive({required bool live}) => _act(() async {
+    await client.setRoomLiveReplies(live: live);
+    await _loadRooms();
+  }, 'The setting could not be changed. Try again.');
+
+  /// False for an older Host.
+  bool get showsRelations => _state?.showsRelations ?? false;
+  Future<List<ManagementRoomMessage>> relations(String id) async =>
+      (await client.roomRelations(id)).messages;
+
+  /// Reads back until [id] is there. False when it is too far away, or when
+  /// the filter hides it.
+  Future<bool> reach(String id) async {
+    for (var page = 0; page < 10; page++) {
+      if (message(id) != null) return true;
+      final first = _messages.firstOrNull?.sequence;
+      if (!_hasMore || _disposed) return false;
+      await loadOlder();
+      if (_messages.firstOrNull?.sequence == first) return false;
+    }
+    return message(id) != null;
+  }
+
   Future<void> loadOlder() async {
     final first = _messages.firstOrNull;
     if (!_hasMore || _loadingOlder || first == null) return;

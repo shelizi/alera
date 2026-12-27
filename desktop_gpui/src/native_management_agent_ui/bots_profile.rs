@@ -30,6 +30,7 @@ impl NativeManagementPanel {
         cx: &mut Context<Self>,
     ) -> gpui::Stateful<gpui::Div> {
         let t = |source| bot_text(self.locale, source);
+        let leads = self.bots.lead.as_ref() == Some(&bot.id);
         let mut card = div()
             .id(gpui::SharedString::from(format!("bot-profile-{}", bot.id)))
             .flex()
@@ -60,9 +61,17 @@ impl NativeManagementPanel {
                         .child(bot.purpose.clone()),
                 )
             })
+            .when(leads, |card| {
+                card.child(
+                    div()
+                        .text_xs()
+                        .text_color(rgb(MUTED))
+                        .child(t("The lead of the group chat always stays.")),
+                )
+            })
             .child(self.bot_actions(
                 &bot.id,
-                bot_menu_items(bot, self.bots.work.get(&bot.id).map(|work| &**work)),
+                bot_menu_items(bot, self.bots.work.get(&bot.id).map(|work| &**work), leads),
                 cx,
             ));
         for chat in &bot.session_ids {

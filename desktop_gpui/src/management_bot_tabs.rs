@@ -6,7 +6,6 @@ use uuid::Uuid;
 
 const FILE: &str = "management-bot-tabs-gpui-v1.json";
 const MAX_BYTES: u64 = 65_536;
-const MAX_TABS: usize = 50;
 /// The group chat, which takes part as a tab like any other. Tabs saved when
 /// each project had its own group name the project after it.
 pub const ROOM_TAB: &str = "room:";
@@ -40,54 +39,30 @@ impl BotTabs {
         self.tabs.iter().any(|tab| tab.chat == chat)
     }
 
-    /// Shows the chat, reusing its tab when there is one.
-    pub fn open(&mut self, chat: &str, label: &str) -> bool {
-        if let Some(tab) = self.tabs.iter_mut().find(|tab| tab.chat == chat) {
-            if !label.is_empty() {
-                tab.label = label.to_owned();
-            }
-        } else if self.tabs.len() < MAX_TABS {
-            self.tabs.push(BotTab {
-                chat: chat.to_owned(),
-                label: label.to_owned(),
-            });
+    /// Shows the chat in place of the one that was there. The list beside it
+    /// leads to the others.
+    pub fn open(&mut self, chat: &str, label: &str) {
+        let before = self.tabs.drain(..).find(|tab| tab.chat == chat);
+        let label = if label.is_empty() {
+            before.map(|tab| tab.label).unwrap_or_default()
         } else {
-            return false;
-        }
+            label.to_owned()
+        };
+        self.tabs = vec![BotTab {
+            chat: chat.to_owned(),
+            label,
+        }];
         self.active = Some(chat.to_owned());
         self.visible = true;
-        true
     }
 
-    /// Closes only the views.
+    /// Closes only the view.
     pub fn close(&mut self, chats: &[String]) -> bool {
-        let index = self.position().unwrap_or(0);
-        let before = self.tabs.len();
-        self.tabs.retain(|tab| !chats.contains(&tab.chat));
-        if self.tabs.len() == before {
+        if !self.tabs.iter().any(|tab| chats.contains(&tab.chat)) {
             return false;
         }
-        if self.position().is_none() {
-            let next = index.min(self.tabs.len().saturating_sub(1));
-            self.active = self.tabs.get(next).map(|tab| tab.chat.clone());
-        }
-        self.visible &= !self.tabs.is_empty();
+        *self = Self::default();
         true
-    }
-
-    pub fn cycle(&mut self, forward: bool) {
-        let Some(index) = self.position() else {
-            return;
-        };
-        let count = self.tabs.len();
-        let next = (index + if forward { 1 } else { count - 1 }) % count;
-        self.active = Some(self.tabs[next].chat.clone());
-    }
-
-    fn position(&self) -> Option<usize> {
-        self.tabs
-            .iter()
-            .position(|tab| Some(&tab.chat) == self.active.as_ref())
     }
 
     pub fn load(directory: &Path) -> io::Result<Self> {
@@ -116,7 +91,6 @@ impl BotTabs {
                     label: row["label"].as_str().unwrap_or_default().to_owned(),
                 })
             })
-            .take(MAX_TABS)
             .collect();
         let active = value["activeId"]
             .as_str()
@@ -124,6 +98,11 @@ impl BotTabs {
             .filter(|id| tabs.iter().any(|tab| tab.chat == *id))
             .or_else(|| tabs.first().map(|tab| tab.chat.as_str()))
             .map(str::to_owned);
+        // An earlier version kept a tab for each chat.
+        let tabs = tabs
+            .into_iter()
+            .filter(|tab| Some(&tab.chat) == active.as_ref())
+            .collect();
         Ok(Self {
             tabs,
             active,
@@ -184,16 +163,13 @@ mod tests {
     const B: &str = "00000000-0000-4000-8000-000000000012";
 
     #[test]
-    fn management_bot_tabs_never_duplicate_and_fall_back_when_closed() {
+    fn management_bot_tabs_hold_the_one_chat_that_is_shown() {
         let mut tabs = BotTabs::default();
-        assert!(tabs.open(A, "Scout") && tabs.open(B, "Helper") && tabs.open(A, ""));
-        assert_eq!(tabs.tabs.len(), 2);
+        tabs.open(A, "Scout");
+        tabs.open(A, "");
         assert_eq!(tabs.tabs[0].label, "Scout");
-        tabs.cycle(true);
-        assert_eq!(tabs.active.as_deref(), Some(B));
-        tabs.cycle(false);
-        assert_eq!(tabs.active.as_deref(), Some(A));
-        assert!(tabs.close(&[A.into()]));
+        tabs.open(B, "Helper");
+        assert_eq!((tabs.tabs.len(), tabs.contains(A)), (1, false));
         assert_eq!((tabs.active.as_deref(), tabs.visible), (Some(B), true));
         assert!(!tabs.close(&[A.into()]));
         assert!(tabs.close(&[B.into()]));
@@ -215,6 +191,10 @@ mod tests {
         fs::write(root.path().join(FILE), damaged.to_string()).unwrap();
         let loaded = BotTabs::load(root.path()).unwrap();
         assert_eq!((loaded.tabs.len(), loaded.active.as_deref()), (1, Some(A)));
+        let several = json!({"version":1,"activeId":B,"tabs":[{"id":A},{"id":B}]});
+        fs::write(root.path().join(FILE), several.to_string()).unwrap();
+        let last = BotTabs::load(root.path()).unwrap();
+        assert_eq!((last.tabs.len(), last.contains(B)), (1, true));
         let groups = json!({"version":1,"activeId":"room:b","tabs":[
             {"id":"room:a","label":"A"},{"id":"room:b"}]});
         fs::write(root.path().join(FILE), groups.to_string()).unwrap();

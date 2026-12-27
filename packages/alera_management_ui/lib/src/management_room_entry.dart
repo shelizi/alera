@@ -5,6 +5,7 @@ import 'management_assignment_card.dart';
 import 'management_localizations.dart';
 import 'management_markdown.dart';
 import 'management_room_question.dart';
+import 'management_room_working.dart';
 import 'management_transcript_line.dart';
 
 /// What a person can do with an entry. Anything left out is hidden.
@@ -20,6 +21,7 @@ typedef ManagementRoomEntryActions = ({
   VoidCallback? stop,
   VoidCallback? showProject,
   Future<bool> Function(List<List<int>> choices)? answer,
+  VoidCallback? showQuoted,
 });
 
 String? _deliveryLabel(ManagementRoomDelivery? state) => switch (state) {
@@ -44,6 +46,8 @@ class ManagementRoomEntry extends StatelessWidget {
     this.worker,
     this.answers,
     this.projectName,
+    this.told,
+    this.marked = false,
   });
   final ManagementRoomMessage message;
   final ManagementRoomEntryActions actions;
@@ -51,6 +55,12 @@ class ManagementRoomEntry extends StatelessWidget {
 
   /// The message this one replies to.
   final ManagementRoomMessage? answers;
+
+  /// The worker that has this message right now.
+  final ManagementAssignment? told;
+
+  /// Whether it was just looked for.
+  final bool marked;
 
   /// Shown where several projects are mixed.
   final String? projectName;
@@ -83,7 +93,23 @@ class ManagementRoomEntry extends StatelessWidget {
       ('Cancel', actions.cancel),
       ('Retry', actions.retry),
     ].where((button) => button.$2 != null);
-    final delivery = _deliveryLabel(message.delivery);
+    // The label turns into a sign of life while someone works on it.
+    final answering = message.delivery == ManagementRoomDelivery.answering;
+    final activity = told?.activity;
+    final busy =
+        answering && message.problem == null ||
+            activity == ManagementWorkerActivity.working ||
+            activity == ManagementWorkerActivity.waiting
+        ? ManagementBusyMark(
+            waits: activity == ManagementWorkerActivity.waiting,
+            since: told?.activeSince,
+          )
+        : null;
+    final delivery = busy != null
+        ? null
+        : told?.reportsActivity == false
+        ? 'Delivered, This Agent Reports No Progress'
+        : _deliveryLabel(message.delivery);
     final time = message.createdAt?.toLocal();
     final local = MaterialLocalizations.of(context);
     final when = time == null
@@ -152,7 +178,7 @@ class ManagementRoomEntry extends StatelessWidget {
           ),
         ),
     ];
-    return Column(
+    final entry = Column(
       crossAxisAlignment: _mine
           ? CrossAxisAlignment.end
           : CrossAxisAlignment.stretch,
@@ -168,20 +194,35 @@ class ManagementRoomEntry extends StatelessWidget {
                   ],
                 ),
         if (_quote case (final author, final text)?)
-          Container(
-            margin: EdgeInsets.only(left: _mine ? 0 : 20, top: 4, bottom: 2),
-            padding: const EdgeInsets.only(left: 8),
-            decoration: BoxDecoration(
-              border: Border(left: BorderSide(color: colors.outline, width: 2)),
-            ),
-            child: Text(
-              [
-                author == 'You' ? managementText(context, author) : author,
-                text,
-              ].where((part) => part.isNotEmpty).join(': '),
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
-              style: muted,
+          Padding(
+            padding: EdgeInsets.only(left: _mine ? 0 : 20, top: 4, bottom: 2),
+            child: Tooltip(
+              message: actions.showQuoted == null
+                  ? ''
+                  : managementText(context, 'Go to Original Message'),
+              child: InkWell(
+                key: ValueKey('management-quote-${message.id}'),
+                onTap: actions.showQuoted,
+                child: Container(
+                  padding: const EdgeInsets.only(left: 8),
+                  decoration: BoxDecoration(
+                    border: Border(
+                      left: BorderSide(color: colors.outline, width: 2),
+                    ),
+                  ),
+                  child: Text(
+                    [
+                      author == 'You'
+                          ? managementText(context, author)
+                          : author,
+                      text,
+                    ].where((part) => part.isNotEmpty).join(': '),
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: muted,
+                  ),
+                ),
+              ),
             ),
           ),
         if (event != null && worker != null)
@@ -230,6 +271,8 @@ class ManagementRoomEntry extends StatelessWidget {
               ),
             ),
           ),
+        if (busy != null && !_mine)
+          Padding(padding: const EdgeInsets.only(left: 20), child: busy),
         if (message.problem case final problem?)
           Padding(
             padding: const EdgeInsets.only(top: 2),
@@ -240,6 +283,7 @@ class ManagementRoomEntry extends StatelessWidget {
             crossAxisAlignment: WrapCrossAlignment.center,
             spacing: 4,
             children: [
+              if (_mine) ?busy,
               if (_mine)
                 Padding(
                   padding: const EdgeInsets.symmetric(vertical: 4),
@@ -266,6 +310,16 @@ class ManagementRoomEntry extends StatelessWidget {
             ],
           ),
       ],
+    );
+    return AnimatedContainer(
+      duration: const Duration(milliseconds: 200),
+      decoration: BoxDecoration(
+        color: marked
+            ? colors.secondaryContainer
+            : colors.secondaryContainer.withValues(alpha: 0),
+        borderRadius: BorderRadius.circular(8),
+      ),
+      child: entry,
     );
   }
 

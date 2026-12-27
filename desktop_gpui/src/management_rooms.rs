@@ -30,6 +30,22 @@ pub struct RoomState {
     /// Workers that take another instruction.
     pub reachable: Vec<String>,
     pub start: RoomStart,
+    /// Whether it can tell which messages belong together.
+    pub shows_relations: bool,
+    /// Whether everything an Agent says shows while it works, or only its
+    /// answers. None from an older Host, which knows only the latter.
+    pub shows_live: Option<bool>,
+    /// What the Bots are saying right now.
+    pub live: Vec<RoomLive>,
+}
+
+/// The words of a Bot since its last tool, or the tool it uses.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
+pub struct RoomLive {
+    pub bot: String,
+    pub name: String,
+    pub text: String,
+    pub tool: String,
 }
 
 impl RoomState {
@@ -46,6 +62,22 @@ impl RoomState {
             workers: work.iter().filter_map(Assignment::read).collect(),
             reachable: reachable(work),
             start: RoomStart::read(&room["start"]),
+            shows_relations: room["showsRelations"] == true,
+            shows_live: room["liveReplies"].as_bool(),
+            live: room["live"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(|item| {
+                    let text = |key| known(item, key).unwrap_or_default().trim().to_owned();
+                    Some(RoomLive {
+                        bot: known(item, "botId")?,
+                        name: text("name"),
+                        text: text("text"),
+                        tool: text("tool"),
+                    })
+                })
+                .collect(),
         })
     }
 }
@@ -67,6 +99,8 @@ pub struct RoomLead {
     /// What it uses now, or from its next start on.
     pub model_name: Option<String>,
     pub effort_name: Option<String>,
+    /// It answers right now, or is about to.
+    pub works: bool,
 }
 
 impl RoomLead {
@@ -86,6 +120,7 @@ impl RoomLead {
             chooses_model: value["choosesModel"] == true,
             model_name: known(value, "modelName"),
             effort_name: known(value, "effortName"),
+            works: matches!(value["phase"].as_str(), Some("running" | "queued")),
         })
     }
 }
@@ -406,6 +441,16 @@ impl RoomPage {
 
     pub fn message(&self, id: &str) -> Option<&RoomMessage> {
         self.messages.iter().find(|message| message.id == id)
+    }
+
+    /// The messages that a worker has right now: the last one each was given.
+    pub fn open_messages(&self) -> BTreeSet<&str> {
+        let given = self.messages.iter().filter_map(|message| {
+            let target = message.target.as_ref().filter(|target| !target.bot)?;
+            let given = message.delivery.as_deref() == Some("delivered");
+            given.then_some((target.id.as_str(), message.id.as_str()))
+        });
+        given.collect::<HashMap<_, _>>().into_values().collect()
     }
 
     /// Only the last entry of a worker offers what can be done with it now.

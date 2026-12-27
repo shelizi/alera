@@ -1,0 +1,218 @@
+import 'package:alera_management/alera_management.dart';
+import 'package:flutter/gestures.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+import 'management_rooms_test.dart' hide main;
+
+/// What a Host of this version says about the room and its worker.
+void _current(
+  Rooms rooms, {
+  Map<String, Object?>? activity,
+  bool live = false,
+}) {
+  final before = rooms.host.answers['rooms']!;
+  rooms.host.answers['rooms'] = (request) {
+    final answer = managementJson(before(request));
+    return {
+      ...answer,
+      'room': {
+        ...managementJson(answer['room']),
+        'showsRelations': true,
+        'liveReplies': live,
+        if (live)
+          'live': [
+            {
+              'botId': bot,
+              'name': 'Scout',
+              'text': 'I look at **it**.',
+              'tool': 'Read main.dart',
+            },
+          ],
+        'workers': [
+          {...rooms.work.single, 'activity': activity},
+        ],
+      },
+    };
+  };
+  final page = rooms.host.answers['roomMessages']!;
+  rooms.host.answers['roomMessages'] = (request) => {
+    ...managementJson(page(request)),
+    'assignments': [
+      {...rooms.work.single, 'activity': activity},
+    ],
+  };
+}
+
+Future<void> _open(
+  WidgetTester tester,
+  Rooms rooms, {
+  bool phone = false,
+}) async {
+  await tester.pumpWidget(rooms.panel(phone: phone));
+  await settle(tester);
+  await tester.tap(find.byKey(entrance));
+  await settle(tester);
+}
+
+Map<String, Object?> _told(String delivery) => {
+  'author': 'user',
+  'authorName': 'You',
+  'target': {'kind': 'assignment', 'id': worker, 'name': 'Codex'},
+  'delivery': delivery,
+};
+
+void main() {
+  testWidgets('a named Agent shows that it works on the message', (
+    tester,
+  ) async {
+    final since = DateTime.now().toUtc().subtract(const Duration(minutes: 2));
+    final rooms = Rooms()
+      ..say('Older', more: _told('delivered'))
+      ..say('Fix it', more: _told('delivered'));
+    _current(
+      rooms,
+      activity: {'state': 'working', 'since': since.toIso8601String()},
+    );
+    await _open(tester, rooms);
+    // Beside the last message it got, and for the whole chat.
+    expect(find.textContaining('Working 2m'), findsNWidgets(2));
+    expect(find.textContaining('Codex · Working 2m'), findsOneWidget);
+    expect(find.textContaining('Delivered'), findsOneWidget);
+
+    _current(rooms, activity: {'state': 'waiting', 'since': '$since'});
+    rooms.changes.add(null);
+    await settle(tester);
+    expect(find.textContaining('Waits for Your Answer'), findsNWidgets(2));
+
+    _current(rooms);
+    rooms.changes.add(null);
+    await settle(tester);
+    expect(find.textContaining('Reports No Progress'), findsOneWidget);
+    expect(find.textContaining('Working'), findsNothing);
+    await close(tester);
+  });
+
+  testWidgets('a quote leads to its message, and the story shows it all', (
+    tester,
+  ) async {
+    final rooms = Rooms()..page = 20;
+    rooms.say('The first question', id: 'asked');
+    for (var i = 0; i < 50; i++) {
+      rooms.say('Something else $i');
+    }
+    rooms.say(
+      'The answer',
+      id: 'answer',
+      more: {
+        'author': 'bot',
+        'authorId': bot,
+        'authorName': 'Scout',
+        'replyTo': 'asked',
+        'quote': {'authorName': 'You', 'text': 'The first question'},
+      },
+    );
+    _current(rooms);
+    rooms.host.answers['roomRelations'] = (request) => {
+      'messages': [rooms.messages.first, rooms.messages.last],
+      'hasMore': false,
+      'assignments': <Object?>[],
+    };
+    await _open(tester, rooms);
+    expect(find.text('The first question'), findsNothing);
+    await tester.tap(find.byKey(const ValueKey('management-quote-answer')));
+    for (var i = 0; i < 60; i++) {
+      await tester.pump(const Duration(milliseconds: 20));
+    }
+    expect(find.text('The first question').hitTestable(), findsOneWidget);
+    expect(find.text('The answer').hitTestable(), findsNothing);
+    await tester.pump(const Duration(seconds: 3));
+
+    // Back to the answer through the list of what belongs together.
+    await tester.tap(
+      find.text('The first question'),
+      buttons: kSecondaryButton,
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Show Related Messages'));
+    await tester.pumpAndSettle();
+    expect(find.text('Related Messages'), findsOneWidget);
+    final related = find.byKey(const ValueKey('management-related-answer'));
+    expect(
+      tester.getTopLeft(related).dx,
+      greaterThan(
+        tester
+            .getTopLeft(find.byKey(const ValueKey('management-related-asked')))
+            .dx,
+      ),
+    );
+    await tester.tap(related);
+    for (var i = 0; i < 90; i++) {
+      await tester.pump(const Duration(milliseconds: 20));
+    }
+    expect(find.text('The answer').hitTestable(), findsOneWidget);
+    await tester.pump(const Duration(seconds: 3));
+    await close(tester);
+  });
+
+  testWidgets('every message can be copied, and on a phone also in part', (
+    tester,
+  ) async {
+    final copied = <String?>[];
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      SystemChannels.platform,
+      (call) async {
+        if (call.method == 'Clipboard.setData') {
+          copied.add((call.arguments as Map)['text'] as String?);
+        }
+        return null;
+      },
+    );
+    final rooms = Rooms()..report('Build fixed');
+    _current(rooms);
+    await _open(tester, rooms);
+    await tester.tap(find.byTooltip('Copy message'));
+    expect(copied, ['Build fixed']);
+    await close(tester);
+
+    await _open(tester, rooms, phone: true);
+    await tester.longPress(find.text('Build fixed'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Select Text'));
+    await tester.pumpAndSettle();
+    expect(find.widgetWithText(SelectableText, 'Build fixed'), findsWidgets);
+    expect(find.byType(BottomSheet), findsOneWidget);
+    await close(tester);
+  });
+
+  testWidgets('what an Agent says shows live only when it is chosen', (
+    tester,
+  ) async {
+    final rooms = Rooms()..say('Go on');
+    _current(rooms);
+    final requests = <Map<String, Object?>>[];
+    rooms.host.answers['setRoomLiveReplies'] = (request) {
+      requests.add(request);
+      _current(rooms, live: request['live'] == true);
+      return {'saved': true};
+    };
+    await _open(tester, rooms);
+    expect(find.text('Read main.dart'), findsNothing);
+    await tester.tap(find.byKey(const Key('management-room-replies')));
+    await tester.pumpAndSettle();
+    expect(find.text('Final Answers Only'), findsOneWidget);
+    await tester.tap(find.text('Show Everything Live'));
+    await settle(tester);
+    await tester.pump(const Duration(seconds: 1));
+    expect(requests, [
+      {'live': true},
+    ]);
+    expect(find.text('Read main.dart'), findsOneWidget);
+    expect(
+      tester.getTopLeft(find.text('Read main.dart')).dy,
+      greaterThan(tester.getTopLeft(find.text('Go on')).dy),
+    );
+    await close(tester);
+  });
+}

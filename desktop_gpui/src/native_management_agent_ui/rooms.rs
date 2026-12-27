@@ -1,12 +1,12 @@
 //! What the dock knows about the group chat, and what it asks the Host.
 use super::{
-    center_tabs::BotChatEvent, chat_completion::CompletionChoice, rooms_lead::LeadForm,
+    center_tabs::BotChatEvent, rooms_relations::RoomRelations, chat_completion::CompletionChoice, rooms_lead::LeadForm,
     rooms_lead_model::LeadOptions, prompt_queue::PromptRecall, *,
 };
 use alera_gpui_desktop::{
     management_bot_tabs::ROOM_TAB,
     management_rooms::{
-        changed_rows, read_rooms, Room, RoomAuthor, RoomDraft, RoomMessage, RoomPage, RoomState,
+        changed_rows, read_rooms, Room, RoomAuthor, RoomDraft, RoomLive, RoomMessage, RoomPage, RoomState,
         RoomTarget,
     },
 };
@@ -58,6 +58,14 @@ pub(super) struct NativeRooms {
     pub busy: bool,
     pub rows: gpui::ListState,
     pub(super) markdown: HashMap<String, Vec<MarkdownBlock>>,
+    /// What the Bots are saying, below the messages.
+    pub live: Vec<(RoomLive, Vec<MarkdownBlock>)>,
+    /// What belongs to a message, in place of the messages.
+    pub relations: Option<RoomRelations>,
+    /// A message that is being looked for, and how often that was tried.
+    pub seek: Option<(String, u8)>,
+    /// The message that was just looked for.
+    pub marked: Option<String>,
     layout: Vec<u64>,
     pub choice: CompletionChoice,
     /// Writing starts as soon as the room is drawn.
@@ -97,6 +105,10 @@ impl Default for NativeRooms {
             busy: false,
             rows: new_rows(),
             markdown: HashMap::new(),
+            live: Vec::new(),
+            relations: None,
+            seek: None,
+            marked: None,
             layout: Vec::new(),
             choice: CompletionChoice::default(),
             focus: false,
@@ -106,6 +118,13 @@ impl Default for NativeRooms {
             looked: None,
             unsupported: None,
         }
+    }
+}
+
+impl NativeRooms {
+    /// Whether an answer of the Host is on its way.
+    pub(super) fn polling(&self) -> bool {
+        self.polling
     }
 }
 
@@ -280,6 +299,9 @@ impl NativeManagementPanel {
             cx.emit(BotChatEvent::Open { chat, focus: true });
             return;
         }
+        if self.show_elsewhere(&chat, cx) {
+            return;
+        }
         self.open_room(None, cx);
         self.select(Some(chat), cx);
     }
@@ -319,6 +341,9 @@ impl NativeManagementPanel {
         rooms.rows = new_rows();
         rooms.layout.clear();
         rooms.markdown.clear();
+        rooms.live.clear();
+        rooms.relations = None;
+        rooms.seek = None;
         rooms.looked = None;
         cx.notify();
         self.refresh_rooms(cx);
@@ -394,6 +419,14 @@ impl NativeManagementPanel {
         self.rooms.state = look.state;
         self.follow_lead(cx);
         self.ensure_lead(cx);
+        // Which project the words will belong to is known when they are posted.
+        let shown = self.rooms.state.iter().filter(|_| self.shows_all_projects());
+        let live = shown.flat_map(|state| &state.live);
+        self.rooms.live = live
+            .map(|said| (said.clone(), management_markdown::parse(&said.text)))
+            .collect();
+        // The time that someone works goes on between two answers.
+        changed |= self.in_room() && !self.room_busy().is_empty();
         match look.page {
             Some(Ok(page)) => {
                 let mut next = self.rooms.page.clone();
@@ -417,12 +450,14 @@ impl NativeManagementPanel {
         }
         self.mark_room_read(cx);
         self.load_older(cx);
+        self.seek_message(cx);
         if changed {
             cx.notify();
         }
     }
 
     pub(super) fn show_page(&mut self, page: RoomPage) {
+        let given = page.open_messages();
         let layout = page
             .messages
             .iter()
@@ -435,8 +470,10 @@ impl NativeManagementPanel {
                     worker.and_then(|id| page.workers.get(id)),
                     worker.is_some_and(|id| page.reachable.contains(id)),
                     page.is_newest_of_worker(message),
+                    given.contains(message.id.as_str()),
                 ))
             })
+            .chain(self.rooms.live.iter().map(|(said, _)| history_hash(said)))
             .collect::<Vec<_>>();
         let (gone, new) = changed_rows(&self.rooms.layout, &layout);
         if !gone.is_empty() || new > 0 {
@@ -457,13 +494,14 @@ impl NativeManagementPanel {
         self.rooms.page = page;
     }
 
-    fn load_older(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn load_older(&mut self, cx: &mut Context<Self>) {
         let Some(first) = self.rooms.page.messages.first().map(|m| m.sequence) else {
             return;
         };
         let near_top = self.rooms.rows.logical_scroll_top().item_ix < 5
             && !self.rooms.rows.is_following_tail();
-        if !self.rooms.page.has_more || !near_top || self.rooms.polling {
+        let wanted = near_top || self.rooms.seek.is_some();
+        if !self.rooms.page.has_more || !wanted || self.rooms.polling {
             return;
         }
         self.rooms.polling = true;
@@ -483,6 +521,7 @@ impl NativeManagementPanel {
                     let mut next = panel.rooms.page.clone();
                     next.add_older(page);
                     panel.show_page(next);
+                    panel.seek_message(cx);
                     cx.notify();
                 }
             });
@@ -492,8 +531,8 @@ impl NativeManagementPanel {
 
     /// Only a person at the newest message has seen everything.
     fn mark_room_read(&mut self, cx: &mut Context<Self>) {
-        // The settings of the lead cover the messages.
-        if self.rooms.lead_form.is_some() {
+        // The settings of the lead or a conversation cover the messages.
+        if self.rooms.lead_form.is_some() || self.beside.is_some() {
             return;
         }
         let last = self.rooms.page.messages.last().map(|m| m.sequence);

@@ -622,6 +622,7 @@ impl ManagementCache {
         let mut prior_generation = None::<&str>;
         let mut tool_generation = None::<&str>;
         let mut tools = HashMap::<String, usize>::new();
+        let mut actions = HashMap::<String, usize>::new();
         for event in self.saved.values().chain(self.live.values()) {
             let value = &*event.value;
             // A message read during a turn leaves the tools of that turn running.
@@ -770,6 +771,16 @@ impl ManagementCache {
             };
             if text.is_empty() && attachments.is_empty() {
                 continue;
+            }
+            if value["kind"] == "managementActionResult" {
+                if let Some(action) = value["actionId"].as_str() {
+                    // What became of it later belongs to the line it already has.
+                    if let Some(line) = actions.get(action) {
+                        out[*line].text = text;
+                        continue;
+                    }
+                    actions.insert(action.to_owned(), out.len());
+                }
             }
             if merge
                 && prior_generation == Some(&event.generation)
@@ -1728,6 +1739,27 @@ mod tests {
         let rewound = run(first, 1, vec![prompt("one")], false);
         assert_eq!(rewound.messages().len(), 1);
     }
+    #[test]
+    fn management_action_keeps_its_line_when_its_state_changes() {
+        let mut cache = ManagementCache::default();
+        let result = |cursor: u64, status: &str| {
+            let event = json!({"kind":"managementActionResult","actionId":"a","status":status});
+            Event::new("g".into(), cursor, event).unwrap()
+        };
+        let said = json!({"kind":"userPrompt","text":"And now?"});
+        for event in [
+            result(1, "approved"),
+            Event::new("g".into(), 2, said).unwrap(),
+            result(3, "delivered"),
+        ] {
+            Arc::make_mut(&mut cache.live).insert(event.cursor, event);
+        }
+        let messages = cache.project_messages();
+        assert_eq!(messages.len(), 2);
+        assert_eq!(messages[0].text, "Management action: delivered");
+        assert_eq!(messages[0].key, "g:1");
+    }
+
     #[test]
     fn management_projection_reads_thoughts_files_and_attachments() {
         let s = uuid();

@@ -115,6 +115,7 @@ const Map<String, String> _traditionalChineseShell = <String, String>{
       '此對話不再顯示於此 Bot 下。若是為此 Bot 建立的對話，則會封存。',
   'Keep Private': '不提供',
   'Archive Bot': '封存 Bot',
+  'The lead of the group chat always stays.': '群組聊天的組長會一直保留。',
   'Restore Bot': '還原 Bot',
   'Bot Options': 'Bot 選項',
   'Show Archived': '顯示已封存',

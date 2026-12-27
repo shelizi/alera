@@ -1,6 +1,7 @@
 //! Transcript rows: one centered reading column without cards around messages.
 use super::{
     markdown_view::markdown_blocks,
+    selectable_text::selectable,
     prompt_queue::Prompt,
     transcript_line::{opened, TranscriptLine},
     transcript_rows::{turn_label, RowKind, TranscriptRow, TurnState},
@@ -90,6 +91,10 @@ impl NativeManagementPanel {
                     "You" => self.prompt_bubble(id, message, cx),
                     "Notice" => self.notice(message, local, cx),
                     "Agent" => self.answer(id, message, row, index, cx),
+                    _ if message.action_id.is_some() => {
+                        let action = message.action_id.as_deref().unwrap_or_default();
+                        self.action_line(action, message, local, cx)
+                    }
                     _ => div()
                         .text_xs()
                         .text_color(rgb(MUTED))
@@ -228,10 +233,11 @@ impl NativeManagementPanel {
             .gap_2()
             .children(files)
             .when(!message.text.is_empty(), |bubble| {
-                bubble.child(match folded {
+                let shown = match folded {
                     Some(start) if !full => format!("{start} …"),
                     _ => message.text.clone(),
-                })
+                };
+                bubble.child(selectable(format!("{key}-text"), shown, []))
             });
         if folded.is_some() {
             let (chat, target) = (id.to_owned(), message.key.clone());

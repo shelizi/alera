@@ -1,8 +1,11 @@
+import 'dart:async';
+
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import 'management_localizations.dart';
+import 'management_transcript_line.dart';
 
 /// An entry of the group chat with the arrow that replies to it, and the same
 /// behind a right click, or a long press on a phone.
@@ -12,11 +15,15 @@ class ManagementRoomMessageMenu extends StatelessWidget {
     required this.text,
     required this.touch,
     required this.reply,
+    this.showRelations,
     required this.child,
   });
   final String text;
   final bool touch;
   final VoidCallback? reply;
+
+  /// Shows what it belongs to. Null for an older Host.
+  final VoidCallback? showRelations;
   final Widget child;
 
   /// What is marked in this entry. The menu takes the place of the one that
@@ -35,6 +42,34 @@ class ManagementRoomMessageMenu extends StatelessWidget {
     return inside ? value.selection.textInside(value.text) : '';
   }
 
+  static void copy(String text) =>
+      unawaited(Clipboard.setData(ClipboardData(text: text)));
+
+  static void _select(BuildContext context, String words) {
+    final locale = managementLocale(context);
+    unawaited(
+      showModalBottomSheet<void>(
+        context: context,
+        isScrollControlled: true,
+        showDragHandle: true,
+        builder: (sheet) => ManagementLocaleScope(
+          locale: locale,
+          child: ConstrainedBox(
+            constraints: BoxConstraints(
+              maxHeight: MediaQuery.sizeOf(sheet).height * 0.8,
+            ),
+            child: SafeArea(
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+                child: SelectableText(words, style: managementBody(sheet)),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
   Future<void> _open(BuildContext context, Offset at) async {
     final marked = _marked(context);
     final words = text.trim();
@@ -50,15 +85,22 @@ class ManagementRoomMessageMenu extends StatelessWidget {
       child: Row(
         mainAxisSize: MainAxisSize.min,
         spacing: 8,
-        children: [Icon(icon, size: 14), Text(managementText(context, label))],
+        children: [
+          Icon(icon, size: 14),
+          Flexible(child: Text(managementText(context, label))),
+        ],
       ),
     );
-    void copy(String text) => Clipboard.setData(ClipboardData(text: text));
     final items = [
       if (reply case final reply?) item(Icons.reply, 'Reply', reply),
       if (marked.isNotEmpty) item(Icons.copy, 'Copy', () => copy(marked)),
       if (words.isNotEmpty)
         item(Icons.copy_all, 'Copy message', () => copy(words)),
+      // The long press that would mark a word opens this menu instead.
+      if (touch && words.isNotEmpty)
+        item(Icons.text_fields, 'Select Text', () => _select(context, words)),
+      if (showRelations case final show?)
+        item(Icons.account_tree_outlined, 'Show Related Messages', show),
     ];
     if (items.isEmpty) return;
     final action = await showMenu<VoidCallback>(
@@ -75,6 +117,19 @@ class ManagementRoomMessageMenu extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final size = touch ? 40.0 : 28.0;
+    Widget button(IconData icon, String label, VoidCallback action) =>
+        IconButton(
+          tooltip: managementText(context, label),
+          onPressed: action,
+          iconSize: 14,
+          padding: EdgeInsets.zero,
+          constraints: BoxConstraints.tightFor(width: size, height: size),
+          style: IconButton.styleFrom(
+            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+            foregroundColor: Theme.of(context).colorScheme.onSurfaceVariant,
+          ),
+          icon: Icon(icon),
+        );
     return RawGestureDetector(
       behavior: HitTestBehavior.translucent,
       gestures: touch
@@ -104,19 +159,9 @@ class ManagementRoomMessageMenu extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Expanded(child: child),
-          if (reply != null)
-            IconButton(
-              tooltip: managementText(context, 'Reply'),
-              onPressed: reply,
-              iconSize: 14,
-              padding: EdgeInsets.zero,
-              constraints: BoxConstraints.tightFor(width: size, height: size),
-              style: IconButton.styleFrom(
-                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                foregroundColor: Theme.of(context).colorScheme.onSurfaceVariant,
-              ),
-              icon: const Icon(Icons.reply),
-            ),
+          if (text.trim().isNotEmpty)
+            button(Icons.copy, 'Copy message', () => copy(text.trim())),
+          if (reply case final reply?) button(Icons.reply, 'Reply', reply),
         ],
       ),
     );

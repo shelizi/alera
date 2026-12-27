@@ -44,6 +44,9 @@ class ManagementBotsController extends ChangeNotifier {
       if (item.botId == bot) item,
   ];
   Map<String, ManagementBotChat> get chats => _chats;
+
+  /// The lead of the group chat can neither be archived nor deleted.
+  bool isLead(ManagementBot bot) => bot.id == _saved.leadId;
   bool get loaded => _loaded;
   String? get error => _error;
 

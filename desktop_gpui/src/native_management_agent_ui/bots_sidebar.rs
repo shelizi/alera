@@ -17,6 +17,7 @@ pub(in crate::native_management_agent_ui) struct ProjectsBotsSnapshot {
 #[derive(PartialEq, Eq)]
 struct ProjectsBotRow {
     bot: BotProfile,
+    leads: bool,
     selected: bool,
     presence: BotPresence,
     work: Option<std::sync::Arc<BotWork>>,
@@ -98,6 +99,7 @@ impl NativeManagementPanel {
             let listed = selected && !bot.archived && bot.session_ids.len() > 1;
             ProjectsBotRow {
                 bot: bot.clone(),
+                leads: self.bots.lead.as_ref() == Some(&bot.id),
                 selected,
                 presence: bot.presence(&self.bots.sessions),
                 work: self.bots.work.get(&bot.id).cloned(),
@@ -179,7 +181,7 @@ impl Workbench {
         let empty = snapshot.rows.is_empty();
         for row in snapshot.rows {
             let id = row.bot.id.clone();
-            let menu = bot_menu_items(&row.bot, row.work.as_deref());
+            let menu = bot_menu_items(&row.bot, row.work.as_deref(), row.leads);
             let (open, menu_run) = (run.clone(), run.clone());
             let note = if row.bot.archived {
                 Some("Archived")

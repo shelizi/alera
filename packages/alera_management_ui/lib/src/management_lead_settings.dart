@@ -7,7 +7,7 @@ import 'management_localizations.dart';
 import 'management_rooms_controller.dart';
 
 const managementLeadInstructions =
-    'Answer short questions yourself. For work on a project, make a short plan first, hand each part to the Agent that suits it, check what comes back and report the result briefly.';
+    "Answer short questions yourself. When you pass a message on to an Agent, quote the user's words and add a short summary: what to do, what is decided and what the Agent needs to know. For larger work, make a short plan, hand each part to the Agent that suits it, check what comes back and report the result briefly.";
 
 /// The Host counts UTF-16 units and refuses more.
 const _maxInstructions = 500;

@@ -54,7 +54,7 @@ impl NativeManagementPanel {
                     .p_2()
                     .cursor_pointer()
                     .bg(rgb(
-                        if !self.in_room() && self.selected.as_deref() == Some(id.as_str()) {
+                        if self.is_current(Some(&id)) {
                             ELEVATED
                         } else {
                             PANEL
@@ -87,7 +87,10 @@ impl NativeManagementPanel {
                         }
                     )))
                     .on_click(cx.listener(move |panel, _, _, cx| {
-                        panel.open_room(None, cx);
+                        // The page keeps the group chat behind a conversation.
+                        if !panel.hub {
+                            panel.open_room(None, cx);
+                        }
                         panel.select(Some(id.clone()), cx)
                     }))
                     .context_menu(move |menu, _, _| {

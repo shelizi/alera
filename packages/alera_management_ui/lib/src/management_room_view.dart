@@ -10,6 +10,8 @@ import 'management_localizations.dart';
 import 'management_recall.dart';
 import 'management_room_entry.dart';
 import 'management_room_message_menu.dart';
+import 'management_room_relations.dart';
+import 'management_room_working.dart';
 import 'management_rooms_controller.dart';
 import 'management_suggestions.dart';
 import 'management_transcript_line.dart';
@@ -76,6 +78,10 @@ class _ManagementRoomViewState extends State<ManagementRoomView> {
   bool _dismissed = false;
   bool _sending = false;
   bool _workerGone = false;
+  final _places = <String, GlobalKey>{};
+  String? _marked;
+  Timer? _markTimer;
+  int _search = 0;
 
   ManagementRoomsController get _rooms => widget.controller;
 
@@ -107,6 +113,7 @@ class _ManagementRoomViewState extends State<ManagementRoomView> {
   @override
   void dispose() {
     _rooms.removeListener(_changed);
+    _markTimer?.cancel();
     _draft.dispose();
     _focus.dispose();
     _scroll.dispose();
@@ -341,6 +348,89 @@ class _ManagementRoomViewState extends State<ManagementRoomView> {
     setState(() => _sending = false);
   }
 
+  /// Goes to a message, or shows it beside what belongs to it when it is not
+  /// in what is shown.
+  Future<void> _goTo(String id) async {
+    final search = ++_search;
+    final there = await _rooms.reach(id);
+    if (!mounted || search != _search) return;
+    if (!there) return _showRelations(id);
+    // Heights are only known on screen, so it is approached step by step.
+    for (var step = 0; step < 400; step++) {
+      await WidgetsBinding.instance.endOfFrame;
+      if (!mounted || search != _search || !_scroll.hasClients) return;
+      final place = _places[id]?.currentContext;
+      if (place != null && place.mounted) {
+        await Scrollable.ensureVisible(place, alignment: 0.5);
+        break;
+      }
+      final messages = _rooms.messages;
+      final wanted = messages.indexWhere((message) => message.id == id);
+      final built = messages.indexWhere(
+        (message) => _places[message.id]?.currentContext != null,
+      );
+      if (wanted < 0 || built < 0) return;
+      final position = _scroll.position;
+      final by = position.viewportDimension * 0.8;
+      final next = (position.pixels + (wanted < built ? by : -by)).clamp(
+        position.minScrollExtent,
+        position.maxScrollExtent,
+      );
+      if (next == position.pixels) return;
+      _scroll.jumpTo(next);
+      setState(() {});
+    }
+    if (!mounted || search != _search) return;
+    setState(() => _marked = id);
+    _markTimer?.cancel();
+    _markTimer = Timer(const Duration(seconds: 2), () {
+      if (mounted) setState(() => _marked = null);
+    });
+  }
+
+  Future<void> _showRelations(String id) async {
+    if (!_rooms.showsRelations) return;
+    final chosen = await showManagementRoomRelations(
+      context,
+      rooms: _rooms,
+      messageId: id,
+    );
+    // Asking for what is out of reach once more would only open it again.
+    if (mounted && chosen != null && await _rooms.reach(chosen)) {
+      await _goTo(chosen);
+    }
+  }
+
+  /// Everyone who works on something, the lead first.
+  List<ManagementRoomBusy> _busy(BuildContext context) {
+    final bots = {
+      for (final message in _rooms.messages)
+        if (message.delivery == ManagementRoomDelivery.answering &&
+            message.problem == null)
+          if (message.target case final target? when target.bot)
+            target.id: target.name,
+    };
+    final lead = _rooms.lead;
+    if (lead != null && lead.works) bots[lead.id] = lead.name;
+    return [
+      for (final name in bots.values)
+        (name: name, waits: false, since: null, open: null),
+      for (final target in _rooms.targets)
+        if (_rooms.worker(target.id) case final worker?
+            when !target.bot &&
+                (worker.activity == ManagementWorkerActivity.working ||
+                    worker.activity == ManagementWorkerActivity.waiting))
+          (
+            name: worker.profileName,
+            waits: worker.activity == ManagementWorkerActivity.waiting,
+            since: worker.activeSince,
+            open: worker.tabId == null || widget.openWorker == null
+                ? null
+                : () => unawaited(_openWorker(worker)),
+          ),
+    ];
+  }
+
   static bool _mine(ManagementRoomMessage message) =>
       message.author == ManagementRoomAuthor.user;
 
@@ -384,7 +474,8 @@ class _ManagementRoomViewState extends State<ManagementRoomView> {
           control &&
               message.delivery == ManagementRoomDelivery.queued &&
               target != null &&
-              !target.bot
+              !target.bot &&
+              told?.activity != ManagementWorkerActivity.waiting
           ? () => unawaited(_rooms.sendNow(message))
           : null,
       cancel: control && message.delivery == ManagementRoomDelivery.queued
@@ -409,6 +500,11 @@ class _ManagementRoomViewState extends State<ManagementRoomView> {
           : null,
       showProject: () => _rooms.open(message.projectId),
       answer: control ? (choices) => _rooms.answer(message, choices) : null,
+      showQuoted: switch (message.replyTo) {
+        final id? when _rooms.message(id) != null || _rooms.showsRelations =>
+          () => unawaited(_goTo(id)),
+        _ => null,
+      },
     );
   }
 
@@ -421,6 +517,13 @@ class _ManagementRoomViewState extends State<ManagementRoomView> {
       for (final message in messages)
         if (message.assignmentId case final worker?) worker: message.id,
     };
+    _places.removeWhere((id, _) => _rooms.message(id) == null);
+    final open = managementRoomOpenMessages(messages);
+    final busy = _busy(context);
+    // Which project the words will belong to is known when they are posted.
+    final live = _rooms.showsAll
+        ? _rooms.live
+        : const <ManagementRoomLiveReply>[];
     final problem = _workerGone
         ? 'The Terminal of this worker is gone.'
         : _rooms.error;
@@ -429,7 +532,7 @@ class _ManagementRoomViewState extends State<ManagementRoomView> {
       children: [
         _header(context),
         Expanded(
-          child: messages.isEmpty
+          child: messages.isEmpty && live.isEmpty
               ? Center(
                   child: Padding(
                     padding: const EdgeInsets.all(24),
@@ -449,10 +552,26 @@ class _ManagementRoomViewState extends State<ManagementRoomView> {
                   controller: _scroll,
                   reverse: true,
                   padding: const EdgeInsets.all(12),
-                  itemCount: messages.length,
+                  itemCount: messages.length + live.length,
                   separatorBuilder: (_, _) => const SizedBox(height: 12),
                   itemBuilder: (context, index) {
-                    final message = messages[messages.length - 1 - index];
+                    final said = live.length - 1 - index;
+                    if (said >= 0) {
+                      return Align(
+                        heightFactor: 1,
+                        child: ConstrainedBox(
+                          constraints: const BoxConstraints(maxWidth: 760),
+                          child: ManagementRoomLiveEntry(
+                            key: ValueKey(
+                              'management-room-live-${live[said].botId}',
+                            ),
+                            reply: live[said],
+                          ),
+                        ),
+                      );
+                    }
+                    final message =
+                        messages[messages.length - 1 - index + live.length];
                     return Align(
                       heightFactor: 1,
                       child: ConstrainedBox(
@@ -462,6 +581,7 @@ class _ManagementRoomViewState extends State<ManagementRoomView> {
                           child: _entry(
                             message,
                             newest[message.assignmentId] == message.id,
+                            open.contains(message.id),
                           ),
                         ),
                       ),
@@ -469,6 +589,7 @@ class _ManagementRoomViewState extends State<ManagementRoomView> {
                   },
                 ),
         ),
+        if (busy.isNotEmpty) ManagementRoomWorking(busy: busy),
         if (problem != null)
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
@@ -482,13 +603,16 @@ class _ManagementRoomViewState extends State<ManagementRoomView> {
     );
   }
 
-  Widget _entry(ManagementRoomMessage message, bool newest) {
+  Widget _entry(ManagementRoomMessage message, bool newest, bool open) {
     final actions = _actions(message, newest);
     return ManagementRoomMessageMenu(
-      key: ValueKey(message.id),
+      key: _places.putIfAbsent(message.id, GlobalKey.new),
       text: message.text,
       touch: widget.touch,
       reply: actions.reply,
+      showRelations: _rooms.showsRelations
+          ? () => unawaited(_showRelations(message.id))
+          : null,
       child: ManagementRoomEntry(
         message: message,
         worker: _rooms.worker(message.assignmentId),
@@ -497,6 +621,8 @@ class _ManagementRoomViewState extends State<ManagementRoomView> {
             ? _rooms.ofProject(message.projectId)?.name
             : null,
         actions: actions,
+        told: open ? _rooms.worker(message.target?.id) : null,
+        marked: message.id == _marked,
       ),
     );
   }
@@ -602,6 +728,54 @@ class _ManagementRoomViewState extends State<ManagementRoomView> {
                 ],
               ),
             ),
+            if (_rooms.showsLive case final live? when widget.canControl)
+              PopupMenuButton<bool>(
+                key: const Key('management-room-replies'),
+                tooltip: managementText(context, 'How Replies Appear'),
+                initialValue: live,
+                onSelected: (live) =>
+                    unawaited(_rooms.setShowsLive(live: live)),
+                itemBuilder: (context) => [
+                  for (final (value, title, detail) in [
+                    (
+                      false,
+                      'Final Answers Only',
+                      'Short: one message when an Agent is done.',
+                    ),
+                    (
+                      true,
+                      'Show Everything Live',
+                      'Everything an Agent says appears while it works.',
+                    ),
+                  ])
+                    PopupMenuItem(
+                      value: value,
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          ManagementText(title),
+                          ManagementText(
+                            detail,
+                            style: theme.textTheme.bodySmall?.copyWith(
+                              color: theme.colorScheme.onSurfaceVariant,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                ],
+                child: Padding(
+                  padding: const EdgeInsets.all(6),
+                  child: Icon(
+                    live ? Icons.stream : Icons.short_text,
+                    size: 16,
+                    color: live
+                        ? theme.colorScheme.primary
+                        : theme.colorScheme.onSurfaceVariant,
+                  ),
+                ),
+              ),
             ConstrainedBox(
               constraints: BoxConstraints(maxWidth: size.maxWidth * 0.45),
               child: Tooltip(

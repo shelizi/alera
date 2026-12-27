@@ -406,11 +406,82 @@ fn check_step(
             panel.choose_in_room("ask", 0, 1, cx);
             let asked = panel.rooms.page.messages[0].question.clone().unwrap();
             check(!asked.open && asked.answers.is_some(), "the answer is not shown");
+            // A worker that has a message, a Bot that speaks, and a busy lead.
+            let mut busy = lead("Boss");
+            busy["phase"] = json!("running");
+            let mut worker = work("running");
+            worker["activity"] = json!({"state":"working","since":"2026-12-25T10:00:00Z"});
+            let room = json!({"room":{"workers":[worker],"lead":busy,"showsRelations":true,
+                "liveReplies":true,"live":[{"botId":BOT,"name":"Boss","text":"I look at it.","tool":"Read"}]}});
+            let told = |state: Value| {
+                RoomPage::read(&json!({"hasMore":false,"assignments":[{"id":"a","state":"running",
+                    "profileName":"Codex","workspaceId":"w","tabId":"t","activity":state}],
+                    "messages":[{"sequence":1,"id":"told","author":"user","text":"Go on",
+                        "target":{"kind":"assignment","id":"a","name":"Codex"},"delivery":"delivered"},
+                        {"sequence":2,"id":"answer","author":"bot","authorId":BOT,"authorName":"Boss",
+                        "text":"Told.","replyTo":"told","quote":{"authorName":"You","text":"Go on"}}]}))
+                .unwrap()
+            };
+            let look = RoomLook {
+                rooms: panel.rooms.list.clone(),
+                state: RoomState::read(&room),
+                page: Some(Ok(told(json!({"state":"working"})))),
+            };
+            panel.show_page(RoomPage::default());
+            panel.take_rooms(Ok(look), cx);
+            check(
+                panel.room_busy().iter().map(|one| one.name.as_str()).eq(["Boss", "Codex"]),
+                "those who work are not shown",
+            );
+            check(panel.rooms.rows.item_count() == 3, "the live words have no entry");
+            let progress = |panel: &NativeManagementPanel| {
+                panel.room_progress(panel.rooms.page.message("told").unwrap())
+            };
+            check(
+                progress(panel).0.is_some_and(|busy| !busy.waits),
+                "a worker with a message seems idle",
+            );
+            panel.show_page(told(json!({"state":"blocked"})));
+            check(
+                progress(panel).0.is_some_and(|busy| busy.waits),
+                "a worker that asks seems to work",
+            );
+            panel.show_page(told(Value::Null));
+            check(
+                progress(panel) == (None, Some("Delivered, This Agent Reports No Progress")),
+                "a silent Agent is not explained",
+            );
+            panel.show_page(told(json!({"state":"done"})));
+            check(progress(panel) == (None, Some("Delivered")), "a finished worker works");
+            panel.go_to_message("told".into(), cx);
+            check(
+                panel.rooms.marked.as_deref() == Some("told") && panel.rooms.relations.is_none(),
+                "the quoted message was not found",
+            );
+            panel.go_to_message("elsewhere".into(), cx);
+            check(
+                panel.rooms.relations.as_ref().is_some_and(|story| story.about == "elsewhere"),
+                "a message out of reach shows nothing",
+            );
+            cx.notify();
+        }),
+        20 => page_view.update(cx, |panel, cx| {
+            check(
+                panel.rooms.relations.as_ref().is_some_and(|story| {
+                    matches!(story.messages, Some(Err(())))
+                }),
+                "the failed relations are not explained",
+            );
+            panel.rooms.relations.as_mut().unwrap().messages =
+                Some(Ok(sample_page("accepted").messages));
+            cx.notify();
+        }),
+        21 => page_view.update(cx, |panel, cx| {
             panel.center = false;
             panel.open_room(None, cx);
             check(!panel.in_room(), "no way back to the chat");
         }),
-        _ => return lead_step(step - 20, page_view, window, cx),
+        _ => return lead_step(step - 22, page_view, window, cx),
     }
     window.draw(cx).clear(cx);
     failures
@@ -421,7 +492,7 @@ fn check_step(
 fn native_room_chat_hidden_window() {
     run_steps(
         "rooms",
-        20 + LEAD_STEPS,
+        22 + LEAD_STEPS,
         view("ready"),
         transcript(),
         check_step,

@@ -20,6 +20,18 @@ enum ManagementAssignmentState {
   };
 }
 
+/// What an Agent does right now, as its own status says.
+enum ManagementWorkerActivity {
+  working,
+
+  /// Shows an approval or a question.
+  waiting,
+  done,
+
+  /// It does not say, or the Host is older.
+  unknown,
+}
+
 /// Work a Bot handed to an Agent in a Terminal.
 class ManagementAssignment {
   const ManagementAssignment({
@@ -41,6 +53,9 @@ class ManagementAssignment {
     this.error,
     this.createdAt,
     this.endedAt,
+    this.activity = ManagementWorkerActivity.unknown,
+    this.activeSince,
+    this.reportsActivity = true,
   });
 
   static ManagementAssignment? fromJson(ManagementJson json) {
@@ -50,6 +65,7 @@ class ManagementAssignment {
     };
     DateTime? time(String key) => DateTime.tryParse(text(key));
     if (text('id').isEmpty) return null;
+    final activity = json['activity'];
     return ManagementAssignment(
       id: text('id'),
       title: text('title'),
@@ -72,6 +88,16 @@ class ManagementAssignment {
       error: json['lastError'] as String?,
       createdAt: time('createdAt'),
       endedAt: time('endedAt'),
+      activity: switch (activity is Map ? activity['state'] : null) {
+        'working' => ManagementWorkerActivity.working,
+        'waiting' || 'blocked' => ManagementWorkerActivity.waiting,
+        'done' => ManagementWorkerActivity.done,
+        _ => ManagementWorkerActivity.unknown,
+      },
+      activeSince: activity is Map
+          ? DateTime.tryParse(activity['since']?.toString() ?? '')
+          : null,
+      reportsActivity: activity != null || !json.containsKey('activity'),
     );
   }
 
@@ -95,6 +121,11 @@ class ManagementAssignment {
   final String? error;
   final DateTime? createdAt;
   final DateTime? endedAt;
+  final ManagementWorkerActivity activity;
+  final DateTime? activeSince;
+
+  /// False when the Host knows no status of this Agent.
+  final bool reportsActivity;
 }
 
 /// The workers of one Bot and what holds it back.

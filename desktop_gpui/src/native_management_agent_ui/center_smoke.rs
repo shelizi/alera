@@ -133,7 +133,7 @@ fn native_bot_page_hidden_window() {
                         });
                         check(
                             dock.read(cx).selected.as_deref() == Some(OTHER) && !dock.read(cx).open,
-                            "dock shows a chat that is open in a tab",
+                            "dock shows a chat that is on screen in the work area",
                         );
                         window.draw(cx).clear(cx);
 
@@ -144,14 +144,28 @@ fn native_bot_page_hidden_window() {
                             hub.open = true;
                             hub.select(Some(CHAT.into()), cx);
                         });
-                        let hub = dock.read(cx);
-                        check(hub.open, "the page of the group chat closed itself");
-                        check(hub.hub_chat() == Some(OTHER), "the page lost its chat");
-                        window.draw(cx).clear(cx);
-                        dock.update(cx, |hub, cx| hub.open_room(Some(String::new()), cx));
                         check(
-                            dock.read(cx).hub_chat().is_none(),
-                            "the group chat counts as a conversation",
+                            dock.read(cx).open && dock.read(cx).selected.as_deref() == Some(OTHER),
+                            "the page of the group chat changed itself",
+                        );
+                        dock.update(cx, |hub, cx| {
+                            hub.open_room(Some(String::new()), cx);
+                            hub.beside = Some((CHAT.into(), page.clone()));
+                            cx.notify();
+                        });
+                        let hub = dock.read(cx);
+                        check(
+                            hub.is_current(Some(CHAT)) && !hub.is_current(None),
+                            "the list does not mark the open conversation",
+                        );
+                        window.draw(cx).clear(cx);
+                        dock.update(cx, |hub, cx| {
+                            hub.beside = None;
+                            cx.notify();
+                        });
+                        check(
+                            dock.read(cx).is_current(None),
+                            "the list does not mark the group chat",
                         );
                         window.draw(cx).clear(cx);
                         (failures, asked)

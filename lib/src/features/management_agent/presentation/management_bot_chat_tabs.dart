@@ -16,8 +16,9 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-/// The open Bot chats above the main work area. They belong to no Project, so
-/// they are listed apart from the tabs of the Workspace below.
+/// The way between the Workspace and the open Bot chat, above the main work
+/// area. The chat belongs to no Project, so it is apart from the tabs of the
+/// Workspace below. Other chats are chosen in the list beside it.
 class ManagementBotTabStrip extends ConsumerWidget {
   const ManagementBotTabStrip({
     super.key,
@@ -186,13 +187,7 @@ class ManagementBotChatPage extends ConsumerWidget {
         memory: tabs.pageMemory,
         page: true,
         onClose: () => tabs.close(id),
-        onShown: tabs.pageShows,
-        // A chat with a tab of its own is written to there.
-        sessionsElsewhere: {
-          for (final tab in state.tabs)
-            if (tab.sessionId != id) tab.sessionId,
-        },
-        onShowElsewhere: tabs.open,
+        onChoose: (chat, title) => _choose(tabs, chat, title),
         composerBuilder: managementComposerDropTarget,
         platform: managementDesktopChatPlatform(ref, client),
       );
@@ -207,6 +202,10 @@ class ManagementBotChatPage extends ConsumerWidget {
     );
   }
 }
+
+/// Opens what was chosen in the list. Null is the group chat.
+void _choose(ManagementBotTabs tabs, String? chat, String title) =>
+    tabs.open(chat ?? ManagementBotTab.roomId, label: title);
 
 class _BotChat extends ConsumerStatefulWidget {
   const _BotChat({
@@ -272,6 +271,8 @@ class _BotChatState extends ConsumerState<_BotChat> {
       memory: widget.tabs.memory,
       onClose: () => widget.tabs.close(widget.id),
       onlySessionId: widget.id,
+      page: true,
+      onChoose: (chat, title) => _choose(widget.tabs, chat, title),
       composerBuilder: managementComposerDropTarget,
       platform: managementDesktopChatPlatform(
         ref,

@@ -189,7 +189,7 @@ void main() {
   String draft(WidgetTester tester, String id) =>
       tester.widget<TextField>(_input(id)).controller!.text;
 
-  testWidgets('one tab per chat, and closing a tab only closes the view', (
+  testWidgets('the page changes between chats and keeps their drafts', (
     tester,
   ) async {
     await pump(tester);
@@ -198,11 +198,19 @@ void main() {
       ..open(second, label: 'Helper')
       ..open(first);
     await settle(tester);
+    // The work area has one chat, and the list beside it leads to the others.
     expect(_tab(first), findsOneWidget);
-    expect(_tab(second), findsOneWidget);
-    expect(find.text('Scout'), findsOneWidget);
+    expect(_tab(second), findsNothing);
     expect(_input(first), findsOneWidget);
     await tester.enterText(_input(first), 'half written');
+    await tester.tap(find.byKey(const ValueKey(second)));
+    await settle(tester);
+    expect(_tab(second), findsOneWidget);
+    expect(_tab(first), findsNothing);
+    expect(_input(second), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey(first)));
+    await settle(tester);
+    expect(draft(tester, first), 'half written');
 
     // Leaving the page, as a Project switch does, keeps the tab and draft.
     await tester.tap(find.byKey(const Key('management-bot-tab-workspace')));
@@ -217,7 +225,7 @@ void main() {
     tabs().close(first);
     await settle(tester);
     expect(_tab(first), findsNothing);
-    expect(_input(second), findsOneWidget);
+    expect(find.text('workspace'), findsOneWidget);
     expect(
       host.requests.where(
         (type) => RegExp('stop|cancel|update|delete').hasMatch(type),
@@ -230,7 +238,7 @@ void main() {
     await close(tester);
   });
 
-  testWidgets('the dock never edits a chat that is open in a tab', (
+  testWidgets('the dock never edits the chat that the work area shows', (
     tester,
   ) async {
     await pump(tester);
@@ -253,9 +261,15 @@ void main() {
     await settle(tester);
     await tester.tap(find.text('Chat $first'));
     await settle(tester);
-    expect(container.read(managementBotTabsProvider).visible, isTrue);
-    expect(_input(first), findsOneWidget);
-    expect(_input(second), findsNothing);
+    // Behind the Workspace it stays in the dock, and its draft goes along.
+    expect(container.read(managementBotTabsProvider).visible, isFalse);
+    expect(find.text('workspace'), findsOneWidget);
+    expect(draft(tester, first), 'from the dock');
+    await tester.enterText(_input(first), 'changed in the dock');
+    await tester.tap(_tab(first));
+    await settle(tester);
+    expect(draft(tester, first), 'changed in the dock');
+    expect(_input(second), findsOneWidget);
     await close(tester);
   });
 
@@ -286,9 +300,7 @@ void main() {
     tester,
   ) async {
     await pump(tester);
-    tabs()
-      ..open(second, label: 'Helper')
-      ..open(ManagementBotTab.roomId);
+    tabs().open(ManagementBotTab.roomId);
     await settle(tester);
     final input = find.byKey(const Key('management-room-input'));
     final page = find.byType(ManagementAgentPanel);
@@ -312,12 +324,15 @@ void main() {
     await tester.tap(row(first));
     await settle(tester);
     expect(input, findsNothing);
+    expect(container.read(managementBotTabsProvider).activeId, first);
+    // The same list stays beside it.
+    expect(row(second), findsOneWidget);
     await tester.enterText(_input(first), 'half written');
     // The dock shows another one, and hands this one back to the page.
     await tester.tap(find.byKey(const Key('management-agent-dock')));
     await settle(tester);
     expect(_input(first), findsOneWidget);
-    expect(_input(other), findsOneWidget);
+    expect(_input(second), findsOneWidget);
     await tester.tap(find.byKey(const Key('management-session-selector')));
     await settle(tester);
     await tester.tap(find.text('Chat $first').last);
@@ -329,7 +344,7 @@ void main() {
     tabs().showWorkspace();
     await settle(tester);
     expect(page, findsNothing);
-    tabs().open(ManagementBotTab.roomId);
+    tabs().open(first);
     await settle(tester);
     expect(draft(tester, first), 'half written');
     await tester.tap(find.byKey(const Key('management-room-entrance')));
@@ -346,15 +361,10 @@ void main() {
     expect(draft(tester, first), 'half written');
     expect(input, findsOneWidget);
 
-    // One with a tab of its own is written to there.
-    await tester.tap(row(second).first);
-    await settle(tester);
-    expect(container.read(managementBotTabsProvider).activeId, second);
-    expect(_input(second), findsOneWidget);
     await close(tester);
   });
 
-  testWidgets('restart restores tabs without covering the work area', (
+  testWidgets('restart restores the last chat without covering the work area', (
     tester,
   ) async {
     store = _Tabs((
@@ -366,13 +376,14 @@ void main() {
     ));
     host.ids.remove(second);
     await pump(tester);
-    expect(_tab(first), findsOneWidget);
+    expect(_tab(first), findsNothing);
     expect(find.text('workspace'), findsOneWidget);
     await tester.tap(_tab(second));
     await settle(tester);
     // A missing chat is explained and never replaced by another one.
     expect(find.textContaining('archived or removed'), findsOneWidget);
-    expect(find.byType(TextField), findsNothing);
+    expect(_input(second), findsNothing);
+    expect(_input(first), findsNothing);
     await close(tester);
   });
 
