@@ -35,6 +35,12 @@ pub(super) fn mobile_fields(method: &str) -> Option<(&'static [&'static str], bo
         "rooms" => (&[], false, false),
         "roomBoard" => (&["projectId"], false, false),
         "stopRoomAnswer" => (&["botId"], false, false),
+        "searchRoomMessages" => (
+            &["text", "author", "projectId", "from", "until", "beforeSequence", "limit"],
+            false,
+            false,
+        ),
+        "pinRoomMessage" => (&["messageId", "pinned"], false, false),
         "roomChangeDiff" => (&["messageId", "path"], false, false),
         "roomCommands" => (&["botId"], false, false),
         "roomRelations" => (&["messageId"], false, false),
@@ -213,14 +219,14 @@ fn permitted(mode: ManagementMobileAccess, method: &str) -> bool {
     match method {
         "access" => true,
         "sessions" | "sessionStatus" | "sessionHistory" | "actionReceipts" | "attention"
-        | "bots" | "rooms" | "roomMessages" | "roomRelations" | "roomBoard" | "roomCommands" | "roomChangeDiff" | "toolDetail"
+        | "bots" | "rooms" | "roomMessages" | "roomRelations" | "roomBoard" | "roomCommands" | "roomChangeDiff" | "searchRoomMessages" | "toolDetail"
         | "events" => mode != Disabled,
         "permission" | "actionDecision" => mode == Review,
         "createSession" | "updateSession" | "startSession" | "prompt" | "cancel" | "stopRoomAnswer" | "stop"
         | "flushHistory" | "setConfigOption" | "saveBots" | "createBotSession"
         | "saveBotSchedule" | "deleteBotSchedule" | "runBotSchedule" | "switchAgent"
         | "rewindSession" | "forkBotSession" | "uploadAttachment" | "postRoomMessage"
-        | "answerRoomQuestion"
+        | "answerRoomQuestion" | "pinRoomMessage"
         | "startRoomWorker" | "sendRoomMessageNow" | "cancelRoomMessage" | "retryRoomMessage"
         | "markRoomRead" | "setRoomLiveReplies" | "setRoomLead" | "saveRoomLead" | "roomLeadOptions"
         | "setRoomLeadOption" => matches!(mode, Control | Review),
@@ -435,6 +441,9 @@ impl ServerActor {
                 project_status(&mut result, review)
             }
             "rooms" => {
+                for pin in result["room"]["pins"].as_array_mut().into_iter().flatten() {
+                    super::room_attachments::hide_message_paths(pin);
+                }
                 if let Some(features) = result["room"]["features"].as_array_mut() {
                     features.retain(|name| {
                         let name = name.as_str().unwrap_or_default();
@@ -442,7 +451,8 @@ impl ServerActor {
                     });
                 }
             }
-            "roomMessages" | "roomRelations" | "postRoomMessage" | "startRoomWorker"
+            "roomMessages" | "roomRelations" | "searchRoomMessages" | "postRoomMessage"
+            | "startRoomWorker"
             | "sendRoomMessageNow" | "cancelRoomMessage" | "retryRoomMessage"
             | "answerRoomQuestion" => super::room_attachments::hide_paths(&mut result),
             "events" | "sessionHistory" => project_events(&mut result),

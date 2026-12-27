@@ -12,9 +12,9 @@ use chrono::Utc;
 use serde::Deserialize;
 use serde_json::{json, Value};
 
-const MAX_PAGE: i64 = 60;
+pub(super) const MAX_PAGE: i64 = 60;
 /// What an app may offer. An older Host sends none of it.
-const FEATURES: &[&str] = &["attachments", "close", "reopen", "board", "commands", "stopAnswer", "changes"];
+const FEATURES: &[&str] = &["attachments", "close", "reopen", "board", "commands", "stopAnswer", "changes", "search", "pins"];
 /// Decided at the computer only, so a phone is not told about it.
 pub(super) const DESKTOP_FEATURES: &[&str] = &["close", "reopen", "approvals"];
 /// What one verified instruction to an Agent may hold.
@@ -43,6 +43,8 @@ pub(super) fn is_room_request(method: &str) -> bool {
             | "managementAgent.roomBoard"
             | "managementAgent.roomCommands"
             | "managementAgent.roomChangeDiff"
+            | "managementAgent.searchRoomMessages"
+            | "managementAgent.pinRoomMessage"
             | "managementAgent.stopRoomAnswer"
     )
 }
@@ -106,7 +108,7 @@ struct Lead {
 }
 
 /// An app sends an empty name when no project is meant.
-fn named(project: &str) -> Option<&str> {
+pub(super) fn named(project: &str) -> Option<&str> {
     Some(project).filter(|project| !project.is_empty())
 }
 
@@ -177,6 +179,7 @@ impl ServerActor {
                 room["workers"] = json!(self.work_in_room(&[], None).await?);
                 room["start"] = self.room_start_choices(None).await?;
                 room["lead"] = self.room_lead().await?;
+                room["pins"] = json!(self.room_pins().await?);
                 room["showsRelations"] = json!(true);
                 room["features"] = json!(FEATURES);
                 if room["liveReplies"] == true {
@@ -205,24 +208,8 @@ impl ServerActor {
                 if more {
                     messages.remove(0);
                 }
-                let work = self
-                    .work_in_room(&messages, request.project_id.as_deref())
-                    .await?;
-                // Where each Bot answers, for a person who has to step in.
-                let chats: Vec<Value> = store
-                    .room_chats()
-                    .await
-                    .map_err(stored)?
-                    .iter()
-                    .filter(|chat| chat.project_id.is_none())
-                    .map(|chat| {
-                        json!({"projectId":request.project_id.as_deref().unwrap_or_default(),"botId":chat.bot_id,
-                            "chatId":chat.chat_id})
-                    })
-                    .collect();
-                let messages = self.with_quotes(&messages).await?;
-                let mut page = json!({"messages":messages,"hasMore":more,"assignments":work,
-                    "chats":chats});
+                let project = request.project_id.as_deref();
+                let mut page = self.room_page(&messages, more, project).await?;
                 if let (Some(project), None) = (&request.project_id, request.before_sequence) {
                     page["start"] = self.room_start_choices(Some(project)).await?;
                 }
@@ -315,6 +302,8 @@ impl ServerActor {
             "managementAgent.roomCommands" => self.room_commands(payload).await,
             "managementAgent.stopRoomAnswer" => self.stop_room_answer(payload).await,
             "managementAgent.roomChangeDiff" => self.room_change_diff(payload).await,
+            "managementAgent.searchRoomMessages" => self.search_room(payload).await,
+            "managementAgent.pinRoomMessage" => self.pin_room_message(payload).await,
             _ => Err(HostError::format("Unknown room request.")),
         }
     }

@@ -7,6 +7,7 @@ use super::{
     bot_wake_store::{from_column, to_column},
     room_attachment_store::{attach, RoomAttachment, ROOM_ATTACHMENT_TABLE},
     room_question_store::{close, ROOM_QUESTION_TABLE},
+    room_search_store::ROOM_PIN_TABLE,
     store::{format_timestamp, parse_timestamp},
     RuntimeStore,
 };
@@ -109,6 +110,7 @@ pub(super) async fn migrate_rooms(pool: &SqlitePool) -> Result<()> {
     // Refers to the messages, so it is made when they have their final table.
     sqlx::query(ROOM_QUESTION_TABLE).execute(pool).await?;
     sqlx::query(ROOM_ATTACHMENT_TABLE).execute(pool).await?;
+    sqlx::query(ROOM_PIN_TABLE).execute(pool).await?;
     for statement in ROOM_INDEXES {
         sqlx::query(*statement).execute(pool).await?;
     }
@@ -360,7 +362,7 @@ fn shorten(text: &str) -> String {
 
 /// A message that is still on its way always stays.
 pub(super) async fn prune(connection: &mut SqliteConnection, project: Option<&str>) -> Result<()> {
-    sqlx::query("DELETE FROM roomMessages WHERE projectId IS ? AND (delivery IS NULL OR delivery NOT IN ('queued','sending','answering')) AND sequence<=(SELECT sequence FROM roomMessages WHERE projectId IS ? ORDER BY sequence DESC LIMIT 1 OFFSET ?)")
+    sqlx::query("DELETE FROM roomMessages WHERE projectId IS ? AND (delivery IS NULL OR delivery NOT IN ('queued','sending','answering')) AND id NOT IN (SELECT messageId FROM roomPins) AND sequence<=(SELECT sequence FROM roomMessages WHERE projectId IS ? ORDER BY sequence DESC LIMIT 1 OFFSET ?)")
         .bind(project).bind(project).bind(KEEP_PER_PROJECT)
         .execute(connection).await?;
     Ok(())
@@ -420,7 +422,7 @@ pub(super) async fn post_assignment_event(
     }
     // What it said last may already be there as one of its steps.
     if item.state == State::Reported && !text.trim().is_empty() {
-        sqlx::query("DELETE FROM roomMessages WHERE event IS NULL AND text=?2 AND sequence=(SELECT MAX(sequence) FROM roomMessages WHERE assignmentId=?1 AND author='worker') AND id NOT IN (SELECT messageId FROM roomQuestions)")
+        sqlx::query("DELETE FROM roomMessages WHERE event IS NULL AND text=?2 AND sequence=(SELECT MAX(sequence) FROM roomMessages WHERE assignmentId=?1 AND author='worker') AND id NOT IN (SELECT messageId FROM roomQuestions UNION SELECT messageId FROM roomPins)")
             .bind(&item.id).bind(shorten(&text)).execute(&mut *connection).await?;
     }
     let origin = match answered {
@@ -875,6 +877,11 @@ impl RuntimeStore {
         if moved.rows_affected() != 1 {
             return Ok(false);
         }
+        let pinned: Option<String> =
+            sqlx::query_scalar("SELECT pinnedAt FROM roomPins WHERE messageId=?")
+                .bind(step)
+                .fetch_optional(&mut *tx)
+                .await?;
         // The last thing it said turned out to be its answer.
         sqlx::query("DELETE FROM roomMessages WHERE id=?")
             .bind(step)
@@ -891,6 +898,13 @@ impl RuntimeStore {
             };
             let id = uuid::Uuid::new_v4().to_string();
             insert_answer(&mut tx, &id, chat, answer, quoted, now).await?;
+            if pinned.is_some() {
+                sqlx::query("INSERT INTO roomPins(messageId,pinnedAt) VALUES(?,?)")
+                    .bind(&id)
+                    .bind(pinned)
+                    .execute(&mut *tx)
+                    .await?;
+            }
         }
         tx.commit().await?;
         Ok(true)

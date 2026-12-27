@@ -17,6 +17,27 @@ pub(super) fn start_of(text: &str, limit: usize) -> String {
 }
 
 impl ServerActor {
+    pub(super) async fn room_page(
+        &self,
+        messages: &[RoomMessage],
+        more: bool,
+        project: Option<&str>,
+    ) -> HostResult<Value> {
+        let work = self.work_in_room(messages, project).await?;
+        // Where each Bot answers, for a person who has to step in.
+        let chats = self.runtime_store.room_chats().await.map_err(stored)?;
+        let chats: Vec<Value> = chats
+            .iter()
+            .filter(|chat| chat.project_id.is_none())
+            .map(|chat| {
+                json!({"projectId":project.unwrap_or_default(),"botId":chat.bot_id,
+                    "chatId":chat.chat_id})
+            })
+            .collect();
+        let messages = self.with_quotes(messages).await?;
+        Ok(json!({"messages":messages,"hasMore":more,"assignments":work,"chats":chats}))
+    }
+
     /// The start of the message each one answers, which may be on another page.
     pub(super) async fn with_quotes(&self, messages: &[RoomMessage]) -> HostResult<Vec<Value>> {
         let store = &self.runtime_store;

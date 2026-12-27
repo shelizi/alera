@@ -195,6 +195,9 @@ mod room_questions;
 #[cfg(test)]
 mod room_questions_tests;
 mod room_requests;
+mod room_search;
+#[cfg(test)]
+mod room_search_tests;
 mod room_worker_start;
 mod bot_followed_agents;
 #[cfg(test)]
