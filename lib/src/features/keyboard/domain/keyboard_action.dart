@@ -51,6 +51,7 @@ enum KeyboardActionId {
   openCommandPalette,
   addProject,
   toggleSidebar,
+  toggleManagementAgent,
   createWorkspace,
   openWorkspaceInZed,
   navigateBack,
@@ -197,6 +198,15 @@ const List<KeybindingDefinition> keybindingDefinitions = <KeybindingDefinition>[
     description: 'Collapse or expand the project sidebar.',
     defaultBindings: .uniform(<String>['Mod+B']),
     searchKeywords: <String>['hide', 'show', 'panel'],
+    allowInTerminal: true,
+  ),
+  KeybindingDefinition(
+    id: .toggleManagementAgent,
+    label: 'Toggle Management Agent',
+    group: .global,
+    description: 'Open or close the management agent.',
+    defaultBindings: .uniform(<String>['Mod+Shift+M']),
+    searchKeywords: <String>['bot', 'chat', 'lead', 'group chat'],
     allowInTerminal: true,
   ),
   KeybindingDefinition(

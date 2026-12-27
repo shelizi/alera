@@ -503,6 +503,7 @@ class ManagementAgentPanel extends StatefulWidget {
     this.onShowElsewhere,
     this.composerBuilder,
     this.platform = const ManagementChatPlatform(),
+    this.takesKeyboard = false,
   });
   final ManagementAgentClient client;
   final ManagementSessionMemory memory;
@@ -533,6 +534,9 @@ class ManagementAgentPanel extends StatefulWidget {
   final ValueChanged<String>? onShowElsewhere;
   final ManagementComposerBuilder? composerBuilder;
   final ManagementChatPlatform platform;
+
+  /// Whether the composer has the keyboard from the start.
+  final bool takesKeyboard;
   @override
   State<ManagementAgentPanel> createState() => _ManagementAgentPanelState();
 }
@@ -721,7 +725,9 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
       ..addListener(_suggest);
     _find.addListener(_findChanged);
     _draftFocus.addListener(_prepareAgent);
-    if (widget.navigationTarget != null) _focusComposer();
+    if (widget.navigationTarget != null || widget.takesKeyboard) {
+      _focusComposer();
+    }
     _scroll.addListener(_rememberScroll);
     unawaited(_refresh());
   }

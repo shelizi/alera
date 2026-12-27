@@ -6,6 +6,7 @@ import 'package:alera/src/features/external_editor/application/external_editor_p
 import 'package:alera/src/features/keyboard/domain/keyboard_action.dart';
 import 'package:alera/src/features/keyboard/presentation/keyboard_command_palette_dialog.dart';
 import 'package:alera/src/features/management_agent/application/management_bot_tabs.dart';
+import 'package:alera/src/features/management_agent/application/management_dock_visibility.dart';
 import 'package:alera/src/features/workbench/domain/workbench_layout.dart';
 import 'package:alera/src/features/workbench/domain/workbench_view_prefs.dart';
 import 'package:alera/src/features/workbench/domain/workspace_tab_record.dart';
@@ -47,6 +48,10 @@ class const KeyboardCommandDispatcher({
         unawaited(showAddProjectFlow(context, ref));
       case KeyboardActionId.toggleSidebar:
         _toggleSidebar();
+      case KeyboardActionId.toggleManagementAgent:
+        ref
+            .read(managementDockVisibilityProvider.notifier)
+            .toggle(typing: true);
       case KeyboardActionId.createWorkspace:
         final project = ref.read(workbenchControllerProvider).activeProject;
         unawaited(
