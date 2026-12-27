@@ -295,13 +295,36 @@ class ManagementRoomLiveEntry extends StatelessWidget {
 
 /// Turns while an Agent works, and says for how long.
 class ManagementBusyMark extends StatelessWidget {
-  const ManagementBusyMark({super.key, this.waits = false, this.since});
+  const ManagementBusyMark({
+    super.key,
+    this.waits = false,
+    this.since,
+    this.brief = false,
+  });
   final bool waits;
   final DateTime? since;
+
+  /// Only the sign and the time, for a narrow line.
+  final bool brief;
 
   @override
   Widget build(BuildContext context) {
     final color = waits ? ManagementColors.waiting : ManagementColors.working;
+    final label = waits ? 'Waits for Your Answer' : 'Working';
+    if (brief) {
+      return Tooltip(
+        message: managementText(context, label),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          spacing: 6,
+          children: [
+            ManagementBusySign(waits: waits),
+            if (since case final since? when !waits)
+              ManagementElapsed(since: since, color: color),
+          ],
+        ),
+      );
+    }
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 2),
       child: Row(
@@ -311,7 +334,7 @@ class ManagementBusyMark extends StatelessWidget {
           const SizedBox(width: 6),
           Flexible(
             child: ManagementText(
-              waits ? 'Waits for Your Answer' : 'Working',
+              label,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: Theme.of(context).textTheme.bodySmall

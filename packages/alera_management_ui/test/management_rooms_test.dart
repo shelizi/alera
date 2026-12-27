@@ -5,6 +5,7 @@ import 'package:alera_management_ui/alera_management_ui.dart';
 import 'package:alera_management_ui/src/management_colors.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -466,6 +467,66 @@ void main() {
                 as BoxDecoration?)
             ?.color;
     expect(ground('The tests run, then I commit.'), isNot(ground('All done.')));
+    await close(tester);
+  });
+
+  testWidgets('a phone shows the whole label of progress and of a busy line', (
+    tester,
+  ) async {
+    final rooms = Rooms()
+      ..host.memory.selectedRoom = ''
+      ..extra = {
+        'workers': [
+          {
+            'id': worker,
+            'title': 'Fix the build',
+            'state': 'running',
+            'projectId': 'app',
+            'workspaceId': 'main',
+            'workspaceName': 'main',
+            'profileName': 'Claude Code',
+            'tabId': 'tab',
+            'activity': {
+              'state': 'working',
+              'since': DateTime.now()
+                  .subtract(const Duration(minutes: 72))
+                  .toUtc()
+                  .toIso8601String(),
+            },
+          },
+        ],
+      }
+      ..say(
+        'Look at the build and tell me what is wrong with it.',
+        more: {
+          'author': 'bot',
+          'authorId': bot,
+          'authorName': 'Scout',
+          'target': {'kind': 'assignment', 'id': worker, 'name': 'Claude Code'},
+          'delivery': 'delivered',
+        },
+      )
+      ..say(
+        'I look at it.',
+        more: {
+          'author': 'worker',
+          'authorId': worker,
+          'authorName': 'Claude Code',
+          'assignmentId': worker,
+        },
+      );
+    // The line must fit: an overflow fails the test by itself.
+    await tester.pumpWidget(
+      rooms.panel(phone: true, expanded: false, width: 360),
+    );
+    await settle(tester);
+    final label = tester.renderObject<RenderParagraph>(
+      find.descendant(
+        of: find.text('Progress, Not the Result'),
+        matching: find.byType(RichText),
+      ),
+    );
+    expect(label.didExceedMaxLines, false);
     await close(tester);
   });
 
