@@ -1,0 +1,151 @@
+//! What the user sent in the group chat and the Host has not confirmed yet. It
+//! shows at once, so nothing has to wait for the Host.
+use super::{rooms::NOT_SENT, *};
+use alera_gpui_desktop::management_rooms::{RoomDraft, RoomMessage, RoomPage};
+use std::{cell::RefCell, collections::VecDeque, rc::Rc};
+
+const NOT_STARTED: &str = "The Agent could not start. The worktree may be in use.";
+
+struct Outgoing {
+    draft: RoomDraft,
+    sent_at: String,
+    problem: Option<&'static str>,
+}
+
+#[derive(Default)]
+struct Line {
+    waiting: VecDeque<RoomDraft>,
+    moving: bool,
+}
+
+#[derive(Default)]
+pub(super) struct RoomOutgoing {
+    messages: Vec<Outgoing>,
+    /// Not part of the panel, so what waits is still sent when that closes.
+    line: Rc<RefCell<Line>>,
+}
+
+impl RoomOutgoing {
+    /// Puts them below what the Host has stored.
+    pub fn show_in(&mut self, page: &mut RoomPage, project: &str, worktree: Option<&str>) {
+        page.messages.retain(RoomMessage::confirmed);
+        self.messages
+            .retain(|sent| page.message(&sent.draft.id).is_none());
+        let shown = self.messages.iter().filter(|sent| {
+            let place = sent
+                .draft
+                .workspace_id
+                .as_deref()
+                .or(sent.draft.start_in.as_deref());
+            (project.is_empty() || sent.draft.project_id == project)
+                && (worktree.is_none() || place == worktree)
+        });
+        let shown = shown.map(|sent| sent.draft.message(&sent.sent_at, sent.problem));
+        page.messages.extend(shown);
+    }
+}
+
+impl NativeManagementPanel {
+    pub(super) fn send_outgoing(&mut self, draft: RoomDraft, cx: &mut Context<Self>) {
+        self.rooms.outgoing.messages.push(Outgoing {
+            draft: draft.clone(),
+            sent_at: chrono::Utc::now().to_rfc3339(),
+            problem: None,
+        });
+        self.deliver_outgoing(draft, cx);
+    }
+
+    /// The same message again, so the Host stores it once.
+    pub(super) fn retry_outgoing(&mut self, id: &str, cx: &mut Context<Self>) {
+        let mut sent = self.rooms.outgoing.messages.iter_mut();
+        let Some(sent) = sent.find(|sent| sent.draft.id == id && sent.problem.is_some()) else {
+            return;
+        };
+        sent.problem = None;
+        let draft = sent.draft.clone();
+        self.deliver_outgoing(draft, cx);
+    }
+
+    pub(super) fn discard_outgoing(&mut self, id: &str, cx: &mut Context<Self>) {
+        self.rooms
+            .outgoing
+            .messages
+            .retain(|sent| sent.draft.id != id);
+        self.show_outgoing(cx);
+    }
+
+    fn show_outgoing(&mut self, cx: &mut Context<Self>) {
+        let page = self.rooms.page.clone();
+        self.show_page(page);
+        cx.notify();
+    }
+
+    /// One after the other, so the Host stores them in this order. A start
+    /// takes long and holds up nothing.
+    fn deliver_outgoing(&mut self, draft: RoomDraft, cx: &mut Context<Self>) {
+        self.rooms.error = None;
+        self.show_outgoing(cx);
+        let line = if draft.start_in.is_some() {
+            Rc::default()
+        } else {
+            self.rooms.outgoing.line.clone()
+        };
+        line.borrow_mut().waiting.push_back(draft);
+        if std::mem::replace(&mut line.borrow_mut().moving, true) {
+            return;
+        }
+        let relay = self.relay.clone();
+        cx.spawn(async move |owner, cx| loop {
+            let next = line.borrow_mut().waiting.pop_front();
+            let Some(draft) = next else {
+                line.borrow_mut().moving = false;
+                return;
+            };
+            let (relay, method, request) = (relay.clone(), draft.method(), draft.request());
+            let answer = cx
+                .background_spawn(async move { relay.request(method, request).ok() })
+                .await;
+            let _ = owner.update(cx, |panel, cx| panel.outgoing_answered(&draft, answer, cx));
+        })
+        .detach();
+    }
+
+    fn outgoing_answered(
+        &mut self,
+        draft: &RoomDraft,
+        answer: Option<Value>,
+        cx: &mut Context<Self>,
+    ) {
+        let rooms = &mut self.rooms;
+        let Some(answer) = answer else {
+            let sent = rooms.outgoing.messages.iter_mut();
+            for sent in sent.filter(|sent| sent.draft.id == draft.id) {
+                sent.problem = Some(if draft.start_in.is_some() {
+                    NOT_STARTED
+                } else {
+                    NOT_SENT
+                });
+            }
+            return self.show_outgoing(cx);
+        };
+        let stored = RoomMessage::read(&answer["message"]);
+        let mut page = rooms.page.clone();
+        if let Some(stored) = stored {
+            rooms
+                .outgoing
+                .messages
+                .retain(|sent| sent.draft.id != draft.id);
+            let open = rooms.open.as_deref().unwrap_or_default();
+            let place = answer["message"]["workspaceId"].as_str();
+            if rooms.loaded
+                && (rooms.worktree.is_none() || rooms.worktree.as_deref() == place)
+                && (open.is_empty() || stored.project_id == open)
+            {
+                page.add_stored(stored);
+            }
+        }
+        self.show_page(page);
+        self.look_again(cx);
+        cx.notify();
+    }
+}

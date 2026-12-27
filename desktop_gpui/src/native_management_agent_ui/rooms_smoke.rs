@@ -157,16 +157,50 @@ fn check_step(
                 "the mention stayed in the text",
             );
             window.dispatch_keystroke(gpui::Keystroke::parse("enter").unwrap(), cx);
-            check(page_view.read(cx).rooms.busy, "the message was not sent");
+            let sent = |cx: &gpui::App| {
+                let messages = page_view.read(cx).rooms.page.messages.iter();
+                let sent = messages.filter(|message| !message.confirmed());
+                sent.map(|message| (message.text.clone(), message.delivery_label()))
+                    .collect::<Vec<_>>()
+            };
+            let on_its_way = |text: &str| (text.to_owned(), Some("Sending…"));
+            check(sent(cx) == [on_its_way("go")], "the message does not show at once");
+            // The next one does not wait for the first.
+            page_view.update(cx, |panel, cx| {
+                let draft = panel.room_draft().cloned().unwrap();
+                check(draft.read(cx).query().is_empty(), "the text stayed");
+                draft.update(cx, |input, cx| input.set_query("on", cx));
+                panel.send_room_message(cx);
+            });
+            check(
+                sent(cx) == [on_its_way("go"), on_its_way("on")],
+                "a second message had to wait",
+            );
         }
         5 => page_view.update(cx, |panel, cx| {
             // This Host does not exist, so the text has to stay.
-            check(panel.rooms.error.is_some(), "the failure is not shown");
-            check(panel.rooms.target.is_some(), "the recipient was lost");
+            let unsent: Vec<_> = panel.rooms.page.messages.iter().rev().take(2).cloned().collect();
             check(
-                draft.as_ref().unwrap().read(cx).query().trim() == "go",
-                "the text was lost",
+                unsent.iter().all(|message| {
+                    message.delivery_label() == Some("Not Sent") && message.problem.is_some()
+                }),
+                "the failure is not shown",
             );
+            check(
+                unsent[1].text == "go" && unsent[1].target.as_ref().is_some_and(|to| to.id == BOT),
+                "the text or the recipient was lost",
+            );
+            check(panel.rooms.target.is_none(), "the recipient stayed chosen");
+            panel.retry_outgoing(&unsent[1].id, cx);
+            let again = panel.rooms.page.message(&unsent[1].id);
+            check(
+                again.is_some_and(|message| message.delivery_label() == Some("Sending…")),
+                "it is not sent again",
+            );
+            for message in &unsent {
+                panel.discard_outgoing(&message.id, cx);
+            }
+            check(panel.rooms.rows.item_count() == 4, "a dropped message stayed");
             panel.show_page(sample_page("accepted"));
             panel.expanded = false;
             panel.rooms.error = None;
@@ -200,11 +234,16 @@ fn check_step(
                 "the Agent starts in the wrong project",
             );
             panel.send_room_message(cx);
-            check(panel.rooms.busy, "the Agent was not asked to start");
+            check(!panel.rooms.starts, "the Agent was not asked to start");
         }),
         9 => page_view.update(cx, |panel, cx| {
-            check(panel.rooms.error.is_some(), "the failed start is not shown");
-            check(panel.rooms.starts, "the choice was lost");
+            let failed = panel.rooms.page.messages.last().cloned().unwrap();
+            check(
+                !failed.confirmed() && failed.problem.is_some() && failed.project_id == "q",
+                "the failed start is not shown",
+            );
+            panel.discard_outgoing(&failed.id, cx);
+            panel.rooms.starts = true;
             // A filter only changes what is shown.
             draft
                 .as_ref()
@@ -408,10 +447,11 @@ fn check_step(
             );
             draft.update(cx, |input, cx| input.set_query("remember this", cx));
             panel.send_room_message(cx);
-            check(panel.rooms.busy, "the message was not sent");
         }),
         19 => page_view.update(cx, |panel, cx| {
-            check(panel.rooms.error.is_some(), "the failure is not shown");
+            let failed = panel.rooms.page.messages.last().cloned().unwrap();
+            check(failed.text == "remember this", "the message was not sent");
+            panel.discard_outgoing(&failed.id, cx);
             panel.show_page(question_page(json!(null)));
             panel.send_room_choices("ask", cx);
             check(!panel.rooms.busy, "an empty answer was sent");

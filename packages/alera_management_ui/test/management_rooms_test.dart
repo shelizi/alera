@@ -308,10 +308,14 @@ void main() {
     rooms.refuse = true;
     await tester.sendKeyEvent(LogicalKeyboardKey.enter);
     await settle(tester);
+    // The text stays where it was sent, and the composer is free.
     expect(find.textContaining('could not be sent'), findsOneWidget);
+    expect(find.textContaining('Not Sent'), findsOneWidget);
+    expect(tester.widget<TextField>(input).controller!.text, isEmpty);
     rooms.refuse = false;
-    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.tap(find.text('Retry'));
     await settle(tester);
+    expect(find.textContaining('Not Sent'), findsNothing);
     expect(rooms.posted, hasLength(2));
     // The same message, so the Host stores it once.
     expect(rooms.posted[0], rooms.posted[1]);
@@ -793,7 +797,7 @@ void main() {
     await settle(tester);
     expect(find.textContaining('could not start'), findsOneWidget);
     rooms.refuse = false;
-    await tester.tap(send);
+    await tester.tap(find.text('Retry'));
     await settle(tester);
     expect(rooms.started, hasLength(2));
     // The same request, so the Host starts one Agent.

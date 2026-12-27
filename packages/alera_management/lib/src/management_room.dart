@@ -194,6 +194,59 @@ class ManagementRoomMessage {
   final ManagementRoomQuestions? question;
 }
 
+/// What the user sent and the Host has not confirmed yet. It is shown at once,
+/// and stays with its text when it could not be sent.
+class ManagementRoomOutgoing {
+  ManagementRoomOutgoing({
+    required this.id,
+    required this.text,
+    required this.projectId,
+    this.workspaceId,
+    this.target,
+    this.replyTo,
+    this.quote,
+    this.startIn,
+    required this.sentAt,
+  });
+
+  /// Kept when it is sent again, so the Host cannot store it twice.
+  final String id;
+  final String text;
+  final String projectId;
+  final String? workspaceId;
+  final ManagementRoomTarget? target;
+  final String? replyTo;
+  final ({String author, String text})? quote;
+
+  /// Where a new Agent of the profile [target] starts with this message.
+  final String? startIn;
+  final DateTime sentAt;
+
+  /// Why it could not be sent, or null while it is on its way.
+  String? problem;
+
+  /// Above every number the Host gives.
+  static const sequence = 1 << 52;
+
+  ManagementRoomMessage get message => ManagementRoomMessage(
+    sequence: sequence,
+    id: id,
+    projectId: projectId,
+    workspaceId: workspaceId,
+    author: ManagementRoomAuthor.user,
+    authorName: 'You',
+    text: text,
+    target: target,
+    replyTo: replyTo,
+    quote: quote,
+    delivery: problem == null
+        ? ManagementRoomDelivery.sending
+        : ManagementRoomDelivery.failed,
+    problem: problem,
+    createdAt: sentAt,
+  );
+}
+
 /// What the group chat holds about one project.
 class ManagementRoom {
   const ManagementRoom({
@@ -503,37 +556,47 @@ extension ManagementRoomRequests on ManagementAgentClient {
       );
 
   /// The same [id] is stored once, so a failed request can be repeated.
-  Future<void> postRoomMessage({
+  static ManagementRoomMessage? _stored(ManagementJson answer) =>
+      answer['message'] is Map
+      ? ManagementRoomMessage.fromJson(managementJson(answer['message']))
+      : null;
+
+  /// The message as it was stored, or null when the Host does not say.
+  Future<ManagementRoomMessage?> postRoomMessage({
     required String id,
     required String projectId,
     required String text,
     String? workspaceId,
     String? replyTo,
     ManagementRoomTarget? target,
-  }) => request('postRoomMessage', {
-    'messageId': id,
-    'projectId': projectId,
-    'text': text,
-    'workspaceId': ?workspaceId,
-    'replyTo': ?replyTo,
-    if (target != null)
-      'target': {'kind': target.bot ? 'bot' : 'assignment', 'id': target.id},
-  });
+  }) async => _stored(
+    await request('postRoomMessage', {
+      'messageId': id,
+      'projectId': projectId,
+      'text': text,
+      'workspaceId': ?workspaceId,
+      'replyTo': ?replyTo,
+      if (target != null)
+        'target': {'kind': target.bot ? 'bot' : 'assignment', 'id': target.id},
+    }),
+  );
 
   /// Starts an Agent with [text] as its task. The same [id] starts it once.
-  Future<void> startRoomWorker({
+  Future<ManagementRoomMessage?> startRoomWorker({
     required String id,
     required String projectId,
     required String workspaceId,
     required String profileId,
     required String text,
-  }) => request('startRoomWorker', {
-    'messageId': id,
-    'projectId': projectId,
-    'workspaceId': workspaceId,
-    'profileId': profileId,
-    'text': text,
-  }, const Duration(seconds: 60));
+  }) async => _stored(
+    await request('startRoomWorker', {
+      'messageId': id,
+      'projectId': projectId,
+      'workspaceId': workspaceId,
+      'profileId': profileId,
+      'text': text,
+    }, const Duration(seconds: 60)),
+  );
 
   /// Interrupts the worker that a queued message waits for.
   Future<void> sendRoomMessageNow(String id) =>

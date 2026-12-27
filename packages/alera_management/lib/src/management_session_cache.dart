@@ -2,6 +2,8 @@ import 'dart:collection';
 import 'dart:convert';
 import 'dart:typed_data';
 
+import 'management_room.dart';
+
 typedef ManagementJson = Map<String, Object?>;
 
 ManagementJson managementJson(Object? value) {
@@ -861,6 +863,7 @@ class _Conversations {
   final queues = <String, ManagementPromptQueue>{};
   final readingBack = <String>{};
   String roomDraft = '';
+  final roomOutgoing = <ManagementRoomOutgoing>[];
 }
 
 /// View-local data is retained while the panel is collapsed, but belongs
@@ -895,6 +898,9 @@ class ManagementSessionMemory {
   String? selectedRoom;
   String get roomDraft => _conversations.roomDraft;
   set roomDraft(String value) => _conversations.roomDraft = value;
+
+  /// Sent in the group chat and not confirmed. It outlives the view.
+  List<ManagementRoomOutgoing> get roomOutgoing => _conversations.roomOutgoing;
   List<ManagementJson> get sessionSummaries => _conversations.summaries;
   set sessionSummaries(List<ManagementJson> value) =>
       _conversations.summaries = value;

@@ -28,6 +28,10 @@ fn management_rooms_keep_older_messages_when_the_newest_are_read_again() {
     assert!(shown.worktrees("q").is_empty());
     assert_eq!(shown.chat_of("", "b").map(String::as_str), Some("c"));
     assert_eq!(shown.reachable, ["a"]);
+    // What came in between was never read, so it has to be asked for.
+    shown.renew(page(30..=40, true));
+    assert_eq!(shown.messages.len(), 11);
+    assert!(shown.has_more);
 }
 
 #[test]
@@ -56,8 +60,21 @@ fn management_rooms_repeat_only_the_same_message() {
         start_in: None,
     };
     let unsent = draft("1", "Go");
-    assert_eq!(draft("2", "Go").repeats(Some(&unsent)).id, "1");
-    assert_eq!(draft("2", "Stop").repeats(Some(&unsent)).id, "2");
+    let shown = unsent.message("now", None);
+    assert!(!shown.confirmed() && shown.mine());
+    assert_eq!(shown.delivery_label(), Some("Sending…"));
+    let failed = unsent.message("now", Some("Gone"));
+    assert_eq!(failed.delivery_label(), Some("Not Sent"));
+    assert_eq!(failed.problem.as_deref(), Some("Gone"));
+    let mut page = RoomPage::default();
+    for sequence in [3, 1, 2, 2] {
+        page.add_stored(RoomMessage {
+            sequence,
+            id: sequence.to_string(),
+            ..shown.clone()
+        });
+    }
+    assert!(page.messages.iter().map(|m| m.sequence).eq([1, 2, 3]));
     assert_eq!(
         unsent.request(),
         json!({"messageId":"1","projectId":"p","text":"Go",
@@ -67,7 +84,6 @@ fn management_rooms_repeat_only_the_same_message() {
         start_in: Some("w".into()),
         ..draft("2", "Go")
     };
-    assert_eq!(start.clone().repeats(Some(&unsent)).id, "2");
     assert_eq!(start.method(), "startRoomWorker");
     assert_eq!(
         start.request(),

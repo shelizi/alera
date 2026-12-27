@@ -17,6 +17,7 @@ typedef ManagementRoomEntryActions = ({
   VoidCallback? openChat,
   VoidCallback? openWorker,
   bool offersWorker,
+  VoidCallback? discard,
   VoidCallback? accept,
   VoidCallback? stop,
   VoidCallback? showProject,
@@ -92,6 +93,7 @@ class ManagementRoomEntry extends StatelessWidget {
       ('Send Now', actions.sendNow),
       ('Cancel', actions.cancel),
       ('Retry', actions.retry),
+      ('Discard', actions.discard),
     ].where((button) => button.$2 != null);
     // The label turns into a sign of life while someone works on it.
     final answering = message.delivery == ManagementRoomDelivery.answering;

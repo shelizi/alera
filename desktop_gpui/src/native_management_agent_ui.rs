@@ -62,6 +62,7 @@ mod rooms_lead;
 mod rooms_lead_model;
 #[cfg(all(test, windows, feature = "kit-interaction-smoke"))]
 mod rooms_lead_smoke;
+mod rooms_outgoing;
 mod rooms_question_view;
 mod effort_slider;
 mod rooms_recipient;

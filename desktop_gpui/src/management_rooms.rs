@@ -175,6 +175,10 @@ pub struct RoomMessage {
 }
 
 impl RoomMessage {
+    pub fn confirmed(&self) -> bool {
+        self.sequence != UNCONFIRMED
+    }
+
     pub fn mine(&self) -> bool {
         self.author == RoomAuthor::User
     }
@@ -225,7 +229,7 @@ fn known(value: &Value, key: &str) -> Option<String> {
 }
 
 impl RoomMessage {
-    fn read(value: &Value) -> Option<Self> {
+    pub fn read(value: &Value) -> Option<Self> {
         let target = &value["target"];
         Some(Self {
             sequence: value["sequence"].as_i64()?,
@@ -415,8 +419,11 @@ impl RoomPage {
     /// Takes the newest page and keeps the older messages already loaded.
     pub fn renew(&mut self, newest: Self) {
         let first = newest.messages.first().map(|message| message.sequence);
+        // After a long absence there may be messages in between.
+        let gap = newest.has_more
+            && first.is_some_and(|first| self.messages.iter().all(|m| m.sequence < first));
         self.messages
-            .retain(|message| first.is_some_and(|first| message.sequence < first));
+            .retain(|message| !gap && first.is_some_and(|first| message.sequence < first));
         if self.messages.is_empty() {
             self.has_more = newest.has_more;
         }
@@ -424,6 +431,15 @@ impl RoomPage {
         self.workers.extend(newest.workers);
         self.reachable = newest.reachable;
         self.chats = newest.chats;
+    }
+
+    /// A message the Host has just stored.
+    pub fn add_stored(&mut self, stored: RoomMessage) {
+        self.messages.retain(|message| message.id != stored.id);
+        let at = self
+            .messages
+            .partition_point(|message| message.sequence < stored.sequence);
+        self.messages.insert(at, stored);
     }
 
     pub fn add_older(&mut self, older: Self) {
@@ -495,6 +511,9 @@ pub fn changed_rows(before: &[u64], after: &[u64]) -> (Range<usize>, usize) {
     (start..start + before.len() - end, after.len() - end)
 }
 
+/// The place of a message the Host has not confirmed, above all others.
+pub const UNCONFIRMED: i64 = i64::MAX;
+
 /// A message whose request failed keeps its ID, so sending it again cannot
 /// store it twice.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -510,14 +529,26 @@ pub struct RoomDraft {
 }
 
 impl RoomDraft {
-    pub fn repeats(mut self, unsent: Option<&Self>) -> Self {
-        if let Some(unsent) = unsent {
-            let id = std::mem::replace(&mut self.id, unsent.id.clone());
-            if self != *unsent {
-                self.id = id;
-            }
+    /// How it looks before the Host has it, or why it could not be sent.
+    pub fn message(&self, sent_at: &str, problem: Option<&str>) -> RoomMessage {
+        RoomMessage {
+            sequence: UNCONFIRMED,
+            id: self.id.clone(),
+            project_id: self.project_id.clone(),
+            author: RoomAuthor::User,
+            author_id: None,
+            author_name: "You".into(),
+            text: self.text.clone(),
+            reply_to: self.reply_to.clone(),
+            event: None,
+            assignment_id: None,
+            target: self.target.clone(),
+            delivery: Some(if problem.is_some() { "failed" } else { "sending" }.into()),
+            problem: problem.map(str::to_owned),
+            created_at: Some(sent_at.into()),
+            question: None,
+            quote: None,
         }
-        self
     }
 
     pub fn method(&self) -> &'static str {

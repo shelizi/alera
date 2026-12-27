@@ -213,6 +213,7 @@ const managementStrings = <String, List<String>>{
   'New session with options': ['選擇代理建立對話', '选择代理创建会话', 'オプション付きでセッションを作成'],
   'New management session': ['建立管理代理對話', '创建管理代理会话', '管理セッションを作成'],
   'Retry creating session': ['重試建立對話', '重试创建会话', 'セッション作成を再試行'],
+  'Discard': ['捨棄', '放弃', '破棄'],
   'Discard pending creation': ['捨棄待建立對話', '放弃待创建会话', '保留中の作成を破棄'],
   'Session options': ['對話選項', '会话选项', 'セッションのオプション'],
   'Session title': ['對話標題', '会话标题', 'セッションタイトル'],

@@ -79,12 +79,16 @@ class _ManagementRoomViewState extends State<ManagementRoomView> {
 
   /// Suggested before the last message was sent, so it is out of date.
   String? _oldSuggestion;
-  bool _sending = false;
   bool _workerGone = false;
   final _places = <String, GlobalKey>{};
   String? _marked;
   Timer? _markTimer;
   int _search = 0;
+
+  /// The Host announces every change. This only catches up with what was
+  /// missed, less often where it costs mobile data.
+  Timer? _catchUp;
+  late final AppLifecycleListener _lifecycle;
 
   ManagementRoomsController get _rooms => widget.controller;
 
@@ -94,6 +98,15 @@ class _ManagementRoomViewState extends State<ManagementRoomView> {
     _draft.addListener(_draftChanged);
     _scroll.addListener(_scrolled);
     _rooms.addListener(_changed);
+    _catchUp = Timer.periodic(Duration(seconds: widget.touch ? 30 : 10), (_) {
+      final state = WidgetsBinding.instance.lifecycleState;
+      if (state == null ||
+          state == AppLifecycleState.resumed ||
+          state == AppLifecycleState.inactive) {
+        _rooms.refresh();
+      }
+    });
+    _lifecycle = AppLifecycleListener(onShow: _rooms.refresh);
     _enter();
   }
 
@@ -117,6 +130,8 @@ class _ManagementRoomViewState extends State<ManagementRoomView> {
   void dispose() {
     _rooms.removeListener(_changed);
     _markTimer?.cancel();
+    _catchUp?.cancel();
+    _lifecycle.dispose();
     _draft.dispose();
     _focus.dispose();
     _scroll.dispose();
@@ -125,6 +140,9 @@ class _ManagementRoomViewState extends State<ManagementRoomView> {
 
   void _enter() {
     _shown = _rooms.project;
+    _rooms.keepOutgoing(widget.memory.roomOutgoing);
+    // It may have missed something while nobody looked.
+    if (_rooms.loaded) _rooms.refresh();
     final text = widget.memory.roomDraft;
     _draft.value = TextEditingValue(
       text: text,
@@ -163,7 +181,6 @@ class _ManagementRoomViewState extends State<ManagementRoomView> {
             _leadAnswers &&
             _replyTo == null &&
             widget.canControl &&
-            !_sending &&
             lead?.works != true &&
             text != _oldSuggestion
         ? text
@@ -348,34 +365,31 @@ class _ManagementRoomViewState extends State<ManagementRoomView> {
     _focus.requestFocus();
   }
 
-  Future<void> _send() async {
+  /// The message shows at once, so the composer is free for the next one.
+  void _send() {
     final text = _draft.text.trim();
     if (text.isEmpty ||
-        _sending ||
         !widget.canControl ||
         _starts && _startWorktree == null) {
       return;
     }
     final suggested = _rooms.lead?.suggestion;
-    setState(() => _sending = true);
-    final sent = await _rooms.post(
+    final sent = _rooms.post(
       text,
       project: _project,
       target: _target,
       replyTo: _replyTo?.id,
       startIn: _starts ? _startIn : null,
     );
-    if (!mounted) return;
-    if (sent) {
-      _recall.reset();
-      _oldSuggestion = suggested;
-      // What was written while it was sent stays.
-      if (_draft.text.trim() == text) _draft.clear();
+    if (!sent) return;
+    _recall.reset();
+    _oldSuggestion = suggested;
+    _draft.clear();
+    setState(() {
       _clearRecipient();
       _about = null;
-      if (_scroll.hasClients) _scroll.jumpTo(0);
-    }
-    setState(() => _sending = false);
+    });
+    if (_scroll.hasClients) _scroll.jumpTo(0);
   }
 
   /// Goes to a message, or shows it beside what belongs to it when it is not
@@ -497,7 +511,9 @@ class _ManagementRoomViewState extends State<ManagementRoomView> {
           ManagementRoomDelivery.interrupted,
         }.contains(message.delivery);
     final decide = control && widget.canDecide && newest;
-    final answers = control ? _replyTarget(message) : null;
+    final outgoing = _rooms.isOutgoing(message);
+    // Nothing can refer to what the Host does not have.
+    final answers = control && !outgoing ? _replyTarget(message) : null;
     return (
       reply: answers == null ? null : () => _reply(message, answers),
       sendNow:
@@ -514,8 +530,16 @@ class _ManagementRoomViewState extends State<ManagementRoomView> {
       retry:
           control &&
               message.delivery == ManagementRoomDelivery.failed &&
-              (target?.bot != false || _rooms.isReachable(target?.id))
+              (outgoing ||
+                  target?.bot != false ||
+                  _rooms.isReachable(target?.id))
           ? () => unawaited(_rooms.retry(message))
+          : null,
+      discard:
+          control &&
+              outgoing &&
+              message.delivery == ManagementRoomDelivery.failed
+          ? () => _rooms.discard(message)
           : null,
       openChat: stuck && chat != null && widget.onOpenChat != null
           ? () => widget.onOpenChat!(chat)
@@ -640,7 +664,7 @@ class _ManagementRoomViewState extends State<ManagementRoomView> {
       text: message.text,
       touch: widget.touch,
       reply: actions.reply,
-      showRelations: _rooms.showsRelations
+      showRelations: _rooms.showsRelations && !_rooms.isOutgoing(message)
           ? () => unawaited(_showRelations(message.id))
           : null,
       child: ManagementRoomEntry(
@@ -893,7 +917,7 @@ class _ManagementRoomViewState extends State<ManagementRoomView> {
       return KeyEventResult.handled;
     }
     if (key != LogicalKeyboardKey.enter) return KeyEventResult.ignored;
-    if (event is KeyDownEvent) unawaited(_send());
+    if (event is KeyDownEvent) _send();
     return KeyEventResult.handled;
   }
 
@@ -1115,11 +1139,9 @@ class _ManagementRoomViewState extends State<ManagementRoomView> {
         visualDensity: VisualDensity.compact,
         icon: const Icon(Icons.arrow_upward, size: 18),
         onPressed:
-            _sending ||
-                _draft.text.trim().isEmpty ||
-                _starts && _startWorktree == null
+            _draft.text.trim().isEmpty || _starts && _startWorktree == null
             ? null
-            : () => unawaited(_send()),
+            : () => _send(),
       ),
     ];
     if (!twoLines) {

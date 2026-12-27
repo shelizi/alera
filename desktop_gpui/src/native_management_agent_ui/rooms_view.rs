@@ -474,7 +474,8 @@ impl NativeManagementPanel {
         cx: &mut Context<Self>,
     ) -> gpui::AnyElement {
         let id = message.id.clone();
-        let replies = self.reply_target(message).is_some();
+        // Nothing can refer to what the Host does not have.
+        let replies = message.confirmed() && self.reply_target(message).is_some();
         let arrow = replies.then(|| {
             let id = id.clone();
             icon_button(
@@ -499,9 +500,8 @@ impl NativeManagementPanel {
             })
         });
         let (reply, copy) = (self.t("Reply"), self.t("Copy message"));
-        let relations = self
-            .shows_relations()
-            .then(|| self.t("Show Related Messages"));
+        let related = message.confirmed() && self.shows_relations();
+        let relations = related.then(|| self.t("Show Related Messages"));
         let marked = self.rooms.marked.as_ref() == Some(&id);
         let owner = cx.entity().downgrade();
         div()
@@ -677,6 +677,18 @@ impl NativeManagementPanel {
                 change("Stop", "stopAssignment", payload, NOT_STOPPED, cx);
             }
         }
+        if !message.confirmed() {
+            if message.delivery.as_deref() == Some("failed") {
+                let (again, gone) = (message.id.clone(), message.id.clone());
+                buttons.push(button("Retry").on_click(
+                    cx.listener(move |panel, _, _, cx| panel.retry_outgoing(&again, cx)),
+                ));
+                buttons.push(button("Discard").on_click(
+                    cx.listener(move |panel, _, _, cx| panel.discard_outgoing(&gone, cx)),
+                ));
+            }
+            return buttons;
+        }
         let own = json!({"messageId":message.id});
         match message.delivery.as_deref() {
             Some("queued") => {
@@ -789,7 +801,7 @@ impl NativeManagementPanel {
             None => (self.t("Note: nobody is asked to act"), MUTED),
         };
         let enabled =
-            !self.rooms.busy && !self.needs_worktree() && !draft.read(cx).query().trim().is_empty();
+            !self.needs_worktree() && !draft.read(cx).query().trim().is_empty();
         let field = draft.clone();
         let shell = div()
             .on_key_down(
