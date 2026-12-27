@@ -10,6 +10,14 @@ import 'management_suggestions.dart';
 /// What a lead starts with, in the language of the user.
 typedef ManagementLeadDefaults = ({String name, String instructions});
 
+/// A request of the [lead] or of a [worker], one of [count].
+typedef ManagementRoomAsked = ({
+  String key,
+  ManagementRoomLead? lead,
+  ManagementAssignment? worker,
+  int count,
+});
+
 /// Follows the group chat. The Host announces every change, so nothing is
 /// polled.
 class ManagementRoomsController extends ChangeNotifier {
@@ -799,37 +807,65 @@ class ManagementRoomsController extends ChangeNotifier {
   final _decided = <String>{};
   String? _asking;
 
-  /// Every Agent that asks to be allowed something, and first the one that was
-  /// first before, so that none takes the place of another below the pointer.
-  List<ManagementAssignment> get approvals {
-    if (!offers('approvals')) return const [];
-    final all = [
-      for (final worker in workers)
-        if (worker.approval case final asked? when !_decided.contains(asked.id))
-          worker,
+  /// The one request to show, and how many there are. The one that was shown
+  /// before stays, so that none takes the place of another below the pointer.
+  ManagementRoomAsked? get asked {
+    final all = <ManagementRoomAsked>[
+      if (lead case final bot?)
+        if (bot.approval case final asked?)
+          if (!_decided.contains(asked.key))
+            (key: asked.key, lead: bot, worker: null, count: 0),
+      if (offers('approvals'))
+        for (final worker in workers)
+          if (worker.approval case final asked?)
+            if (!_decided.contains(asked.id))
+              (key: asked.id, lead: null, worker: worker, count: 0),
     ];
-    final kept = all.indexWhere((worker) => worker.approval!.id == _asking);
-    if (kept > 0) all.insert(0, all.removeAt(kept));
-    _asking = all.firstOrNull?.approval?.id;
-    return all;
+    final shown =
+        all.where((one) => one.key == _asking).firstOrNull ?? all.firstOrNull;
+    _asking = shown?.key;
+    return shown == null
+        ? null
+        : (
+            key: shown.key,
+            lead: shown.lead,
+            worker: shown.worker,
+            count: all.length,
+          );
   }
+
+  Future<bool> _answer(String key, Future<Object?> Function() send) async {
+    if (!_decided.add(key)) return false;
+    _notify();
+    final saved = await _act(
+      () async => await send(),
+      'The answer was not given. The Agent may ask for something else now.',
+    );
+    if (!saved) _decided.remove(key);
+    refresh();
+    _notify();
+    return saved;
+  }
+
+  /// Gives the lead one of the [ManagementLeadApproval.permission] options.
+  /// Null cancels its request.
+  Future<bool> decideLead(ManagementLeadApproval asked, String? option) =>
+      _answer(
+        asked.key,
+        () => client.permission(asked.scope, asked.turnId, asked.id, option),
+      );
 
   Future<bool> decide(ManagementAssignment item, {required bool allow}) async {
     final asked = item.approval;
-    if (asked == null || !_decided.add(asked.id)) return false;
-    _notify();
-    final saved = await _act(
+    if (asked == null) return false;
+    return _answer(
+      asked.id,
       () => client.answerWorkerApproval(
         assignmentId: item.id,
         approvalId: asked.id,
         allow: allow,
       ),
-      'The answer was not given. The Agent may ask for something else now.',
     );
-    if (!saved) _decided.remove(asked.id);
-    refresh();
-    _notify();
-    return saved;
   }
 
   final _changing = <String>{};

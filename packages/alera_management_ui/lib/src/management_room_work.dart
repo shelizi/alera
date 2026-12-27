@@ -27,21 +27,26 @@ class ManagementRoomWork {
     required this.name,
     required this.title,
     required this.actions,
+    this.asks,
   }) : item = null;
 
   ManagementRoomWork.worker(ManagementAssignment this.item, this.actions)
     : name = item.profileName,
-      title = item.title;
+      title = item.title,
+      asks = item.approval?.title;
 
   final String name;
   final String title;
+
+  /// What it asks to be allowed.
+  final String? asks;
   final ManagementAssignment? item;
   final ManagementRoomWorkActions actions;
 
   /// Shows an approval or a question instead of working.
   bool get waits =>
       item?.activity == ManagementWorkerActivity.waiting ||
-      item?.approval != null ||
+      asks != null ||
       item?.state == ManagementAssignmentState.needsInput &&
           item?.activity != ManagementWorkerActivity.working;
   bool get works =>
@@ -102,7 +107,7 @@ class _Work extends StatelessWidget {
       ])
         if (action != null) _button(theme, label, action),
     ];
-    final asks = item?.approval?.title;
+    final asks = work.asks;
     if (!card) {
       return Padding(
         padding: const EdgeInsets.symmetric(horizontal: 6),

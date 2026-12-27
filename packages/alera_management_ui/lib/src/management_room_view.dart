@@ -581,6 +581,7 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
         ManagementRoomWork.bot(
           name: name,
           title: title,
+          asks: lead?.id == id ? lead?.approval?.title : null,
           actions: (
             stop: _stopOf(id),
             close: null,
@@ -800,14 +801,26 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
   /// Always in sight, whatever is shown.
   Widget? _approval() {
     if (!widget.canControl || !widget.canDecide) return null;
-    final asking = _rooms.approvals;
-    final item = asking.firstOrNull;
-    if (item == null) return null;
+    final asked = _rooms.asked;
+    if (asked == null) return null;
+    final key = ValueKey('management-approval-${asked.key}');
+    if (asked.lead case final lead?) {
+      final approval = lead.approval!;
+      return ManagementLeadApprovalCard(
+        key: key,
+        name: lead.name,
+        approval: approval,
+        count: asked.count,
+        touch: widget.touch,
+        onAnswer: (option) => unawaited(_rooms.decideLead(approval, option)),
+      );
+    }
+    final item = asked.worker!;
     return ManagementRoomApprovalCard(
-      key: ValueKey('management-approval-${item.approval!.id}'),
+      key: key,
       item: item,
       approval: item.approval!,
-      count: asking.length,
+      count: asked.count,
       touch: widget.touch,
       onAnswer: (allow) => unawaited(_rooms.decide(item, allow: allow)),
       onOpen: item.tabId == null || widget.openWorker == null
