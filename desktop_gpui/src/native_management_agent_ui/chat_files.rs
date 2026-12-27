@@ -1,6 +1,8 @@
 //! Files and pictures that go with a message: chosen, dropped or pasted.
-use super::{chat_sending::ChatState, management_center::ManagementAttachment, *};
-use alera_gpui_desktop::management_bot_tabs::dropped_path_text;
+use super::{management_center::ManagementAttachment, *};
+use super::center_tabs::BotChatEvent;
+use crate::native_chat_file_ui::ChatFileLink;
+use alera_gpui_desktop::{chat_file_kind::is_picture_path, management_bot_tabs::dropped_path_text};
 use base64::Engine as _;
 use std::sync::Arc;
 
@@ -18,6 +20,16 @@ pub(super) struct DraftFiles {
     pictures: Vec<(String, Arc<gpui::Image>)>,
 }
 
+const FULL: &str = "A message can carry up to 10 files.";
+const NOT_ATTACHED: &str = "The picture could not be attached.";
+
+/// The message that files are added to.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) enum FilesOf {
+    Chat(String),
+    Room,
+}
+
 /// The kinds of pictures the Host can put into a message.
 fn is_picture(path: &Path) -> bool {
     path.extension()
@@ -32,6 +44,10 @@ fn is_picture(path: &Path) -> bool {
 impl DraftFiles {
     pub fn is_empty(&self) -> bool {
         self.ready.is_empty() && self.uploads.is_empty()
+    }
+    fn picture(&self, id: &str) -> Option<Arc<gpui::Image>> {
+        let mut known = self.pictures.iter();
+        known.find(|(known, _)| known == id).map(|(_, picture)| picture.clone())
     }
     pub fn uploading(&self) -> bool {
         !self.uploads.is_empty()
@@ -111,23 +127,45 @@ impl NativeManagementPanel {
         self.view["chatVersion"].as_u64().unwrap_or(0) >= 1
     }
 
-    fn can_attach(&self) -> bool {
-        self.chat_features() && self.mode == Mode::Chat && self.view["record"]["archived"] != true
+    /// The message being written, unless it takes no files.
+    fn files_target(&self) -> Option<FilesOf> {
+        if self.mode != Mode::Chat {
+            return None;
+        }
+        if self.in_room() {
+            return self.room_can("attachments").then_some(FilesOf::Room);
+        }
+        let open = self.chat_features() && self.view["record"]["archived"] != true;
+        self.selected.clone().filter(|_| open).map(FilesOf::Chat)
+    }
+
+    fn files_of(&mut self, target: &FilesOf) -> Option<&mut DraftFiles> {
+        match target {
+            FilesOf::Chat(id) => Some(&mut self.local.get_mut(id)?.chat.files),
+            FilesOf::Room => Some(&mut self.rooms.files),
+        }
+    }
+
+    fn files_failed(&mut self, target: &FilesOf, problem: &'static str) {
+        match target {
+            FilesOf::Chat(_) => self.error = Some(problem.into()),
+            FilesOf::Room => self.rooms.error = Some(problem),
+        }
     }
 
     pub(super) fn attach_paths(&mut self, paths: &[PathBuf], cx: &mut Context<Self>) {
-        if !self.can_attach() {
+        let Some(target) = self.files_target() else {
             return;
-        }
-        let Some(local) = self.selected.as_ref().and_then(|id| self.local.get_mut(id)) else {
+        };
+        let Some(files) = self.files_of(&target) else {
             return;
         };
         let mut room = true;
         for path in paths {
-            room &= local.chat.files.add(path);
+            room &= files.add(path);
         }
         if !room {
-            self.error = Some("A message can carry up to 10 files.".into());
+            self.files_failed(&target, FULL);
         }
         cx.notify();
     }
@@ -139,20 +177,37 @@ impl NativeManagementPanel {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let (folders, files): (Vec<_>, Vec<_>) =
-            paths.iter().cloned().partition(|path| path.is_dir());
+        // An older Host takes no files in the group chat.
+        let named = self.in_room() && self.files_target().is_none();
+        let (folders, files): (Vec<_>, Vec<_>) = paths
+            .iter()
+            .cloned()
+            .partition(|path| named || path.is_dir());
         self.attach_paths(&files, cx);
-        let Some(local) = self.selected.as_ref().and_then(|id| self.local.get(id)) else {
+        self.write_paths(&folders, window, cx);
+    }
+
+    /// Only names them, in the message being written.
+    pub(super) fn write_paths(
+        &mut self,
+        paths: &[PathBuf],
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let draft = if self.in_room() {
+            self.room_draft()
+        } else {
+            let local = self.selected.as_ref().and_then(|id| self.local.get(id));
+            let open = self.view["record"]["archived"] != true;
+            local.filter(|_| open).map(|local| &local.draft)
+        };
+        let Some(draft) = draft.cloned().filter(|_| self.mode == Mode::Chat) else {
             return;
         };
-        if self.mode != Mode::Chat || self.view["record"]["archived"] == true {
-            return;
-        }
-        let draft = local.draft.clone();
-        for folder in folders {
+        for path in paths {
             draft.update(cx, |input, cx| {
                 input.insert_at_caret(
-                    |before, after| dropped_path_text(&folder, before, after),
+                    |before, after| dropped_path_text(path, before, after),
                     window,
                     cx,
                 );
@@ -161,7 +216,7 @@ impl NativeManagementPanel {
     }
 
     pub(super) fn choose_files(&mut self, cx: &mut Context<Self>) {
-        let Some(chat) = self.selected.clone().filter(|_| self.can_attach()) else {
+        let Some(target) = self.files_target() else {
             return;
         };
         let selection = cx.prompt_for_paths(gpui::PathPromptOptions {
@@ -173,7 +228,7 @@ impl NativeManagementPanel {
         cx.spawn(async move |owner, cx| {
             if let Ok(Ok(Some(paths))) = selection.await {
                 let _ = owner.update(cx, |panel, cx| {
-                    if panel.selected.as_ref() == Some(&chat) {
+                    if panel.files_target().as_ref() == Some(&target) {
                         panel.attach_paths(&paths, cx);
                     }
                 });
@@ -185,7 +240,7 @@ impl NativeManagementPanel {
     /// Whether the clipboard held something to attach. Text always wins,
     /// because office programs offer a picture of it as well.
     pub(super) fn paste_files(&mut self, cx: &mut Context<Self>) -> bool {
-        if !self.can_attach() {
+        if self.files_target().is_none() {
             return false;
         }
         let Some(item) = cx.read_from_clipboard() else {
@@ -215,15 +270,27 @@ impl NativeManagementPanel {
     }
 
     pub(super) fn upload_picture(&mut self, picture: gpui::Image, cx: &mut Context<Self>) {
-        let Some(chat) = self.selected.clone() else {
+        let target = match self.in_room() {
+            true => FilesOf::Room,
+            false => match self.selected.clone() {
+                Some(id) => FilesOf::Chat(id),
+                None => return,
+            },
+        };
+        let chat = match &target {
+            FilesOf::Chat(id) => Some(id.clone()),
+            FilesOf::Room => self.room_upload_chat(),
+        };
+        let Some(chat) = chat else {
+            self.files_failed(&target, NOT_ATTACHED);
+            return cx.notify();
+        };
+        let locale = self.locale;
+        let Some(files) = self.files_of(&target) else {
             return;
         };
-        let Some(local) = self.local.get_mut(&chat) else {
-            return;
-        };
-        let files = &mut local.chat.files;
         if files.is_full() {
-            self.error = Some("A message can carry up to 10 files.".into());
+            self.files_failed(&target, FULL);
             return cx.notify();
         }
         let id = uuid::Uuid::new_v4().to_string();
@@ -233,7 +300,7 @@ impl NativeManagementPanel {
         };
         let name = format!(
             "{} {}.{extension}",
-            chat_text(self.locale, "Pasted Picture"),
+            chat_text(locale, "Pasted Picture"),
             files.pictures.len() + 1
         );
         let picture = Arc::new(picture);
@@ -244,17 +311,16 @@ impl NativeManagementPanel {
         }
         let relay = self.relay.clone();
         cx.spawn(async move |owner, cx| {
-            let (target, upload_id) = (chat.clone(), id.clone());
+            let upload_id = id.clone();
             let result = cx
                 .background_spawn(
-                    async move { upload(&relay, &target, &upload_id, &name, &picture) },
+                    async move { upload(&relay, &chat, &upload_id, &name, &picture) },
                 )
                 .await;
             let _ = owner.update(cx, |panel, cx| {
-                let Some(local) = panel.local.get_mut(&chat) else {
+                let Some(files) = panel.files_of(&target) else {
                     return;
                 };
-                let files = &mut local.chat.files;
                 // Removed while it was on its way.
                 let Some(at) = files.uploads.iter().position(|(known, _)| *known == id) else {
                     return;
@@ -262,9 +328,7 @@ impl NativeManagementPanel {
                 files.uploads.remove(at);
                 match result {
                     Ok(file) => files.ready.push(file),
-                    Err(_) => {
-                        panel.error = Some("The picture could not be attached.".into());
-                    }
+                    Err(_) => panel.files_failed(&target, NOT_ATTACHED),
                 }
                 cx.notify();
             });
@@ -275,14 +339,11 @@ impl NativeManagementPanel {
 
     fn thumbnail(
         &self,
-        chat: &ChatState,
+        files: &DraftFiles,
         file: &ManagementAttachment,
         size: f32,
     ) -> Option<gpui::AnyElement> {
-        let known = file.id.as_ref().and_then(|id| {
-            let pictures = &chat.files.pictures;
-            Some(pictures.iter().find(|(known, _)| known == id)?.1.clone())
-        });
+        let known = file.id.as_ref().and_then(|id| files.picture(id));
         let picture = match (known, &file.path) {
             (Some(picture), _) => gpui::img(picture),
             (None, Some(path)) if file.image => gpui::img(PathBuf::from(path)),
@@ -337,15 +398,13 @@ impl NativeManagementPanel {
     /// What the draft carries, above its text.
     pub(super) fn draft_files(
         &self,
-        local: &LocalSession,
+        files: &DraftFiles,
+        links_only: bool,
         cx: &mut Context<Self>,
     ) -> Option<gpui::Div> {
-        let files = &local.chat.files;
         if files.is_empty() {
             return None;
         }
-        let links_only = self.view["live"]["imagesSupported"] == false
-            && matches!(self.phase(), "ready" | "running" | "queued" | "cancelling");
         let mut row = div().flex().flex_wrap().gap_1();
         for (index, file) in files.ready.iter().enumerate() {
             let mut tooltip = file.path.clone().unwrap_or_else(|| file.name.clone());
@@ -355,7 +414,7 @@ impl NativeManagementPanel {
             }
             let chip = self.chip(
                 format!("management-file-{index}"),
-                self.thumbnail(&local.chat, file, 32.),
+                self.thumbnail(files, file, 32.),
                 file.name.clone(),
                 tooltip,
             );
@@ -368,10 +427,13 @@ impl NativeManagementPanel {
                         false,
                     )
                     .on_click(cx.listener(move |panel, _, _, cx| {
-                        let id = panel.selected.clone();
-                        if let Some(local) = id.and_then(|id| panel.local.get_mut(&id)) {
-                            if index < local.chat.files.ready.len() {
-                                local.chat.files.ready.remove(index);
+                        let target = match panel.in_room() {
+                            true => Some(FilesOf::Room),
+                            false => panel.selected.clone().map(FilesOf::Chat),
+                        };
+                        if let Some(files) = target.and_then(|target| panel.files_of(&target)) {
+                            if index < files.ready.len() {
+                                files.ready.remove(index);
                             }
                         }
                         cx.notify();
@@ -391,49 +453,110 @@ impl NativeManagementPanel {
         Some(row)
     }
 
-    /// What a sent message carried.
+    /// What a sent message carried. A picture is shown whole, everything else
+    /// is named, and a click shows more of both.
     pub(super) fn sent_files(
         &self,
-        id: &str,
+        known: &DraftFiles,
         key: &str,
         files: &[ManagementAttachment],
+        cx: &mut Context<Self>,
     ) -> Option<gpui::Div> {
-        let chat = &self.local.get(id)?.chat;
         if files.is_empty() {
             return None;
         }
-        let items =
-            files
-                .iter()
-                .enumerate()
-                .map(|(index, file)| match self.thumbnail(chat, file, 72.) {
-                    Some(picture) => {
-                        let name = file.name.clone();
-                        div()
-                            .id(gpui::SharedString::from(format!("{key}-file-{index}")))
-                            .tooltip(move |window, cx| {
-                                gpui_kit::component::tooltip::Tooltip::new(name.clone())
-                                    .build(window, cx)
-                            })
-                            .child(picture)
-                            .into_any_element()
-                    }
-                    None => self
-                        .chip(
-                            format!("{key}-file-{index}"),
-                            None,
-                            file.name.clone(),
-                            file.path.clone().unwrap_or_else(|| file.name.clone()),
-                        )
-                        .into_any_element(),
-                });
-        Some(
+        let mut row = div().min_w_0().max_w_full().flex().flex_wrap().items_start().gap_1();
+        for (index, file) in files.iter().enumerate() {
+            let id = format!("{key}-file-{index}");
+            let picture = file.id.as_ref().and_then(|id| known.picture(id));
+            let path = file.path.as_ref().map(PathBuf::from);
+            let link = ChatFileLink {
+                name: file.name.clone(),
+                path: path.clone(),
+                picture: picture.clone(),
+            };
+            let tooltip = file.path.clone().unwrap_or_else(|| file.name.clone());
+            let shown = path.filter(|path| file.image || is_picture_path(path));
+            let shown = match (picture, shown) {
+                (Some(picture), _) => Some(InlinePicture::Known(picture)),
+                (None, Some(path)) => Some(InlinePicture::File(path)),
+                _ => None,
+            };
+            let opens = link.path.is_some() || link.picture.is_some();
+            let item = match shown {
+                Some(picture) => div()
+                    .id(gpui::SharedString::from(id))
+                    .min_w_0()
+                    .max_w_full()
+                    .tooltip(move |window, cx| {
+                        gpui_kit::component::tooltip::Tooltip::new(tooltip.clone())
+                            .build(window, cx)
+                    })
+                    .child(picture),
+                None => {
+                    let kind = icon(UiIcon::File, 14., MUTED).flex_shrink_0().into_any_element();
+                    self.chip(id, Some(kind), file.name.clone(), tooltip)
+                }
+            };
+            row = row.child(item.when(opens, |item| {
+                item.cursor_pointer().on_click(cx.listener(move |_, _, _, cx| {
+                    cx.stop_propagation();
+                    cx.emit(BotChatEvent::OpenFile(link.clone()));
+                }))
+            }));
+        }
+        Some(row)
+    }
+}
+
+/// A picture in a message, as large as it is but never higher than this.
+const INLINE_HEIGHT: f32 = 240.;
+
+#[derive(IntoElement)]
+enum InlinePicture {
+    Known(Arc<gpui::Image>),
+    File(PathBuf),
+}
+
+impl gpui::RenderOnce for InlinePicture {
+    fn render(self, window: &mut Window, cx: &mut gpui::App) -> impl IntoElement {
+        let note = || {
             div()
+                .size(px(72.))
+                .rounded_md()
+                .border_1()
+                .border_color(rgb(BORDER))
                 .flex()
-                .flex_wrap()
-                .gap_1()
-                .children(items.collect::<Vec<_>>()),
-        )
+                .items_center()
+                .justify_center()
+                .child(icon(UiIcon::FileMedia, 16., MUTED))
+                .into_any_element()
+        };
+        let decoded = match &self {
+            Self::Known(picture) => picture.clone().use_render_image(window, cx),
+            Self::File(path) => {
+                let file = gpui::Resource::Path(path.clone().into());
+                window
+                    .use_asset::<gpui::ImgResourceLoader>(&file, cx)
+                    .and_then(Result::ok)
+            }
+        };
+        let Some(decoded) = decoded else {
+            return note();
+        };
+        let size = decoded.size(0);
+        let (width, height) = (size.width.0 as f32, size.height.0 as f32);
+        if width < 1. || height < 1. {
+            return note();
+        }
+        let scale = (INLINE_HEIGHT / height).min(1.);
+        gpui::img(decoded)
+            .w(px(width * scale))
+            .h(px(height * scale))
+            .max_w_full()
+            .rounded_md()
+            .object_fit(gpui::ObjectFit::Contain)
+            .into_any_element()
     }
 }
 

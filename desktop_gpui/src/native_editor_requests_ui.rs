@@ -26,6 +26,9 @@ impl Workbench {
         if ids.is_empty() || self.host_tab_close_review_pending || window.has_active_dialog(cx) {
             return;
         }
+        for id in &ids {
+            self.shown_places.wish_close(id);
+        }
         let unsaved = self.unsaved_editor_tabs(&ids, cx);
         if unsaved.is_empty() {
             self.review_and_close_tabs(ids, Vec::new(), window, cx);

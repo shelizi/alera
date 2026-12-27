@@ -1,10 +1,9 @@
 //! How the group chat looks: its header, entries and composer.
 use super::{
-    center_tabs::BotChatEvent, markdown_view::markdown_blocks, rooms::NOT_SENT,
-    selectable_text::selectable, transcript_view::column, *,
+    center_tabs::BotChatEvent, rooms::NOT_SENT,
+    chat_completion::completion_rows, composer_view::round_button, rooms_board::RoomPanel, chat_list::{at_end, jump_button}, transcript_view::column, *,
 };
 use alera_gpui_desktop::{
-    management_bot_schedules::local_time,
     management_bot_tabs::ROOM_TAB,
     management_bot_work::{AssignmentState, WorkerActivity},
     management_rooms::{RoomAuthor, RoomMessage},
@@ -14,17 +13,19 @@ use gpui_kit::component::menu::DropdownMenu as _;
 
 const NOT_ACCEPTED: &str = "The result could not be accepted. Its state may have changed.";
 const NOT_STOPPED: &str = "The worker could not be stopped. Open its Terminal to check it.";
-const ON_ITS_WAY: &str = "The message is already on its way.";
+/// Below this a heading has no room for a second label.
+const NARROW: f32 = 520.;
+pub(super) const ON_ITS_WAY: &str = "The message is already on its way.";
 const NOT_INTERRUPTED: &str = "The worker could not be interrupted. Its state may have changed.";
 
 /// The color of links in what an Agent writes.
-const LINK: u32 = 0x8bb5ed;
+pub(super) const LINK: u32 = 0x8bb5ed;
 
-fn first_line(text: &str) -> String {
+pub(super) fn first_line(text: &str) -> String {
     text.trim().lines().next().unwrap_or_default().to_owned()
 }
 
-fn event_tint(event: Option<AssignmentState>) -> u32 {
+pub(super) fn event_tint(event: Option<AssignmentState>) -> u32 {
     use AssignmentState as State;
     match event {
         Some(State::Failed | State::Lost | State::Uncertain) => AGENT_BLOCKED,
@@ -95,7 +96,12 @@ impl NativeManagementPanel {
     /// `picker` leads back to the list, which is not beside the room.
     pub(super) fn room_view(&self, picker: bool, cx: &mut Context<Self>) -> gpui::AnyElement {
         // The settings of the lead show their errors themselves.
-        let error = self.rooms.error.filter(|_| self.rooms.lead_form.is_none());
+        let error = self.rooms.error.filter(|_| {
+            self.rooms.lead_form.is_none() && self.rooms.checks.is_none()
+        });
+        let uncovered =
+            self.rooms.relations.is_none() && self.room_panel() == RoomPanel::Messages;
+        let pins = uncovered.then(|| self.room_pins(cx)).flatten();
         div()
             .flex_1()
             .min_w_0()
@@ -104,10 +110,15 @@ impl NativeManagementPanel {
             .flex_col()
             .children(picker.then(|| self.dock_selector(self.t("Group Chat"), false, None, cx)))
             .child(self.room_header(picker, cx))
-            .child(match &self.rooms.relations {
-                Some(story) => self.room_relations(story, cx),
-                None => self.room_messages(cx),
+            .children(pins)
+            .child(match (&self.rooms.relations, self.room_panel()) {
+                (Some(story), _) => self.room_relations(story, cx),
+                (None, RoomPanel::Board) => self.room_board(cx),
+                (None, RoomPanel::Search) => self.room_search(cx),
+                (None, RoomPanel::Messages) => self.room_messages(cx),
             })
+            .children(self.closing_question(cx))
+            .children(self.room_approval(cx))
             .children(error.map(|error| {
                 div()
                     .px_3()
@@ -141,23 +152,61 @@ impl NativeManagementPanel {
                 })))
                 .into_any_element()
         } else {
-            gpui::list(
-                self.rooms.rows.clone(),
-                cx.processor(|panel, index: usize, _, cx| panel.room_entry(index, cx)),
-            )
-            .flex_1()
-            .min_h_0()
-            .w_full()
-            .into_any_element()
+            let whole = gpui::StyleRefinement::default().size_full();
+            let messages = self.motion.messages.clone().cached(whole);
+            div()
+                .flex_1()
+                .min_h_0()
+                .w_full()
+                .child(messages)
+                .into_any_element()
         };
+        let (narrow, owner) = (self.rooms.narrow.clone(), cx.entity().downgrade());
+        let measure = gpui::canvas(
+            move |bounds, _, cx| {
+                let little = bounds.size.width < px(NARROW);
+                if narrow.replace(little) != little {
+                    let owner = owner.clone();
+                    cx.defer(move |cx| {
+                        let _ = owner.update(cx, |panel, cx| {
+                            panel.rooms.rows.remeasure();
+                            cx.notify();
+                        });
+                    });
+                }
+            },
+            |_, _, _, _| {},
+        );
         div()
             .id("management-room-messages")
+            .relative()
             .flex_1()
             .min_h_0()
             .flex()
             .flex_col()
+            .child(measure.absolute().inset_0())
             .child(messages)
+            .children(self.room_rail(cx))
+            .children(self.room_jump(cx))
             .into_any_element()
+    }
+
+    /// Back to the end, which also says when something was written there.
+    pub(super) fn room_jump(&self, cx: &mut Context<Self>) -> Option<gpui::Div> {
+        let rows = &self.rooms.rows;
+        let mut stored = self.rooms.page.messages.iter().rev();
+        let last = stored.find(|message| message.confirmed());
+        let last = last.map_or(0, |message| message.sequence);
+        if at_end(rows) {
+            self.rooms.seen.set(last);
+        }
+        let news = last > self.rooms.seen.get();
+        let jump = cx.listener(|panel, _: &gpui::ClickEvent, _, cx| {
+            panel.rooms.rows.set_follow_mode(gpui::FollowMode::Tail);
+            cx.notify();
+        });
+        let news = news.then(|| self.t("New Messages"));
+        jump_button(self.locale, rows, news, jump)
     }
 
     pub(super) fn room_as_page(
@@ -197,8 +246,27 @@ impl NativeManagementPanel {
         let lead = self.lead_button(cx);
         let replies = self.room_replies_menu(cx);
         let as_page = (!picker).then(|| self.room_as_page(cx)).flatten();
+        let shown = self.room_panel();
+        let search = self.room_can("search").then(|| {
+            let here = shown == RoomPanel::Search;
+            let label = self.t("Search Messages");
+            icon_button("management-room-search", UiIcon::Search, label, here).on_click(
+                cx.listener(move |panel, _, window, cx| match here {
+                    true => panel.show_room_panel(RoomPanel::Messages, cx),
+                    false => panel.open_room_search(window, cx),
+                }),
+            )
+        });
+        let board = self.room_can("board").then(|| {
+            let here = shown == RoomPanel::Board;
+            let next = if here { RoomPanel::Messages } else { RoomPanel::Board };
+            let label = self.t("Board");
+            icon_button("management-room-board-open", UiIcon::GridView, label, here)
+                .on_click(cx.listener(move |panel, _, _, cx| panel.show_room_panel(next, cx)))
+        });
         let end = |header: gpui::Div| {
-            let header = header.child(div().flex_1()).children(replies);
+            let header = header.child(div().flex_1()).children(search).children(board);
+            let header = header.children(replies);
             header.child(lead).children(as_page)
         };
         let every = self.t("All Projects");
@@ -273,329 +341,6 @@ impl NativeManagementPanel {
         ))
     }
 
-    fn room_entry(&self, index: usize, cx: &mut Context<Self>) -> gpui::AnyElement {
-        let Some(message) = self.rooms.page.messages.get(index) else {
-            return self.room_live_entry(index, cx);
-        };
-        let mine = message.author == RoomAuthor::User;
-        let worker = message
-            .assignment_id
-            .as_ref()
-            .and_then(|id| self.rooms.page.workers.get(id));
-        let open = self.worker_link(message);
-        let to_worker = |part: &str, line: gpui::Div, cx: &mut Context<Self>| {
-            let line = line.id(gpui::SharedString::from(format!(
-                "room-worker-{part}-{}",
-                message.id
-            )));
-            let Some((workspace, tab)) = open.clone() else {
-                return line;
-            };
-            let label = self.t("Open Agent");
-            line.cursor_pointer()
-                .hover(|style| style.text_color(rgb(TEXT)))
-                .tooltip(move |window, cx| {
-                    gpui_kit::component::tooltip::Tooltip::new(label.clone()).build(window, cx)
-                })
-                .on_click(cx.listener(move |_, _, _, cx| {
-                    cx.emit(BotChatEvent::OpenWorker {
-                        workspace: workspace.clone(),
-                        tab: tab.clone(),
-                    });
-                }))
-        };
-        let linked = if open.is_some() { LINK } else { MUTED };
-        let tint = event_tint(message.event);
-        let when = local_time(message.created_at.as_deref()).unwrap_or_default();
-        let muted = || div().min_w_0().text_xs().text_color(rgb(MUTED));
-        let mut entry = div()
-            .w_full()
-            .min_w_0()
-            .py(px(6.))
-            .flex()
-            .flex_col()
-            .gap(px(2.))
-            .when(mine, |entry| entry.items_end());
-        let project = self.room_name(&message.project_id);
-        let project = project.filter(|_| self.shows_all_projects()).map(|name| {
-            let id = message.project_id.clone();
-            muted()
-                .id(gpui::SharedString::from(format!(
-                    "room-project-{}",
-                    message.id
-                )))
-                .truncate()
-                .cursor_pointer()
-                .hover(|style| style.text_color(rgb(TEXT)))
-                .child(format!("# {name}"))
-                .on_click(cx.listener(move |panel, _, _, cx| {
-                    panel.open_room(Some(id.clone()), cx);
-                }))
-        });
-        if mine {
-            entry = entry.children(project);
-        } else {
-            let glyph = if message.author == RoomAuthor::Bot {
-                UiIcon::Bot
-            } else {
-                UiIcon::Terminal
-            };
-            entry = entry.child(
-                div()
-                    .w_full()
-                    .min_w_0()
-                    .flex()
-                    .items_center()
-                    .gap(px(6.))
-                    .child(icon(glyph, 14., tint).flex_shrink_0())
-                    .child({
-                        // Who speaks stays readable where the time has no room.
-                        let name = div()
-                            .flex_shrink_0()
-                            .max_w(gpui::relative(0.6))
-                            .truncate()
-                            .font_weight(gpui::FontWeight::MEDIUM)
-                            .child(message.author_name.clone());
-                        if message.author == RoomAuthor::Worker {
-                            to_worker("name", name, cx).into_any_element()
-                        } else {
-                            name.into_any_element()
-                        }
-                    })
-                    .children(message.event_label().map(|label| {
-                        muted()
-                            .flex_shrink_0()
-                            .text_color(rgb(tint))
-                            .child(self.t(label))
-                    }))
-                    .children(project)
-                    .child(div().flex_1())
-                    .child(muted().truncate().child(when.clone())),
-            );
-        }
-        let quote = message.quote.clone().or_else(|| {
-            let answered = self.rooms.page.message(message.reply_to.as_deref()?)?;
-            Some((answered.author_name.clone(), answered.text.clone()))
-        });
-        if let Some((mut author, text)) = quote {
-            if author == "You" {
-                author = self.t("You");
-            }
-            let line = muted()
-                .id(gpui::SharedString::from(format!("room-quote-{}", message.id)))
-                .when(!mine, |line| line.ml(px(20.)))
-                .max_w_full()
-                .pl_2()
-                .border_l_2()
-                .border_color(rgb(BORDER_ACTIVE))
-                .truncate()
-                .child(format!("{author}: {}", first_line(&text)));
-            let source = message.reply_to.clone().filter(|id| {
-                self.rooms.page.message(id).is_some() || self.shows_relations()
-            });
-            entry = entry.child(match source {
-                Some(source) => {
-                    let label = self.t("Go to Original Message");
-                    line.cursor_pointer()
-                        .hover(|style| style.text_color(rgb(TEXT)))
-                        .tooltip(move |window, cx| {
-                            gpui_kit::component::tooltip::Tooltip::new(label.clone())
-                                .build(window, cx)
-                        })
-                        .on_click(cx.listener(move |panel, _, _, cx| {
-                            panel.go_to_message(source.clone(), cx);
-                        }))
-                }
-                None => line,
-            });
-        }
-        if let (Some(worker), Some(_)) = (worker, message.event) {
-            let title = [&worker.title, &worker.workspace_name]
-                .into_iter()
-                .filter(|part| !part.is_empty())
-                .map(String::as_str)
-                .collect::<Vec<_>>()
-                .join(" · ");
-            let title = muted().truncate().text_color(rgb(linked)).child(title);
-            let title = to_worker("title", title, cx);
-            entry = entry.child(div().max_w_full().min_w_0().flex().pl(px(20.)).child(title));
-        }
-        // The start only repeats the title above.
-        let started = message.event == Some(AssignmentState::Running) && worker.is_some();
-        // The words of the question are in its card.
-        if let Some(asked) = &message.question {
-            entry = entry.child(self.room_question(message, asked, cx));
-        } else if !message.text.is_empty() && !started {
-            entry = entry.child(self.room_words(message, cx));
-        }
-        if let Some(problem) = &message.problem {
-            entry = entry.child(
-                muted()
-                    .when(!mine, |line| line.pl(px(20.)))
-                    .child(self.t(problem)),
-            );
-        }
-        let (busy, delivery) = self.room_progress(message);
-        // What a Bot tells a worker is on its way like a message of the user.
-        if let (false, Some(target)) = (mine, &message.target) {
-            let to = self.tf("To: {name}", &[("name", &target.name)]);
-            let state = delivery.map(|label| self.t(label));
-            let line = std::iter::once(to).chain(state).collect::<Vec<_>>();
-            let line = muted().child(line.join(" · "));
-            let line = if target.bot {
-                line.into_any_element()
-            } else {
-                to_worker("told", line.text_color(rgb(linked)), cx).into_any_element()
-            };
-            let line = div().max_w_full().min_w_0().flex().gap_2().pl(px(20.)).child(line);
-            entry = entry.child(line.children(busy.as_ref().map(|busy| self.busy_mark(busy))));
-        }
-        let mut foot = div()
-            .flex()
-            .flex_wrap()
-            .items_center()
-            .gap_1()
-            .when(!mine, |foot| foot.pl(px(16.)));
-        if mine {
-            foot = foot.children(busy.as_ref().map(|busy| self.busy_mark(busy)));
-            let state = delivery.map(|label| self.t(label));
-            let line = state.into_iter().chain([when]).collect::<Vec<_>>();
-            foot = foot.child(muted().child(line.join(" · ")));
-        }
-        let entry = entry.child(foot.children(self.room_actions(message, cx)));
-        column(self.with_reply(message, entry, cx)).into_any_element()
-    }
-
-    /// The arrow at the right, and the same with the right button.
-    fn with_reply(
-        &self,
-        message: &RoomMessage,
-        entry: gpui::Div,
-        cx: &mut Context<Self>,
-    ) -> gpui::AnyElement {
-        let id = message.id.clone();
-        // Nothing can refer to what the Host does not have.
-        let replies = message.confirmed() && self.reply_target(message).is_some();
-        let arrow = replies.then(|| {
-            let id = id.clone();
-            icon_button(
-                gpui::SharedString::from(format!("room-reply-{id}")),
-                UiIcon::Reply,
-                self.t("Reply"),
-                false,
-            )
-            .on_click(cx.listener(move |panel, _, _, cx| panel.reply_to(&id, cx)))
-        });
-        let text = message.text.trim().to_owned();
-        let copies = (!text.is_empty()).then(|| {
-            let text = text.clone();
-            icon_button(
-                gpui::SharedString::from(format!("room-copy-{id}")),
-                UiIcon::Copy,
-                self.t("Copy message"),
-                false,
-            )
-            .on_click(move |_, _, cx| {
-                cx.write_to_clipboard(gpui::ClipboardItem::new_string(text.clone()));
-            })
-        });
-        let (reply, copy) = (self.t("Reply"), self.t("Copy message"));
-        let related = message.confirmed() && self.shows_relations();
-        let relations = related.then(|| self.t("Show Related Messages"));
-        let marked = self.rooms.marked.as_ref() == Some(&id);
-        let owner = cx.entity().downgrade();
-        div()
-            .id(gpui::SharedString::from(format!("room-entry-{id}")))
-            .w_full()
-            .min_w_0()
-            .flex()
-            .items_start()
-            .gap_1()
-            .rounded_md()
-            .when(marked, |row| row.bg(rgb(ACTIVE)))
-            .child(entry.flex_1())
-            .child(
-                div()
-                    .w(px(60.))
-                    .pt(px(2.))
-                    .flex()
-                    .flex_shrink_0()
-                    .justify_end()
-                    .children(copies)
-                    .children(arrow),
-            )
-            .context_menu(move |menu, _, _| {
-                let (owner, id, text) = (owner.clone(), id.clone(), text.clone());
-                let menu = if replies {
-                    let (owner, id) = (owner.clone(), id.clone());
-                    menu.item(PopupMenuItem::new(reply.clone()).on_click(move |_, _, cx| {
-                        let _ = owner.update(cx, |panel, cx| panel.reply_to(&id, cx));
-                    }))
-                } else {
-                    menu
-                };
-                let menu = match relations.clone() {
-                    Some(label) => {
-                        menu.item(PopupMenuItem::new(label).on_click(move |_, _, cx| {
-                            let _ = owner.update(cx, |panel, cx| {
-                                panel.show_relations(id.clone(), cx);
-                            });
-                        }))
-                    }
-                    None => menu,
-                };
-                if text.is_empty() {
-                    return menu;
-                }
-                menu.item(PopupMenuItem::new(copy.clone()).on_click(move |_, _, cx| {
-                    cx.write_to_clipboard(gpui::ClipboardItem::new_string(text.clone()));
-                }))
-            })
-            .into_any_element()
-    }
-
-    fn room_words(&self, message: &RoomMessage, cx: &mut Context<Self>) -> gpui::AnyElement {
-        if let Some(blocks) = self
-            .rooms
-            .markdown
-            .get(&message.id)
-            .filter(|_| message.author != RoomAuthor::User)
-        {
-            let prefix = format!("room-{}", message.id);
-            return div()
-                .w_full()
-                .min_w_0()
-                .pl(px(20.))
-                .child(markdown_blocks(self.locale, blocks, &prefix, cx))
-                .into_any_element();
-        }
-        let name = message
-            .target
-            .as_ref()
-            .map(|target| format!("@{} ", target.name));
-        let mention = name.as_ref().map_or(0, String::len);
-        let text = format!("{}{}", name.unwrap_or_default(), message.text);
-        let color = gpui::HighlightStyle {
-            color: Some(rgb(LINK).into()),
-            ..Default::default()
-        };
-        div()
-            .max_w(gpui::relative(0.85))
-            .min_w_0()
-            .px_3()
-            .py_2()
-            .rounded(px(14.))
-            .border_1()
-            .border_color(rgb(BORDER_ACTIVE))
-            .bg(rgb(ELEVATED))
-            .child(selectable(
-                format!("room-{}-text", message.id),
-                text,
-                (mention > 0).then_some((0..mention, color)),
-            ))
-            .into_any_element()
-    }
-
     /// Where the worker of this entry runs: the one it is about, or the one
     /// it was written to.
     pub(super) fn worker_link(&self, message: &RoomMessage) -> Option<(String, String)> {
@@ -611,7 +356,7 @@ impl NativeManagementPanel {
         Some((worker.workspace_id.clone(), worker.tab_id.clone()?))
     }
 
-    fn room_actions(
+    pub(super) fn room_actions(
         &self,
         message: &RoomMessage,
         cx: &mut Context<Self>,
@@ -657,6 +402,12 @@ impl NativeManagementPanel {
                 })),
             );
         }
+        if message.wakes.is_some() && self.has_checks() {
+            buttons.push(
+                button("Automatic Checks")
+                    .on_click(cx.listener(|panel, _, _, cx| panel.open_checks(cx))),
+            );
+        }
         let mut change = |label: &'static str,
                           method: &'static str,
                           payload: Value,
@@ -689,6 +440,11 @@ impl NativeManagementPanel {
             }
             return buttons;
         }
+        let undo = self.undo_button(message, cx);
+        if message.held {
+            buttons.extend(undo);
+            return buttons;
+        }
         let own = json!({"messageId":message.id});
         match message.delivery.as_deref() {
             Some("queued") => {
@@ -718,66 +474,24 @@ impl NativeManagementPanel {
             }
             _ => {}
         }
+        buttons.extend(undo);
         buttons
     }
 
     fn room_completions(&self, cx: &mut Context<Self>) -> Option<gpui::AnyElement> {
         let (_, items, selected) = self.room_completion(cx)?;
-        let rows = items
-            .into_iter()
-            .enumerate()
-            .map(|(index, offer)| {
-                div()
-                    .id(gpui::SharedString::from(format!("room-mention-{index}")))
-                    .flex()
-                    .items_center()
-                    .gap_2()
-                    .px_2()
-                    .min_h(px(28.))
-                    .rounded_md()
-                    .cursor_pointer()
-                    .when(index == selected, |row| row.bg(rgb(ACTIVE)))
-                    .hover(|style| style.bg(rgb(ACTIVE)))
-                    .child(
-                        div()
-                            .flex_shrink_0()
-                            .max_w(px(180.))
-                            .truncate()
-                            .child(offer.target.name),
-                    )
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .truncate()
-                            .text_xs()
-                            .text_color(rgb(MUTED))
-                            .child(offer.detail),
-                    )
-                    // The caret has to stay where it is.
-                    .on_mouse_down(
-                        gpui::MouseButton::Left,
-                        cx.listener(move |panel, _, window, cx| {
-                            cx.stop_propagation();
-                            window.prevent_default();
-                            panel.accept_room_completion(Some(index), window, cx);
-                        }),
-                    )
-            })
-            .collect::<Vec<_>>();
-        Some(
-            div()
-                .id("management-room-mentions")
-                .max_h(px(220.))
-                .overflow_y_scroll()
-                .p_1()
-                .rounded_xl()
-                .border_1()
-                .border_color(rgb(BORDER_ACTIVE))
-                .bg(rgb(ELEVATED))
-                .children(rows)
-                .into_any_element(),
-        )
+        let items = items.into_iter();
+        let items = items.map(|offer| (offer.target.name, offer.detail)).collect();
+        Some(completion_rows(
+            "management-room-mentions",
+            items,
+            selected,
+            &self.completion_scroll,
+            |panel, index, window, cx| {
+                panel.accept_room_completion(Some(index), window, cx);
+            },
+            cx,
+        ))
     }
 
     fn room_composer(&self, cx: &mut Context<Self>) -> Option<gpui::Div> {
@@ -800,8 +514,19 @@ impl NativeManagementPanel {
             }
             None => (self.t("Note: nobody is asked to act"), MUTED),
         };
-        let enabled =
-            !self.needs_worktree() && !draft.read(cx).query().trim().is_empty();
+        let files = &self.rooms.files;
+        let empty = draft.read(cx).query().trim().is_empty() && files.ready.is_empty();
+        let stop = self.stoppable_lead(cx);
+        let stops = stop.is_some();
+        let enabled = if stops {
+            !self.rooms.busy
+        } else {
+            !self.needs_worktree() && !empty && !files.uploading()
+        };
+        let cache = self.lead_cache_time(cx);
+        // Its tooltip tells the size too, where there is room for only one.
+        let ring = self.lead_context_ring();
+        let ring = ring.filter(|_| cache.is_none() || !self.rooms.narrow.get());
         let field = draft.clone();
         let shell = div()
             .on_key_down(
@@ -838,13 +563,13 @@ impl NativeManagementPanel {
             }))
             .capture_action(cx.listener(|panel, _: &IndentInline, window, cx| {
                 if panel.accept_room_completion(None, window, cx)
-                    || panel.take_room_suggestion(cx)
+                    || panel.take_suggestion(cx)
                 {
                     cx.stop_propagation();
                 }
             }))
             .capture_action(cx.listener(|panel, _: &MoveRight, _, cx| {
-                if panel.take_room_suggestion(cx) {
+                if panel.take_suggestion(cx) {
                     cx.stop_propagation();
                 }
             }))
@@ -881,16 +606,19 @@ impl NativeManagementPanel {
                     .text_color(rgb(MUTED))
                     .child(format!("↪ {text}"))
             }))
+            .children(self.draft_files(&self.rooms.files, false, cx))
             .child(draft)
             .child(
                 div()
                     .flex()
                     .items_center()
                     .gap_1()
+                    .children(self.room_attach_button(cx))
                     .child(
                         div()
                             .flex_1()
-                            .min_w_0()
+                            // The model gives way first, never who gets it.
+                            .min_w(px(80.))
                             .pl_2()
                             .truncate()
                             .text_xs()
@@ -900,7 +628,8 @@ impl NativeManagementPanel {
                     .children(self.start_worktree_choice(cx))
                     .children(self.project_choice(cx))
                     .children(self.lead_pill(cx))
-                    .children(self.lead_context_ring())
+                    .children(ring)
+                    .children(cache)
                     .when(chosen, |row| {
                         row.child(
                             icon_button(
@@ -918,14 +647,16 @@ impl NativeManagementPanel {
                         )
                     })
                     .child(
-                        icon_button(
+                        round_button(
                             "management-room-send",
-                            UiIcon::ArrowUp,
-                            self.t("Send"),
-                            false,
+                            self.t(if stops { "Stop Agent" } else { "Send" }),
+                            stops,
+                            enabled,
                         )
-                        .disabled(!enabled)
-                        .on_click(cx.listener(|panel, _, _, cx| panel.send_room_message(cx))),
+                        .on_click(cx.listener(move |panel, _, _, cx| match &stop {
+                            Some(lead) => panel.stop_room_answer(lead, cx),
+                            None => panel.send_room_message(cx),
+                        })),
                     ),
             );
         let content = div()
@@ -937,7 +668,7 @@ impl NativeManagementPanel {
             .pt_1()
             .pb_3()
             .children(self.room_completions(cx))
-            .child(shell);
+            .child(self.takes_drops(shell, cx));
         Some(column(content))
     }
 }

@@ -1,52 +1,50 @@
 //! The composer: one rounded box and one round button.
 use super::{chat_sending::SubmitRoute, transcript_view::column, *};
-use gpui_kit::component::input::{Escape, IndentInline, MoveDown, MoveUp, Paste};
+use gpui_kit::component::input::{Escape, IndentInline, MoveDown, MoveRight, MoveUp, Paste};
+
+/// Sends what is written, or stops who answers.
+pub(super) fn round_button(
+    id: &'static str,
+    label: String,
+    stop: bool,
+    enabled: bool,
+) -> gpui_kit::component::button::Button {
+    let button = gpui_kit::component::button::Button::new(id)
+        .tooltip(label)
+        .compact()
+        .w(px(32.))
+        .h(px(32.))
+        .p_0()
+        .rounded(px(16.))
+        .flex_shrink_0()
+        .disabled(!enabled)
+        .child(if stop {
+            div()
+                .size(px(10.))
+                .rounded(px(2.))
+                .bg(rgb(BG))
+                .into_any_element()
+        } else {
+            icon(UiIcon::ArrowUp, 16., if enabled { BG } else { MUTED }).into_any_element()
+        });
+    if enabled {
+        button.primary().bg(rgb(TEXT))
+    } else {
+        button.secondary()
+    }
+}
 
 impl NativeManagementPanel {
-    /// Shown only to someone who scrolled up to read.
     pub(super) fn jump_button(&self, id: &str, cx: &mut Context<Self>) -> Option<gpui::Div> {
         let list = &self.local.get(id)?.history_list;
-        // The end is unknown while rows above or below were never measured.
-        if list.is_following_tail() || list.is_scrolled_to_end() == Some(true) {
-            return None;
-        }
         let target = id.to_owned();
-        Some(
-            div()
-                .absolute()
-                .bottom(px(12.))
-                .left_0()
-                .right_0()
-                .flex()
-                .justify_center()
-                .child(
-                    div()
-                        .occlude()
-                        .rounded_full()
-                        .bg(rgb(ELEVATED))
-                        .border_1()
-                        .border_color(rgb(BORDER_ACTIVE))
-                        .shadow_md()
-                        .child(
-                            icon_button(
-                                "management-latest",
-                                UiIcon::ArrowDown,
-                                chat_text(self.locale, "Jump to Latest Message"),
-                                false,
-                            )
-                            .size(px(30.))
-                            .rounded(px(15.))
-                            .on_click(cx.listener(
-                                move |panel, _, _, cx| {
-                                    if panel.selected.as_deref() == Some(target.as_str()) {
-                                        panel.follow = true;
-                                        cx.notify();
-                                    }
-                                },
-                            )),
-                        ),
-                ),
-        )
+        let jump = cx.listener(move |panel, _: &gpui::ClickEvent, _, cx| {
+            if panel.selected.as_deref() == Some(target.as_str()) {
+                panel.follow = true;
+                cx.notify();
+            }
+        });
+        chat_list::jump_button(self.locale, list, None, jump)
     }
 
     fn primary_button(
@@ -65,12 +63,7 @@ impl NativeManagementPanel {
         } else {
             "Send Message"
         };
-        let button = gpui_kit::component::button::Button::new(if stop {
-            "management-cancel"
-        } else {
-            "management-send"
-        })
-        .tooltip(chat_template(
+        let label = chat_template(
             self.locale,
             label,
             "shortcut",
@@ -79,35 +72,20 @@ impl NativeManagementPanel {
             } else {
                 "Ctrl+Enter"
             },
-        ))
-        .compact()
-        .w(px(32.))
-        .h(px(32.))
-        .p_0()
-        .rounded(px(16.))
-        .flex_shrink_0()
-        .disabled(!enabled)
-        .child(if stop {
-            div()
-                .size(px(10.))
-                .rounded(px(2.))
-                .bg(rgb(BG))
-                .into_any_element()
+        );
+        let id = if stop {
+            "management-cancel"
         } else {
-            icon(UiIcon::ArrowUp, 16., if enabled { BG } else { MUTED }).into_any_element()
-        })
+            "management-send"
+        };
+        round_button(id, label, stop, enabled)
         .on_click(cx.listener(move |panel, _, window, cx| {
             if stop {
                 panel.stop_turn(cx);
             } else {
                 panel.submit_draft(window, cx);
             }
-        }));
-        if enabled {
-            button.primary().bg(rgb(TEXT))
-        } else {
-            button.secondary()
-        }
+        }))
     }
 
     pub(super) fn composer(
@@ -172,6 +150,8 @@ impl NativeManagementPanel {
                 "The queue is full. Wait for a turn to end or delete a queued message.",
             )));
         }
+        let links_only = self.view["live"]["imagesSupported"] == false
+            && matches!(self.phase(), "ready" | "running" | "queued" | "cancelling");
         let input_id = id.to_owned();
         let focused = local.draft.clone();
         content = content.children(self.completion_list(cx));
@@ -222,7 +202,12 @@ impl NativeManagementPanel {
                 }
             }))
             .capture_action(cx.listener(|panel, _: &IndentInline, window, cx| {
-                if panel.accept_completion(None, window, cx) {
+                if panel.accept_completion(None, window, cx) || panel.take_suggestion(cx) {
+                    cx.stop_propagation();
+                }
+            }))
+            .capture_action(cx.listener(|panel, _: &MoveRight, _, cx| {
+                if panel.take_suggestion(cx) {
                     cx.stop_propagation();
                 }
             }))
@@ -260,7 +245,7 @@ impl NativeManagementPanel {
                     panel.drop_paths(paths.paths(), window, cx);
                 }),
             )
-            .children(self.draft_files(local, cx))
+            .children(self.draft_files(&local.chat.files, links_only, cx))
             .child(focused)
             .child(
                 div()
@@ -288,6 +273,7 @@ impl NativeManagementPanel {
                             .child(self.model_pill(cx)),
                     )
                     .children(self.context_ring())
+                    .children(self.chat_cache_time(cx))
                     .child(self.primary_button(local, cx)),
             );
         let shell = div().flex().flex_col().children(tray).child(shell);

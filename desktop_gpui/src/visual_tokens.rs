@@ -458,7 +458,7 @@ mod tests {
         assert!(classic.contains("const SizedBox(width: AleraTokens.space16)"));
         let source = include_str!("main.rs");
         for id in [
-            "mixed-primary-pinned-tab-strip",
+            "mixed-primary-pinned-tabs-scroll",
             "mixed-tabs-scroll",
             "mixed-secondary-tabs-scroll",
         ] {

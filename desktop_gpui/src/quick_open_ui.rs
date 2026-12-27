@@ -285,6 +285,8 @@ pub struct QuickOpenInput {
     terminal_committed: VecDeque<String>,
     terminal_commit_gate: TerminalTextCommitGate,
     native_form: Option<NativeFormInput>,
+    /// The form belongs to one window. Another one gets its own, with the text.
+    native_window: Option<gpui::WindowId>,
     native_subscriptions: Vec<Subscription>,
     native_value_dirty: bool,
     native_placeholder_dirty: bool,
@@ -313,6 +315,7 @@ impl QuickOpenInput {
             terminal_committed: VecDeque::new(),
             terminal_commit_gate: TerminalTextCommitGate::default(),
             native_form: None,
+            native_window: None,
             native_subscriptions: Vec::new(),
             native_value_dirty: false,
             native_placeholder_dirty: false,
@@ -703,6 +706,13 @@ impl QuickOpenInput {
     }
 
     fn ensure_native_form(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let here = Some(window.window_handle().window_id());
+        if self.native_window != here {
+            self.native_window = here;
+            self.native_form = None;
+            self.native_subscriptions.clear();
+            self.native_composing = false;
+        }
         if self.native_form.is_none() {
             let initial = self.text.clone();
             let placeholder = self.placeholder.clone();
@@ -721,6 +731,11 @@ impl QuickOpenInput {
                         state.rows(4)
                     }
                 });
+                if frameless {
+                    // A message that was begun is continued at its end.
+                    let end = self.text.len();
+                    state.update(cx, |state, cx| state.set_selected_range(end..end, cx));
+                }
                 watch_native_form!(self, state, window, cx);
                 NativeFormInput::Multiline(state)
             } else {

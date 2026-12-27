@@ -1,6 +1,7 @@
 //! App-global native ACP management panel. Host owns all processes and grants.
 use super::*;
-use alera_gpui_desktop::management_bot_work::BotWork;
+use alera_gpui_desktop::management_bot_work::{AssignmentState, BotWork};
+use alera_gpui_desktop::management_room_notices::RoomNotice;
 use alera_gpui_desktop::management_center::{
     self, ManagementAttention, ManagementCache, ManagementCaches, ManagementHistoryRow,
     ManagementMessage, ManagementScope,
@@ -9,6 +10,7 @@ use alera_gpui_desktop::management_markdown::{
     self, Block as MarkdownBlock, Inline as MarkdownInline,
 };
 use alera_gpui_desktop::management_runtime_bridge::ManagementRelay;
+use alera_gpui_desktop::visual_tokens::AGENT_WORKING;
 use alera_gpui_desktop::native_i18n::{management_template, management_tr};
 use serde_json::{json, Value};
 use std::{
@@ -18,10 +20,15 @@ use std::{
 mod agent_picker;
 mod assignment_cards;
 mod bots;
+mod busy_motion;
+mod cache_time;
 use bots::{bot_text, BotWorktreeNavigation, NativeBots};
 mod center_tabs;
 use center_tabs::BotChatEvent;
 pub(crate) use center_tabs::CenterBotTabs;
+#[cfg(all(feature = "workbench-graph-smoke", debug_assertions))]
+pub(crate) use center_tabs::capture_window;
+pub(crate) use floating::ManagementWindow;
 #[cfg(all(test, windows, feature = "kit-interaction-smoke"))]
 mod center_smoke;
 #[cfg(all(test, windows, feature = "kit-interaction-smoke"))]
@@ -33,6 +40,7 @@ mod chat_content;
 #[cfg(all(test, windows, feature = "kit-interaction-smoke"))]
 mod chat_features_smoke;
 mod chat_files;
+mod chat_list;
 mod chat_find;
 #[cfg(all(test, windows, feature = "kit-interaction-smoke"))]
 mod chat_host_smoke;
@@ -50,6 +58,11 @@ mod chat_strings;
 mod composer_queue;
 mod composer_tray;
 mod composer_view;
+mod dock_place;
+mod floating;
+#[cfg(all(test, windows, feature = "kit-interaction-smoke"))]
+mod floating_smoke;
+mod floating_system;
 mod management_reviews;
 mod markdown_view;
 mod message_actions;
@@ -58,8 +71,19 @@ mod model_menu;
 mod model_menu_parts;
 mod panel_view;
 mod permission_view;
+mod next_message;
 mod prompt_queue;
 mod rooms;
+mod rooms_approval;
+mod rooms_board;
+mod rooms_changes;
+mod rooms_checks;
+mod rooms_drops;
+mod rooms_entry;
+mod rooms_folded;
+mod rooms_kinds;
+mod rooms_pins;
+mod rooms_search;
 mod rooms_lead;
 mod rooms_lead_model;
 #[cfg(all(test, windows, feature = "kit-interaction-smoke"))]
@@ -69,11 +93,20 @@ mod rooms_question_view;
 mod effort_slider;
 mod rooms_recipient;
 mod rooms_relations;
-mod rooms_suggestion;
+mod rooms_undo;
 mod rooms_view;
+mod rooms_work;
 mod rooms_working;
 #[cfg(all(test, windows, feature = "kit-interaction-smoke"))]
 mod rooms_smoke;
+#[cfg(all(test, windows, feature = "kit-interaction-smoke"))]
+mod dock_place_smoke;
+#[cfg(all(test, windows, feature = "kit-interaction-smoke"))]
+mod rooms_scroll_smoke;
+#[cfg(all(test, windows, feature = "kit-interaction-smoke"))]
+mod rooms_sent_smoke;
+#[cfg(all(test, windows, feature = "kit-interaction-smoke"))]
+mod rooms_tools_smoke;
 mod selectable_text;
 mod session_views;
 mod text_reveal;
@@ -178,9 +211,15 @@ pub(super) struct NativeManagementPanel {
     locale: UiLocale,
     relay: ManagementRelay,
     attention: ManagementAttention,
+    cache_due: cache_time::CacheDue,
     attention_polling: bool,
     last_attention: Option<Instant>,
     open: bool,
+    /// Shown by a native window of its own instead of the main window.
+    floating: bool,
+    /// Whether there is room for the conversations beside the open one.
+    wide: bool,
+    keep_on_top: bool,
     /// A page of the main work area, which shows one chat and nothing else.
     center: bool,
     /// The page of the main work area: the list, and beside it the group chat
@@ -221,6 +260,7 @@ pub(super) struct NativeManagementPanel {
     turn_clock: Option<(Instant, u64, String)>,
     /// Paces the busy dots while no turn duration is known.
     pulse: Instant,
+    motion: busy_motion::RoomMotion,
     focus_new_draft: Option<String>,
     /// The selected chat whose Agent should get ready before a message is sent.
     warm_start_due: Option<String>,
@@ -251,6 +291,7 @@ pub(super) struct NativeManagementPanel {
     /// The Bot this page belongs to, as far as the dock knows it.
     page_bot: Option<chat_header::PageBot>,
     rooms: rooms::NativeRooms,
+    dock_place: dock_place::DockPlace,
     /// The workers of that Bot, which the dock follows for every page.
     work: Option<std::sync::Arc<BotWork>>,
     /// The message that was just copied.
@@ -463,8 +504,10 @@ impl NativeManagementPanel {
             })
             .detach();
         }
-        cx.observe_self(Self::show_room_suggestion).detach();
+        cx.observe_self(Self::show_room_hint).detach();
+        let motion = busy_motion::RoomMotion::new(cx);
         Self {
+            cache_due: Default::default(),
             locale,
             relay,
             bots: NativeBots::default(),
@@ -473,6 +516,9 @@ impl NativeManagementPanel {
             attention_polling: false,
             last_attention: None,
             open: false,
+            floating: false,
+            wide: true,
+            keep_on_top: true,
             center: false,
             hub: false,
             beside: None,
@@ -504,6 +550,7 @@ impl NativeManagementPanel {
             revealing: false,
             turn_clock: None,
             pulse: Instant::now(),
+            motion,
             focus_new_draft: None,
             warm_start_due: None,
             warm_started: None,
@@ -532,6 +579,7 @@ impl NativeManagementPanel {
             model_search,
             page_bot: None,
             rooms: Default::default(),
+            dock_place: Default::default(),
             work: None,
             copied: None,
             quick_agent_choices: None,
@@ -554,8 +602,8 @@ impl NativeManagementPanel {
             smoke_rendered: None,
         }
     }
-    pub(super) fn is_open(&self) -> bool {
-        self.open
+    pub(super) fn is_floating(&self) -> bool {
+        self.floating
     }
     fn toggle(&mut self, cx: &mut Context<Self>) {
         self.open = !self.open;
@@ -581,12 +629,14 @@ impl NativeManagementPanel {
             if let Some(target) = self.attention.target() {
                 self.attention.acknowledge(&target);
                 self.open_room(None, cx);
-                self.select(Some(target), cx);
+                self.select_with_policy(Some(target), false, cx);
+                self.dock_place.restore = None;
                 cx.emit(ManagementAttentionChanged);
                 if !self.open {
                     return;
                 }
             }
+            self.restore_dock_place(cx);
             self.refresh(cx);
         }
         cx.notify();
@@ -702,7 +752,13 @@ impl NativeManagementPanel {
         })
     }
     fn select(&mut self, id: Option<String>, cx: &mut Context<Self>) {
-        self.select_with_policy(id, false, cx);
+        self.select_with_policy(id.clone(), false, cx);
+        // The main work area may have taken it.
+        if self.selected == id {
+            if let Some(id) = id {
+                self.keep_dock_place(&id);
+            }
+        }
     }
 
     fn select_with_policy(&mut self, id: Option<String>, exact: bool, cx: &mut Context<Self>) {
@@ -1032,7 +1088,7 @@ impl NativeManagementPanel {
                             // The replacement is already open in a tab.
                             let next = panel.first_free_session();
                             if panel.selected != next {
-                                panel.select(next, cx);
+                                panel.select_with_policy(next, false, cx);
                             }
                             cx.notify();
                             return;
@@ -1048,6 +1104,7 @@ impl NativeManagementPanel {
                             }
                             panel.cancel_selected_outgoing(cx);
                             panel.focus_new_draft = None;
+                            panel.leave_lost_chat(cx);
                             panel.selected = poll.session_id.clone();
                             if let Some(id) = panel.selected.clone() {
                                 panel.ensure_local(&id, cx);
@@ -1847,28 +1904,8 @@ impl NativeManagementPanel {
                 range: 0..0,
                 layout: footer,
             });
-            let anchor = local.history_list.logical_scroll_top();
-            let following = local.history_list.is_following_tail();
-            let change = management_center::reconcile_management_history(
-                &local.history_rows,
-                &next,
-                anchor.item_ix,
-            );
-            let order_changed = !change.old_range.is_empty() || change.new_count != 0;
-            if order_changed {
-                local
-                    .history_list
-                    .splice(change.old_range, change.new_count);
-            }
-            if order_changed && !following {
-                if let Some((item_ix, exact)) = change.anchor {
-                    local.history_list.scroll_to(gpui::ListOffset {
-                        item_ix,
-                        offset_in_item: if exact { anchor.offset_in_item } else { px(0.) },
-                    });
-                }
-            }
-            changed.extend(change.remeasure);
+            let list = &local.history_list;
+            changed.extend(chat_list::keep_place(list, &local.history_rows, &next));
             local.history_rows = next;
             local.history_revision = Some(self.history_revision);
             // Old dirty indices may have shifted; the new projection already
@@ -1899,15 +1936,8 @@ impl NativeManagementPanel {
             // thousands of separate sum-tree edits on a locale change.
             local.remeasure_history(0..local.history_rows.len());
         } else {
-            // Adjacent changed rows need only one native list update.
-            let mut iter = changed.into_iter().peekable();
-            while let Some(start) = iter.next() {
-                let mut end = start + 1;
-                while iter.peek() == Some(&end) {
-                    iter.next();
-                    end += 1;
-                }
-                local.remeasure_history(start..end);
+            for rows in chat_list::adjacent(changed) {
+                local.remeasure_history(rows);
             }
         }
     }
@@ -1965,6 +1995,7 @@ impl Workbench {
         self.ensure_management_panel(cx);
         if let Some(panel) = &self.management_panel {
             panel.update(cx, |panel, cx| panel.enter_bots_mode(cx));
+            self.raise_management_window(cx);
         } else {
             self.model.set_status(bot_text(
                 self.settings_menu_locale,
@@ -1991,6 +2022,8 @@ impl Workbench {
                     cx,
                 );
                 panel.bots.bridge = Some(bridge.clone());
+                let directory = bridge.management_metadata_directory().to_owned();
+                panel.dock_place = dock_place::DockPlace::load(directory);
                 panel.prime_projects_bots(cx);
                 panel
             });
@@ -2012,11 +2045,27 @@ impl Workbench {
                     .as_ref()
                     .is_some_and(|bridge| bridge.owns_management_relay(&panel.read(cx).relay))
                 {
+                    view.bring_main_window_forward(cx);
                     view.switch_workspace_without_terminal(event.0.clone(), cx);
                 }
             })
             .detach();
+            cx.subscribe(&panel, |view, _, notice: &RoomNotice, cx| {
+                use alera_gpui_desktop::workbench_toast::ToastTone;
+                let locale = view.settings_menu_locale;
+                let (tone, state) = match notice.state {
+                    AssignmentState::NeedsInput => (ToastTone::Info, "Waits for Your Answer"),
+                    AssignmentState::Reported => (ToastTone::Success, notice.state.label()),
+                    state => (ToastTone::Error, state.label()),
+                };
+                let state = management_tr(locale, state);
+                view.show_toast(tone, format!("{} · {state} · {}", notice.name, notice.title), cx);
+            })
+            .detach();
             cx.subscribe(&panel, |view, _, event: &BotChatEvent, cx| {
+                if !matches!(event, BotChatEvent::WorkChanged(_) | BotChatEvent::Closed(_)) {
+                    view.bring_main_window_forward(cx);
+                }
                 view.on_bot_chat_event(event, cx);
             })
             .detach();
@@ -2024,6 +2073,7 @@ impl Workbench {
                 cx.notify()
             })
             .detach();
+            self.follow_management_panel(&panel, cx);
             self.management_panel = Some(panel);
         } else if let Some(panel) = &self.management_panel {
             let locale = self.settings_menu_locale;
@@ -2095,6 +2145,29 @@ impl Workbench {
             .into_any_element()
     }
     pub(super) fn toggle_management_panel(&mut self, cx: &mut Context<Self>) {
+        let step = self.management_shown(cx).on_button();
+        if !self.move_management_window(step, cx) {
+            self.toggle_management_dock(None, cx);
+        }
+    }
+
+    pub(super) fn toggle_management_shortcut(
+        &mut self,
+        _: &ToggleManagementAgent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if !self.shortcut_ready_beside_bots(window, cx) {
+            return;
+        }
+        let step = self.management_shown(cx).on_key();
+        if !self.move_management_window(step, cx) {
+            self.toggle_management_dock(Some(window), cx);
+        }
+    }
+
+    /// The keyboard follows only a key, not a click.
+    fn toggle_management_dock(&mut self, window: Option<&mut Window>, cx: &mut Context<Self>) {
         let Some(bridge) = self.runtime_bridge.clone() else {
             self.model.set_status(management_tr(
                 self.settings_menu_locale,
@@ -2106,7 +2179,10 @@ impl Workbench {
         let _ = bridge;
         self.ensure_management_panel(cx);
         if let Some(panel) = &self.management_panel {
-            panel.update(cx, |panel, cx| panel.toggle(cx));
+            panel.update(cx, |panel, cx| match window {
+                Some(window) => panel.toggle_with_keyboard(window, cx),
+                None => panel.toggle(cx),
+            });
         }
         cx.notify();
     }

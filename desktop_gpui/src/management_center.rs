@@ -194,7 +194,7 @@ pub struct ManagementAttachment {
     pub image: bool,
 }
 impl ManagementAttachment {
-    fn from_value(value: &Value) -> Option<Self> {
+    pub(crate) fn from_value(value: &Value) -> Option<Self> {
         let text = |key: &str| {
             let text = value[key].as_str().filter(|text| !text.is_empty())?;
             (text.len() <= 4096).then(|| text.to_owned())

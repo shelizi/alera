@@ -1,9 +1,10 @@
 //! The group chat, as the Host reports it. A project only filters it.
+use crate::management_cache::{Cache, KeepWarm};
 use crate::management_bot_work::{Assignment, AssignmentState};
+use crate::management_center::{ManagementAttachment, ManagementFileChange};
 use serde_json::{json, Value};
 use std::{
     collections::{BTreeSet, HashMap},
-    ops::Range,
 };
 
 /// What the chat holds about one project.
@@ -37,6 +38,15 @@ pub struct RoomState {
     pub shows_live: Option<bool>,
     /// What the Bots are saying right now.
     pub live: Vec<RoomLive>,
+    /// What this Host can do that not every one can.
+    pub features: Vec<String>,
+    /// How long a message waits before it leaves, or 0.
+    pub undo_seconds: u64,
+    /// How often a Bot may be told about its Agents in one day.
+    pub wakes_a_day: Option<u64>,
+    pub keep_warm: Option<KeepWarm>,
+    /// The newest first, each cut to its beginning.
+    pub pins: Vec<RoomMessage>,
 }
 
 /// The words of a Bot since its last tool, or the tool it uses.
@@ -49,6 +59,10 @@ pub struct RoomLive {
 }
 
 impl RoomState {
+    pub fn can(&self, feature: &str) -> bool {
+        self.features.iter().any(|known| known == feature)
+    }
+
     /// None from an older Host, which has a group for each project instead.
     pub fn read(value: &Value) -> Option<Self> {
         let room = value["room"].as_object().map(|_| &value["room"])?;
@@ -64,6 +78,9 @@ impl RoomState {
             start: RoomStart::read(&room["start"]),
             shows_relations: room["showsRelations"] == true,
             shows_live: room["liveReplies"].as_bool(),
+            undo_seconds: room["undoSeconds"].as_u64().unwrap_or(0),
+            wakes_a_day: room["wakesADay"].as_u64(),
+            keep_warm: KeepWarm::read(&room["keepWarm"]),
             live: room["live"]
                 .as_array()
                 .into_iter()
@@ -77,6 +94,18 @@ impl RoomState {
                         tool: text("tool"),
                     })
                 })
+                .collect(),
+            pins: room["pins"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(RoomMessage::read)
+                .collect(),
+            features: room["features"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(|name| name.as_str().map(str::to_owned))
                 .collect(),
         })
     }
@@ -105,6 +134,9 @@ pub struct RoomLead {
     pub suggestion: Option<String>,
     /// The tokens `used` of the `size` of its context, once its Agent said so.
     pub usage: Value,
+    /// The request it waits for, with everything that belongs to it.
+    pub approval: Value,
+    pub cache: Option<Cache>,
 }
 
 impl RoomLead {
@@ -127,6 +159,8 @@ impl RoomLead {
             works: matches!(value["phase"].as_str(), Some("running" | "queued")),
             suggestion: known(value, "suggestion"),
             usage: value["usage"].clone(),
+            approval: value["approval"].clone(),
+            cache: Cache::read(&value["cache"]),
         })
     }
 }
@@ -175,11 +209,64 @@ pub struct RoomMessage {
     pub question: Option<RoomQuestions>,
     /// Who wrote the message it answers, and how that begins.
     pub quote: Option<(String, String)>,
+    pub attachments: Vec<ManagementAttachment>,
+    /// What the work behind a report did to its worktree.
+    pub changes: Option<RoomChanges>,
+    /// Waits a moment before it leaves, so it can still be undone.
+    pub held: bool,
+    /// Whether the user asked its reader to ignore it.
+    pub taken_back: Option<TakenBack>,
+    /// How many automatic turns its Bot used today, and how many it may.
+    pub wakes: Option<(u64, u64)>,
+}
+
+/// How far taking back a message came.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum TakenBack {
+    Requested,
+    Delivered,
+    Failed,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
+pub struct RoomChanges {
+    pub files: Vec<ManagementFileChange>,
+    /// How many are not listed.
+    pub more: u64,
+    /// Another Agent worked in the same worktree.
+    pub shared: bool,
+}
+
+impl RoomChanges {
+    fn read(value: &Value) -> Option<Self> {
+        let files = value["files"].as_array()?.iter();
+        let files = files.filter_map(|file| {
+            Some(ManagementFileChange {
+                path: known(file, "path")?,
+                added: file["added"].as_u64().unwrap_or(0),
+                removed: file["removed"].as_u64().unwrap_or(0),
+            })
+        });
+        let files = files.collect::<Vec<_>>();
+        (!files.is_empty()).then(|| Self {
+            files,
+            more: value["more"].as_u64().unwrap_or(0),
+            shared: value["shared"] == true,
+        })
+    }
 }
 
 impl RoomMessage {
     pub fn confirmed(&self) -> bool {
         self.sequence != UNCONFIRMED
+    }
+
+    /// What a Bot tells an Agent, and nothing to the user.
+    pub fn tells_agent(&self) -> bool {
+        self.author == RoomAuthor::Bot
+            && self.target.is_some()
+            && self.event.is_none()
+            && self.question.is_none()
     }
 
     pub fn mine(&self) -> bool {
@@ -226,6 +313,11 @@ impl RoomQuestions {
     }
 }
 
+fn wakes(message: &Value) -> Option<(u64, u64)> {
+    let wakes = &message["wakes"];
+    Some((wakes["used"].as_u64()?, wakes["limit"].as_u64()?))
+}
+
 fn known(value: &Value, key: &str) -> Option<String> {
     let text = value[key].as_str().filter(|text| !text.is_empty());
     text.map(str::to_owned)
@@ -248,8 +340,7 @@ impl RoomMessage {
             author_name: known(value, "authorName").unwrap_or_default(),
             text: known(value, "text").unwrap_or_default(),
             reply_to: known(value, "replyTo"),
-            event: value["event"]
-                .is_string()
+            event: (value["event"].is_string() && wakes(value).is_none())
                 .then(|| AssignmentState::read(&value["event"])),
             assignment_id: known(value, "assignmentId"),
             target: known(target, "id").map(|id| RoomTarget {
@@ -267,11 +358,26 @@ impl RoomMessage {
                     text,
                 )
             }),
+            attachments: value["attachments"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(ManagementAttachment::from_value)
+                .collect(),
+            changes: RoomChanges::read(&value["changes"]),
+            wakes: wakes(value),
+            held: value["heldUntil"].is_string(),
+            taken_back: value["recall"].as_str().map(|state| match state {
+                "delivered" => TakenBack::Delivered,
+                "failed" => TakenBack::Failed,
+                _ => TakenBack::Requested,
+            }),
         })
     }
 
     pub fn delivery_label(&self) -> Option<&'static str> {
         Some(match self.delivery.as_deref()? {
+            _ if self.held => "Sending…",
             "answered" => return None,
             "queued" => "Queued",
             "sending" => "Sending…",
@@ -282,6 +388,13 @@ impl RoomMessage {
             "cancelled" => "Cancelled",
             _ => "State Unknown",
         })
+    }
+
+    /// Whether its reader has it and nobody asked yet to ignore it.
+    pub fn can_take_back(&self) -> bool {
+        let read = ["answering", "delivered", "answered", "interrupted", "uncertain"];
+        let read = self.delivery.as_deref().is_some_and(|state| read.contains(&state));
+        self.mine() && self.confirmed() && self.taken_back.is_none() && read
     }
 
     pub fn event_label(&self) -> Option<&'static str> {
@@ -500,20 +613,6 @@ impl RoomPage {
     }
 }
 
-/// The part of a list that differs: what goes and how many come in its place.
-pub fn changed_rows(before: &[u64], after: &[u64]) -> (Range<usize>, usize) {
-    let same = |(a, b): &(&u64, &u64)| a == b;
-    let start = before.iter().zip(after).take_while(same).count();
-    let (before, after) = (&before[start..], &after[start..]);
-    let end = before
-        .iter()
-        .rev()
-        .zip(after.iter().rev())
-        .take_while(same)
-        .count();
-    (start..start + before.len() - end, after.len() - end)
-}
-
 /// The place of a message the Host has not confirmed, above all others.
 pub const UNCONFIRMED: i64 = i64::MAX;
 
@@ -529,6 +628,9 @@ pub struct RoomDraft {
     pub target: Option<RoomTarget>,
     /// The target is an Agent profile that starts in this worktree.
     pub start_in: Option<String>,
+    pub attachments: Vec<ManagementAttachment>,
+    /// Asks the Host to wait a moment before it leaves.
+    pub undo: bool,
 }
 
 impl RoomDraft {
@@ -551,6 +653,11 @@ impl RoomDraft {
             created_at: Some(sent_at.into()),
             question: None,
             quote: None,
+            attachments: self.attachments.clone(),
+            changes: None,
+            held: false,
+            taken_back: None,
+            wakes: None,
         }
     }
 
@@ -562,6 +669,20 @@ impl RoomDraft {
     }
 
     pub fn request(&self) -> Value {
+        let mut request = self.words();
+        // An older Host refuses a field it does not know.
+        if !self.attachments.is_empty() {
+            let files = self.attachments.iter();
+            let files = files.filter_map(ManagementAttachment::request);
+            request["attachments"] = files.collect();
+        }
+        if self.undo && self.start_in.is_none() {
+            request["undo"] = json!(true);
+        }
+        request
+    }
+
+    fn words(&self) -> Value {
         if let (Some(worktree), Some(agent)) = (&self.start_in, &self.target) {
             return json!({"messageId":self.id,"projectId":self.project_id,"text":self.text,
                 "workspaceId":worktree,"profileId":agent.id});

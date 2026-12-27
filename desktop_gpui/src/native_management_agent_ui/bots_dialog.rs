@@ -14,10 +14,14 @@ pub(in crate::native_management_agent_ui) fn follow_bot_forms(
     cx: &mut Context<crate::Workbench>,
 ) {
     let mut open = false;
-    cx.observe(panel, move |_, panel, cx| {
+    cx.observe(panel, move |view, panel, cx| {
         let next = panel.read(cx).bot_form_open();
         if next != open {
             open = next;
+            if open {
+                // Its form belongs to the main window.
+                view.bring_main_window_forward(cx);
+            }
             cx.notify();
         }
     })
@@ -28,7 +32,7 @@ impl crate::Workbench {
     pub(crate) fn sync_bot_dialog(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let has_form = |panel: &Entity<NativeManagementPanel>| panel.read(cx).bot_form_open();
         let shown = self.bot_tabs.dialog.clone();
-        let page = self.bot_chat_visible().then(|| self.bot_chat_page()).flatten();
+        let page = self.bot_chat_shown().then(|| self.bot_chat_page()).flatten();
         let mut panels = self.management_panel.clone().into_iter().chain(page);
         let next = panels.find(has_form);
         if next == shown {
@@ -101,6 +105,13 @@ impl Render for BotDialogBody {
             let focus = field.map_or(self.focus.clone(), |field| field.read(cx).focus_handle(cx));
             window.focus(&focus, cx);
         }
+        if let Some(next) = self.panel.read(cx).check_with_focus(window, cx) {
+            let panel = self.panel.clone();
+            // Saving changes what is being drawn.
+            window.defer(cx, move |_, cx| {
+                panel.update(cx, |panel, cx| panel.write_check(next, cx));
+            });
+        }
         let height = (f32::from(window.viewport_size().height) - FRAME_HEIGHT).max(120.);
         let form = self
             .panel
@@ -119,7 +130,8 @@ impl NativeManagementPanel {
 
     pub(in crate::native_management_agent_ui) fn bot_form_open(&self) -> bool {
         let bots = &self.bots;
-        self.rooms.lead_form.is_some()
+        self.rooms.checks.is_some()
+            || self.rooms.lead_form.is_some()
             || bots.confirm.is_some()
             || bots.editor.is_some()
             || bots.picker.is_some()
@@ -131,7 +143,8 @@ impl NativeManagementPanel {
     }
 
     fn bot_form_width(&self) -> f32 {
-        if self.rooms.lead_form.is_none() && self.bots.confirm.is_some() {
+        let room = self.rooms.checks.is_some() || self.rooms.lead_form.is_some();
+        if !room && self.bots.confirm.is_some() {
             QUESTION_WIDTH
         } else {
             WIDTH
@@ -140,6 +153,9 @@ impl NativeManagementPanel {
 
     fn bot_form_field(&self) -> Option<Entity<QuickOpenInput>> {
         let bots = &self.bots;
+        if self.rooms.checks.is_some() {
+            return None;
+        }
         if let Some(form) = &self.rooms.lead_form {
             return Some(form.instructions.clone());
         }
@@ -153,6 +169,9 @@ impl NativeManagementPanel {
 
     /// Looking up what can be chosen may be abandoned, a change may not.
     fn bot_form_locked(&self) -> bool {
+        if self.rooms.checks.is_some() {
+            return false;
+        }
         if self.rooms.lead_form.is_some() {
             return self.rooms.busy;
         }
@@ -175,6 +194,9 @@ impl NativeManagementPanel {
         if self.bot_form_locked() {
             return;
         }
+        if self.rooms.checks.is_some() {
+            return self.close_checks(cx);
+        }
         if self.rooms.lead_form.is_some() {
             return self.toggle_lead_form(cx);
         }
@@ -188,6 +210,9 @@ impl NativeManagementPanel {
     fn bot_form_title(&self) -> String {
         let t = |source| bot_text(self.locale, source);
         let bots = &self.bots;
+        if self.rooms.checks.is_some() {
+            return self.t("Automatic Checks");
+        }
         if self.rooms.lead_form.is_some() {
             return self.t("Lead Settings");
         }
@@ -232,6 +257,12 @@ impl NativeManagementPanel {
         let row = div().flex().justify_end().gap_2();
         let cancel = bot_button("bots-form-cancel", t("Cancel"), self.bot_form_locked())
             .on_click(cx.listener(|view, _, _, cx| view.dismiss_bot_form(cx)));
+        if self.rooms.checks.is_some() {
+            let close = bot_button("management-checks-close", self.t("Close"), false).primary();
+            return Some(row.child(close.on_click(cx.listener(|view, _, _, cx| {
+                view.dismiss_bot_form(cx);
+            }))));
+        }
         if self.rooms.lead_form.is_some() {
             let can_save = !self.rooms.busy && self.lead_request(cx).is_some();
             return Some(
@@ -295,7 +326,9 @@ impl NativeManagementPanel {
     fn render_bot_form(&self, height: f32, cx: &mut Context<Self>) -> gpui::Div {
         let bots = &self.bots;
         let locked = bots.busy || !bots.ready || !self.current_bots_owner();
-        let content = if let Some(form) = &self.rooms.lead_form {
+        let content = if let Some(form) = &self.rooms.checks {
+            self.checks_view(form, cx).into_any_element()
+        } else if let Some(form) = &self.rooms.lead_form {
             self.lead_form_view(form, cx).into_any_element()
         } else if let Some(question) = &bots.confirm {
             self.render_bot_question(question).into_any_element()
@@ -316,7 +349,7 @@ impl NativeManagementPanel {
         } else {
             self.render_bot_templates(cx).into_any_element()
         };
-        let error = if self.rooms.lead_form.is_some() {
+        let error = if self.rooms.checks.is_some() || self.rooms.lead_form.is_some() {
             self.rooms.error.map(|error| self.t(error))
         } else {
             bots.error.map(|error| bot_text(self.locale, error))

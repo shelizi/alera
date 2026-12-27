@@ -72,7 +72,7 @@ impl Workbench {
         // before selecting GitHistory, without touching any running Agent.
         self.clear_dashboard_popup_state();
         self.global_agent_maximized = false;
-        self.bot_tabs.state.visible = false;
+        self.uncover_workspace();
         self.global_agent_history_open = false;
         self.set_mcp_git_history_tab_open(true);
         self.git_graph_center_open = true;

@@ -25,6 +25,8 @@ enum PaletteRoute {
     TerminalSearch,
     TerminalComposer,
     ToggleSidebar,
+    ManagementAgent,
+    ManagementAgentAnywhere,
     Navigate(bool),
     SearchFiles,
     ReplaceFiles,
@@ -50,6 +52,8 @@ fn route(id: &str) -> Option<PaletteRoute> {
         "findInTerminal" => PaletteRoute::TerminalSearch,
         "toggleTerminalComposer" => PaletteRoute::TerminalComposer,
         "toggleSidebar" => PaletteRoute::ToggleSidebar,
+        "toggleManagementAgent" => PaletteRoute::ManagementAgent,
+        alera_gpui_desktop::shared_keyboard::TOGGLE_ANYWHERE => PaletteRoute::ManagementAgentAnywhere,
         "navigateBack" => PaletteRoute::Navigate(false),
         "navigateForward" => PaletteRoute::Navigate(true),
         "findInFiles" => PaletteRoute::SearchFiles,
@@ -135,6 +139,7 @@ impl Workbench {
         cx: &App,
     ) -> bool {
         match route {
+            PaletteRoute::ManagementAgentAnywhere => cfg!(windows),
             PaletteRoute::AddProject => self.can_add_project_shortcut(),
             PaletteRoute::CreateWorkspace => self.can_create_workspace_shortcut(),
             PaletteRoute::OpenExternalEditor => self.can_open_workspace_external_editor(),
@@ -419,6 +424,10 @@ impl Workbench {
             PaletteRoute::ToggleSidebar => {
                 self.toggle_projects_sidebar_shortcut(&ToggleProjectsSidebar, window, cx)
             }
+            PaletteRoute::ManagementAgent => {
+                self.toggle_management_shortcut(&ToggleManagementAgent, window, cx)
+            }
+            PaletteRoute::ManagementAgentAnywhere => self.toggle_management_anywhere(cx),
             PaletteRoute::Navigate(forward) => {
                 self.navigate_workspace_shortcut(forward, window, cx)
             }

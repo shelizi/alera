@@ -99,7 +99,7 @@ impl NativeManagementPanel {
         let draft = local.draft.read(cx);
         let text = draft.query();
         if !self.open
-            || !(self.mode == Mode::Chat || self.expanded)
+            || !(self.mode == Mode::Chat || self.spreads())
             || record["id"].as_str() != Some(id.as_str())
             || record["archived"] == true
             || local.unknown_prompt

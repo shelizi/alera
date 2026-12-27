@@ -83,7 +83,7 @@ impl NativeManagementPanel {
 
     /// The lead that gets messages. An archived one comes back when its Agent is
     /// chosen.
-    fn active_lead(&self) -> Option<&RoomLead> {
+    pub(super) fn active_lead(&self) -> Option<&RoomLead> {
         self.known_lead().filter(|lead| !lead.archived)
     }
 
