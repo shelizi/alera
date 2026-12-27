@@ -3,19 +3,20 @@ import 'package:alera/src/features/management_agent/application/management_bot_w
 import 'package:alera/src/features/management_agent/application/management_path_text.dart';
 import 'package:alera/src/features/workbench/application/workbench_state.dart';
 import 'package:alera/src/features/workbench/application/workspace_file_service.dart';
-import 'package:alera/src/features/workbench/infra/terminal_clipboard.dart';
 import 'package:alera_management_ui/alera_management_ui.dart';
 import 'package:path/path.dart' as p;
 
 /// Files, or a picture, on the clipboard. Copied text wins over the picture
 /// that office apps put beside it.
-Future<List<ManagementAttachment>> managementPastedFiles(
-  TerminalClipboard clipboard,
-) async {
-  final files = await clipboard.readFilePaths();
+Future<List<ManagementAttachment>> managementPastedFiles({
+  required Future<List<String>> Function() paths,
+  required Future<String?> Function() text,
+  required Future<String?> Function() savePicture,
+}) async {
+  final files = await paths();
   if (files.isNotEmpty) return files.map(ManagementAttachment.file).toList();
-  if ((await clipboard.readText())?.isNotEmpty ?? false) return const [];
-  final picture = await clipboard.saveImageAsTempFile();
+  if ((await text())?.isNotEmpty ?? false) return const [];
+  final picture = await savePicture();
   return [if (picture != null) ManagementAttachment.file(picture)];
 }
 

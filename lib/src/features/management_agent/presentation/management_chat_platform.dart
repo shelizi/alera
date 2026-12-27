@@ -33,7 +33,14 @@ ManagementChatPlatform managementDesktopChatPlatform(
   pickFiles: () async => [
     for (final file in await openFiles()) ManagementAttachment.file(file.path),
   ],
-  pastedFiles: () => managementPastedFiles(const NativeTerminalClipboard()),
+  pastedFiles: () {
+    const clipboard = NativeTerminalClipboard();
+    return managementPastedFiles(
+      paths: clipboard.readFilePaths,
+      text: clipboard.readText,
+      savePicture: clipboard.saveImageAsTempFile,
+    );
+  },
   findFiles: (sessionId, query) => findManagementChatFiles(
     client: client,
     workbench: ref.read(workbenchControllerProvider),
