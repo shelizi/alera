@@ -39,7 +39,8 @@ fn switch(root: &Path, scratch: &Path, entity: &Entity<Workbench>, cx: &mut App)
 
         view.open_restored_file(&other, &edited, cx).map_err(text)?;
         let editor = view.editor.clone().ok_or("editor missing")?;
-        editor.update(cx, |editor, cx| editor.smoke_type(" unsaved", cx));
+        // A file opens with the caret at its start.
+        editor.update(cx, |editor, cx| editor.smoke_type("unsaved ", cx));
         require(view.editor_dirty(cx), "fixture edit is not dirty")?;
         view.switch_workspace(root.clone(), cx);
         require(view.model.root() == root, format!("unsaved file blocked the switch: {}", view.model.status()))?;
@@ -49,7 +50,7 @@ fn switch(root: &Path, scratch: &Path, entity: &Entity<Workbench>, cx: &mut App)
         let editor = view.editor.clone().ok_or("unsaved file was not reopened")?;
         require(
             editor.read(cx).document().path() == Some(edited.as_path())
-                && editor.read(cx).document().content() == "disk unsaved"
+                && editor.read(cx).document().content() == "unsaved disk"
                 && view.editor_dirty(cx),
             "unsaved text was lost",
         )?;
