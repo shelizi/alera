@@ -178,6 +178,8 @@ mod room_lead_presence;
 #[cfg(test)]
 mod room_lead_tests;
 mod room_live_replies;
+#[cfg(test)]
+mod room_approval_tests;
 mod room_attachments;
 #[cfg(test)]
 mod room_attachments_tests;

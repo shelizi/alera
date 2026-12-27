@@ -441,6 +441,10 @@ impl ServerActor {
                 project_status(&mut result, review)
             }
             "rooms" => {
+                // Its own chat shows it to a phone that may answer.
+                if let Some(lead) = result["room"]["lead"].as_object_mut() {
+                    lead.remove("approval");
+                }
                 for pin in result["room"]["pins"].as_array_mut().into_iter().flatten() {
                     super::room_attachments::hide_message_paths(pin);
                 }
