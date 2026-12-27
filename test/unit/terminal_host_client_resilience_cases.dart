@@ -45,6 +45,42 @@ final class _FailingBootstrapLauncher({
 }
 
 void _registerTerminalHostClientResilienceTests() {
+  test('a Host that replaces a dead one while it is tried is found', () async {
+    final tempDir = await Directory.systemTemp.createTemp(
+      'alera-host-replaced-control-',
+    );
+    addTearDown(() => tempDir.delete(recursive: true));
+    final server = await _TerminalHostTestServer.start();
+    addTearDown(server.dispose);
+    final dying = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
+    addTearDown(dying.close);
+    await _writeControlFile(
+      tempDir: tempDir,
+      port: dying.port,
+      token: 'old-token',
+    );
+    dying.listen((socket) async {
+      await _writeControlFile(
+        tempDir: tempDir,
+        port: server.port,
+        token: 'new-token',
+      );
+      await dying.close();
+      socket.destroy();
+    });
+    final launcher = _FailingBootstrapLauncher();
+    final client = SocketTerminalHostClient(
+      launcher: launcher,
+      applicationSupportDirectory: () async => tempDir,
+    );
+    addTearDown(client.dispose);
+
+    await client.runtimeRequest('projects.list');
+    expect(launcher.starts, 0);
+    final control = File(p.join(tempDir.path, 'terminal_host', 'host.json'));
+    expect(await control.readAsString(), contains('new-token'));
+  });
+
   test(
     'bootstrap failure recovers a ready host and runtime capabilities',
     () async {
