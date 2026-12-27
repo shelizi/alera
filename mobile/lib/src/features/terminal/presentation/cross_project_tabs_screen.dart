@@ -7,6 +7,8 @@ import 'package:alera_mobile/src/app/theme/alera_tokens.dart';
 import 'package:alera_mobile/src/design_system/forms/alera_rename_dialog.dart';
 import 'package:alera_mobile/src/design_system/layout/alera_confirm_dialog.dart';
 import 'package:alera_mobile/src/design_system/layout/directional_tab_transition.dart';
+import 'package:alera_mobile/src/features/management_agent/presentation/mobile_management_entrance.dart';
+import 'package:alera_mobile/src/features/management_agent/presentation/mobile_worker_route.dart';
 import 'package:alera_mobile/src/features/quotas/presentation/agent_quotas_panel.dart';
 import 'package:alera_mobile/src/features/runtime/domain/agent_profile_summary.dart';
 import 'package:alera_mobile/src/features/runtime/domain/project_summary.dart';
@@ -99,6 +101,37 @@ class _CrossProjectTabsScreenState extends ConsumerState<CrossProjectTabsScreen>
   bool _pinning = false;
   bool _showingActions = false;
   bool _panelOpen = false;
+
+  /// The page behind the chat keeps its size, whatever keyboard is open there.
+  bool _chatOpen = false;
+  final _chatEntranceKey = GlobalKey();
+  List<MobileExistingTabEntry> _entries = const [];
+
+  Widget _chatEntrance({required bool bar}) => MobileManagementEntrance(
+    key: _chatEntranceKey,
+    hostId: widget.hostId,
+    bar: bar,
+    showWorker: _showWorker,
+    onOpenChanged: (open) {
+      if (mounted) setState(() => _chatOpen = open);
+    },
+  );
+
+  void _showWorker(MobileWorkerPlace place) {
+    if (!mounted || _closing) return;
+    final entry = _entries
+        .where((entry) => entry.tab.id == place.tab.id)
+        .firstOrNull;
+    if (entry == null) {
+      unawaited(
+        Navigator.of(context)
+            .pushReplacement(mobileWorkerRoute(widget.hostId, place)),
+      );
+    } else if (_selectedEntry(_entries)?.tab.id != entry.tab.id) {
+      _select(entry);
+    }
+  }
+
   WorkspacePanelPage _panelPage = WorkspacePanelPage.tabs;
   int _panelFileRevision = 0;
   ModalRoute<dynamic>? _edgeRoute;
@@ -314,6 +347,7 @@ class _CrossProjectTabsScreenState extends ConsumerState<CrossProjectTabsScreen>
         expectedSessionId: tab.terminalSessionId,
         active: active,
         deferAttachment: deferAttachment,
+        chatEntrance: _chatEntrance,
         onSwipeTab: onSwipe,
         replayCache: _replayCache,
         replayCacheKey: _cacheKey(entry.workspace.id, tab.id),
@@ -399,6 +433,7 @@ class _CrossProjectTabsScreenState extends ConsumerState<CrossProjectTabsScreen>
       );
     }
 
+    _entries = ordered;
     final selectedEntry = _selectedEntry(ordered);
     final selectedIndex = selectedEntry == null
         ? -1
@@ -518,7 +553,10 @@ class _CrossProjectTabsScreenState extends ConsumerState<CrossProjectTabsScreen>
           AbsorbPointer(
             absorbing: _closing || _panelOpen,
             child: Scaffold(
-              resizeToAvoidBottomInset: !_panelOpen,
+              resizeToAvoidBottomInset: !_panelOpen && !_chatOpen,
+              bottomNavigationBar: selectedEntry != null
+                  ? null
+                  : _chatEntrance(bar: true),
               appBar: AppBar(
                 centerTitle: true,
                 toolbarHeight: AleraTokens.minTapTarget,

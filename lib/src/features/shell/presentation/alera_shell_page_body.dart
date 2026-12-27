@@ -34,11 +34,6 @@ class _AleraShellPageBodyState extends ConsumerState<_AleraShellPageBody>
 
   void _showRoom() => _showBotChat(ManagementBotTab.roomId);
 
-  void _showWorkspace() {
-    ref.read(globalAgentDashboardNavigationProvider.notifier).close();
-    ref.read(managementBotTabsProvider.notifier).showWorkspace();
-  }
-
   @override
   void initState() {
     super.initState();
@@ -166,30 +161,40 @@ class _AleraShellPageBodyState extends ConsumerState<_AleraShellPageBody>
       workbenchControllerProvider.select((state) => state.activeProject),
       (_, project) => _gitRepositoryMonitor.selectProject(project),
     );
-    // Selecting a different Workspace/Tab from any UI returns to its
-    // workbench; toggling Dashboard itself leaves its selection intact.
+    // Asking for a Workspace/Tab from any UI returns to its workbench, also
+    // for the one behind the page; toggling Dashboard itself leaves its
+    // selection intact.
     ref.listen(
       workbenchControllerProvider.select(
         (state) => (
           workspaceId: state.activeWorkspaceId,
           tabId: state.activeWorkspaceTab?.id,
+          asked: state.showRequests,
         ),
       ),
-      (_, _) {
+      (before, now) {
+        final chats = ref.read(managementBotTabsProvider.notifier);
+        if (before?.tabId case final closed?
+            when before!.asked == now.asked &&
+                before.workspaceId == now.workspaceId &&
+                !ref
+                    .read(workbenchControllerProvider)
+                    .tabsFor(now.workspaceId ?? '')
+                    .any((tab) => tab.id == closed)) {
+          if (chats.returnFrom(closed)) return;
+        }
         if (ref.read(globalAgentDashboardNavigationProvider)) {
           ref.read(globalAgentDashboardNavigationProvider.notifier).close();
         }
-        ref.read(managementBotTabsProvider.notifier).showWorkspace();
+        chats.showWorkspace(now.tabId);
       },
     );
     final dashboardOpen = ref.watch(globalAgentDashboardNavigationProvider);
-    final (hasBotChats, botChatVisible) = ref.watch(
-      managementBotTabsProvider.select(
-        (state) => (state.tabs.isNotEmpty, state.visible),
-      ),
+    final botChatVisible = ref.watch(
+      managementBotTabsProvider.select((state) => state.visible),
     );
     final botChatOpen = botChatVisible && !dashboardOpen;
-    final workspaceCovered = dashboardOpen || botChatVisible;
+    final pinnedChat = ManagementBotTabStrip(covered: dashboardOpen);
     ref.watch(terminalHostWarmupCoordinatorProvider);
     ref.watch(runtimeAgentStatusSyncProvider);
     ref.watch(agentActivitySyncProvider);
@@ -298,12 +303,6 @@ class _AleraShellPageBodyState extends ConsumerState<_AleraShellPageBody>
                         Expanded(
                           child: Column(
                             children: [
-                              if (hasBotChats)
-                                ManagementBotTabStrip(
-                                  covered: dashboardOpen,
-                                  onShowWorkspace: _showWorkspace,
-                                  onShowChat: _showBotChat,
-                                ),
                               Expanded(
                                 key: const Key('alera-work-area'),
                                 // Keep Editor/Terminal widgets mounted while a page
@@ -312,20 +311,24 @@ class _AleraShellPageBodyState extends ConsumerState<_AleraShellPageBody>
                                   fit: StackFit.expand,
                                   children: [
                                     ExcludeFocus(
-                                      excluding: workspaceCovered,
+                                      excluding: dashboardOpen,
                                       child: Offstage(
-                                        offstage: workspaceCovered,
+                                        offstage: dashboardOpen,
                                         child: TickerMode(
-                                          enabled: !workspaceCovered,
-                                          child: _buildContent(
-                                            bootstrapped: shell.bootstrapped,
-                                            hasProjects: shell.hasProjects,
-                                            project: project,
-                                            workspace: workspace,
-                                            sourceControlScope:
-                                                sourceControlScope,
-                                            tabs: shell.tabs,
-                                            layout: shell.layout,
+                                          enabled: !dashboardOpen,
+                                          child: WorkbenchCoverScope(
+                                            covered: botChatVisible,
+                                            pinned: pinnedChat,
+                                            child: _buildContent(
+                                              bootstrapped: shell.bootstrapped,
+                                              hasProjects: shell.hasProjects,
+                                              project: project,
+                                              workspace: workspace,
+                                              sourceControlScope:
+                                                  sourceControlScope,
+                                              tabs: shell.tabs,
+                                              layout: shell.layout,
+                                            ),
                                           ),
                                         ),
                                       ),
@@ -333,7 +336,10 @@ class _AleraShellPageBodyState extends ConsumerState<_AleraShellPageBody>
                                     if (dashboardOpen)
                                       const GlobalAgentDashboardPage(),
                                     if (botChatOpen)
-                                      const ManagementBotChatPage(),
+                                      const Positioned.fill(
+                                        top: WorkbenchCoverScope.tabsHeight,
+                                        child: ManagementBotChatPage(),
+                                      ),
                                   ],
                                 ),
                               ),

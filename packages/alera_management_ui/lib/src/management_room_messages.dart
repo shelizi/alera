@@ -32,8 +32,10 @@ class ManagementRoomMessages extends StatefulWidget {
     required this.controller,
     required this.builder,
     this.covered,
+    this.touch = false,
   });
   final ManagementRoomsController controller;
+  final bool touch;
 
   /// Whether something else is shown over them, so nobody reads them.
   final bool Function()? covered;
@@ -210,6 +212,7 @@ class ManagementRoomMessagesState extends State<ManagementRoomMessages> {
                 child: message == null
                     ? ManagementRoomLiveEntry(
                         reply: live[index - messages.length],
+                        touch: widget.touch,
                       )
                     : widget.builder(message, (
                         newest: newest[message.assignmentId] == key,

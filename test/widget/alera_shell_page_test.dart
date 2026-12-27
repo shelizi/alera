@@ -4,6 +4,9 @@ import 'dart:io' show Directory, File, Platform;
 
 import 'package:path/path.dart' as p;
 
+import 'package:alera/src/features/management_agent/application/management_bot_tabs_store.dart';
+import 'package:alera/src/features/management_agent/application/management_bot_tabs.dart';
+import 'package:alera/src/features/management_agent/presentation/management_bot_chat_tabs.dart';
 import 'package:alera/src/app/providers.dart';
 import 'package:alera/src/app/theme/alera_tokens.dart';
 import 'package:alera/src/design_system/icons/alera_icons.dart';

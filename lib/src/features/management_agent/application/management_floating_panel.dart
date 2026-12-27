@@ -131,7 +131,11 @@ class ManagementFloatingPanel extends ChangeNotifier {
   /// A conversation that was asked for while the window is open.
   ({Object request, String id})? get target => _target;
 
-  /// `Mod+Shift+M` in a window of Alera: where the panel was last.
+  /// The shortcut that Windows reports instead of giving it to a window.
+  Future<void> shortcutPressed({required bool inAlera}) =>
+      inAlera ? toggle() : toggleAnywhere();
+
+  /// The shortcut in a window of Alera: where the panel was last.
   Future<void> toggle() {
     if (!available) {
       _toggleDock();
@@ -144,7 +148,7 @@ class ManagementFloatingPanel extends ChangeNotifier {
     });
   }
 
-  /// The shortcut that works in any program: always the floating window.
+  /// The shortcut in another program: always the floating window.
   Future<void> toggleAnywhere() => !available
       ? Future.value()
       : _step(() => isOpen ? _raiseOrClose() : _open());

@@ -143,6 +143,23 @@ void main() {
     await close(tester);
   });
 
+  testWidgets('it says when Git could not tell about changes', (tester) async {
+    final rooms = Board(
+      closes: {'closed': false, 'working': false, 'changes': 0},
+    );
+    await _enter(tester, rooms);
+    await tester.tap(_line);
+    await settle(tester);
+    await tester.tap(_in(_list, 'Close').last);
+    await animate(tester);
+    expect(find.textContaining('Git could not tell'), findsOneWidget);
+    expect(find.textContaining('still working'), findsNothing);
+    expect(find.textContaining('Files with uncommitted'), findsNothing);
+    await tester.tap(find.text('Cancel'));
+    await animate(tester);
+    await close(tester);
+  });
+
   testWidgets('the board sorts all work and follows changes', (tester) async {
     final rooms = Board()..report('Build fixed');
     await _enter(tester, rooms);

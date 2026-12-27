@@ -199,21 +199,25 @@ class _SessionLoadingState extends State<_SessionLoading> {
       _TerminalLoadingOperation.restarting => 'Restarting terminal',
     };
     return Center(
-      child: Column(
-        mainAxisSize: .min,
-        children: <Widget>[
-          const CircularProgressIndicator(),
-          const SizedBox(height: AleraTokens.spaceMd),
-          MobileText(label, style: Theme.of(context).textTheme.bodyMedium),
-          if (elapsed >= 3) ...<Widget>[
-            const SizedBox(height: AleraTokens.spaceSm),
-            Text(
-              mobileText(context, 'Elapsed: {seconds}s', {'seconds': elapsed}),
-              style: Theme.of(context).textTheme.bodySmall
-                  ?.copyWith(color: AleraTokens.foregroundMuted),
-            ),
+      child: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: .min,
+          children: <Widget>[
+            const CircularProgressIndicator(),
+            const SizedBox(height: AleraTokens.spaceMd),
+            MobileText(label, style: Theme.of(context).textTheme.bodyMedium),
+            if (elapsed >= 3) ...<Widget>[
+              const SizedBox(height: AleraTokens.spaceSm),
+              Text(
+                mobileText(context, 'Elapsed: {seconds}s', {
+                  'seconds': elapsed,
+                }),
+                style: Theme.of(context).textTheme.bodySmall
+                    ?.copyWith(color: AleraTokens.foregroundMuted),
+              ),
+            ],
           ],
-        ],
+        ),
       ),
     );
   }
@@ -227,7 +231,7 @@ class const _SessionError({
   @override
   Widget build(BuildContext context) {
     return Center(
-      child: Padding(
+      child: SingleChildScrollView(
         padding: AleraTokens.contentPadding,
         child: Column(
           mainAxisSize: .min,

@@ -65,6 +65,10 @@ class KeybindingResolver({
       if (definition.id == excluding || !definition.availableOn(platform)) {
         continue;
       }
+      if (definition.sameKeysAs == excluding ||
+          keybindingDefinitionsById[excluding]?.sameKeysAs == definition.id) {
+        continue;
+      }
       if (effectiveChords(definition.id).contains(chord)) {
         return definition.id;
       }

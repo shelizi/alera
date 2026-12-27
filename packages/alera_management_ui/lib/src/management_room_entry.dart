@@ -7,6 +7,7 @@ import 'management_colors.dart';
 import 'management_localizations.dart';
 import 'management_markdown.dart';
 import 'management_room_question.dart';
+import 'management_room_sent.dart';
 import 'management_room_working.dart';
 import 'management_selection.dart';
 import 'management_transcript_line.dart';
@@ -14,6 +15,8 @@ import 'management_transcript_line.dart';
 /// What a person can do with an entry. Anything left out is hidden.
 typedef ManagementRoomEntryActions = ({
   VoidCallback? reply,
+  VoidCallback? undo,
+  VoidCallback? takeBack,
   VoidCallback? sendNow,
   VoidCallback? cancel,
   VoidCallback? retry,
@@ -55,6 +58,9 @@ class ManagementRoomEntry extends StatelessWidget {
     this.localFiles = false,
     this.changes,
     this.touch = false,
+    this.tools = const [],
+    this.folded = false,
+    this.onFold,
   });
   final ManagementRoomMessage message;
   final ManagementRoomEntryActions actions;
@@ -75,6 +81,13 @@ class ManagementRoomEntry extends StatelessWidget {
   /// Whether it was just looked for.
   final bool marked;
   final bool touch;
+
+  /// Buttons at the end of the heading.
+  final List<Widget> tools;
+
+  /// Whether only one line of a message to an Agent shows.
+  final bool folded;
+  final VoidCallback? onFold;
 
   /// Shown where several projects are mixed.
   final String? projectName;
@@ -101,9 +114,14 @@ class ManagementRoomEntry extends StatelessWidget {
     final kind = ManagementEntryKind.of(message);
     final buttons = [
       ('Open Chat', actions.openChat),
-      ('Open Agent', actions.offersWorker ? actions.openWorker : null),
+      (
+        'Open Agent',
+        actions.offersWorker && onFold == null ? actions.openWorker : null,
+      ),
       ('Accept', actions.accept),
       ('Stop', actions.stop),
+      ('Undo', actions.undo),
+      ('Take Back', actions.takeBack),
       ('Send Now', actions.sendNow),
       ('Cancel', actions.cancel),
       ('Retry', actions.retry),
@@ -125,7 +143,15 @@ class ManagementRoomEntry extends StatelessWidget {
         ? null
         : told?.reportsActivity == false
         ? 'Delivered, This Agent Reports No Progress'
+        : message.held
+        ? 'Sending…'
         : _deliveryLabel(message.delivery);
+    final takenBack = switch (message.takenBack) {
+      null => null,
+      ManagementRoomTakeBack.requested => 'Taking Back…',
+      ManagementRoomTakeBack.delivered => 'Asked to Ignore This',
+      ManagementRoomTakeBack.failed => 'Not Taken Back',
+    };
     final time = message.createdAt?.toLocal();
     final local = MaterialLocalizations.of(context);
     final when = time == null
@@ -140,11 +166,47 @@ class ManagementRoomEntry extends StatelessWidget {
               ),
             ),
           ].join(' ');
+    // On a phone the state of a worker needs the room beside its name.
+    final below = touch && event != null && worker != null;
+    final project = projectName == null
+        ? null
+        : Flexible(
+            flex: 2,
+            child: InkWell(
+              onTap: actions.showProject,
+              borderRadius: BorderRadius.circular(4),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 4),
+                child: Text(
+                  '# $projectName',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: muted,
+                ),
+              ),
+            ),
+          );
     final heading = [
-      if (!_mine) ...[
+      if (_mine) ...[
+        Flexible(
+          child: Padding(
+            padding: const EdgeInsets.only(right: 4),
+            child: ManagementText(
+              'You',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: theme.textTheme.labelLarge?.copyWith(
+                color: ManagementColors.mine,
+              ),
+            ),
+          ),
+        ),
+      ] else ...[
         Icon(
           message.author == ManagementRoomAuthor.bot
               ? Icons.smart_toy_outlined
+              : kind == ManagementEntryKind.progress
+              ? Icons.more_horiz
               : event == null
               ? Icons.terminal
               : managementAssignmentLook(event).$2,
@@ -169,6 +231,16 @@ class ManagementRoomEntry extends StatelessWidget {
         ),
         const SizedBox(width: 8),
       ],
+      if (kind == ManagementEntryKind.progress)
+        Flexible(
+          flex: 3,
+          child: ManagementText(
+            'Progress, Not the Result',
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: muted?.copyWith(color: ManagementColors.progress),
+          ),
+        ),
       if (event != null)
         // What happened says more than a long name or project.
         Flexible(
@@ -184,155 +256,200 @@ class ManagementRoomEntry extends StatelessWidget {
             ),
           ),
         ),
-      if (projectName case final name?)
-        Flexible(
-          flex: 2,
-          child: InkWell(
-            onTap: actions.showProject,
-            borderRadius: BorderRadius.circular(4),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 4),
-              child: Text(
-                '# $name',
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: muted,
-              ),
-            ),
-          ),
-        ),
+      if (!below) ?project,
     ];
+    // Everything about a message stands on its own ground, and in the same
+    // order for everyone: who and when, the words, then what became of it.
+    final openAgent = onFold == null || actions.openWorker == null
+        ? null
+        : managementEntryButton(
+            context,
+            icon: Icons.open_in_new,
+            label: 'Open Agent',
+            touch: touch,
+            onPressed: actions.openWorker!,
+          );
     final entry = Column(
-      crossAxisAlignment: _mine
-          ? CrossAxisAlignment.end
-          : CrossAxisAlignment.stretch,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       mainAxisSize: MainAxisSize.min,
       children: [
-        if (!_mine || projectName != null)
-          _mine
-              ? Row(mainAxisSize: MainAxisSize.min, children: heading)
-              : Row(
-                  children: [
-                    Expanded(child: Row(children: heading)),
-                    Text(when, style: muted),
-                  ],
-                ),
-        if (_quote case (final author, final text)?)
-          Padding(
-            padding: EdgeInsets.only(left: _mine ? 0 : 20, top: 4, bottom: 2),
-            child: Tooltip(
-              message: actions.showQuoted == null
-                  ? ''
-                  : managementText(context, 'Go to Original Message'),
-              child: InkWell(
-                key: ValueKey('management-quote-${message.id}'),
-                onTap: actions.showQuoted,
-                child: Container(
-                  padding: const EdgeInsets.only(left: 8),
-                  decoration: BoxDecoration(
-                    border: Border(
-                      left: BorderSide(color: colors.outline, width: 2),
-                    ),
-                  ),
+        if (folded)
+          ManagementRoomSentLine(
+            message: message,
+            when: when,
+            touch: touch,
+            state: delivery,
+            busy: busy,
+            openAgent: openAgent,
+            onOpen: onFold!,
+          )
+        else
+          ConstrainedBox(
+            constraints: ManagementEntryKind.heading(touch),
+            child: Row(
+              children: [
+                Expanded(child: Row(children: heading)),
+                const SizedBox(width: 8),
+                // Gives way in a very narrow card, unlike the buttons.
+                ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 150),
                   child: Text(
-                    [
-                      author == 'You'
-                          ? managementText(context, author)
-                          : author,
-                      text,
-                    ].where((part) => part.isNotEmpty).join(': '),
-                    maxLines: 2,
+                    when,
+                    maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: muted,
                   ),
                 ),
-              ),
+                const SizedBox(width: 4),
+                ...tools,
+                ?openAgent,
+                if (onFold case final fold?)
+                  managementFoldButton(
+                    context,
+                    open: true,
+                    touch: touch,
+                    tap: fold,
+                  ),
+              ],
             ),
           ),
-        if (event != null && worker != null)
-          Padding(
-            padding: const EdgeInsets.only(left: 20),
-            child: _toWorker(
-              context,
-              true,
-              Text(
-                [
-                  worker!.title,
-                  if (worker!.workspaceName.isNotEmpty) worker!.workspaceName,
-                ].join(' · '),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: muted?.copyWith(
-                  color: actions.openWorker == null
-                      ? null
-                      : ManagementColors.link,
+        if (!folded) ...[
+          if (_quote case (final author, final text)?)
+            Padding(
+              padding: EdgeInsets.only(left: _mine ? 0 : 20, top: 4, bottom: 2),
+              child: Tooltip(
+                message: actions.showQuoted == null
+                    ? ''
+                    : managementText(context, 'Go to Original Message'),
+                child: InkWell(
+                  key: ValueKey('management-quote-${message.id}'),
+                  onTap: actions.showQuoted,
+                  child: Container(
+                    padding: const EdgeInsets.only(left: 8),
+                    decoration: BoxDecoration(
+                      border: Border(
+                        left: BorderSide(color: colors.outline, width: 2),
+                      ),
+                    ),
+                    child: Text(
+                      [
+                        author == 'You'
+                            ? managementText(context, author)
+                            : author,
+                        text,
+                      ].where((part) => part.isNotEmpty).join(': '),
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: muted,
+                    ),
+                  ),
                 ),
               ),
             ),
-          ),
-        // The words of the question are in its card.
-        if (message.question case final asked?)
-          ManagementRoomQuestionCard(asked: asked, onAnswer: actions.answer)
-        // The start only repeats the title above.
-        else if (message.text.isNotEmpty &&
-            !(event == ManagementAssignmentState.running && worker != null))
-          _mine ? _bubble(context) : _words(context),
-        if (message.attachments.isNotEmpty)
-          Padding(
-            padding: EdgeInsets.only(left: _mine ? 0 : 20, top: 4),
-            child: ManagementAttachmentChips(
-              items: message.attachments,
-              localFiles: localFiles,
-              alignment: _mine ? WrapAlignment.end : WrapAlignment.start,
+          if (event != null && worker != null)
+            Padding(
+              padding: const EdgeInsets.only(left: 20),
+              child: Row(
+                children: [
+                  Flexible(
+                    flex: 3,
+                    child: _toWorker(
+                      context,
+                      true,
+                      Text(
+                        [
+                          worker!.title,
+                          if (worker!.workspaceName.isNotEmpty)
+                            worker!.workspaceName,
+                        ].join(' · '),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: muted?.copyWith(
+                          color: actions.openWorker == null
+                              ? null
+                              : ManagementColors.link,
+                        ),
+                      ),
+                    ),
+                  ),
+                  if (below) ?project,
+                ],
+              ),
             ),
-          ),
-        if (changes case final changes?)
-          Padding(
-            padding: const EdgeInsets.only(left: 20, top: 6),
-            child: changes,
-          ),
-        // What a Bot tells a worker is on its way like a message of the user.
-        if (message.target case final target? when !_mine)
-          Padding(
-            padding: const EdgeInsets.only(left: 20, top: 2),
-            child: _toWorker(
-              context,
-              !target.bot,
-              Text(
-                [
-                  managementText(context, 'To: {name}', {'name': target.name}),
-                  if (delivery != null) managementText(context, delivery),
-                ].join(' · '),
-                style: muted?.copyWith(
-                  color: target.bot || actions.openWorker == null
-                      ? null
-                      : ManagementColors.link,
+          // The words of the question are in its card.
+          if (message.question case final asked?)
+            ManagementRoomQuestionCard(asked: asked, onAnswer: actions.answer)
+          // The start only repeats the title above.
+          else if (message.text.isNotEmpty &&
+              !(event == ManagementAssignmentState.running && worker != null))
+            _mine ? _own(context) : _words(context),
+          if (message.attachments.isNotEmpty)
+            Padding(
+              padding: EdgeInsets.only(left: _mine ? 0 : 20, top: 4),
+              child: ManagementAttachmentChips(
+                items: message.attachments,
+                localFiles: localFiles,
+              ),
+            ),
+          if (changes case final changes?)
+            Padding(
+              padding: const EdgeInsets.only(left: 20, top: 6),
+              child: changes,
+            ),
+          // What a Bot tells a worker is on its way like a message of the user.
+          if (message.target case final target? when !_mine)
+            Padding(
+              padding: const EdgeInsets.only(left: 20, top: 2),
+              child: _toWorker(
+                context,
+                !target.bot,
+                Text(
+                  [
+                    managementText(context, 'To: {name}', {
+                      'name': target.name,
+                    }),
+                    if (delivery != null) managementText(context, delivery),
+                  ].join(' · '),
+                  style: muted?.copyWith(
+                    color:
+                        managementDeliveryTint(colors, message.delivery) ??
+                        (target.bot || actions.openWorker == null
+                            ? null
+                            : ManagementColors.link),
+                  ),
                 ),
               ),
             ),
-          ),
-        if (busy != null && !_mine)
-          Padding(padding: const EdgeInsets.only(left: 20), child: busy),
+          if (busy != null && !_mine)
+            Padding(padding: const EdgeInsets.only(left: 20), child: busy),
+        ],
         if (message.problem case final problem?)
           Padding(
             padding: const EdgeInsets.only(top: 2),
             child: ManagementText(problem, style: muted),
           ),
-        if (_mine || buttons.isNotEmpty)
+        if (_mine && (busy ?? delivery ?? takenBack) != null ||
+            buttons.isNotEmpty)
           Wrap(
             crossAxisAlignment: WrapCrossAlignment.center,
             spacing: 4,
             children: [
               if (_mine) ?busy,
-              if (_mine)
+              if (delivery case final delivery? when _mine)
                 Padding(
                   padding: const EdgeInsets.symmetric(vertical: 4),
-                  child: Text(
-                    [
-                      if (delivery != null) managementText(context, delivery),
-                      when,
-                    ].join(' · '),
-                    style: muted,
+                  child: ManagementText(delivery, style: muted),
+                ),
+              if (takenBack case final takenBack?)
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 4),
+                  child: ManagementText(
+                    takenBack,
+                    style: muted?.copyWith(
+                      color: message.takenBack == ManagementRoomTakeBack.failed
+                          ? colors.error
+                          : ManagementColors.waiting,
+                    ),
                   ),
                 ),
               for (final (label, action) in buttons)
@@ -351,9 +468,8 @@ class ManagementRoomEntry extends StatelessWidget {
           ),
       ],
     );
-    // The bubble of the user has its own ground.
-    final card = _mine ? null : kind.decoration(colors, marked: marked);
-    return AnimatedContainer(
+    final card = kind.decoration(colors, marked: marked);
+    final ground = AnimatedContainer(
       duration: const Duration(milliseconds: 200),
       padding: card == null ? EdgeInsets.zero : ManagementEntryKind.padding,
       decoration:
@@ -365,6 +481,18 @@ class ManagementRoomEntry extends StatelessWidget {
             borderRadius: BorderRadius.circular(8),
           ),
       child: entry,
+    );
+    if (!_mine) return ground;
+    // As wide as its words, at the side of the user.
+    return LayoutBuilder(
+      builder: (context, constraints) => Align(
+        alignment: Alignment.centerRight,
+        heightFactor: 1,
+        child: ConstrainedBox(
+          constraints: BoxConstraints(maxWidth: constraints.maxWidth * 0.85),
+          child: IntrinsicWidth(child: ground),
+        ),
+      ),
     );
   }
 
@@ -387,35 +515,25 @@ class ManagementRoomEntry extends StatelessWidget {
     );
   }
 
-  Widget _bubble(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
-    return LayoutBuilder(
-      builder: (context, constraints) => ConstrainedBox(
-        constraints: BoxConstraints(maxWidth: constraints.maxWidth * 0.85),
-        child: Container(
-          margin: const EdgeInsets.only(top: 2),
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-          decoration: ManagementEntryKind.mine.decoration(colors),
-          child: ManagementSelection(
-            mouseOnly: touch,
-            child: Text.rich(
+  Widget _own(BuildContext context) => Padding(
+    padding: const EdgeInsets.only(top: 2),
+    child: ManagementSelection(
+      mouseOnly: touch,
+      child: Text.rich(
+        TextSpan(
+          children: [
+            if (message.target case final target?)
               TextSpan(
-                children: [
-                  if (message.target case final target?)
-                    TextSpan(
-                      text: '@${target.name} ',
-                      style: const TextStyle(color: ManagementColors.link),
-                    ),
-                  TextSpan(text: message.text),
-                ],
+                text: '@${target.name} ',
+                style: const TextStyle(color: ManagementColors.link),
               ),
-              style: managementBody(context),
-            ),
-          ),
+            TextSpan(text: message.text),
+          ],
         ),
+        style: managementBody(context),
       ),
-    );
-  }
+    ),
+  );
 
   Widget _words(BuildContext context) => Padding(
     padding: const EdgeInsets.only(left: 20, top: 2),

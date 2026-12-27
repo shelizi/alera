@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import 'management_localizations.dart';
+import 'management_room_sent.dart';
 import 'management_selection.dart';
 import 'management_swipe_to_reply.dart';
 import 'management_transcript_line.dart';
@@ -18,9 +19,10 @@ class ManagementRoomMessageMenu extends StatelessWidget {
     required this.touch,
     required this.reply,
     this.showRelations,
+    this.takeBack,
     this.pinned = false,
     this.pin,
-    required this.child,
+    required this.builder,
   });
   final String text;
   final bool touch;
@@ -29,10 +31,16 @@ class ManagementRoomMessageMenu extends StatelessWidget {
   /// Shows what it belongs to. Null for an older Host.
   final VoidCallback? showRelations;
 
+  /// Asks its reader to ignore it.
+  final VoidCallback? takeBack;
+
   /// Pins it, or removes the pin when it is [pinned].
   final VoidCallback? pin;
   final bool pinned;
-  final Widget child;
+
+  /// Gets the buttons, which belong inside of the entry, so nobody takes them
+  /// for those of its neighbor.
+  final Widget Function(List<Widget> tools) builder;
 
   /// What is marked in this entry. The menu takes the place of the one that
   /// the text itself would show.
@@ -109,6 +117,7 @@ class ManagementRoomMessageMenu extends StatelessWidget {
         item(Icons.text_fields, 'Select Text', () => _select(context, words)),
       if (showRelations case final show?)
         item(Icons.account_tree_outlined, 'Show Related Messages', show),
+      if (takeBack case final back?) item(Icons.undo, 'Take Back', back),
       if (pin case final pin?)
         item(
           Icons.push_pin_outlined,
@@ -130,19 +139,13 @@ class ManagementRoomMessageMenu extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final size = touch ? 40.0 : 28.0;
     Widget button(IconData icon, String label, VoidCallback action) =>
-        IconButton(
-          tooltip: managementText(context, label),
+        managementEntryButton(
+          context,
+          icon: icon,
+          label: label,
+          touch: touch,
           onPressed: action,
-          iconSize: 14,
-          padding: EdgeInsets.zero,
-          constraints: BoxConstraints.tightFor(width: size, height: size),
-          style: IconButton.styleFrom(
-            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-            foregroundColor: Theme.of(context).colorScheme.onSurfaceVariant,
-          ),
-          icon: Icon(icon),
         );
     final entry = RawGestureDetector(
       behavior: HitTestBehavior.translucent,
@@ -169,15 +172,11 @@ class ManagementRoomMessageMenu extends StatelessWidget {
                         recognizer.onClick = (at) => _open(context, at),
                   ),
             },
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Expanded(child: child),
-          if (text.trim().isNotEmpty)
-            button(Icons.copy, 'Copy message', () => copy(text.trim())),
-          if (reply case final reply?) button(Icons.reply, 'Reply', reply),
-        ],
-      ),
+      child: builder([
+        if (text.trim().isNotEmpty)
+          button(Icons.copy, 'Copy message', () => copy(text.trim())),
+        if (reply case final reply?) button(Icons.reply, 'Reply', reply),
+      ]),
     );
     return touch ? ManagementSwipeToReply(onReply: reply, child: entry) : entry;
   }

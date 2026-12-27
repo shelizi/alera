@@ -11,7 +11,9 @@ import 'management_lead_pill.dart';
 import 'management_lead_settings.dart';
 import 'management_localizations.dart';
 import 'management_next_message.dart';
+import 'management_picture_paste.dart';
 import 'management_recall.dart';
+import 'management_room_sent.dart';
 import 'management_room_approval.dart';
 import 'management_room_board.dart';
 import 'management_room_changes_card.dart';
@@ -55,6 +57,7 @@ class ManagementRoomView extends StatefulWidget {
     this.agentIcon,
     this.pickFiles,
     this.pastedFiles,
+    this.hasPastedFiles,
     this.composerBuilder,
   });
   final ManagementRoomsController controller;
@@ -76,6 +79,9 @@ class ManagementRoomView extends StatefulWidget {
   final Widget Function(String provider, double size)? agentIcon;
   final Future<List<ManagementAttachment>> Function()? pickFiles;
   final Future<List<ManagementAttachment>> Function()? pastedFiles;
+
+  /// As in the platform of the chat.
+  final Future<bool> Function()? hasPastedFiles;
   final ManagementComposerBuilder? composerBuilder;
 
   @override
@@ -579,6 +585,7 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
         ManagementRoomWork.bot(
           name: name,
           title: title,
+          asks: lead?.id == id ? lead?.approval?.title : null,
           actions: (
             stop: _stopOf(id),
             close: null,
@@ -624,6 +631,41 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
     }
   }
 
+  bool _takesBack(ManagementRoomMessage message) =>
+      _mine(message) &&
+      message.takenBack == null &&
+      _rooms.offers('recall') &&
+      const {
+        ManagementRoomDelivery.answering,
+        ManagementRoomDelivery.delivered,
+        ManagementRoomDelivery.answered,
+        ManagementRoomDelivery.interrupted,
+        ManagementRoomDelivery.uncertain,
+      }.contains(message.delivery);
+
+  /// Brings the words back into the composer, before those written since.
+  Future<void> _undo(ManagementRoomMessage message) async {
+    final (undone, made) = await _rooms.undo(message);
+    if (!undone || !mounted) return;
+    final since = _draft.text;
+    final text = [message.text, if (since.trim().isNotEmpty) since].join('\n');
+    if (_empty) {
+      setState(() {
+        _clearRecipient();
+        _target = message.target;
+        _replyTo = _rooms.message(message.replyTo);
+        _about = message.projectId.isEmpty ? null : message.projectId;
+        _offer();
+      });
+    }
+    _files.add(made?.attachments ?? const []);
+    _draft.value = TextEditingValue(
+      text: text,
+      selection: TextSelection.collapsed(offset: message.text.length),
+    );
+    _focus.requestFocus();
+  }
+
   static bool _mine(ManagementRoomMessage message) =>
       message.author == ManagementRoomAuthor.user;
 
@@ -663,17 +705,31 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
     final outgoing = _rooms.isOutgoing(message);
     // Nothing can refer to what the Host does not have.
     final answers = control && !outgoing ? _replyTarget(message) : null;
+    final held = message.held;
+    final takesBack = control && _takesBack(message);
     return (
+      undo: control && held ? () => unawaited(_undo(message)) : null,
+      // Later it is in the menu only, where nobody presses it by mistake.
+      takeBack:
+          takesBack &&
+              const {
+                ManagementRoomDelivery.answering,
+                ManagementRoomDelivery.delivered,
+              }.contains(message.delivery)
+          ? () => unawaited(_rooms.takeBack(message))
+          : null,
       reply: answers == null ? null : () => _reply(message, answers),
       sendNow:
           control &&
+              !held &&
               message.delivery == ManagementRoomDelivery.queued &&
               target != null &&
               !target.bot &&
               told?.activity != ManagementWorkerActivity.waiting
           ? () => unawaited(_rooms.sendNow(message))
           : null,
-      cancel: control && message.delivery == ManagementRoomDelivery.queued
+      cancel:
+          control && !held && message.delivery == ManagementRoomDelivery.queued
           ? () => unawaited(_rooms.cancel(message))
           : null,
       retry:
@@ -765,6 +821,7 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
                   key: _messages,
                   controller: _rooms,
                   covered: () => _covered != null,
+                  touch: widget.touch,
                   builder: _entry,
                 ),
               ),
@@ -789,8 +846,18 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
             ),
           ),
         if (widget.canControl)
-          widget.composerBuilder?.call(context, this, _composer(context)) ??
-              _composer(context),
+          // Without a key, a line that appears above would take its place and
+          // the text field would start anew.
+          KeyedSubtree(
+            key: const Key('management-room-composer'),
+            child:
+                widget.composerBuilder?.call(
+                  context,
+                  this,
+                  _composer(context),
+                ) ??
+                _composer(context),
+          ),
       ],
     );
   }
@@ -798,14 +865,26 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
   /// Always in sight, whatever is shown.
   Widget? _approval() {
     if (!widget.canControl || !widget.canDecide) return null;
-    final asking = _rooms.approvals;
-    final item = asking.firstOrNull;
-    if (item == null) return null;
+    final asked = _rooms.asked;
+    if (asked == null) return null;
+    final key = ValueKey('management-approval-${asked.key}');
+    if (asked.lead case final lead?) {
+      final approval = lead.approval!;
+      return ManagementLeadApprovalCard(
+        key: key,
+        name: lead.name,
+        approval: approval,
+        count: asked.count,
+        touch: widget.touch,
+        onAnswer: (option) => unawaited(_rooms.decideLead(approval, option)),
+      );
+    }
+    final item = asked.worker!;
     return ManagementRoomApprovalCard(
-      key: ValueKey('management-approval-${item.approval!.id}'),
+      key: key,
       item: item,
       approval: item.approval!,
-      count: asking.length,
+      count: asked.count,
       touch: widget.touch,
       onAnswer: (allow) => unawaited(_rooms.decide(item, allow: allow)),
       onOpen: item.tabId == null || widget.openWorker == null
@@ -814,14 +893,23 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
     );
   }
 
+  /// Messages to Agents that show in full.
+  final _opened = <String>{};
+
   Widget _entry(ManagementRoomMessage message, ManagementRoomMessageLook look) {
     final actions = _actions(message, look.newest);
+    final folds = managementRoomFolds(message);
+    // Whoever looks for it wants to read it.
+    if (folds && look.marked) _opened.add(message.id);
     return ManagementRoomMessageMenu(
       text: message.text,
       touch: widget.touch,
       reply: actions.reply,
       showRelations: _rooms.showsRelations && !_rooms.isOutgoing(message)
           ? () => unawaited(_showRelations(message.id))
+          : null,
+      takeBack: widget.canControl && _takesBack(message)
+          ? () => unawaited(_rooms.takeBack(message))
           : null,
       pinned: _rooms.isPinned(message.id),
       pin:
@@ -832,29 +920,36 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
               _rooms.pin(message.id, pinned: !_rooms.isPinned(message.id)),
             )
           : null,
-      child: ManagementRoomEntry(
-        message: message,
-        worker: _rooms.worker(message.assignmentId),
-        answers: _rooms.message(message.replyTo),
-        projectName: _rooms.showsAll
-            ? _rooms.ofProject(message.projectId)?.name
-            : null,
-        actions: actions,
-        told: look.open ? _rooms.worker(message.target?.id) : null,
-        marked: look.marked,
-        touch: widget.touch,
-        localFiles: !widget.touch,
-        changes: switch (message.changes) {
-          final changes? when _rooms.offers('changes') =>
-            ManagementRoomChangesCard(
-              messageId: message.id,
-              changes: changes,
-              diffs: _diffs,
-              touch: widget.touch,
-              load: (file) => _rooms.changeOf(message.id, file),
-            ),
-          _ => null,
-        },
+      builder: (tools) => ManagementRoomFold(
+        id: message.id,
+        opened: _opened,
+        builder: (open, toggle) => ManagementRoomEntry(
+          message: message,
+          tools: tools,
+          folded: folds && !open,
+          onFold: folds ? toggle : null,
+          worker: _rooms.worker(message.assignmentId),
+          answers: _rooms.message(message.replyTo),
+          projectName: _rooms.showsAll
+              ? _rooms.ofProject(message.projectId)?.name
+              : null,
+          actions: actions,
+          told: look.open ? _rooms.worker(message.target?.id) : null,
+          marked: look.marked,
+          touch: widget.touch,
+          localFiles: !widget.touch,
+          changes: switch (message.changes) {
+            final changes? when _rooms.offers('changes') =>
+              ManagementRoomChangesCard(
+                messageId: message.id,
+                changes: changes,
+                diffs: _diffs,
+                touch: widget.touch,
+                load: (file) => _rooms.changeOf(message.id, file),
+              ),
+            _ => null,
+          },
+        ),
       ),
     );
   }
@@ -1001,12 +1096,10 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
                 'Board',
               ),
             if (_rooms.showsLive case final live? when widget.canControl)
-              PopupMenuButton<bool>(
+              PopupMenuButton<VoidCallback>(
                 key: const Key('management-room-replies'),
                 tooltip: managementText(context, 'How Replies Appear'),
-                initialValue: live,
-                onSelected: (live) =>
-                    unawaited(_rooms.setShowsLive(live: live)),
+                onSelected: (change) => change(),
                 itemBuilder: (context) => [
                   for (final (value, title, detail) in [
                     (
@@ -1020,8 +1113,9 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
                       'Everything an Agent says appears while it works.',
                     ),
                   ])
-                    PopupMenuItem(
-                      value: value,
+                    CheckedPopupMenuItem(
+                      checked: value == live,
+                      value: () => unawaited(_rooms.setShowsLive(live: value)),
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         mainAxisSize: MainAxisSize.min,
@@ -1036,6 +1130,28 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
                         ],
                       ),
                     ),
+                  if (_rooms.undoes case final undoes?) ...[
+                    const PopupMenuDivider(),
+                    CheckedPopupMenuItem(
+                      key: const Key('management-room-undo'),
+                      checked: undoes,
+                      value: () =>
+                          unawaited(_rooms.setUndoes(enabled: !undoes)),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          const ManagementText('Undo Sending'),
+                          ManagementText(
+                            'A message waits 3 seconds before it leaves.',
+                            style: theme.textTheme.bodySmall?.copyWith(
+                              color: theme.colorScheme.onSurfaceVariant,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
                 ],
                 child: Padding(
                   padding: const EdgeInsets.all(6),
@@ -1314,6 +1430,10 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
                       minLines: 1,
                       maxLines: widget.touch ? 6 : 10,
                       style: managementBody(context),
+                      contentInsertionConfiguration: _pastesPictures
+                          ? managementPictureInsertion(_takeFiles)
+                          : null,
+                      contextMenuBuilder: _pasteMenu,
                       decoration: InputDecoration(
                         hintText:
                             _suggestion ??
@@ -1352,10 +1472,37 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
     final files = widget.pastedFiles;
     if (files == null || !_takesFiles) return field;
     return Actions(
-      actions: {PasteTextIntent: ManagementPasteFilesAction(files, attach)},
+      actions: {
+        PasteTextIntent: ManagementPasteFilesAction(
+          files,
+          attach,
+          failed: _pastesPictures
+              ? (error) => _takeFiles(() => Future.error(error))
+              : null,
+        ),
+      },
       child: field,
     );
   }
+
+  bool get _pastesPictures =>
+      widget.hasPastedFiles != null &&
+      widget.pastedFiles != null &&
+      _takesFiles;
+
+  void _takeFiles(Future<List<ManagementAttachment>> Function() choose) {
+    if (_takesFiles) unawaited(_files.pick(choose));
+  }
+
+  Widget _pasteMenu(BuildContext context, EditableTextState field) =>
+      _pastesPictures
+      ? ManagementPasteMenu(
+          field: field,
+          hasFiles: widget.hasPastedFiles!,
+          files: widget.pastedFiles!,
+          take: _takeFiles,
+        )
+      : managementTextMenu(field);
 
   Widget? _attachButton(BuildContext context) {
     final pick = widget.pickFiles;

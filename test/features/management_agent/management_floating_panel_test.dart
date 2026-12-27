@@ -74,7 +74,7 @@ void main() {
       expect(store.choice.floats, isFalse);
     });
 
-    test('Mod+Shift+M opens it where it was last', () async {
+    test('the shortcut in Alera opens it where it was last', () async {
       final floating = panel();
       await floating.toggle();
       expect(dock.isOpen, isTrue);
@@ -103,6 +103,17 @@ void main() {
       expect(host.focused, isTrue);
       await floating.toggleAnywhere();
       expect(host.log, ['open', 'focus', 'return', 'close']);
+    });
+
+    test('one press means where Alera is', () async {
+      final floating = panel();
+      // The same keys, reported by Windows with Alera in front.
+      await floating.shortcutPressed(inAlera: true);
+      expect(dock.isOpen, isTrue);
+      expect(floating.isOpen, isFalse);
+      await floating.shortcutPressed(inAlera: false);
+      expect(dock.isOpen, isFalse);
+      expect(floating.isOpen, isTrue);
     });
 
     test('two quick presses open and close it', () async {
@@ -282,7 +293,7 @@ void main() {
     });
   });
 
-  test('only Windows has the shortcut, and no window matches it', () {
+  test('the same keys open it in Alera and in any program', () {
     const id = KeyboardActionId.toggleManagementAgentAnywhere;
     final definition = keybindingDefinitionsById[id]!;
     for (final platform in KeyboardPlatform.values) {
@@ -294,16 +305,35 @@ void main() {
       expect(definition.availableOn(platform), windows);
       expect(resolver.effectiveChords(id), windows ? hasLength(1) : isEmpty);
       expect(
-        resolver.resolveAction(
-          const KeyDownEvent(
-            physicalKey: PhysicalKeyboardKey.keyM,
-            logicalKey: LogicalKeyboardKey.keyM,
-            timeStamp: Duration.zero,
-          ),
-          const KeyModifierState(control: true, alt: true),
-        ),
-        isNull,
+        resolver
+            .resolveAction(
+              const KeyDownEvent(
+                physicalKey: PhysicalKeyboardKey.keyM,
+                logicalKey: LogicalKeyboardKey.keyM,
+                timeStamp: Duration.zero,
+              ),
+              const KeyModifierState(control: true, alt: true),
+            )
+            ?.id,
+        KeyboardActionId.toggleManagementAgent,
       );
+      for (final one in [id, KeyboardActionId.toggleManagementAgent]) {
+        for (final chord in resolver.effectiveChords(one)) {
+          expect(resolver.findConflict(chord, excluding: one), isNull);
+          expect(
+            resolver.findConflict(chord, excluding: .toggleSidebar),
+            isNotNull,
+          );
+        }
+      }
     }
+    // Command+Option+M minimizes every window of macOS.
+    expect(
+      KeybindingResolver(
+        settings: KeyboardShortcutSettings.defaults,
+        platform: .macos,
+      ).effectiveChords(.toggleManagementAgent).single,
+      _chord('Ctrl+Alt+M'),
+    );
   });
 }

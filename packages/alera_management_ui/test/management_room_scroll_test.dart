@@ -266,7 +266,7 @@ void main() {
     final finger = await tester.startGesture(
       tester.getCenter(find.byType(ManagementChatScrollView).first),
     );
-    for (var i = 0; i < 20; i++) {
+    for (var i = 0; i < 22; i++) {
       await finger.moveBy(const Offset(0, 25));
       await tester.pump(const Duration(milliseconds: 16));
     }

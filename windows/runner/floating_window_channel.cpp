@@ -50,8 +50,14 @@ void FloatingWindowChannel::Destroy() {
 }
 
 bool FloatingWindowChannel::HandleMessage(UINT message, WPARAM wparam) {
+  // Sent to every window of the program, whichever of them is activated.
+  if (message == WM_ACTIVATEAPP) shortcut_.SetInFront(wparam != FALSE);
   if (!shortcut_.IsPress(message, wparam)) return false;
-  if (channel_) channel_->InvokeMethod("shortcutPressed", nullptr);
+  if (channel_) {
+    channel_->InvokeMethod(
+        "shortcutPressed",
+        std::make_unique<EncodableValue>(IsOwnWindowInFront()));
+  }
   return true;
 }
 
@@ -63,11 +69,13 @@ void FloatingWindowChannel::Handle(
 
   if (method == "registerShortcut") {
     const auto key = Number(values, "key");
-    result->Success(EncodableValue(
+    const bool held =
         key && shortcut_.Hold(
                    main_window_,
                    static_cast<UINT>(Number(values, "modifiers").value_or(0)),
-                   static_cast<UINT>(*key))));
+                   static_cast<UINT>(*key));
+    shortcut_.SetInFront(IsOwnWindowInFront());
+    result->Success(EncodableValue(held));
     return;
   }
   if (method == "releaseShortcut") {

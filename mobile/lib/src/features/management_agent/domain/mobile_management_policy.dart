@@ -21,6 +21,7 @@ const mobileManagementReads = {
   'roomChangeDiff',
   'searchRoomMessages',
   'toolDetail',
+  'attachmentContent',
 };
 const mobileManagementReviews = {'permission', 'actionDecision'};
 const mobileManagementControls = {

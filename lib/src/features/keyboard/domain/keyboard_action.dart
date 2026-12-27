@@ -133,6 +133,7 @@ class const KeybindingDefinition({
   this.searchKeywords = const <String>[],
   this.allowInTerminal = false,
   this.systemWide = false,
+  this.sameKeysAs,
 }) {
   final KeyboardActionId id;
   final String label;
@@ -147,6 +148,10 @@ class const KeybindingDefinition({
   /// Whether Windows itself reports this shortcut, in whichever program the
   /// keyboard is. Other platforms have none.
   final bool systemWide;
+
+  /// The action that these keys mean in a window of Alera. Both may have the
+  /// same ones, because a press only ever reaches one of them.
+  final KeyboardActionId? sameKeysAs;
 
   bool availableOn(KeyboardPlatform platform) =>
       !systemWide || platform == KeyboardPlatform.windows;
@@ -214,7 +219,12 @@ const List<KeybindingDefinition> keybindingDefinitions = <KeybindingDefinition>[
     label: 'Toggle Management Agent',
     group: .global,
     description: 'Open or close the management agent.',
-    defaultBindings: .uniform(<String>['Mod+Shift+M']),
+    // On macOS, Command+Option+M minimizes every window.
+    defaultBindings: PlatformBindings(
+      macos: <String>['Ctrl+Alt+M'],
+      windows: <String>['Mod+Alt+M'],
+      linux: <String>['Mod+Alt+M'],
+    ),
     searchKeywords: <String>['bot', 'chat', 'lead', 'group chat'],
     allowInTerminal: true,
   ),
@@ -232,6 +242,7 @@ const List<KeybindingDefinition> keybindingDefinitions = <KeybindingDefinition>[
     ),
     searchKeywords: <String>['bot', 'chat', 'window', 'on top'],
     systemWide: true,
+    sameKeysAs: .toggleManagementAgent,
   ),
   KeybindingDefinition(
     id: .createWorkspace,

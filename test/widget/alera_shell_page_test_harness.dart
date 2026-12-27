@@ -57,10 +57,9 @@ class _ShellTestWorkbenchController(
     required Project project,
     required Workspace workspace,
   }) async {
-    state = state.copyWith(
-      activeProjectId: project.id,
-      activeWorkspaceId: workspace.id,
-    );
+    state = state
+        .copyWith(activeProjectId: project.id, activeWorkspaceId: workspace.id)
+        .shown();
   }
 
   @override
@@ -85,18 +84,20 @@ class _ShellTestWorkbenchController(
   void setActiveTab({required String workspaceId, required String tabId}) {
     final layout = state.layoutFor(workspaceId);
     final groupId = layout?.groupIdForTab(tabId);
-    state = state.copyWith(
-      activeWorkspaceId: workspaceId,
-      activeTabIdByWorkspace: <String, String>{
-        ...state.activeTabIdByWorkspace,
-        workspaceId: tabId,
-      },
-      layoutByWorkspace: <String, WorkbenchLayout>{
-        ...state.layoutByWorkspace,
-        if (layout != null && groupId != null)
-          workspaceId: layout.setActiveTab(groupId: groupId, tabId: tabId),
-      },
-    );
+    state = state
+        .copyWith(
+          activeWorkspaceId: workspaceId,
+          activeTabIdByWorkspace: <String, String>{
+            ...state.activeTabIdByWorkspace,
+            workspaceId: tabId,
+          },
+          layoutByWorkspace: <String, WorkbenchLayout>{
+            ...state.layoutByWorkspace,
+            if (layout != null && groupId != null)
+              workspaceId: layout.setActiveTab(groupId: groupId, tabId: tabId),
+          },
+        )
+        .shown();
   }
 
   @override
@@ -543,6 +544,7 @@ class _ShellTestWorkbenchController(
           workspaceId: layout.setActiveTab(groupId: groupId, tabId: tabId),
       },
     );
+    state = state.shown();
   }
 
   int _nextPaneIndex = 1;

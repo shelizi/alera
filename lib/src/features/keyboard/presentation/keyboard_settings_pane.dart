@@ -182,7 +182,7 @@ class _KeyboardSettingsPaneState extends ConsumerState<KeyboardSettingsPane> {
   String? _refused(KeybindingDefinition definition) {
     if (!definition.systemWide) return null;
     return switch (ref.watch(managementAnywhereStateProvider)) {
-      .taken => 'Used by another program or the other Alera app.',
+      .taken => 'Used by another program or the other Alera app. It still works in Alera.',
       .unsupported => 'Windows cannot use this shortcut.',
       .off || .working => null,
     };

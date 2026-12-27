@@ -239,6 +239,7 @@ class Rooms {
     Future<bool> Function(ManagementAssignment worker)? openWorker,
     Future<List<ManagementAttachment>> Function()? pickFiles,
     Future<List<ManagementAttachment>> Function()? pastedFiles,
+    Future<bool> Function()? hasPastedFiles,
     double? width,
   }) => MaterialApp(
     home: Scaffold(
@@ -265,6 +266,7 @@ class Rooms {
             openWorker: openWorker,
             pickFiles: pickFiles,
             pastedFiles: pastedFiles,
+            hasPastedFiles: hasPastedFiles,
           ),
         ),
       ),
@@ -368,15 +370,102 @@ void main() {
     await settle(tester);
     expect(find.textContaining('The Terminal of this worker'), findsOneWidget);
     there = true;
-    await tester.tap(find.text('Codex').first);
+    // What a Bot told it is one line, which has the way to it too.
+    expect(find.text('To: Codex'), findsNothing);
+    await tester.tap(find.byIcon(Icons.open_in_new));
     await settle(tester);
     expect(find.textContaining('The Terminal of this worker'), findsNothing);
+    await tester.tap(find.text('Check again'));
+    await tester.pump();
     await tester.tap(find.text('To: Codex').first);
     // Buttons stay at the newest report and at an own message.
     expect(find.text('Open Agent'), findsNWidgets(2));
     await tester.tap(find.text('Open Agent').last);
     await settle(tester);
     expect(opened, ['tab', 'tab', 'tab', 'tab']);
+    await close(tester);
+  });
+
+  testWidgets('what a Bot tells an Agent is one line at first', (tester) async {
+    final target = {'kind': 'assignment', 'id': worker, 'name': 'Codex'};
+    const words = 'Fix the login\n\nThe second paragraph';
+    final rooms = Rooms();
+    void tell(String text, String delivery, {String? problem}) => rooms.say(
+      text,
+      more: {
+        'author': 'bot',
+        'authorName': 'Scout',
+        'target': target,
+        'delivery': delivery,
+        'problem': problem,
+      },
+    );
+    rooms.report('First try');
+    tell(words, 'delivered');
+    tell('Lost words', 'failed', problem: 'The Terminal is gone.');
+    tell('Who knows', 'uncertain');
+    await tester.pumpWidget(rooms.panel(openWorker: (_) async => true));
+    await settle(tester);
+    await tester.tap(find.byKey(entrance));
+    await settle(tester);
+    expect(find.text('Fix the login'), findsOneWidget);
+    expect(find.textContaining('second paragraph'), findsNothing);
+    expect(find.text('Delivered'), findsOneWidget);
+    // What went wrong shows without opening it.
+    Color? color(String text) =>
+        tester.widget<Text>(find.text(text)).style?.color;
+    expect(color('Not Sent'), isNot(color('Delivered')));
+    expect(color('State Unknown'), ManagementColors.waiting);
+    expect(find.text('The Terminal is gone.'), findsOneWidget);
+
+    await tester.tap(find.text('Fix the login'));
+    await settle(tester);
+    expect(find.textContaining('second paragraph'), findsOneWidget);
+    expect(find.text('Lost words'), findsOneWidget);
+    // It stays open when something new arrives.
+    rooms.report('Second try');
+    await settle(tester);
+    expect(find.textContaining('second paragraph'), findsOneWidget);
+    await tester.tap(find.byTooltip('Hide Message'));
+    await settle(tester);
+    expect(find.textContaining('second paragraph'), findsNothing);
+    await close(tester);
+  });
+
+  testWidgets('what an Agent says on the way differs from its report', (
+    tester,
+  ) async {
+    final rooms = Rooms()
+      ..host.memory.selectedRoom = ''
+      ..say(
+        'The tests run, then I commit.',
+        more: {
+          'author': 'worker',
+          'authorId': worker,
+          'authorName': 'Codex',
+          'assignmentId': worker,
+        },
+      )
+      ..report('All done.');
+    await tester.pumpWidget(rooms.panel());
+    await settle(tester);
+    // All of it shows, without a click.
+    expect(find.text('The tests run, then I commit.'), findsOneWidget);
+    expect(find.text('Progress, Not the Result'), findsOneWidget);
+    Color? ground(String words) =>
+        (tester
+                    .widget<AnimatedContainer>(
+                      find
+                          .ancestor(
+                            of: find.text(words),
+                            matching: find.byType(AnimatedContainer),
+                          )
+                          .first,
+                    )
+                    .decoration
+                as BoxDecoration?)
+            ?.color;
+    expect(ground('The tests run, then I commit.'), isNot(ground('All done.')));
     await close(tester);
   });
 
@@ -1072,6 +1161,10 @@ void main() {
         },
       );
     await openRoom(tester, rooms);
+    expect(find.text('Codex'), findsOneWidget);
+    expect(find.text('Queued'), findsOneWidget);
+    await tester.tap(find.text('Add a test'));
+    await tester.pump();
     expect(find.text('To: Codex · Queued'), findsOneWidget);
     await close(tester);
   });

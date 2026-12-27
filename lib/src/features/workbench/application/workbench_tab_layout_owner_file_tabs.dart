@@ -507,7 +507,7 @@ extension WorkbenchTabLayoutOwnerFileTabs on WorkbenchTabLayoutOwner {
             applyLayout: (layout) =>
                 applyWorkspaceLayout(layout, persist: true),
           );
-      _host.emitState(_host.readState().copyWith(error: null));
+      _host.emitState(_host.readState().copyWith(error: null).shown());
       return result.tab;
     } catch (error) {
       _host.emitState(_host.readState().copyWith(error: error.toString()));

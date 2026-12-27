@@ -257,7 +257,7 @@ final class ManagementAnywhereShortcutProvider
 }
 
 String _$managementAnywhereShortcutHash() =>
-    r'25100cb9cab4398256be4dec8943b0981595f0ab';
+    r'36ba23f2e4f5d0420d62f234374fa465d77c9962';
 
 /// What the settings say beside the shortcut.
 

@@ -111,7 +111,7 @@ final class WorkbenchSelectionOwner {
             state: _host.readState(),
             project: project,
             workspace: workspace,
-          ),
+          ).shown(),
         );
         _host.workspaceActivityRecorder.recordActivity(
           workspace.id,
@@ -156,7 +156,10 @@ final class WorkbenchSelectionOwner {
     ++_tabSelectionGeneration;
     ++_sourceControlFocusGeneration;
     _host.emitState(
-      activateWorkbenchProject(state: _host.readState(), project: project),
+      activateWorkbenchProject(
+        state: _host.readState(),
+        project: project,
+      ).shown(),
     );
   }
 
@@ -204,6 +207,7 @@ final class WorkbenchSelectionOwner {
       tabId: tabId,
       groupId: groupId,
     );
+    _host.emitState(_host.readState().shown());
   }
 
   Future<void> goBack() async {
@@ -262,6 +266,7 @@ final class WorkbenchSelectionOwner {
       tabId: tabId,
       groupId: groupId,
     );
+    _host.emitState(_host.readState().shown());
   }
 
   void setActiveWorkspaceTab({
@@ -274,6 +279,7 @@ final class WorkbenchSelectionOwner {
       groupId: groupId,
       tabId: tabId,
     );
+    _host.emitState(_host.readState().shown());
   }
 
   /// Promotes [groupId] to the workspace's active group when a pane in it

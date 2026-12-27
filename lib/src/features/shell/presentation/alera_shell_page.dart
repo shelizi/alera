@@ -80,6 +80,7 @@ import 'package:alera/src/features/workbench/application/terminal_driver_presenc
 import 'package:alera/src/features/workbench/presentation/local_branch_deletion.dart';
 import 'package:alera/src/features/workbench/presentation/mobile_driver_overlay.dart';
 import 'package:alera/src/features/workbench/presentation/workbench_close_confirmation.dart';
+import 'package:alera/src/features/workbench/presentation/workbench_cover_scope.dart';
 import 'package:alera/src/features/workbench/presentation/workspace_workbench_view.dart';
 import 'package:alera/src/shared/infra/git/git_providers.dart';
 import 'package:alera/src/shared/infra/git/git_remote.dart';
