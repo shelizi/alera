@@ -31,6 +31,7 @@ mod chat_content;
 #[cfg(all(test, windows, feature = "kit-interaction-smoke"))]
 mod chat_features_smoke;
 mod chat_files;
+mod chat_list;
 mod chat_find;
 #[cfg(all(test, windows, feature = "kit-interaction-smoke"))]
 mod chat_host_smoke;
@@ -73,6 +74,8 @@ mod rooms_view;
 mod rooms_working;
 #[cfg(all(test, windows, feature = "kit-interaction-smoke"))]
 mod rooms_smoke;
+#[cfg(all(test, windows, feature = "kit-interaction-smoke"))]
+mod rooms_scroll_smoke;
 #[cfg(all(test, windows, feature = "kit-interaction-smoke"))]
 mod rooms_tools_smoke;
 mod selectable_text;
@@ -1848,28 +1851,8 @@ impl NativeManagementPanel {
                 range: 0..0,
                 layout: footer,
             });
-            let anchor = local.history_list.logical_scroll_top();
-            let following = local.history_list.is_following_tail();
-            let change = management_center::reconcile_management_history(
-                &local.history_rows,
-                &next,
-                anchor.item_ix,
-            );
-            let order_changed = !change.old_range.is_empty() || change.new_count != 0;
-            if order_changed {
-                local
-                    .history_list
-                    .splice(change.old_range, change.new_count);
-            }
-            if order_changed && !following {
-                if let Some((item_ix, exact)) = change.anchor {
-                    local.history_list.scroll_to(gpui::ListOffset {
-                        item_ix,
-                        offset_in_item: if exact { anchor.offset_in_item } else { px(0.) },
-                    });
-                }
-            }
-            changed.extend(change.remeasure);
+            let list = &local.history_list;
+            changed.extend(chat_list::keep_place(list, &local.history_rows, &next));
             local.history_rows = next;
             local.history_revision = Some(self.history_revision);
             // Old dirty indices may have shifted; the new projection already
@@ -1900,15 +1883,8 @@ impl NativeManagementPanel {
             // thousands of separate sum-tree edits on a locale change.
             local.remeasure_history(0..local.history_rows.len());
         } else {
-            // Adjacent changed rows need only one native list update.
-            let mut iter = changed.into_iter().peekable();
-            while let Some(start) = iter.next() {
-                let mut end = start + 1;
-                while iter.peek() == Some(&end) {
-                    iter.next();
-                    end += 1;
-                }
-                local.remeasure_history(start..end);
+            for rows in chat_list::adjacent(changed) {
+                local.remeasure_history(rows);
             }
         }
     }

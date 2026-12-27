@@ -35,16 +35,6 @@ fn management_rooms_keep_older_messages_when_the_newest_are_read_again() {
 }
 
 #[test]
-fn management_rooms_lay_out_only_what_changed() {
-    assert_eq!(changed_rows(&[1, 2, 3], &[1, 2, 3]), (3..3, 0));
-    assert_eq!(changed_rows(&[1, 2], &[1, 2, 3]), (2..2, 1));
-    assert_eq!(changed_rows(&[3, 4], &[1, 2, 3, 4]), (0..0, 2));
-    assert_eq!(changed_rows(&[1, 2, 3], &[1, 9, 3]), (1..2, 1));
-    assert_eq!(changed_rows(&[1, 1], &[1]), (1..2, 0));
-    assert_eq!(changed_rows(&[], &[1]), (0..0, 1));
-}
-
-#[test]
 fn management_rooms_repeat_only_the_same_message() {
     let draft = |id: &str, text: &str| RoomDraft {
         id: id.into(),

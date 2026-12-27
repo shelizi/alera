@@ -9,14 +9,14 @@ use alera_gpui_desktop::{
 };
 use std::cell::RefCell;
 
-const BOT: &str = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
+pub(super) const BOT: &str = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
 
 thread_local! {
     static OPENED: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
 }
 
 /// Shows the group chat of all projects with these workers.
-fn show_room(panel: &mut NativeManagementPanel, room: Value, cx: &mut Context<NativeManagementPanel>) {
+pub(super) fn show_room(panel: &mut NativeManagementPanel, room: Value, cx: &mut Context<NativeManagementPanel>) {
     panel.center = false;
     panel.expanded = true;
     panel.bots.profiles = vec![BotProfile {
@@ -29,7 +29,7 @@ fn show_room(panel: &mut NativeManagementPanel, room: Value, cx: &mut Context<Na
 }
 
 /// The answer of the Host to one look.
-fn take(
+pub(super) fn take(
     panel: &mut NativeManagementPanel,
     room: Value,
     page: RoomPage,

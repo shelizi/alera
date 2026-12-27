@@ -3,49 +3,16 @@ use super::{chat_sending::SubmitRoute, transcript_view::column, *};
 use gpui_kit::component::input::{Escape, IndentInline, MoveDown, MoveUp, Paste};
 
 impl NativeManagementPanel {
-    /// Shown only to someone who scrolled up to read.
     pub(super) fn jump_button(&self, id: &str, cx: &mut Context<Self>) -> Option<gpui::Div> {
         let list = &self.local.get(id)?.history_list;
-        // The end is unknown while rows above or below were never measured.
-        if list.is_following_tail() || list.is_scrolled_to_end() == Some(true) {
-            return None;
-        }
         let target = id.to_owned();
-        Some(
-            div()
-                .absolute()
-                .bottom(px(12.))
-                .left_0()
-                .right_0()
-                .flex()
-                .justify_center()
-                .child(
-                    div()
-                        .rounded_full()
-                        .bg(rgb(ELEVATED))
-                        .border_1()
-                        .border_color(rgb(BORDER_ACTIVE))
-                        .shadow_md()
-                        .child(
-                            icon_button(
-                                "management-latest",
-                                UiIcon::ArrowDown,
-                                chat_text(self.locale, "Jump to Latest Message"),
-                                false,
-                            )
-                            .size(px(30.))
-                            .rounded(px(15.))
-                            .on_click(cx.listener(
-                                move |panel, _, _, cx| {
-                                    if panel.selected.as_deref() == Some(target.as_str()) {
-                                        panel.follow = true;
-                                        cx.notify();
-                                    }
-                                },
-                            )),
-                        ),
-                ),
-        )
+        let jump = cx.listener(move |panel, _: &gpui::ClickEvent, _, cx| {
+            if panel.selected.as_deref() == Some(target.as_str()) {
+                panel.follow = true;
+                cx.notify();
+            }
+        });
+        chat_list::jump_button(self.locale, list, None, jump)
     }
 
     fn primary_button(

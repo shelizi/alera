@@ -1,7 +1,7 @@
 //! How the group chat looks: its header, entries and composer.
 use super::{
     center_tabs::BotChatEvent, markdown_view::markdown_blocks, rooms::NOT_SENT,
-    rooms_kinds::EntryKind, selectable_text::selectable, transcript_view::column, *,
+    chat_list::{at_end, jump_button}, rooms_kinds::EntryKind, selectable_text::selectable, transcript_view::column, *,
 };
 use alera_gpui_desktop::{
     management_bot_schedules::local_time,
@@ -18,7 +18,7 @@ const ON_ITS_WAY: &str = "The message is already on its way.";
 const NOT_INTERRUPTED: &str = "The worker could not be interrupted. Its state may have changed.";
 
 /// The color of links in what an Agent writes.
-const LINK: u32 = 0x8bb5ed;
+pub(super) const LINK: u32 = 0x8bb5ed;
 
 fn first_line(text: &str) -> String {
     text.trim().lines().next().unwrap_or_default().to_owned()
@@ -152,12 +152,32 @@ impl NativeManagementPanel {
         };
         div()
             .id("management-room-messages")
+            .relative()
             .flex_1()
             .min_h_0()
             .flex()
             .flex_col()
             .child(messages)
+            .children(self.room_jump(cx))
             .into_any_element()
+    }
+
+    /// Back to the end, which also says when something was written there.
+    pub(super) fn room_jump(&self, cx: &mut Context<Self>) -> Option<gpui::Div> {
+        let rows = &self.rooms.rows;
+        let mut stored = self.rooms.page.messages.iter().rev();
+        let last = stored.find(|message| message.confirmed());
+        let last = last.map_or(0, |message| message.sequence);
+        if at_end(rows) {
+            self.rooms.seen.set(last);
+        }
+        let news = last > self.rooms.seen.get();
+        let jump = cx.listener(|panel, _: &gpui::ClickEvent, _, cx| {
+            panel.rooms.rows.set_follow_mode(gpui::FollowMode::Tail);
+            cx.notify();
+        });
+        let news = news.then(|| self.t("New Messages"));
+        jump_button(self.locale, rows, news, jump)
     }
 
     pub(super) fn room_as_page(

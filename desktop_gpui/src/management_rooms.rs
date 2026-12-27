@@ -3,7 +3,6 @@ use crate::management_bot_work::{Assignment, AssignmentState};
 use serde_json::{json, Value};
 use std::{
     collections::{BTreeSet, HashMap},
-    ops::Range,
 };
 
 /// What the chat holds about one project.
@@ -498,20 +497,6 @@ impl RoomPage {
         found.dedup();
         found.into_iter().map(|(name, id)| (id, name)).collect()
     }
-}
-
-/// The part of a list that differs: what goes and how many come in its place.
-pub fn changed_rows(before: &[u64], after: &[u64]) -> (Range<usize>, usize) {
-    let same = |(a, b): &(&u64, &u64)| a == b;
-    let start = before.iter().zip(after).take_while(same).count();
-    let (before, after) = (&before[start..], &after[start..]);
-    let end = before
-        .iter()
-        .rev()
-        .zip(after.iter().rev())
-        .take_while(same)
-        .count();
-    (start..start + before.len() - end, after.len() - end)
 }
 
 /// The place of a message the Host has not confirmed, above all others.

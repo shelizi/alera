@@ -1,12 +1,12 @@
 //! What the dock knows about the group chat, and what it asks the Host.
 use super::{
-    center_tabs::BotChatEvent, rooms_outgoing::RoomOutgoing, rooms_relations::RoomRelations, chat_completion::CompletionChoice, rooms_lead::LeadForm,
+    center_tabs::BotChatEvent, rooms_outgoing::RoomOutgoing, rooms_relations::RoomRelations, chat_list::{adjacent, at_end, keep_place}, chat_completion::CompletionChoice, rooms_lead::LeadForm,
     rooms_lead_model::LeadOptions, prompt_queue::PromptRecall, *,
 };
 use alera_gpui_desktop::{
     management_bot_tabs::ROOM_TAB,
     management_rooms::{
-        changed_rows, read_rooms, Room, RoomAuthor, RoomDraft, RoomLive, RoomMessage, RoomPage, RoomState,
+        read_rooms, Room, RoomAuthor, RoomDraft, RoomLive, RoomMessage, RoomPage, RoomState,
         RoomTarget,
     },
 };
@@ -68,7 +68,10 @@ pub(super) struct NativeRooms {
     pub working_open: bool,
     /// The message that was just looked for.
     pub marked: Option<String>,
-    layout: Vec<u64>,
+    /// The rows that the list shows.
+    shown: Vec<ManagementHistoryRow>,
+    /// The newest message that was on screen.
+    pub(super) seen: std::cell::Cell<i64>,
     pub choice: CompletionChoice,
     /// Writing starts as soon as the room is drawn.
     pub focus: bool,
@@ -114,7 +117,8 @@ impl Default for NativeRooms {
             seek: None,
             working_open: false,
             marked: None,
-            layout: Vec::new(),
+            shown: Vec::new(),
+            seen: Default::default(),
             choice: CompletionChoice::default(),
             focus: false,
             old_suggestion: None,
@@ -137,6 +141,36 @@ fn new_rows() -> gpui::ListState {
     let rows = gpui::ListState::new(0, gpui::ListAlignment::Bottom, px(96.));
     rows.set_follow_mode(gpui::FollowMode::Tail);
     rows
+}
+
+fn room_row(key: String, layout: u64) -> ManagementHistoryRow {
+    ManagementHistoryRow {
+        key,
+        layout,
+        members: Vec::new(),
+        range: 0..0,
+    }
+}
+
+fn live_key(bot: &str) -> String {
+    format!("live:{bot}")
+}
+
+/// The new message of a Bot that is no longer speaking.
+fn became(
+    row: &str,
+    before: &RoomPage,
+    page: &RoomPage,
+    next: &[ManagementHistoryRow],
+) -> Option<String> {
+    let bot = row.strip_prefix("live:")?;
+    if next.iter().any(|shown| shown.key == row) {
+        return None;
+    }
+    let last = before.messages.last().map_or(0, |message| message.sequence);
+    let newer = page.messages.iter().filter(|message| message.sequence > last);
+    let mut said = newer.filter(|message| message.author_id.as_deref() == Some(bot));
+    said.next().map(|message| message.id.clone())
 }
 
 pub(super) struct RoomLook {
@@ -342,7 +376,8 @@ impl NativeManagementPanel {
         rooms.page = RoomPage::default();
         rooms.loaded = false;
         rooms.rows = new_rows();
-        rooms.layout.clear();
+        rooms.shown.clear();
+        rooms.seen.set(0);
         rooms.markdown.clear();
         rooms.live.clear();
         rooms.relations = None;
@@ -471,26 +506,37 @@ impl NativeManagementPanel {
         let worktree = self.rooms.worktree.clone();
         self.rooms.outgoing.show_in(&mut page, &open, worktree.as_deref());
         let given = page.open_messages();
-        let layout = page
+        let mut next = page
             .messages
             .iter()
             .map(|message| {
                 let told = message.target.as_ref().filter(|target| !target.bot);
                 let worker = message.assignment_id.as_ref();
                 let worker = worker.or(told.map(|target| &target.id));
-                history_hash(&(
+                let layout = history_hash(&(
                     message,
                     worker.and_then(|id| page.workers.get(id)),
                     worker.is_some_and(|id| page.reachable.contains(id)),
                     page.is_newest_of_worker(message),
                     given.contains(message.id.as_str()),
-                ))
+                ));
+                room_row(message.id.clone(), layout)
             })
-            .chain(self.rooms.live.iter().map(|(said, _)| history_hash(said)))
             .collect::<Vec<_>>();
-        let (gone, new) = changed_rows(&self.rooms.layout, &layout);
-        if !gone.is_empty() || new > 0 {
-            self.rooms.rows.splice(gone, new);
+        let live = self.rooms.live.iter();
+        next.extend(live.map(|(said, _)| room_row(live_key(&said.bot), history_hash(said))));
+        for row in &mut self.rooms.shown {
+            // What a Bot was saying goes on as the message it became.
+            if let Some(id) = became(&row.key, &self.rooms.page, &page, &next) {
+                row.key = id;
+            }
+        }
+        let rows = &self.rooms.rows;
+        if !rows.is_following_tail() && at_end(rows) {
+            rows.set_follow_mode(gpui::FollowMode::Tail);
+        }
+        for changed in adjacent(keep_place(rows, &self.rooms.shown, &next)) {
+            rows.remeasure_items(changed);
         }
         let known = &mut self.rooms.markdown;
         known.retain(|id, _| page.message(id).is_some());
@@ -503,7 +549,7 @@ impl NativeManagementPanel {
                 );
             }
         }
-        self.rooms.layout = layout;
+        self.rooms.shown = next;
         self.rooms.page = page;
     }
 
