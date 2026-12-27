@@ -212,6 +212,11 @@ mod room_search_tests;
 mod agent_cache_reading;
 #[cfg(test)]
 mod agent_cache_reading_tests;
+mod keep_warm;
+mod keep_warm_asking;
+mod keep_warm_plan;
+#[cfg(test)]
+mod keep_warm_tests;
 mod room_undo;
 #[cfg(test)]
 mod room_undo_tests;
@@ -529,6 +534,9 @@ impl ServerActor {
             }
             ServerCommand::RoomNotice(notice) => self.handle_room_notice(*notice).await,
             ServerCommand::RoomChangesFound(project) => self.notice_room(Some(&project)),
+            ServerCommand::CachesRead(read) => {
+                self.handle_caches_read(read, chrono::Utc::now()).await
+            }
             ServerCommand::RoomWorkerStep { assignment, text } => {
                 self.handle_room_worker_step(&assignment, &text).await
             }

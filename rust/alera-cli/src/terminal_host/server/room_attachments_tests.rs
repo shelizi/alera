@@ -154,7 +154,8 @@ async fn files_must_be_there_and_a_phone_names_no_place() {
             "pins",
             "undo",
             "recall",
-            "wakesADay"
+            "wakesADay",
+            "keepWarm"
         ])
     );
     // A message without files is stored as before.

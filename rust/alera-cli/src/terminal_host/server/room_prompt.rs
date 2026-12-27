@@ -1,4 +1,5 @@
 //! The text a Bot gets from a group chat, and what it answered.
+use super::keep_warm_asking::{is_all_well, CHECK_TITLE};
 use alera_core::runtime::{RoomAuthor, RoomMessage};
 use serde_json::Value;
 
@@ -113,6 +114,8 @@ pub(super) struct TurnReader {
     origin: Option<String>,
     about: Option<String>,
     command: Option<String>,
+    /// Nobody asked for this turn, so it may end without a word.
+    check: bool,
     /// What was said since the last tool, and before it.
     current: String,
     previous: String,
@@ -137,7 +140,7 @@ impl TurnReader {
     /// The Agent goes on after these words. They only answer the turn when it
     /// says nothing more.
     fn step(&mut self, until: i64, said: String) {
-        if self.origin.is_some() {
+        if self.origin.is_some() && !self.check {
             self.steps.push(Step {
                 until,
                 text: said.trim().to_owned(),
@@ -215,7 +218,11 @@ impl TurnReader {
                     .as_str()
                     .filter(|text| origin == Some("room") && text.starts_with('/'))
                     .and_then(|text| text.split_whitespace().next());
+                let check = event["text"]
+                    .as_str()
+                    .is_some_and(|text| origin == Some("wake") && text.starts_with(CHECK_TITLE));
                 *self = Self {
+                    check,
                     command: command.map(str::to_owned),
                     origin: origin.map(str::to_owned),
                     about: about.map(str::to_owned),
@@ -263,9 +270,10 @@ impl TurnReader {
                 } else {
                     (turn.current, None)
                 };
+                let silent = turn.check && turn.joined.is_empty() && is_all_well(&text);
                 Some(FinishedTurn {
                     until: sequence,
-                    origin,
+                    origin: origin.filter(|_| !silent),
                     about: turn.about,
                     text: text.trim().to_owned(),
                     complete,

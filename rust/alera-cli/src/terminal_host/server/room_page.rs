@@ -194,7 +194,14 @@ impl ServerActor {
             "canBeTold":self.can_reach(item),
             "canClose":self.can_close(item),"canReopen":self.can_reopen(closed),
             "updatedAt":item.updated_at,"reportedAt":item.reported_at,"endedAt":item.ended_at,
-            "lastError":item.last_error,"approval":null,"activity":self.worker_activity(item)})
+            "lastError":item.last_error,"approval":null,"activity":self.worker_activity(item),
+            "cache":self.worker_cache(item)})
+    }
+
+    fn worker_cache(&self, item: &BotAssignment) -> Value {
+        let session = item.session_id.as_deref();
+        let session = session.filter(|_| self.can_reach(item));
+        session.map_or(Value::Null, |session| self.rooms.warm.cache(session))
     }
 
     /// What the Agent does right now, as its own status says. An Agent without

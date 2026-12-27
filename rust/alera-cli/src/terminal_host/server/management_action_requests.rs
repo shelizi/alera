@@ -675,6 +675,7 @@ impl ServerActor {
             ));
         }
         if self.agent_presence.management_input_pending(handle)
+            || self.rooms.warm.in_quiet_turn(handle)
             || self.orchestration_delivery_in_flight.contains(handle)
             || self.orchestration_delivery_backpressured.contains(handle)
         {

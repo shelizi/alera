@@ -80,6 +80,12 @@ impl ServerActor {
                 self.refer_to_files(id, &mut answer).await?;
             }
         }
+        if request_type == "managementAgent.sessionStatus" {
+            if let Some(id) = payload["managementSessionId"].as_str() {
+                self.look_at_caches(Some(id));
+                answer["cache"] = self.rooms.warm.cache(id);
+            }
+        }
         Ok(answer)
     }
 
@@ -354,6 +360,7 @@ impl ServerActor {
                 )
             }
             "managementAgent.prompt" => {
+                self.rooms.warm.user_wrote = Some(chrono::Utc::now());
                 let attached = self.attachments_for(payload).await?;
                 let text = match attached.is_empty() {
                     true => required(payload, "text")?,

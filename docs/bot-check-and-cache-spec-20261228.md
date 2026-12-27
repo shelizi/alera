@@ -1,6 +1,6 @@
 # Automatic Check And Prompt Cache Spec
 
-Status: agreed with the user on 2026-12-28, not implemented yet. This replaces the fixed daily limit of 30 wakes and joins the check for silent work with keeping the prompt cache of an Agent alive.
+Status: agreed with the user on 2026-12-28. The Host part is implemented (`keep_warm.rs`, `keep_warm_plan.rs`, `keep_warm_asking.rs`, `agent_cache_reading.rs`). This replaces the fixed daily limit of 30 wakes and joins the check for silent work with keeping the prompt cache of an Agent alive.
 
 ## Goal
 
@@ -15,7 +15,7 @@ The Host works out one `cache` object for each conversation. It reads only usage
 | Claude Code | 1 hour or 5 minutes | `usage.cache_creation` (`ephemeral_1h_input_tokens`, `ephemeral_5m_input_tokens`) of the last request that wrote to the cache; it ends that long after the last request | `estimated` |
 | Codex | 30 minutes | `cached_input_tokens` in `token_count`; the time is from the documentation of OpenAI | `estimated` |
 | Copilot | as recorded | `cacheExpiresAt` and `cacheTtlSeconds` | `reported`, otherwise unknown |
-| Grok, Devin, Antigravity and all others | unknown | cached tokens at most | none |
+| Grok, Devin, Antigravity and all others | unknown | nothing is read; the last request is the last status of the Agent | none |
 
 - Requests of subagents never count for the main conversation.
 - Files are read from their end and only when they grew, off the server actor. A missing, changed or unreadable file means unknown, never an error.
@@ -35,7 +35,7 @@ The user decides for each kind of Agent whether its conversations are kept alive
 | Grok, Devin, Antigravity and all others | off | empty until the user enters them |
 
 - Where the end is known, the Host never asks later than two minutes before it, whatever was entered. A recorded time of life below 10 minutes, such as 5 minutes of Claude, is never kept alive, also when the switch is on, because every request would come too often.
-- Where the end is unknown and the user entered the minutes, `basis` is `configured` and `expiresAt` is the last request plus these minutes. The apps say that this follows the setting of the user and was not found out.
+- Where the end is unknown and the user entered the minutes, `basis` is `configured` and `expiresAt` is the last request plus these minutes. The apps say that this follows the setting of the user and was not found out. The Host asks at that moment, or up to two minutes later.
 
 ## When The Host Asks
 
@@ -43,6 +43,7 @@ The user decides for each kind of Agent whether its conversations are kept alive
 - Never while the Agent works, shows an approval or a choice, has text in its input, or has a message on its way. It is asked as soon as that is over, if the cache is still alive. After the end nothing is sent, for example when the computer slept.
 - **Lead**: only while it has open work. It is told to look at its Agents with its tools. It answers with an agreed word when nothing changed, and the Host then posts nothing. Otherwise its answer is posted like any other, so stuck work and work that waits for the user is noticed.
 - **Other Agents**: only for work that is not closed, such as one that reported and waits for a decision or for a check to end. The Agent is told to change nothing and to answer with the agreed word. This turn is no report: it does not change the assignment, does not wake a Bot, does not appear in the chat, is not a finished turn in the Agents page and sends no notification.
+- A program that does not run is not started for a check. Work that is still running or waits for an answer counts as open, but its Agent is asked only once it reported and is idle.
 - Accepted, stopped, failed and lost work is left to expire.
 - With a cache that is not kept alive, the present check after 20 minutes of silence stays as it is, for Bots only. Where a cache is kept, that check does not run in addition.
 
@@ -52,6 +53,7 @@ The user decides for each kind of Agent whether its conversations are kept alive
 - The answer to a keep-alive request did not come from the cache: fewer than half of the input tokens were cached. It stops for this conversation until its next real request. Where an Agent records no cached tokens, this cannot be told and does not stop it.
 - It is switched off, or three requests in a row failed. The pause after three failures is the existing one.
 - Nothing is sent for a conversation that is archived or closed.
+- A miss, failures and what the user typed into a Terminal are kept in memory only, so a new Host does not know them. Messages in the group chat are known.
 
 ## Limits
 

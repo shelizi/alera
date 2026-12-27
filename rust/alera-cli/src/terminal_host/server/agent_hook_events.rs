@@ -11,7 +11,7 @@ use super::bot_worker_tracking::WorkerStatus;
 use super::{agent_hook_settings::AgentHookSettingsQuery, ServerActor};
 
 impl ServerActor {
-    pub(super) async fn handle_agent_hook_event(&mut self, mut event: AgentHookEvent) {
+    pub(super) async fn follow_agent_hook_event(&mut self, mut event: AgentHookEvent) {
         let Some(session) = self.sessions.get(&event.terminal_session_id) else {
             tracing::debug!(provider = %event.agent_type, reason = "unknown_session", "Agent Hook ignored");
             return;

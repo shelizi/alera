@@ -11,7 +11,9 @@ use chrono::{DateTime, Duration, Utc};
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
 
-/// Hooks fire when a tool starts and ends, so a long build is silent too.
+/// The default. Hooks fire when a tool starts and ends, so a long build is
+/// silent too.
+#[cfg(test)]
 pub(super) const STALLED_AFTER: Duration = Duration::minutes(20);
 const MAX_OTHERS: usize = 10;
 const MAX_PROMPT_CHARS: usize = 120;
@@ -96,20 +98,23 @@ impl ServerActor {
 
     async fn find_stalled_workers(&self, now: DateTime<Utc>) -> Result<Option<DateTime<Utc>>> {
         let store = &self.runtime_store;
+        let silent_for = Duration::minutes(store.keep_warm_settings().await?.silent_minutes);
         let mut next: Option<DateTime<Utc>> = None;
         for item in store.open_bot_assignments().await? {
             if item.state != BotAssignmentState::Running
                 || item.bot_id == USER_ASSIGNMENTS
+                // It is asked about its Agents before its cache ends.
+                || self.rooms.warm.kept_lead.as_ref() == Some(&item.bot_id)
                 || !self.reports_automatically(&item.agent_type).await
             {
                 continue;
             }
-            let mut due = now + STALLED_AFTER;
+            let mut due = now + silent_for;
             if let Some(progress) = self.last_progress(&item) {
-                if now - progress >= STALLED_AFTER {
+                if now - progress >= silent_for {
                     store.note_stalled_bot_worker(&item, progress, now).await?;
                 } else {
-                    due = progress + STALLED_AFTER;
+                    due = progress + silent_for;
                 }
             }
             next = Some(next.map_or(due, |known| known.min(due)));

@@ -147,6 +147,8 @@ pub enum ServerCommand {
     RoomNotice(Box<super::room_notices::RoomNotice>),
     /// The changes of a report were stored after it. Names the project.
     RoomChangesFound(String),
+    /// The usage records of conversations were read, by chat or Terminal.
+    CachesRead(Vec<(String, super::agent_cache_reading::CacheSource)>),
     /// A worker said something before the end of its turn.
     RoomWorkerStep {
         assignment: String,
