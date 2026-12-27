@@ -1715,4 +1715,11 @@ const managementStrings = <String, List<String>>{
     '設定を変更できませんでした。もう一度お試しください。',
   ],
   'Use Suggestion': ['使用建議', '使用建议', '候補を使用'],
+  'Open': ['開啟', '打开', '開く'],
+  '{count} Working': ['{count} 個處理中', '{count} 个处理中', '{count} 件処理中'],
+  '{count} Waiting for Your Answer': [
+    '{count} 個等你回答',
+    '{count} 个等你回答',
+    '{count} 件回答待ち',
+  ],
 };

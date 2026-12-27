@@ -448,19 +448,25 @@ class _ManagementRoomViewState extends State<ManagementRoomView> {
   }
 
   /// Everyone who works on something, the lead first.
-  List<ManagementRoomBusy> _busy(BuildContext context) {
-    final bots = {
-      for (final message in _rooms.messages)
+  List<ManagementRoomBusy> _busy(List<ManagementRoomMessage> messages) {
+    final lead = _rooms.lead;
+    final bots = <String, (String, String)>{
+      if (lead != null && lead.works) lead.id: (lead.name, ''),
+      for (final message in messages)
         if (message.delivery == ManagementRoomDelivery.answering &&
             message.problem == null)
           if (message.target case final target? when target.bot)
-            target.id: target.name,
+            target.id: (target.name, message.text.trim().split('\n').first),
     };
-    final lead = _rooms.lead;
-    if (lead != null && lead.works) bots[lead.id] = lead.name;
+    VoidCallback? chat(String bot) => switch (_rooms.chatOf('', bot)) {
+      final chat? when widget.onOpenChat != null => () => widget.onOpenChat!(
+        chat,
+      ),
+      _ => null,
+    };
     return [
-      for (final name in bots.values)
-        (name: name, waits: false, since: null, open: null),
+      for (final MapEntry(key: id, value: (name, title)) in bots.entries)
+        (name: name, title: title, waits: false, since: null, open: chat(id)),
       for (final target in _rooms.targets)
         if (_rooms.worker(target.id) case final worker?
             when !target.bot &&
@@ -468,6 +474,7 @@ class _ManagementRoomViewState extends State<ManagementRoomView> {
                     worker.activity == ManagementWorkerActivity.waiting))
           (
             name: worker.profileName,
+            title: worker.title,
             waits: worker.activity == ManagementWorkerActivity.waiting,
             since: worker.activeSince,
             open: worker.tabId == null || widget.openWorker == null
@@ -575,7 +582,7 @@ class _ManagementRoomViewState extends State<ManagementRoomView> {
     };
     _places.removeWhere((id, _) => _rooms.message(id) == null);
     final open = managementRoomOpenMessages(messages);
-    final busy = _busy(context);
+    final busy = _busy(messages);
     // Which project the words will belong to is known when they are posted.
     final live = _rooms.showsAll
         ? _rooms.live
@@ -645,7 +652,8 @@ class _ManagementRoomViewState extends State<ManagementRoomView> {
                   },
                 ),
         ),
-        if (busy.isNotEmpty) ManagementRoomWorking(busy: busy),
+        if (busy.isNotEmpty)
+          ManagementRoomWorking(busy: busy, touch: widget.touch),
         if (problem != null)
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),

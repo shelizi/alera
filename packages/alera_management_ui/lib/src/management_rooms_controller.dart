@@ -213,14 +213,28 @@ class ManagementRoomsController extends ChangeNotifier {
   String? get worktree => _worktree;
 
   /// Oldest first.
-  List<ManagementRoomMessage> get messages => [
-    ..._messages,
-    for (final outgoing in _outgoing)
-      if (outgoing.message case final message
-          when _shows(message) &&
-              !_messages.any((stored) => stored.id == message.id))
-        message,
-  ];
+  List<ManagementRoomMessage> get messages => _outgoing.isEmpty
+      ? _messages
+      : [
+          ..._messages,
+          for (final outgoing in _outgoing)
+            if (outgoing.message case final message
+                when _shows(message) && !_byId.containsKey(message.id))
+              message,
+        ];
+
+  /// The stored messages by ID. A long chat is looked through several times
+  /// for every entry on screen.
+  Map<String, ManagementRoomMessage> get _byId {
+    if (!identical(_indexed, _messages)) {
+      _indexed = _messages;
+      _index = {for (final message in _messages) message.id: message};
+    }
+    return _index;
+  }
+
+  List<ManagementRoomMessage>? _indexed;
+  Map<String, ManagementRoomMessage> _index = const {};
 
   /// Whether the filter lets it through.
   bool _shows(ManagementRoomMessage message) =>
@@ -266,7 +280,7 @@ class ManagementRoomsController extends ChangeNotifier {
   bool isReachable(String? id) => _reachable.contains(id);
   List<ManagementBot> get bots => _bots;
   ManagementRoomMessage? message(String? id) =>
-      _messages.where((message) => message.id == id).firstOrNull ??
+      _byId[id] ??
       _outgoing.where((outgoing) => outgoing.id == id).firstOrNull?.message;
   String? chatOf(String project, String bot) =>
       _chats[(project, bot)] ??

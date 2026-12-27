@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import 'management_localizations.dart';
+import 'management_swipe_to_reply.dart';
 import 'management_transcript_line.dart';
 
 /// An entry of the group chat with the arrow that replies to it, and the same
@@ -130,7 +131,7 @@ class ManagementRoomMessageMenu extends StatelessWidget {
           ),
           icon: Icon(icon),
         );
-    return RawGestureDetector(
+    final entry = RawGestureDetector(
       behavior: HitTestBehavior.translucent,
       gestures: touch
           ? {
@@ -165,6 +166,7 @@ class ManagementRoomMessageMenu extends StatelessWidget {
         ],
       ),
     );
+    return touch ? ManagementSwipeToReply(onReply: reply, child: entry) : entry;
   }
 }
 
