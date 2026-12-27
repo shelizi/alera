@@ -123,15 +123,6 @@ void main() {
     await tester.tap(find.text('New Workspace').first);
     await tester.pumpAndSettle();
 
-    await tester.tap(find.text('Manual'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Continue Manually'));
-    await tester.pumpAndSettle();
-
-    // Tap Continue to go to Step 2
-    await tester.tap(find.text('Continue'));
-    await tester.pumpAndSettle();
-
     expect(
       find.widgetWithText(FilledButton, 'Create Workspace'),
       findsOneWidget,

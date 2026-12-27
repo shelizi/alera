@@ -72,6 +72,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import '../unit/terminal_host_test_fakes.dart';
 import '../unit/fake_git_backend.dart';
+import 'inert_agent_hook_reconciler.dart';
 
 part 'alera_shell_page_test_harness.dart';
 part 'alera_shell_page_runtime_test_harness.dart';

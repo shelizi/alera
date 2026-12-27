@@ -86,6 +86,9 @@ Future<_ShellPumpHarness> _pumpShell(
             editorSessionRegistry,
           ),
         terminalHostWarmupCoordinatorProvider.overrideWith((ref) {}),
+        agentHookReconciliationServiceProvider.overrideWithValue(
+          const InertAgentHookReconciler(),
+        ),
         if (onAgentHookInstallerCoordinatorStarted != null)
           agentHookInstallerCoordinatorProvider.overrideWith((ref) {
             onAgentHookInstallerCoordinatorStarted();
