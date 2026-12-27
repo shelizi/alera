@@ -12,13 +12,15 @@ import 'package:alera_web/src/features/workbench/presentation/changes_pane.dart'
 import 'package:alera_web/src/features/workbench/presentation/document_editor.dart';
 import 'package:alera_web/src/features/workbench/presentation/document_text_view.dart';
 import 'package:alera_web/src/features/workbench/presentation/file_icon.dart';
+import 'package:alera_web/src/features/workbench/presentation/history_pane.dart';
 import 'package:alera_web/src/features/workbench/presentation/icon_action.dart';
 import 'package:alera_web/src/features/workbench/presentation/image_document.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
-/// One file of a workspace: its changes, or its text in an editor.
+/// One file of a workspace: its changes, or its text in an editor. Or a list of
+/// commits.
 class const DocumentPane({
   super.key,
   required final String runtimeId,
@@ -27,7 +29,20 @@ class const DocumentPane({
   required final ValueChanged<WorkbenchDocument> onOpen,
 }) extends StatelessWidget {
   @override
-  Widget build(BuildContext context) => document.isFile
+  Widget build(BuildContext context) => document.isCommitGraph
+      ? CommitGraphPane(
+          runtimeId: runtimeId,
+          workspaceId: workspaceId,
+          onOpen: onOpen,
+        )
+      : document.history
+      ? FileHistoryPane(
+          runtimeId: runtimeId,
+          workspaceId: workspaceId,
+          path: document.path,
+          onOpen: onOpen,
+        )
+      : document.isFile
       ? _FilePane(
           runtimeId: runtimeId,
           workspaceId: workspaceId,

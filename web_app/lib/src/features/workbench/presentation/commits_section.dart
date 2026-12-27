@@ -1,4 +1,3 @@
-import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:alera_mobile/remote_client.dart';
@@ -97,7 +96,7 @@ class const CommitsSection({
                   icon: LucideIcons.gitGraph,
                   size: AleraWebTokens.stripButtonSize,
                   iconSize: AleraWebTokens.iconMd,
-                  onPressed: () => unawaited(_showGraph(context)),
+                  onPressed: () => onOpen(WorkbenchDocument.commitGraph),
                 ),
                 const SizedBox(width: AleraTokens.space4),
               ],
@@ -118,96 +117,4 @@ class const CommitsSection({
       ],
     );
   }
-
-  Future<void> _showGraph(BuildContext context) => showDialog<void>(
-    context: context,
-    builder: (_) => _CommitGraph(
-      runtimeId: runtimeId,
-      workspaceId: workspaceId,
-      onOpen: onOpen,
-      run: run,
-    ),
-  );
-}
-
-/// The commits of all branches with room for the whole graph.
-class const _CommitGraph({
-  required final String runtimeId,
-  required final String workspaceId,
-  required final ValueChanged<WorkbenchDocument> onOpen,
-  required final Future<void> Function(Future<String?> Function() change) run,
-}) extends StatefulWidget {
-  @override
-  State<_CommitGraph> createState() => _CommitGraphState();
-}
-
-class _CommitGraphState extends State<_CommitGraph> {
-  static const _maxWidth = 1100.0;
-  static const _wideFrom = 640.0;
-
-  bool _allBranches = true;
-
-  @override
-  Widget build(BuildContext context) => Dialog(
-    clipBehavior: .antiAlias,
-    child: ConstrainedBox(
-      constraints: const BoxConstraints(maxWidth: _maxWidth),
-      child: LayoutBuilder(
-        builder: (context, box) => Column(
-          children: [
-            Padding(
-              padding: const EdgeInsets.symmetric(
-                horizontal: AleraTokens.space12,
-              ),
-              child: SizedBox(
-                height: AleraWebTokens.headerHeight,
-                child: Row(
-                  spacing: AleraTokens.space8,
-                  children: [
-                    Expanded(
-                      child: Tr(
-                        'Commit Graph',
-                        overflow: .ellipsis,
-                        style: Theme.of(context).textTheme.titleSmall,
-                      ),
-                    ),
-                    for (final (label, all) in const [
-                      ('This Branch', false),
-                      ('All Branches', true),
-                    ])
-                      ChoiceChip(
-                        label: Tr(label),
-                        showCheckmark: false,
-                        selected: _allBranches == all,
-                        onSelected: (_) => setState(() => _allBranches = all),
-                      ),
-                    IconAction(
-                      tooltip: 'Close',
-                      icon: LucideIcons.x,
-                      onPressed: () => Navigator.of(context).pop(),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-            const Divider(height: 1, color: AleraTokens.borderSubtle),
-            Expanded(
-              child: CommitList(
-                key: ValueKey(_allBranches),
-                runtimeId: widget.runtimeId,
-                workspaceId: widget.workspaceId,
-                allBranches: _allBranches,
-                wide: box.maxWidth >= _wideFrom,
-                run: widget.run,
-                onOpen: (document) {
-                  Navigator.of(context).pop();
-                  widget.onOpen(document);
-                },
-              ),
-            ),
-          ],
-        ),
-      ),
-    ),
-  );
 }

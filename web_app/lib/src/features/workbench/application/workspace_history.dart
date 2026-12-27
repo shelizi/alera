@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:alera_mobile/remote_client.dart';
 import 'package:alera_web/src/features/account/application/web_account_controller.dart';
 import 'package:alera_web/src/features/workbench/application/host_connection.dart';
@@ -8,6 +10,9 @@ part 'workspace_history.g.dart';
 /// Commits of the current branch, or of all branches, newest first.
 @Riverpod(retry: neverRetry)
 class WorkspaceHistory extends _$WorkspaceHistory {
+  /// How long the loaded commits stay while their tab is in the background.
+  static const _keptFor = Duration(minutes: 5);
+
   bool _loading = false;
 
   @override
@@ -16,6 +21,12 @@ class WorkspaceHistory extends _$WorkspaceHistory {
     String workspaceId, {
     required bool allBranches,
   }) async {
+    final link = ref.keepAlive();
+    Timer? unused;
+    ref
+      ..onCancel(() => unused = Timer(_keptFor, link.close))
+      ..onResume(() => unused?.cancel())
+      ..onDispose(() => unused?.cancel());
     // Files change all the time. Only a new commit, branch or fetch matters.
     final head = ref.watch(
       workspaceSyncStateProvider(runtimeId, workspaceId).selectAsync(

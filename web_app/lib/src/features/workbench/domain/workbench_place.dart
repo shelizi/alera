@@ -39,8 +39,8 @@ class const WorkbenchPlace({
   };
 }
 
-/// A file opened beside the terminals: its text, its changes in one area, or
-/// its changes in one commit.
+/// Something opened beside the terminals: the text of a file, its changes in
+/// one area or in one commit, or a list of commits.
 class const WorkbenchDocument({
   required final String path,
   final MobileGitDiffArea? area,
@@ -55,7 +55,17 @@ class const WorkbenchDocument({
   /// Whether its tab stays when another file is opened. Not part of which
   /// document this is either.
   final bool kept = false,
+
+  /// Whether this lists the commits that changed [path].
+  final bool history = false,
 }) {
+  /// The commits that changed the file at [path].
+  const new historyOf(String path)
+    : this(path: path, history: true, kept: true);
+
+  /// The commits of the repository with their graph.
+  static const commitGraph = WorkbenchDocument.historyOf('');
+
   factory fromJson(Map<String, Object?> json) => WorkbenchDocument(
     path: json['path']! as String,
     area: switch (json['area']) {
@@ -65,6 +75,7 @@ class const WorkbenchDocument({
     commit: json['commit'] as String?,
     baseCommit: json['baseCommit'] as String?,
     kept: json['kept'] == true,
+    history: json['history'] == true,
   );
 
   Map<String, Object?> toJson() => {
@@ -73,14 +84,18 @@ class const WorkbenchDocument({
     'commit': ?commit,
     'baseCommit': ?baseCommit,
     if (kept) 'kept': true,
+    if (history) 'history': true,
   };
 
-  bool get isFile => area == null && commit == null;
+  bool get isFile => area == null && commit == null && !history;
+  bool get isCommitGraph => history && path.isEmpty;
 
   String get name => path.split('/').last;
 
   /// Tells this document from every other one, also after a reload.
-  String get key => ['file', path, area?.name, commit, baseCommit].join('\n');
+  String get key => history
+      ? ['history', path].join('\n')
+      : ['file', path, area?.name, commit, baseCommit].join('\n');
 
   @override
   bool operator ==(Object other) =>
@@ -88,10 +103,11 @@ class const WorkbenchDocument({
       other.path == path &&
       other.area == area &&
       other.commit == commit &&
-      other.baseCommit == baseCommit;
+      other.baseCommit == baseCommit &&
+      other.history == history;
 
   @override
-  int get hashCode => Object.hash(path, area, commit, baseCommit);
+  int get hashCode => Object.hash(path, area, commit, baseCommit, history);
 }
 
 /// Keeps the place across a page reload.

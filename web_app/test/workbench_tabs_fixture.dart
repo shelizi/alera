@@ -37,6 +37,35 @@ class TabsClient(final List<WorkspaceTabSummary> tabs)
   @override
   Stream<MobileTerminalOutputEvent> get terminalOutput => const .empty();
 
+  /// Which commits were asked for.
+  final scopes = <MobileGitBranchScope>[];
+
+  @override
+  Future<MobileWorkspaceGitHistory> loadWorkspaceGitHistoryPage(
+    String workspaceId, {
+    required MobileGitBranchScope scope,
+    MobileGitSelectedBranch? selectedBranch,
+    MobileGitHistoryCursor? cursor,
+    int limit = 60,
+  }) async {
+    scopes.add(scope);
+    return MobileWorkspaceGitHistory(
+      commits: [
+        .new(
+          id: 'a' * 40,
+          parents: const [],
+          summary: 'First commit',
+          message: 'First commit',
+          author: 'Someone',
+          timestamp: 1700000000,
+        ),
+      ],
+      refs: const [],
+      truncated: false,
+      branch: 'main',
+    );
+  }
+
   @override
   Future<MobileTerminalSession> createTerminal(
     String workspaceId, {
@@ -120,6 +149,8 @@ Widget tabsApp(
     workbenchLayoutStoreProvider.overrideWithValue(_Layouts()),
     terminalTransferProvider.overrideWithValue(_Transfer()),
     terminalTabsProvider.overrideWith((_, _) async => [...client.tabs]),
+    hostConnectionProvider.overrideWithBuild((_, _) async => client),
+    workspaceSyncStateProvider.overrideWith((_, _) async => null),
     agentChoicesProvider.overrideWith((_, _) async => null),
     agentActivityProvider.overrideWithBuild((_, _) async => null),
     hostCatalogProvider.overrideWith(

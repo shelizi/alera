@@ -43,7 +43,9 @@ List<MenuEntry> workbenchTabMenu({
         icon: LucideIcons.pin,
         onSelected: () => onPin(terminal),
       ),
-    if (document != null && client.supportsWorkspaceGitFileHistory) ...[
+    if (document != null &&
+        !document.history &&
+        client.supportsWorkspaceGitFileHistory) ...[
       .new(
         label: 'View File History',
         icon: LucideIcons.gitGraph,

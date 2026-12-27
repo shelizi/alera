@@ -23,7 +23,11 @@ class const WorkbenchTab({
   final bool preview = false,
 }) {
   String tooltip(Translate tr) =>
-      agent?.tooltip(tr) ?? item.document?.path ?? title;
+      agent?.tooltip(tr) ??
+      switch (item.document) {
+        final document? when !document.history => document.path,
+        _ => title,
+      };
 }
 
 /// One tab, drawn as in the desktop's tab strip. It can be dragged to another
@@ -73,9 +77,11 @@ class const WorkbenchTabChip({
     return document != null && document.isFile
         ? FileIcon(path: document.path, size: AleraTokens.iconSm)
         : Icon(
-            document == null
-                ? LucideIcons.squareTerminal
-                : LucideIcons.gitBranch,
+            switch (document) {
+              null => LucideIcons.squareTerminal,
+              _ when document.history => LucideIcons.gitGraph,
+              _ => LucideIcons.gitBranch,
+            },
             size: AleraTokens.iconSm,
             color: color,
           );

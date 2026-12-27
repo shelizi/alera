@@ -12,7 +12,6 @@ import 'package:alera_web/src/features/workbench/application/workbench_place_con
 import 'package:alera_web/src/features/workbench/application/workspace_file_actions.dart';
 import 'package:alera_web/src/features/workbench/domain/moved_path.dart';
 import 'package:alera_web/src/features/workbench/domain/workbench_place.dart';
-import 'package:alera_web/src/features/workbench/presentation/file_history_dialog.dart';
 import 'package:alera_web/src/features/workbench/presentation/file_icon.dart';
 import 'package:alera_web/src/features/workbench/presentation/file_menus.dart';
 import 'package:alera_web/src/features/workbench/presentation/file_search_results.dart';
@@ -96,15 +95,7 @@ class _FileTreePanelState extends ConsumerState<FileTreePanel>
         case .move || .copy:
           await _moveOrCopy(actions, entry!, copy: action == .copy);
         case .history:
-          await showDialog<void>(
-            context: context,
-            builder: (_) => FileHistoryDialog(
-              client: actions.client,
-              workspaceId: widget.workspaceId,
-              path: entry!.relativePath,
-              onOpen: widget.onOpen,
-            ),
-          );
+          widget.onOpen(.historyOf(entry!.relativePath));
         case .copyPath:
           await Clipboard.setData(.new(text: entry!.relativePath));
         case .delete:

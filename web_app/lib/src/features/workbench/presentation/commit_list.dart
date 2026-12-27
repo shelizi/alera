@@ -4,6 +4,7 @@ import 'dart:math' as math;
 import 'package:alera_mobile/remote_client.dart';
 import 'package:alera_web/src/app/date_text.dart';
 import 'package:alera_web/src/app/localization/web_localizations.dart';
+import 'package:alera_web/src/app/page_state.dart';
 import 'package:alera_web/src/app/prompt_dialogs.dart';
 import 'package:alera_web/src/app/theme/alera_web_tokens.dart';
 import 'package:alera_web/src/features/workbench/application/host_connection.dart';
@@ -29,6 +30,9 @@ class const CommitList({
 
   /// Whether the author and the date fit beside the subject.
   final bool wide = false,
+
+  /// Under what name to remember the opened commit and the scroll position.
+  final String? stateKey,
 }) extends ConsumerStatefulWidget {
   @override
   ConsumerState<CommitList> createState() => _CommitListState();
@@ -40,7 +44,11 @@ class _CommitListState extends ConsumerState<CommitList> {
   // How far from the end the next commits are requested.
   static const _loadAhead = 600.0;
 
-  String? _open;
+  late final _store = ref.read(pageStateStoreProvider);
+  late String? _open = switch (widget.stateKey) {
+    final key? => _store.restore(key, (value) => value as String),
+    null => null,
+  };
   List<MobileWorkspaceGitCommit>? _drawn;
   MobileGitGraphLayout? _graph;
 
@@ -66,6 +74,11 @@ class _CommitListState extends ConsumerState<CommitList> {
       git: .new(client: client, workspaceId: widget.workspaceId),
       run: widget.run,
     ).show(commit, position);
+  }
+
+  void _toggle(String commit) {
+    setState(() => _open = _open == commit ? null : commit);
+    if (widget.stateKey case final key?) _store.write(key, _open);
   }
 
   bool _near(ScrollMetrics metrics) {
@@ -102,6 +115,9 @@ class _CommitListState extends ConsumerState<CommitList> {
       child: NotificationListener<ScrollUpdateNotification>(
         onNotification: (event) => _near(event.metrics),
         child: ListView.builder(
+          key: widget.stateKey == null
+              ? null
+              : PageStorageKey(widget.stateKey!),
           itemCount: commits.length,
           itemBuilder: (context, index) {
             final commit = commits[index];
@@ -144,7 +160,7 @@ class _CommitListState extends ConsumerState<CommitList> {
     final muted = text.labelSmall?.copyWith(color: AleraTokens.foregroundMuted);
     return InkWell(
       key: ValueKey(commit.id),
-      onTap: () => setState(() => _open = open ? null : commit.id),
+      onTap: () => _toggle(commit.id),
       onLongPress: () {
         final box = context.findRenderObject()! as RenderBox;
         _menu(commit, box.localToGlobal(.zero));

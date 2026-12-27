@@ -4,7 +4,6 @@ import 'package:alera_mobile/remote_client.dart';
 import 'package:alera_web/src/app/context_menu.dart';
 import 'package:alera_web/src/features/workbench/domain/source_control.dart';
 import 'package:alera_web/src/features/workbench/domain/workbench_place.dart';
-import 'package:alera_web/src/features/workbench/presentation/file_history_dialog.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
@@ -66,17 +65,7 @@ void showChangeMenu(
         .new(
           label: 'View File History',
           icon: LucideIcons.history,
-          onSelected: () => unawaited(
-            showDialog<void>(
-              context: context,
-              builder: (_) => FileHistoryDialog(
-                client: client,
-                workspaceId: workspaceId,
-                path: path,
-                onOpen: onOpen,
-              ),
-            ),
-          ),
+          onSelected: () => onOpen(.historyOf(path)),
         ),
       .new(
         label: 'Copy Relative Path',

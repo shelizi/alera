@@ -54,7 +54,7 @@ final class WorkspaceHistoryProvider
   }
 }
 
-String _$workspaceHistoryHash() => r'eda04a6202f38e629b252d17aeb81c4565d83752';
+String _$workspaceHistoryHash() => r'39c5d727f1189f0385f9ad4de97d4c008ead77fa';
 
 /// Commits of the current branch, or of all branches, newest first.
 

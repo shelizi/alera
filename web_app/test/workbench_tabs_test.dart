@@ -1,3 +1,4 @@
+import 'package:alera_mobile/remote_client.dart';
 import 'package:alera_web/src/features/workbench/application/workbench_panes.dart';
 import 'package:alera_web/src/features/workbench/application/workbench_place_controller.dart';
 import 'package:alera_web/src/features/workbench/domain/pane_layout.dart';
@@ -188,6 +189,62 @@ void main() {
       ['two'],
     ]);
     expect(container.read(panes).focused, 1);
+  });
+
+  testWidgets('the commit graph is a tab that opens once and can be split', (
+    tester,
+  ) async {
+    final client = await _open(tester);
+    final container = _container(tester);
+    final place = container.read(workbenchPlaceControllerProvider.notifier);
+    const file = WorkbenchDocument(path: 'a', commit: '0123456789');
+    place
+      ..openDocument(tabsWorkspace, file)
+      ..openDocument(tabsWorkspace, WorkbenchDocument.commitGraph);
+    await _settle(tester);
+    tester.takeException();
+    // It does not take the place of the file that was open.
+    expect(_strips(tester).single, [
+      'one', 'two', 'three', 'a', 'Commit Graph', //
+    ]);
+    expect(find.text('First commit'), findsOneWidget);
+
+    // Choosing a file in it keeps the graph.
+    place
+      ..openDocument(tabsWorkspace, const .new(path: 'b', commit: '0123456789'))
+      ..openDocument(tabsWorkspace, WorkbenchDocument.commitGraph);
+    await _settle(tester);
+    tester.takeException();
+    expect(_strips(tester).single.where((tab) => tab == 'Commit Graph'), [
+      'Commit Graph',
+    ]);
+    expect(_strips(tester).single, contains('b'));
+
+    await tester.tap(find.text('This Branch'));
+    await _settle(tester);
+    expect(client.scopes.last, MobileGitBranchScope.head);
+
+    // The choice is still there after a look at another tab.
+    await tester.tap(find.text('one'));
+    await _settle(tester);
+    expect(find.text('First commit'), findsNothing);
+    await tester.tap(find.text('Commit Graph'));
+    await _settle(tester);
+    final read = client.scopes.length;
+    expect(
+      tester
+          .widget<ChoiceChip>(find.widgetWithText(ChoiceChip, 'This Branch'))
+          .selected,
+      isTrue,
+    );
+    expect(client.scopes, hasLength(read));
+
+    await _drag(tester, 'Commit Graph', const Offset(1180, 400));
+    expect(_strips(tester).last, ['Commit Graph']);
+    expect(find.text('First commit'), findsOneWidget);
+    await _menu(tester, 'Commit Graph', 'Close');
+    expect(_strips(tester), hasLength(1));
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('tabs that do not fit can be scrolled to', (tester) async {

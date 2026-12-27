@@ -128,7 +128,7 @@ const workbenchStrings = <String, List<String>>{
   'Hide Agent Runs': ['隱藏 Agent 執行', '隐藏 Agent 执行', 'Agent の実行を非表示'],
   'Hide Child Workspaces': ['隱藏子工作區', '隐藏子工作区', '子ワークスペースを非表示'],
   'Hide Replace': ['隱藏取代', '隐藏替换', '置換を隠す'],
-  'History of {file}': ['{file} 的歷程', '{file} 的历史', '{file} の履歴'],
+  'History: {file}': ['歷程：{file}', '历史：{file}', '履歴: {file}'],
   'Hold the handle for 0.5s to reorder': [
     '按住把手 0.5 秒即可重新排序',
     '按住手柄 0.5 秒即可重新排序',

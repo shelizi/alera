@@ -18,7 +18,6 @@ import 'package:alera_web/src/features/workbench/domain/workbench_command.dart';
 import 'package:alera_web/src/features/workbench/domain/workbench_place.dart';
 import 'package:alera_web/src/features/workbench/presentation/agent_read_receipt.dart';
 import 'package:alera_web/src/features/workbench/presentation/document_pane.dart';
-import 'package:alera_web/src/features/workbench/presentation/file_history_dialog.dart';
 import 'package:alera_web/src/features/workbench/presentation/icon_action.dart';
 import 'package:alera_web/src/features/workbench/presentation/new_tab_button.dart';
 import 'package:alera_web/src/features/workbench/presentation/pane_view.dart';
@@ -272,17 +271,7 @@ class TerminalAreaState extends ConsumerState<TerminalArea> {
       _run(() => widget.client.setObservedTabPinned(terminal, !tab.pinned)),
     ),
     onRename: (terminal) => unawaited(_rename(terminal)),
-    onHistory: (path) => unawaited(
-      showDialog<void>(
-        context: context,
-        builder: (_) => FileHistoryDialog(
-          client: widget.client,
-          workspaceId: widget.workspaceId,
-          path: path,
-          onOpen: widget.onOpenDocument,
-        ),
-      ),
-    ),
+    onHistory: (path) => widget.onOpenDocument(.historyOf(path)),
     onClose: (tabs) => unawaited(_close(tabs)),
   );
 
@@ -320,7 +309,13 @@ class TerminalAreaState extends ConsumerState<TerminalArea> {
           WorkbenchTab(
             key: open.key,
             item: .document(open),
-            title: modified(open) ? '${open.name} *' : open.name,
+            title: switch (open) {
+              _ when open.isCommitGraph => context.tr('Commit Graph'),
+              _ when open.history => context.tr('History: {file}', {
+                'file': open.path,
+              }),
+              _ => modified(open) ? '${open.name} *' : open.name,
+            },
             pinned: false,
             preview:
                 open == place?.document &&
