@@ -42,15 +42,16 @@ Agentic coding is the new bottleneck of developer tooling. Most "AI IDEs" today 
 
 Alera takes the opposite bet:
 
-- **Bring your own agent.** Alera is terminal-first. Every CLI coding agent runs in its own real PTY, the way it was meant to. No proprietary chat layer, no vendor lock-in
+- **Bring your own agent.** Alera is terminal-first. Every CLI coding agent runs in its own real PTY, the way it was meant to. Bots and the group chat are an optional layer that uses the agents you already installed and signed in to, so there is no vendor lock-in
 - **Run many agents at once.** Each task gets its own Git worktree, its own tabs, and its own terminals, so Claude, Codex, Amp, and friends can work in parallel without stepping on each other
 - **Native performance.** Flutter for a fast, consistent desktop UI. Rust for the PTY and process layer (`portable_pty`). Ghostty's VTE engine for terminal parsing. No Electron, no embedded browser, no JS event loop in the hot path
 - **See what your agents are doing.** Lifecycle hooks for the most popular CLI agents stream their activity into Alera so you can tell, at a glance, which terminals are idle, working, or waiting on you
+- **Hand out work from one chat.** Bots keep their own purpose, memory, and schedules, and a group chat across all projects lets a lead start workers, follow the agents you opened yourself, and bring back their questions and reports
 - **Take attention with you.** Optional Alera accounts and Firebase push can notify a subscribed phone when an agent waits, blocks, or reaches an orchestration decision, even after the desktop UI closes
 - **Track agent quotas.** A bottom status bar shows local or remote quota usage for Claude Code and CCS profiles, Codex, Cursor, Devin, OpenCode, Kimi, Grok Build, Antigravity, MiniMax, Mistral Vibe, and Z.ai
 - **Edit code with language intelligence.** A built-in editor with go to definition, implementations, and references for C#, Dart, Go, PHP, Python, Rust, TypeScript, and JavaScript, plus one-click handoff to Zed or VS Code
 - **See what they cost.** A Resource Manager in the status bar attributes live CPU and memory to each project, workspace, and terminal tab, so you can tell which agent is eating the machine
-- **Never lose a terminal again.** Terminal sessions persist across restarts. Close the app, reboot the machine, come back, and your scrollback, processes, and layout are still there
+- **Never lose a terminal again.** Terminals belong to a background runtime host, not to the window. Close the app and your processes keep running; come back, even after a reboot, and your tabs, layout, and scrollback are still there
 
 ---
 
@@ -93,17 +94,41 @@ Every workspace is a worktree. Less branch juggling, fewer "wait, what was I wor
 
 Worktrees created outside Alera (from the Git CLI or another tool) are detected and imported as workspaces automatically, and branch or path changes stay in sync. The open workspace and any workspace with a terminal stay in the expanded list. Other workspaces fold into a per-project **Not Active** section, and workspaces with no open tabs, no running agent, and no activity for 30 days (configurable, or off) move into a per-project **Archived** section. Pinned and default workspaces are never archived.
 
+Prompt-driven creation starts an agent in a new workspace straight from a task description. A project can copy files and run setup commands in every new worktree, which happens in a visible **Setup** tab.
+
 ### 🤖 Multi-agent terminals
 
-Open multiple terminals per workspace, organised in tabs. Run Claude Code in one, Codex in another, Amp in a third, all in parallel and all visible at the same time. Each terminal is a full PTY backed by Rust (`portable_pty`) and parsed by Ghostty's VTE. The new-tab menu lists the agent CLIs detected on your machine, and sidebar rows and project headers show per-state agent counts.
+Open multiple terminals per workspace, organised in tabs. Run Claude Code in one, Codex in another, Amp in a third, all in parallel and all visible at the same time. Each terminal is a full PTY backed by Rust (`portable_pty`) and parsed by Ghostty's VTE. The new-tab menu lists the agent CLIs detected on your machine, and sidebar rows and project headers show per-state agent counts. **Agent Profiles** save a model, permission mode, and other launch options for an agent. On Windows, a tab can be moved to a window of its own.
 
 ### 📡 Live agent activity tracking
 
 Managed lifecycle hooks for Claude, Codex, Grok Build, Amp, OpenCode, Antigravity, Cursor, Copilot, Pi, Devin, fx and Mistral Vibe stream agent events into Alera. You can see which agents are **idle, working, or waiting on input** without staring at every terminal.
 
+**Global Agents** lists every agent of all projects in one place, whoever started it: the ones that need you first, then finished turns, then the ones still working. Unread results are kept by the runtime host, so a turn that finished while no app was open still shows up, and reading it in one window marks it as read on your other desktops and paired phones. The same page can switch to a board, and can search earlier Claude Code and Codex conversations once you turn on local indexing, and resume one in a new tab.
+
+### 💬 Bots & group chat
+
+A **Bot** is a persistent assistant with its own name, purpose, agent, chats, and memory. It lives above the projects in the sidebar, opens as a tab, and starts and stops its agent by itself. Claude Code and Codex connect directly through the installed program when it is recent enough; Antigravity, Devin, Grok Build, and Mistral Vibe connect through the Agent Client Protocol. Chats show thoughts, tool calls, and changed files, accept attachments, can be searched and forked, and can continue with another agent. Schedules let a Bot work on its own while the runtime host is running.
+
+The **Group Chat** is one chat for all projects, with a project filter for reading:
+
+- Write to a Bot or worker with `@`, choose a project with `#`, or address nobody and let the **Lead** answer. The agent, model, and effort of the lead can be changed below the message
+- Start workers from saved Agent Profiles or directly from the installed agent CLIs. Their questions and reports come back to the chat, and names link to their terminals
+- Answer questions by choosing from buttons or in your own words
+- Ask the lead to follow an agent you started yourself, and it hears when that agent finishes, needs an answer, or fails
+- A report is not treated as success: you or the Bot accept it separately
+
+The runtime host stores the messages and does the dispatching, so the work goes on with the app closed. Every turn uses the plan of the agent behind it. Claude Code and Codex are recommended as lead; other agents are not fully tested in that role. See [Bots](docs/classic-bots-v1.md).
+
+### ⏰ Automations
+
+Run a prompt once or on a cron schedule, in an existing tab, a fresh tab, or a new managed workspace. Automations need approval of the exact revision before they run, and offer an optional precheck command, retries, overlap rules, and a run history. The runtime host runs them, so no window has to be open.
+
 ### 📊 Agent quota tracking
 
 A bottom status bar keeps provider quota usage in sight while agents run: Claude Code and CCS profiles, Codex, Cursor, Devin, OpenCode, Kimi, Grok Build, Antigravity, MiniMax, Mistral Vibe, and Z.ai, resolved locally or remotely. Hover for the detailed breakdown, and know before an agent stalls that you're about to hit a limit.
+
+**Agent usage** adds up the tokens and API-equivalent cost of Claude Code, Codex, and Grok Build from their local transcripts for the last 7, 30, or 90 days, by day and model.
 
 ### 🧮 Resource Manager
 
@@ -111,15 +136,19 @@ A status-bar chip opens a panel that attributes live CPU and memory to **Project
 
 ### 🕸️ Inter-agent orchestration
 
-Agents coordinate through orchestration protocol v2: workspace-scoped coordinator runs, atomic spawn/readiness/acceptance, durable task ownership, context-aware completion and cancellation, runtime liveness leases, structured results, decision gates, and persistent messaging. A workspace has at most one active coordinator while unrelated workspaces can run concurrently.
+Agents coordinate through orchestration protocol v2: workspace-scoped coordinator runs, atomic spawn/readiness/acceptance, durable task ownership, context-aware completion and cancellation, runtime liveness leases, structured results, decision gates, and persistent messaging. A workspace has at most one active coordinator while unrelated workspaces can run concurrently. A coordinator can propose an execution plan that you approve or reject before it dispatches anything. See [Orchestration](docs/orchestration.md).
+
+An opt-in Alera MCP server lets managed Claude Code and Codex profiles list projects and workspaces, select tabs, open files, and create workspaces. It is an alpha and has been verified mainly on Windows.
 
 ### 💾 Persistent terminal sessions
 
-Close Alera. Reboot. Reopen. Your terminals, their scrollback, their layouts, and the processes you launched are still there. Long-running agent runs survive restarts instead of vanishing with the window.
+Close Alera and reopen it: your terminals, their scrollback, their layouts, and the processes you launched are still there, because the runtime host owns them. Long-running agent runs survive an app restart instead of vanishing with the window.
+
+A reboot or a stopped host ends the processes, but tabs, layouts, and saved scrollback come back. When Alera could verify the original conversation, a local agent tab reopens that conversation instead of an empty agent.
 
 ### 🎨 Terminal customization
 
-Per-terminal configuration: font, size, theme, behaviour, and output refresh rate (5-120 fps). Built on top of the same engine that powers Ghostty for predictable, high-fidelity rendering. On Windows, PowerShell 7 is detected from standard install locations, Scoop, and `PATH`, with a custom path override. Alera asks before closing a tab that still has running processes or agents, and any terminal tab can be reopened in a native terminal (Windows Terminal or Git Bash, Terminal.app, or `x-terminal-emulator`).
+Per-terminal configuration: font, size, theme, behaviour, and output refresh rate (5-120 fps). Built on top of the same engine that powers Ghostty for predictable, high-fidelity rendering. On Windows, PowerShell 7 is detected from standard install locations, Scoop, and `PATH`, with a custom path override. The **Terminal Composer** offers a multi-line field for longer prompts, and terminals can be searched with `Mod+F`. Alera asks before closing a tab that still has running processes or agents, and any terminal tab can be reopened in a native terminal (Windows Terminal or Git Bash, Terminal.app, or `x-terminal-emulator`).
 
 ### 🎙️ AI dictation
 
@@ -131,19 +160,23 @@ Open and edit files in workspace tabs, with syntax highlighting for more than a 
 
 Language intelligence is opt-in per language and covers C#, Dart, Go, PHP, Python, Rust, TypeScript, and JavaScript. Tree-sitter parsing supplies symbols and folding, and a language server adds go to definition, `Mod`+click to implementations, and a References panel (`Shift+F12`). Language servers (`csharp-ls`, `gopls`, `pyrefly`, `ty`, `pyright`, `rust-analyzer`, `intelephense`, `typescript-language-server`) can be installed automatically at pinned, checksum-verified versions, and the status bar shows indexing progress with a Reindex action.
 
+**Text Actions** are reusable AI instructions that rewrite the selected text in Alera's text fields, with the agent and model you choose.
+
 ### 🧭 External editors
 
 Prefer your own editor? Workspaces, explorer items, changed files, and pull request comment locations can open in **Zed** (default) or **VS Code**, jumping to the exact line. Set the default code-open target to Alera or the external editor, choose new-window or reuse-window mode, and optionally open every new workspace in the external editor automatically.
 
 ### 🗃️ File explorer, search & previews
 
-Browse workspace folders in a tree-based explorer with a file filter, a git-ignored toggle, a Windows hidden-items toggle, and inline rename. On Windows, copy and cut share the file clipboard with File Explorer. Quick Open can optionally include git-ignored files, and a full path pasted into it opens a file in its default application or a folder in the system file manager. Search and replace across the workspace with regex and include/exclude patterns. Preview Markdown, PDFs, Mermaid diagrams, and images in dedicated tabs, right next to your terminals.
+Browse workspace folders in a tree-based explorer with a file filter, a git-ignored toggle, a Windows hidden-items toggle, and inline rename. On Windows, copy and cut share the file clipboard with File Explorer. Quick Open can optionally include git-ignored files, and a full path pasted into it opens a file in its default application or a folder in the system file manager. Search and replace across the workspace with regex and include/exclude patterns. Preview Markdown, PDFs, Mermaid diagrams, and images in dedicated tabs, right next to your terminals. The **Command Palette** finds actions by name.
 
 Use Ctrl+Alt+click on Windows/Linux or Cmd+Option+click on macOS to open a file, search match, Git diff, pull request diff, or supported preview action in another workbench pane. The gesture creates a split when necessary and reuses only tabs in the destination pane. Ordinary clicks and Ctrl/Cmd multi-selection keep their existing behavior.
 
 ### 🔀 Visual source control
 
 Review structured diffs side-by-side or unified, with per-file and aggregated views, syntax highlighting, a full-file view, whitespace modes, and an overview ruler. The working-tree side of a side-by-side diff is editable and saves straight to disk. Stage, commit, amend, stash, and discard visually, with AI-powered commit message suggestions. Submodules get lazy read-only status and diff inspection.
+
+When a merge stops on conflicts, a dialog shows them file by file. Accept the current or incoming side, edit the result by hand, or review an AI suggestion before applying it. A **Reading Diff** condenses a large diff into a short overview, and **AI Code Review** lists findings with suggested fixes for committed changes. Both need an AI Assist agent, and review findings still need a human check.
 
 The commit graph opens as a main-area tab that walks all branches or a single branch perspective. Choose **View File History** from an Explorer file or file tab context menu to open a separate graph of that file's commits across all branches. The file graph keeps branch connections through skipped commits. Context menus on commits and refs cover checkout, cherry-pick, revert, reset (soft, mixed, hard), merge, rebase, tags, branch management, pull and push, and creating a new linked worktree from any commit or branch.
 
@@ -163,15 +196,33 @@ The app is available in English, Traditional Chinese, Simplified Chinese, and Ja
 
 Stable and release-candidate update channels. Stable builds install updates automatically on macOS, Windows, and Linux tarball installations, verified through an Ed25519-signed manifest and per-artifact SHA-256. Package-manager installations update through their own manager instead. The app re-checks every 15 minutes while its window is visible.
 
-### 📱 Mobile companion foundation
+### 📱 Mobile companion
 
-A separate Flutter app lives under `mobile/` for Android and iOS. Pairing starts from **Settings → Mobile Devices** in the desktop app or through `alera mobile ...`. The mobile app stores device tokens in platform secure storage and connects directly to the runtime-host mobile WebSocket gateway, so the desktop app does not need to stay open. Its workspace surface mirrors the desktop sidebar with shared grouping, sorting, filtering, tags, collapse state, pins, workspace activity, direct-workspace agent presence, terminal indicators, and managed-workspace actions. Mobile can also browse the host filesystem, manage projects, rename every workspace tab, configure runtime-portable settings and agent hooks, inspect and configure agent quotas, register the host CLI, and install the Alera agent skills without a desktop process. Agent summaries expand locally per paired host, expose runtime-owned details, open the exact terminal tab, and confirm before closing it. Terminal Quick Keys are phone preferences and can be shared manually through Configuration Sync.
+A separate Flutter app lives under `mobile/` for Android and iOS. Pairing starts from **Settings → Mobile Devices** in the desktop app or through `alera mobile ...`. The mobile app stores device tokens in platform secure storage and connects directly to the runtime-host mobile WebSocket gateway over your LAN, Tailscale, NetBird, or your own TLS endpoint, so the desktop app does not need to stay open. **Remote Access** is an opt-in fallback through an end-to-end encrypted relay for when no direct path works. Its workspace surface mirrors the desktop sidebar with shared grouping, sorting, filtering, tags, collapse state, pins, workspace activity, direct-workspace agent presence, terminal indicators, and managed-workspace actions. Mobile can also browse the host filesystem, manage projects, rename every workspace tab, configure runtime-portable settings and agent hooks, inspect and configure agent quotas, register the host CLI, and install the Alera agent skills without a desktop process.
+
+Beyond terminals, the phone browses, searches, previews, and edits workspace files, stages and commits changes, shows diffs and the commit graph, and manages automations. It shares the agent list and its read state with the desktop. Bots and the group chat are available once **Paired mobile management access** is allowed in the desktop's Management Agent settings; it is off by default. See the [mobile readme](mobile/readme.md) for the full surface.
+
+Agent summaries expand locally per paired host, expose runtime-owned details, open the exact terminal tab, and confirm before closing it. Terminal Quick Keys are phone preferences and can be shared manually through Configuration Sync.
 
 **Settings → Configuration Sync** shares portable preferences, agent profiles and prompts through your Alera account. Review differences, choose local or remote values, apply to a selected device, upload a new revision, or compare an earlier revision. Desktop and mobile preserve each other's configuration blocks. Credentials, local paths and consent records stay on the device. See [Configuration Sync](docs/configuration-sync.md) for scope, recovery and storage details.
 
 Optional Alera accounts use Google or GitHub sign-in on the desktop. A paired runtime delegates a separate mobile session without asking the phone to repeat provider sign-in. A phone can retain multiple Alera account sessions and subscribe independently to multiple runtimes. After explicit opt-in, the runtime can send Firebase notifications for attention events while the app is closed, with agent-finished and terminal-exit categories available but off by default. Notification payloads can name the project and workspace, but never contain prompts, terminal input or output, source code, or repository contents. The implementation requires production OAuth, cloud, and Firebase configuration before a release can exercise it end to end; Android is the first verification target, while iOS additionally requires Apple signing and APNs configuration.
 
+### 🌍 Web client & self-hosted server (prototype)
+
+`web_app/` is a browser client for a self-hosted Alera server. Sign in, pick one of your hosts, and work in a desktop-style layout: projects and workspaces, up to four split panes, terminals and agents, files, source control with the commit graph, automations, Bots, and the group chat. It can be installed from the browser as its own window. Each new browser has to be approved in the desktop app, and traffic to the host is end-to-end encrypted through the relay. It works only with the private server, not with the hosted cloud. See the [web client readme](web_app/readme.md) for its limits.
+
+The private server runs as a single instance with Docker Compose, uses SQLite by default or PostgreSQL, and supports local password accounts without Google, GitHub, Cloudflare, or Firebase. Keep it behind a VPN or an IP allowlist. See the [private deployment guide](cloud/deploy/private/README.md).
+
+### 🧪 Alera Native (experimental)
+
+`desktop_gpui/` holds a second desktop frontend written in Rust with GPUI. It runs beside the Flutter app and shares its runtime host, so projects, terminals, Bots, and the group chat are the same in both. It has no public release or automatic updates and is developed and tested mainly on Windows. Build it from source with `cargo run --manifest-path desktop_gpui/Cargo.toml -- <path-to-a-project>`; see its [readme](desktop_gpui/README.md).
+
+### 🛰️ Standalone runtime & remote hosts
+
 The standalone runtime can be kept alive on a workstation or VPS with `alera runtime start`, inspected with `alera runtime status`, and stopped with `alera runtime stop`. A non-forced stop refuses to close while sessions or runtime jobs are active. Agent status integrations, automatic agent terminal spawning, and coordinator workers are runtime-owned; use `alera runtime agents status`, `enable`, or `disable` to manage integrations without launching desktop Flutter.
+
+**Settings → Remote Hosts** and `alera ssh-target` register SSH machines and install a verified runtime on them. Using remote worktrees and terminals as if they were local is not finished yet. See [Remote Host Bootstrap](docs/remote-host-bootstrap.md).
 
 ---
 
@@ -180,11 +231,10 @@ The standalone runtime can be kept alive on a workstation or VPS with `alera run
 Alera is shipping fast. A non-exhaustive list of what's on the roadmap:
 
 - **SSH worktrees**: run agents on remote machines as if they were local
-- **Mobile live transport expansion**: add file review and non-terminal tab surfaces to the mobile app
+- **Mobile tab surfaces**: show the desktop's non-terminal tabs in the mobile app
 - **Richer language intelligence**: completion, hover, rename, and diagnostics on top of today's navigation features
-- **Git conflict resolution**: resolve merge conflicts visually with AI-assisted three-way merge
 - **More forge & tracker integrations**: Additional git forges, Linear, and issue-tracker linking per worktree
-- **Automations, MCP management, skills, and more**
+- **MCP management, skills, and more**
 
 See the full [roadmap](roadmap.md) for the complete picture, including difficulty/utility scoring per feature.
 
@@ -305,7 +355,7 @@ Alera is built around three deliberate engineering choices:
 - **Rust** for the PTY and process boundary through [`portable_pty`](https://crates.io/crates/portable-pty), so spawning, signalling, and resizing real terminals stays predictable on every OS
 - **Ghostty's VTE** through `ghostty_vte_flutter` for terminal parsing: the same engine that powers the Ghostty terminal emulator
 - **Drift / SQLite** for local persistence of projects, workspaces, tabs, layouts, settings, and terminal state
-- **Axum / Postgres** for the optional account and push service, kept outside the local runtime-host protocol
+- **Axum / Postgres** for the optional account and push service (SQLite by default for a self-hosted server), kept outside the local runtime-host protocol
 - **No Electron, no Chromium, no Node runtime** in the desktop or mobile apps
 
 For more, see [`docs/architecture.md`](docs/architecture.md).
@@ -341,14 +391,20 @@ Want to contribute or hack on Alera locally? Start with:
 - `lib/src/features/projects`: project registry and project sidebar UI
 - `lib/src/features/workbench`: workspaces, tabs, split layouts, terminal runtime
 - `lib/src/features/agent_status`: agent lifecycle hooks and activity tracking
+- `lib/src/features/management_agent`: Bots and group chat in the desktop app
+- `lib/src/features/automations`: scheduled agent work
 - `lib/src/features/language_intelligence`: language servers, semantic navigation, and per-language extensions
 - `lib/src/features/external_editor`: Zed and VS Code launchers
 - `lib/src/features/updater`: update archive parsing and desktop updater integration
 - `lib/src/features/shell`: top-level application shell
 - `lib/src/design_system`: shared Alera UI components
+- `packages`: Dart packages shared by the desktop, mobile, and web apps, including the Bots and group chat interface
 - `mobile`: separate Android and iOS companion app
+- `web_app`: browser client for a self-hosted server (prototype)
+- `desktop_gpui`: experimental native desktop frontend in Rust and GPUI
+- `native_preview`: Windows document preview shared by the desktop frontends
 - `rust`: native Flutter layer, shared runtime core, and the `alera` runtime-host CLI
-- `cloud`: containerized Axum account and push service
+- `cloud`: containerized Axum account and push service, and the self-hosted private server
 - `edge`: Cloudflare Worker that protects and forwards the public API
 - `infra/production`: OpenTofu resources for the production cloud boundary
 - `landing`: static Astro website and account trust pages
