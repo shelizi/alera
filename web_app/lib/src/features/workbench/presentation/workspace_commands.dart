@@ -41,8 +41,14 @@ class const WorkspaceCommands({
       context: context,
       barrierDismissible: false,
       builder: (_) => CreateWorkspaceDialog(
+        runtimeId: runtimeId,
         client: client,
         project: project,
+        workspaceId: catalog
+            .workspacesOf(project.id)
+            .where((workspace) => !workspace.isArchived)
+            .firstOrNull
+            ?.id,
         usedBranches: {
           for (final workspace in catalog.workspacesOf(project.id))
             ?workspace.branch,

@@ -10,25 +10,54 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
-/// The branches of a workspace as last read, with the shared favorites. They
-/// are null when the Host does not share them.
-typedef BranchListing = ({
-  MobileLocalBranchCatalog catalog,
-  MobileProjectBranchFavorites? favorites,
-});
-
-/// Switches, creates, renames and deletes branches of one workspace.
-class const BranchCommands({
+/// Switches between the branches of one workspace. Their names are enough for
+/// this.
+class const BranchSwitch({
   required final BuildContext context,
   required final WorkspaceBranchActions actions,
-  required final BranchListing listing,
+
+  /// Needed to check out a remote branch.
+  required final MobileLocalBranchCatalog? catalog,
 
   /// Runs one change and shows what went wrong with it.
   required final Future<void> Function(Future<String?> Function() change) run,
   required final ValueChanged<String> onOpenWorkspace,
 }) {
-  MobileLocalBranchCatalog get catalog => listing.catalog;
+  /// Shows [branch] here, or the workspace that already has it.
+  Future<void> open(MobileLocalBranch branch) async {
+    if (branch.workspaceId case final workspace?) {
+      if (workspace != actions.workspaceId) onOpenWorkspace(workspace);
+      return;
+    }
+    final confirmed = await confirmAction(
+      context,
+      title: context.tr('Switch to {branch}?', {'branch': branch.name}),
+      message: 'The files of this workspace change. Open terminals and running agents continue with the files of the new branch.',
+      action: 'Switch',
+    );
+    if (!confirmed || !context.mounted) return;
+    await run(() async {
+      if (branch.remote) {
+        await actions.checkOut(catalog!, branch);
+      } else {
+        await actions.switchTo(branch.name);
+      }
+      return null;
+    });
+  }
+}
 
+/// Creates, renames, deletes and joins branches of one workspace.
+class const BranchCommands({
+  required final BuildContext context,
+  required final WorkspaceBranchActions actions,
+  required final MobileLocalBranchCatalog catalog,
+  required final MobileProjectBranchFavorites? favorites,
+
+  /// Runs one change and shows what went wrong with it.
+  required final Future<void> Function(Future<String?> Function() change) run,
+  required final ValueChanged<MobileLocalBranch> onOpen,
+}) {
   WorkspaceMerge get _merge =>
       .new(client: actions.client, workspaceId: actions.workspaceId);
 
@@ -36,29 +65,6 @@ class const BranchCommands({
     await change();
     return null;
   });
-
-  Future<bool> _confirmSwitch(String branch) => confirmAction(
-    context,
-    title: context.tr('Switch to {branch}?', {'branch': branch}),
-    message: 'The files of this workspace change. Open terminals and running agents continue with the files of the new branch.',
-    action: 'Switch',
-  );
-
-  /// Shows [branch] here, or the workspace that already has it.
-  Future<void> open(MobileLocalBranch branch) async {
-    if (branch.name == catalog.branch && !branch.remote) return;
-    if (branch.workspaceId case final workspace?
-        when workspace != catalog.workspaceId) {
-      onOpenWorkspace(workspace);
-      return;
-    }
-    if (!await _confirmSwitch(branch.name) || !context.mounted) return;
-    await _change(
-      () => branch.remote
-          ? actions.checkOut(catalog, branch)
-          : actions.switchTo(branch.name),
-    );
-  }
 
   Future<void> create(MobileLocalBranch source) async {
     final name = await askName(
@@ -121,7 +127,7 @@ class const BranchCommands({
   }
 
   void _favorite(MobileLocalBranch branch, {required bool favorite}) {
-    final shown = listing.favorites!;
+    final shown = favorites!;
     unawaited(
       _change(
         () => actions.client.compareAndSetProjectGitFavorites(
@@ -148,7 +154,7 @@ class const BranchCommands({
         catalog.remoteActions &&
         !catalog.operationInProgress &&
         actions.client.supportsWorkspaceGitBranchRemote;
-    final starred = listing.favorites?.branches.contains(branch.name) ?? false;
+    final starred = favorites?.branches.contains(branch.name) ?? false;
     MenuEntry entry(
       String label,
       IconData icon,
@@ -164,7 +170,7 @@ class const BranchCommands({
         entry(
           elsewhere ? 'Open Its Workspace' : 'Switch to Branch',
           elsewhere ? LucideIcons.layers : LucideIcons.gitBranch,
-          () => open(branch),
+          () async => onOpen(branch),
           enabled: !current,
         ),
         if (!branch.remote) ...[
@@ -185,7 +191,7 @@ class const BranchCommands({
             'Push Branch',
             LucideIcons.arrowUp,
             () => _change(() => actions.transfer(catalog, branch, .push)),
-            enabled: remote,
+            enabled: remote && catalog.find(branch.name) != null,
           ),
         ],
         MenuEntry.divider,
@@ -194,7 +200,7 @@ class const BranchCommands({
           LucideIcons.copy,
           () => Clipboard.setData(.new(text: branch.name)),
         ),
-        if (listing.favorites != null)
+        if (favorites != null)
           entry(
             starred ? 'Remove From Favorites' : 'Add to Favorites',
             starred ? LucideIcons.starOff : LucideIcons.star,

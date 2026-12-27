@@ -251,17 +251,27 @@ class const _HistoryBar({
               size: AleraTokens.space16,
               color: AleraTokens.foregroundMuted,
             ),
-            Flexible(
-              child: Text(title, overflow: .ellipsis, style: text.titleSmall),
-            ),
-            if (count case final count?)
-              Text(
-                '$count${more ? '+' : ''}',
-                style: text.labelSmall?.copyWith(
-                  color: AleraTokens.foregroundFaint,
-                ),
+            Expanded(
+              child: Row(
+                spacing: AleraTokens.space8,
+                children: [
+                  Flexible(
+                    child: Text(
+                      title,
+                      overflow: .ellipsis,
+                      style: text.titleSmall,
+                    ),
+                  ),
+                  if (count case final count?)
+                    Text(
+                      '$count${more ? '+' : ''}',
+                      style: text.labelSmall?.copyWith(
+                        color: AleraTokens.foregroundFaint,
+                      ),
+                    ),
+                ],
               ),
-            const Spacer(),
+            ),
             if (busy)
               const SizedBox.square(
                 dimension: AleraTokens.iconSm,

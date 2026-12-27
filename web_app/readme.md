@@ -52,7 +52,7 @@ The private cloud's own proxy can serve `build/web` over HTTPS from the same ori
 - Compare both versions beside each other or in one column, with the changed words marked. Move from difference to difference, show the whole file, wrap lines and ignore white space.
 - Stash changes to tracked files and bring them back. Add an untracked file to `.gitignore`.
 - Merge a branch, or rebase onto one. A merge with conflicts is finished or aborted in Source Control; a rebase with conflicts is undone.
-- Switch, create, rename, pull, push and delete branches from the branch name at the bottom right, keep favorites, and check out a remote one. Only merged branches can be deleted.
+- Switch, create, rename, pull, push and delete branches from the branch name at the bottom right, keep favorites, and check out a remote one. Only merged branches can be deleted. In a repository with many branches the list opens with their names at once, and the actions that need more follow when the Host has compared the branches.
 - Read the changes of each commit and the history of one file, and create a branch or tag at a commit, cherry-pick, revert or reset to it. Open pull requests on their website.
 - See what is left of the Agent quotas in the status bar, and pin the accounts you want there.
 - Use it in English, Traditional Chinese, Simplified Chinese or Japanese. It follows the browser until you choose a language in Settings.

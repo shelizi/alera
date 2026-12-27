@@ -339,12 +339,11 @@ const gitStrings = <String, List<String>>{
     '此仓库没有远端。',
     'このリポジトリにはリモートがありません。',
   ],
-  'This repository has too many branches to list them all, so some actions are off.':
-      [
-        '這個儲存庫的分支太多，無法全部列出，因此部分操作已停用。',
-        '此仓库的分支太多，无法全部列出，因此部分操作已停用。',
-        'ブランチが多すぎてすべてを表示できないため、一部の操作は無効です。',
-      ],
+  'This repository has too many branches, so some actions are off.': [
+    '這個儲存庫的分支太多，因此部分動作無法使用。',
+    '此仓库的分支太多，因此部分操作不可用。',
+    'このリポジトリはブランチが多すぎるため、一部の操作は使えません。',
+  ],
   'This workspace no longer exists.': [
     '這個工作區已不存在。',
     '此工作区已不存在。',
