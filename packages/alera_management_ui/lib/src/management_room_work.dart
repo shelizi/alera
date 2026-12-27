@@ -307,6 +307,11 @@ Future<bool> confirmManagementRoomClosing(
                   const ManagementText(
                     'This Agent is still working, and its work ends now.',
                   ),
+                // The Host asks only for one of the three reasons.
+                if (!answer.working && answer.changes == 0)
+                  const ManagementText(
+                    'Git could not tell whether its worktree has uncommitted changes.',
+                  ),
                 if (answer.changes > 0)
                   ManagementText(
                     'Files with uncommitted changes in its worktree: {count}. They stay as they are.',

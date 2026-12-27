@@ -3483,5 +3483,10 @@
     "有新訊息",
     "有新消息",
     "新着メッセージ"
+  ],
+  "Git could not tell whether its worktree has uncommitted changes.": [
+    "Git 無法確認它的 worktree 是否有未提交的變更。",
+    "Git 无法确认它的 worktree 是否有未提交的更改。",
+    "worktree に未コミットの変更があるか、Git で確認できませんでした。"
   ]
 }
