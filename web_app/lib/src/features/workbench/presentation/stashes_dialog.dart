@@ -200,9 +200,9 @@ class _StashesDialogState extends State<StashesDialog> {
           Expanded(
             flex: 2,
             child: DiffView(
-              path: '',
-              patch: preview.patch,
-              truncated: preview.truncated,
+              files: [
+                (path: '', patch: preview.patch, truncated: preview.truncated),
+              ],
             ),
           ),
         ],

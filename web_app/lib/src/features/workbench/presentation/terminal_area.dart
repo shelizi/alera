@@ -314,6 +314,13 @@ class TerminalAreaState extends ConsumerState<TerminalArea> {
               _ when open.history => context.tr('History: {file}', {
                 'file': open.path,
               }),
+              WorkbenchDocument(:final comparedBase?, :final comparedHead?) =>
+                context.tr('Compare {base}...{head}', {
+                  'base': comparedBase,
+                  'head': comparedHead,
+                }),
+              WorkbenchDocument(isWholeCommit: true, :final commit?) =>
+                context.tr('Commit {id}', {'id': commit.substring(0, 7)}),
               _ => modified(open) ? '${open.name} *' : open.name,
             },
             pinned: false,

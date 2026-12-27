@@ -1,6 +1,7 @@
 import 'package:alera_web/src/app/context_menu.dart';
 import 'package:alera_web/src/app/localization/web_localizations.dart';
 import 'package:alera_web/src/app/theme/alera_web_tokens.dart';
+import 'package:alera_web/src/features/workbench/application/committed_changes.dart';
 import 'package:alera_web/src/features/workbench/application/host_connection.dart';
 import 'package:alera_web/src/features/workbench/application/workbench_layout_controller.dart';
 import 'package:alera_web/src/features/workbench/domain/diff_options.dart';
@@ -12,7 +13,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
-/// The changes of one file, with the desktop's ways to look at them.
+/// The changes of one file, or of all files of a commit, with the desktop's ways
+/// to look at them.
 class const ChangesPane({
   super.key,
   required final String runtimeId,
@@ -40,26 +42,28 @@ class _ChangesPaneState extends ConsumerState<ChangesPane> {
       workbenchLayoutControllerProvider.select((layout) => layout.diff),
     );
     final client = ref.watch(hostConnectionProvider(widget.runtimeId)).value;
-    // A commit is read with a few lines around each change only.
     final canShowFile =
-        document.area != null &&
-        (client?.supportsWorkspaceGitDiffArea ?? false) &&
+        (document.commit != null ||
+            (client?.supportsWorkspaceGitDiffArea ?? false)) &&
         (client?.supportsWorkspaceGitFullContext ?? false);
-    final changes = workspaceFileChangesProvider(
-      widget.runtimeId,
-      widget.workspaceId,
-      document,
-      wholeFile: canShowFile && options.wholeFile,
-    );
-    final value = ref.watch(changes);
+    final wholeFile = canShowFile && options.wholeFile;
+    final all = document.isWholeCommit;
+    final (value, refresh) = all
+        ? _allFiles(wholeFile: wholeFile)
+        : _oneFile(wholeFile: wholeFile);
     void show(DiffOptions options) =>
         ref.read(workbenchLayoutControllerProvider.notifier).showDiffs(options);
     return Column(
       crossAxisAlignment: .stretch,
       children: [
         DocumentBar(
-          path: document.path,
+          path: all ? context.tr('All changes') : document.path,
           detail: switch (document) {
+            _ when all => switch (value.value) {
+              (:final files, :final total) when files.length < total =>
+                '${files.length}/$total',
+              _ => null,
+            },
             WorkbenchDocument(:final area?) => context.tr(area.label),
             WorkbenchDocument(:final commit?) => commit.substring(0, 7),
             _ => null,
@@ -124,25 +128,21 @@ class _ChangesPaneState extends ConsumerState<ChangesPane> {
               options.sideBySide ? LucideIcons.rows2 : LucideIcons.columns2,
               () => show(options.copyWith(sideBySide: !options.sideBySide)),
             ),
-            _action(
-              'Open File',
-              LucideIcons.externalLink,
-              () => widget.onOpen(.new(path: document.path)),
-            ),
-            _action(
-              'Refresh Changes',
-              LucideIcons.refreshCw,
-              () => ref.invalidate(changes),
-            ),
+            if (!all)
+              _action(
+                'Open File',
+                LucideIcons.externalLink,
+                () => widget.onOpen(.new(path: document.path)),
+              ),
+            _action('Refresh Changes', LucideIcons.refreshCw, refresh),
           ],
         ),
         Expanded(
           child: documentContent(
             value,
-            (diff) => DiffView(
-              patch: diff.patch,
-              truncated: diff.truncated,
-              path: document.path,
+            (changes) => DiffView(
+              files: changes.files,
+              showPaths: all,
               options: options,
               navigator: _navigator,
             ),
@@ -150,6 +150,44 @@ class _ChangesPaneState extends ConsumerState<ChangesPane> {
         ),
       ],
     );
+  }
+
+  (AsyncValue<PatchList>, VoidCallback) _oneFile({required bool wholeFile}) {
+    final document = widget.document;
+    final changes = workspaceFileChangesProvider(
+      widget.runtimeId,
+      widget.workspaceId,
+      document,
+      wholeFile: wholeFile,
+    );
+    return (
+      ref
+          .watch(changes)
+          .whenData(
+            (diff) => (
+              files: [
+                (
+                  path: document.path,
+                  patch: diff.patch,
+                  truncated: diff.truncated,
+                ),
+              ],
+              total: 1,
+            ),
+          ),
+      () => ref.invalidate(changes),
+    );
+  }
+
+  (AsyncValue<PatchList>, VoidCallback) _allFiles({required bool wholeFile}) {
+    final changes = committedPatchesProvider(
+      widget.runtimeId,
+      widget.workspaceId,
+      commit: widget.document.commit!,
+      baseCommit: widget.document.baseCommit,
+      wholeFile: wholeFile,
+    );
+    return (ref.watch(changes), () => ref.invalidate(changes));
   }
 
   Widget _action(

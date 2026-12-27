@@ -151,6 +151,39 @@ void main() {
     expect(place().documents, [a, history, b]);
   });
 
+  test('whole commits and comparisons have tabs that stay', () {
+    const file = WorkbenchDocument(path: 'a');
+    const commit = WorkbenchDocument.changesOf('c1', baseCommit: 'c0');
+    const inCommit = WorkbenchDocument(
+      path: 'a',
+      commit: 'c1',
+      baseCommit: 'c0',
+    );
+    WorkbenchDocument compared(String newest) =>
+        .comparison(base: 'x', head: 'y', commit: newest, baseCommit: 'c0');
+    WorkbenchPlace place() => .fromJson(jsonDecode(store.saved!));
+    final (controller, _) = load();
+    controller
+      ..openHost('host')
+      ..openWorkspace('workspace')
+      ..openDocument('workspace', commit)
+      ..openDocument('workspace', compared('c1'))
+      ..openDocument('workspace', file)
+      ..openDocument('workspace', commit)
+      ..openDocument('workspace', inCommit)
+      ..openDocument('workspace', compared('c2'))
+      ..keepDocument(commit);
+    expect(place().documents, [commit, compared('c2'), file, inCommit]);
+    // The same two branches are compared again as they are now.
+    expect(place().documents[1].commit, 'c2');
+    expect(place().document!.commit, 'c2');
+    expect({for (final open in place().documents) open.key}, hasLength(4));
+    expect(
+      [for (final open in place().documents) (open.isWholeCommit, open.isFile)],
+      [(true, false), (true, false), (false, true), (false, false)],
+    );
+  });
+
   test('open files follow a rename and close when they are deleted', () {
     const file = WorkbenchDocument(path: 'lib/a');
     const changes = WorkbenchDocument(path: 'lib/a', area: .unstaged);

@@ -25,7 +25,7 @@ class const WorkbenchTab({
   String tooltip(Translate tr) =>
       agent?.tooltip(tr) ??
       switch (item.document) {
-        final document? when !document.history => document.path,
+        final document? when document.isOneFile => document.path,
         _ => title,
       };
 }
@@ -80,6 +80,8 @@ class const WorkbenchTabChip({
             switch (document) {
               null => LucideIcons.squareTerminal,
               _ when document.history => LucideIcons.gitGraph,
+              _ when document.isComparison => LucideIcons.gitCompareArrows,
+              _ when document.isWholeCommit => LucideIcons.gitCommitHorizontal,
               _ => LucideIcons.gitBranch,
             },
             size: AleraTokens.iconSm,

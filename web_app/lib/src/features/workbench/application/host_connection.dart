@@ -256,8 +256,7 @@ Future<({String patch, bool truncated})> workspaceFileChanges(
   String workspaceId,
   WorkbenchDocument document, {
 
-  /// The whole file instead of a few lines around each change. Only the
-  /// changes in the working tree can be read that way.
+  /// The whole file instead of a few lines around each change.
   bool wholeFile = false,
 }) async {
   final client = await ref.watch(hostConnectionProvider(runtimeId).future);
@@ -267,6 +266,7 @@ Future<({String patch, bool truncated})> workspaceFileChanges(
       baseCommit: document.baseCommit,
       targetCommit: commit,
       relativePath: document.path,
+      fullContext: wholeFile,
     );
     return (patch: diff.patch, truncated: diff.truncated);
   }

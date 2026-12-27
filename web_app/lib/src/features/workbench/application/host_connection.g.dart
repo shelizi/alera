@@ -783,7 +783,7 @@ final class WorkspaceFileChangesProvider
 }
 
 String _$workspaceFileChangesHash() =>
-    r'0a3406602ef2d5d2f1d77574cd4034b464c13d22';
+    r'ccb8917f703ea02887f7b93155e9ca88c71513b0';
 
 final class WorkspaceFileChangesFamily extends $Family
     with

@@ -220,7 +220,11 @@ void main() {
     ]);
     expect(_strips(tester).single, contains('b'));
 
-    await tester.tap(find.text('This Branch'));
+    await tester.tap(find.text('All Branches'));
+    await _settle(tester);
+    // Favorites are not offered by a Host that does not share them.
+    expect(find.textContaining('Favorite Branches'), findsNothing);
+    await tester.tap(find.text('HEAD'));
     await _settle(tester);
     expect(client.scopes.last, MobileGitBranchScope.head);
 
@@ -231,12 +235,7 @@ void main() {
     await tester.tap(find.text('Commit Graph'));
     await _settle(tester);
     final read = client.scopes.length;
-    expect(
-      tester
-          .widget<ChoiceChip>(find.widgetWithText(ChoiceChip, 'This Branch'))
-          .selected,
-      isTrue,
-    );
+    expect(find.text('HEAD'), findsOneWidget);
     expect(client.scopes, hasLength(read));
 
     await _drag(tester, 'Commit Graph', const Offset(1180, 400));

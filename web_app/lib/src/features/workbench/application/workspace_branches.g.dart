@@ -361,7 +361,7 @@ final class ProjectBranchesProvider
   }
 }
 
-String _$projectBranchesHash() => r'6dfa2e8095562a4ebb692bbb53156cd1f4764860';
+String _$projectBranchesHash() => r'9e217338d3053626cd31d058f93b8cfa3c99ab2b';
 
 /// The branches a new workspace of a project can start from. Those of a
 /// [workspaceId] in the project are the same, and the Host finds them sooner.

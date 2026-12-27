@@ -35,6 +35,10 @@ class TabsClient(final List<WorkspaceTabSummary> tabs)
   @override
   bool get supportsWorkspaceGitFileHistory => true;
   @override
+  bool get supportsWorkspaceGitFullContext => false;
+  @override
+  bool get supportsProjectGitFavorites => false;
+  @override
   Stream<MobileTerminalOutputEvent> get terminalOutput => const .empty();
 
   /// Which commits were asked for.

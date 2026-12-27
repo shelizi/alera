@@ -316,7 +316,6 @@ const gitStrings = <String, List<String>>{
         '发生冲突，因此没有任何变更。请用终端解决。',
         '競合があったため、何も変更していません。ターミナルで解決してください。',
       ],
-  'This Branch': ['這個分支', '此分支', 'このブランチ'],
   'this branch': ['這個分支', '此分支', 'このブランチ'],
   'This branch has conflicts.': ['這個分支有衝突。', '此分支有冲突。', 'このブランチには競合があります。'],
   'This can create a merge commit on {current}.': [

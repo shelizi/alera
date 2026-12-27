@@ -1,0 +1,72 @@
+/// English sources with their zh-TW, zh-CN and ja translations: the commit
+/// graph and what a commit or branch changed.
+const graphStrings = <String, List<String>>{
+  'Added Files': ['新增的檔案', '新增的文件', '追加されたファイル'],
+  'All Changed Files': ['所有變更檔案', '所有变更文件', 'すべての変更ファイル'],
+  'All changes': ['全部變更', '全部变更', 'すべての変更'],
+  'At least two Git branches are required to compare.': [
+    '至少要有兩個 Git 分支才能比較。',
+    '至少要有两个 Git 分支才能比较。',
+    '比較するには少なくとも 2 つの Git ブランチが必要です。',
+  ],
+  'Base branch': ['基準分支', '基准分支', '比較元ブランチ'],
+  'Branch Perspective': ['分支檢視', '分支视图', 'ブランチビュー'],
+  'Commit {id}': ['提交 {id}', '提交 {id}', 'コミット {id}'],
+  'Compare': ['比較', '比较', '比較'],
+  'Compare {base}...{head}': [
+    '比較 {base}...{head}',
+    '比较 {base}...{head}',
+    '比較 {base}...{head}',
+  ],
+  'Compare Branches': ['比較分支', '比较分支', 'ブランチを比較'],
+  'Compare branch': ['比較分支', '比较分支', '比較先ブランチ'],
+  'Compare changes on the second branch since its merge base with the first branch.':
+      [
+        '比較第二個分支從它與第一個分支的合併基準之後的變更。',
+        '比较第二个分支从它与第一个分支的合并基准之后的变更。',
+        '最初のブランチとのマージベース以降の、2 番目のブランチの変更を比較します。',
+      ],
+  'Copied Files': ['複製的檔案', '复制的文件', 'コピーされたファイル'],
+  'Could not find a common Git ancestor for these branches.': [
+    '找不到這兩個分支共同的 Git 祖先。',
+    '找不到这两个分支共同的 Git 祖先。',
+    'これらのブランチに共通する Git の祖先が見つかりませんでした。',
+  ],
+  'Current': ['目前', '当前', '現在'],
+  'Current Branch': ['目前分支', '当前分支', '現在のブランチ'],
+  'Deleted Files': ['刪除的檔案', '删除的文件', '削除されたファイル'],
+  'Favorite Branches': ['我的最愛分支', '收藏的分支', 'お気に入りブランチ'],
+  'Filter changed files': ['篩選變更檔案', '筛选变更文件', '変更ファイルを絞り込む'],
+  'Hide Merged Graph': ['隱藏已合併分支圖形', '隐藏已合并分支图形', 'マージ済みブランチのグラフを非表示'],
+  'Hide Merged Names': ['隱藏已合併分支名稱', '隐藏已合并分支名称', 'マージ済みブランチ名を非表示'],
+  'Merged Branch Visibility': ['已合併分支的顯示方式', '已合并分支的显示方式', 'マージ済みブランチの表示'],
+  'Merged Into': ['合併判定基準', '合并判定基准', 'マージ判定先'],
+  'Mode: Merge base to compare branch (A...B)': [
+    '模式：從合併基準到比較分支（A...B）',
+    '模式：从合并基准到比较分支（A...B）',
+    'モード: マージベースから比較先ブランチまで (A...B)',
+  ],
+  'Modified Files': ['修改的檔案', '修改的文件', '変更されたファイル'],
+  'No changes in this comparison.': ['此比較沒有變更。', '此比较没有变更。', 'この比較に変更はありません。'],
+  'No favorite branch commits': [
+    '我的最愛分支沒有提交',
+    '收藏的分支没有提交',
+    'お気に入りブランチのコミットがありません',
+  ],
+  'Other Branches': ['其他分支', '其他分支', 'その他のブランチ'],
+  'Renamed Files': ['重新命名的檔案', '重命名的文件', '名前が変更されたファイル'],
+  'Select two different existing branches.': [
+    '請選擇兩個不同的現有分支。',
+    '请选择两个不同的现有分支。',
+    '異なる既存のブランチを 2 つ選択してください。',
+  ],
+  'Show All': ['全部顯示', '全部显示', 'すべて表示'],
+  'Swap branches': ['對調分支', '对调分支', 'ブランチを入れ替え'],
+  'These branches separated too long ago to be compared here.': [
+    '這兩個分支太久以前就分開了，無法在這裡比較。',
+    '这两个分支太久以前就分开了，无法在这里比较。',
+    'これらのブランチは分岐してから時間が経ちすぎているため、ここでは比較できません。',
+  ],
+  'Update Comparison': ['更新比較', '更新比较', '比較を更新'],
+  '{count} files': ['{count} 個檔案', '{count} 个文件', '{count} 件のファイル'],
+};
