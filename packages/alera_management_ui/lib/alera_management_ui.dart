@@ -3619,14 +3619,18 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
       },
       details: _view['chatVersion'] != 1
           ? null
-          : (call, path) => ManagementToolDetailView(
-              key: ValueKey('change-$id-${call.key}-$path'),
-              load: () => _toolDetail(id, call),
-              updates: call.updates,
-              initial: _toolDetails[call.key],
-              path: path,
-              fallback: const ManagementText('No details were kept.'),
-            ),
+          : (item) => [
+              for (final call in item.calls)
+                if (call.id != null)
+                  ManagementToolDetailView(
+                    key: ValueKey('change-$id-${call.key}-${item.file.path}'),
+                    load: () => _toolDetail(id, call),
+                    updates: call.updates,
+                    initial: _toolDetails[call.key],
+                    path: item.file.path,
+                    fallback: const ManagementText('No details were kept.'),
+                  ),
+            ],
     );
   }
 

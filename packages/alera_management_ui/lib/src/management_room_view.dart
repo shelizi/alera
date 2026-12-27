@@ -11,6 +11,7 @@ import 'management_lead_pill.dart';
 import 'management_lead_settings.dart';
 import 'management_localizations.dart';
 import 'management_recall.dart';
+import 'management_room_changes_card.dart';
 import 'management_room_commands.dart';
 import 'management_room_entry.dart';
 import 'management_room_files.dart';
@@ -81,6 +82,7 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
   );
   final _focus = FocusNode();
   final _recall = ManagementRecall();
+  final _diffs = ManagementRoomDiffs();
   final _scroll = ScrollController();
   String? _shown;
   ManagementRoomTarget? _target;
@@ -816,6 +818,17 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
         told: open ? _rooms.worker(message.target?.id) : null,
         marked: message.id == _marked,
         localFiles: !widget.touch,
+        changes: switch (message.changes) {
+          final changes? when _rooms.offers('changes') =>
+            ManagementRoomChangesCard(
+              messageId: message.id,
+              changes: changes,
+              diffs: _diffs,
+              touch: widget.touch,
+              load: (file) => _rooms.changeOf(message.id, file),
+            ),
+          _ => null,
+        },
       ),
     );
   }

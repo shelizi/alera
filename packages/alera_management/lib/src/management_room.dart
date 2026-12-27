@@ -1,5 +1,6 @@
 import 'management_agent_client.dart';
 import 'management_assignment.dart';
+import 'management_session_cache.dart';
 
 enum ManagementRoomAuthor { user, bot, worker }
 
@@ -89,6 +90,31 @@ class ManagementRoomQuestions {
   final bool open;
 }
 
+/// What the work of an Agent changed when it reported.
+class ManagementRoomChanges {
+  const ManagementRoomChanges(this.files, {this.more = 0, this.shared = false});
+
+  static ManagementRoomChanges? fromJson(Object? json) {
+    if (json is! Map) return null;
+    final files = ManagementFileChange.listFrom(json['files'], limit: 50);
+    return files.isEmpty
+        ? null
+        : ManagementRoomChanges(
+            files,
+            more: json['more'] as int? ?? 0,
+            shared: json['shared'] == true,
+          );
+  }
+
+  final List<ManagementFileChange> files;
+
+  /// Files that are not listed.
+  final int more;
+
+  /// Another Agent worked in the same worktree meanwhile.
+  final bool shared;
+}
+
 /// One entry in the group chat.
 class ManagementRoomMessage {
   const ManagementRoomMessage({
@@ -110,6 +136,7 @@ class ManagementRoomMessage {
     this.quote,
     this.question,
     this.attachments = const [],
+    this.changes,
   });
 
   static ManagementRoomMessage? fromJson(ManagementJson json) {
@@ -166,6 +193,7 @@ class ManagementRoomMessage {
             : null,
         question: ManagementRoomQuestions.fromJson(json['question']),
         attachments: ManagementAttachment.listFrom(json['attachments']),
+        changes: ManagementRoomChanges.fromJson(json['changes']),
       );
     }
     return null;
@@ -195,6 +223,7 @@ class ManagementRoomMessage {
   final ({String author, String text})? quote;
   final ManagementRoomQuestions? question;
   final List<ManagementAttachment> attachments;
+  final ManagementRoomChanges? changes;
 }
 
 /// What the user sent and the Host has not confirmed yet. It is shown at once,

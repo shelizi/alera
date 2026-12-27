@@ -52,6 +52,7 @@ class ManagementRoomEntry extends StatelessWidget {
     this.told,
     this.marked = false,
     this.localFiles = false,
+    this.changes,
   });
   final ManagementRoomMessage message;
   final ManagementRoomEntryActions actions;
@@ -65,6 +66,9 @@ class ManagementRoomEntry extends StatelessWidget {
 
   /// Whether the paths of its files belong to this computer.
   final bool localFiles;
+
+  /// The files its work changed.
+  final Widget? changes;
 
   /// Whether it was just looked for.
   final bool marked;
@@ -278,6 +282,11 @@ class ManagementRoomEntry extends StatelessWidget {
               localFiles: localFiles,
               alignment: _mine ? WrapAlignment.end : WrapAlignment.start,
             ),
+          ),
+        if (changes case final changes?)
+          Padding(
+            padding: const EdgeInsets.only(left: 20, top: 6),
+            child: changes,
           ),
         // What a Bot tells a worker is on its way like a message of the user.
         if (message.target case final target? when !_mine)

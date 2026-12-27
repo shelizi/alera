@@ -695,6 +695,21 @@ class ManagementRoomsController extends ChangeNotifier {
     'The worker could not be stopped. Open its Terminal to check it.',
   );
 
+  /// What the work behind a report did to [file], drawn like the change of a
+  /// tool call.
+  Future<ManagementToolDetail> changeOf(
+    String message,
+    ManagementFileChange file,
+  ) async {
+    final diff = await client.roomChangeDiff(message, file.path);
+    // The lines before the first part name the file, which its card does too.
+    final start = RegExp('^@@', multiLine: true).firstMatch(diff.patch)?.start;
+    return ManagementToolDetail(
+      truncated: diff.truncated,
+      diffs: [(file: file, patch: diff.patch.substring(start ?? 0))],
+    );
+  }
+
   /// Ends what the Agent of a Bot is doing for the group chat.
   Future<bool> stopAnswer(String bot) async {
     var stopped = true;

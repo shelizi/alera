@@ -110,16 +110,17 @@ class ManagementFileChange {
   final int added;
   final int removed;
 
-  static List<ManagementFileChange> listFrom(Object? value) => [
-    if (value is List)
-      for (final item in value.take(20))
-        if (item case {
-          'path': final String path,
-          'added': final int added,
-          'removed': final int removed,
-        })
-          ManagementFileChange(path, added, removed),
-  ];
+  static List<ManagementFileChange> listFrom(Object? value, {int limit = 20}) =>
+      [
+        if (value is List)
+          for (final item in value.take(limit))
+            if (item case {
+              'path': final String path,
+              'added': final int added,
+              'removed': final int removed,
+            })
+              ManagementFileChange(path, added, removed),
+      ];
 }
 
 /// What a tool call received and produced, loaded when it is opened.

@@ -1757,4 +1757,25 @@ const managementStrings = <String, List<String>>{
     '没有停止任何操作，因为它正在处理其他事情。',
     '別の作業中のため、何も停止しませんでした。',
   ],
+  'The difference could not be loaded.': [
+    '無法載入差異。',
+    '无法加载差异。',
+    '差分を読み込めませんでした。',
+  ],
+  'The rest is too long to show.': [
+    '其餘內容太長，無法顯示。',
+    '其余内容太长，无法显示。',
+    '残りは長すぎるため表示できません。',
+  ],
+  '{count} more files are not listed.': [
+    '還有 {count} 個檔案沒有列出。',
+    '还有 {count} 个文件未列出。',
+    'ほかに {count} 個のファイルがあります。',
+  ],
+  'Another Agent worked in the same worktree, so some changes may not be from this one.':
+      [
+        '同時有其他 Agent 在同一個工作樹工作，所以部分修改可能不是它做的。',
+        '同时有其他 Agent 在同一个工作树工作，所以部分修改可能不是它做的。',
+        '同じワークツリーで別の Agent も作業していたため、一部の変更は別の Agent のものかもしれません。',
+      ],
 };
