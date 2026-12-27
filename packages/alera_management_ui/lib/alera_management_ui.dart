@@ -21,6 +21,7 @@ import 'src/management_empty_chat.dart';
 import 'src/management_localizations.dart';
 import 'src/management_message_rows.dart';
 import 'src/management_permission_card.dart';
+import 'src/management_picture_paste.dart';
 import 'src/management_queue_cards.dart';
 import 'src/management_room_entrance.dart';
 import 'src/management_recall.dart';
@@ -46,6 +47,7 @@ export 'src/management_composer_editor.dart'
         ManagementRoomComposerEditor,
         ManagementRoomPlace;
 export 'src/management_empty_chat.dart' show ManagementChatIdentity;
+export 'src/management_picture_paste.dart' show managementPicture;
 export 'src/management_room_view.dart';
 export 'src/management_rooms_controller.dart';
 export 'src/management_suggestions.dart' show ManagementSuggestion;
@@ -868,16 +870,26 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
     if (!_mobile) _draftFocus.requestFocus();
   }
 
-  Future<void> _pickFiles() async {
+  Future<void> _takeFiles(
+    Future<List<ManagementAttachment>> Function() choose,
+  ) async {
     final id = _sessionId;
     try {
-      final files = await widget.platform.pickFiles!();
+      final files = await choose();
       if (mounted && _sessionId == id) attach(files);
     } catch (error) {
       if (!mounted) return;
       setState(() => _error = managementPickProblem(error));
     }
   }
+
+  bool get _pastesPictures =>
+      widget.platform.hasPastedFiles != null &&
+      widget.platform.pastedFiles != null &&
+      _view['chatVersion'] == 1;
+
+  void _takePictures(Future<List<ManagementAttachment>> Function() choose) =>
+      unawaited(_takeFiles(choose));
 
   List<ManagementAttachment> get _attached =>
       _sessionId == null ? const [] : _memory.attachments(_sessionId!);
@@ -3923,7 +3935,7 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
               foregroundColor: Theme.of(context).colorScheme.onSurfaceVariant,
             ),
             onPressed: _canControl && !archived
-                ? () => unawaited(_pickFiles())
+                ? () => unawaited(_takeFiles(widget.platform.pickFiles!))
                 : null,
             icon: const Icon(Icons.add),
           ),
@@ -3979,6 +3991,7 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
     agentIcon: widget.platform.agentIcon,
     pickFiles: widget.platform.pickFiles,
     pastedFiles: widget.platform.pastedFiles,
+    hasPastedFiles: widget.platform.hasPastedFiles,
     composerBuilder: widget.composerBuilder,
   );
 
@@ -4938,7 +4951,13 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
       actions: {
         if (widget.platform.pastedFiles case final files?
             when _view['chatVersion'] == 1)
-          PasteTextIntent: ManagementPasteFilesAction(files, attach),
+          PasteTextIntent: ManagementPasteFilesAction(
+            files,
+            attach,
+            failed: _pastesPictures
+                ? (error) => _takePictures(() => Future.error(error))
+                : null,
+          ),
       },
       child: TextField(
         key: ValueKey('management-agent-input-$id'),
@@ -4947,6 +4966,17 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
         minLines: 2,
         maxLines: _mobile ? 8 : 14,
         style: managementBody(context),
+        contentInsertionConfiguration: _pastesPictures
+            ? managementPictureInsertion(_takePictures)
+            : null,
+        contextMenuBuilder: (_, field) => _pastesPictures
+            ? ManagementPasteMenu(
+                field: field,
+                hasFiles: widget.platform.hasPastedFiles!,
+                files: widget.platform.pastedFiles!,
+                take: _takePictures,
+              )
+            : managementTextMenu(field),
         enabled:
             !archived &&
             (!_mobile || widget.mobileAccess!['canControl'] == true),

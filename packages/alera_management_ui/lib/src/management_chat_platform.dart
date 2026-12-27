@@ -9,6 +9,7 @@ class ManagementChatPlatform {
   const ManagementChatPlatform({
     this.pickFiles,
     this.pastedFiles,
+    this.hasPastedFiles,
     this.findFiles,
     this.openChat,
     this.removeChat,
@@ -24,6 +25,10 @@ class ManagementChatPlatform {
 
   /// Files or a picture on the clipboard. Text is pasted as usual.
   final Future<List<ManagementAttachment>> Function()? pastedFiles;
+
+  /// Whether [pastedFiles] would find something, without reading it. Only a
+  /// phone needs it, for the menu of the text field.
+  final Future<bool> Function()? hasPastedFiles;
 
   /// Files in the worktree chosen for a chat, best match first. Null when the
   /// chat has none.

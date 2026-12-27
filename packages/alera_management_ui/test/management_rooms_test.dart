@@ -239,6 +239,7 @@ class Rooms {
     Future<bool> Function(ManagementAssignment worker)? openWorker,
     Future<List<ManagementAttachment>> Function()? pickFiles,
     Future<List<ManagementAttachment>> Function()? pastedFiles,
+    Future<bool> Function()? hasPastedFiles,
     double? width,
   }) => MaterialApp(
     home: Scaffold(
@@ -265,6 +266,7 @@ class Rooms {
             openWorker: openWorker,
             pickFiles: pickFiles,
             pastedFiles: pastedFiles,
+            hasPastedFiles: hasPastedFiles,
           ),
         ),
       ),
