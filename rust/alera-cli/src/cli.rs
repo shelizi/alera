@@ -172,6 +172,9 @@ pub enum Command {
     /// Private named Management Agent relay for the local native desktop.
     #[command(name = "native-management-bridge", hide = true)]
     NativeManagementBridge(RuntimeDirArgs),
+    /// Private multiplexed read/control RPC relay for the local native desktop.
+    #[command(name = "native-rpc-bridge", hide = true)]
+    NativeRpcBridge(RuntimeDirArgs),
 }
 
 #[derive(Debug, Args)]

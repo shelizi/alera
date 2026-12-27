@@ -4,13 +4,17 @@
 use crate::{
     cli::RuntimeDirArgs,
     mcp::{read_mcp_line, McpLine},
-    runtime_host_client::RuntimeHostRpcClient,
+    runtime_host_client::{ConnectionEvent, SharedHostSession, REQUEST_TIMEOUT},
 };
 use anyhow::{anyhow, Result};
 use serde_json::{json, Value};
+use std::sync::Arc;
+use std::time::Duration;
 use tokio::io::{AsyncWriteExt, BufReader};
+use tokio::sync::{mpsc, Mutex, Semaphore};
 
 const MAX_RESPONSE: usize = 2 * 1024 * 1024;
+const MAX_IN_FLIGHT_REQUESTS: usize = 64;
 fn canonical_uuid(value: &Value) -> bool {
     value
         .as_str()
@@ -223,14 +227,15 @@ fn validate(value: &Value) -> Result<(u64, &str, &Value)> {
     Ok((id, method, payload))
 }
 
-async fn send(out: &mut tokio::io::Stdout, value: &Value) -> Result<()> {
+async fn send(out: &Arc<Mutex<tokio::io::Stdout>>, value: &Value) -> Result<()> {
     let mut bytes = serde_json::to_vec(value)?;
     if bytes.len() > MAX_RESPONSE {
         return Err(anyhow!("Management response exceeded limit"));
     }
     bytes.push(b'\n');
-    out.write_all(&bytes).await?;
-    out.flush().await?;
+    let mut guard = out.lock().await;
+    guard.write_all(&bytes).await?;
+    guard.flush().await?;
     Ok(())
 }
 
@@ -241,14 +246,66 @@ pub(crate) async fn run(args: RuntimeDirArgs) -> i32 {
         1
     }
 }
+
+fn route_request(method: &str) -> (String, u64) {
+    let default_ms = REQUEST_TIMEOUT.as_millis() as u64;
+    match method {
+        "usageProfiles" => ("agentUsage.nativeProfiles".to_owned(), 90_000),
+        "executionPlans" => ("orchestration.nativeExecutionPlans".to_owned(), 15_000),
+        "terminalClaims" => ("resources.nativeTerminalClaims".to_owned(), default_ms),
+        "localConfigurationBackup" => ("desktopSettings.nativeLocalBackup".to_owned(), default_ms),
+        "agentActivity" => ("agentActivity.list".to_owned(), default_ms),
+        "markAgentActivityRead" => ("agentActivity.markRead".to_owned(), default_ms),
+        "markAgentActivityUnread" => ("agentActivity.markUnread".to_owned(), default_ms),
+        "clearAgentActivity" => ("agentActivity.clear".to_owned(), default_ms),
+        "actionDecision" => (format!("managementAgent.{method}"), 180_000),
+        "startRoomWorker" => (format!("managementAgent.{method}"), 60_000),
+        _ => (format!("managementAgent.{method}"), 15_000),
+    }
+}
+
+fn connection_event_frame(event: ConnectionEvent) -> Value {
+    match event {
+        ConnectionEvent::Connected => json!({
+            "event": "connectionState",
+            "state": "connected",
+        }),
+        ConnectionEvent::Busy { reason, elapsed_ms } => json!({
+            "event": "connectionState",
+            "state": "busy",
+            "reason": reason,
+            "elapsedMs": elapsed_ms,
+        }),
+        ConnectionEvent::Disconnected { reason, elapsed_ms } => json!({
+            "event": "connectionState",
+            "state": "disconnected",
+            "reason": reason,
+            "elapsedMs": elapsed_ms,
+        }),
+    }
+}
+
 async fn run_checked(args: RuntimeDirArgs) -> Result<()> {
     let dir = crate::runtime_dir(&args);
-    let mut client = RuntimeHostRpcClient::connect_native_ui_app(&dir)
-        .await?
-        .ok_or_else(|| anyhow!("Host is not running"))?;
+    let (event_tx, mut event_rx) = mpsc::unbounded_channel();
+    let session = Arc::new(SharedHostSession::new(dir, true, event_tx));
+    let output = Arc::new(Mutex::new(tokio::io::stdout()));
+    let event_output = output.clone();
+    let event_task = tokio::spawn(async move {
+        while let Some(event) = event_rx.recv().await {
+            if send(&event_output, &connection_event_frame(event))
+                .await
+                .is_err()
+            {
+                break;
+            }
+        }
+    });
+
+    let semaphore = Arc::new(Semaphore::new(MAX_IN_FLIGHT_REQUESTS));
     let mut input = BufReader::new(tokio::io::stdin());
-    let mut output = tokio::io::stdout();
     let mut previous = 0u64;
+    let mut tasks = tokio::task::JoinSet::new();
     while let Some(line) = read_mcp_line(&mut input).await? {
         let McpLine::Data(line) = line else {
             return Err(anyhow!("Invalid management frame"));
@@ -259,34 +316,48 @@ async fn run_checked(args: RuntimeDirArgs) -> Result<()> {
             return Err(anyhow!("Replayed management envelope"));
         }
         previous = id;
-        let (request_type, deadline) = match method {
-            "usageProfiles" => ("agentUsage.nativeProfiles".to_owned(), 90_000),
-            "executionPlans" => ("orchestration.nativeExecutionPlans".to_owned(), 15_000),
-            "terminalClaims" => ("resources.nativeTerminalClaims".to_owned(), 3_000),
-            "localConfigurationBackup" => ("desktopSettings.nativeLocalBackup".to_owned(), 3_000),
-            "agentActivity" => ("agentActivity.list".to_owned(), 5_000),
-            "markAgentActivityRead" => ("agentActivity.markRead".to_owned(), 5_000),
-            "markAgentActivityUnread" => ("agentActivity.markUnread".to_owned(), 5_000),
-            "clearAgentActivity" => ("agentActivity.clear".to_owned(), 5_000),
-            "actionDecision" => (format!("managementAgent.{method}"), 180_000),
-            "startRoomWorker" => (format!("managementAgent.{method}"), 60_000),
-            _ => (format!("managementAgent.{method}"), 15_000),
-        };
-        match client.request_value_with_deadline(&request_type, payload, deadline).await
-        {
-            Ok(result) => send(&mut output, &json!({"id":id,"result":result})).await?,
-            Err(_) => {
-                // After any error the caller must refresh. In particular a
-                // timeout must not reuse the same socket or retry a mutation.
-                send(
-                    &mut output,
-                    &json!({"id":id,"error":"Management request rejected or outcome unknown"}),
-                )
-                .await?;
-                return Ok(());
-            }
-        }
+        let (request_type, deadline_ms) = route_request(method);
+        let payload = payload.clone();
+        let permit = semaphore
+            .clone()
+            .acquire_owned()
+            .await
+            .map_err(|_| anyhow!("Management relay closed"))?;
+        let session = session.clone();
+        let output = output.clone();
+        tasks.spawn(async move {
+            let _permit = permit;
+            let frame = match session
+                .request(&request_type, payload, Duration::from_millis(deadline_ms))
+                .await
+            {
+                Ok(result) => json!({ "id": id, "result": result }),
+                Err(error) => {
+                    // Never retry mutations or expose raw Host error paths/tokens.
+                    // A single timeout leaves the shared socket alive for heartbeat probing.
+                    let error_kind = error.error_kind();
+                    let elapsed_ms = error.elapsed_ms();
+                    let message = if error_kind == "timeout" {
+                        "Management request timed out; outcome unknown"
+                    } else if matches!(error_kind, "not_running" | "disconnected" | "heartbeat_exhausted") {
+                        "Runtime host unavailable; refresh before retrying"
+                    } else {
+                        "Management request rejected or outcome unknown"
+                    };
+                    json!({
+                        "id": id,
+                        "error": message,
+                        "errorKind": error_kind,
+                        "elapsedMs": elapsed_ms,
+                    })
+                }
+            };
+            let _ = send(&output, &frame).await;
+        });
     }
+    while tasks.join_next().await.is_some() {}
+    drop(session);
+    event_task.abort();
     Ok(())
 }
 #[cfg(test)]

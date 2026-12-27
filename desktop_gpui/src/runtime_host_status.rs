@@ -212,26 +212,66 @@ fn busy_reason(stderr: &str) -> Option<String> {
     })
 }
 
+/// Preserve a previously running snapshot across a single timeout so transient
+/// CPU spikes do not flip the status chip to "Runtime error" or "Runtime stopped".
+pub fn apply_status_refresh_outcome(
+    previous: Option<&RuntimeHostSnapshot>,
+    bundled: BundledSidecar,
+    result: io::Result<RuntimeHostSnapshot>,
+) -> (RuntimeHostSnapshot, Option<&'static str>) {
+    match result {
+        Ok(snapshot) => (snapshot, None),
+        Err(error) => {
+            let kind = crate::native_rpc_client::classify_io_error_kind(&error);
+            if error.kind() == io::ErrorKind::TimedOut {
+                if let Some(prev) = previous.filter(|snapshot| snapshot.running) {
+                    return (prev.clone(), Some(kind));
+                }
+            }
+            (
+                RuntimeHostSnapshot {
+                    bundled,
+                    error: Some(error.to_string()),
+                    ..Default::default()
+                },
+                Some(kind),
+            )
+        }
+    }
+}
+
 impl RuntimeCliBridge {
     /// Never starts a Host. `bundled` is constant for this process, so callers
     /// pass the previous value back instead of probing the CLI again.
     pub fn runtime_host_snapshot(&self, bundled: Option<BundledSidecar>) -> RuntimeHostSnapshot {
+        self.runtime_host_refresh(bundled, None).0
+    }
+
+    pub fn runtime_host_refresh(
+        &self,
+        bundled: Option<BundledSidecar>,
+        previous: Option<&RuntimeHostSnapshot>,
+    ) -> (RuntimeHostSnapshot, Option<(&'static str, u64)>) {
         let bundled = match bundled.map_or_else(|| self.bundled_sidecar(), Ok) {
             Ok(bundled) => bundled,
             Err(error) => {
-                return RuntimeHostSnapshot {
-                    error: Some(error.to_string()),
-                    ..Default::default()
-                }
+                let kind = crate::native_rpc_client::classify_io_error_kind(&error);
+                return (
+                    RuntimeHostSnapshot {
+                        error: Some(error.to_string()),
+                        ..Default::default()
+                    },
+                    Some((kind, 0)),
+                );
             }
         };
-        self.runtime_status_bytes()
-            .and_then(|bytes| parse_host_status(&bytes, bundled.clone()))
-            .unwrap_or_else(|error| RuntimeHostSnapshot {
-                bundled,
-                error: Some(error.to_string()),
-                ..Default::default()
-            })
+        let started = Instant::now();
+        let parsed = self
+            .runtime_status_bytes()
+            .and_then(|bytes| parse_host_status(&bytes, bundled.clone()));
+        let elapsed_ms = started.elapsed().as_millis() as u64;
+        let (snapshot, error_kind) = apply_status_refresh_outcome(previous, bundled, parsed);
+        (snapshot, error_kind.map(|kind| (kind, elapsed_ms)))
     }
 
     pub fn start_runtime_host_explicitly(&self) -> io::Result<()> {
@@ -399,5 +439,36 @@ mod tests {
         assert_eq!(version_label(None), "-");
         assert_eq!(build_label(Some("0123456789")), "0123456");
         assert_eq!(build_label(None), "-");
+    }
+
+    #[test]
+    fn timeout_preserves_running_snapshot_while_offline_sets_error() {
+        let prev = running("0.91.2", "0.91.2");
+        let bundled = prev.bundled.clone();
+        let (kept, kind) = apply_status_refresh_outcome(
+            Some(&prev),
+            bundled.clone(),
+            Err(io::Error::new(io::ErrorKind::TimedOut, "busy")),
+        );
+        assert_eq!(kept, prev);
+        assert_eq!(kind, Some("timeout"));
+
+        let (offline, kind) = apply_status_refresh_outcome(
+            Some(&prev),
+            bundled.clone(),
+            Err(io::Error::new(io::ErrorKind::NotConnected, "offline")),
+        );
+        assert!(!offline.running);
+        assert!(offline.error.is_some());
+        assert_eq!(kind, Some("not_connected"));
+
+        let (initial_timeout, kind) = apply_status_refresh_outcome(
+            None,
+            bundled,
+            Err(io::Error::new(io::ErrorKind::TimedOut, "busy")),
+        );
+        assert!(!initial_timeout.running);
+        assert!(initial_timeout.error.is_some());
+        assert_eq!(kind, Some("timeout"));
     }
 }

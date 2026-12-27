@@ -73,6 +73,8 @@ impl RuntimeStatus {
 pub struct RuntimeCliBridge {
     executable: PathBuf,
     runtime_dir: PathBuf,
+    management_relay: crate::management_runtime_bridge::ManagementRelay,
+    rpc_client: crate::native_rpc_client::NativeRpcClient,
 }
 
 impl RuntimeCliBridge {
@@ -110,14 +112,52 @@ impl RuntimeCliBridge {
     }
 
     pub fn new(executable: impl Into<PathBuf>, runtime_dir: impl Into<PathBuf>) -> Self {
+        let executable = executable.into();
+        let runtime_dir = runtime_dir.into();
+        let management_relay = crate::management_runtime_bridge::ManagementRelay::new(
+            executable.clone(),
+            runtime_dir.clone(),
+        );
+        let rpc_client = crate::native_rpc_client::NativeRpcClient::new(
+            executable.clone(),
+            runtime_dir.clone(),
+        );
         Self {
-            executable: executable.into(),
-            runtime_dir: runtime_dir.into(),
+            executable,
+            runtime_dir,
+            management_relay,
+            rpc_client,
+        }
+    }
+
+    pub(crate) fn has_control_file(&self) -> bool {
+        self.runtime_dir.join("host.json").is_file()
+            || self.runtime_dir.join("runtime-host.json").is_file()
+    }
+
+    pub(crate) fn rpc_json_with_fallback(
+        &self,
+        method: &str,
+        payload: Value,
+        fallback: impl FnOnce() -> io::Result<Value>,
+    ) -> io::Result<Value> {
+        if !self.has_control_file() {
+            return Err(io::Error::new(
+                ErrorKind::NotConnected,
+                "Classic Runtime Host is not running",
+            ));
+        }
+        match self.rpc_client.request(method, payload) {
+            Ok(value) => Ok(value),
+            Err(error) if error.kind == crate::native_rpc_client::RpcErrorKind::UnsupportedBridge => {
+                fallback()
+            }
+            Err(error) => Err(error.into_io()),
         }
     }
 
     pub fn management_relay(&self) -> crate::management_runtime_bridge::ManagementRelay {
-        crate::management_runtime_bridge::ManagementRelay::new(self.executable.clone(),self.runtime_dir.clone())
+        self.management_relay.clone()
     }
 
     pub fn management_metadata_directory(&self) -> &Path {
@@ -298,9 +338,16 @@ impl RuntimeCliBridge {
     /// Return only the Host-configured enabled provider order. No environment
     /// keys, credentials, profile command lines or other Host fields.
     pub fn agent_quota_enabled_order(&self) -> io::Result<Vec<String>> {
-        if !self.runtime_dir.join("host.json").is_file()
-            && !self.runtime_dir.join("runtime-host.json").is_file()
-        {
+        let response = self.rpc_json_with_fallback(
+            "runtimeSettings.quotaConfigGet",
+            serde_json::json!({}),
+            || self.agent_quota_enabled_order_cli(),
+        )?;
+        parse_quota_enabled_order(&response)
+    }
+
+    fn agent_quota_enabled_order_cli(&self) -> io::Result<Value> {
+        if !self.has_control_file() {
             return Err(io::Error::new(
                 ErrorKind::NotConnected,
                 "Classic Runtime Host is offline",
@@ -343,35 +390,8 @@ impl RuntimeCliBridge {
                 "Quota config unavailable: existing Host or CLI is incompatible",
             ));
         }
-        let response: Value = serde_json::from_slice(&bytes)
-            .map_err(|error| io::Error::new(ErrorKind::InvalidData, error))?;
-        let order = response["enabledProviders"]
-            .as_array()
-            .ok_or_else(|| io::Error::new(ErrorKind::InvalidData, "Missing quota display order"))?;
-        if order.len() > 11 {
-            return Err(io::Error::new(
-                ErrorKind::InvalidData,
-                "Too many quota providers",
-            ));
-        }
-        let allowed = [
-            "claude", "codex", "kimi", "grok", "cursor", "agy", "minimax", "zai", "devin",
-            "opencode", "vibe",
-        ];
-        let mut safe = Vec::<String>::new();
-        for value in order {
-            let id = value
-                .as_str()
-                .ok_or_else(|| io::Error::new(ErrorKind::InvalidData, "Invalid quota ID"))?;
-            if !allowed.contains(&id) || safe.iter().any(|existing| existing == id) {
-                return Err(io::Error::new(
-                    ErrorKind::InvalidData,
-                    "Unsupported quota ID",
-                ));
-            }
-            safe.push(id.to_owned());
-        }
-        Ok(safe)
+        serde_json::from_slice(&bytes)
+            .map_err(|error| io::Error::new(ErrorKind::InvalidData, error))
     }
 
     /// The `alera` command for this device's own CLI and runtime folder.
@@ -663,7 +683,13 @@ impl RuntimeCliBridge {
     /// Read exactly six non-secret Classic/Native shared settings through the
     /// already running Host; this does not read RuntimeStore SQLite directly.
     pub fn desktop_settings_snapshot(&self) -> io::Result<Value> {
-        self.desktop_settings_command(&[OsString::from("get")])
+        let response = self.rpc_json_with_fallback(
+            "desktopSettings.get",
+            serde_json::json!({}),
+            || self.desktop_settings_command(&[OsString::from("get")]),
+        )?;
+        validate_desktop_settings_response(Some("get"), &response)?;
+        Ok(response)
     }
 
     pub fn prepare_runtime_quit(&self, force_instance: Option<&str>) -> io::Result<Value> {
@@ -878,7 +904,12 @@ impl RuntimeCliBridge {
     }
 
     pub fn agent_hook_settings_versioned_snapshot(&self) -> io::Result<AgentHookSettingsSnapshot> {
-        let response = self.desktop_settings_command(&[OsString::from("agent-hooks-get")])?;
+        let response = self.rpc_json_with_fallback(
+            "runtimeSettings.agentHooksGet",
+            serde_json::json!({}),
+            || self.desktop_settings_command(&[OsString::from("agent-hooks-get")]),
+        )?;
+        validate_desktop_settings_response(Some("agent-hooks-get"), &response)?;
         parse_versioned_agent_hook_settings(&response)
     }
 
@@ -926,11 +957,22 @@ impl RuntimeCliBridge {
     }
 
     pub fn git_favorites_for_workspace(&self, root: &Path) -> io::Result<Value> {
-        self.desktop_settings_command(&[
-            OsString::from("favorites-get"),
-            OsString::from("--root-path"),
-            root.as_os_str().to_owned(),
-        ])
+        let root_str = root.to_str().ok_or_else(|| {
+            io::Error::new(ErrorKind::InvalidInput, "Workspace path is not valid UTF-8")
+        })?;
+        let response = self.rpc_json_with_fallback(
+            "gitFavorites.forWorkspace",
+            serde_json::json!({ "rootPath": root_str }),
+            || {
+                self.desktop_settings_command(&[
+                    OsString::from("favorites-get"),
+                    OsString::from("--root-path"),
+                    root.as_os_str().to_owned(),
+                ])
+            },
+        )?;
+        validate_desktop_settings_response(Some("favorites-get"), &response)?;
+        Ok(response)
     }
 
     /// Seed only when an old Native file *actually existed* for this root.
@@ -965,10 +1007,23 @@ impl RuntimeCliBridge {
     /// Separate verbs ensure an older Host cannot silently interpret a
     /// scoped request as the registered workspace's root scope.
     pub fn git_favorites_for_directory(&self,root:&Path,directory:&str)->io::Result<WorkspaceGitFavorites>{
-        let response=self.desktop_settings_command(&[
-            OsString::from("favorites-scoped-get"),OsString::from("--root-path"),root.as_os_str().to_owned(),
-            OsString::from("--directory"),OsString::from(directory),
-        ])?;
+        let root_str = root.to_str().ok_or_else(|| {
+            io::Error::new(ErrorKind::InvalidInput, "Workspace path is not valid UTF-8")
+        })?;
+        let response = self.rpc_json_with_fallback(
+            "gitFavorites.forDirectory",
+            serde_json::json!({ "rootPath": root_str, "directory": directory }),
+            || {
+                self.desktop_settings_command(&[
+                    OsString::from("favorites-scoped-get"),
+                    OsString::from("--root-path"),
+                    root.as_os_str().to_owned(),
+                    OsString::from("--directory"),
+                    OsString::from(directory),
+                ])
+            },
+        )?;
+        validate_desktop_settings_response(Some("favorites-scoped-get"), &response)?;
         parse_scoped_git_favorites(&response,directory)
     }
 
@@ -1051,15 +1106,40 @@ impl RuntimeCliBridge {
             OsString::from("--workspace-id"),
             OsString::from(workspace_id),
         ];
-        let mut presentation_args = args.to_vec();
-        presentation_args.push(OsString::from("--include-titles"));
-        let mut generation_args = presentation_args.clone();
-        generation_args.push(OsString::from("--include-title-generation"));
         // Keep both previous read-only wire contracts intact. Never
-        // downgrade a mutation to an unguarded operation.
-        let value = self.desktop_settings_command(&generation_args)
-            .or_else(|_| self.desktop_settings_command(&presentation_args))
-            .or_else(|_| self.desktop_settings_command(&args))?;
+        // downgrade a mutation to an unguarded operation or retry on timeout/offline.
+        let fetch_pin_list = |include_titles: bool, include_generation: bool| -> io::Result<Value> {
+            let mut cli_args = args.to_vec();
+            if include_titles {
+                cli_args.push(OsString::from("--include-titles"));
+            }
+            if include_generation {
+                cli_args.push(OsString::from("--include-title-generation"));
+            }
+            let value = self.rpc_json_with_fallback(
+                "tab.pin.list",
+                serde_json::json!({
+                    "workspaceId": workspace_id,
+                    "includeTitles": include_titles,
+                    "includeTitleGeneration": include_generation,
+                }),
+                || self.desktop_settings_command(&cli_args),
+            )?;
+            validate_desktop_settings_response(Some("pin-list"), &value)?;
+            Ok(value)
+        };
+        let should_downgrade = |error: &io::Error| {
+            !matches!(error.kind(), ErrorKind::TimedOut | ErrorKind::NotConnected)
+        };
+        let value = match fetch_pin_list(true, true) {
+            Ok(value) => value,
+            Err(error) if should_downgrade(&error) => match fetch_pin_list(true, false) {
+                Ok(value) => value,
+                Err(error) if should_downgrade(&error) => fetch_pin_list(false, false)?,
+                Err(error) => return Err(error),
+            },
+            Err(error) => return Err(error),
+        };
         parse_pin_snapshot(&value, workspace_id)
     }
 
@@ -1147,15 +1227,26 @@ impl RuntimeCliBridge {
                 || !alera_core::desktop_settings_contract::cli_set_value_allowed(path, next)) {
             return Err(io::Error::new(ErrorKind::InvalidInput, "Invalid or oversized shared keyboard setting"));
         }
-        let snapshot = self.desktop_settings_command(&[
-            OsString::from("set"),
-            OsString::from("--path"),
-            OsString::from(path),
-            OsString::from("--expected"),
-            OsString::from(expected.to_string()),
-            OsString::from("--value"),
-            OsString::from(next.to_string()),
-        ])?;
+        let snapshot = self.rpc_json_with_fallback(
+            "desktopSettings.compareAndSet",
+            serde_json::json!({
+                "path": path,
+                "expectedValue": expected,
+                "value": next,
+            }),
+            || {
+                self.desktop_settings_command(&[
+                    OsString::from("set"),
+                    OsString::from("--path"),
+                    OsString::from(path),
+                    OsString::from("--expected"),
+                    OsString::from(expected.to_string()),
+                    OsString::from("--value"),
+                    OsString::from(next.to_string()),
+                ])
+            },
+        )?;
+        validate_desktop_settings_response(Some("set"), &snapshot)?;
         validate_desktop_settings_cas_readback(path, next, &snapshot)?;
         Ok(snapshot)
     }
@@ -1381,6 +1472,29 @@ impl RuntimeCliBridge {
     }
 
     fn catalog_list_json(&self, noun: &str) -> io::Result<Value> {
+        let method = match noun {
+            "project" => "project.list",
+            "workspace" => "workspace.listAll",
+            "tag" => "workspaceTag.list",
+            "workspace-section" => "workspaceSection.list",
+            _ => {
+                return Err(io::Error::new(
+                    io::ErrorKind::PermissionDenied,
+                    "Only read-only project/workspace listings are allowed",
+                ));
+            }
+        };
+        if self.has_control_file() {
+            return self.rpc_json_with_fallback(
+                method,
+                serde_json::json!({}),
+                || self.catalog_list_cli(noun),
+            );
+        }
+        self.catalog_list_cli(noun)
+    }
+
+    fn catalog_list_cli(&self, noun: &str) -> io::Result<Value> {
         if !matches!(noun, "project" | "workspace" | "tag" | "workspace-section") {
             return Err(io::Error::new(
                 io::ErrorKind::PermissionDenied,
@@ -2237,9 +2351,29 @@ impl RuntimeCliBridge {
     pub fn diagnostics_log_directory(&self) -> PathBuf { self.runtime_dir.join("logs") }
 
     pub(crate) fn runtime_status_bytes(&self) -> io::Result<Vec<u8>> {
-        if !self.runtime_dir.join("host.json").is_file()
-            && !self.runtime_dir.join("runtime-host.json").is_file()
-        {
+        if !self.has_control_file() {
+            return Ok(br#"{"running":false}"#.to_vec());
+        }
+        match self.rpc_client.request("status.get", serde_json::json!({})) {
+            Ok(host) => serde_json::to_vec(&serde_json::json!({
+                "running": true,
+                "host": host,
+            }))
+            .map_err(io::Error::other),
+            Err(error) if error.kind == crate::native_rpc_client::RpcErrorKind::NotRunning => {
+                Ok(br#"{"running":false}"#.to_vec())
+            }
+            Err(error)
+                if error.kind == crate::native_rpc_client::RpcErrorKind::UnsupportedBridge =>
+            {
+                self.runtime_status_bytes_cli()
+            }
+            Err(error) => Err(error.into_io()),
+        }
+    }
+
+    fn runtime_status_bytes_cli(&self) -> io::Result<Vec<u8>> {
+        if !self.has_control_file() {
             return Ok(br#"{"running":false}"#.to_vec());
         }
         let mut command = windowless_command(&self.executable);
@@ -2288,6 +2422,36 @@ impl RuntimeCliBridge {
         }
         Ok(bytes)
     }
+}
+
+fn parse_quota_enabled_order(response: &Value) -> io::Result<Vec<String>> {
+    let order = response["enabledProviders"]
+        .as_array()
+        .ok_or_else(|| io::Error::new(ErrorKind::InvalidData, "Missing quota display order"))?;
+    if order.len() > 11 {
+        return Err(io::Error::new(
+            ErrorKind::InvalidData,
+            "Too many quota providers",
+        ));
+    }
+    let allowed = [
+        "claude", "codex", "kimi", "grok", "cursor", "agy", "minimax", "zai", "devin",
+        "opencode", "vibe",
+    ];
+    let mut safe = Vec::<String>::new();
+    for value in order {
+        let id = value
+            .as_str()
+            .ok_or_else(|| io::Error::new(ErrorKind::InvalidData, "Invalid quota ID"))?;
+        if !allowed.contains(&id) || safe.iter().any(|existing| existing == id) {
+            return Err(io::Error::new(
+                ErrorKind::InvalidData,
+                "Unsupported quota ID",
+            ));
+        }
+        safe.push(id.to_owned());
+    }
+    Ok(safe)
 }
 
 fn validate_catalog_identifier(id: &str) -> io::Result<()> {

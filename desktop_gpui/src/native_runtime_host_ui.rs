@@ -109,14 +109,25 @@ impl Workbench {
         let bundled = self.runtime_host_ui.snapshot.as_ref()
             .map(|snapshot| snapshot.bundled.clone())
             .filter(|bundled| !bundled.version.is_empty());
+        let previous = self.runtime_host_ui.snapshot.clone();
         if self.runtime_host_ui.pinned || self.runtime_host_ui.hovered {
             cx.notify();
         }
         cx.spawn(async move |owner, cx| {
-            let snapshot = cx
-                .background_spawn(async move { bridge.runtime_host_snapshot(bundled) })
+            let (snapshot, failure) = cx
+                .background_spawn(async move {
+                    bridge.runtime_host_refresh(bundled, previous.as_ref())
+                })
                 .await;
             let _ = owner.update(cx, |view, cx| {
+                if let Some((error_kind, elapsed_ms)) = failure {
+                    native_diagnostics::record_error(
+                        native_diagnostics::Level::Warning,
+                        "runtime.status_refresh_failed",
+                        error_kind,
+                        elapsed_ms,
+                    );
+                }
                 let ui = &mut view.runtime_host_ui;
                 ui.loading = false;
                 ui.last_refresh = Some(Instant::now());
