@@ -191,7 +191,10 @@ class ManagementRoomMessage {
               )
             : null,
         question: ManagementRoomQuestions.fromJson(json['question']),
-        attachments: ManagementAttachment.listFrom(json['attachments']),
+        attachments: ManagementAttachment.listFrom(
+          json['attachments'],
+          messageId: json['id'] as String?,
+        ),
         changes: ManagementRoomChanges.fromJson(json['changes']),
       );
     }

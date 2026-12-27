@@ -1,6 +1,47 @@
 part of 'workbench_controller_test.dart';
 
 void _registerWorkbenchControllerSelectionTests() {
+  test('asking for what is active already is told too', () async {
+    await _controller.bootstrap();
+    final workspace = await _selectMainWorkspace(_controller, _harness);
+    final editor = await _controller.openEditorTab(
+      workspace: workspace,
+      relativePath: 'readme.md',
+    );
+    await _flush();
+    final project = _harness.project;
+    final layout = _controller.state.layoutFor(workspace.id)!;
+    for (final ask in <FutureOr<Object?> Function()>[
+      () => _controller.selectWorkspace(project: project, workspace: workspace),
+      () => _controller.selectWorkspaceTab(
+        workspaceId: workspace.id,
+        tabId: editor.id,
+      ),
+      () {
+        _controller.setActiveWorkspaceTab(
+          workspaceId: workspace.id,
+          groupId: layout.groupIdForTab(editor.id)!,
+          tabId: editor.id,
+        );
+        return null;
+      },
+      () => _controller.openEditorTab(
+        workspace: workspace,
+        relativePath: 'readme.md',
+      ),
+    ]) {
+      final before = _controller.state;
+      await ask();
+      await _flush();
+      expect(_controller.state.activeWorkspaceTab?.id, editor.id);
+      expect(_controller.state.showRequests, greaterThan(before.showRequests));
+    }
+    // Typing in the search asks for nothing.
+    final before = _controller.state.showRequests;
+    _controller.setSearchQuery('main');
+    expect(_controller.state.showRequests, before);
+  });
+
   test('workspace selection completion is ignored after the controller is disposed', () async {
     final harness = _WorkbenchHarness();
     final controller = harness._controller;

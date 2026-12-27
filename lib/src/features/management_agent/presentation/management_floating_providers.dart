@@ -51,7 +51,9 @@ ManagementAnywhereShortcut managementAnywhereShortcut(Ref ref) {
   final window = ref.watch(managementFloatingWindowProvider);
   final shortcut = ManagementAnywhereShortcut(window);
   final pressed = window.shortcutPressed.listen(
-    (_) => ref.read(managementFloatingPanelProvider).toggleAnywhere(),
+    (inAlera) => ref
+        .read(managementFloatingPanelProvider)
+        .shortcutPressed(inAlera: inAlera),
   );
   ref.onDispose(() {
     unawaited(pressed.cancel());

@@ -229,8 +229,13 @@ class _ElapsedState extends State<ManagementElapsed> {
 
 /// What a Bot is saying right now, below the newest message.
 class ManagementRoomLiveEntry extends StatelessWidget {
-  const ManagementRoomLiveEntry({super.key, required this.reply});
+  const ManagementRoomLiveEntry({
+    super.key,
+    required this.reply,
+    this.touch = false,
+  });
   final ManagementRoomLiveReply reply;
+  final bool touch;
 
   @override
   Widget build(BuildContext context) {
@@ -244,30 +249,33 @@ class ManagementRoomLiveEntry extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         mainAxisSize: MainAxisSize.min,
         children: [
-          Row(
-            children: [
-              Icon(
-                Icons.smart_toy_outlined,
-                size: 14,
-                color: ManagementColors.answer,
-              ),
-              const SizedBox(width: 6),
-              Flexible(
-                child: Text(
-                  reply.name,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: theme.textTheme.labelLarge,
+          ConstrainedBox(
+            constraints: ManagementEntryKind.heading(touch),
+            child: Row(
+              children: [
+                Icon(
+                  Icons.smart_toy_outlined,
+                  size: 14,
+                  color: ManagementColors.answer,
                 ),
-              ),
-              const SizedBox(width: 8),
-              const ManagementBusyMark(),
-            ],
+                const SizedBox(width: 6),
+                Flexible(
+                  child: Text(
+                    reply.name,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: theme.textTheme.labelLarge,
+                  ),
+                ),
+                const SizedBox(width: 8),
+                const ManagementBusyMark(),
+              ],
+            ),
           ),
           if (reply.text.trim().isNotEmpty)
             Padding(
               padding: const EdgeInsets.only(left: 20, top: 2),
-              child: ManagementMarkdown(source: reply.text),
+              child: ManagementMarkdown(source: reply.text, mouseOnly: touch),
             ),
           if (reply.tool case final tool? when tool.trim().isNotEmpty)
             Padding(

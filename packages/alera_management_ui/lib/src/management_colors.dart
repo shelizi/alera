@@ -55,6 +55,11 @@ enum ManagementEntryKind {
         },
       };
 
+  /// As high with and without buttons, so an answer that becomes a message
+  /// stays where it is.
+  static BoxConstraints heading(bool touch) =>
+      BoxConstraints(minHeight: touch ? 32 : 24);
+
   /// Inside of [decoration].
   static const padding = EdgeInsets.fromLTRB(10, 8, 10, 8);
 

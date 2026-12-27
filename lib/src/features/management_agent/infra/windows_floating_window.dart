@@ -35,18 +35,20 @@ final class WindowsFloatingWindow
   final bool available;
 
   final _drops = StreamController<ManagementWindowDrop>.broadcast();
-  final _pressed = StreamController<void>.broadcast();
+  final _pressed = StreamController<bool>.broadcast();
 
   /// The id that the engine gives a window, by the id of the package.
   final _views = <int, int>{};
 
   Stream<ManagementWindowDrop> get drops => _drops.stream;
-  Stream<void> get shortcutPressed => _pressed.stream;
+
+  /// Whether a window of Alera was in front.
+  Stream<bool> get shortcutPressed => _pressed.stream;
 
   Future<void> _handle(MethodCall call) async {
     switch (call.method) {
       case 'shortcutPressed':
-        _pressed.add(null);
+        _pressed.add(call.arguments == true);
       case 'filesDropped':
         final values = call.arguments as Map;
         _drops.add((

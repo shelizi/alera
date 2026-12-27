@@ -843,6 +843,30 @@ void _registerAleraShellWorkbenchTests() {
     expect(find.text('Search commands'), findsOneWidget);
   });
 
+  testWidgets('the active session of the sidebar shows itself over the chat', (
+    tester,
+  ) async {
+    await _pumpShell(tester, state: _populatedWorkbenchState());
+    final chats = ProviderScope.containerOf(
+      tester.element(find.byType(AleraShellPage)),
+    );
+    bool covered() => chats.read(managementBotTabsProvider).visible;
+    await tester.tap(find.text('Main').first);
+    await _pumpShellTransitions(tester);
+    for (final id in [
+      ManagementBotTab.roomId,
+      'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee',
+    ]) {
+      chats.read(managementBotTabsProvider.notifier).open(id);
+      await _pumpShellTransitions(tester);
+      expect(covered(), isTrue);
+      await tester.tap(find.text('Main').first);
+      await _pumpShellTransitions(tester);
+      expect(covered(), isFalse);
+    }
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
   testWidgets('sidebar search shows the empty-results state', (tester) async {
     await _pumpShell(tester, state: _populatedWorkbenchState());
 

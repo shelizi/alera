@@ -166,13 +166,15 @@ class _AleraShellPageBodyState extends ConsumerState<_AleraShellPageBody>
       workbenchControllerProvider.select((state) => state.activeProject),
       (_, project) => _gitRepositoryMonitor.selectProject(project),
     );
-    // Selecting a different Workspace/Tab from any UI returns to its
-    // workbench; toggling Dashboard itself leaves its selection intact.
+    // Asking for a Workspace/Tab from any UI returns to its workbench, also
+    // for the one behind the page; toggling Dashboard itself leaves its
+    // selection intact.
     ref.listen(
       workbenchControllerProvider.select(
         (state) => (
           workspaceId: state.activeWorkspaceId,
           tabId: state.activeWorkspaceTab?.id,
+          asked: state.showRequests,
         ),
       ),
       (_, _) {

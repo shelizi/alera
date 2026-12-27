@@ -12,6 +12,7 @@ import 'management_lead_settings.dart';
 import 'management_localizations.dart';
 import 'management_next_message.dart';
 import 'management_recall.dart';
+import 'management_room_sent.dart';
 import 'management_room_approval.dart';
 import 'management_room_board.dart';
 import 'management_room_changes_card.dart';
@@ -765,6 +766,7 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
                   key: _messages,
                   controller: _rooms,
                   covered: () => _covered != null,
+                  touch: widget.touch,
                   builder: _entry,
                 ),
               ),
@@ -814,8 +816,14 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
     );
   }
 
+  /// Messages to Agents that show in full.
+  final _opened = <String>{};
+
   Widget _entry(ManagementRoomMessage message, ManagementRoomMessageLook look) {
     final actions = _actions(message, look.newest);
+    final folds = managementRoomFolds(message);
+    // Whoever looks for it wants to read it.
+    if (folds && look.marked) _opened.add(message.id);
     return ManagementRoomMessageMenu(
       text: message.text,
       touch: widget.touch,
@@ -832,29 +840,36 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
               _rooms.pin(message.id, pinned: !_rooms.isPinned(message.id)),
             )
           : null,
-      child: ManagementRoomEntry(
-        message: message,
-        worker: _rooms.worker(message.assignmentId),
-        answers: _rooms.message(message.replyTo),
-        projectName: _rooms.showsAll
-            ? _rooms.ofProject(message.projectId)?.name
-            : null,
-        actions: actions,
-        told: look.open ? _rooms.worker(message.target?.id) : null,
-        marked: look.marked,
-        touch: widget.touch,
-        localFiles: !widget.touch,
-        changes: switch (message.changes) {
-          final changes? when _rooms.offers('changes') =>
-            ManagementRoomChangesCard(
-              messageId: message.id,
-              changes: changes,
-              diffs: _diffs,
-              touch: widget.touch,
-              load: (file) => _rooms.changeOf(message.id, file),
-            ),
-          _ => null,
-        },
+      builder: (tools) => ManagementRoomFold(
+        id: message.id,
+        opened: _opened,
+        builder: (open, toggle) => ManagementRoomEntry(
+          message: message,
+          tools: tools,
+          folded: folds && !open,
+          onFold: folds ? toggle : null,
+          worker: _rooms.worker(message.assignmentId),
+          answers: _rooms.message(message.replyTo),
+          projectName: _rooms.showsAll
+              ? _rooms.ofProject(message.projectId)?.name
+              : null,
+          actions: actions,
+          told: look.open ? _rooms.worker(message.target?.id) : null,
+          marked: look.marked,
+          touch: widget.touch,
+          localFiles: !widget.touch,
+          changes: switch (message.changes) {
+            final changes? when _rooms.offers('changes') =>
+              ManagementRoomChangesCard(
+                messageId: message.id,
+                changes: changes,
+                diffs: _diffs,
+                touch: widget.touch,
+                load: (file) => _rooms.changeOf(message.id, file),
+              ),
+            _ => null,
+          },
+        ),
       ),
     );
   }
