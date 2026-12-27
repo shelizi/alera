@@ -158,6 +158,7 @@ impl NativeManagementPanel {
             .flex()
             .flex_col()
             .child(messages)
+            .children(self.room_rail(cx))
             .children(self.room_jump(cx))
             .into_any_element()
     }

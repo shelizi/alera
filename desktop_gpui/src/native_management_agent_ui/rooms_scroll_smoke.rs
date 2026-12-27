@@ -128,6 +128,9 @@ fn scroll_step(
             }
             11 => {
                 stays(panel, "m42", "the finished answer moved what is read");
+                if panel.room_rail(cx).is_none() {
+                    failures.push("no rail beside the messages");
+                }
                 rows.set_follow_mode(gpui::FollowMode::Tail);
             }
             12 => take(panel, says(9), page(11..44, "accepted"), cx),
