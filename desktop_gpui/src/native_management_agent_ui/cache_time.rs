@@ -108,7 +108,7 @@ impl NativeManagementPanel {
 
     /// The same for a chat with one Agent.
     pub(super) fn chat_cache_time(&self, cx: &mut Context<Self>) -> Option<gpui::AnyElement> {
-        let cache = Cache::read(&self.view["live"]["cache"])?;
+        let cache = Cache::read(&self.view["cache"])?;
         self.cache_time("management-cache", &cache, self.wide, false, cx)
     }
 }

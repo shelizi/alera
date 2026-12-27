@@ -351,26 +351,48 @@ impl NativeManagementPanel {
             self.cache_time(format!("room-busy-cache-{index}"), cache, sized, false, cx)
         });
         let time = elapsed(one.since.as_deref());
-        div()
+        let place = self.work_place(one.item.as_ref());
+        let narrow = self.rooms.narrow.get();
+        let (behind, below) = if narrow { (None, place) } else { (place, None) };
+        // What stands behind only gets what the title leaves.
+        let rest = div().flex_1().min_w_0().truncate().children(behind);
+        let line = div()
             .flex()
             .min_w_0()
             .items_center()
             .gap(px(6.))
-            .px(px(6.))
             .min_h(px(28.))
-            .text_xs()
-            .text_color(rgb(MUTED))
             .child(sign)
             .child(
                 div()
-                    .flex_1()
+                    .when(narrow, |title| title.flex_1())
                     .min_w_0()
                     .truncate()
                     .child(gpui::StyledText::new(text).with_highlights(marks)),
             )
+            .children((!narrow).then_some(rest))
             .children(cache)
             .children(time.map(|time| div().flex_shrink_0().child(time)))
-            .children(buttons)
+            .children(buttons);
+        let below = below.map(|place| div().min_w_0().pl(px(20.)).pb_1().truncate().child(place));
+        div()
+            .flex()
+            .flex_col()
+            .min_w_0()
+            .px(px(6.))
+            .text_xs()
+            .text_color(rgb(MUTED))
+            .child(line)
+            .children(below)
+    }
+
+    /// The project and the worktree of a worker. A Bot has none.
+    pub(super) fn work_place(&self, item: Option<&Assignment>) -> Option<String> {
+        let item = item?;
+        let project = self.room_name(&item.project_id).unwrap_or_default();
+        let parts = [project.as_str(), item.workspace_name.as_str()];
+        let parts = parts.into_iter().filter(|part| !part.is_empty()).collect::<Vec<_>>();
+        (!parts.is_empty()).then(|| parts.join(" / "))
     }
 
     /// What a Bot is saying, below the newest message.

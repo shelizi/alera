@@ -749,6 +749,21 @@ fn cost_step(
         let lists = page.read(cx).motion.lists.get() - lists;
         println!("COST {name}: {time:?} a frame, messages drawn {lists} times in {DRAWS}");
     }
+    // While nobody works, a look that finds nothing new only reads.
+    let messages = (1..=50).map(|n| {
+        json!({"sequence":n,"id":format!("m{n}"),"projectId":"p","author":"bot","authorId":BOT,
+            "authorName":"Scout","text":"The **login** works again. ".repeat(20)})
+    });
+    let answer = json!({"hasMore":false,"assignments":[],"messages":messages.collect::<Vec<_>>()});
+    let answer = answer.to_string();
+    page.update(cx, |panel, cx| {
+        let start = Instant::now();
+        for _ in 0..DRAWS {
+            let answer = serde_json::from_str::<Value>(&answer).unwrap();
+            take(panel, json!({"workers":[]}), RoomPage::read(&answer).unwrap(), cx);
+        }
+        println!("COST a look at 50 messages: {:?}", start.elapsed() / DRAWS);
+    });
     Vec::new()
 }
 

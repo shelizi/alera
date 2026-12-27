@@ -152,10 +152,15 @@ fn scene_step(
             panel.center = true;
             window.resize(gpui::size(px(1100.), px(860.)));
         }
-        1 => {}
+        1 => panel.rooms.working_open = true,
         2 => {
             check(!panel.rooms.narrow.get(), "a wide chat counts as narrow");
             check(panel.has_checks(), "the checks are not offered");
+            let places = panel.room_busy();
+            let places = places.iter().map(|one| panel.work_place(one.item.as_ref()));
+            let places = places.collect::<Vec<_>>();
+            check(places == [Some("App / group-chat-ux".to_owned())], "a row does not say where");
+            check(panel.work_place(None).is_none(), "a Bot has a place");
             panel.rooms.working_open = true;
             panel.center = false;
             panel.expanded = false;
@@ -194,6 +199,10 @@ fn scene_step(
             check(panel.bot_form_open(), "the settings of the checks are gone");
             panel.dismiss_bot_form(cx);
             check(!panel.bot_form_open(), "the settings of the checks stay");
+            // Beside the status of a chat, not in its live part.
+            let end = chrono::Utc::now() + chrono::Duration::minutes(9);
+            panel.view["cache"] = json!({"keeping":false,"expiresAt":end.to_rfc3339()});
+            check(panel.chat_cache_time(cx).is_some(), "a chat does not show its cache");
         }
     });
     window.draw(cx).clear(cx);

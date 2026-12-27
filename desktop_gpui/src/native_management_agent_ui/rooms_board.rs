@@ -209,8 +209,8 @@ impl NativeManagementPanel {
         let ended = ended.or(item.updated_at.as_ref()).map(String::as_str);
         let time = elapsed(one.since.as_deref())
             .or_else(|| alera_gpui_desktop::management_bot_schedules::local_time(ended));
-        let place = [&item.profile_name, &item.workspace_name].into_iter();
-        let place = place.filter(|part| !part.is_empty()).cloned();
+        let agent = Some(item.profile_name.clone()).filter(|name| !name.is_empty());
+        let place = agent.into_iter().chain(self.work_place(Some(item)));
         let said = match (&item.approval, &item.error) {
             (Some(asks), _) => asks.title.clone(),
             (None, Some(error)) => self.t(error),
