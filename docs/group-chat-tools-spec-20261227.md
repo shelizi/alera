@@ -51,6 +51,12 @@ The event `roomNotice` tells about what no Agent status reports: `{"kind":"faile
 - **Commands**: `/` at the start of a message lists the commands of whoever gets it, as in the chat of a Bot: of the lead when nobody is named, else of the named Bot.
 - **Sidebar**: a project dropped on the composer is chosen like with `#`. A worktree chooses its project, and is also the place to start when a new Agent is addressed. An Agent of the sidebar that can be written to becomes the recipient, and otherwise its project is chosen.
 - **First view**: the small window at the lower right opens with the group chat. Once the user chose another conversation, the last one is remembered, also after a restart. If it is gone, the group chat opens.
+- **Floating window**: the small window at the lower right can become a window of its own, for working beside other programs.
+  - `Pop Out` in its header moves it out with the same conversation and draft. `Dock` in the floating window moves it back. A conversation never has two composers. It is the same panel, not a second one.
+  - `Keep on Top` in its header holds it above the windows of other programs. It is on at first. The window never takes the keyboard by itself, not even for a new message.
+  - It first opens at the right edge of the screen that Alera is on. Place, size, `Keep on Top` and whether it floats are remembered. A place that is no longer on any screen is moved back into view.
+  - It appears in the taskbar and stays when the main window is minimized or hidden. Whatever leads to a Terminal brings the main window to the front. It closes when Alera quits, and only opens again when the user asks.
+  - `Mod+Shift+M` works in both windows of Alera: it opens the panel where it was last, brings it to the front when it is behind, and closes it when it has the keyboard.
 - **Notifications**: the existing notifications of Agent states stay the only source for done and waiting. `roomNotice` adds what they lack. Selecting it opens the group chat.
 - **Scrolling**: someone who scrolled up keeps the exact place while messages arrive, live replies grow or a message above changes its height. Someone at the end stays at the end in all these cases. A button leads back to the end and says that there is something new.
 - **Message rail**: the group chat has the same rail for quick jumps at the right as the chat of a Bot, with the messages of the user.
