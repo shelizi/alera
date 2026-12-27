@@ -4,7 +4,7 @@ Usage:
   python tool/debug/test_runtime_host_bot_recovery.py [--live claude|codex] ALERA_EXE [REPLACEMENT_EXE]
 
 Kills a private test Host in the middle of an answer, before a question is
-answered and while a message waits, and lets the next Host take over. The Agent
+answered and while a tool runs, and lets the next Host take over. The Agent
 is a small program written by this test; no account is used. `--live` instead
 sends three short messages to the real program with the account it is signed in
 to. Build with
@@ -83,6 +83,8 @@ require('readline').createInterface({input: process.stdin}).on('line', async lin
         options: [{optionId: 'yes', name: 'Allow', kind: 'allow_once'}, {optionId: 'no', name: 'Reject', kind: 'reject_once'}]}});
     }
     words('done: ' + text);
+    // A tool that goes on keeps the output of its Agent open.
+    if (text === 'again') spawn(process.execPath, ['-e', 'setTimeout(() => {}, 40000)'], {stdio: 'inherit', windowsHide: true});
     return end(m.id);
   }
   if (m.id === 'question') {
@@ -90,7 +92,7 @@ require('readline').createInterface({input: process.stdin}).on('line', async lin
     return end(asking);
   }
   if (m.id !== undefined) say({id: m.id, error: {code: -32601, message: 'no'}});
-});
+}).on('close', () => process.exit());
 """
 
 
@@ -100,6 +102,8 @@ class Bot:
         self.host = None
 
     def ask(self, method, **payload):
+        if "generation" in payload:
+            payload["managementSessionId"] = self.id
         return self.host.request(f"managementAgent.{method}", payload)
 
     def open(self, provider="claude"):
@@ -131,7 +135,7 @@ class Bot:
         return (self.tools / "seen.txt").read_text(encoding="utf-8").splitlines()
 
     def history(self):
-        self.ask("flushHistory", managementSessionId=self.id)
+        self.until(lambda live: live["historySavedThroughCursor"] == live["latestCursor"])
         items = self.ask("sessionHistory", managementSessionId=self.id, limit=128)["items"]
         cursors = [item["cursor"] for item in items]
         assert cursors == sorted(set(cursors)), cursors

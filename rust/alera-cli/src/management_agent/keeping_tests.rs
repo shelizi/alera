@@ -106,7 +106,8 @@ impl Fixture {
         agent
             .start_named(&record, store, executable, folder, || {})
             .unwrap();
-        self.until(&agent, |status| status["phase"] == "ready").await;
+        self.until(&agent, |status| status["phase"] == "ready")
+            .await;
         agent
     }
 
@@ -187,7 +188,10 @@ async fn an_answer_goes_on_through_several_hosts_without_a_gap_or_a_repetition()
             .await;
         let status = agent.named_status(&fixture.id).unwrap();
         assert_eq!(status["generation"], before["generation"]);
-        assert_eq!((&status["phase"], &status["turnId"]), (&json!("running"), &turn));
+        assert_eq!(
+            (&status["phase"], &status["turnId"]),
+            (&json!("running"), &turn)
+        );
         // The Agent keeps its way to the tools of Alera.
         assert!(agent.authorize_mcp(generation(&before), &token, true));
     }
@@ -225,7 +229,9 @@ async fn an_open_question_waits_for_the_next_host_and_is_answered_once() {
         .unwrap();
     let before = agent.named_status(&fixture.id).unwrap();
     agent.prompt(generation(&before), "ask".into()).unwrap();
-    let asked = fixture.until(&agent, |s| s["permissions"][0].is_object()).await;
+    let asked = fixture
+        .until(&agent, |s| s["permissions"][0].is_object())
+        .await;
     // Until it is kept, a question comes again with another key.
     tokio::time::sleep(Duration::from_secs(1)).await;
     let agent = fixture
@@ -277,7 +283,9 @@ async fn a_bot_that_cannot_go_on_is_closed_and_opens_again() {
     assert_eq!(status["sessionId"], "s");
     agent.prompt(generation(&status), "two".into()).unwrap();
     fixture
-        .until(&agent, |s| s["phase"] == "ready" && s["latestCursor"].as_u64() >= Some(3))
+        .until(&agent, |s| {
+            s["phase"] == "ready" && s["latestCursor"].as_u64() >= Some(3)
+        })
         .await;
     assert_eq!(fixture.seen(), ["one", "load", "two"]);
     agent.shutdown().await;

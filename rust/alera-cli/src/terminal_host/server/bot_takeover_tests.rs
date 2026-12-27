@@ -7,7 +7,11 @@ use chrono::{Duration, Utc};
 use serde_json::{json, Value};
 use std::collections::HashMap;
 
-fn heard(fixture: &Fixture, messages: &[&Value], turn: Option<HeardTurn>) -> HashMap<String, Heard> {
+fn heard(
+    fixture: &Fixture,
+    messages: &[&Value],
+    turn: Option<HeardTurn>,
+) -> HashMap<String, Heard> {
     let ids = messages.iter().map(|message| message["id"].as_str());
     let messages = ids.map(|id| id.unwrap().to_owned()).collect();
     HashMap::from([(fixture.chat.clone(), Heard { messages, turn })])

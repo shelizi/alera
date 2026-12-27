@@ -66,10 +66,14 @@ fn start() -> anyhow::Result<()> {
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()?;
-    runtime.block_on(serve(start, Patience::default(), || {
+    let served = runtime.block_on(serve(start, Patience::default(), || {
         let mut out = io::stdout().lock();
         let _ = out.write_all(b"ready\n").and_then(|()| out.flush());
-    }))
+    }));
+    // A read of the output may never return: a tool that the program started
+    // can keep the pipe open.
+    runtime.shutdown_background();
+    served
 }
 
 struct Unread {
@@ -131,7 +135,10 @@ impl Hosts {
         // Ends when a newer Host replaces the queue, which closes the socket.
         tokio::spawn(async move {
             while let Some((kind, head, body)) = queued.recv().await {
-                if write_frame(&mut writer, kind, &[&head, &body]).await.is_err() {
+                if write_frame(&mut writer, kind, &[&head, &body])
+                    .await
+                    .is_err()
+                {
                     return;
                 }
             }

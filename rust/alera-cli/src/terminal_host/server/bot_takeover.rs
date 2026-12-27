@@ -69,9 +69,7 @@ impl ServerActor {
                 };
             let to = if arrived { Answering } else { Queued };
             if from != to {
-                store
-                    .move_room_message(&message.id, from, to, None)
-                    .await?;
+                store.move_room_message(&message.id, from, to, None).await?;
             }
         }
         Ok(())
@@ -87,7 +85,9 @@ impl ServerActor {
                 .management_history_page(&chat.chat_id, after, 128)
                 .await?;
             let items = page["items"].as_array().into_iter().flatten();
-            found.extend(items.filter_map(|item| Some(item["event"]["message"].as_str()?.to_owned())));
+            found.extend(
+                items.filter_map(|item| Some(item["event"]["message"].as_str()?.to_owned())),
+            );
             after = page["nextSequence"].as_i64().unwrap_or(after);
             if page["hasMore"] != true {
                 return Ok(found);

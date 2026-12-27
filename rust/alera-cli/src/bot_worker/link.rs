@@ -33,6 +33,8 @@ pub(crate) struct WorkerLink {
 }
 
 pub(crate) struct Attached {
+    // Only the tests look at it.
+    #[cfg_attr(not(test), allow(dead_code))]
     pub(crate) through: u64,
     /// Empty when the last Host ended before the conversation was open.
     pub(crate) snapshot: Vec<u8>,
@@ -198,8 +200,7 @@ pub(crate) async fn launch(
 #[cfg(not(test))]
 async fn start_worker(start: Start) -> io::Result<()> {
     use tokio::io::{AsyncBufReadExt, BufReader};
-    let mut command =
-        alera_core::child_process::windowless_async_command(std::env::current_exe()?);
+    let mut command = alera_core::child_process::windowless_async_command(std::env::current_exe()?);
     command
         .arg(WORKER_ARGUMENT)
         .stdin(Stdio::piped())

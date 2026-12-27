@@ -215,7 +215,10 @@ impl State {
         let high = recent.last().map_or(0, |(cursor, _)| *cursor);
         s.saved_cursor = saved.saved_cursor.max(high);
         s.cursor = saved.cursor.max(high);
-        let unsaved = saved.events.into_iter().filter(|(cursor, _)| *cursor > high);
+        let unsaved = saved
+            .events
+            .into_iter()
+            .filter(|(cursor, _)| *cursor > high);
         for (cursor, value) in recent.into_iter().chain(unsaved) {
             let bytes = serde_json::to_vec(&value).map_or(0, |raw| raw.len());
             s.event_bytes += bytes;
@@ -442,13 +445,7 @@ async fn go_on(
     persistence: SessionPersistence,
     _guard: FinishGuard,
 ) {
-    let result = drive(
-        &shared,
-        &mut process.session,
-        receiver,
-        Some(&persistence),
-    )
-    .await;
+    let result = drive(&shared, &mut process.session, receiver, Some(&persistence)).await;
     finish_process(&shared, process, &result).await;
     settle_run(&shared, &result, Some(&persistence)).await;
 }
