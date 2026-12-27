@@ -267,9 +267,15 @@ impl Workbench {
         let details = format!("{:.0}–{:.0} / {:.0} KiB",
             page.start as f64 / 1024., page.end as f64 / 1024., page.retained_bytes as f64 / 1024.);
         let dropped = page.discarded_bytes;
+        let (left, right) = match surface {
+            "primary-transcript" => self.terminal_top_row_insets(PaneSlot::Primary),
+            "mixed-secondary-transcript" => self.terminal_top_row_insets(PaneSlot::Secondary),
+            _ => (0.0, 0.0),
+        };
         div().id(surface).flex_1().min_h_0().min_w_0().flex().flex_col()
             .child(native_git_compare_viewport::compare_toolbar_row(surface, &["older", "newer", "latest"])
                 .flex().flex_wrap().flex_shrink_0().items_center().gap_1()
+                .pl(px(left)).pr(px(right))
                 .text_xs().text_color(rgb(MUTED))
                 .child(nav("transcript-older", tr(locale, "Previous page"), TranscriptPageMove::Older, page.start > 0))
                 .child(nav("transcript-newer", tr(locale, "Next page"), TranscriptPageMove::Newer, page.end < page.retained_bytes))
