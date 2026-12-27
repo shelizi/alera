@@ -33,6 +33,7 @@ The event `roomNotice` tells about what no Agent status reports: `{"kind":"faile
 
 ## In the apps
 
+- **Entries**: the words of the user, the answer of a Bot to the user, and the report of an Agent each have a ground of their own (blue bubble at the right, purple card, teal card with a thick edge). `ManagementEntryKind` in `management_colors.dart` holds the rule, and GPUI follows it.
 - **Working line**: one line such as `3 Working · 1 Waiting for Your Answer`. It opens a list with one row per active work: state, Agent, title, time, `Close`, `Open`. Those waiting come first. The button `Board` in it opens the board.
 - **Board**: takes the place of the messages while it is open. Four columns, or four sections where the width is below 700: `Queued` (`preparing`), `In Progress` (`running`, `needsInput`, `uncertain`), `To Check` (`reported`), `Done` (`accepted`, `failed`, `stopped`, `lost`). A card and a row of the working list share one widget for state, time, `Close`, `Reopen`, `Open` and the approval.
 - **Approval**: a card in the messages area directly above the working line, with who asks, the whole request in a scrollable monospaced block, `Deny` and `Allow`. Nothing is preselected and Enter does not allow.
