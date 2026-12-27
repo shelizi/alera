@@ -354,6 +354,8 @@ impl NativeManagementPanel {
         let place = self.work_place(one.item.as_ref());
         let narrow = self.rooms.narrow.get();
         let (behind, below) = if narrow { (None, place) } else { (place, None) };
+        // The title needs the room more than the time of the cache.
+        let (cache, cache_below) = if below.is_some() { (None, cache) } else { (cache, None) };
         // What stands behind only gets what the title leaves.
         let rest = div().flex_1().min_w_0().truncate().children(behind);
         let line = div()
@@ -374,7 +376,15 @@ impl NativeManagementPanel {
             .children(cache)
             .children(time.map(|time| div().flex_shrink_0().child(time)))
             .children(buttons);
-        let below = below.map(|place| div().min_w_0().pl(px(20.)).pb_1().truncate().child(place));
+        let below = below.map(|place| {
+            div()
+                .flex()
+                .items_center()
+                .pl(px(20.))
+                .pb_1()
+                .child(div().flex_1().min_w_0().truncate().child(place))
+                .children(cache_below)
+        });
         div()
             .flex()
             .flex_col()

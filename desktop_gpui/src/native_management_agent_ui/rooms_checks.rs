@@ -266,7 +266,7 @@ impl NativeManagementPanel {
             ))
             .child(row(
                 self.t("Check Silent Agents After Minutes"),
-                Some("Where no cache is kept alive."),
+                Some("Tells the lead when an Agent works without a sign of life. Keeping caches alive does not change this."),
                 field(CheckNumber::SilentMinutes),
             ))
             .child(div().text_xs().text_color(rgb(MUTED)).child(today))
