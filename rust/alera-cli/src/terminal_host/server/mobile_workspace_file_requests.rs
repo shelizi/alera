@@ -38,6 +38,8 @@ mod mobile_workspace_directory_relocate;
 mod mobile_workspace_git_stash;
 #[path = "mobile_workspace_git_branches.rs"]
 mod mobile_workspace_git_branches;
+#[path = "mobile_workspace_git_commit_access.rs"]
+mod mobile_workspace_git_commit_access;
 #[path = "mobile_workspace_git_ref_scan.rs"]
 mod mobile_workspace_git_ref_scan;
 #[path = "mobile_workspace_git_branch_remote.rs"]
@@ -2632,8 +2634,8 @@ fn checked_mobile_git_commit<'repo>(
         .head()
         .and_then(|reference| reference.peel_to_commit())
         .map_err(|_| HostError::state("Workspace has no Git HEAD commit."))?;
-    let reachable = |tip: Oid| tip == oid || repo.graph_descendant_of(tip, oid).unwrap_or(false);
-    if !reachable(head.id()) && !branch_tips.iter().copied().any(reachable) {
+    let in_head = head.id() == oid || repo.graph_descendant_of(head.id(), oid).unwrap_or(false);
+    if !in_head && !mobile_workspace_git_commit_access::reachable_from_any(repo, branch_tips, oid) {
         return Err(HostError::state(
             "Commit is not reachable from the selected workspace HEAD or authorized branch tips.",
         ));
