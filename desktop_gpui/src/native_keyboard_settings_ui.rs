@@ -75,6 +75,7 @@ fn managed_action(id: &str) -> Option<Box<dyn Action>> {
         "toggleTerminalComposer" => Box::new(ToggleTerminalComposer),
         "openQuickOpen" => Box::new(ToggleFileSearch),
         "toggleSidebar" => Box::new(ToggleProjectsSidebar),
+        "toggleManagementAgent" => Box::new(ToggleManagementAgent),
         "navigateBack" => Box::new(NavigateWorkspaceBack),
         "navigateForward" => Box::new(NavigateWorkspaceForward),
         "findInFiles" => Box::new(ToggleContentSearch),

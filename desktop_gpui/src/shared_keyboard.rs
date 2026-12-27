@@ -88,6 +88,17 @@ pub const CLASSIC_SHORTCUTS: &[ClassicShortcut] = &[
         connected: true,
     },
     ClassicShortcut {
+        id: "toggleManagementAgent",
+        label: "Toggle Management Agent",
+        group: "Global",
+        description: "Open or close the management agent.",
+        keywords: &["bot", "chat", "lead", "group chat"],
+        other: &["Mod+Shift+M"],
+        mac: &["Mod+Shift+M"],
+        allow_in_terminal: true,
+        connected: true,
+    },
+    ClassicShortcut {
         id: "createWorkspace",
         label: "New Workspace",
         group: "Workspace",

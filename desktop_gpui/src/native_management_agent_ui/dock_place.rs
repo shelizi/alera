@@ -1,4 +1,5 @@
-//! Which conversation the small window shows when it opens.
+//! Which conversation the small window shows when it opens, and where the
+//! keyboard goes then.
 use super::*;
 use alera_gpui_desktop::management_bot_tabs::{load_dock_chat, save_dock_chat, ROOM_TAB};
 use std::path::PathBuf;
@@ -9,6 +10,8 @@ pub(super) struct DockPlace {
     /// Known only until the window opens for the first time.
     pub(super) restore: Option<String>,
     pub(super) saved: Option<String>,
+    /// What had the keyboard before the window opened.
+    before: Option<gpui::FocusHandle>,
 }
 
 impl DockPlace {
@@ -18,6 +21,7 @@ impl DockPlace {
             directory: Some(directory),
             restore: Some(chat.clone()),
             saved: Some(chat),
+            before: None,
         }
     }
 }
@@ -52,6 +56,42 @@ impl NativeManagementPanel {
         let dock = !self.center && !self.hub;
         if dock && self.selected.is_some() && !self.in_room() {
             self.open_room(Some(String::new()), cx);
+        }
+    }
+
+    fn holds_focus(&self, focused: &gpui::FocusHandle, cx: &gpui::App) -> bool {
+        let fixed = [
+            &self.title,
+            &self.search,
+            &self.adapter,
+            &self.receipt_query,
+            &self.model_search,
+        ];
+        let drafts = self.local.values().map(|local| &local.draft);
+        let mut inputs = fixed.into_iter().chain(drafts).chain(&self.rooms.draft);
+        *focused == self.chat_focus
+            || inputs.any(|input| input.read(cx).focus_handle(cx) == *focused)
+    }
+
+    /// Opens with the caret in the composer, or closes and gives the keyboard
+    /// back to whatever had it.
+    pub(super) fn toggle_with_keyboard(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let focused = window.focused(cx);
+        if self.open {
+            let before = self.dock_place.before.take();
+            let inside = focused.is_none_or(|focused| self.holds_focus(&focused, cx));
+            self.toggle(cx);
+            if let Some(before) = before.filter(|_| inside) {
+                window.focus(&before, cx);
+            }
+            return;
+        }
+        self.dock_place.before = focused;
+        self.toggle(cx);
+        if self.in_room() {
+            self.rooms.focus = true;
+        } else {
+            self.focus_new_draft = self.selected.clone();
         }
     }
 }

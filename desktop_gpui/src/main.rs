@@ -347,6 +347,7 @@ actions!(
         FindInTerminal,
         ToggleTerminalComposer,
         ToggleProjectsSidebar,
+        ToggleManagementAgent,
         NavigateWorkspaceBack,
         NavigateWorkspaceForward,
         NextMixedTab,
@@ -13881,6 +13882,7 @@ impl Render for Workbench {
             .on_action(cx.listener(Self::find_terminal_shortcut))
             .on_action(cx.listener(Self::composer_terminal_shortcut))
             .on_action(cx.listener(Self::toggle_projects_sidebar_shortcut))
+            .on_action(cx.listener(Self::toggle_management_shortcut))
             .on_action(cx.listener(|view, _: &NavigateWorkspaceBack, window, cx| view.navigate_workspace_shortcut(false, window, cx)))
             .on_action(cx.listener(|view, _: &NavigateWorkspaceForward, window, cx| view.navigate_workspace_shortcut(true, window, cx)))
             .on_action(cx.listener(|view, _: &NextMixedTab, window, cx| view.select_mixed_tab_shortcut(TabShortcut::Next, window, cx)))

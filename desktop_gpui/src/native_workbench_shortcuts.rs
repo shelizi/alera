@@ -1,7 +1,7 @@
 //! Classic default workbench shortcuts route through the same owners as clicks.
 use super::*;
 
-pub(super) fn classic_workbench_key_bindings() -> [KeyBinding; 45] {
+pub(super) fn classic_workbench_key_bindings() -> [KeyBinding; 47] {
     [
         KeyBinding::new("f5", ReloadWorkbenchDocument, Some("AleraGpuiEditor")),
         KeyBinding::new("ctrl-shift-w", CloseWorkbenchSplit, None),
@@ -14,6 +14,8 @@ pub(super) fn classic_workbench_key_bindings() -> [KeyBinding; 45] {
         KeyBinding::new("cmd-,", OpenWorkbenchSettings, None),
         KeyBinding::new("ctrl-b", ToggleProjectsSidebar, None),
         KeyBinding::new("cmd-b", ToggleProjectsSidebar, None),
+        KeyBinding::new("ctrl-shift-m", ToggleManagementAgent, None),
+        KeyBinding::new("cmd-shift-m", ToggleManagementAgent, None),
         KeyBinding::new("alt-left", NavigateWorkspaceBack, None),
         KeyBinding::new("cmd-[", NavigateWorkspaceBack, None),
         KeyBinding::new("alt-right", NavigateWorkspaceForward, None),
@@ -57,14 +59,23 @@ impl Workbench {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
+        self.shortcut_ready_beside_bots(window, cx)
+            && !self.bot_chat_visible()
+            && self.management_panel.as_ref().is_none_or(|panel| !panel.read(cx).is_open())
+    }
+
+    /// Whether nothing covers the window, apart from the chats of Bots.
+    pub(super) fn shortcut_ready_beside_bots(
+        &self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
         !window.has_active_dialog(cx)
             && self.settings_section.is_none()
             && self.quick_open.is_none()
             && self.explorer_action.is_none()
             && !self.sidebar_options_modal_open
             && self.global_agent_inspector.is_none()
-            && !self.bot_chat_visible()
-            && self.management_panel.as_ref().is_none_or(|panel| !panel.read(cx).is_open())
     }
 
     pub(super) fn reload_document_shortcut(
@@ -657,6 +668,6 @@ mod tests {
 
     #[test]
     fn classic_workbench_key_bindings_construct() {
-        assert_eq!(classic_workbench_key_bindings().len(), 45);
+        assert_eq!(classic_workbench_key_bindings().len(), 47);
     }
 }

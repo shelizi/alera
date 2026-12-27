@@ -50,6 +50,12 @@ pub const COMMON_NATIVE_SHORTCUTS: &[NativeShortcut] = &[
     },
     NativeShortcut {
         scope: "Global",
+        action: "Toggle Management Agent",
+        windows: "Ctrl+Shift+M",
+        mac: "Cmd+Shift+M",
+    },
+    NativeShortcut {
+        scope: "Global",
         action: "Toggle Agent Dashboard",
         windows: "Ctrl+Alt+B",
         mac: "Cmd+Alt+B",
@@ -321,6 +327,7 @@ mod tests {
         let cases = [
             ("ctrl+,", "Open Settings"),
             ("cmd+b", "Toggle Sidebar"),
+            ("ctrl+shift+m", "Toggle Management Agent"),
             ("alt+left", "Go Back"),
             ("alt+right", "Go Forward"),
             ("ctrl+t", "New Terminal Tab"),

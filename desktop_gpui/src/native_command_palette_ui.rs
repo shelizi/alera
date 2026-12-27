@@ -25,6 +25,7 @@ enum PaletteRoute {
     TerminalSearch,
     TerminalComposer,
     ToggleSidebar,
+    ManagementAgent,
     Navigate(bool),
     SearchFiles,
     ReplaceFiles,
@@ -50,6 +51,7 @@ fn route(id: &str) -> Option<PaletteRoute> {
         "findInTerminal" => PaletteRoute::TerminalSearch,
         "toggleTerminalComposer" => PaletteRoute::TerminalComposer,
         "toggleSidebar" => PaletteRoute::ToggleSidebar,
+        "toggleManagementAgent" => PaletteRoute::ManagementAgent,
         "navigateBack" => PaletteRoute::Navigate(false),
         "navigateForward" => PaletteRoute::Navigate(true),
         "findInFiles" => PaletteRoute::SearchFiles,
@@ -418,6 +420,9 @@ impl Workbench {
             }
             PaletteRoute::ToggleSidebar => {
                 self.toggle_projects_sidebar_shortcut(&ToggleProjectsSidebar, window, cx)
+            }
+            PaletteRoute::ManagementAgent => {
+                self.toggle_management_shortcut(&ToggleManagementAgent, window, cx)
             }
             PaletteRoute::Navigate(forward) => {
                 self.navigate_workspace_shortcut(forward, window, cx)

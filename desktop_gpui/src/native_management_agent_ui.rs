@@ -76,6 +76,8 @@ mod rooms_working;
 #[cfg(all(test, windows, feature = "kit-interaction-smoke"))]
 mod rooms_smoke;
 #[cfg(all(test, windows, feature = "kit-interaction-smoke"))]
+mod dock_place_smoke;
+#[cfg(all(test, windows, feature = "kit-interaction-smoke"))]
 mod rooms_scroll_smoke;
 #[cfg(all(test, windows, feature = "kit-interaction-smoke"))]
 mod rooms_tools_smoke;
@@ -2086,6 +2088,22 @@ impl Workbench {
             .into_any_element()
     }
     pub(super) fn toggle_management_panel(&mut self, cx: &mut Context<Self>) {
+        self.toggle_management_dock(None, cx);
+    }
+
+    pub(super) fn toggle_management_shortcut(
+        &mut self,
+        _: &ToggleManagementAgent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.shortcut_ready_beside_bots(window, cx) {
+            self.toggle_management_dock(Some(window), cx);
+        }
+    }
+
+    /// The keyboard follows only a key, not a click.
+    fn toggle_management_dock(&mut self, window: Option<&mut Window>, cx: &mut Context<Self>) {
         let Some(bridge) = self.runtime_bridge.clone() else {
             self.model.set_status(management_tr(
                 self.settings_menu_locale,
@@ -2097,7 +2115,10 @@ impl Workbench {
         let _ = bridge;
         self.ensure_management_panel(cx);
         if let Some(panel) = &self.management_panel {
-            panel.update(cx, |panel, cx| panel.toggle(cx));
+            panel.update(cx, |panel, cx| match window {
+                Some(window) => panel.toggle_with_keyboard(window, cx),
+                None => panel.toggle(cx),
+            });
         }
         cx.notify();
     }
