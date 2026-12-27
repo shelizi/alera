@@ -6,6 +6,8 @@ const MAX_QUOTE_BYTES: usize = 4096;
 /// How `bot_wake_message` names a worker.
 pub(super) const ABOUT: &str = "Assignment: ";
 
+const ONLY_FILES: &str = "(Only files, without words.)";
+
 pub(super) fn quoted(text: &str) -> String {
     let mut end = text.len().min(MAX_QUOTE_BYTES);
     while !text.is_char_boundary(end) {
@@ -55,10 +57,18 @@ pub(super) fn compose(
                 RoomAuthor::Bot => format!("Bot {}", name(&message.author_name)),
                 RoomAuthor::Worker => format!("Worker {}", name(&message.author_name)),
             };
-            text.push_str(&format!("{who}:\n{}", quoted(&message.text)));
+            let said = match message.text.as_str() {
+                "" => ONLY_FILES,
+                said => said,
+            };
+            text.push_str(&format!("{who}:\n{}", quoted(said)));
         }
     }
-    text.push_str(&format!("\nMessage from the user:\n{}", message.text));
+    let said = match message.text.as_str() {
+        "" => ONLY_FILES,
+        said => said,
+    };
+    text.push_str(&format!("\nMessage from the user:\n{said}"));
     text
 }
 

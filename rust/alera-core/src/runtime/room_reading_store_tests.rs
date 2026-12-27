@@ -54,6 +54,7 @@ async fn full_store() -> (tempfile::TempDir, RuntimeStore) {
                 text: format!("Message {n}"),
                 reply_to: None,
                 target: None,
+                ..Default::default()
             };
             store.post_room_message(mine, start()).await.unwrap();
         } else {

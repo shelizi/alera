@@ -43,7 +43,14 @@ impl ServerActor {
             .collect();
         let silent = store.bot_assignments_named(&silent).await.map_err(stored)?;
         let ids: Vec<&str> = here.keys().copied().collect();
+        let wordless: Vec<&str> = quoted
+            .values()
+            .filter(|message| message.text.is_empty())
+            .map(|message| message.id.as_str())
+            .collect();
+        let named = store.room_attachments(&wordless).await.map_err(stored)?;
         let questions = store.room_questions_of(&ids).await.map_err(stored)?;
+        let files = store.room_attachments(&ids).await.map_err(stored)?;
         let with = |message: &RoomMessage| {
             let mut value = json!(message);
             let answered = message.reply_to.as_deref();
@@ -52,9 +59,14 @@ impl ServerActor {
                 let text = work
                     .filter(|_| quoted.text.trim().is_empty())
                     .and_then(|work| silent.get(work))
-                    .map_or(&quoted.text, |work| &work.title);
+                    .map(|work| &work.title)
+                    .or_else(|| Some(&named.get(&quoted.id)?.first()?.name))
+                    .unwrap_or(&quoted.text);
                 value["quote"] = json!({"authorName":quoted.author_name,
                     "text":start_of(text, MAX_QUOTE)});
+            }
+            if let Some(files) = files.get(&message.id) {
+                value["attachments"] = json!(files);
             }
             if let Some(question) = questions.get(&message.id) {
                 value["question"] = json!(question);
@@ -62,6 +74,11 @@ impl ServerActor {
             value
         };
         Ok(messages.iter().map(with).collect())
+    }
+
+    pub(super) async fn show_message(&self, message: &RoomMessage) -> HostResult<Value> {
+        let shown = self.with_quotes(std::slice::from_ref(message)).await?;
+        Ok(json!({"message":shown.first()}))
     }
 
     /// The current state of the work these messages speak of, and of the

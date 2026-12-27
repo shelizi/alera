@@ -175,6 +175,9 @@ mod room_lead_presence;
 #[cfg(test)]
 mod room_lead_tests;
 mod room_live_replies;
+mod room_attachments;
+#[cfg(test)]
+mod room_attachments_tests;
 mod room_closing;
 #[cfg(test)]
 mod room_closing_tests;

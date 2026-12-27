@@ -2,6 +2,7 @@
 //! until a worker is free.
 use super::bot_worker_dispatch::refusal;
 use super::dispatch_profiles::{dispatch_profile, dispatch_profiles};
+use super::room_attachments::with_files;
 use super::room_delivery::ROOM_GENERATION;
 use super::room_requests::{check_text, stored};
 use super::{ServerActor, ServerCommand};
@@ -40,6 +41,7 @@ pub(super) struct Start {
     workspace_id: String,
     profile_id: String,
     text: String,
+    attachments: Option<Value>,
 }
 
 /// What makes a busy Agent take a new message.
@@ -83,6 +85,8 @@ impl ServerActor {
     /// again only returns what was stored.
     pub(super) async fn start_room_worker(&mut self, request: Start) -> HostResult<RoomMessage> {
         let text = check_text(&request.message_id, &request.text)?;
+        let files = self.room_files(request.attachments).await?;
+        let task = with_files(&text, &files);
         let store = self.runtime_store.clone();
         let workspace = self
             .management_workspace_target(&request.workspace_id)
@@ -106,7 +110,7 @@ impl ServerActor {
             bot_id: USER_ASSIGNMENTS.into(),
             chat_id: String::new(),
             title: None,
-            task: text.clone(),
+            task: task.clone(),
             project_id: request.project_id.clone(),
             workspace_id: request.workspace_id.clone(),
             workspace_instance_id: workspace.instance_id.clone(),
@@ -119,13 +123,14 @@ impl ServerActor {
             id: request.message_id.clone(),
             project_id: Some(request.project_id),
             workspace_id: Some(request.workspace_id),
-            text: text.clone(),
+            text,
             reply_to: None,
             target: Some(RoomTarget {
                 kind: RoomTargetKind::Assignment,
                 id: id.clone(),
                 name: profile.name.clone(),
             }),
+            attachments: files,
         };
         let created = store
             .create_user_assignment(new, message, Utc::now())
@@ -140,7 +145,7 @@ impl ServerActor {
                 profile_name: profile.name,
             };
             let launch = json!({"workspaceId":target.workspace.workspace_id,
-                "profileId":target.profile_id,"prompt":super::bot_worker_dispatch::worker_prompt(&text)});
+                "profileId":target.profile_id,"prompt":super::bot_worker_dispatch::worker_prompt(&task)});
             let outcome = self
                 .launch_recorded_worker(None, USER_ASSIGNMENTS, &id, &target, &launch)
                 .await;
@@ -306,8 +311,9 @@ impl ServerActor {
         message: &RoomMessage,
         item: &BotAssignment,
     ) -> Result<()> {
+        let text = with_files(&message.text, &self.files_of(&message.id).await?);
         let sent = match self.room_worker_input(item).await {
-            Ok(session) => self.queue_room_text(&session, &message.id, &message.text),
+            Ok(session) => self.queue_room_text(&session, &message.id, &text),
             Err(error) => Err(error),
         };
         if let Err(error) = sent {

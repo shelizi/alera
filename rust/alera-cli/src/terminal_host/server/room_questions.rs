@@ -95,6 +95,7 @@ impl ServerActor {
                     text,
                     reply_to: Some(request.question_id),
                     target: Some(target),
+                    ..Default::default()
                 },
                 &request.choices,
                 Utc::now(),

@@ -117,13 +117,13 @@ fn validate(value: &Value) -> Result<(u64, &str, &Value)> {
             false,
         ),
         "postRoomMessage" => (
-            &["messageId", "projectId", "workspaceId", "text", "replyTo", "target", "note"],
+            &["messageId", "projectId", "workspaceId", "text", "replyTo", "target", "note", "attachments"],
             false,
             false,
         ),
         "answerRoomQuestion" => (&["messageId", "questionId", "choices"], false, false),
         "startRoomWorker" => (
-            &["messageId", "projectId", "workspaceId", "profileId", "text"],
+            &["messageId", "projectId", "workspaceId", "profileId", "text", "attachments"],
             false,
             false,
         ),

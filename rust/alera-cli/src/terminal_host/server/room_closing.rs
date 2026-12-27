@@ -582,6 +582,7 @@ impl ServerActor {
                     reply_to: Some(question.id),
                     // The Host acts on it, so it costs the lead no turn.
                     target: None,
+                    ..Default::default()
                 },
                 &choices,
                 Utc::now(),

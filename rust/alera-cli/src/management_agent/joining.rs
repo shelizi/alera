@@ -1,7 +1,7 @@
 //! Messages for an Agent that is still working. The program of the vendor
 //! takes them at once and decides itself when it reads them: within the running
 //! turn, or as the next one. ACP has no such thing, so other Agents wait.
-use super::{json, state, Command, ManagementAgent, ManagerError, Phase, State};
+use super::{attachments::Attachment, json, state, Command, ManagementAgent, ManagerError, Phase, State};
 use alera_core::management_acp::{ManagementConnection, MAX_PROMPT_BYTES};
 use serde_json::Value;
 
@@ -130,14 +130,19 @@ impl ManagementAgent {
         &self,
         generation: &str,
         text: String,
+        attached: Vec<Attachment>,
         message: &str,
     ) -> Result<(), ManagerError> {
         let run = self.exact(generation)?;
         if !state(&run.shared).takes_more() {
             let origin = Some("room");
             return self
-                .prompt_from(generation, text, Vec::new(), origin, Some(message))
+                .prompt_from(generation, text, attached, origin, Some(message))
                 .map(|_| ());
+        }
+        // The program takes only words while it works.
+        if !attached.is_empty() {
+            return Err(ManagerError::State);
         }
         if text.trim().is_empty() || text.len() > MAX_PROMPT_BYTES {
             return Err(ManagerError::Input);

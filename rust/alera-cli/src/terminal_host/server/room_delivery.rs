@@ -3,6 +3,7 @@
 //! leave it unknown but never sends it twice.
 use super::bot_chat_delivery::{waits_for_user, ChatDelivery, DeliveryProgress};
 use super::management_bot_requests::can_continue;
+use super::room_attachments::{for_a_bot, with_files};
 use super::room_prompt::{compose, TurnReader, ABOUT};
 use super::room_worker_start::AFTER_INTERRUPT;
 use super::{ServerActor, ServerCommand};
@@ -135,7 +136,7 @@ impl ServerActor {
                 }
                 // An Agent that takes messages while it works gets them now
                 // and decides itself what to do with them.
-                if !busy.contains(&target.id) {
+                if !busy.contains(&target.id) && !self.needs_own_turn(&message).await? {
                     if let Some((chat, generation)) = self.working_room_bot(&target.id).await? {
                         self.send_to_room_bot(&message, &chat, &generation).await?;
                         let now = store.room_message(&message.id).await?;
@@ -216,6 +217,11 @@ impl ServerActor {
                 let live = self.management_agent.named_status(&chat.chat_id)?;
                 Some((chat.chat_id, live["generation"].as_str()?.to_owned()))
             }))
+    }
+
+    /// The program takes only words while it works.
+    async fn needs_own_turn(&self, message: &RoomMessage) -> Result<bool> {
+        Ok(!self.files_of(&message.id).await?.is_empty())
     }
 
     /// Whether an Agent may have said something for the group chat although
@@ -439,9 +445,10 @@ impl ServerActor {
         if !store.send_room_message_to(&message.id, chat).await? {
             return Ok(());
         }
+        let files = for_a_bot(self.files_of(&message.id).await?);
         let sent = self
             .management_agent
-            .tell_from_room(generation, text, &message.id);
+            .tell_from_room(generation, text, files, &message.id);
         let problem = sent.as_ref().err().map(ToString::to_string);
         // A refused message was never sent, so the next look tries again.
         let next = if sent.is_ok() { Answering } else { Queued };
@@ -591,6 +598,7 @@ impl ServerActor {
         }
         // The Agent decides itself when it reads a message that comes while it
         // works. One that asks something must not get it as the answer.
+        let files = self.files_of(&message.id).await?;
         let Ok(target) = self.capture_management_agent_input(workspace, tab, session) else {
             let why = if self.agent_presence.asks_the_user(session) {
                 ASKING_WORKER
@@ -609,7 +617,7 @@ impl ServerActor {
             ROOM_GENERATION,
             &message.id,
             &target,
-            &message.text,
+            &with_files(&message.text, &files),
         );
         if !matches!(sent, Outcome::Queued(_)) {
             return self

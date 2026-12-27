@@ -1,5 +1,6 @@
 //! What the apps read and write in the group chat. A message may be about a
 //! project, which an app can show alone. An empty project means none.
+use super::room_attachments::{check_message, check_worker_text, with_files};
 use super::ServerActor;
 use crate::terminal_host::host_error::{HostError, HostResult};
 use crate::terminal_host::protocol::event;
@@ -13,11 +14,11 @@ use serde_json::{json, Value};
 
 const MAX_PAGE: i64 = 60;
 /// What an app may offer. An older Host sends none of it.
-const FEATURES: &[&str] = &["close", "reopen", "board"];
+const FEATURES: &[&str] = &["attachments", "close", "reopen", "board"];
 /// Decided at the computer only, so a phone is not told about it.
 pub(super) const DESKTOP_FEATURES: &[&str] = &["close", "reopen", "approvals"];
 /// What one verified instruction to an Agent may hold.
-const MAX_WORKER_TEXT_BYTES: usize = 4096;
+pub(super) const MAX_WORKER_TEXT_BYTES: usize = 4096;
 
 pub(super) fn is_room_request(method: &str) -> bool {
     matches!(
@@ -69,6 +70,7 @@ struct Post {
     /// Only written down, even when there is a lead.
     #[serde(default)]
     note: bool,
+    attachments: Option<Value>,
 }
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -238,20 +240,20 @@ impl ServerActor {
             }
             "managementAgent.postRoomMessage" => {
                 let message = self.post_room_message(parse(payload)?).await?;
-                Ok(json!({"message":message}))
+                self.show_message(&message).await
             }
             "managementAgent.answerRoomQuestion" => {
                 let message = self.answer_room_question(parse(payload)?).await?;
-                Ok(json!({"message":message}))
+                self.show_message(&message).await
             }
             "managementAgent.startRoomWorker" => {
                 let message = self.start_room_worker(parse(payload)?).await?;
-                Ok(json!({"message":message}))
+                self.show_message(&message).await
             }
             "managementAgent.sendRoomMessageNow" => {
                 let request: OfMessage = parse(payload)?;
                 let message = self.send_room_message_now(&request.message_id, false).await?;
-                Ok(json!({"message":message}))
+                self.show_message(&message).await
             }
             "managementAgent.cancelRoomMessage" => {
                 self.change_room_message(payload, RoomDelivery::Queued, RoomDelivery::Cancelled)
@@ -312,7 +314,8 @@ impl ServerActor {
     }
 
     async fn post_room_message(&mut self, request: Post) -> HostResult<RoomMessage> {
-        let text = check_text(&request.message_id, &request.text)?;
+        let files = self.room_files(request.attachments).await?;
+        let text = check_message(&request.message_id, &request.text, &files)?;
         let store = self.runtime_store.clone();
         let mut project = named(&request.project_id).map(str::to_owned);
         let mut workspace = request.workspace_id;
@@ -337,7 +340,7 @@ impl ServerActor {
         };
         let target = match target {
             Some((kind, id)) => {
-                let (target, work) = self.room_target(kind, id, &text).await?;
+                let (target, work) = self.room_target(kind, id, &with_files(&text, &files)).await?;
                 // What a worker is told belongs to its work.
                 if let Some(work) = work {
                     project = Some(work.project_id);
@@ -356,6 +359,7 @@ impl ServerActor {
                     text,
                     reply_to: request.reply_to,
                     target,
+                    attachments: files,
                 },
                 Utc::now(),
             )
@@ -424,11 +428,7 @@ impl ServerActor {
                     .ok_or_else(|| {
                         HostError::state("This worker has finished. Ask a Bot to start a new one.")
                     })?;
-                if text.len() > MAX_WORKER_TEXT_BYTES {
-                    return Err(HostError::format(
-                        "A message to a worker can have 4096 bytes.",
-                    ));
-                }
+                check_worker_text(text)?;
                 work.insert(item).profile_name.clone()
             }
         };
@@ -457,6 +457,6 @@ impl ServerActor {
         }
         self.notice_room(message.project_id.as_deref());
         self.look_at_rooms();
-        Ok(json!({"message":message}))
+        self.show_message(&message).await
     }
 }

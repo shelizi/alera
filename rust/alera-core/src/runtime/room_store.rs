@@ -5,6 +5,7 @@ use super::{
     bot_assignment_models::{BotAssignment, BotAssignmentState},
     bot_requirement_store::add_requirement,
     bot_wake_store::{from_column, to_column},
+    room_attachment_store::{attach, RoomAttachment, ROOM_ATTACHMENT_TABLE},
     room_question_store::{close, ROOM_QUESTION_TABLE},
     store::{format_timestamp, parse_timestamp},
     RuntimeStore,
@@ -107,6 +108,7 @@ pub(super) async fn migrate_rooms(pool: &SqlitePool) -> Result<()> {
     join_rooms(pool).await?;
     // Refers to the messages, so it is made when they have their final table.
     sqlx::query(ROOM_QUESTION_TABLE).execute(pool).await?;
+    sqlx::query(ROOM_ATTACHMENT_TABLE).execute(pool).await?;
     for statement in ROOM_INDEXES {
         sqlx::query(*statement).execute(pool).await?;
     }
@@ -217,7 +219,7 @@ fn or_empty<S: Serializer>(value: &Option<String>, to: S) -> Result<S::Ok, S::Er
     to.serialize_str(value.as_deref().unwrap_or_default())
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Default)]
 pub struct NewRoomMessage {
     /// Chosen by the app, which makes a repeated request the same message.
     pub id: String,
@@ -226,6 +228,7 @@ pub struct NewRoomMessage {
     pub text: String,
     pub reply_to: Option<String>,
     pub target: Option<RoomTarget>,
+    pub attachments: Vec<RoomAttachment>,
 }
 
 /// What an app shows about the messages of one project.
@@ -464,6 +467,7 @@ pub(super) async fn post(
         .bind(target.map(|target| &target.id)).bind(target.map(|target| &target.name))
         .bind(delivery.map(to_column).transpose()?).bind(format_timestamp(now))
         .execute(&mut *connection).await?;
+    attach(connection, &new.id, &new.attachments).await?;
     prune(connection, new.project_id.as_deref()).await?;
     let stored = find(connection, &new.id)
         .await?

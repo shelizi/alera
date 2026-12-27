@@ -49,13 +49,14 @@ pub(super) fn mobile_fields(method: &str) -> Option<(&'static [&'static str], bo
                 "replyTo",
                 "target",
                 "note",
+                "attachments",
             ],
             false,
             false,
         ),
         "answerRoomQuestion" => (&["messageId", "questionId", "choices"], false, false),
         "startRoomWorker" => (
-            &["messageId", "projectId", "workspaceId", "profileId", "text"],
+            &["messageId", "projectId", "workspaceId", "profileId", "text", "attachments"],
             false,
             false,
         ),
@@ -391,7 +392,7 @@ impl ServerActor {
                 "Mobile cannot enable MCP beyond the Host's configured default.",
             ));
         }
-        if method == "prompt"
+        if matches!(method, "prompt" | "postRoomMessage" | "startRoomWorker")
             && payload["attachments"]
                 .as_array()
                 .is_some_and(|items| items.iter().any(|item| item.get("path").is_some()))
@@ -438,6 +439,9 @@ impl ServerActor {
                     });
                 }
             }
+            "roomMessages" | "roomRelations" | "postRoomMessage" | "startRoomWorker"
+            | "sendRoomMessageNow" | "cancelRoomMessage" | "retryRoomMessage"
+            | "answerRoomQuestion" => super::room_attachments::hide_paths(&mut result),
             "events" | "sessionHistory" => project_events(&mut result),
             "startSession" | "stop" | "flushHistory" => {
                 if let Some(obj) = result.as_object_mut() {
