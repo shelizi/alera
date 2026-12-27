@@ -195,6 +195,8 @@ bool FlutterWindow::OnCreate() {
         result->Success(flutter::EncodableValue(on_this_window));
       });
 
+  if (shared_engine_) floating_window_.Attach(GetHandle(), messenger);
+
   if (!shared_engine_) {
     flutter_controller_->engine()->SetNextFrameCallback([&]() {
       TraceClassicStartup("native.first_frame");
@@ -216,6 +218,7 @@ bool FlutterWindow::OnCreate() {
 void FlutterWindow::OnDestroy() {
   document_preview_.Destroy();
   tab_drag_preview_.Stop();
+  floating_window_.Destroy();
   flutter_view_ready_ = false;
   flutter_view_hwnd_ = nullptr;
   detached_tab_channel_.reset();
@@ -238,6 +241,7 @@ FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
                               WPARAM const wparam,
                               LPARAM const lparam) noexcept {
   if (document_preview_.HandleMessage(message, wparam)) return 0;
+  if (floating_window_.HandleMessage(message, wparam)) return 0;
   if (shared_engine_ && message == WM_CLOSE) {
     // The multi-view plugin would otherwise destroy the main engine's HWND
     // (and all Editor windows) before Alera's async quit/save gate runs.

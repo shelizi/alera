@@ -447,6 +447,22 @@ class _ManagementReceiptArchiveState extends State<_ManagementReceiptArchive> {
 /// From here on the conversations have their own column.
 const _twoPaneWidth = 680.0;
 
+/// The buttons of a panel that can have a window of its own.
+class ManagementPanelWindow {
+  const ManagementPanelWindow({
+    required this.floating,
+    required this.onMove,
+    this.keepsOnTop = false,
+    this.onKeepOnTop,
+  });
+
+  /// Whether it is in its own window now.
+  final bool floating;
+  final VoidCallback onMove;
+  final bool keepsOnTop;
+  final ValueChanged<bool>? onKeepOnTop;
+}
+
 class ManagementAgentPanel extends StatefulWidget {
   const ManagementAgentPanel({
     super.key,
@@ -469,6 +485,7 @@ class ManagementAgentPanel extends StatefulWidget {
     this.composerBuilder,
     this.platform = const ManagementChatPlatform(),
     this.takesKeyboard = false,
+    this.window,
   });
   final ManagementAgentClient client;
   final ManagementSessionMemory memory;
@@ -509,6 +526,9 @@ class ManagementAgentPanel extends StatefulWidget {
 
   /// Whether the composer has the keyboard from the start.
   final bool takesKeyboard;
+
+  /// Null where the panel cannot have a window of its own.
+  final ManagementPanelWindow? window;
   @override
   State<ManagementAgentPanel> createState() => _ManagementAgentPanelState();
 }
@@ -2952,6 +2972,28 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
   );
 
   List<Widget> _panelButtons() => [
+    if (widget.window case final window?) ...[
+      if (window.onKeepOnTop case final keep?)
+        IconButton(
+          key: const Key('management-keep-on-top'),
+          tooltip: managementText(context, 'Keep on Top'),
+          isSelected: window.keepsOnTop,
+          onPressed: () => keep(!window.keepsOnTop),
+          icon: const Icon(Icons.push_pin_outlined, size: 18),
+          selectedIcon: const Icon(Icons.push_pin, size: 18),
+        ),
+      IconButton(
+        key: const Key('management-move-window'),
+        tooltip: managementText(context, window.floating ? 'Dock' : 'Pop Out'),
+        onPressed: window.onMove,
+        icon: Icon(
+          window.floating
+              ? Icons.call_received
+              : Icons.picture_in_picture_alt_outlined,
+          size: 18,
+        ),
+      ),
+    ],
     if (widget.onToggleSize != null)
       IconButton(
         tooltip: managementText(

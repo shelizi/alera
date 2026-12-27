@@ -1,3 +1,4 @@
+import 'package:alera/src/features/management_agent/application/management_floating_panel.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
 part 'management_dock_visibility.g.dart';
@@ -7,12 +8,20 @@ part 'management_dock_visibility.g.dart';
 typedef ManagementDockState = ({bool open, bool typing});
 
 @Riverpod(keepAlive: true)
-class ManagementDockVisibility extends _$ManagementDockVisibility {
+class ManagementDockVisibility extends _$ManagementDockVisibility
+    implements ManagementDockPort {
   @override
   ManagementDockState build() => (open: false, typing: false);
 
-  void toggle({bool typing = false}) =>
-      state = (open: !state.open, typing: !state.open && typing);
+  @override
+  bool get isOpen => state.open;
 
+  @override
+  void open({bool typing = false}) => state = (open: true, typing: typing);
+
+  void toggle({bool typing = false}) =>
+      state.open ? hide() : open(typing: typing);
+
+  @override
   void hide() => state = (open: false, typing: false);
 }

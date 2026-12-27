@@ -88,6 +88,8 @@ class KeyboardActionIdMapper extends EnumMapper<KeyboardActionId> {
         return KeyboardActionId.toggleSidebar;
       case r'toggleManagementAgent':
         return KeyboardActionId.toggleManagementAgent;
+      case r'toggleManagementAgentAnywhere':
+        return KeyboardActionId.toggleManagementAgentAnywhere;
       case r'createWorkspace':
         return KeyboardActionId.createWorkspace;
       case r'openWorkspaceInZed':
@@ -168,6 +170,8 @@ class KeyboardActionIdMapper extends EnumMapper<KeyboardActionId> {
         return r'toggleSidebar';
       case KeyboardActionId.toggleManagementAgent:
         return r'toggleManagementAgent';
+      case KeyboardActionId.toggleManagementAgentAnywhere:
+        return r'toggleManagementAgentAnywhere';
       case KeyboardActionId.createWorkspace:
         return r'createWorkspace';
       case KeyboardActionId.openWorkspaceInZed:

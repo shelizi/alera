@@ -42,7 +42,7 @@ final class ManagementDockVisibilityProvider
 }
 
 String _$managementDockVisibilityHash() =>
-    r'803ac2311fe9e8c11b0984043938a73f1b0ef4c6';
+    r'6c4ed0ab000133767dd29ec53f62f066f8aa819e';
 
 abstract class _$ManagementDockVisibility
     extends $Notifier<ManagementDockState> {

@@ -52,6 +52,7 @@ enum KeyboardActionId {
   addProject,
   toggleSidebar,
   toggleManagementAgent,
+  toggleManagementAgentAnywhere,
   createWorkspace,
   openWorkspaceInZed,
   navigateBack,
@@ -131,6 +132,7 @@ class const KeybindingDefinition({
   required this.defaultBindings,
   this.searchKeywords = const <String>[],
   this.allowInTerminal = false,
+  this.systemWide = false,
 }) {
   final KeyboardActionId id;
   final String label;
@@ -141,6 +143,13 @@ class const KeybindingDefinition({
 
   /// Whether this binding still intercepts under [TerminalShortcutPolicy.terminalFirst].
   final bool allowInTerminal;
+
+  /// Whether Windows itself reports this shortcut, in whichever program the
+  /// keyboard is. Other platforms have none.
+  final bool systemWide;
+
+  bool availableOn(KeyboardPlatform platform) =>
+      !systemWide || platform == KeyboardPlatform.windows;
 }
 
 /// The central registry. This is the single source of truth shared by the
@@ -208,6 +217,21 @@ const List<KeybindingDefinition> keybindingDefinitions = <KeybindingDefinition>[
     defaultBindings: .uniform(<String>['Mod+Shift+M']),
     searchKeywords: <String>['bot', 'chat', 'lead', 'group chat'],
     allowInTerminal: true,
+  ),
+  KeybindingDefinition(
+    id: .toggleManagementAgentAnywhere,
+    label: 'Toggle Floating Management Agent',
+    group: .global,
+    description:
+        'Open or close the management agent in its own window from any '
+        'program.',
+    defaultBindings: PlatformBindings(
+      macos: <String>[],
+      windows: <String>['Mod+Alt+M'],
+      linux: <String>[],
+    ),
+    searchKeywords: <String>['bot', 'chat', 'window', 'on top'],
+    systemWide: true,
   ),
   KeybindingDefinition(
     id: .createWorkspace,

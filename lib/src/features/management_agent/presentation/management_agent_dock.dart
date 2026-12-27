@@ -1,12 +1,13 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:alera/src/features/management_agent/application/management_agent_client.dart';
 import 'package:alera/src/features/management_agent/application/management_bot_tabs.dart';
-import 'package:alera/src/features/management_agent/application/management_bot_tabs_store.dart';
 import 'package:alera/src/features/management_agent/application/management_dock_visibility.dart';
 import 'package:alera/src/features/management_agent/presentation/management_composer_drop_target.dart';
 import 'package:alera/src/shared/infra/runtime/runtime_host_providers.dart';
-import 'package:alera/src/features/management_agent/presentation/management_chat_platform.dart';
+import 'package:alera/src/features/management_agent/presentation/management_desktop_panel.dart';
+import 'package:alera/src/features/management_agent/presentation/management_floating_providers.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:alera_management_ui/alera_management_ui.dart';
@@ -62,8 +63,12 @@ class _ManagementAgentDockState extends ConsumerState<ManagementAgentDock> {
     if (_open) _portal.show();
   }
 
-  void _showInWorkArea(String id) {
+  void _hide() {
     if (_open) _toggle();
+  }
+
+  void _showInWorkArea(String id) {
+    _hide();
     if (ref.read(managementBotTabsProvider).contains(id)) {
       widget.onShowChat(id);
     } else {
@@ -75,6 +80,7 @@ class _ManagementAgentDockState extends ConsumerState<ManagementAgentDock> {
   @override
   Widget build(BuildContext context) {
     final dock = ref.watch(managementDockVisibilityProvider);
+    final floating = ref.watch(managementFloatingPanelProvider);
     final host = ref.watch(runtimeHostClientProvider);
     final tabs = ref.watch(managementBotTabsProvider);
     final memory = ref.read(managementBotTabsProvider.notifier).memory;
@@ -93,49 +99,47 @@ class _ManagementAgentDockState extends ConsumerState<ManagementAgentDock> {
             1.0,
             math.min(_expanded ? 760.0 : 520.0, size.height - 50),
           ),
-          child: ManagementAgentPanel(
-            key: ObjectKey(host),
-            client: ManagementAgentClient(host.runtimeRequest),
-            memory: memory,
+          child: ManagementDesktopPanel(
             onClose: _toggle,
-            expanded: _expanded,
-            takesKeyboard: dock.typing,
-            onToggleSize: _toggleSize,
-            sessionsElsewhere: tabs.shown,
-            onShowElsewhere: _showInWorkArea,
-            roomElsewhere: tabs.shown.contains(ManagementBotTab.roomId),
-            onChosen: ref.read(managementBotTabsProvider.notifier).chooseInDock,
+            onContinueInWorkArea: _hide,
+            onShowChat: widget.onShowChat,
+            onShowRoom: widget.onShowRoom,
             composerBuilder: managementComposerDropTarget,
-            platform: managementDesktopChatPlatform(
-              ref,
-              ManagementAgentClient(host.runtimeRequest),
-              openRoom: () {
-                ref
-                    .read(managementBotTabsProvider.notifier)
-                    .showRoom(memory.selectedRoom ?? '');
-                if (_open) _toggle();
-                widget.onShowRoom();
-              },
-            ),
+            takesKeyboard: dock.typing,
+            expanded: _expanded,
+            onToggleSize: _toggleSize,
+            window: floating.available
+                ? ManagementPanelWindow(
+                    floating: false,
+                    onMove: () => unawaited(floating.popOut()),
+                  )
+                : null,
           ),
         );
       },
-      child: ManagementAttentionButton(
-        key: const Key('management-agent-dock'),
-        connectionIdentity: host,
-        compact: true,
-        open: dock.open,
-        load: ManagementAgentClient(host.runtimeRequest).attention,
-        onTap: (target) {
-          if (!_open && target != null) {
-            if (tabs.shown.contains(target)) return _showInWorkArea(target);
-            memory
-              ..selectedId = target
-              ..selectedRoom = null;
-            ref.read(managementBotTabsProvider.notifier).chooseInDock(target);
-          }
-          _toggle();
-        },
+      child: ListenableBuilder(
+        listenable: floating,
+        builder: (context, _) => ManagementAttentionButton(
+          key: const Key('management-agent-dock'),
+          connectionIdentity: host,
+          compact: true,
+          open: dock.open || floating.isOpen,
+          load: ManagementAgentClient(host.runtimeRequest).attention,
+          onTap: (target) {
+            if (!_open && target != null) {
+              if (tabs.shown.contains(target)) return _showInWorkArea(target);
+              memory
+                ..selectedId = target
+                ..selectedRoom = null;
+              ref.read(managementBotTabsProvider.notifier).chooseInDock(target);
+            }
+            if (floating.available) {
+              unawaited(floating.press(sessionId: target));
+            } else {
+              _toggle();
+            }
+          },
+        ),
       ),
     );
   }
