@@ -10,7 +10,6 @@ use alera_core::runtime::{
 use chrono::Utc;
 use serde::Deserialize;
 use serde_json::{json, Value};
-use std::collections::HashSet;
 
 const MAX_PAGE: i64 = 60;
 /// What one verified instruction to an Agent may hold.
@@ -290,107 +289,6 @@ impl ServerActor {
             }
             _ => Err(HostError::format("Unknown room request.")),
         }
-    }
-
-    /// The start of the message each one answers, which may be on another page.
-    async fn with_quotes(&self, messages: &[RoomMessage]) -> HostResult<Vec<Value>> {
-        let mut found = Vec::new();
-        for message in messages {
-            let mut value = json!(message);
-            if let Some(answered) = &message.reply_to {
-                let known = messages.iter().find(|other| other.id == *answered).cloned();
-                let quoted = match known {
-                    Some(known) => Some(known),
-                    None => self
-                        .runtime_store
-                        .room_message(answered)
-                        .await
-                        .map_err(stored)?,
-                };
-                if let Some(quoted) = quoted {
-                    let mut text = quoted.text;
-                    // Not every event of a worker comes with words.
-                    if let (true, Some(work)) = (text.trim().is_empty(), &quoted.assignment_id) {
-                        let work = self.runtime_store.bot_assignment(work).await;
-                        text = work.map_err(stored)?.map_or(text, |work| work.title);
-                    }
-                    value["quote"] = json!({"authorName":quoted.author_name,
-                        "text":text.chars().take(200).collect::<String>()});
-                }
-            }
-            let question = self.runtime_store.room_questions(&message.id).await;
-            if let Some(question) = question.map_err(stored)? {
-                value["question"] = json!(question);
-            }
-            found.push(value);
-        }
-        Ok(found)
-    }
-
-    /// The current state of the work these messages speak of, and of the
-    /// workers that can be written to.
-    async fn work_in_room(
-        &self,
-        messages: &[RoomMessage],
-        project: Option<&str>,
-    ) -> HostResult<Vec<Value>> {
-        let named: HashSet<&str> = messages
-            .iter()
-            .flat_map(|message| {
-                let told = message.target.as_ref();
-                let told = told.filter(|target| target.kind == RoomTargetKind::Assignment);
-                [
-                    message.assignment_id.as_deref(),
-                    told.map(|target| target.id.as_str()),
-                ]
-            })
-            .flatten()
-            .collect();
-        let mut found = Vec::new();
-        for id in &named {
-            found.extend(
-                self.runtime_store
-                    .bot_assignment(id)
-                    .await
-                    .map_err(stored)?,
-            );
-        }
-        let open = self
-            .runtime_store
-            .open_bot_assignments()
-            .await
-            .map_err(stored)?;
-        found.extend(open.into_iter().filter(|item| {
-            !named.contains(item.id.as_str())
-                && project.is_none_or(|project| item.project_id == project)
-                && can_be_told(item)
-        }));
-        found.sort_by_key(|item| std::cmp::Reverse(item.created_at));
-        Ok(found
-            .iter()
-            .map(|item| {
-                let reachable = self.can_reach(item);
-                json!({"id":item.id,"botId":item.bot_id,"chatId":item.chat_id,"title":item.title,
-                    "state":item.state,"projectId":item.project_id,"workspaceId":item.workspace_id,
-                    "workspaceInstanceId":item.workspace_instance_id,"createdAt":item.created_at,
-                    "workspaceName":item.workspace_name,"profileName":item.profile_name,
-                    "agentType":item.agent_type,"tabId":item.tab_id,"sessionId":item.session_id,
-                    "canBeTold":reachable,"activity":self.worker_activity(item)})
-            })
-            .collect())
-    }
-
-    /// What the Agent does right now, as its own status says. An Agent without
-    /// status has none.
-    fn worker_activity(&self, item: &BotAssignment) -> Value {
-        let seen = item
-            .session_id
-            .as_deref()
-            .filter(|_| self.can_reach(item))
-            .and_then(|session| self.agent_presence.get(session));
-        seen.map_or(Value::Null, |seen| {
-            json!({"state":seen.state.as_str(),"since":seen.state_started_at})
-        })
     }
 
     async fn post_room_message(&mut self, request: Post) -> HostResult<RoomMessage> {

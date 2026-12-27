@@ -1,0 +1,114 @@
+//! What belongs to a page of the group chat: the start of what each message
+//! answers, its question, and the work it speaks of.
+use super::room_requests::{can_be_told, stored};
+use super::ServerActor;
+use crate::terminal_host::host_error::HostResult;
+use alera_core::runtime::{BotAssignment, RoomMessage, RoomTargetKind};
+use serde_json::{json, Value};
+use std::collections::{HashMap, HashSet};
+
+const MAX_QUOTE: usize = 200;
+
+impl ServerActor {
+    /// The start of the message each one answers, which may be on another page.
+    pub(super) async fn with_quotes(&self, messages: &[RoomMessage]) -> HostResult<Vec<Value>> {
+        let store = &self.runtime_store;
+        let here: HashMap<&str, &RoomMessage> = messages
+            .iter()
+            .map(|message| (message.id.as_str(), message))
+            .collect();
+        let far: Vec<&str> = messages
+            .iter()
+            .filter_map(|message| message.reply_to.as_deref())
+            .filter(|id| !here.contains_key(id))
+            .collect();
+        let far = store.room_messages_named(&far).await.map_err(stored)?;
+        let quoted: HashMap<&str, &RoomMessage> = messages
+            .iter()
+            .filter_map(|message| message.reply_to.as_deref())
+            .filter_map(|id| Some((id, here.get(id).copied().or_else(|| far.get(id))?)))
+            .collect();
+        // Not every event of a worker comes with words.
+        let silent: Vec<&str> = quoted
+            .values()
+            .filter(|message| message.text.trim().is_empty())
+            .filter_map(|message| message.assignment_id.as_deref())
+            .collect();
+        let silent = store.bot_assignments_named(&silent).await.map_err(stored)?;
+        let ids: Vec<&str> = here.keys().copied().collect();
+        let questions = store.room_questions_of(&ids).await.map_err(stored)?;
+        let with = |message: &RoomMessage| {
+            let mut value = json!(message);
+            let answered = message.reply_to.as_deref();
+            if let Some(quoted) = answered.and_then(|id| quoted.get(id)) {
+                let work = quoted.assignment_id.as_deref();
+                let text = work
+                    .filter(|_| quoted.text.trim().is_empty())
+                    .and_then(|work| silent.get(work))
+                    .map_or(&quoted.text, |work| &work.title);
+                value["quote"] = json!({"authorName":quoted.author_name,
+                    "text":text.chars().take(MAX_QUOTE).collect::<String>()});
+            }
+            if let Some(question) = questions.get(&message.id) {
+                value["question"] = json!(question);
+            }
+            value
+        };
+        Ok(messages.iter().map(with).collect())
+    }
+
+    /// The current state of the work these messages speak of, and of the
+    /// workers that can be written to.
+    pub(super) async fn work_in_room(
+        &self,
+        messages: &[RoomMessage],
+        project: Option<&str>,
+    ) -> HostResult<Vec<Value>> {
+        let named: HashSet<&str> = messages
+            .iter()
+            .flat_map(|message| {
+                let told = message.target.as_ref();
+                let told = told.filter(|target| target.kind == RoomTargetKind::Assignment);
+                [
+                    message.assignment_id.as_deref(),
+                    told.map(|target| target.id.as_str()),
+                ]
+            })
+            .flatten()
+            .collect();
+        let ids: Vec<&str> = named.iter().copied().collect();
+        let store = &self.runtime_store;
+        let of_messages = store.bot_assignments_named(&ids).await.map_err(stored)?;
+        let mut found: Vec<BotAssignment> = of_messages.into_values().collect();
+        let open = store.open_bot_assignments().await.map_err(stored)?;
+        found.extend(open.into_iter().filter(|item| {
+            !named.contains(item.id.as_str())
+                && project.is_none_or(|project| item.project_id == project)
+                && can_be_told(item)
+        }));
+        found.sort_by(|a, b| (b.created_at, &a.id).cmp(&(a.created_at, &b.id)));
+        Ok(found.iter().map(|item| self.show_assignment(item)).collect())
+    }
+
+    pub(super) fn show_assignment(&self, item: &BotAssignment) -> Value {
+        json!({"id":item.id,"botId":item.bot_id,"chatId":item.chat_id,"title":item.title,
+            "state":item.state,"projectId":item.project_id,"workspaceId":item.workspace_id,
+            "workspaceInstanceId":item.workspace_instance_id,"createdAt":item.created_at,
+            "workspaceName":item.workspace_name,"profileName":item.profile_name,
+            "agentType":item.agent_type,"tabId":item.tab_id,"sessionId":item.session_id,
+            "canBeTold":self.can_reach(item),"activity":self.worker_activity(item)})
+    }
+
+    /// What the Agent does right now, as its own status says. An Agent without
+    /// status has none.
+    fn worker_activity(&self, item: &BotAssignment) -> Value {
+        let seen = item
+            .session_id
+            .as_deref()
+            .filter(|_| self.can_reach(item))
+            .and_then(|session| self.agent_presence.get(session));
+        seen.map_or(Value::Null, |seen| {
+            json!({"state":seen.state.as_str(),"since":seen.state_started_at})
+        })
+    }
+}

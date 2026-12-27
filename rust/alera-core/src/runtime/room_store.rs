@@ -552,40 +552,6 @@ pub(super) async fn forget_bot(connection: &mut SqliteConnection, bot: &str) -> 
 }
 
 impl RuntimeStore {
-    /// The messages of each project, in the order of the project list.
-    pub async fn room_summaries(&self) -> Result<Vec<RoomSummary>> {
-        let state = self.room_state().await?;
-        let mut summaries = Vec::new();
-        for project in self.list_projects().await? {
-            let read: Option<i64> =
-                sqlx::query_scalar("SELECT readSequence FROM rooms WHERE projectId=?")
-                    .bind(&project.id)
-                    .fetch_optional(self.pool())
-                    .await?;
-            let read = read.unwrap_or(0).max(state.read_sequence);
-            let unread = sqlx::query_scalar("SELECT COUNT(*) FROM roomMessages WHERE projectId=? AND sequence>? AND author<>'user'")
-                .bind(&project.id).bind(read).fetch_one(self.pool()).await?;
-            let last_message = sqlx::query(
-                "SELECT * FROM roomMessages WHERE projectId=? ORDER BY sequence DESC LIMIT 1",
-            )
-            .bind(&project.id)
-            .fetch_optional(self.pool())
-            .await?
-            .as_ref()
-            .map(message)
-            .transpose()?;
-            summaries.push(RoomSummary {
-                project_id: project.id,
-                name: project.name,
-                lead_bot_id: state.lead_bot_id.clone(),
-                unread,
-                read_sequence: read,
-                last_message,
-            });
-        }
-        Ok(summaries)
-    }
-
     pub async fn room_state(&self) -> Result<RoomState> {
         let row = sqlx::query("SELECT readSequence,leadBotId,asksFirst,liveReplies FROM roomState")
             .fetch_optional(self.pool())

@@ -43,6 +43,9 @@ mod agent_activity_store_tests;
 mod room_question_store;
 #[cfg(test)]
 mod room_question_store_tests;
+mod room_reading_store;
+#[cfg(test)]
+mod room_reading_store_tests;
 mod room_store;
 #[cfg(test)]
 mod room_store_tests;
@@ -131,6 +134,7 @@ pub use bot_wake_store::{BotWake, BotWakeCause, BotWakeState};
 pub use bot_requirement_store::{BotProgress, BotRequirement, BotRequirementState};
 pub use bot_followed_store::{FollowedTerminal, FOLLOWED_AGENT};
 pub use room_question_store::{check_room_questions, RoomOption, RoomQuestion, RoomQuestions};
+pub use room_reading_store::RoomWorktree;
 pub use room_store::{
     NewRoomMessage, RoomAnswer, RoomAuthor, RoomChat, RoomDelivery, RoomMessage, RoomPage, RoomSummary,
     RoomTarget, RoomTargetKind, MAX_ROOM_TEXT_BYTES,

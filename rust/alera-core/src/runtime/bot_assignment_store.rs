@@ -78,7 +78,7 @@ pub(super) const BOT_ASSIGNMENT_SCHEMA: &[&str] = &[
 
 use BotAssignmentState as State;
 
-fn assignment(row: &SqliteRow) -> Result<BotAssignment> {
+pub(super) fn assignment(row: &SqliteRow) -> Result<BotAssignment> {
     let time = |name: &str| -> Result<Option<DateTime<Utc>>> {
         Ok(row
             .try_get::<Option<String>, _>(name)?

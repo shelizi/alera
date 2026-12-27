@@ -66,22 +66,16 @@ impl ServerActor {
             .into_iter()
             .map(|agent| json!({"id":agent.id,"name":agent.name,"agentType":agent.agent_type}))
             .collect();
-        let mut worktrees = Vec::new();
-        for place in store.list_projects().await.map_err(stored)? {
-            if project.is_some_and(|project| project != place.id) {
-                continue;
-            }
-            let found = store.list_workspaces(&place.id).await.map_err(stored)?;
-            worktrees.extend(
-                found
-                    .into_iter()
-                    .filter(|item| item.archived_at.is_none())
-                    .map(|item| {
-                        json!({"id":item.id,"name":item.name,"projectId":place.id,
-                            "busy":busy.contains(&item.id)})
-                    }),
-            );
-        }
+        let worktrees: Vec<Value> = store
+            .room_worktrees(project)
+            .await
+            .map_err(stored)?
+            .iter()
+            .map(|item| {
+                json!({"id":item.id,"name":item.name,"projectId":item.project_id,
+                    "busy":busy.contains(&item.id)})
+            })
+            .collect();
         Ok(json!({"agents":agents,"workspaces":worktrees}))
     }
 
