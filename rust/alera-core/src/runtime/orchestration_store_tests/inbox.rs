@@ -213,7 +213,9 @@ async fn coordinator_inbox_index_preserves_filter_order_and_read_only_polling() 
     // An unrelated writer holds the SQLite write reservation; all empty
     // coordinator polls and ordinary inbox/outbox reads must still finish.
     let writer = reopened.pool().begin_with("BEGIN IMMEDIATE").await.unwrap();
-    tokio::time::timeout(std::time::Duration::from_secs(3), async {
+    // A write would fail after the 15 second busy timeout. Three seconds only
+    // measured how busy the computer was.
+    tokio::time::timeout(std::time::Duration::from_secs(60), async {
         for _ in 0..16 {
             assert!(reopened
                 .unread_orchestration_coordinator_messages("coord")

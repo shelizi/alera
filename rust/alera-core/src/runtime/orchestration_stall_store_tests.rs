@@ -358,7 +358,7 @@ async fn deadline_scans_skip_current_workers_and_recheck_after_concurrent_activi
 
     // Idle scans can complete while another writer holds the reservation.
     let writer = store.pool().begin_with("BEGIN IMMEDIATE").await.unwrap();
-    tokio::time::timeout(std::time::Duration::from_secs(2), async {
+    tokio::time::timeout(std::time::Duration::from_secs(60), async {
         for _ in 0..8 {
             assert!(store
                 .stall_expired_orchestration_dispatches(threshold)
