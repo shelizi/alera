@@ -777,7 +777,7 @@ void main() {
     await settle(tester);
     await tester.tap(find.byKey(entrance));
     await settle(tester);
-    final list = find.byKey(const ValueKey('management-room-messages-'));
+    final list = find.byKey(const ValueKey('management-history-room'));
     for (var i = 0; i < 12; i++) {
       await tester.drag(list, const Offset(0, 400));
       await settle(tester);

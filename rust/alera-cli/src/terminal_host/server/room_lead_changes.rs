@@ -25,7 +25,9 @@ impl ServerActor {
             known_options::chosen_name(&options, |option| option.category == "thought_level");
         let live = self.management_agent.named_status(&chat);
         let said = live.map(|live| json!([live["suggestion"], live["usage"]]));
-        Ok(json!([bot, chat, provider, model, effort, said]))
+        let approval = self.management_agent.approval(&chat);
+        let approval = approval.map(|approval| approval["id"].clone());
+        Ok(json!([bot, chat, provider, model, effort, said, approval]))
     }
 
     /// Announces what differs from the last look.

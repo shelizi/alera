@@ -32,6 +32,7 @@ mod bot_assignment_models;
 mod bot_assignment_store;
 #[cfg(test)]
 mod bot_assignment_store_tests;
+mod bot_closing_store;
 mod bot_followed_store;
 mod bot_requirement_store;
 #[cfg(test)]
@@ -40,9 +41,17 @@ mod bot_wake_store;
 mod agent_activity_store;
 #[cfg(test)]
 mod agent_activity_store_tests;
+mod room_attachment_store;
+mod room_change_store;
 mod room_question_store;
 #[cfg(test)]
 mod room_question_store_tests;
+mod room_reading_store;
+#[cfg(test)]
+mod room_reading_store_tests;
+mod room_search_store;
+#[cfg(test)]
+mod room_search_store_tests;
 mod room_store;
 #[cfg(test)]
 mod room_store_tests;
@@ -129,8 +138,13 @@ pub use bot_assignment_store::{
 pub use agent_activity_store::{AgentActivity, AgentActivityMark, FinishedAgentTurn};
 pub use bot_wake_store::{BotWake, BotWakeCause, BotWakeState};
 pub use bot_requirement_store::{BotProgress, BotRequirement, BotRequirementState};
+pub use bot_closing_store::ClosingAgent;
 pub use bot_followed_store::{FollowedTerminal, FOLLOWED_AGENT};
+pub use room_attachment_store::RoomAttachment;
+pub use room_change_store::{RoomChangedFile, RoomChanges, WorkBaseline};
+pub use room_search_store::{RoomSearch, MAX_ROOM_PINS, TOO_MANY_ROOM_PINS};
 pub use room_question_store::{check_room_questions, RoomOption, RoomQuestion, RoomQuestions};
+pub use room_reading_store::RoomWorktree;
 pub use room_store::{
     NewRoomMessage, RoomAnswer, RoomAuthor, RoomChat, RoomDelivery, RoomMessage, RoomPage, RoomSummary,
     RoomTarget, RoomTargetKind, MAX_ROOM_TEXT_BYTES,

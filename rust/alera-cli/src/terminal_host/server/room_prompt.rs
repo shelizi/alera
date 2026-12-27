@@ -6,6 +6,8 @@ const MAX_QUOTE_BYTES: usize = 4096;
 /// How `bot_wake_message` names a worker.
 pub(super) const ABOUT: &str = "Assignment: ";
 
+const ONLY_FILES: &str = "(Only files, without words.)";
+
 pub(super) fn quoted(text: &str) -> String {
     let mut end = text.len().min(MAX_QUOTE_BYTES);
     while !text.is_char_boundary(end) {
@@ -55,10 +57,18 @@ pub(super) fn compose(
                 RoomAuthor::Bot => format!("Bot {}", name(&message.author_name)),
                 RoomAuthor::Worker => format!("Worker {}", name(&message.author_name)),
             };
-            text.push_str(&format!("{who}:\n{}", quoted(&message.text)));
+            let said = match message.text.as_str() {
+                "" => ONLY_FILES,
+                said => said,
+            };
+            text.push_str(&format!("{who}:\n{}", quoted(said)));
         }
     }
-    text.push_str(&format!("\nMessage from the user:\n{}", message.text));
+    let said = match message.text.as_str() {
+        "" => ONLY_FILES,
+        said => said,
+    };
+    text.push_str(&format!("\nMessage from the user:\n{said}"));
     text
 }
 
@@ -72,6 +82,8 @@ pub(super) struct FinishedTurn {
     /// The first worker a wake speaks of.
     pub about: Option<String>,
     pub complete: bool,
+    /// What it ran, such as `/compact`, when the turn was a command.
+    pub command: Option<String>,
     /// The step whose words are the answer.
     pub step: Option<i64>,
     /// The messages of the group chat it answers, oldest first.
@@ -100,6 +112,7 @@ pub(super) struct Step {
 pub(super) struct TurnReader {
     origin: Option<String>,
     about: Option<String>,
+    command: Option<String>,
     /// What was said since the last tool, and before it.
     current: String,
     previous: String,
@@ -197,7 +210,13 @@ impl TurnReader {
                     .as_str()
                     .filter(|_| origin == Some("wake"))
                     .and_then(|text| text.lines().find_map(|line| line.strip_prefix(ABOUT)));
+                // Any other message of the group chat has words before it.
+                let command = event["text"]
+                    .as_str()
+                    .filter(|text| origin == Some("room") && text.starts_with('/'))
+                    .and_then(|text| text.split_whitespace().next());
                 *self = Self {
+                    command: command.map(str::to_owned),
                     origin: origin.map(str::to_owned),
                     about: about.map(str::to_owned),
                     began: event["message"].as_str().map(str::to_owned),
@@ -250,6 +269,7 @@ impl TurnReader {
                     about: turn.about,
                     text: text.trim().to_owned(),
                     complete,
+                    command: turn.command,
                     step,
                     answers: turn.began.into_iter().chain(turn.joined).collect(),
                 })

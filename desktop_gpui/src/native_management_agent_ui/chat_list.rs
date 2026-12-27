@@ -85,6 +85,7 @@ pub(super) fn jump_button(
             .justify_center()
             .child(
                 div()
+                    .occlude()
                     .rounded_full()
                     .bg(rgb(ELEVATED))
                     .border_1()

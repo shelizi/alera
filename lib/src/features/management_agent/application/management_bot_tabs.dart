@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:alera/src/features/management_agent/application/management_bot_tabs_store.dart';
+import 'package:alera/src/features/management_agent/application/management_dock_choice_store.dart';
 import 'package:alera/src/shared/infra/runtime/runtime_host_providers.dart';
 import 'package:alera_management/alera_management.dart';
 import 'package:logging/logging.dart';
@@ -46,25 +47,33 @@ final class ManagementBotTabsState {
 ManagementBotTabsRepository managementBotTabsRepository(Ref ref) =>
     ManagementBotTabsStore.localHost();
 
+@Riverpod(keepAlive: true)
+ManagementDockChoiceRepository managementDockChoiceRepository(Ref ref) =>
+    ManagementDockChoiceStore.localHost();
+
 /// The chat in the main work area of this window. Closing its tab only closes
 /// the view: the conversation, its Agent and the draft are untouched.
 @Riverpod(keepAlive: true)
 class ManagementBotTabs extends _$ManagementBotTabs {
   /// Shared by the page and the dock, so a draft follows its conversation.
-  /// Another Host never sees the drafts or cached approvals of this one.
+  /// Another Host never sees the drafts or cached approvals of this one. What
+  /// is selected in it is what the dock shows.
   ManagementSessionMemory memory = ManagementSessionMemory();
 
   /// What the page of the group chat shows is its own.
   ManagementSessionMemory pageMemory = ManagementSessionMemory();
   Future<void> _saving = Future.value();
+  bool _chosenInDock = false;
   var _epoch = 0;
 
   @override
   ManagementBotTabsState build() {
     ref.watch(runtimeHostClientProvider);
-    memory = ManagementSessionMemory();
+    memory = ManagementSessionMemory()..selectedRoom = '';
+    _chosenInDock = false;
     pageMemory = ManagementSessionMemory.beside(memory)..selectedRoom = '';
     unawaited(_restore(++_epoch));
+    unawaited(_restoreDock(_epoch));
     return const ManagementBotTabsState();
   }
 
@@ -85,6 +94,33 @@ class ManagementBotTabs extends _$ManagementBotTabs {
     } catch (error) {
       _log.warning('Bot tabs were not restored: ${error.runtimeType}');
     }
+  }
+
+  Future<void> _restoreDock(int epoch) async {
+    try {
+      final id = await ref.read(managementDockChoiceRepositoryProvider).load();
+      if (id == null || !ref.mounted || epoch != _epoch || _chosenInDock) {
+        return;
+      }
+      memory
+        ..selectedId = id
+        ..selectedRoom = null;
+    } catch (error) {
+      _log.warning('The dock was not restored: ${error.runtimeType}');
+    }
+  }
+
+  /// Opens in the dock from now on. Null is the group chat.
+  void chooseInDock(String? id) {
+    _chosenInDock = true;
+    final store = ref.read(managementDockChoiceRepositoryProvider);
+    _saving = _saving.then((_) async {
+      try {
+        await store.save(id);
+      } catch (error) {
+        _log.warning('The dock was not saved: ${error.runtimeType}');
+      }
+    });
   }
 
   /// Shows [id] in place of the chat that was there.

@@ -1,7 +1,11 @@
 use super::bot_worker_dispatch_tests::Fixture;
 use super::bot_worker_tracking_tests::{hook, working};
 use super::room_delivery::ROOM_GENERATION;
-use alera_core::runtime::{ManagementStoredEvent, RoomDelivery};
+use crate::terminal_host::client::ClientHandle;
+use alera_core::runtime::{
+    ManagementMobileAccess, ManagementStoredEvent, MobileDevice, MobileDevicePermission,
+    RoomDelivery,
+};
 use chrono::Utc;
 use serde_json::{json, Value};
 
@@ -389,11 +393,8 @@ async fn the_lead_can_be_neither_archived_nor_deleted() {
     assert_eq!(saved["bots"][0]["name"], "Chief");
 }
 
-#[tokio::test]
-async fn a_phone_writes_only_as_far_as_the_desktop_allows() {
-    use crate::terminal_host::client::ClientHandle;
-    use alera_core::runtime::{ManagementMobileAccess, MobileDevice, MobileDevicePermission};
-    let mut fixture = room().await;
+/// A paired phone as client 3.
+pub(super) async fn add_phone(fixture: &mut Fixture) {
     let (phone, _) = ClientHandle::test_channels();
     fixture
         .actor
@@ -413,17 +414,39 @@ async fn a_phone_writes_only_as_far_as_the_desktop_allows() {
         })
         .await
         .unwrap();
+}
+
+pub(super) async fn let_phone(fixture: &Fixture, access: ManagementMobileAccess) {
+    let store = &fixture.actor.runtime_store;
+    let mut stored = store.management_preferences().await.unwrap();
+    stored.preferences.mobile_access = access;
+    store
+        .compare_and_set_management_preferences(stored.revision, stored.preferences)
+        .await
+        .unwrap();
+}
+
+pub(super) async fn from_phone(
+    fixture: &mut Fixture,
+    method: &str,
+    payload: Value,
+) -> Result<Value, String> {
+    let method = format!("mobile.management.{method}");
+    let actor = &mut fixture.actor;
+    let answer = actor.handle_mobile_management_request(3, &method, &payload);
+    answer.await.map_err(|error| error.to_string())
+}
+
+#[tokio::test]
+async fn a_phone_writes_only_as_far_as_the_desktop_allows() {
+    let mut fixture = room().await;
+    add_phone(&mut fixture).await;
     for (access, reads, writes) in [
         (ManagementMobileAccess::Disabled, false, false),
         (ManagementMobileAccess::ReadOnly, true, false),
         (ManagementMobileAccess::Control, true, true),
     ] {
-        let mut stored = store.management_preferences().await.unwrap();
-        stored.preferences.mobile_access = access;
-        store
-            .compare_and_set_management_preferences(stored.revision, stored.preferences)
-            .await
-            .unwrap();
+        let_phone(&fixture, access).await;
         for (method, payload, allowed) in [
             ("rooms", json!({}), reads),
             ("roomMessages", json!({"projectId":"project"}), reads),
@@ -438,14 +461,7 @@ async fn a_phone_writes_only_as_far_as_the_desktop_allows() {
                 writes,
             ),
         ] {
-            let result = fixture
-                .actor
-                .handle_mobile_management_request(
-                    3,
-                    &format!("mobile.management.{method}"),
-                    &payload,
-                )
-                .await;
+            let result = from_phone(&mut fixture, method, payload).await;
             assert_eq!(result.is_ok(), allowed, "{access:?} {method} {result:?}");
         }
     }

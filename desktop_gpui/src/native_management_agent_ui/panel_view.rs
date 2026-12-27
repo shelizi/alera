@@ -183,6 +183,8 @@ impl Render for NativeManagementPanel {
                     return panel.size_full();
                 }
                 panel
+                    // Files and Terminals lie behind it.
+                    .occlude()
                     .absolute()
                     .right(px(8.))
                     .bottom(px(STATUS_BAR_HEIGHT + 8.))

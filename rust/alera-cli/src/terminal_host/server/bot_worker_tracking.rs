@@ -33,6 +33,7 @@ impl ServerActor {
             tracing::warn!("the status of a worker was not recorded: {error}");
         }
         if begins {
+            self.note_shared_changes(session).await;
             self.notice_shared_worktree(session, now).await;
         }
     }
@@ -96,8 +97,15 @@ impl ServerActor {
             }
             AgentPresenceState::Done => return Ok(()),
         };
-        store.advance_bot_assignment(&item.id, event, now).await?;
+        let (now_at, new) = store.advance_bot_assignment(&item.id, event, now).await?;
         self.notice_bot_work(&item.bot_id);
+        match (item.state, now_at.state) {
+            (_, State::Reported) if new => self.show_work_changes(&now_at).await,
+            (State::Reported | State::Stopped, State::Running) => {
+                self.remember_work_start(&now_at).await
+            }
+            _ => {}
+        }
         Ok(())
     }
 
@@ -162,9 +170,13 @@ impl ServerActor {
                         error: format!("The Terminal closed before the Agent reported: {reason}"),
                     }
                 };
-                self.runtime_store
+                let (lost, new) = self
+                    .runtime_store
                     .advance_bot_assignment(&item.id, event, Utc::now())
                     .await?;
+                if new {
+                    self.announce_work(&lost);
+                }
                 self.notice_bot_work(&item.bot_id);
             }
             self.hide_worker_question(&item, Utc::now()).await

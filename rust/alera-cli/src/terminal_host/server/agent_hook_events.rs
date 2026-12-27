@@ -74,6 +74,13 @@ impl ServerActor {
                 seed,
             } => (Some(conversation_id.as_str()), *switched, seed.as_ref()),
         };
+        let only_reopened = self.note_reopened(
+            &event.terminal_session_id,
+            event
+                .event_name
+                .as_deref()
+                .or_else(|| event.payload["hook_event_name"].as_str()),
+        );
         // A native conversation transition is not a terminal close. Clear
         // the old live presence without revoking the still-running PTY.
         if switched
@@ -218,6 +225,8 @@ impl ServerActor {
                 now,
             )
             .await;
+        }
+        if identity.effective_agent_type == event.agent_type && !only_reopened {
             self.track_bot_worker(
                 WorkerStatus {
                     session: &event.terminal_session_id,

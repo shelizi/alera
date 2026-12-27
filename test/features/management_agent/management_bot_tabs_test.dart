@@ -4,6 +4,7 @@ import 'package:alera/src/features/keyboard/domain/keyboard_action.dart';
 import 'package:alera/src/features/keyboard/presentation/keyboard_command_dispatcher.dart';
 import 'package:alera/src/features/management_agent/application/management_bot_tabs.dart';
 import 'package:alera/src/features/management_agent/application/management_bot_tabs_store.dart';
+import 'package:alera/src/features/management_agent/application/management_dock_choice_store.dart';
 import 'package:alera/src/features/management_agent/application/management_path_text.dart';
 import 'package:alera/src/features/management_agent/presentation/management_agent_dock.dart';
 import 'package:alera/src/features/management_agent/presentation/management_bot_chat_tabs.dart';
@@ -28,11 +29,24 @@ final class _Tabs implements ManagementBotTabsRepository {
       this.record = record;
 }
 
+final class _Choice implements ManagementDockChoiceRepository {
+  String? id;
+  int saves = 0;
+  @override
+  Future<String?> load() async => id;
+  @override
+  Future<void> save(String? sessionId) async {
+    id = sessionId;
+    saves++;
+  }
+}
+
 final class _Host implements RuntimeHostClient {
   final requests = <String>[];
   final ids = [first, second, other];
   final archived = <String>{};
   final projects = ['app', 'site'];
+  final pending = <String>[];
 
   Map<String, Object?> _row(Object? id) => {
     'record': {
@@ -62,8 +76,10 @@ final class _Host implements RuntimeHostClient {
       'managementAgent.sessionHistory' => {'items': [], 'hasMore': false},
       'managementAgent.attention' => {
         'version': 1,
-        'pendingCount': 0,
-        'pendingSessions': [],
+        'pendingCount': pending.length,
+        'pendingSessions': [
+          for (final id in pending) {'managementSessionId': id, 'count': 1},
+        ],
         'results': [],
       },
       'managementAgent.bots' => {'revision': 1, 'bots': [], 'schedules': []},
@@ -134,17 +150,20 @@ class _WorkArea extends ConsumerWidget {
   }
 }
 
+final _room = find.byKey(const Key('management-room-input'));
 Finder _tab(String id) => find.byKey(ValueKey('management-bot-tab-$id'));
 Finder _input(String id) => find.byKey(ValueKey('management-agent-input-$id'));
 
 void main() {
   late _Host host;
   late _Tabs store;
+  late _Choice choice;
   late ProviderContainer container;
   late List<String> terminalDrops;
   setUp(() {
     host = _Host();
     store = _Tabs();
+    choice = _Choice();
     terminalDrops = [];
   });
 
@@ -169,6 +188,7 @@ void main() {
       overrides: [
         runtimeHostClientProvider.overrideWithValue(host),
         managementBotTabsRepositoryProvider.overrideWithValue(store),
+        managementDockChoiceRepositoryProvider.overrideWithValue(choice),
       ],
     );
     addTearDown(container.dispose);
@@ -186,6 +206,13 @@ void main() {
   Future<void> close(WidgetTester tester) async {
     await tester.pumpWidget(const SizedBox());
     await tester.pump(const Duration(seconds: 5));
+  }
+
+  Future<void> chooseInDock(WidgetTester tester, String id) async {
+    await tester.tap(find.byKey(const Key('management-session-selector')));
+    await settle(tester);
+    await tester.tap(find.text('Chat $id').last);
+    await settle(tester);
   }
 
   String draft(WidgetTester tester, String id) =>
@@ -266,19 +293,129 @@ void main() {
       context: dock,
     ).dispatch(KeyboardActionId.toggleManagementAgent);
 
-    press();
-    await settle(tester);
-    final focus = tester.widget<TextField>(_input(first)).focusNode!;
-    expect(focus.hasFocus, isTrue);
-    await tester.enterText(_input(first), 'kept');
-    press();
-    await settle(tester);
-    expect(_input(first), findsNothing);
-    expect(before.hasPrimaryFocus, isTrue);
-    press();
-    await settle(tester);
-    expect(draft(tester, first), 'kept');
+    // First the group chat, then a conversation in its place.
+    for (final input in [_room, _input(first)]) {
+      press();
+      await settle(tester);
+      expect(tester.widget<TextField>(input).focusNode!.hasFocus, isTrue);
+      await tester.enterText(input, 'kept');
+      press();
+      await settle(tester);
+      expect(input, findsNothing);
+      expect(before.hasPrimaryFocus, isTrue);
+      press();
+      await settle(tester);
+      expect(tester.widget<TextField>(input).controller!.text, 'kept');
+      press();
+      await settle(tester);
+      tabs().memory
+        ..selectedId = first
+        ..selectedRoom = null;
+    }
     await close(tester);
+  });
+
+  testWidgets('the dock opens with the group chat and then the last choice', (
+    tester,
+  ) async {
+    await pump(tester);
+    final dock = find.byKey(const Key('management-agent-dock'));
+    await tester.tap(dock);
+    await settle(tester);
+    expect(_room, findsOneWidget);
+    // Only a person chooses.
+    expect(choice.saves, 0);
+    await chooseInDock(tester, second);
+    expect(_input(second), findsOneWidget);
+    expect(choice.id, second);
+    await tester.tap(dock);
+    await settle(tester);
+    await tester.tap(dock);
+    await settle(tester);
+    expect(_input(second), findsOneWidget);
+    await close(tester);
+
+    // Alera starts again.
+    await pump(tester);
+    await tester.tap(dock);
+    await settle(tester);
+    expect(_input(second), findsOneWidget);
+    // The page of the main work area has its own choice.
+    tabs().open(first);
+    await settle(tester);
+    expect(_input(first), findsOneWidget);
+    expect(_input(second), findsOneWidget);
+    expect(choice.id, second);
+    await close(tester);
+
+    // It is gone.
+    host.ids.remove(second);
+    await pump(tester);
+    await tester.tap(dock);
+    await settle(tester);
+    expect(_room, findsOneWidget);
+    expect(_input(first), findsNothing);
+    await close(tester);
+
+    // Back to the group chat on purpose.
+    host.ids.add(second);
+    await pump(tester);
+    await tester.tap(dock);
+    await settle(tester);
+    expect(_input(second), findsOneWidget);
+    await tester.tap(find.byKey(const Key('management-session-selector')));
+    await settle(tester);
+    await tester.tap(find.byKey(const Key('management-room-entrance')));
+    await settle(tester);
+    expect(_room, findsOneWidget);
+    expect(choice.id, isNull);
+    await close(tester);
+  });
+
+  testWidgets('the dock leaves the group chat to the page that shows it', (
+    tester,
+  ) async {
+    await pump(tester);
+    tabs().open(ManagementBotTab.roomId);
+    await settle(tester);
+    await tester.tap(find.byKey(const Key('management-agent-dock')));
+    await settle(tester);
+    expect(find.byType(ManagementAgentPanel), findsNWidgets(2));
+    expect(_room, findsOneWidget);
+    await tester.tap(find.byKey(const Key('management-agent-dock')));
+    await settle(tester);
+    tabs().showWorkspace();
+    await settle(tester);
+    await tester.tap(find.byKey(const Key('management-agent-dock')));
+    await settle(tester);
+    expect(_room, findsOneWidget);
+    await close(tester);
+  });
+
+  testWidgets('the badge leads to the chat that waits', (tester) async {
+    host.pending.add(second);
+    await pump(tester);
+    await tester.tap(find.byKey(const Key('management-agent-dock')));
+    await settle(tester);
+    expect(_input(second), findsOneWidget);
+    expect(choice.id, second);
+    await close(tester);
+  });
+
+  test('the choice of the dock survives a restart', () async {
+    final folder = await Directory.systemTemp.createTemp('bot-dock');
+    addTearDown(() => folder.delete(recursive: true));
+    final disk = ManagementDockChoiceStore(() async => folder);
+    expect(await disk.load(), isNull);
+    await disk.save(first);
+    expect(await disk.load(), first);
+    await disk.save(null);
+    expect(await disk.load(), isNull);
+    final file = folder.listSync().single as File;
+    await file.writeAsString('{"version":1,"sessionId":"../x"}');
+    expect(await disk.load(), isNull);
+    await file.writeAsString('{"version":2}');
+    await expectLater(disk.load(), throwsFormatException);
   });
 
   testWidgets('the dock never edits the chat that the work area shows', (
@@ -287,6 +424,7 @@ void main() {
     await pump(tester);
     await tester.tap(find.byKey(const Key('management-agent-dock')));
     await settle(tester);
+    await chooseInDock(tester, first);
     expect(_input(first), findsOneWidget);
     await tester.enterText(_input(first), 'from the dock');
 
@@ -375,7 +513,7 @@ void main() {
     await tester.tap(find.byKey(const Key('management-agent-dock')));
     await settle(tester);
     expect(_input(first), findsOneWidget);
-    expect(_input(second), findsOneWidget);
+    expect(input, findsOneWidget);
     await tester.tap(find.byKey(const Key('management-session-selector')));
     await settle(tester);
     await tester.tap(find.text('Chat $first').last);

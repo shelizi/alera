@@ -1863,4 +1863,5 @@ const managementStrings = <String, List<String>>{
     '没有送出回答，Agent 现在可能在询问别的事。',
     '回答できませんでした。Agent は別の許可を求めている可能性があります。',
   ],
+  'New Messages': ['有新訊息', '有新消息', '新着メッセージ'],
 };

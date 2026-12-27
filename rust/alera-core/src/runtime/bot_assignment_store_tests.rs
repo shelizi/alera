@@ -110,7 +110,11 @@ async fn only_the_listed_transitions_are_possible() {
             vec![Running, NeedsInput],
             vec![Running, Reported, Stopped, Lost],
         ),
-        (Reported, vec![Running, Reported], vec![Running, Accepted]),
+        (
+            Reported,
+            vec![Running, Reported],
+            vec![Running, Accepted, Stopped],
+        ),
         (Accepted, vec![Running, Reported, Accepted], vec![]),
         (Failed, vec![Failed], vec![]),
         (Stopped, vec![Stopped], vec![Running]),

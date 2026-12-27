@@ -165,6 +165,9 @@ mod management_action_requests;
 mod bot_chat_delivery;
 mod bot_wake_message;
 mod bot_wake_queue;
+mod room_commands;
+#[cfg(test)]
+mod room_commands_tests;
 mod room_delivery;
 #[cfg(test)]
 mod room_delivery_tests;
@@ -175,11 +178,31 @@ mod room_lead_presence;
 #[cfg(test)]
 mod room_lead_tests;
 mod room_live_replies;
+#[cfg(test)]
+mod room_approval_tests;
+mod room_attachments;
+#[cfg(test)]
+mod room_attachments_tests;
+mod room_changes;
+#[cfg(test)]
+mod room_changes_tests;
+mod room_closing;
+#[cfg(test)]
+mod room_closing_tests;
+mod room_notices;
+#[cfg(test)]
+mod room_notices_tests;
+mod room_page;
+#[cfg(test)]
+mod room_page_tests;
 mod room_prompt;
 mod room_questions;
 #[cfg(test)]
 mod room_questions_tests;
 mod room_requests;
+mod room_search;
+#[cfg(test)]
+mod room_search_tests;
 mod room_worker_start;
 mod bot_followed_agents;
 #[cfg(test)]
@@ -492,6 +515,8 @@ impl ServerActor {
             ServerCommand::RoomWorkerInterrupted(id) => {
                 self.handle_room_worker_interrupted(&id).await
             }
+            ServerCommand::RoomNotice(notice) => self.handle_room_notice(*notice).await,
+            ServerCommand::RoomChangesFound(project) => self.notice_room(Some(&project)),
             ServerCommand::RoomWorkerStep { assignment, text } => {
                 self.handle_room_worker_step(&assignment, &text).await
             }
@@ -546,6 +571,9 @@ impl ServerActor {
             }
             ServerCommand::ManagementLookupFinished { client_id, request_id, lease, result } => {
                 self.finish_management_lookup(client_id, request_id, lease, result);
+            }
+            ServerCommand::AgentChangesCounted { client_id, request_id, closing, changes } => {
+                self.finish_closing(client_id, request_id, closing, changes).await;
             }
             ServerCommand::PortableAttachPrepared {job,window} => {
                 self.finish_portable_attach(job,window).await;

@@ -87,6 +87,17 @@ impl ServerActor {
         else {
             return Err(denied());
         };
+        if let WorkRequest::CloseAgent {
+            workspace_id,
+            tab_id,
+            handle,
+        } = request
+        {
+            let agent = (workspace_id, tab_id, handle);
+            return self
+                .start_lead_closing(client_id, request_id, generation, lease, agent)
+                .await;
+        }
         let task = self.management_lookup(generation, request).await?;
         self.deferred_request_scheduler().schedule_typed(
             client_id,

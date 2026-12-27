@@ -24,6 +24,8 @@ use center_tabs::BotChatEvent;
 pub(crate) use center_tabs::CenterBotTabs;
 #[cfg(all(test, windows, feature = "kit-interaction-smoke"))]
 mod center_smoke;
+#[cfg(all(test, windows, feature = "kit-interaction-smoke"))]
+mod dock_pointer_smoke;
 mod chat_activity;
 mod chat_branch;
 mod chat_completion;

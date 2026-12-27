@@ -180,6 +180,26 @@ void main() {
     }
   });
 
+  testWidgets('messages behind the search stay unread', (tester) async {
+    final rooms = _Searched()..say('Plan the release');
+    await _open(tester, rooms);
+    expect(rooms.unread, 0);
+    await tester.tap(_button);
+    await settle(tester);
+    rooms
+      ..say('Lunch')
+      ..unread = 1;
+    // The chat asks again after a while.
+    await tester.pump(const Duration(seconds: 11));
+    await settle(tester);
+    expect(rooms.unread, 1);
+    await tester.tap(_button);
+    await settle(tester);
+    expect(find.text('Lunch'), findsOneWidget);
+    expect(rooms.unread, 0);
+    await close(tester);
+  });
+
   testWidgets('a pinned message stays above the others', (tester) async {
     final rooms = _Searched()
       ..say('Use Postgres')

@@ -1,0 +1,192 @@
+//! What belongs to a page of the group chat: the start of what each message
+//! answers, its question, and the work it speaks of.
+use super::room_requests::{can_be_told, stored};
+use super::ServerActor;
+use crate::terminal_host::host_error::HostResult;
+use alera_core::runtime::{BotAssignment, RoomMessage, RoomTargetKind, WorkspaceTabRecord};
+use serde_json::{json, Value};
+use std::collections::{HashMap, HashSet};
+
+const MAX_QUOTE: usize = 200;
+const MAX_BOARD: i64 = 100;
+/// Of a report on the board and of a pinned message.
+pub(super) const MAX_START: usize = 300;
+
+pub(super) fn start_of(text: &str, limit: usize) -> String {
+    text.chars().take(limit).collect()
+}
+
+impl ServerActor {
+    pub(super) async fn room_page(
+        &self,
+        messages: &[RoomMessage],
+        more: bool,
+        project: Option<&str>,
+    ) -> HostResult<Value> {
+        let work = self.work_in_room(messages, project).await?;
+        // Where each Bot answers, for a person who has to step in.
+        let chats = self.runtime_store.room_chats().await.map_err(stored)?;
+        let chats: Vec<Value> = chats
+            .iter()
+            .filter(|chat| chat.project_id.is_none())
+            .map(|chat| {
+                json!({"projectId":project.unwrap_or_default(),"botId":chat.bot_id,
+                    "chatId":chat.chat_id})
+            })
+            .collect();
+        let messages = self.with_quotes(messages).await?;
+        Ok(json!({"messages":messages,"hasMore":more,"assignments":work,"chats":chats}))
+    }
+
+    /// The start of the message each one answers, which may be on another page.
+    pub(super) async fn with_quotes(&self, messages: &[RoomMessage]) -> HostResult<Vec<Value>> {
+        let store = &self.runtime_store;
+        let here: HashMap<&str, &RoomMessage> = messages
+            .iter()
+            .map(|message| (message.id.as_str(), message))
+            .collect();
+        let far: Vec<&str> = messages
+            .iter()
+            .filter_map(|message| message.reply_to.as_deref())
+            .filter(|id| !here.contains_key(id))
+            .collect();
+        let far = store.room_messages_named(&far).await.map_err(stored)?;
+        let quoted: HashMap<&str, &RoomMessage> = messages
+            .iter()
+            .filter_map(|message| message.reply_to.as_deref())
+            .filter_map(|id| Some((id, here.get(id).copied().or_else(|| far.get(id))?)))
+            .collect();
+        // Not every event of a worker comes with words.
+        let silent: Vec<&str> = quoted
+            .values()
+            .filter(|message| message.text.trim().is_empty())
+            .filter_map(|message| message.assignment_id.as_deref())
+            .collect();
+        let silent = store.bot_assignments_named(&silent).await.map_err(stored)?;
+        let ids: Vec<&str> = here.keys().copied().collect();
+        let wordless: Vec<&str> = quoted
+            .values()
+            .filter(|message| message.text.is_empty())
+            .map(|message| message.id.as_str())
+            .collect();
+        let named = store.room_attachments(&wordless).await.map_err(stored)?;
+        let questions = store.room_questions_of(&ids).await.map_err(stored)?;
+        let files = store.room_attachments(&ids).await.map_err(stored)?;
+        let changes = store.room_changes(&ids).await.map_err(stored)?;
+        let with = |message: &RoomMessage| {
+            let mut value = json!(message);
+            let answered = message.reply_to.as_deref();
+            if let Some(quoted) = answered.and_then(|id| quoted.get(id)) {
+                let work = quoted.assignment_id.as_deref();
+                let text = work
+                    .filter(|_| quoted.text.trim().is_empty())
+                    .and_then(|work| silent.get(work))
+                    .map(|work| &work.title)
+                    .or_else(|| Some(&named.get(&quoted.id)?.first()?.name))
+                    .unwrap_or(&quoted.text);
+                value["quote"] = json!({"authorName":quoted.author_name,
+                    "text":start_of(text, MAX_QUOTE)});
+            }
+            if let Some(files) = files.get(&message.id) {
+                value["attachments"] = json!(files);
+            }
+            if let Some(changes) = changes.get(&message.id) {
+                value["changes"] = json!(changes);
+            }
+            if let Some(question) = questions.get(&message.id) {
+                value["question"] = json!(question);
+            }
+            value
+        };
+        Ok(messages.iter().map(with).collect())
+    }
+
+    pub(super) async fn show_message(&self, message: &RoomMessage) -> HostResult<Value> {
+        let shown = self.with_quotes(std::slice::from_ref(message)).await?;
+        Ok(json!({"message":shown.first()}))
+    }
+
+    /// The current state of the work these messages speak of, and of the
+    /// workers that can be written to.
+    pub(super) async fn work_in_room(
+        &self,
+        messages: &[RoomMessage],
+        project: Option<&str>,
+    ) -> HostResult<Vec<Value>> {
+        let named: HashSet<&str> = messages
+            .iter()
+            .flat_map(|message| {
+                let told = message.target.as_ref();
+                let told = told.filter(|target| target.kind == RoomTargetKind::Assignment);
+                [
+                    message.assignment_id.as_deref(),
+                    told.map(|target| target.id.as_str()),
+                ]
+            })
+            .flatten()
+            .collect();
+        let ids: Vec<&str> = named.iter().copied().collect();
+        let store = &self.runtime_store;
+        let of_messages = store.bot_assignments_named(&ids).await.map_err(stored)?;
+        let mut found: Vec<BotAssignment> = of_messages.into_values().collect();
+        let open = store.open_bot_assignments().await.map_err(stored)?;
+        found.extend(open.into_iter().filter(|item| {
+            !named.contains(item.id.as_str())
+                && project.is_none_or(|project| item.project_id == project)
+                && can_be_told(item)
+        }));
+        found.sort_by(|a, b| (b.created_at, &a.id).cmp(&(a.created_at, &b.id)));
+        self.show_assignments(&found).await
+    }
+
+    pub(super) async fn show_assignments(&self, found: &[BotAssignment]) -> HostResult<Vec<Value>> {
+        let ids: Vec<&str> = found.iter().map(|item| item.id.as_str()).collect();
+        let closed = self.runtime_store.closed_tabs(&ids).await;
+        let closed = closed.map_err(stored)?;
+        let show = |item: &BotAssignment| self.show_assignment(item, closed.get(&item.id));
+        Ok(found.iter().map(show).collect())
+    }
+
+    /// Everything the board shows, with the start of each report.
+    pub(super) async fn room_board(&self, project: Option<&str>) -> HostResult<Value> {
+        let store = &self.runtime_store;
+        let found = store.latest_bot_assignments(project, MAX_BOARD).await;
+        let found = found.map_err(stored)?;
+        let mut shown = self.show_assignments(&found).await?;
+        for (value, item) in shown.iter_mut().zip(&found) {
+            let report = item.report.as_deref();
+            value["report"] = json!(report.map(|text| start_of(text, MAX_START)));
+        }
+        Ok(json!({"assignments":shown}))
+    }
+
+    /// `closed` is its tab when it was closed from the group chat.
+    pub(super) fn show_assignment(
+        &self,
+        item: &BotAssignment,
+        closed: Option<&WorkspaceTabRecord>,
+    ) -> Value {
+        json!({"id":item.id,"botId":item.bot_id,"chatId":item.chat_id,"title":item.title,
+            "state":item.state,"projectId":item.project_id,"workspaceId":item.workspace_id,
+            "workspaceInstanceId":item.workspace_instance_id,"createdAt":item.created_at,
+            "workspaceName":item.workspace_name,"profileName":item.profile_name,
+            "agentType":item.agent_type,"tabId":item.tab_id,"sessionId":item.session_id,
+            "canBeTold":self.can_reach(item),
+            "canClose":self.can_close(item),"canReopen":self.can_reopen(closed),
+            "updatedAt":item.updated_at,"reportedAt":item.reported_at,"endedAt":item.ended_at,
+            "lastError":item.last_error,"approval":null,"activity":self.worker_activity(item)})
+    }
+
+    /// What the Agent does right now, as its own status says. An Agent without
+    /// status has none.
+    fn worker_activity(&self, item: &BotAssignment) -> Value {
+        let seen = item
+            .session_id
+            .as_deref()
+            .filter(|_| self.can_reach(item))
+            .and_then(|session| self.agent_presence.get(session));
+        seen.map_or(Value::Null, |seen| {
+            json!({"state":seen.state.as_str(),"since":seen.state_started_at})
+        })
+    }
+}

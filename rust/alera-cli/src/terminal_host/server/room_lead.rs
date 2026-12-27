@@ -94,6 +94,7 @@ impl ServerActor {
             lead["usage"] = live
                 .as_ref()
                 .map_or(Value::Null, |live| live["usage"].clone());
+            lead["approval"] = json!(self.management_agent.approval(&chat));
             lead["phase"] = json!(live.and_then(|live| live["phase"].as_str().map(str::to_owned)));
             lead["chatId"] = json!(chat);
             lead["provider"] = json!(provider);

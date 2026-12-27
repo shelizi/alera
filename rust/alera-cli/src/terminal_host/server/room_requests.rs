@@ -1,5 +1,6 @@
 //! What the apps read and write in the group chat. A message may be about a
 //! project, which an app can show alone. An empty project means none.
+use super::room_attachments::{check_message, check_worker_text, with_files};
 use super::ServerActor;
 use crate::terminal_host::host_error::{HostError, HostResult};
 use crate::terminal_host::protocol::event;
@@ -10,11 +11,14 @@ use alera_core::runtime::{
 use chrono::Utc;
 use serde::Deserialize;
 use serde_json::{json, Value};
-use std::collections::HashSet;
 
-const MAX_PAGE: i64 = 60;
+pub(super) const MAX_PAGE: i64 = 60;
+/// What an app may offer. An older Host sends none of it.
+const FEATURES: &[&str] = &["attachments", "close", "reopen", "board", "commands", "stopAnswer", "changes", "search", "pins"];
+/// Decided at the computer only, so a phone is not told about it.
+pub(super) const DESKTOP_FEATURES: &[&str] = &["close", "reopen", "approvals"];
 /// What one verified instruction to an Agent may hold.
-const MAX_WORKER_TEXT_BYTES: usize = 4096;
+pub(super) const MAX_WORKER_TEXT_BYTES: usize = 4096;
 
 pub(super) fn is_room_request(method: &str) -> bool {
     matches!(
@@ -34,6 +38,14 @@ pub(super) fn is_room_request(method: &str) -> bool {
             | "managementAgent.saveRoomLead"
             | "managementAgent.roomLeadOptions"
             | "managementAgent.setRoomLeadOption"
+            | "managementAgent.closeRoomWorker"
+            | "managementAgent.reopenRoomWorker"
+            | "managementAgent.roomBoard"
+            | "managementAgent.roomCommands"
+            | "managementAgent.roomChangeDiff"
+            | "managementAgent.searchRoomMessages"
+            | "managementAgent.pinRoomMessage"
+            | "managementAgent.stopRoomAnswer"
     )
 }
 
@@ -63,11 +75,17 @@ struct Post {
     /// Only written down, even when there is a lead.
     #[serde(default)]
     note: bool,
+    attachments: Option<Value>,
 }
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct OfMessage {
     message_id: String,
+}
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct Board {
+    project_id: Option<String>,
 }
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -90,11 +108,11 @@ struct Lead {
 }
 
 /// An app sends an empty name when no project is meant.
-fn named(project: &str) -> Option<&str> {
+pub(super) fn named(project: &str) -> Option<&str> {
     Some(project).filter(|project| !project.is_empty())
 }
 
-fn parse<T: serde::de::DeserializeOwned>(payload: &Value) -> HostResult<T> {
+pub(super) fn parse<T: serde::de::DeserializeOwned>(payload: &Value) -> HostResult<T> {
     serde_json::from_value(payload.clone())
         .map_err(|_| HostError::format("Invalid room request field."))
 }
@@ -161,7 +179,9 @@ impl ServerActor {
                 room["workers"] = json!(self.work_in_room(&[], None).await?);
                 room["start"] = self.room_start_choices(None).await?;
                 room["lead"] = self.room_lead().await?;
+                room["pins"] = json!(self.room_pins().await?);
                 room["showsRelations"] = json!(true);
+                room["features"] = json!(FEATURES);
                 if room["liveReplies"] == true {
                     room["live"] = json!(self.live_replies().await?);
                 }
@@ -188,24 +208,8 @@ impl ServerActor {
                 if more {
                     messages.remove(0);
                 }
-                let work = self
-                    .work_in_room(&messages, request.project_id.as_deref())
-                    .await?;
-                // Where each Bot answers, for a person who has to step in.
-                let chats: Vec<Value> = store
-                    .room_chats()
-                    .await
-                    .map_err(stored)?
-                    .iter()
-                    .filter(|chat| chat.project_id.is_none())
-                    .map(|chat| {
-                        json!({"projectId":request.project_id.as_deref().unwrap_or_default(),"botId":chat.bot_id,
-                            "chatId":chat.chat_id})
-                    })
-                    .collect();
-                let messages = self.with_quotes(&messages).await?;
-                let mut page = json!({"messages":messages,"hasMore":more,"assignments":work,
-                    "chats":chats});
+                let project = request.project_id.as_deref();
+                let mut page = self.room_page(&messages, more, project).await?;
                 if let (Some(project), None) = (&request.project_id, request.before_sequence) {
                     page["start"] = self.room_start_choices(Some(project)).await?;
                 }
@@ -226,20 +230,20 @@ impl ServerActor {
             }
             "managementAgent.postRoomMessage" => {
                 let message = self.post_room_message(parse(payload)?).await?;
-                Ok(json!({"message":message}))
+                self.show_message(&message).await
             }
             "managementAgent.answerRoomQuestion" => {
                 let message = self.answer_room_question(parse(payload)?).await?;
-                Ok(json!({"message":message}))
+                self.show_message(&message).await
             }
             "managementAgent.startRoomWorker" => {
                 let message = self.start_room_worker(parse(payload)?).await?;
-                Ok(json!({"message":message}))
+                self.show_message(&message).await
             }
             "managementAgent.sendRoomMessageNow" => {
                 let request: OfMessage = parse(payload)?;
                 let message = self.send_room_message_now(&request.message_id, false).await?;
-                Ok(json!({"message":message}))
+                self.show_message(&message).await
             }
             "managementAgent.cancelRoomMessage" => {
                 self.change_room_message(payload, RoomDelivery::Queued, RoomDelivery::Cancelled)
@@ -288,113 +292,25 @@ impl ServerActor {
             "managementAgent.setRoomLeadOption" => {
                 self.set_room_lead_option(parse(payload)?).await
             }
+            "managementAgent.closeRoomWorker" => self.close_confirmed(parse(payload)?).await,
+            "managementAgent.reopenRoomWorker" => self.reopen_worker(parse(payload)?).await,
+            "managementAgent.roomBoard" => {
+                let request: Board = parse(payload)?;
+                self.room_board(request.project_id.as_deref().and_then(named))
+                    .await
+            }
+            "managementAgent.roomCommands" => self.room_commands(payload).await,
+            "managementAgent.stopRoomAnswer" => self.stop_room_answer(payload).await,
+            "managementAgent.roomChangeDiff" => self.room_change_diff(payload).await,
+            "managementAgent.searchRoomMessages" => self.search_room(payload).await,
+            "managementAgent.pinRoomMessage" => self.pin_room_message(payload).await,
             _ => Err(HostError::format("Unknown room request.")),
         }
     }
 
-    /// The start of the message each one answers, which may be on another page.
-    async fn with_quotes(&self, messages: &[RoomMessage]) -> HostResult<Vec<Value>> {
-        let mut found = Vec::new();
-        for message in messages {
-            let mut value = json!(message);
-            if let Some(answered) = &message.reply_to {
-                let known = messages.iter().find(|other| other.id == *answered).cloned();
-                let quoted = match known {
-                    Some(known) => Some(known),
-                    None => self
-                        .runtime_store
-                        .room_message(answered)
-                        .await
-                        .map_err(stored)?,
-                };
-                if let Some(quoted) = quoted {
-                    let mut text = quoted.text;
-                    // Not every event of a worker comes with words.
-                    if let (true, Some(work)) = (text.trim().is_empty(), &quoted.assignment_id) {
-                        let work = self.runtime_store.bot_assignment(work).await;
-                        text = work.map_err(stored)?.map_or(text, |work| work.title);
-                    }
-                    value["quote"] = json!({"authorName":quoted.author_name,
-                        "text":text.chars().take(200).collect::<String>()});
-                }
-            }
-            let question = self.runtime_store.room_questions(&message.id).await;
-            if let Some(question) = question.map_err(stored)? {
-                value["question"] = json!(question);
-            }
-            found.push(value);
-        }
-        Ok(found)
-    }
-
-    /// The current state of the work these messages speak of, and of the
-    /// workers that can be written to.
-    async fn work_in_room(
-        &self,
-        messages: &[RoomMessage],
-        project: Option<&str>,
-    ) -> HostResult<Vec<Value>> {
-        let named: HashSet<&str> = messages
-            .iter()
-            .flat_map(|message| {
-                let told = message.target.as_ref();
-                let told = told.filter(|target| target.kind == RoomTargetKind::Assignment);
-                [
-                    message.assignment_id.as_deref(),
-                    told.map(|target| target.id.as_str()),
-                ]
-            })
-            .flatten()
-            .collect();
-        let mut found = Vec::new();
-        for id in &named {
-            found.extend(
-                self.runtime_store
-                    .bot_assignment(id)
-                    .await
-                    .map_err(stored)?,
-            );
-        }
-        let open = self
-            .runtime_store
-            .open_bot_assignments()
-            .await
-            .map_err(stored)?;
-        found.extend(open.into_iter().filter(|item| {
-            !named.contains(item.id.as_str())
-                && project.is_none_or(|project| item.project_id == project)
-                && can_be_told(item)
-        }));
-        found.sort_by_key(|item| std::cmp::Reverse(item.created_at));
-        Ok(found
-            .iter()
-            .map(|item| {
-                let reachable = self.can_reach(item);
-                json!({"id":item.id,"botId":item.bot_id,"chatId":item.chat_id,"title":item.title,
-                    "state":item.state,"projectId":item.project_id,"workspaceId":item.workspace_id,
-                    "workspaceInstanceId":item.workspace_instance_id,"createdAt":item.created_at,
-                    "workspaceName":item.workspace_name,"profileName":item.profile_name,
-                    "agentType":item.agent_type,"tabId":item.tab_id,"sessionId":item.session_id,
-                    "canBeTold":reachable,"activity":self.worker_activity(item)})
-            })
-            .collect())
-    }
-
-    /// What the Agent does right now, as its own status says. An Agent without
-    /// status has none.
-    fn worker_activity(&self, item: &BotAssignment) -> Value {
-        let seen = item
-            .session_id
-            .as_deref()
-            .filter(|_| self.can_reach(item))
-            .and_then(|session| self.agent_presence.get(session));
-        seen.map_or(Value::Null, |seen| {
-            json!({"state":seen.state.as_str(),"since":seen.state_started_at})
-        })
-    }
-
     async fn post_room_message(&mut self, request: Post) -> HostResult<RoomMessage> {
-        let text = check_text(&request.message_id, &request.text)?;
+        let files = self.room_files(request.attachments).await?;
+        let text = check_message(&request.message_id, &request.text, &files)?;
         let store = self.runtime_store.clone();
         let mut project = named(&request.project_id).map(str::to_owned);
         let mut workspace = request.workspace_id;
@@ -419,7 +335,7 @@ impl ServerActor {
         };
         let target = match target {
             Some((kind, id)) => {
-                let (target, work) = self.room_target(kind, id, &text).await?;
+                let (target, work) = self.room_target(kind, id, &with_files(&text, &files)).await?;
                 // What a worker is told belongs to its work.
                 if let Some(work) = work {
                     project = Some(work.project_id);
@@ -438,6 +354,7 @@ impl ServerActor {
                     text,
                     reply_to: request.reply_to,
                     target,
+                    attachments: files,
                 },
                 Utc::now(),
             )
@@ -506,11 +423,7 @@ impl ServerActor {
                     .ok_or_else(|| {
                         HostError::state("This worker has finished. Ask a Bot to start a new one.")
                     })?;
-                if text.len() > MAX_WORKER_TEXT_BYTES {
-                    return Err(HostError::format(
-                        "A message to a worker can have 4096 bytes.",
-                    ));
-                }
+                check_worker_text(text)?;
                 work.insert(item).profile_name.clone()
             }
         };
@@ -539,6 +452,6 @@ impl ServerActor {
         }
         self.notice_room(message.project_id.as_deref());
         self.look_at_rooms();
-        Ok(json!({"message":message}))
+        self.show_message(&message).await
     }
 }

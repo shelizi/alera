@@ -173,7 +173,7 @@ pub(crate) fn resolve(
 }
 
 /// What the conversation remembers about them.
-pub(super) fn listed(attachments: &[Attachment]) -> Value {
+pub(crate) fn listed(attachments: &[Attachment]) -> Value {
     attachments
         .iter()
         .map(

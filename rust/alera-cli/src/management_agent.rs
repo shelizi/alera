@@ -27,6 +27,7 @@ mod bot_live_probe;
 pub(crate) mod attachments;
 pub(crate) mod handoff;
 mod joining;
+mod lead_approval;
 pub(crate) mod known_options;
 mod lifecycle;
 mod updates;
@@ -104,6 +105,7 @@ struct Permission {
     params: Value,
     review: Value,
     claimed: bool,
+    since: chrono::DateTime<chrono::Utc>,
 }
 
 struct State {
@@ -125,6 +127,8 @@ struct State {
     turn: Option<String>,
     /// The message of the group chat that began this turn.
     answers: Option<String>,
+    /// This turn is a command, so nothing may join it.
+    alone: bool,
     /// The last message it read, whoever wrote it.
     reads: Option<Value>,
     /// What it said since the last tool, and the tool it uses.
@@ -173,6 +177,7 @@ impl State {
             mcp_discovered: false,
             turn: None,
             answers: None,
+            alone: false,
             reads: None,
             words: String::new(),
             tool: None,
@@ -1084,6 +1089,7 @@ impl ManagementAgent {
             message["origin"] = json!(origin);
         }
         s.answers = room_message.map(str::to_owned);
+        s.alone = false;
         if let Some(id) = room_message {
             message["message"] = json!(id);
         }
@@ -1826,7 +1832,7 @@ async fn drive<R: AsyncRead + Unpin, W: AsyncWrite + Unpin>(
                                     automatic=Some((s.turn.clone().expect("checked live turn"),key.clone(),option.clone()));
                                 }
                                 s.push(json!({"kind":"permission","key":key}));
-                                s.pending.push(Permission{key,id:id.clone(),params,review,claimed:choice.is_some()});
+                                s.pending.push(Permission{key,id:id.clone(),params,review,claimed:choice.is_some(),since:chrono::Utc::now()});
                                 None
                             }
                         };
@@ -2571,6 +2577,7 @@ mod tests {
             params,
             review,
             claimed: true,
+            since: chrono::Utc::now(),
         });
         assert_eq!(
             s.queued_permission_choice("turn", "key", &json!("request"), Some("once")),
@@ -2892,6 +2899,7 @@ mod tests {
                 params,
                 review,
                 claimed: false,
+                since: chrono::Utc::now(),
             });
         }
         let generation = state(&shared).generation.clone();
