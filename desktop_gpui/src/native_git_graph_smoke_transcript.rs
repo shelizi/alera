@@ -158,6 +158,9 @@ pub(super) fn advance_transcript_workbench(
                 && view.terminal_index_in_pane(PaneSlot::Primary).is_some_and(|i| view.terminals.tabs[i].handle == FIRST)
                 && view.terminal_index_in_pane(PaneSlot::Secondary).is_some_and(|i| view.terminals.tabs[i].handle == SECOND),
                 "mixed split did not bind both exact Agent identities")?;
+            #[cfg(feature = "terminal-visual-smoke")]
+            native_git_graph_smoke_editor::editor_visual_capture(window, "transcript-mixed-split")?;
+            // The toolbar in the corner of the pane must not cover this control.
             if !click_replace_control("mixed-secondary-transcript", "latest", window, cx)? { return Ok(false); }
         }
         14 => {

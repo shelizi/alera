@@ -50,7 +50,7 @@ fn editor_smoke_pass(message: &str) {
 /// Read back the actual D3D scene, never the user's desktop. Only the
 /// explicitly enabled debug fixture may emit these synthetic screenshots.
 #[cfg(feature = "terminal-visual-smoke")]
-fn editor_visual_capture(window: &Window, stage: &str) -> Result<(), String> {
+pub(super) fn editor_visual_capture(window: &Window, stage: &str) -> Result<(), String> {
     let image = window.render_to_image().map_err(|error| format!("DirectX readback: {error:#}"))?;
     let (width, height) = image.dimensions();
     require(width >= 640 && height >= 400, "invalid editor framebuffer dimensions")?;

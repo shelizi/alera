@@ -83,13 +83,26 @@ impl Workbench {
         cx.notify();
     }
 
+    fn terminal_corner_tools_target(&self, pane: PaneSlot) -> Option<&TerminalTabContextTarget> {
+        let WorkbenchTabIdentity::Host(target) = self.mixed_panes.active_in(pane)? else { return None; };
+        (self.terminal_panes.secondary.is_none()
+            && self.terminals.context_target_is_live(target) && !self.host_tab_is_detached(target))
+            .then_some(target)
+    }
+
+    /// Left and right space a row at the top of the terminal must leave free,
+    /// because the toolbar takes every click where it lies.
+    pub(super) fn terminal_top_row_insets(&self, pane: PaneSlot) -> (f32, f32) {
+        let corner = self.terminal_toolbar_corner();
+        if corner.bottom || self.terminal_corner_tools_target(pane).is_none() { return (0.0, 0.0); }
+        let space = TOOLBAR_INSET * 2.0 + TOOLBAR_WIDTH;
+        if corner.left { (space, 0.0) } else { (0.0, space) }
+    }
+
     pub(super) fn render_terminal_corner_tools(
         &self, pane: PaneSlot, cx: &mut Context<Self>,
     ) -> Option<gpui::AnyElement> {
-        let WorkbenchTabIdentity::Host(target) = self.mixed_panes.active_in(pane)? else { return None; };
-        if self.terminal_panes.secondary.is_some()
-            || !self.terminals.context_target_is_live(target) || self.host_tab_is_detached(target)
-        { return None; }
+        let target = self.terminal_corner_tools_target(pane)?;
         let corner = self.terminal_toolbar_corner();
         let locale = self.settings_menu_locale;
         let owner_id = cx.entity_id();

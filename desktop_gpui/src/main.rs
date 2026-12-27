@@ -15910,6 +15910,12 @@ fn main() {
     let graph_fixture = if graph_smoke {
         Some(Arc::new(native_git_graph_workbench_smoke::Fixture::new().expect("create isolated Git fixture")))
     } else { None };
+    // Workspace switches look for a CLI next to this program, which would
+    // serve the user's own running Host. Suites that need one name it.
+    #[cfg(all(feature = "workbench-graph-smoke", debug_assertions))]
+    if let Some(fixture) = &graph_fixture {
+        std::env::set_var("ALERA_CLI_PATH", fixture.root.join("no-production-cli"));
+    }
     #[cfg(all(feature = "workbench-graph-smoke", debug_assertions))]
     let smoke_exit = Arc::new(std::sync::atomic::AtomicI32::new(1));
     #[cfg(all(feature = "workbench-graph-smoke", debug_assertions))]
