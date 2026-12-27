@@ -5,12 +5,20 @@ import 'package:alera/src/features/agent_status/presentation/agent_identity_icon
 import 'package:alera/src/features/management_agent/application/management_bot_tabs.dart';
 import 'package:alera/src/features/management_agent/application/management_bot_worktree.dart';
 import 'package:alera/src/features/management_agent/application/management_chat_files.dart';
+import 'package:alera/src/features/management_agent/presentation/management_file_views.dart';
+import 'package:alera/src/features/projects/application/project_providers.dart';
+import 'package:alera/src/features/workbench/application/global_agent_dashboard_navigation.dart';
+import 'package:alera/src/features/workbench/application/workbench_controller.dart';
+import 'package:alera/src/features/workbench/application/workbench_state.dart';
+import 'package:alera/src/features/workbench/domain/workspace.dart';
+import 'package:alera/src/shared/infra/files/path_identity.dart';
 import 'package:alera/src/features/workbench/infra/terminal_clipboard.dart';
 import 'package:alera/src/platform/runtime_host/protocol/terminal_host_protocol.dart';
 import 'package:alera/src/shared/infra/runtime/runtime_host_providers.dart';
 import 'package:alera_management_ui/alera_management_ui.dart';
 import 'package:file_selector/file_selector.dart';
 import 'package:flutter/material.dart';
+import 'package:path/path.dart' as p;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 /// What this desktop offers to a chat.
@@ -48,7 +56,69 @@ ManagementChatPlatform managementDesktopChatPlatform(
     if (shown) onWorkerShown?.call();
     return shown;
   },
+  openWorkspaceFile: (path) async {
+    final shown = await openManagementWorkspaceFile(
+      ref.read(workbenchControllerProvider.notifier),
+      ref.read(workbenchControllerProvider),
+      path,
+    );
+    if (shown) onWorkerShown?.call();
+    return shown;
+  },
+  showFile: (file) {
+    ref.read(globalAgentDashboardNavigationProvider.notifier).close();
+    ref.read(managementBotTabsProvider.notifier).openFile(file);
+    onWorkerShown?.call();
+  },
+  openFile: (path) async =>
+      (await ref
+              .read(workspaceFolderOpenerProvider)
+              .openWithDefaultApplication(path))
+          .ok,
+  revealFile: (path) async =>
+      (await ref.read(workspaceFolderOpenerProvider).reveal(path)).ok,
+  viewFile: (path) => managementFileView(path),
 );
+
+/// Opens [path] in the worktree it belongs to. False when it belongs to none
+/// of this computer.
+Future<bool> openManagementWorkspaceFile(
+  WorkbenchController workbench,
+  WorkbenchState state,
+  String path,
+) async {
+  final (workspace, relative) =
+      managementWorkspaceOf(state, path) ?? (null, '');
+  final project = state.projects
+      .where((project) => project.id == workspace?.projectId)
+      .firstOrNull;
+  if (workspace == null || project == null) return false;
+  if (state.activeWorkspaceId != workspace.id) {
+    await workbench.selectWorkspace(project: project, workspace: workspace);
+  }
+  await workbench.openFileTab(workspace: workspace, relativePath: relative);
+  return true;
+}
+
+/// The innermost worktree around [path] and the place inside of it.
+(Workspace, String)? managementWorkspaceOf(WorkbenchState state, String path) {
+  (Workspace, String)? found;
+  for (final workspace in state.workspacesByProject.values.expand((w) => w)) {
+    if (workspace.hostId != 'local') continue;
+    if (!isPathWithinOrSame(workspace.path, path) ||
+        isSamePath(workspace.path, path)) {
+      continue;
+    }
+    final relative = p.relative(
+      withoutWindowsPathPrefix(path),
+      from: withoutWindowsPathPrefix(workspace.path),
+    );
+    if (found == null || relative.length < found.$2.length) {
+      found = (workspace, relative);
+    }
+  }
+  return found;
+}
 
 /// Bots whose workers changed, and null once a Host is connected again.
 Stream<String?> managementWorkChanges(RuntimeHostClient host) => host

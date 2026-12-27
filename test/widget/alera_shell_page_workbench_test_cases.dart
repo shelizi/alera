@@ -830,7 +830,8 @@ void _registerAleraShellWorkbenchTests() {
         'Command Palette',
         'Settings',
       ])
-        find.byTooltip(name),
+        // The pinned tab of the group chat has the same name.
+        find.byTooltip(name).first,
     ];
     final before = [for (final entry in entries) tester.getCenter(entry)];
 
@@ -864,6 +865,64 @@ void _registerAleraShellWorkbenchTests() {
       await _pumpShellTransitions(tester);
       expect(covered(), isFalse);
     }
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('the group chat is pinned in the upper left pane only', (
+    tester,
+  ) async {
+    tester.view
+      ..physicalSize = const Size(1600, 900)
+      ..devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await _pumpShell(tester, state: _splitWorkbenchState());
+    final chats = ProviderScope.containerOf(
+      tester.element(find.byType(AleraShellPage)),
+    );
+    ManagementBotTabsState state() => chats.read(managementBotTabsProvider);
+    final pinned = find.byKey(const Key('management-chat-tab'));
+    final page = find.byType(ManagementBotChatPage);
+    expect(pinned, findsOneWidget);
+    // Alera starts with what was open.
+    expect(state().visible, isFalse);
+    final place = tester.getCenter(pinned);
+    Finder terminal(int tab, {bool skipOffstage = true}) => find.byKey(
+      ValueKey<String>('fake-terminal-tab-$tab'),
+      skipOffstage: skipOffstage,
+    );
+    expect(terminal(1), findsOneWidget);
+    expect(terminal(2), findsOneWidget);
+
+    await tester.tap(pinned);
+    await _pumpShellTransitions(tester);
+    expect(page, findsOneWidget);
+    // Both panes are covered, and the tabs stay in reach.
+    for (final tab in [1, 2]) {
+      expect(terminal(tab), findsNothing);
+      expect(terminal(tab, skipOffstage: false), findsOneWidget);
+    }
+    expect(tester.getCenter(pinned), place);
+    expect(
+      tester.getTopLeft(page).dy,
+      greaterThan(tester.getBottomLeft(pinned).dy),
+    );
+
+    // The tab that is active in its pane leads back.
+    await tester.tap(find.text('Terminal 2'));
+    await _pumpShellTransitions(tester);
+    expect(state().visible, isFalse);
+    expect(page, findsNothing);
+    expect(terminal(1), findsOneWidget);
+    expect(terminal(2), findsOneWidget);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('the group chat is there without any project', (tester) async {
+    await _pumpShell(tester, state: const WorkbenchState(bootstrapped: true));
+    await tester.tap(find.byKey(const Key('management-chat-tab')));
+    await _pumpShellTransitions(tester);
+    expect(find.byType(ManagementBotChatPage), findsOneWidget);
+    expect(find.byKey(const Key('management-chat-tab')), findsOneWidget);
     await tester.pumpWidget(const SizedBox.shrink());
   });
 

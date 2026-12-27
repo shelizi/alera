@@ -6,6 +6,7 @@ class const _WorkspaceTabStrip({
   required final String groupId,
   required final List<WorkspaceTabRecord> tabs,
   required final String? activeTabId,
+  final Widget? pinned,
   required final bool canCloseSplit,
   required final TerminalRuntime terminalRuntime,
   required final Map<String, AgentStatusEntry>? agentStatuses,
@@ -428,6 +429,8 @@ class _WorkspaceTabStripState extends ConsumerState<_WorkspaceTabStrip> {
         .where((tab) => !tab.isPinned)
         .toList(growable: false);
 
+    final pinnedAbove = twoRowTabs && pinnedTabs.isNotEmpty;
+
     Widget buildTabEntry(WorkspaceTabRecord tab) {
       final index = visualIndexById[tab.id]!;
       return SizedBox(
@@ -483,13 +486,11 @@ class _WorkspaceTabStripState extends ConsumerState<_WorkspaceTabStrip> {
         onLeave: _handleGapLeave,
         onDropGap: _handleGapDrop,
         child: SizedBox(
-          height:
-              AleraTokens.sidebarHeaderHeight *
-              (twoRowTabs && pinnedTabs.isNotEmpty ? 2 : 1),
+          height: AleraTokens.sidebarHeaderHeight * (pinnedAbove ? 2 : 1),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: <Widget>[
-              if (twoRowTabs && pinnedTabs.isNotEmpty)
+              if (pinnedAbove)
                 SizedBox(
                   key: ValueKey<String>(
                     'workspace-pinned-tab-row:${widget.groupId}',
@@ -507,6 +508,7 @@ class _WorkspaceTabStripState extends ConsumerState<_WorkspaceTabStrip> {
                           ),
                     child: Row(
                       children: <Widget>[
+                        ?widget.pinned,
                         const SizedBox(width: AleraTokens.space16),
                         Expanded(
                           child: Listener(
@@ -534,6 +536,7 @@ class _WorkspaceTabStripState extends ConsumerState<_WorkspaceTabStrip> {
                 height: AleraTokens.sidebarHeaderHeight,
                 child: Row(
                   children: <Widget>[
+                    if (!pinnedAbove) ?widget.pinned,
                     if (!twoRowTabs && pinnedTabs.isNotEmpty)
                       Padding(
                         padding: const EdgeInsets.only(

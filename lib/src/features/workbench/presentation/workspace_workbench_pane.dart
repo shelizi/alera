@@ -6,6 +6,9 @@ class const _WorkbenchPane({
   required final List<WorkspaceTabRecord> tabs,
   required final WorkbenchLayout layout,
   required final String groupId,
+
+  /// Carries what is pinned before the tabs of every Project.
+  required final bool upperLeft,
   required final TerminalRuntime terminalRuntime,
   required final WorkbenchMobileDriverPresence? mobileDriverPresence,
   required final Map<String, AgentStatusEntry>? agentStatuses,
@@ -38,6 +41,7 @@ class const _WorkbenchPane({
         if (tabsById[tabId] case final WorkspaceTabRecord tab) tab,
     ];
     final activeTab = _activeTab(group, groupTabs);
+    final covered = WorkbenchCoverScope.coveredOf(context);
     bool tryOpenBeside(
       String relativePath,
       WorkbenchBesideFileKind kind, {
@@ -91,7 +95,10 @@ class const _WorkbenchPane({
                 sourceControlScope: sourceControlScope,
                 groupId: groupId,
                 tabs: groupTabs,
-                activeTabId: activeTab?.id,
+                pinned: upperLeft
+                    ? WorkbenchCoverScope.pinnedOf(context)
+                    : null,
+                activeTabId: covered ? null : activeTab?.id,
                 canCloseSplit: layout.paneGroupIds.length > 1,
                 terminalRuntime: terminalRuntime,
                 agentStatuses: agentStatuses,
@@ -121,51 +128,53 @@ class const _WorkbenchPane({
               ),
               const Divider(height: 1, color: AleraTokens.borderSubtle),
               Expanded(
-                child: activeTab == null
-                    ? Center(
-                        child: Text(
-                          group?.tabIds.any(detachedTabWindows.isDetached) ??
-                                  false
-                              ? 'Tab is open in a separate window'
-                              : 'No tab selected',
-                        ),
-                      )
-                    : _WorkspaceTabContent(
-                        workspace: workspace,
-                        sourceControlScope: sourceControlScope,
-                        tab: activeTab,
-                        autofocus: layout.activeGroupId == groupId,
-                        terminalRuntime: terminalRuntime,
-                        mobileDriverPresence: mobileDriverPresence,
-                        onOpenEditorTab: (relativePath) {
-                          if (tryOpenBeside(relativePath, .editor)) return;
-                          unawaited(
-                            onOpenEditorTab(
-                              relativePath: relativePath,
-                              targetGroupId: groupId,
-                            ),
-                          );
-                        },
-                        onOpenMarkdownViewerTab: (relativePath, fragment) {
-                          if (tryOpenBeside(
-                            relativePath,
-                            .markdown,
-                            fragment: fragment,
-                          ))
-                            return;
-                          unawaited(
-                            onOpenMarkdownViewerTab(
-                              relativePath: relativePath,
-                              targetGroupId: groupId,
+                child: WorkbenchCoveredContent(
+                  child: activeTab == null
+                      ? Center(
+                          child: Text(
+                            group?.tabIds.any(detachedTabWindows.isDetached) ??
+                                    false
+                                ? 'Tab is open in a separate window'
+                                : 'No tab selected',
+                          ),
+                        )
+                      : _WorkspaceTabContent(
+                          workspace: workspace,
+                          sourceControlScope: sourceControlScope,
+                          tab: activeTab,
+                          autofocus: layout.activeGroupId == groupId,
+                          terminalRuntime: terminalRuntime,
+                          mobileDriverPresence: mobileDriverPresence,
+                          onOpenEditorTab: (relativePath) {
+                            if (tryOpenBeside(relativePath, .editor)) return;
+                            unawaited(
+                              onOpenEditorTab(
+                                relativePath: relativePath,
+                                targetGroupId: groupId,
+                              ),
+                            );
+                          },
+                          onOpenMarkdownViewerTab: (relativePath, fragment) {
+                            if (tryOpenBeside(
+                              relativePath,
+                              .markdown,
                               fragment: fragment,
-                            ),
-                          );
-                        },
-                        onOpenMermanPreview: (relativePath) {
-                          if (tryOpenBeside(relativePath, .merman)) return;
-                          unawaited(onOpenMermanPreview(relativePath));
-                        },
-                      ),
+                            ))
+                              return;
+                            unawaited(
+                              onOpenMarkdownViewerTab(
+                                relativePath: relativePath,
+                                targetGroupId: groupId,
+                                fragment: fragment,
+                              ),
+                            );
+                          },
+                          onOpenMermanPreview: (relativePath) {
+                            if (tryOpenBeside(relativePath, .merman)) return;
+                            unawaited(onOpenMermanPreview(relativePath));
+                          },
+                        ),
+                ),
               ),
             ],
           ),
