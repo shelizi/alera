@@ -53,6 +53,23 @@ pub(super) fn record(level: Level, event: &'static str) {
     } else { writer.clear_write_failure(); }
 }
 
+/// Emit a structured failure line with bounded error kind and elapsed time.
+/// Never include workspace paths, prompts, tokens or raw OS diagnostics.
+pub(super) fn record_error(level: Level, event: &'static str, error_kind: &str, elapsed_ms: u64) {
+    if !enabled(level, LEVEL.load(Ordering::Acquire)) { return; }
+    let Some(Ok(mut writer)) = WRITER.get().map(Mutex::lock) else { return; };
+    let line = serde_json::json!({
+        "ts": chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, true),
+        "level": match level { Level::Error => "ERROR", Level::Warning => "WARN", Level::Info => "INFO", Level::Debug => "DEBUG" },
+        "source": "app", "logger": "alera.gpui", "msg": event,
+        "errorKind": error_kind,
+        "elapsedMs": elapsed_ms,
+    });
+    if let Err(error) = writer.write_all(format!("{line}\n").as_bytes()).and_then(|_| writer.flush()) {
+        writer.report_write_failure(&error);
+    } else { writer.clear_write_failure(); }
+}
+
 pub(super) fn open_log_folder(directory: &Path) -> io::Result<()> {
     if !directory.is_absolute() { return Err(io::Error::other("Invalid logs directory")); }
     std::fs::create_dir_all(directory)?;

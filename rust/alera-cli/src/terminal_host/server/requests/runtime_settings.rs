@@ -1,3 +1,4 @@
+use alera_core::runtime::RuntimeStore;
 use serde_json::{json, Value};
 
 use crate::terminal_host::host_error::HostResult;
@@ -7,25 +8,31 @@ use super::runtime_settings_store::RuntimeSettingsStoreHandler;
 use super::runtime_settings_validation::parse_runtime_settings_update;
 use super::ServerActor;
 
+pub(in crate::terminal_host::server) async fn load_runtime_settings_snapshot(
+    runtime_store: RuntimeStore,
+) -> HostResult<Value> {
+    let mut snapshot = RuntimeSettingsStoreHandler::new(&runtime_store)
+        .snapshot()
+        .await?;
+    // This identity is derived inside the actual Host OS process, not
+    // from a CLI caller's user, HOME or supplied runtime directory.
+    // Expose only a stable one-way digest; failure is explicit.
+    snapshot["hostOsIdentity"] = match crate::runtime_os_identity::current_host_os_identity() {
+        Ok(identity) => json!(identity),
+        Err(error) => {
+            tracing::warn!("Host OS user identity unavailable: {error}");
+            Value::Null
+        }
+    };
+    // Client launchers must see this before sending a non-default AGY
+    // account to the Host; older Hosts would ignore that account selector.
+    snapshot["agySshRoutingVersion"] = json!(1);
+    Ok(snapshot)
+}
+
 impl ServerActor {
     pub(crate) async fn runtime_settings_snapshot(&self) -> HostResult<Value> {
-        let mut snapshot = RuntimeSettingsStoreHandler::new(&self.runtime_store)
-            .snapshot()
-            .await?;
-        // This identity is derived inside the actual Host OS process, not
-        // from a CLI caller's user, HOME or supplied runtime directory.
-        // Expose only a stable one-way digest; failure is explicit.
-        snapshot["hostOsIdentity"] = match crate::runtime_os_identity::current_host_os_identity() {
-            Ok(identity) => json!(identity),
-            Err(error) => {
-                tracing::warn!("Host OS user identity unavailable: {error}");
-                Value::Null
-            }
-        };
-        // Client launchers must see this before sending a non-default AGY
-        // account to the Host; older Hosts would ignore that account selector.
-        snapshot["agySshRoutingVersion"] = json!(1);
-        Ok(snapshot)
+        load_runtime_settings_snapshot(self.runtime_store.clone()).await
     }
 
     pub(crate) async fn persist_runtime_settings_update(

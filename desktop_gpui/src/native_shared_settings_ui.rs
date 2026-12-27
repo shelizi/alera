@@ -337,26 +337,30 @@ impl Workbench {
         self.settings_shared_request = self.settings_shared_request.wrapping_add(1);
         let request = self.settings_shared_request;
         cx.spawn(async move |view, cx| {
-            let result = cx
+            let (result, elapsed_ms) = cx
                 .background_spawn(async move {
-                    if migration_needed {
-                        // Existing Classic values win. A GPUI-only user's
-                        // previous Explorer choices are imported once.
-                        bridge.desktop_settings_migrate_explorer(old_hidden, old_ignored)?;
-                        bridge.desktop_settings_migrate_profile(old_native_profile.as_deref())?;
-                        if let Some(enabled) = old_two_row {
-                            bridge.desktop_settings_migrate_two_row(enabled)?;
+                    let started = Instant::now();
+                    let result = (|| {
+                        if migration_needed {
+                            // Existing Classic values win. A GPUI-only user's
+                            // previous Explorer choices are imported once.
+                            bridge.desktop_settings_migrate_explorer(old_hidden, old_ignored)?;
+                            bridge.desktop_settings_migrate_profile(old_native_profile.as_deref())?;
+                            if let Some(enabled) = old_two_row {
+                                bridge.desktop_settings_migrate_two_row(enabled)?;
+                            }
                         }
-                    }
-                    let snapshot = bridge.desktop_settings_snapshot()?;
-                    if publish_local_paths {
-                        if let Some(Ok(saved)) = local_paths_store.as_ref().map(|store| store.read()) {
-                            // Older Hosts and temporary publication failures do
-                            // not prevent Native's local Settings from working.
-                            let _ = bridge.publish_agent_executables(&saved.agent_executable_paths);
+                        let snapshot = bridge.desktop_settings_snapshot()?;
+                        if publish_local_paths {
+                            if let Some(Ok(saved)) = local_paths_store.as_ref().map(|store| store.read()) {
+                                // Older Hosts and temporary publication failures do
+                                // not prevent Native's local Settings from working.
+                                let _ = bridge.publish_agent_executables(&saved.agent_executable_paths);
+                            }
                         }
-                    }
-                    Ok::<_, std::io::Error>(snapshot)
+                        Ok::<_, std::io::Error>(snapshot)
+                    })();
+                    (result, started.elapsed().as_millis() as u64)
                 })
                 .await;
             view.update(cx, |view, cx| {
@@ -373,8 +377,22 @@ impl Workbench {
                         Err(error) => view.settings_shared_error = Some(error.to_string()),
                     },
                     Err(error) => {
-                        view.settings_shared_error =
-                            Some(format!("Shared settings Host unavailable: {error}"));
+                        let error_kind =
+                            alera_gpui_desktop::native_rpc_client::classify_io_error_kind(&error);
+                        native_diagnostics::record_error(
+                            native_diagnostics::Level::Warning,
+                            "runtime.shared_settings_refresh_failed",
+                            error_kind,
+                            elapsed_ms,
+                        );
+                        if error.kind() == std::io::ErrorKind::TimedOut
+                            && view.settings_native_profile_migrated
+                        {
+                            // Preserve already-loaded shared settings across a transient timeout.
+                        } else {
+                            view.settings_shared_error =
+                                Some(format!("Shared settings Host unavailable: {error}"));
+                        }
                     }
                 }
                 view.refresh_external_editor_discovery(cx);

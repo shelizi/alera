@@ -652,7 +652,11 @@ impl RuntimeCliBridge {
     }
 
     pub fn list_terminals(&self) -> io::Result<Vec<TerminalSession>> {
-        let response = self.terminal_json(&list_terminal_verb())?;
+        let response = self.rpc_json_with_fallback(
+            "orchestration.terminals",
+            serde_json::json!({}),
+            || self.terminal_json(&list_terminal_verb()),
+        )?;
         parse_terminal_list(&response)
     }
 
@@ -667,7 +671,18 @@ impl RuntimeCliBridge {
         max_bytes: u64,
     ) -> io::Result<TerminalChunk> {
         let args = read_terminal_verb_bounded(handle, cursor, max_bytes)?;
-        let response = self.terminal_json(&args)?;
+        let mut payload = serde_json::json!({
+            "sessionId": handle,
+            "maxBytes": max_bytes,
+        });
+        if let Some(cursor) = cursor {
+            payload["cursor"] = serde_json::json!(cursor);
+        }
+        let response = self.rpc_json_with_fallback(
+            "terminal.read",
+            payload,
+            || self.terminal_json(&args),
+        )?;
         parse_terminal_chunk(&response, handle)
     }
 
@@ -675,7 +690,17 @@ impl RuntimeCliBridge {
     /// This never creates, attaches, owns or terminates a PTY.
     pub fn write_terminal(&self, handle: &str, text: &str, enter: bool) -> io::Result<()> {
         let args = write_terminal_verb(handle, text, enter)?;
-        self.terminal_json_with_input(&args, text.as_bytes())?;
+        let encoded = base64::Engine::encode(&base64::engine::general_purpose::STANDARD, text.as_bytes());
+        self.rpc_json_with_fallback(
+            "terminal.write",
+            serde_json::json!({
+                "sessionId": handle,
+                "dataBase64": encoded,
+                "deferredEnter": enter,
+                "bracketedPaste": false,
+            }),
+            || self.terminal_json_with_input(&args, text.as_bytes()),
+        )?;
         Ok(())
     }
 
@@ -799,7 +824,15 @@ impl RuntimeCliBridge {
         rows: u16,
     ) -> io::Result<TerminalResizeOutcome> {
         let args = resize_terminal_verb(handle, cols, rows)?;
-        let result = self.terminal_json(&args)?;
+        let result = self.rpc_json_with_fallback(
+            "resize",
+            serde_json::json!({
+                "sessionId": handle,
+                "cols": cols,
+                "rows": rows,
+            }),
+            || self.terminal_json(&args),
+        )?;
         Ok(TerminalResizeOutcome::from_host_payload(&result))
     }
 }

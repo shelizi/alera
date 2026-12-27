@@ -56,6 +56,7 @@ mod mobile_access;
 mod native_credential_entry;
 mod native_ui_bridge;
 mod native_management_bridge;
+mod native_rpc_bridge;
 mod netbird;
 mod orchestration_command_summaries;
 mod orchestration_commands;
@@ -234,6 +235,7 @@ async fn run(cli: Cli) -> i32 {
         Command::Mcp(command) => mcp::run(command).await,
         Command::NativeUiBridge(command) => native_ui_bridge::run(command).await,
         Command::NativeManagementBridge(command) => native_management_bridge::run(command).await,
+        Command::NativeRpcBridge(command) => native_rpc_bridge::run(command).await,
     }
 }
 

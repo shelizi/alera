@@ -110,6 +110,7 @@ pub mod detached_host_tab;
 pub mod detached_viewport;
 mod external_terminal;
 pub mod runtime_bridge;
+pub mod native_rpc_client;
 pub mod management_runtime_bridge;
 pub mod management_center;
 pub mod management_bot_chats;

@@ -7,15 +7,16 @@ use crate::terminal_host::host_error::HostResult;
 use crate::terminal_host::protocol::{error_response, ok_response};
 
 use super::automation_policy_requests::load_automation_policy_show;
-use super::deferred_read_requests::DeferredReadRequestHandler;
+use super::deferred_read_requests::{DeferredReadActorSnapshot, DeferredReadRequestHandler};
 use super::deferred_request_scheduler::DeferredRequestScheduler;
 use super::project_registration_requests::ProjectRegistrationRequestHandler;
 use super::request_payloads::parse_payload;
 use super::request_route_policy::{
     early_deferred_route, request_route_policy, AgentQuotaOperation, AgentSkillOperation,
     AiDictationOperation, AiTextOperation, CoalescedReadRoute, ConditionalDeferredRoute,
-    DeferredJobRoute, DeferredWriteRoute, EarlyDeferredRoute, MobileDeferredRoute,
-    RuntimeSettingsUpdateSurface, TerminalDeferredOperation, WorkspaceDeferredOperation,
+    DeferredJobRoute, DeferredReadRoute, DeferredWriteRoute, EarlyDeferredRoute,
+    MobileDeferredRoute, RuntimeSettingsUpdateSurface, TerminalDeferredOperation,
+    WorkspaceDeferredOperation,
 };
 use super::requests::{require_string_key, validate_mobile_runtime_settings_payload};
 use super::ServerActor;
@@ -51,6 +52,28 @@ impl ServerActor {
         match result {
             Ok(value) => self.client_write(client_id, ok_response(request_id, value)),
             Err(error) => self.client_write(client_id, error_response(request_id, &error)),
+        }
+    }
+
+    pub(super) fn deferred_read_actor_snapshot(
+        &self,
+        route: DeferredReadRoute,
+        payload: &Value,
+    ) -> DeferredReadActorSnapshot {
+        match route {
+            DeferredReadRoute::DesktopSettingsGet => DeferredReadActorSnapshot {
+                builtin_mcp_diagnostics: Some(self.builtin_mcp_diagnostics()),
+                active_title_jobs: None,
+            },
+            DeferredReadRoute::TabPinList
+                if payload.get("includeTitleGeneration").and_then(Value::as_bool) == Some(true) =>
+            {
+                DeferredReadActorSnapshot {
+                    builtin_mcp_diagnostics: None,
+                    active_title_jobs: Some(self.agent_title_jobs.keys().cloned().collect()),
+                }
+            }
+            _ => DeferredReadActorSnapshot::default(),
         }
     }
 
@@ -131,6 +154,7 @@ impl ServerActor {
                 self.deferred_request_scheduler(),
                 self.runtime_dir.clone(),
                 self.history_search_state.clone(),
+                self.deferred_read_actor_snapshot(route, payload),
             )
             .start(route, client_id, request_id, request_type, payload)?;
             return Ok(true);
