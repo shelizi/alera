@@ -110,6 +110,7 @@ fn validate(value: &Value) -> Result<(u64, &str, &Value)> {
         "closeRoomWorker" => (&["assignmentId", "confirmed"], false, false),
         "reopenRoomWorker" => (&["assignmentId"], false, false),
         "roomBoard" => (&["projectId"], false, false),
+        "roomCommands" => (&["botId"], false, false),
         "roomRelations" => (&["messageId"], false, false),
         "roomMessages" => (
             &["projectId", "workspaceId", "beforeSequence", "limit"],

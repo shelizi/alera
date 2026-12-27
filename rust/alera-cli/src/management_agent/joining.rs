@@ -23,6 +23,7 @@ impl State {
         self.connection == Some(ManagementConnection::Native)
             && matches!(self.phase, Phase::Queued | Phase::Running)
             && self.turn.is_some()
+            && !self.alone
             && self.waiting.len() < MAX_WAITING
     }
 
@@ -61,6 +62,7 @@ impl State {
     /// ended, in the same step, so nothing else can start in between.
     pub(super) fn next_turn(&mut self) {
         self.answers = None;
+        self.alone = false;
         if self.phase != Phase::Ready {
             return;
         }
@@ -102,6 +104,25 @@ impl ManagementAgent {
             .is_some_and(|run| state(&run.shared).takes_more())
     }
 
+    /// What the Agent offers, once it said so. None while it does not run.
+    pub(crate) fn commands(&self, id: &str) -> Option<Vec<Value>> {
+        let run = state(&self.named.get(id)?.shared);
+        let ready = matches!(
+            run.phase,
+            Phase::Ready | Phase::Queued | Phase::Running | Phase::Cancelling
+        );
+        run.offered().filter(|_| ready)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn test_commands(&self, generation: &str, names: &[&str]) {
+        let names: Vec<_> = names.iter().map(|name| json!({"name":name})).collect();
+        let update =
+            json!({"sessionUpdate":"available_commands_update","availableCommands":names});
+        let run = self.exact(generation).unwrap();
+        assert!(state(&run.shared).digest(update, false).is_none());
+    }
+
     /// The message of the group chat that began the current turn.
     pub(crate) fn answers(&self, id: &str) -> Option<String> {
         let run = self.named.get(id)?;
@@ -131,17 +152,18 @@ impl ManagementAgent {
         generation: &str,
         text: String,
         attached: Vec<Attachment>,
+        command: bool,
         message: &str,
     ) -> Result<(), ManagerError> {
         let run = self.exact(generation)?;
         if !state(&run.shared).takes_more() {
             let origin = Some("room");
-            return self
-                .prompt_from(generation, text, attached, origin, Some(message))
-                .map(|_| ());
+            self.prompt_from(generation, text, attached, origin, Some(message))?;
+            state(&run.shared).alone = command;
+            return Ok(());
         }
         // The program takes only words while it works.
-        if !attached.is_empty() {
+        if command || !attached.is_empty() {
             return Err(ManagerError::State);
         }
         if text.trim().is_empty() || text.len() > MAX_PROMPT_BYTES {

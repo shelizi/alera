@@ -165,6 +165,9 @@ mod management_action_requests;
 mod bot_chat_delivery;
 mod bot_wake_message;
 mod bot_wake_queue;
+mod room_commands;
+#[cfg(test)]
+mod room_commands_tests;
 mod room_delivery;
 #[cfg(test)]
 mod room_delivery_tests;

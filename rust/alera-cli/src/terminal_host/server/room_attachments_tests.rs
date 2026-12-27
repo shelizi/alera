@@ -114,7 +114,7 @@ async fn files_must_be_there_and_a_phone_names_no_place() {
     let page = from_phone(&mut fixture, "roomMessages", json!({})).await.unwrap();
     assert_eq!(page["messages"][0]["attachments"], shown);
     let rooms = from_phone(&mut fixture, "rooms", json!({})).await.unwrap();
-    assert_eq!(rooms["room"]["features"], json!(["attachments", "board"]));
+    assert_eq!(rooms["room"]["features"], json!(["attachments", "board", "commands"]));
     // A message without files is stored as before.
     let store = fixture.actor.runtime_store.clone();
     let id = sent["id"].as_str().unwrap();

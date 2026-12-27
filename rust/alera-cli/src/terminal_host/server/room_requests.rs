@@ -14,7 +14,7 @@ use serde_json::{json, Value};
 
 const MAX_PAGE: i64 = 60;
 /// What an app may offer. An older Host sends none of it.
-const FEATURES: &[&str] = &["attachments", "close", "reopen", "board"];
+const FEATURES: &[&str] = &["attachments", "close", "reopen", "board", "commands"];
 /// Decided at the computer only, so a phone is not told about it.
 pub(super) const DESKTOP_FEATURES: &[&str] = &["close", "reopen", "approvals"];
 /// What one verified instruction to an Agent may hold.
@@ -41,6 +41,7 @@ pub(super) fn is_room_request(method: &str) -> bool {
             | "managementAgent.closeRoomWorker"
             | "managementAgent.reopenRoomWorker"
             | "managementAgent.roomBoard"
+            | "managementAgent.roomCommands"
     )
 }
 
@@ -309,6 +310,7 @@ impl ServerActor {
                 self.room_board(request.project_id.as_deref().and_then(named))
                     .await
             }
+            "managementAgent.roomCommands" => self.room_commands(payload).await,
             _ => Err(HostError::format("Unknown room request.")),
         }
     }
