@@ -4,7 +4,7 @@ What the group chat gets next, and the contract between the Host and the apps. E
 
 ## What the Host offers
 
-`room.features` in the answer of `rooms` lists what this Host can do: `attachments`, `close`, `reopen`, `search`, `pins`, `approvals`, `board`, `commands`. A missing list means none. Phones get the same list without `close`, `reopen` and `approvals`, and the Host refuses these requests from a phone, as it already does for accepting results and stopping workers.
+`room.features` in the answer of `rooms` lists what this Host can do: `attachments`, `close`, `reopen`, `search`, `pins`, `approvals`, `board`, `commands`, `stopAnswer`, `changes`. A missing list means none. Phones get the same list without `close`, `reopen` and `approvals`, and the Host refuses these requests from a phone, as it already does for accepting results and stopping workers.
 
 All requests have the prefix `managementAgent.`.
 
@@ -17,11 +17,15 @@ All requests have the prefix `managementAgent.`.
 | `pinRoomMessage` | `messageId`, `pinned` | `{"saved":true}` |
 | `roomBoard` | `projectId` (optional) | `{"assignments":[…]}`, newest change first, at most 100 |
 | `roomCommands` | `botId` | `{"commands":[{"name","description","hint"}]}`, as in the status of a conversation, empty while the Agent of the Bot does not run |
+| `stopRoomAnswer` | `botId` | `{"stopped":bool}`, false when its Agent was not in a turn of the group chat |
+| `roomChangeDiff` | `messageId`, `path` | `{"diff","truncated"}`, a unified diff of one file |
 | `answerWorkerApproval` | `assignmentId`, `approvalId`, `allow` | `{"saved":true}` |
 
 `room.pins` holds the pinned messages, newest pin first, at most 20, each cut at 300 characters.
 
 An assignment, wherever it is returned, adds `updatedAt`, `reportedAt`, `endedAt`, `lastError`, `canClose`, `canReopen` and `approval`. On the board it also has `report`, cut at 300 characters. `approval` is null or `{"id","title","detail","since"}`. It exists only when the Host knows the whole request and can answer exactly that one. Otherwise an app offers only to open the Terminal.
+
+The message with a report has `changes` when the work changed files: `{"files":[{"path","added","removed"}],"more":n,"shared":bool}`, at most 50 files. The Host remembers the commit and the state of the changed files when the work starts, and compares when it reports. It stores the result, so a later change does not rewrite history. `shared` says that another Agent worked in the same worktree meanwhile, so not every change must come from this one.
 
 The event `roomNotice` tells about what no Agent status reports: `{"kind":"failed"|"lost"|"question","id","title","agentName","projectId","projectName","workspaceId","tabId","sessionId"}`. `question` is a choice a Bot put into the group chat.
 
@@ -42,6 +46,8 @@ The event `roomNotice` tells about what no Agent status reports: `{"kind":"faile
 - **Search**: a button in the header opens a field with filters for author, project and time. A result opens the message with what it belongs to.
 - **Pins**: `Pin Message` and `Unpin Message` in the menu of a message. The pins are one line above the messages that opens into a list.
 - **Attachments**: a button, paste and drop as in the chat of a Bot. Files of the computer are attached, what is dragged inside Alera writes its path.
+- **Stopping an answer**: while the lead writes, the send button of an empty composer stops it, as in the chat of a Bot. A row of a Bot in the working list has `Stop` too.
+- **Changed files**: a report shows the card with changed files that the chat of a Bot has after a turn. A file opens its difference below.
 - **Commands**: `/` at the start of a message lists the commands of whoever gets it, as in the chat of a Bot: of the lead when nobody is named, else of the named Bot.
 - **Sidebar**: a project dropped on the composer is chosen like with `#`. A worktree chooses its project, and is also the place to start when a new Agent is addressed. An Agent of the sidebar that can be written to becomes the recipient, and otherwise its project is chosen.
 - **First view**: the small window at the lower right opens with the group chat. Once the user chose another conversation, the last one is remembered, also after a restart. If it is gone, the group chat opens.
@@ -49,3 +55,9 @@ The event `roomNotice` tells about what no Agent status reports: `{"kind":"faile
 - **Scrolling**: someone who scrolled up keeps the exact place while messages arrive, live replies grow or a message above changes its height. Someone at the end stays at the end in all these cases. A button leads back to the end and says that there is something new.
 - **Message rail**: the group chat has the same rail for quick jumps at the right as the chat of a Bot, with the messages of the user.
 - **Selecting text**: on a computer a selection reaches across lines, paragraphs, lists and code of a message, and copying gives plain text with its line breaks.
+
+## One set of parts for both kinds of chat
+
+The chat of a Bot shows the history of an Agent with its tools and thoughts, the group chat shows messages of many. They keep their own controllers and stores, because their data differ. Everything the user sees and touches in the same way is one part used by both, in each app: the composer with its keys, commands, attachments, paste and drop, the list that keeps its place with the button to the latest message, the rail, selecting and copying, Markdown, the approval and the card of changed files. A part gets its data and callbacks from outside and knows neither kind of chat. The group chat adds the recipient, the project, the work and the board around these parts.
+
+A part is moved out of the chat of a Bot with its behavior and tests unchanged, never written a second time. The composer comes last, in a step of its own, once the parts above are merged.
