@@ -117,6 +117,40 @@ void main() {
     expect(open(), ['a']);
   });
 
+  test('a list of commits is not replaced and comes back after a reload', () {
+    const graph = WorkbenchDocument.commitGraph;
+    const history = WorkbenchDocument.historyOf('a');
+    const a = WorkbenchDocument(path: 'a');
+    const b = WorkbenchDocument(path: 'b');
+    WorkbenchPlace place() => .fromJson(jsonDecode(store.saved!));
+    final (controller, _) = load();
+    controller
+      ..openHost('host')
+      ..openWorkspace('workspace')
+      ..openDocument('workspace', a)
+      ..openDocument('workspace', graph)
+      ..openDocument('workspace', history)
+      ..openDocument('workspace', b)
+      ..openDocument('workspace', graph)
+      ..keepDocument(graph);
+    expect(place().documents, [a, graph, history, b]);
+    expect(place().document, graph);
+    expect(place().showDocument, isTrue);
+    expect({for (final open in place().documents) open.key}, hasLength(4));
+    expect([graph.isFile, history.isFile, a.isFile], [false, false, true]);
+
+    // Another workspace has its own tabs, and these are there on return.
+    controller.openWorkspace('other');
+    expect(place().documents, isEmpty);
+    controller.openWorkspace('workspace', documents: [a]);
+    expect(place().documents, [a, graph, history, b]);
+    controller
+      ..closeDocument(graph)
+      ..openWorkspace('other')
+      ..openWorkspace('workspace');
+    expect(place().documents, [a, history, b]);
+  });
+
   test('open files follow a rename and close when they are deleted', () {
     const file = WorkbenchDocument(path: 'lib/a');
     const changes = WorkbenchDocument(path: 'lib/a', area: .unstaged);

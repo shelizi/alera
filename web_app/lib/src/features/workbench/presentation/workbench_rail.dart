@@ -1,5 +1,6 @@
 import 'package:alera_mobile/remote_client.dart';
 import 'package:alera_web/src/app/theme/alera_web_tokens.dart';
+import 'package:alera_web/src/features/management/application/open_chats.dart';
 import 'package:alera_web/src/features/workbench/application/agent_activity.dart';
 import 'package:alera_web/src/features/workbench/application/workbench_layout_controller.dart';
 import 'package:alera_web/src/features/workbench/domain/workbench_layout.dart';
@@ -16,7 +17,9 @@ class const WorkbenchRail({
   required final VoidCallback onToggleSidebar,
   required final VoidCallback onCommandPalette,
   required final VoidCallback onSettings,
-  required final VoidCallback onHosts,
+
+  /// Shown in the middle while the sidebar is collapsed.
+  final Widget? projects,
 }) extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -68,8 +71,16 @@ class const WorkbenchRail({
                 children: [
                   const SizedBox(height: AleraTokens.space4),
                   page('Workspace', LucideIcons.layers, .workspace),
-                  page('Group Chat', LucideIcons.messagesSquare, .groupChat),
-                  page('Bots', LucideIcons.bot, .bots),
+                  button(
+                    'Group Chat',
+                    LucideIcons.messagesSquare,
+                    () => ref
+                        .read(openChatsProvider(runtimeId).notifier)
+                        .open(OpenChats.roomId),
+                    selected:
+                        ref.watch(shownChatProvider(runtimeId)) ==
+                        OpenChats.roomId,
+                  ),
                   Badge.count(
                     count: attention,
                     isLabelVisible: attention > 0,
@@ -77,12 +88,17 @@ class const WorkbenchRail({
                     textColor: AleraTokens.bg,
                     child: page('Global Agents', LucideIcons.bell, .agents),
                   ),
+                  page('Automations', LucideIcons.calendarClock, .automations),
+                  if (projects case final projects?) ...[
+                    const SizedBox(height: AleraTokens.space4),
+                    const Divider(height: 1, color: AleraTokens.borderSubtle),
+                    projects,
+                  ],
                 ],
               ),
             ),
           ),
           button('Command Palette', LucideIcons.keyboard, onCommandPalette),
-          button('My Hosts', LucideIcons.server, onHosts),
           button('Settings', LucideIcons.settings, onSettings),
           const SizedBox(height: AleraTokens.space4),
         ],

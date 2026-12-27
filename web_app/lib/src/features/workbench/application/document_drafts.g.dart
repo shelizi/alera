@@ -49,7 +49,7 @@ final class DocumentDraftsProvider
   }
 }
 
-String _$documentDraftsHash() => r'0dad31d943d7828664f2b62df28dd6d0681a3b8e';
+String _$documentDraftsHash() => r'b675bf2389195af3be39eb6d41c0818f1c91de3e';
 
 /// Unsaved edits. They outlive the editor, so that looking at a terminal or at
 /// another workspace does not lose them.

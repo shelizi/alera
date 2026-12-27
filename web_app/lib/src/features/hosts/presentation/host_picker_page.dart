@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:alera_mobile/remote_client.dart';
+import 'package:alera_web/src/app/localization/web_localizations.dart';
 import 'package:alera_web/src/app/prompt_dialogs.dart';
 import 'package:alera_web/src/features/account/application/web_account_controller.dart';
 import 'package:alera_web/src/features/account/application/web_account_session.dart';
@@ -124,11 +125,11 @@ class _HostPickerPageState extends ConsumerState<HostPickerPage> {
         : const <CloudDevice>[];
     return Scaffold(
       appBar: AppBar(
-        title: const Text('My Hosts'),
+        title: const Tr('My Hosts'),
         actions: [
           if (approved)
             IconButton(
-              tooltip: 'Manage Devices',
+              tooltip: context.tr('Manage Devices'),
               onPressed: () => unawaited(
                 Navigator.of(context).push<void>(
                   MaterialPageRoute(builder: (_) => const DevicesPage()),
@@ -141,13 +142,13 @@ class _HostPickerPageState extends ConsumerState<HostPickerPage> {
               ),
             ),
           IconButton(
-            tooltip: 'Refresh',
+            tooltip: context.tr('Refresh'),
             onPressed: _refresh,
             icon: const Icon(LucideIcons.refreshCw),
           ),
           TextButton(
             onPressed: () => unawaited(_signOut()),
-            child: const Text('Sign Out'),
+            child: const Tr('Sign Out'),
           ),
           const SizedBox(width: AleraTokens.space8),
         ],
@@ -158,21 +159,23 @@ class _HostPickerPageState extends ConsumerState<HostPickerPage> {
           const Center(child: CircularProgressIndicator()),
         AsyncValue(error: BrowserApprovalRequired()) => AleraEmptyState(
           icon: LucideIcons.shieldCheck,
-          title: 'Approve This Browser',
-          message:
-              'Alera on your desktop asks about it, and lists it in Settings > '
-              'Account > Devices. Compare the key fingerprint first.\n\n'
-              'Device ${session.identity.deviceId}\n'
-              '${session.identity.fingerprint}',
+          title: context.tr('Approve This Browser'),
+          message: context.tr(
+            'Alera on your desktop asks about it, and lists it in Settings > Account > Devices. Compare the key fingerprint first.\n\nDevice {deviceId}\n{fingerprint}',
+            {
+              'deviceId': session.identity.deviceId,
+              'fingerprint': session.identity.fingerprint,
+            },
+          ),
           action: FilledButton(
             onPressed: _refresh,
-            child: const Text('Check Again'),
+            child: const Tr('Check Again'),
           ),
         ),
         AsyncValue(error: final error?) => AleraEmptyState(
           icon: LucideIcons.triangleAlert,
-          message: '$error',
-          action: FilledButton(onPressed: _refresh, child: const Text('Retry')),
+          message: context.tr(errorText(error)),
+          action: FilledButton(onPressed: _refresh, child: const Tr('Retry')),
         ),
         AsyncValue(value: final hosts?)
             when hosts.isNotEmpty || offline.isNotEmpty =>
@@ -188,7 +191,7 @@ class _HostPickerPageState extends ConsumerState<HostPickerPage> {
                       child: ListTile(
                         leading: const Icon(LucideIcons.monitor),
                         title: Text(host.name),
-                        subtitle: const Text('Online'),
+                        subtitle: const Tr('Online'),
                         trailing: const AleraStatusDot(active: true),
                         onTap: () => _open(host),
                       ),
@@ -199,7 +202,7 @@ class _HostPickerPageState extends ConsumerState<HostPickerPage> {
                         enabled: false,
                         leading: const Icon(LucideIcons.monitorOff),
                         title: Text(host.name),
-                        subtitle: const Text('Offline'),
+                        subtitle: const Tr('Offline'),
                         trailing: const AleraStatusDot(active: false),
                       ),
                     ),
@@ -209,13 +212,10 @@ class _HostPickerPageState extends ConsumerState<HostPickerPage> {
           ),
         _ => AleraEmptyState(
           icon: LucideIcons.monitorOff,
-          message:
-              'No approved Host is online. Sign in on the desktop app, enable '
-              'the private cloud and turn on the mobile gateway.',
-          action: FilledButton(
-            onPressed: _refresh,
-            child: const Text('Refresh'),
+          message: context.tr(
+            'No approved Host is online. Sign in on the desktop app, enable the private cloud and turn on the mobile gateway.',
           ),
+          action: FilledButton(onPressed: _refresh, child: const Tr('Refresh')),
         ),
       },
     );

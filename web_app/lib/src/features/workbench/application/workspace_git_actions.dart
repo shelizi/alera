@@ -1,4 +1,5 @@
 import 'package:alera_mobile/remote_client.dart';
+import 'package:alera_web/src/app/page_state.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
 part 'workspace_git_actions.g.dart';
@@ -57,6 +58,25 @@ class const WorkspaceGitActions({
     await client.reviewWorkspaceGitIgnore(workspaceId, path),
   );
 
+  /// Discards one file after the other, as each is reviewed by the Host.
+  Future<void> discardAll(List<String> paths) => Future.forEach(paths, discard);
+
+  Future<MobileGitSyncState> _syncState() =>
+      client.loadWorkspaceGitSyncState(workspaceId);
+
+  /// Pushes what was just committed.
+  Future<void> push() async => sync(await _syncState(), .push);
+
+  /// Pulls and then pushes, as far as there is something to.
+  Future<void> syncBoth() async {
+    var state = await _syncState();
+    if ((state.behind ?? 0) > 0) {
+      await sync(state, .pull);
+      state = await _syncState();
+    }
+    if ((state.ahead ?? 0) > 0) await sync(state, .push);
+  }
+
   Future<void> sync(
     MobileGitSyncState observed,
     MobileGitSyncAction action,
@@ -83,11 +103,19 @@ MobileGitSyncTarget? syncTarget(MobileGitSyncState state) {
   );
 }
 
-/// The message being written, kept while other workspaces are shown.
+/// The message being written, kept while other workspaces are shown and across
+/// a reload.
 @Riverpod(keepAlive: true)
 class CommitMessage extends _$CommitMessage {
   @override
-  String build(String runtimeId, String workspaceId) => '';
+  String build(String runtimeId, String workspaceId) {
+    final store = ref.watch(pageStateStoreProvider);
+    final key = 'commit/$runtimeId/$workspaceId';
+    listenSelf(
+      (_, message) => store.write(key, message.isEmpty ? null : message),
+    );
+    return store.restore(key, (message) => message as String) ?? '';
+  }
 
   void write(String message) => state = message;
 }

@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:alera_web/src/app/page_state.dart';
 import 'package:alera_web/src/features/workbench/domain/moved_path.dart';
 import 'package:alera_web/src/features/workbench/domain/workbench_place.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
@@ -29,19 +30,33 @@ class WorkbenchPlaceController extends _$WorkbenchPlaceController {
     if (state?.runtimeId != runtimeId) _go(.new(runtimeId: runtimeId));
   }
 
-  /// [documents] are the files there that still hold unsaved edits.
+  static String _documentsKey(String runtimeId, String workspaceId) =>
+      'documents/$runtimeId/$workspaceId';
+
+  /// Brings back what was open there. [documents] are the files that still hold
+  /// unsaved edits.
   void openWorkspace(
     String workspaceId, {
     List<WorkbenchDocument> documents = const [],
   }) {
     final place = state;
     if (place == null || place.workspaceId == workspaceId) return;
+    final before = ref
+        .read(pageStateStoreProvider)
+        .restore(
+          _documentsKey(place.runtimeId, workspaceId),
+          (value) => [
+            for (final open in value as List<Object?>)
+              WorkbenchDocument.fromJson(open! as Map<String, Object?>),
+          ],
+        );
+    final open = {...?before, ...documents}.toList();
     _go(
       .new(
         runtimeId: place.runtimeId,
         workspaceId: workspaceId,
-        documents: documents,
-        document: documents.lastOrNull,
+        documents: open,
+        document: open.lastOrNull,
       ),
     );
   }
@@ -62,7 +77,8 @@ class WorkbenchPlaceController extends _$WorkbenchPlaceController {
   }
 
   /// Browsing replaces the file shown last, as a preview tab does, unless
-  /// [keepCurrent] says it is being edited.
+  /// [keepCurrent] says it has to stay. A list of commits neither replaces a
+  /// file nor is replaced by one.
   void openDocument(
     String workspaceId,
     WorkbenchDocument document, {
@@ -75,7 +91,10 @@ class WorkbenchPlaceController extends _$WorkbenchPlaceController {
       final current = place.document == null
           ? -1
           : documents.indexOf(place.document!);
-      if (keepCurrent || current < 0) {
+      if (keepCurrent ||
+          current < 0 ||
+          document.history ||
+          documents[current].history) {
         documents.add(document);
       } else {
         documents[current] = document;
@@ -89,6 +108,34 @@ class WorkbenchPlaceController extends _$WorkbenchPlaceController {
         documents: documents,
         document: document,
         showDocument: true,
+      ),
+    );
+  }
+
+  /// Lets the tab of [document] stay when another file is opened.
+  void keepDocument(WorkbenchDocument document) {
+    final place = state;
+    if (place == null) return;
+    _go(
+      .new(
+        runtimeId: place.runtimeId,
+        workspaceId: place.workspaceId,
+        tabId: place.tabId,
+        documents: [
+          for (final open in place.documents)
+            open == document && !open.history
+                ? .new(
+                    path: open.path,
+                    area: open.area,
+                    commit: open.commit,
+                    baseCommit: open.baseCommit,
+                    line: open.line,
+                    kept: true,
+                  )
+                : open,
+        ],
+        document: place.document,
+        showDocument: place.showDocument,
       ),
     );
   }
@@ -126,7 +173,10 @@ class WorkbenchPlaceController extends _$WorkbenchPlaceController {
     }
     if (to == null) return;
     WorkbenchDocument moved(WorkbenchDocument open) => open.isFile
-        ? .new(path: movedPath(open.path, from, to) ?? open.path)
+        ? .new(
+            path: movedPath(open.path, from, to) ?? open.path,
+            kept: open.kept,
+          )
         : open;
     final current = place.document;
     _go(
@@ -148,5 +198,19 @@ class WorkbenchPlaceController extends _$WorkbenchPlaceController {
     ref
         .read(workbenchPlaceStoreProvider)
         .write(place == null ? null : jsonEncode(place.toJson()));
+    if (place case WorkbenchPlace(
+      :final runtimeId,
+      :final workspaceId?,
+      :final documents,
+    )) {
+      ref
+          .read(pageStateStoreProvider)
+          .write(
+            _documentsKey(runtimeId, workspaceId),
+            documents.isEmpty
+                ? null
+                : [for (final document in documents) document.toJson()],
+          );
+    }
   }
 }

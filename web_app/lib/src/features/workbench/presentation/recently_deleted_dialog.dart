@@ -1,4 +1,5 @@
 import 'package:alera_mobile/remote_client.dart';
+import 'package:alera_web/src/app/localization/web_localizations.dart';
 import 'package:alera_web/src/app/date_text.dart';
 import 'package:alera_web/src/app/prompt_dialogs.dart';
 import 'package:alera_web/src/features/workbench/application/workspace_file_actions.dart';
@@ -40,7 +41,7 @@ class _RecentlyDeletedDialogState extends State<RecentlyDeletedDialog> {
 
   @override
   Widget build(BuildContext context) => AlertDialog(
-    title: const Text('Recently Deleted'),
+    title: const Tr('Recently Deleted'),
     content: SizedBox(
       width: _width,
       height: _height,
@@ -48,10 +49,10 @@ class _RecentlyDeletedDialogState extends State<RecentlyDeletedDialog> {
         future: _items,
         builder: (context, snapshot) => switch (snapshot) {
           AsyncSnapshot(error: final error?) => AleraEmptyState(
-            message: '$error',
+            message: context.tr(errorText(error)),
           ),
           AsyncSnapshot(data: final items?) when items.isEmpty =>
-            const AleraEmptyState(message: 'Nothing was deleted here.'),
+            AleraEmptyState(message: context.tr('Nothing was deleted here.')),
           AsyncSnapshot(data: final items?) => ListView.builder(
             itemCount: items.length,
             itemBuilder: (_, index) => _row(context, items[index]),
@@ -63,7 +64,7 @@ class _RecentlyDeletedDialogState extends State<RecentlyDeletedDialog> {
     actions: [
       TextButton(
         onPressed: () => Navigator.of(context).pop(),
-        child: const Text('Close'),
+        child: const Tr('Close'),
       ),
     ],
   );
@@ -82,7 +83,7 @@ class _RecentlyDeletedDialogState extends State<RecentlyDeletedDialog> {
       subtitle: Text(dateTimeText(context, time)),
       trailing: TextButton(
         onPressed: _restoring ? null : () => _restore(item),
-        child: const Text('Restore'),
+        child: const Tr('Restore'),
       ),
     );
   }

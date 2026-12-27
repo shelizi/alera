@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:alera_web/src/app/localization/web_localizations.dart';
 import 'package:alera_mobile/remote_client.dart';
 import 'package:alera_web/src/app/prompt_dialogs.dart';
 import 'package:alera_web/src/app/theme/alera_web_tokens.dart';
@@ -14,6 +15,9 @@ class const PaletteEntry({
   required final IconData icon,
   required final VoidCallback onSelected,
   final String detail = '',
+
+  /// Finds the entry as well, but is not shown.
+  final String keywords = '',
 
   /// Its keyboard shortcut.
   final String? shortcut,
@@ -31,7 +35,9 @@ List<PaletteEntry> matchingEntries(List<PaletteEntry> entries, String query) {
     final title = entry.title.toLowerCase();
     if (words.every(title.contains)) {
       byTitle.add(entry);
-    } else if (words.every('$title ${entry.detail}'.toLowerCase().contains)) {
+    } else if (words.every(
+      '$title ${entry.detail} ${entry.keywords}'.toLowerCase().contains,
+    )) {
       byDetail.add(entry);
     }
   }
@@ -164,7 +170,9 @@ class _PaletteState extends ConsumerState<_Palette> {
                 padding: const EdgeInsets.all(AleraTokens.space8),
                 child: TextField(
                   autofocus: true,
-                  decoration: InputDecoration(hintText: widget.hint),
+                  decoration: InputDecoration(
+                    hintText: context.tr(widget.hint),
+                  ),
                   onChanged: _searchLater,
                   onSubmitted: (_) {
                     if (_entries.isNotEmpty) _run(_entries[_selected]);
@@ -180,9 +188,9 @@ class _PaletteState extends ConsumerState<_Palette> {
               Expanded(
                 child: switch (results) {
                   AsyncValue(isLoading: false, error: final error?) =>
-                    AleraEmptyState(message: errorText(error)),
+                    AleraEmptyState(message: context.tr(errorText(error))),
                   _ when _entries.isEmpty && !results.isLoading =>
-                    AleraEmptyState(message: widget.empty),
+                    AleraEmptyState(message: context.tr(widget.empty)),
                   _ => ListView.builder(
                     controller: _scroll,
                     itemExtent: _rowHeight,

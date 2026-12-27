@@ -1,4 +1,5 @@
 import 'package:alera_mobile/remote_client.dart';
+import 'package:alera_web/src/app/localization/web_localizations.dart';
 import 'package:alera_web/src/app/theme/alera_web_tokens.dart';
 import 'package:alera_web/src/features/workbench/presentation/icon_action.dart';
 import 'package:flutter/material.dart';
@@ -108,8 +109,8 @@ class _TerminalSearchBarState extends State<TerminalSearchBar> {
                   child: TextField(
                     controller: _query,
                     focusNode: _focus,
-                    decoration: const InputDecoration(
-                      hintText: 'Find in terminal',
+                    decoration: InputDecoration(
+                      hintText: context.tr('Find in terminal'),
                     ),
                     onChanged: (_) => _find(),
                   ),
@@ -119,8 +120,8 @@ class _TerminalSearchBarState extends State<TerminalSearchBar> {
                 _query.text.isEmpty
                     ? ''
                     : _matches.isEmpty
-                    ? 'No results'
-                    : '${_current + 1} of ${_matches.length}',
+                    ? context.tr('No results')
+                    : '${_current + 1}/${_matches.length}',
                 style: Theme.of(context).textTheme.bodySmall,
               ),
               IconAction(

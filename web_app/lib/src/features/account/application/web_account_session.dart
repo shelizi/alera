@@ -36,6 +36,7 @@ class WebAccountSession._(
     required WebSessionStore store,
     required String login,
     required String password,
+    bool remember = false,
   }) async {
     Future<WebAccountSession> open(BrowserDeviceIdentity identity) async => ._(
       api,
@@ -63,11 +64,12 @@ class WebAccountSession._(
       session._end();
       rethrow;
     }
-    session._save();
+    session._save(remember: remember);
     return session;
   }
 
-  /// Resumes the session saved before a reload. Needs no request: the first
+  /// Resumes the session saved before a reload or remembered from the last
+  /// visit. Needs no request: the first
   /// one refreshes the tokens if they have expired meanwhile.
   static Future<WebAccountSession?> restore({
     required HttpAleraCloudApi api,
@@ -91,10 +93,11 @@ class WebAccountSession._(
     return null;
   }
 
-  void _save() {
+  void _save({bool? remember}) {
     if (_ended.isCompleted) return;
     _store.save(
       jsonEncode({'deviceId': identity.deviceId, 'session': _current.toJson()}),
+      remember: remember,
     );
   }
 

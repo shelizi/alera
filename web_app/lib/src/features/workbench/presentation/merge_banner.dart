@@ -1,4 +1,5 @@
 import 'package:alera_mobile/remote_client.dart';
+import 'package:alera_web/src/app/localization/web_localizations.dart';
 import 'package:flutter/material.dart';
 
 /// Says that a merge is not finished, and finishes or aborts it.
@@ -19,20 +20,22 @@ class const MergeBanner({
       children: [
         Text(
           state.conflicts.isEmpty
-              ? 'A merge is waiting to be finished.'
-              : 'A merge has conflicts. Resolve and stage these files:\n'
-                    '${state.conflicts.join('\n')}',
+              ? context.tr('A merge is waiting to be finished.')
+              : context.tr(
+                  'A merge has conflicts. Resolve and stage these files:\n{files}',
+                  {'files': state.conflicts.join('\n')},
+                ),
         ),
         Row(
           spacing: AleraTokens.space8,
           children: [
             FilledButton(
               onPressed: enabled ? onFinish : null,
-              child: const Text('Finish Merge'),
+              child: const Tr('Finish Merge'),
             ),
             TextButton(
               onPressed: enabled ? onAbort : null,
-              child: const Text('Abort Merge'),
+              child: const Tr('Abort Merge'),
             ),
           ],
         ),

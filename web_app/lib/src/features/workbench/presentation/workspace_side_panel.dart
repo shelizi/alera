@@ -5,7 +5,6 @@ import 'package:alera_web/src/features/workbench/domain/workbench_place.dart';
 import 'package:alera_web/src/features/workbench/presentation/content_search_panel.dart';
 import 'package:alera_web/src/features/workbench/presentation/file_tree_panel.dart';
 import 'package:alera_web/src/features/workbench/presentation/git_changes_panel.dart';
-import 'package:alera_web/src/features/workbench/presentation/history_panel.dart';
 import 'package:alera_web/src/features/workbench/presentation/icon_action.dart';
 import 'package:alera_web/src/features/workbench/presentation/pull_requests_panel.dart';
 import 'package:flutter/material.dart';
@@ -15,7 +14,6 @@ IconData panelIcon(WorkbenchPanel panel) => switch (panel) {
   .explorer => LucideIcons.files,
   .search => LucideIcons.search,
   .sourceControl => LucideIcons.gitBranch,
-  .history => LucideIcons.history,
   .pullRequests => LucideIcons.gitPullRequest,
 };
 
@@ -24,11 +22,10 @@ List<WorkbenchPanel> availablePanels(MobileRuntimeClient? client) => [
   .explorer,
   if (client?.supportsWorkspaceContentCursor ?? false) .search,
   .sourceControl,
-  .history,
   if (client?.supportsWorkspaceGitHostedReview ?? false) .pullRequests,
 ];
 
-/// Files, search, changes and history of the selected workspace, chosen with
+/// Files, search and Source Control of the selected workspace, chosen with
 /// the icons at the top.
 class const WorkspaceSidePanel({
   super.key,
@@ -121,6 +118,7 @@ class _WorkspaceSidePanelState extends State<WorkspaceSidePanel> {
         onOpen: onOpen,
       ),
       .search => ContentSearchPanel(
+        shown: widget.panel == panel,
         runtimeId: runtimeId,
         workspaceId: workspace.id,
         onOpen: onOpen,
@@ -128,11 +126,6 @@ class _WorkspaceSidePanelState extends State<WorkspaceSidePanel> {
       .sourceControl => GitChangesPanel(
         runtimeId: runtimeId,
         workspace: workspace,
-        onOpen: onOpen,
-      ),
-      .history => HistoryPanel(
-        runtimeId: runtimeId,
-        workspaceId: workspace.id,
         onOpen: onOpen,
       ),
       .pullRequests => PullRequestsPanel(

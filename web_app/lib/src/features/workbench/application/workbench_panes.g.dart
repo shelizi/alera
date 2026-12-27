@@ -8,15 +8,18 @@ part of 'workbench_panes.dart';
 
 // GENERATED CODE - DO NOT MODIFY BY HAND
 // ignore_for_file: type=lint, type=warning
-/// The splits of one workspace, kept until the page is reloaded.
+/// The splits of one workspace and the tabs in them. A reload brings
+/// them back.
 
 @ProviderFor(WorkbenchPanes)
 final workbenchPanesProvider = WorkbenchPanesFamily._();
 
-/// The splits of one workspace, kept until the page is reloaded.
+/// The splits of one workspace and the tabs in them. A reload brings
+/// them back.
 final class WorkbenchPanesProvider
     extends $NotifierProvider<WorkbenchPanes, PaneLayout> {
-  /// The splits of one workspace, kept until the page is reloaded.
+  /// The splits of one workspace and the tabs in them. A reload brings
+  /// them back.
   WorkbenchPanesProvider._({
     required WorkbenchPanesFamily super.from,
     required (String, String) super.argument,
@@ -61,9 +64,10 @@ final class WorkbenchPanesProvider
   }
 }
 
-String _$workbenchPanesHash() => r'8035ab322751bca270f3cfceda9774dafb18a8e0';
+String _$workbenchPanesHash() => r'd64fb21e6432d7f221dbdfb2702ce8225451e0da';
 
-/// The splits of one workspace, kept until the page is reloaded.
+/// The splits of one workspace and the tabs in them. A reload brings
+/// them back.
 
 final class WorkbenchPanesFamily extends $Family
     with
@@ -83,7 +87,8 @@ final class WorkbenchPanesFamily extends $Family
         isAutoDispose: false,
       );
 
-  /// The splits of one workspace, kept until the page is reloaded.
+  /// The splits of one workspace and the tabs in them. A reload brings
+  /// them back.
 
   WorkbenchPanesProvider call(String runtimeId, String workspaceId) =>
       WorkbenchPanesProvider._(argument: (runtimeId, workspaceId), from: this);
@@ -92,7 +97,8 @@ final class WorkbenchPanesFamily extends $Family
   String toString() => r'workbenchPanesProvider';
 }
 
-/// The splits of one workspace, kept until the page is reloaded.
+/// The splits of one workspace and the tabs in them. A reload brings
+/// them back.
 
 abstract class _$WorkbenchPanes extends $Notifier<PaneLayout> {
   late final _$args = ref.$arg as (String, String);

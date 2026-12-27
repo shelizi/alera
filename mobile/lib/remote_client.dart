@@ -2,6 +2,7 @@
 /// encrypted relay transport, runtime RPC client and the common theme.
 library;
 
+export 'package:alera_mobile/src/app/localization/mobile_locale.dart';
 export 'package:alera_mobile/src/app/theme/alera_theme.dart';
 export 'package:alera_mobile/src/app/theme/alera_tokens.dart';
 export 'package:alera_mobile/src/design_system/feedback/alera_empty_state.dart';
@@ -12,7 +13,11 @@ export 'package:alera_mobile/src/features/accounts/domain/cloud_device.dart';
 export 'package:alera_mobile/src/features/accounts/infra/alera_cloud_api.dart';
 export 'package:alera_mobile/src/features/accounts/infra/device_key_proof.dart';
 export 'package:alera_mobile/src/features/projects/domain/project_management_models.dart';
+export 'package:alera_mobile/src/features/quotas/domain/quota_settings.dart'
+    show quotaProviderLabels;
 export 'package:alera_mobile/src/features/quotas/domain/quota_snapshot.dart';
+export 'package:alera_mobile/src/features/quotas/presentation/quota_display_labels.dart';
+export 'package:alera_mobile/src/features/quotas/presentation/quota_ordering.dart';
 export 'package:alera_mobile/src/features/runtime/domain/agent_profile_summary.dart';
 export 'package:alera_mobile/src/features/runtime/domain/connection_attempt.dart';
 export 'package:alera_mobile/src/features/runtime/domain/host_reachability.dart';
@@ -37,19 +42,22 @@ export 'package:alera_mobile/src/features/runtime/infra/relay_crypto.dart';
 export 'package:alera_mobile/src/features/settings/domain/portable_host_settings.dart';
 export 'package:alera_mobile/src/features/workbench/application/deferred_workspace_setup_launcher.dart';
 export 'package:alera_mobile/src/features/workbench/application/mobile_agent_activity_ledger.dart';
+export 'package:alera_mobile/src/features/workbench/application/mobile_agent_activity_sort.dart';
 export 'package:alera_mobile/src/features/workbench/application/mobile_agent_feed_rows.dart';
 export 'package:alera_mobile/src/features/workbench/application/mobile_git_graph.dart';
 export 'package:alera_mobile/src/features/workbench/application/mobile_list_refresh_gate.dart';
+export 'package:alera_mobile/src/features/workbench/application/mobile_manual_sidebar_order.dart';
 export 'package:alera_mobile/src/features/workbench/application/mobile_workspace_change_observer.dart';
 export 'package:alera_mobile/src/features/workbench/application/mobile_workspace_filename.dart';
-export 'package:alera_mobile/src/features/workbench/application/mobile_workspace_rows.dart';
 export 'package:alera_mobile/src/features/workbench/application/mobile_workspace_syntax.dart';
 export 'package:alera_mobile/src/features/workbench/application/mobile_workspace_text_preview.dart';
+export 'package:alera_mobile/src/features/workbench/application/mobile_workspace_text_replace.dart';
+export 'package:alera_mobile/src/features/workbench/application/mobile_workspace_text_search.dart';
 export 'package:alera_mobile/src/features/workbench/application/workspace_agent_run_groups.dart';
 export 'package:alera_mobile/src/features/workbench/application/workspace_listing_tree.dart';
 export 'package:alera_mobile/src/features/workbench/domain/mobile_view_prefs.dart';
 export 'package:alera_mobile/src/features/workbench/presentation/agent_identity_icon.dart';
 export 'package:alera_mobile/src/features/workbench/presentation/agent_run_state_indicator.dart';
 export 'package:alera_mobile/src/features/workbench/presentation/mobile_git_graph_gutter.dart';
-export 'package:alera_mobile/src/features/workbench/presentation/mobile_git_patch_view.dart';
+export 'package:alera_mobile/src/features/workbench/presentation/mobile_workspace_code_field.dart';
 export 'package:alera_mobile/src/features/workbench/presentation/mobile_workspace_syntax_controller.dart';

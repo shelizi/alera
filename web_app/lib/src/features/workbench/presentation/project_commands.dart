@@ -1,4 +1,5 @@
 import 'package:alera_mobile/remote_client.dart';
+import 'package:alera_web/src/app/localization/web_localizations.dart';
 import 'package:alera_web/src/app/context_menu.dart';
 import 'package:alera_web/src/app/prompt_dialogs.dart';
 import 'package:alera_web/src/features/workbench/application/host_connection.dart';
@@ -47,12 +48,15 @@ class const ProjectCommands(final WorkspaceCommands workspaces) {
       if (!_context.mounted) return;
       final confirmed = await confirmAction(
         _context,
-        title: 'Remove ${project.name}?',
-        message:
-            'Alera forgets this project with its ${preview.workspaceCount} '
-            'workspaces and ${preview.tabCount} tabs, and stops '
-            '${preview.activeSessionCount} running terminals. '
-            'The files on the Host are kept.',
+        title: _context.tr('Remove {project}?', {'project': project.name}),
+        message: _context.tr(
+          'Alera forgets this project with its {workspaces} workspaces and {tabs} tabs, and stops {terminals} running terminals. The files on the Host are kept.',
+          {
+            'workspaces': preview.workspaceCount,
+            'tabs': preview.tabCount,
+            'terminals': preview.activeSessionCount,
+          },
+        ),
         action: 'Remove',
       );
       if (!confirmed || !_context.mounted) return;
@@ -73,26 +77,25 @@ class const ProjectCommands(final WorkspaceCommands workspaces) {
   }
 
   List<MenuEntry> menu(ProjectSummary project) => [
-    if (workspaces.canChange && project.supportsLinkedWorkspaces)
-      .new(
-        label: 'New Workspace',
-        icon: LucideIcons.plus,
-        onSelected: () => workspaces.create(project),
-      ),
     if (canAdd)
       .new(
         label: 'Rename',
         icon: LucideIcons.pencil,
         onSelected: () => rename(project),
       ),
+    if (workspaces.canChange)
+      .new(
+        label: 'New Workspace',
+        icon: LucideIcons.plus,
+        onSelected: project.supportsLinkedWorkspaces
+            ? () => workspaces.create(project)
+            : null,
+      ),
     if (workspaces.canChange && _client.supportsWorkspaceSidebarParity)
       .new(
         label: 'Sleep Project',
         icon: LucideIcons.moon,
-        onSelected: () => workspaces.sleep(
-          workspaces.catalog.workspacesOf(project.id),
-          project.name,
-        ),
+        onSelected: () => workspaces.sleepProject(project),
       ),
     if (canAdd) ...[
       MenuEntry.divider,

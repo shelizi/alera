@@ -1,4 +1,5 @@
 import 'package:alera_mobile/remote_client.dart';
+import 'package:alera_web/src/app/localization/web_localizations.dart';
 import 'package:alera_web/src/app/theme/alera_web_tokens.dart';
 import 'package:flutter/material.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
@@ -22,7 +23,7 @@ class const ChoiceDialog<T>({
 
   @override
   Widget build(BuildContext context) => AlertDialog(
-    title: Text(title),
+    title: Tr(title),
     content: SizedBox(
       width: AleraWebTokens.dialogWidth,
       child: ConstrainedBox(
@@ -33,18 +34,18 @@ class const ChoiceDialog<T>({
             if (message case final message?)
               Padding(
                 padding: const EdgeInsets.only(bottom: AleraTokens.space12),
-                child: Text(message),
+                child: Tr(message),
               ),
-            if (choices.isEmpty) const Text('There is nothing to choose from.'),
+            if (choices.isEmpty) const Tr('There is nothing to choose from.'),
             for (final choice in choices)
               ListTile(
                 contentPadding: const EdgeInsets.symmetric(
                   horizontal: AleraTokens.space8,
                 ),
-                title: Text(choice.label, overflow: .ellipsis),
+                title: Tr(choice.label, overflow: .ellipsis),
                 subtitle: choice.detail == null
                     ? null
-                    : Text(choice.detail!, overflow: .ellipsis),
+                    : Tr(choice.detail!, overflow: .ellipsis),
                 trailing: current != null && choice.value == current
                     ? const Icon(LucideIcons.check, size: AleraTokens.space16)
                     : null,
@@ -57,7 +58,7 @@ class const ChoiceDialog<T>({
     actions: [
       TextButton(
         onPressed: () => Navigator.of(context).pop(),
-        child: const Text('Cancel'),
+        child: const Tr('Cancel'),
       ),
     ],
   );

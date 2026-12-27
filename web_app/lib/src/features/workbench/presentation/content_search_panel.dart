@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:alera_mobile/remote_client.dart';
+import 'package:alera_web/src/app/localization/web_localizations.dart';
 import 'package:alera_web/src/features/workbench/domain/workbench_place.dart';
 import 'package:alera_web/src/features/workbench/presentation/content_search_results.dart';
 import 'package:alera_web/src/features/workbench/presentation/icon_action.dart';
@@ -12,13 +13,16 @@ class const ContentSearchPanel({
   super.key,
   required final String runtimeId,
   required final String workspaceId,
+
+  /// Whether it is the panel on view, which puts the cursor in its field.
+  required final bool shown,
   required final ValueChanged<WorkbenchDocument> onOpen,
 }) extends StatefulWidget {
   @override
-  State<ContentSearchPanel> createState() => ContentSearchPanelState();
+  State<ContentSearchPanel> createState() => _ContentSearchPanelState();
 }
 
-class ContentSearchPanelState extends State<ContentSearchPanel> {
+class _ContentSearchPanelState extends State<ContentSearchPanel> {
   static const _typingPause = Duration(milliseconds: 250);
 
   final _search = TextEditingController();
@@ -27,8 +31,22 @@ class ContentSearchPanelState extends State<ContentSearchPanel> {
   String _query = '';
   bool _matchCase = false;
 
-  /// Puts the cursor in the search field.
-  void focus() => _focus.requestFocus();
+  @override
+  void initState() {
+    super.initState();
+    _focusField();
+  }
+
+  @override
+  void didUpdateWidget(ContentSearchPanel old) {
+    super.didUpdateWidget(old);
+    if (widget.shown && !old.shown) _focusField();
+  }
+
+  /// Autofocus would leave the focus in the terminal.
+  void _focusField() => WidgetsBinding.instance.addPostFrameCallback((_) {
+    if (mounted) _focus.requestFocus();
+  });
 
   @override
   void dispose() {
@@ -56,9 +74,10 @@ class ContentSearchPanelState extends State<ContentSearchPanel> {
               child: TextField(
                 controller: _search,
                 focusNode: _focus,
-                autofocus: true,
                 onChanged: _searchLater,
-                decoration: const InputDecoration(hintText: 'Find in files'),
+                decoration: InputDecoration(
+                  hintText: context.tr('Find in files'),
+                ),
               ),
             ),
             IconAction(
@@ -73,9 +92,11 @@ class ContentSearchPanelState extends State<ContentSearchPanel> {
       const Divider(height: 1, color: AleraTokens.borderSubtle),
       Expanded(
         child: _query.isEmpty
-            ? const AleraEmptyState(
+            ? AleraEmptyState(
                 icon: LucideIcons.search,
-                message: 'Search the text of all files in this workspace.',
+                message: context.tr(
+                  'Search the text of all files in this workspace.',
+                ),
               )
             : ContentSearchResults(
                 runtimeId: widget.runtimeId,

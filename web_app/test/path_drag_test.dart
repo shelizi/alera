@@ -1,0 +1,129 @@
+import 'dart:convert';
+
+import 'package:alera_mobile/remote_client.dart';
+import 'package:alera_web/src/features/workbench/application/terminal_transfer.dart';
+import 'package:alera_web/src/features/workbench/domain/terminal_path.dart';
+import 'package:alera_web/src/features/workbench/presentation/path_drag.dart';
+import 'package:alera_web/src/features/workbench/presentation/terminal_pane.dart';
+import 'package:flutter/gestures.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+class _Client extends Fake implements MobileRuntimeClient {
+  final written = StringBuffer();
+
+  @override
+  Stream<MobileTerminalOutputEvent> get terminalOutput => const .empty();
+
+  @override
+  Future<MobileTerminalSession> attachTerminal(
+    String tabId, {
+    int? cols,
+    int? rows,
+  }) async => MobileTerminalSession(
+    tab: .new(
+      id: tabId,
+      workspaceId: 'workspace',
+      kind: 'terminal',
+      title: 'Terminal',
+      payload: const {},
+    ),
+    attachment: const .new(
+      sessionId: 'session',
+      created: false,
+      running: true,
+      snapshot: [],
+    ),
+  );
+
+  @override
+  Future<void> writeTerminal(
+    String sessionId,
+    List<int> bytes, {
+    bool bracketedPaste = false,
+    bool deferredEnter = false,
+  }) async => written.write(utf8.decode(bytes));
+
+  @override
+  Future<void> resizeTerminal(String sessionId, int cols, int rows) async {}
+
+  @override
+  Future<void> detachTerminal(String sessionId) async {}
+}
+
+class _Transfer extends Fake implements TerminalTransfer {
+  @override
+  void Function() receive({
+    required bool Function() isCurrent,
+    required bool Function() acceptsPaste,
+    required void Function(String text) onText,
+    required void Function(List<LocalFile> files) onFiles,
+  }) => () {};
+}
+
+void main() {
+  test('paths are quoted only when they have to be', () {
+    expect(pathForTerminal('lib/main.dart'), 'lib/main.dart ');
+    expect(pathForTerminal("my dir/it's.txt"), r"'my dir/it'\''s.txt' ");
+    expect(pathForTerminal('a\nb'), 'ab ');
+    expect(pathForTerminal('\n'), '');
+  });
+
+  testWidgets('a path dropped on a terminal is typed there', (tester) async {
+    final client = _Client();
+    var focused = 0;
+    var taps = 0;
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [terminalTransferProvider.overrideWithValue(_Transfer())],
+        child: MaterialApp(
+          home: Scaffold(
+            body: Row(
+              children: [
+                SizedBox(
+                  width: 200,
+                  child: PathDraggable(
+                    path: 'docs/my notes.md',
+                    child: ListTile(
+                      title: const Text('notes'),
+                      onTap: () => taps++,
+                    ),
+                  ),
+                ),
+                Expanded(
+                  child: TerminalPane(
+                    client: client,
+                    tabId: 'tab',
+                    focused: false,
+                    onFocus: () => focused++,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pump(const Duration(milliseconds: 100));
+
+    // A hand that shakes while clicking still clicks.
+    final start = tester.getCenter(find.text('notes'));
+    var mouse = await tester.startGesture(start, kind: PointerDeviceKind.mouse);
+    await mouse.moveBy(const Offset(6, 0));
+    await mouse.up();
+    await tester.pump();
+    expect(taps, 1);
+    expect(client.written.toString(), isEmpty);
+
+    mouse = await tester.startGesture(start, kind: PointerDeviceKind.mouse);
+    await mouse.moveBy(const Offset(40, 0));
+    await tester.pump();
+    await mouse.moveTo(tester.getCenter(find.byType(TerminalPane)));
+    await tester.pump();
+    await mouse.up();
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(client.written.toString(), "'docs/my notes.md' ");
+    expect((focused, taps), (1, 1));
+  });
+}

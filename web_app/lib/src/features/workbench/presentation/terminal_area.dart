@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:alera_mobile/remote_client.dart';
+import 'package:alera_web/src/app/localization/web_localizations.dart';
 import 'package:alera_web/src/app/context_menu.dart';
 import 'package:alera_web/src/app/prompt_dialogs.dart';
 import 'package:alera_web/src/app/theme/alera_web_tokens.dart';
@@ -14,16 +15,20 @@ import 'package:alera_web/src/features/workbench/application/workbench_place_con
 import 'package:alera_web/src/features/workbench/domain/pane_layout.dart';
 import 'package:alera_web/src/features/workbench/domain/tab_order.dart';
 import 'package:alera_web/src/features/workbench/domain/workbench_command.dart';
+import 'package:alera_web/src/features/workbench/domain/workbench_place.dart';
 import 'package:alera_web/src/features/workbench/presentation/agent_read_receipt.dart';
 import 'package:alera_web/src/features/workbench/presentation/document_pane.dart';
 import 'package:alera_web/src/features/workbench/presentation/icon_action.dart';
 import 'package:alera_web/src/features/workbench/presentation/new_tab_button.dart';
 import 'package:alera_web/src/features/workbench/presentation/pane_view.dart';
+import 'package:alera_web/src/features/workbench/presentation/split_glyph.dart';
 import 'package:alera_web/src/features/workbench/presentation/tab_strip.dart';
 import 'package:alera_web/src/features/workbench/presentation/terminal_pane.dart';
 import 'package:alera_web/src/features/workbench/presentation/workbench_shortcuts.dart';
 import 'package:alera_web/src/features/workbench/presentation/workbench_tab_chip.dart';
+import 'package:alera_web/src/features/workbench/presentation/workbench_tab_menu.dart';
 import 'package:alera_web/src/features/workbench/presentation/workspace_tab_commands.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
@@ -34,6 +39,7 @@ class const TerminalArea({
   required final MobileRuntimeClient client,
   required final String runtimeId,
   required final String workspaceId,
+  required final ValueChanged<WorkbenchDocument> onOpenDocument,
 
   /// False while another page covers the terminals.
   required final bool onScreen,
@@ -65,25 +71,28 @@ class TerminalAreaState extends ConsumerState<TerminalArea> {
     workspaceId: widget.workspaceId,
   );
 
-  /// What the focused pane shows. Without a choice that is the first tab no
-  /// other pane shows.
-  WorkbenchTab? get _current {
-    final chosen = WorkbenchItem.of(ref.read(workbenchPlaceControllerProvider));
-    return _tabs.where((tab) => tab.item == chosen).firstOrNull ??
-        _hidden.firstOrNull;
-  }
+  /// The last tab that was clicked, to tell a double click.
+  (String, DateTime)? _clicked;
 
-  /// The tabs that no unfocused pane shows.
-  Iterable<WorkbenchTab> get _hidden {
+  List<WorkbenchItem> get _items => [for (final tab in _tabs) tab.item];
+
+  List<WorkbenchTab> _tabsOf(int pane) {
     final panes = ref.read(_panesProvider);
-    return _tabs.where((tab) => panes.showing(tab.item) == null);
+    return [
+      for (final tab in _tabs)
+        if (panes.paneOf(tab.item) == pane) tab,
+    ];
   }
 
-  /// Makes a tab that is only shown by default the chosen one, so that the
-  /// panes can remember it.
-  void _settle() {
-    if (_current case final current?) _panes.open(current.item);
+  /// What a pane shows: the tab chosen there, or else its first.
+  WorkbenchTab? _shownIn(int pane) {
+    final chosen = ref.read(_panesProvider).shownIn(pane);
+    final tabs = _tabsOf(pane);
+    return tabs.where((tab) => tab.item == chosen).firstOrNull ??
+        tabs.firstOrNull;
   }
+
+  WorkbenchTab? get _current => _shownIn(ref.read(_panesProvider).focused);
 
   Future<void> _run(Future<void> Function() action) async {
     if (_busy) return;
@@ -100,42 +109,97 @@ class TerminalAreaState extends ConsumerState<TerminalArea> {
     }
   }
 
-  /// Opens a new tab in the focused pane, or in a new one at a [side] of it.
-  Future<void> _create(Future<String> Function() create, {PaneSide? side}) =>
-      _run(() async {
-        final tabId = await create();
-        if (!mounted) return;
-        // Until it is in the list, the new pane would find nothing to show.
-        ref.invalidate(_tabsProvider);
-        await ref.read(_tabsProvider.future);
-        if (!mounted) return;
-        if (side == null) return _panes.open(.terminal(tabId));
-        _settle();
-        _panes.put(.terminal(tabId), side: side);
-      });
+  void _focusPane(int pane) {
+    if (pane == ref.read(_panesProvider).focused) return;
+    _showFirst(pane);
+  }
 
-  void _split(PaneSide side) =>
-      unawaited(_create(_commands.createTerminal, side: side));
+  /// Goes to [pane], also when the tab chosen there is gone.
+  void _showFirst(int pane) => switch (_shownIn(pane)) {
+    final tab? => _panes.open(tab.item),
+    null => _panes.focus(pane),
+  };
+
+  /// A second click soon after the first keeps a file that the next one would
+  /// replace. Waiting for it would delay every single click.
+  void _select(WorkbenchTab tab) {
+    _panes.open(tab.item);
+    final now = DateTime.now();
+    if (_clicked case (final key, final at)
+        when key == tab.key && now.difference(at) <= kDoubleTapTimeout) {
+      _keep(tab);
+    }
+    _clicked = (tab.key, now);
+  }
+
+  void _keep(WorkbenchTab tab) {
+    if (tab.item.document case final document?) {
+      ref
+          .read(workbenchPlaceControllerProvider.notifier)
+          .keepDocument(document);
+    }
+  }
+
+  /// Opens a new tab in [pane], or in a new one at a [side] of it.
+  Future<void> _create(
+    Future<String> Function() create, {
+    int? pane,
+    PaneSide? side,
+  }) => _run(() async {
+    final tabId = await create();
+    if (!mounted) return;
+    // Until it is in the list, the new pane would find nothing to show.
+    ref.invalidate(_tabsProvider);
+    final terminals = await ref.read(_tabsProvider.future);
+    if (!mounted) return;
+    _panes.put(
+      .terminal(tabId),
+      pane: pane,
+      side: side,
+      items: {..._items, for (final tab in terminals) .terminal(tab.id)},
+    );
+  });
+
+  void _split(PaneSide side, [int? pane]) =>
+      unawaited(_create(_commands.createTerminal, pane: pane, side: side));
 
   Future<void> _close(List<WorkbenchTab> tabs) async {
     if (tabs.isEmpty || _busy || !await _commands.confirmClose(tabs)) return;
+    final closed = <String>{};
+    final pane = ref.read(_panesProvider).focused;
     await _run(() async {
-      for (final tab in tabs) {
-        final panes = ref.read(_panesProvider);
-        final pane =
-            panes.showing(tab.item)?.id ??
-            (tab.key == _current?.key ? panes.focused : null);
-        await _commands.close(tab);
-        if (!mounted) return;
-        if (pane != null) _panes.close(pane);
+      try {
+        for (final tab in tabs) {
+          await _commands.close(tab);
+          closed.add(tab.key);
+          if (!mounted) return;
+        }
+      } finally {
+        if (mounted) _forget(closed, pane);
       }
     });
+  }
+
+  /// Stays in [pane], unless that went away with its last tab.
+  void _forget(Set<String> closed, int pane) {
+    setState(() {
+      _tabs = [
+        for (final tab in _tabs)
+          if (!closed.contains(tab.key)) tab,
+      ];
+    });
+    _panes.tidy(_items);
+    final panes = ref.read(_panesProvider);
+    final stays = panes.leaves.any((leaf) => leaf.id == pane);
+    _showFirst(stays ? pane : panes.focused);
   }
 
   Future<void> _rename(WorkspaceTabSummary tab) async {
     final name = await askName(
       context,
-      title: 'Rename Tab',
+      title: 'Change Terminal Title',
+      action: 'Change Title',
+      label: 'Terminal Title',
       current: tab.displayTitle,
     );
     if (name == null || !mounted) return;
@@ -145,14 +209,16 @@ class TerminalAreaState extends ConsumerState<TerminalArea> {
   void _step(int by) {
     final current = _current;
     if (current == null) return;
-    final index = _tabs.indexWhere((tab) => tab.key == current.key);
-    _panes.open(_tabs[(index + by) % _tabs.length].item);
+    final tabs = _tabsOf(ref.read(_panesProvider).focused);
+    final index = tabs.indexWhere((tab) => tab.key == current.key);
+    _panes.open(tabs[(index + by) % tabs.length].item);
   }
 
   /// What the keyboard and the command palette can do here right now.
   WorkbenchCommands commands() {
     final panes = ref.read(_panesProvider);
     final current = _current;
+    final tabs = _tabsOf(panes.focused);
     final terminal = _terminals[current?.terminal?.id]?.currentState;
     return {
       if (!_busy) ...{
@@ -165,102 +231,49 @@ class TerminalAreaState extends ConsumerState<TerminalArea> {
       },
       .findInTerminal: ?terminal?.search,
       if (panes.isSplit) .closeSplit: () => _panes.close(),
-      if (_tabs.length > 1) ...{
+      if (tabs.length > 1) ...{
         .nextTab: () => _step(1),
         .previousTab: () => _step(-1),
       },
       for (final (index, command) in WorkbenchCommand.tabNumbers.indexed)
-        if (index < _tabs.length) command: () => _panes.open(_tabs[index].item),
-      if (_tabs.isNotEmpty) .goToLastTab: () => _panes.open(_tabs.last.item),
+        if (index < tabs.length) command: () => _panes.open(tabs[index].item),
+      if (tabs.isNotEmpty) .goToLastTab: () => _panes.open(tabs.last.item),
     };
   }
 
-  void _reorder(WorkbenchTab moved, WorkbenchTab target) => ref
-      .read(workbenchLayoutControllerProvider.notifier)
-      .orderTabs(
-        widget.workspaceId,
-        moveTab([for (final tab in _tabs) tab.key], moved.key, target.key),
-      );
-
-  void _drop(WorkbenchTab tab, int pane, PaneSide? side) {
-    _settle();
-    _panes.put(
-      tab.item,
-      pane: pane,
-      side: side,
-      spare: _hidden
-          .where((other) => other.key != tab.key && other.key != _current?.key)
-          .firstOrNull
-          ?.item,
-    );
+  /// A tab was dropped between the tabs of [pane].
+  void _place(WorkbenchTab moved, int pane, int gap) {
+    ref
+        .read(workbenchLayoutControllerProvider.notifier)
+        .orderTabs(
+          widget.workspaceId,
+          moveTab(
+            [for (final tab in _tabs) tab.key],
+            moved.key,
+            group: [for (final tab in _tabsOf(pane)) tab.key],
+            gap: gap,
+          ),
+        );
+    if (ref.read(_panesProvider).paneOf(moved.item) != pane) {
+      _panes.put(moved.item, pane: pane, items: _items);
+    }
   }
 
-  List<MenuEntry> _menu(WorkbenchTab tab) {
-    final index = _tabs.indexWhere((other) => other.key == tab.key);
-    final others = [
-      for (final other in _tabs)
-        if (other.key != tab.key && !other.pinned) other,
-    ];
-    final right = [
-      for (final other in _tabs.skip(index + 1))
-        if (!other.pinned) other,
-    ];
-    final terminal = tab.terminal;
-    final canSplit = !_busy && ref.read(_panesProvider).canSplit;
-    return [
-      for (final (side, icon) in const [
-        (PaneSide.right, LucideIcons.panelRight),
-        (PaneSide.down, LucideIcons.panelBottom),
-        (PaneSide.left, LucideIcons.panelLeft),
-        (PaneSide.up, LucideIcons.panelTop),
-      ])
-        .new(
-          label: side.label,
-          icon: icon,
-          onSelected: canSplit
-              ? () {
-                  _panes.open(tab.item);
-                  _split(side);
-                }
-              : null,
-        ),
-      MenuEntry.divider,
-      if (terminal != null) ...[
-        if (widget.client.supportsTabPin && terminal.canPin)
-          .new(
-            label: tab.pinned ? 'Unpin Tab' : 'Pin Tab',
-            icon: tab.pinned ? LucideIcons.pinOff : LucideIcons.pin,
-            onSelected: () => unawaited(
-              _run(
-                () => widget.client.setObservedTabPinned(terminal, !tab.pinned),
-              ),
-            ),
-          ),
-        if (widget.client.supportsTabRename)
-          .new(
-            label: 'Rename',
-            icon: LucideIcons.pencil,
-            onSelected: () => unawaited(_rename(terminal)),
-          ),
-        MenuEntry.divider,
-      ],
-      .new(
-        label: 'Close',
-        icon: LucideIcons.x,
-        onSelected: () => unawaited(_close([tab])),
-      ),
-      .new(
-        label: 'Close Others',
-        icon: LucideIcons.copyX,
-        onSelected: others.isEmpty ? null : () => unawaited(_close(others)),
-      ),
-      .new(
-        label: 'Close Tabs to the Right',
-        icon: LucideIcons.panelRightClose,
-        onSelected: right.isEmpty ? null : () => unawaited(_close(right)),
-      ),
-    ];
-  }
+  List<MenuEntry> _menu(WorkbenchTab tab, int pane) => workbenchTabMenu(
+    tab: tab,
+    group: _tabsOf(pane),
+    client: widget.client,
+    onSplit: !_busy && ref.read(_panesProvider).canSplit
+        ? (side) => _split(side, pane)
+        : null,
+    onKeep: () => _keep(tab),
+    onPin: (terminal) => unawaited(
+      _run(() => widget.client.setObservedTabPinned(terminal, !tab.pinned)),
+    ),
+    onRename: (terminal) => unawaited(_rename(terminal)),
+    onHistory: (path) => widget.onOpenDocument(.historyOf(path)),
+    onClose: (tabs) => unawaited(_close(tabs)),
+  );
 
   /// Every tab in the order they are drawn.
   List<WorkbenchTab> _arranged(List<WorkspaceTabSummary> terminals) {
@@ -275,8 +288,9 @@ class TerminalAreaState extends ConsumerState<TerminalArea> {
     };
     final activity = ref.watch(agentActivityProvider(widget.runtimeId)).value;
     final drafts = ref.watch(documentDraftsProvider);
-    final documents =
-        ref.watch(workbenchPlaceControllerProvider)?.documents ?? const [];
+    final place = ref.watch(workbenchPlaceControllerProvider);
+    bool modified(WorkbenchDocument open) =>
+        open.isFile && (drafts[_commands.keyOf(open)]?.modified ?? false);
     return arrangeTabs(
       [
         for (final tab in terminals)
@@ -284,24 +298,29 @@ class TerminalAreaState extends ConsumerState<TerminalArea> {
             key: tab.id,
             item: .terminal(tab.id),
             title: tab.displayTitle,
-            tooltip: tab.displayTitle,
             pinned: tab.isPinned,
             terminal: tab,
-            agent: agents[tab.id],
-            unread: activity?[tab.id]?.unread ?? false,
+            agent: switch (agents[tab.id]) {
+              final agent? => .of(agent, activity),
+              null => null,
+            },
           ),
-        for (final open in documents)
+        for (final open in place?.documents ?? const <WorkbenchDocument>[])
           WorkbenchTab(
             key: open.key,
             item: .document(open),
-            title:
-                open.isFile &&
-                    (drafts[_commands.keyOf(open)]?.modified ?? false)
-                ? '${open.name} *'
-                : open.name,
-            tooltip: open.path,
+            title: switch (open) {
+              _ when open.isCommitGraph => context.tr('Commit Graph'),
+              _ when open.history => context.tr('History: {file}', {
+                'file': open.path,
+              }),
+              _ => modified(open) ? '${open.name} *' : open.name,
+            },
             pinned: false,
-            icon: open.isFile ? LucideIcons.fileText : LucideIcons.fileDiff,
+            preview:
+                open == place?.document &&
+                !open.kept &&
+                !drafts.containsKey(_commands.keyOf(open)),
           ),
       ],
       saved:
@@ -322,116 +341,113 @@ class TerminalAreaState extends ConsumerState<TerminalArea> {
     final items = terminals.value;
     if (items == null) {
       return terminals.hasError
-          ? AleraEmptyState(message: errorText(terminals.error!))
+          ? AleraEmptyState(message: context.tr(errorText(terminals.error!)))
           : const Center(child: CircularProgressIndicator());
     }
     _tabs = _arranged(items);
     final panes = ref.watch(_panesProvider);
-    final current = _current;
     final ids = {for (final tab in items) tab.id};
     _terminals.removeWhere((id, _) => !ids.contains(id));
-    return Column(
-      crossAxisAlignment: .stretch,
-      children: [
-        Container(
-          height: AleraWebTokens.headerHeight,
-          color: AleraTokens.surfaceVariant,
-          child: Row(
-            children: [
-              Flexible(
-                child: TabStrip(
-                  selected: current?.key,
-                  tabs: [
-                    for (final tab in _tabs)
-                      (
-                        tab.key,
-                        WorkbenchTabChip(
-                          tab: tab,
-                          active: tab.key == current?.key,
-                          visible: panes.showing(tab.item) != null,
-                          onSelect: () => _panes.open(tab.item),
-                          onClose: _busy
-                              ? null
-                              : () => unawaited(_close([tab])),
-                          onContextMenu: (position) => unawaited(
-                            showContextMenu(context, position, _menu(tab)),
-                          ),
-                          onDrop: (moved) => _reorder(moved, tab),
-                        ),
-                      ),
-                  ],
-                ),
-              ),
-              NewTabButton(
-                runtimeId: widget.runtimeId,
-                enabled: !_busy,
-                onTerminal: () => unawaited(_create(_commands.createTerminal)),
-                onAgent: (choice) =>
-                    unawaited(_create(() => _commands.createAgent(choice))),
-              ),
-              if (current?.terminal != null &&
-                  widget.client.supportsPromptFileUpload)
-                IconAction(
-                  tooltip: 'Attach Files',
-                  icon: LucideIcons.paperclip,
-                  onPressed: ref.read(terminalTransferProvider).pick,
-                ),
-              if (panes.isSplit)
-                IconAction(
-                  tooltip: 'Close Split',
-                  icon: LucideIcons.squareX,
-                  onPressed: () => _panes.close(),
-                ),
-            ],
-          ),
-        ),
-        const Divider(height: 1, color: AleraTokens.borderSubtle),
-        Expanded(
-          child: PaneView(
-            layout: panes,
-            onFocus: (pane) {
-              if (pane == panes.focused) return;
-              _settle();
-              _panes.focus(pane);
-            },
-            onResize: _panes.resize,
-            onDrop: _drop,
-            builder: (leaf) => _pane(
-              leaf,
-              leaf.id == panes.focused
-                  ? current
-                  : _tabs
-                        .where(
-                          (tab) =>
-                              tab.item == leaf.item && tab.key != current?.key,
-                        )
-                        .firstOrNull,
-              focused: leaf.id == panes.focused,
+    // Tabs can also be closed on the desktop or in another window.
+    if (!_busy && panes.leaves.any((leaf) => _tabsOf(leaf.id).isEmpty)) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && !_busy && ref.read(_panesProvider).isSplit) {
+          _panes.tidy(_items);
+        }
+      });
+    }
+    return PaneView(
+      layout: panes,
+      count: (pane) => _tabsOf(pane).length,
+      onFocus: _focusPane,
+      onResize: _panes.resize,
+      onDrop: (tab, pane, side) =>
+          _panes.put(tab.item, pane: pane, side: side, items: _items),
+      builder: (leaf) {
+        final shown = _shownIn(leaf.id);
+        return Column(
+          crossAxisAlignment: .stretch,
+          children: [
+            _strip(panes, leaf.id, shown),
+            const Divider(height: 1, color: AleraTokens.borderSubtle),
+            Expanded(
+              child: _pane(leaf, shown, focused: leaf.id == panes.focused),
             ),
-          ),
-        ),
-      ],
+          ],
+        );
+      },
     );
   }
+
+  Widget _strip(PaneLayout panes, int pane, WorkbenchTab? shown) => TabStrip(
+    tabs: _tabsOf(pane),
+    active: shown?.key,
+    onDrop: (tab, gap) => _place(tab, pane, gap),
+    chip: (tab) => WorkbenchTabChip(
+      tab: tab,
+      active: tab.key == shown?.key,
+      onSelect: () => _select(tab),
+      onClose: _busy ? null : () => unawaited(_close([tab])),
+      onContextMenu: (position) =>
+          unawaited(showContextMenu(context, position, _menu(tab, pane))),
+    ),
+    newTab: NewTabButton(
+      runtimeId: widget.runtimeId,
+      enabled: !_busy,
+      onTerminal: () =>
+          unawaited(_create(_commands.createTerminal, pane: pane)),
+      onAgent: (choice) =>
+          unawaited(_create(() => _commands.createAgent(choice), pane: pane)),
+    ),
+    actions: [
+      Builder(
+        builder: (button) => IconAction(
+          tooltip: 'Pane Actions',
+          icon: LucideIcons.ellipsis,
+          size: AleraWebTokens.stripButtonSize,
+          onPressed: () => unawaited(
+            showMenuBelow(button, [
+              if (shown?.terminal != null &&
+                  widget.client.supportsPromptFileUpload) ...[
+                .new(
+                  label: 'Attach Files to Prompt',
+                  icon: LucideIcons.paperclip,
+                  onSelected: ref.read(terminalTransferProvider).pick,
+                ),
+                MenuEntry.divider,
+              ],
+              ...splitEntries(
+                const [.right, .down, .left, .up],
+                !_busy && shown != null && panes.canSplit
+                    ? (side) => _split(side, pane)
+                    : null,
+              ),
+              if (panes.isSplit) ...[
+                MenuEntry.divider,
+                .new(
+                  label: 'Close Split',
+                  icon: LucideIcons.squareX,
+                  onSelected: () => _panes.close(pane),
+                ),
+              ],
+            ]),
+          ),
+        ),
+      ),
+    ],
+  );
 
   Widget _pane(PaneLeaf leaf, WorkbenchTab? tab, {required bool focused}) {
     if (tab == null) {
       return AleraEmptyState(
         icon: LucideIcons.squareTerminal,
-        message: _tabs.isEmpty
-            ? 'This workspace has no terminals yet.'
-            : 'Drag a tab here.',
-        action: _tabs.isEmpty
-            ? FilledButton(
-                onPressed: _busy
-                    ? null
-                    : () => unawaited(_create(_commands.createTerminal)),
-                child: const Text('New Terminal'),
-              )
-            : OutlinedButton(
-                onPressed: () => _panes.close(leaf.id),
-                child: const Text('Close Split'),
-              ),
+        message: context.tr('This workspace has no terminals yet.'),
+        action: FilledButton(
+          onPressed: _busy
+              ? null
+              : () => unawaited(_create(_commands.createTerminal)),
+          child: const Tr('New Terminal'),
+        ),
       );
     }
     if (tab.item.document case final document?) {
@@ -440,6 +456,7 @@ class TerminalAreaState extends ConsumerState<TerminalArea> {
         runtimeId: widget.runtimeId,
         workspaceId: widget.workspaceId,
         document: document,
+        onOpen: widget.onOpenDocument,
       );
     }
     return AgentReadReceipt(
@@ -451,6 +468,7 @@ class TerminalAreaState extends ConsumerState<TerminalArea> {
         client: widget.client,
         tabId: tab.key,
         focused: focused && widget.onScreen,
+        onFocus: () => _focusPane(leaf.id),
       ),
     );
   }

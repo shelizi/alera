@@ -42,8 +42,10 @@ export 'src/management_empty_chat.dart' show ManagementChatIdentity;
 export 'src/management_room_view.dart';
 export 'src/management_rooms_controller.dart';
 export 'src/management_suggestions.dart' show ManagementSuggestion;
+export 'src/management_markdown.dart' show ManagementMarkdown;
 export 'src/management_localizations.dart'
     show
+        managementLocaleIndex,
         ManagementText,
         ManagementSystemLocale,
         ManagementLocaleScope,

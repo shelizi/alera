@@ -42,17 +42,61 @@ class const WorkspaceMerge({
             : 'Commit, stash or discard the changes in this workspace first.',
       );
     }
-    final result = await client.integrateWorkspaceGit(
-      state,
+    return _finished(
+      await client.integrateWorkspaceGit(
+        state,
+        action,
+        MobileGitIntegrationTarget(
+          action: action,
+          oid: branch.oid,
+          label: branch.name,
+          branchName: branch.name,
+          remote: branch.remote,
+        ).payload(),
+      ),
+    );
+  }
+
+  /// Applies, reverts or resets to [commit]. A merge commit is compared with
+  /// its first parent.
+  Future<String?> replay(
+    MobileGitIntegrationAction action,
+    MobileWorkspaceGitCommit commit, {
+    MobileGitResetMode? resetMode,
+  }) async => _finished(
+    await client.integrateWorkspaceGit(
+      await client.loadWorkspaceGitIntegration(workspaceId),
       action,
       MobileGitIntegrationTarget(
         action: action,
-        oid: branch.oid,
-        label: branch.name,
-        branchName: branch.name,
-        remote: branch.remote,
-      ).payload(),
-    );
+        oid: commit.id,
+        label: commit.summary,
+        parents: commit.parents,
+      ).payload(
+        mainline:
+            commit.parents.length > 1 &&
+                (action == .cherryPick || action == .revert)
+            ? 1
+            : null,
+        resetMode: resetMode,
+      ),
+    ),
+  );
+
+  /// Creates a branch or a tag called [name] at [commit].
+  Future<void> name(
+    MobileGitIntegrationAction action,
+    MobileWorkspaceGitCommit commit,
+    String name,
+  ) async => _finished(
+    await client.integrateWorkspaceGit(
+      await client.loadWorkspaceGitIntegration(workspaceId),
+      action,
+      {'targetOid': commit.id, 'name': name},
+    ),
+  );
+
+  String? _finished(MobileGitIntegrationState result) {
     return switch (result.outcome) {
       'completed' => null,
       'conflict' =>

@@ -1,6 +1,9 @@
 import 'package:alera_mobile/remote_client.dart';
+import 'package:alera_web/src/app/localization/web_localizations.dart';
+import 'package:alera_web/src/app/prompt_dialogs.dart';
 import 'package:alera_web/src/features/workbench/application/workspace_content_search.dart';
 import 'package:alera_web/src/features/workbench/domain/workbench_place.dart';
+import 'package:alera_web/src/features/workbench/presentation/path_drag.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -24,11 +27,11 @@ class const ContentSearchResults({
       ),
     );
     if (matches.error case final error? when !matches.isLoading) {
-      return AleraEmptyState(message: '$error');
+      return AleraEmptyState(message: context.tr(errorText(error)));
     }
     final found = matches.value ?? const ContentSearchMatches();
     if (!found.searching && found.hits.isEmpty) {
-      return const AleraEmptyState(message: 'No matching text.');
+      return AleraEmptyState(message: context.tr('No matching text.'));
     }
     final rows = [
       for (final (index, hit) in found.hits.indexed) ...[
@@ -45,7 +48,7 @@ class const ContentSearchResults({
         if (found.limited)
           const Padding(
             padding: EdgeInsets.all(AleraTokens.space8),
-            child: Text('Only the first matches are shown.'),
+            child: Tr('Only the first matches are shown.'),
           ),
         Expanded(
           child: ListView.builder(
@@ -67,10 +70,13 @@ class const ContentSearchResults({
       AleraTokens.space12,
       0,
     ),
-    child: Text(
-      hit.relativePath,
-      style: Theme.of(context).textTheme.labelMedium
-          ?.copyWith(color: AleraTokens.foregroundMuted),
+    child: PathDraggable(
+      path: hit.relativePath,
+      child: Text(
+        hit.relativePath,
+        style: Theme.of(context).textTheme.labelMedium
+            ?.copyWith(color: AleraTokens.foregroundMuted),
+      ),
     ),
   );
 

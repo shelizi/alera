@@ -1,4 +1,5 @@
 import 'package:alera_mobile/remote_client.dart';
+import 'package:alera_web/src/app/localization/web_localizations.dart';
 import 'package:flutter/material.dart';
 
 /// The small square icon button of the workbench's headers and rows.
@@ -15,7 +16,7 @@ class const IconAction({
   Widget build(BuildContext context) => SizedBox.square(
     dimension: size,
     child: IconButton(
-      tooltip: tooltip,
+      tooltip: context.tr(tooltip),
       padding: EdgeInsets.zero,
       isSelected: selected,
       style: IconButton.styleFrom(

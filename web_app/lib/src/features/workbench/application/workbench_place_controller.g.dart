@@ -94,7 +94,7 @@ final class WorkbenchPlaceControllerProvider
 }
 
 String _$workbenchPlaceControllerHash() =>
-    r'6a1d723c7c20f9dc5d4bdd8fe97e889ebda7e008';
+    r'ae9814f0ca3e034fb01f3704930cc203dcb88f1d';
 
 abstract class _$WorkbenchPlaceController extends $Notifier<WorkbenchPlace?> {
   WorkbenchPlace? build();

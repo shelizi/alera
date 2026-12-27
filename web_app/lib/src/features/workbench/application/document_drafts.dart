@@ -1,4 +1,5 @@
 import 'package:alera_mobile/remote_client.dart';
+import 'package:alera_web/src/app/page_state.dart';
 import 'package:alera_web/src/features/account/application/web_account_controller.dart';
 import 'package:alera_web/src/features/workbench/application/host_connection.dart';
 import 'package:alera_web/src/features/workbench/domain/moved_path.dart';
@@ -42,6 +43,24 @@ class const DocumentDraft({
     text: '',
   );
 
+  factory fromJson(Map<String, Object?> json) => DocumentDraft(
+    original: json['original']! as String,
+    originalSha256: json['sha256']! as String,
+    format: .new(
+      lineBreak: json['lineBreak']! as String,
+      byteOrderMark: json['byteOrderMark'] == true,
+    ),
+    text: json['text']! as String,
+  );
+
+  Map<String, Object?> toJson() => {
+    'original': original,
+    'sha256': originalSha256,
+    'lineBreak': format.lineBreak,
+    'byteOrderMark': format.byteOrderMark,
+    'text': text,
+  };
+
   bool get modified => text != original;
 
   DocumentDraft withText(String text) => DocumentDraft(
@@ -63,7 +82,39 @@ class DocumentDrafts extends _$DocumentDrafts {
     ref.listen(webAccountControllerProvider, (_, session) {
       if (session == null) state = const {};
     });
-    return const {};
+    return ref.watch(pageStateStoreProvider).restore(_kept, (saved) {
+          return {
+            for (final draft in (saved as List).cast<Map<String, Object?>>())
+              (
+                runtimeId: draft['runtimeId']! as String,
+                workspaceId: draft['workspaceId']! as String,
+                path: draft['path']! as String,
+              ): DocumentDraft.fromJson(
+                draft,
+              ),
+          };
+        }) ??
+        const {};
+  }
+
+  static const _kept = 'drafts';
+
+  /// Lets a reload bring the unsaved edits back. Files can be large, so this is
+  /// done when the page goes away and not with every key.
+  void keepForReload() {
+    final drafts = [
+      for (final MapEntry(:key, :value) in state.entries)
+        if (value.modified)
+          {
+            'runtimeId': key.runtimeId,
+            'workspaceId': key.workspaceId,
+            'path': key.path,
+            ...value.toJson(),
+          },
+    ];
+    ref
+        .read(pageStateStoreProvider)
+        .write(_kept, drafts.isEmpty ? null : drafts);
   }
 
   bool get hasUnsaved => state.values.any((draft) => draft.modified);

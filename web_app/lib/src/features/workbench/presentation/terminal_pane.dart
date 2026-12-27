@@ -1,11 +1,14 @@
 import 'dart:async';
 
 import 'package:alera_mobile/remote_client.dart';
+import 'package:alera_web/src/app/localization/web_localizations.dart';
 import 'package:alera_web/src/app/prompt_dialogs.dart';
 import 'package:alera_web/src/features/workbench/application/terminal_transfer.dart';
 import 'package:alera_web/src/features/workbench/application/web_terminal_session.dart';
+import 'package:alera_web/src/features/workbench/domain/terminal_path.dart';
 import 'package:alera_web/src/features/workbench/presentation/terminal_search_bar.dart';
 import 'package:alera_web/src/features/workbench/presentation/workbench_shortcuts.dart';
+import 'package:alera_web/src/features/workbench/presentation/path_drag.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -20,6 +23,9 @@ class const TerminalPane({
   /// Whether this is the pane the user works in. Takes the keyboard when it
   /// becomes that.
   required final bool focused,
+
+  /// Makes this the pane the user works in.
+  required final VoidCallback onFocus,
 }) extends ConsumerStatefulWidget {
   @override
   ConsumerState<TerminalPane> createState() => TerminalPaneState();
@@ -76,6 +82,13 @@ class TerminalPaneState extends ConsumerState<TerminalPane> {
 
   void _closeSearch() {
     setState(() => _searching = false);
+    _focus.requestFocus();
+  }
+
+  /// Types a path dragged here, leaving Enter to the user.
+  void _dropPath(String path) {
+    widget.onFocus();
+    _session.terminal.paste(pathForTerminal(path));
     _focus.requestFocus();
   }
 
@@ -141,28 +154,31 @@ class TerminalPaneState extends ConsumerState<TerminalPane> {
       // Mounting the view states its size, which must wait for the replay.
       .attaching => const Center(child: CircularProgressIndicator()),
       .failed => AleraEmptyState(
-        message: '${_session.error}',
+        message: context.tr(errorText(_session.error!)),
         action: FilledButton(
           onPressed: () => setState(() {
             _session.dispose();
             _session = _open();
           }),
-          child: const Text('Reconnect'),
+          child: const Tr('Reconnect'),
         ),
       ),
       .ready => Stack(
         fit: .expand,
         children: [
-          TerminalView(
-            _session.terminal,
-            focusNode: _focus,
-            controller: _controller,
-            scrollController: _scroll,
-            onKeyEvent: _onKey,
-            padding: const EdgeInsets.all(AleraTokens.space8),
-            textStyle: const TerminalStyle(
-              fontFamily: AleraTokens.monoFontFamily,
-              fontSize: _fontSize,
+          PathDropArea(
+            onDrop: _dropPath,
+            child: TerminalView(
+              _session.terminal,
+              focusNode: _focus,
+              controller: _controller,
+              scrollController: _scroll,
+              onKeyEvent: _onKey,
+              padding: const EdgeInsets.all(AleraTokens.space8),
+              textStyle: const TerminalStyle(
+                fontFamily: AleraTokens.monoFontFamily,
+                fontSize: _fontSize,
+              ),
             ),
           ),
           if (_searching)

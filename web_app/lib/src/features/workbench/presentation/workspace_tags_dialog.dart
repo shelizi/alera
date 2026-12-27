@@ -1,4 +1,5 @@
 import 'package:alera_mobile/remote_client.dart';
+import 'package:alera_web/src/app/localization/web_localizations.dart';
 import 'package:alera_web/src/app/prompt_dialogs.dart';
 import 'package:alera_web/src/app/theme/alera_web_tokens.dart';
 import 'package:flutter/material.dart';
@@ -56,7 +57,9 @@ class _WorkspaceTagsDialogState extends State<WorkspaceTagsDialog> {
 
   @override
   Widget build(BuildContext context) => AlertDialog(
-    title: Text('Tags of ${widget.workspace.name}'),
+    title: Text(
+      context.tr('Tags of {workspace}', {'workspace': widget.workspace.name}),
+    ),
     content: SizedBox(
       width: AleraWebTokens.dialogWidth,
       child: Column(
@@ -81,7 +84,7 @@ class _WorkspaceTagsDialogState extends State<WorkspaceTagsDialog> {
           TextField(
             controller: _name,
             enabled: !_busy,
-            decoration: const InputDecoration(labelText: 'New Tag'),
+            decoration: InputDecoration(labelText: context.tr('New Tag')),
             onSubmitted: (_) => _create(),
           ),
         ],
@@ -90,9 +93,9 @@ class _WorkspaceTagsDialogState extends State<WorkspaceTagsDialog> {
     actions: [
       TextButton(
         onPressed: () => Navigator.of(context).pop(),
-        child: const Text('Cancel'),
+        child: const Tr('Cancel'),
       ),
-      FilledButton(onPressed: _busy ? null : _save, child: const Text('Save')),
+      FilledButton(onPressed: _busy ? null : _save, child: const Tr('Save')),
     ],
   );
 }

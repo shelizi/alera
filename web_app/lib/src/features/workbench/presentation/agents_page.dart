@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:alera_mobile/remote_client.dart';
+import 'package:alera_web/src/app/localization/web_localizations.dart';
 import 'package:alera_web/src/app/context_menu.dart';
 import 'package:alera_web/src/app/prompt_dialogs.dart';
 import 'package:alera_web/src/app/theme/alera_web_tokens.dart';
@@ -75,7 +76,7 @@ class _AgentsPageState extends ConsumerState<AgentsPage> {
           color: AleraTokens.surfaceVariant,
           padding: const EdgeInsets.symmetric(horizontal: AleraTokens.space16),
           alignment: .centerLeft,
-          child: Text(
+          child: Tr(
             'Global Agents',
             style: Theme.of(context).textTheme.titleSmall,
           ),
@@ -91,8 +92,10 @@ class _AgentsPageState extends ConsumerState<AgentsPage> {
               SizedBox(
                 width: _searchWidth,
                 child: TextField(
-                  decoration: const InputDecoration(
-                    hintText: 'Search agents, workspaces and projects',
+                  decoration: InputDecoration(
+                    hintText: context.tr(
+                      'Search agents, workspaces and projects',
+                    ),
                   ),
                   onChanged: (text) => setState(
                     () =>
@@ -102,7 +105,7 @@ class _AgentsPageState extends ConsumerState<AgentsPage> {
                 ),
               ),
               FilterChip(
-                label: const Text('Unread Only'),
+                label: const Tr('Unread Only'),
                 selected: _unreadOnly,
                 onSelected: (only) => setState(() => _unreadOnly = only),
               ),
@@ -114,14 +117,14 @@ class _AgentsPageState extends ConsumerState<AgentsPage> {
                   LucideIcons.checkCheck,
                   size: AleraTokens.space16,
                 ),
-                label: const Text('Mark All as Read'),
+                label: const Tr('Mark All as Read'),
               ),
               TextButton.icon(
                 onPressed: finished.isEmpty
                     ? null
                     : () => unawaited(_mark(.clear, finished)),
                 icon: const Icon(LucideIcons.listX, size: AleraTokens.space16),
-                label: const Text('Clear Finished'),
+                label: const Tr('Clear Finished'),
               ),
             ],
           ),
@@ -132,8 +135,8 @@ class _AgentsPageState extends ConsumerState<AgentsPage> {
               ? AleraEmptyState(
                   icon: LucideIcons.bell,
                   message: all.isEmpty
-                      ? 'No agents are running on this Host.'
-                      : 'No agents match.',
+                      ? context.tr('No agents are running on this Host.')
+                      : context.tr('No agents match.'),
                 )
               : ListView.builder(
                   itemCount: items.length,
@@ -156,7 +159,7 @@ class _AgentsPageState extends ConsumerState<AgentsPage> {
           AleraTokens.space6,
         ),
         child: Text(
-          '${group.label} '
+          '${context.tr(group.label)} '
           '(${rows.where((row) => row.group == group).length})',
           style: Theme.of(context).textTheme.labelMedium
               ?.copyWith(color: AleraTokens.foregroundMuted),
@@ -243,7 +246,7 @@ class _AgentsPageState extends ConsumerState<AgentsPage> {
                         style: muted,
                       ),
                     if (row.interrupted)
-                      Text(
+                      Tr(
                         'Interrupted',
                         style: text.labelSmall?.copyWith(
                           color: AleraTokens.warning,

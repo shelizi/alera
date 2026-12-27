@@ -25,7 +25,16 @@ class _MemorySessions implements WebSessionStore {
   Future<String?> load() async => saved;
 
   @override
-  void save(String session) => saved = session;
+  void save(String session, {bool? remember}) {
+    saved = session;
+    remembered = remember ?? remembered;
+  }
+
+  @override
+  bool remembered = false;
+
+  @override
+  bool get openElsewhere => false;
 
   @override
   void clear() => saved = null;

@@ -1,22 +1,23 @@
 import 'package:alera_mobile/remote_client.dart';
+import 'package:alera_web/src/app/localization/web_localizations.dart';
 import 'package:alera_web/src/app/hover_builder.dart';
 import 'package:alera_web/src/app/theme/alera_web_tokens.dart';
-import 'package:alera_web/src/features/workbench/presentation/sidebar_tiles.dart';
+import 'package:alera_web/src/features/workbench/application/sidebar_row.dart';
+import 'package:alera_web/src/features/workbench/presentation/highlighted_text.dart';
+import 'package:alera_web/src/features/workbench/presentation/path_drag.dart';
 import 'package:flutter/material.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 /// A workspace in the sidebar, with its Agents below it.
 class const WorkspaceRow({
   super.key,
-  required final WorkspaceTreeEntry entry,
-  required final List<AgentPresenceSummary> agents,
+  required final SidebarWorkspaceRow row,
+  required final String query,
   required final bool active,
-  required final String? activeTabId,
-  required final bool hasTerminals,
 
-  /// Null when the group above already names the project.
-  required final String? projectName,
-  required final void Function({String? tabId}) onOpen,
+  /// Null without Agents.
+  required final Widget? agents,
+  required final VoidCallback onOpen,
   required final VoidCallback onToggleChildren,
   required final ValueChanged<Offset> onContextMenu,
 }) extends StatelessWidget {
@@ -24,11 +25,11 @@ class const WorkspaceRow({
 
   @override
   Widget build(BuildContext context) {
-    final workspace = entry.workspace;
-    final depth = entry.depth > _maxIndent ? _maxIndent : entry.depth;
+    final indent = row.indent > _maxIndent ? _maxIndent : row.indent;
+    final radius = BorderRadius.circular(AleraTokens.radiusLg);
     return Padding(
       padding: EdgeInsets.fromLTRB(
-        AleraTokens.space8 + AleraTokens.space12 * depth,
+        AleraTokens.space8 + AleraTokens.space12 * indent,
         AleraTokens.space2,
         AleraTokens.space8,
         AleraTokens.space2,
@@ -37,7 +38,7 @@ class const WorkspaceRow({
         builder: (context, hovered) => InkWell(
           onTap: onOpen,
           onSecondaryTapDown: (tap) => onContextMenu(tap.globalPosition),
-          borderRadius: .circular(AleraTokens.radiusLg),
+          borderRadius: radius,
           child: AnimatedContainer(
             duration: AleraTokens.durationMid,
             padding: const EdgeInsets.symmetric(
@@ -50,37 +51,26 @@ class const WorkspaceRow({
                   : hovered
                   ? AleraTokens.surface
                   : Colors.transparent,
-              // Always there, so that selecting a row does not move its text.
-              border: .all(
-                color: active ? AleraTokens.accent : Colors.transparent,
-                width: AleraWebTokens.strokeThin,
-              ),
-              borderRadius: .circular(AleraTokens.radiusLg),
+              borderRadius: radius,
+            ),
+            // Takes no room, so that selecting a row does not move its text.
+            foregroundDecoration: BoxDecoration(
+              border: active
+                  ? .all(
+                      color: AleraTokens.accent,
+                      width: AleraWebTokens.strokeThin,
+                    )
+                  : null,
+              borderRadius: radius,
             ),
             child: Column(
               crossAxisAlignment: .stretch,
               children: [
-                _title(context, workspace),
-                if (projectName case final name?)
+                _title(context),
+                if (agents case final agents?)
                   Padding(
-                    padding: const EdgeInsets.only(
-                      left: AleraWebTokens.iconMd + AleraTokens.space8,
-                    ),
-                    child: Text(
-                      name,
-                      maxLines: 1,
-                      overflow: .ellipsis,
-                      style: Theme.of(context).textTheme.labelSmall,
-                    ),
-                  ),
-                if (agents.isNotEmpty)
-                  const SizedBox(height: AleraTokens.space4),
-                for (final agent in agents)
-                  SidebarAgentTile(
-                    key: ValueKey(agent.terminalSessionId),
-                    agent: agent,
-                    active: active && agent.tabId == activeTabId,
-                    onTap: () => onOpen(tabId: agent.tabId),
+                    padding: const EdgeInsets.only(left: AleraTokens.space20),
+                    child: agents,
                   ),
               ],
             ),
@@ -90,77 +80,114 @@ class const WorkspaceRow({
     );
   }
 
-  Widget _title(BuildContext context, WorkspaceSummary workspace) {
-    final tags = workspace.tagNames;
-    Widget icon(IconData icon, String tooltip) => Tooltip(
+  Widget _title(BuildContext context) {
+    final workspace = row.workspace;
+    final entry = row.entry;
+    final text = Theme.of(context).textTheme;
+    final small = text.labelSmall?.copyWith(
+      color: AleraTokens.foregroundMuted,
+      fontWeight: .w600,
+    );
+    Widget icon(IconData icon) => Icon(
+      icon,
+      size: AleraTokens.iconSm,
+      color: AleraTokens.foregroundMuted,
+    );
+    Widget sign(IconData glyph, String tooltip, {int? count}) => Tooltip(
       message: tooltip,
-      child: Icon(
-        icon,
-        size: AleraTokens.iconSm,
-        color: AleraTokens.foregroundMuted,
+      child: Row(
+        mainAxisSize: .min,
+        spacing: AleraTokens.space2,
+        children: [
+          icon(glyph),
+          if (count != null) Text('$count', style: small),
+        ],
       ),
     );
+    final tags = workspace.tagNames;
+    final urgent = groupWorkspaceAgentRuns([
+      for (final agent in row.agents) agent.presence,
+    ]).firstOrNull?.runs.first;
     return Row(
-      spacing: AleraTokens.space6,
       children: [
         SizedBox.square(
           dimension: AleraWebTokens.iconMd,
           child: Center(
-            child: switch (groupWorkspaceAgentRuns(agents)) {
-              // The most urgent one comes first.
-              [final first, ...] => AgentRunStateIndicator(
-                status: first.runs.first,
-              ),
-              _ => AleraStatusDot(active: active || hasTerminals),
-            },
+            child: urgent == null
+                ? AleraStatusDot(active: active || row.hasTerminals)
+                : AgentRunStateIndicator(status: urgent),
           ),
         ),
+        const SizedBox(width: AleraTokens.space8),
         Expanded(
           child: Row(
             spacing: AleraTokens.space6,
             children: [
               Flexible(
-                child: Text(
-                  workspace.name,
-                  maxLines: 1,
-                  overflow: .ellipsis,
-                  style: Theme.of(context).textTheme.bodyMedium
-                      ?.copyWith(fontWeight: .w600),
+                child: PathDraggable(
+                  path: workspace.path,
+                  icon: LucideIcons.folder,
+                  child: HighlightedText(
+                    workspace.name,
+                    query: query,
+                    style: text.bodyMedium?.copyWith(
+                      color: workspace.isArchived
+                          ? AleraTokens.foregroundMuted
+                          : AleraTokens.foreground,
+                      fontWeight: .w600,
+                    ),
+                  ),
                 ),
               ),
-              if (workspace.isMain) icon(LucideIcons.house, 'Main Workspace'),
-              if (workspace.isPinned) icon(LucideIcons.pin, 'Pinned'),
-              if (workspace.branch case final branch?)
-                icon(LucideIcons.gitBranch, branch),
-              if (tags.isNotEmpty) icon(LucideIcons.tag, tags.join(', ')),
+              if (row.showProject)
+                sign(LucideIcons.folderGit2, row.project.name),
+              if (workspace.isMain)
+                sign(LucideIcons.house, context.tr('Default workspace')),
+              if (workspace.isPinned)
+                sign(LucideIcons.pin, context.tr('Pinned workspace')),
+              sign(
+                LucideIcons.gitBranch,
+                workspace.branch ??
+                    (row.project.supportsLinkedWorkspaces
+                        ? context.tr('Git Repository')
+                        : context.tr('Local Folder')),
+              ),
+              if (tags.isNotEmpty)
+                sign(LucideIcons.tag, tags.join(', '), count: tags.length),
             ],
           ),
         ),
-        if (entry.hasVisibleChildren)
-          InkWell(
-            onTap: onToggleChildren,
-            borderRadius: .circular(AleraTokens.radiusSm),
-            child: Tooltip(
-              message: entry.childrenCollapsed
-                  ? 'Show Child Workspaces'
-                  : 'Hide Child Workspaces',
-              child: Row(
-                children: [
-                  Text(
-                    '${entry.visibleChildCount}',
-                    style: Theme.of(context).textTheme.labelSmall,
-                  ),
-                  Icon(
-                    entry.childrenCollapsed
-                        ? LucideIcons.chevronDown
-                        : LucideIcons.chevronUp,
-                    size: AleraWebTokens.iconMd,
-                    color: AleraTokens.foregroundMuted,
-                  ),
-                ],
+        if (entry.hasVisibleChildren) ...[
+          const SizedBox(width: AleraTokens.space8),
+          Tooltip(
+            message: entry.childrenCollapsed
+                ? context.tr('Show Child Workspaces')
+                : context.tr('Hide Child Workspaces'),
+            child: InkWell(
+              onTap: onToggleChildren,
+              borderRadius: .circular(AleraTokens.radiusSm),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: AleraTokens.space4,
+                  vertical: AleraTokens.space2,
+                ),
+                child: Row(
+                  mainAxisSize: .min,
+                  spacing: AleraTokens.space2,
+                  children: [
+                    icon(LucideIcons.workflow),
+                    Text('${entry.visibleChildCount}', style: small),
+                    icon(
+                      entry.childrenCollapsed
+                          ? LucideIcons.chevronRight
+                          : LucideIcons.chevronDown,
+                    ),
+                  ],
+                ),
               ),
             ),
           ),
+        ],
       ],
     );
   }

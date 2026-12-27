@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:alera_management/alera_management.dart';
 import 'package:alera_mobile/management_client.dart';
 import 'package:alera_mobile/remote_client.dart';
+import 'package:alera_web/src/app/page_state.dart';
 import 'package:alera_web/src/features/account/application/web_account_controller.dart';
 import 'package:alera_web/src/features/account/application/web_account_session.dart';
 import 'package:alera_web/src/features/workbench/application/host_connection.dart';
@@ -26,11 +27,33 @@ typedef ManagementScope = ({
 /// the access or the session.
 class ManagementDrafts {
   final bots = ManagementSessionMemory();
-  final room = ManagementSessionMemory();
+
+  /// The group chat page. A chat open there and in Bots has one draft.
+  late final room = ManagementSessionMemory.beside(bots)..selectedRoom = '';
+
+  /// The unsent text of the group chat and of [chats].
+  Map<String, Object?> textsOf(Iterable<String> chats) => {
+    'room': bots.roomDraft,
+    'chats': {
+      for (final chat in chats)
+        if (bots.draft(chat) case final text when text.isNotEmpty) chat: text,
+    },
+  };
+
+  void restoreTexts(Object saved) {
+    final texts = saved as Map<String, Object?>;
+    bots.roomDraft = texts['room']! as String;
+    for (final MapEntry(:key, :value)
+        in (texts['chats']! as Map<String, Object?>).entries) {
+      bots.saveDraft(key, value! as String);
+    }
+  }
 
   void clear() {
     bots.clear();
-    room.clear();
+    room
+      ..clear()
+      ..selectedRoom = '';
   }
 }
 
@@ -39,6 +62,10 @@ ManagementDrafts managementDrafts(Ref ref, String runtimeId) {
   ref.watch(webAccountControllerProvider);
   final drafts = ManagementDrafts();
   ref.onDispose(drafts.clear);
+  ref.watch(pageStateStoreProvider).restore('messages/$runtimeId', (saved) {
+    drafts.restoreTexts(saved);
+    return drafts;
+  });
   return drafts;
 }
 

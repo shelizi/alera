@@ -32,7 +32,11 @@ class WebAccountController extends _$WebAccountController {
   @override
   WebAccountSession? build() => null;
 
-  Future<void> signIn(String login, String password) async {
+  Future<void> signIn(
+    String login,
+    String password, {
+    required bool remember,
+  }) async {
     _use(
       await WebAccountSession.signIn(
         api: ref.read(webCloudApiProvider),
@@ -40,6 +44,7 @@ class WebAccountController extends _$WebAccountController {
         store: ref.read(webSessionStoreProvider),
         login: login,
         password: password,
+        remember: remember,
       ),
     );
   }

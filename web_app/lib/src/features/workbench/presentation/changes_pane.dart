@@ -1,0 +1,167 @@
+import 'package:alera_web/src/app/context_menu.dart';
+import 'package:alera_web/src/app/localization/web_localizations.dart';
+import 'package:alera_web/src/app/theme/alera_web_tokens.dart';
+import 'package:alera_web/src/features/workbench/application/host_connection.dart';
+import 'package:alera_web/src/features/workbench/application/workbench_layout_controller.dart';
+import 'package:alera_web/src/features/workbench/domain/diff_options.dart';
+import 'package:alera_web/src/features/workbench/domain/workbench_place.dart';
+import 'package:alera_web/src/features/workbench/presentation/diff_view.dart';
+import 'package:alera_web/src/features/workbench/presentation/document_pane.dart';
+import 'package:alera_web/src/features/workbench/presentation/icon_action.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
+
+/// The changes of one file, with the desktop's ways to look at them.
+class const ChangesPane({
+  super.key,
+  required final String runtimeId,
+  required final String workspaceId,
+  required final WorkbenchDocument document,
+  required final ValueChanged<WorkbenchDocument> onOpen,
+}) extends ConsumerStatefulWidget {
+  @override
+  ConsumerState<ChangesPane> createState() => _ChangesPaneState();
+}
+
+class _ChangesPaneState extends ConsumerState<ChangesPane> {
+  final _navigator = DiffNavigator();
+
+  @override
+  void dispose() {
+    _navigator.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final document = widget.document;
+    final options = ref.watch(
+      workbenchLayoutControllerProvider.select((layout) => layout.diff),
+    );
+    final client = ref.watch(hostConnectionProvider(widget.runtimeId)).value;
+    // A commit is read with a few lines around each change only.
+    final canShowFile =
+        document.area != null &&
+        (client?.supportsWorkspaceGitDiffArea ?? false) &&
+        (client?.supportsWorkspaceGitFullContext ?? false);
+    final changes = workspaceFileChangesProvider(
+      widget.runtimeId,
+      widget.workspaceId,
+      document,
+      wholeFile: canShowFile && options.wholeFile,
+    );
+    final value = ref.watch(changes);
+    void show(DiffOptions options) =>
+        ref.read(workbenchLayoutControllerProvider.notifier).showDiffs(options);
+    return Column(
+      crossAxisAlignment: .stretch,
+      children: [
+        DocumentBar(
+          path: document.path,
+          detail: switch (document) {
+            WorkbenchDocument(:final area?) => context.tr(area.label),
+            WorkbenchDocument(:final commit?) => commit.substring(0, 7),
+            _ => null,
+          },
+          actions: [
+            Builder(
+              builder: (button) => _action(
+                'Whitespace Comparison',
+                LucideIcons.pilcrow,
+                () => showMenuBelow(button, [
+                  for (final mode in DiffWhitespace.values)
+                    MenuEntry.checked(
+                      label: mode.label,
+                      checked: mode == options.whitespace,
+                      onSelected: () =>
+                          show(options.copyWith(whitespace: mode)),
+                    ),
+                ]),
+                selected: options.whitespace != .normal,
+              ),
+            ),
+            ListenableBuilder(
+              listenable: _navigator,
+              builder: (context, _) => Row(
+                children: [
+                  _action(
+                    'Previous Difference',
+                    LucideIcons.arrowUp,
+                    _navigator.canMove(-1) ? () => _navigator.move(-1) : null,
+                  ),
+                  if (_navigator.count > 0)
+                    Text(
+                      '${(_navigator.selected ?? -1) + 1}/${_navigator.count}',
+                      style: Theme.of(context).textTheme.labelSmall,
+                    ),
+                  _action(
+                    'Next Difference',
+                    LucideIcons.arrowDown,
+                    _navigator.canMove(1) ? () => _navigator.move(1) : null,
+                  ),
+                ],
+              ),
+            ),
+            if (canShowFile)
+              _action(
+                options.wholeFile
+                    ? 'Switch to Diff Only'
+                    : 'Switch to Full File View',
+                options.wholeFile ? LucideIcons.fileDiff : LucideIcons.file,
+                () => show(options.copyWith(wholeFile: !options.wholeFile)),
+              ),
+            _action(
+              options.wordWrap ? 'Disable Word Wrap' : 'Enable Word Wrap',
+              LucideIcons.wrapText,
+              () => show(options.copyWith(wordWrap: !options.wordWrap)),
+              selected: options.wordWrap,
+            ),
+            _action(
+              options.sideBySide
+                  ? 'Switch to Single-Column View'
+                  : 'Switch to Side-by-Side View',
+              options.sideBySide ? LucideIcons.rows2 : LucideIcons.columns2,
+              () => show(options.copyWith(sideBySide: !options.sideBySide)),
+            ),
+            _action(
+              'Open File',
+              LucideIcons.externalLink,
+              () => widget.onOpen(.new(path: document.path)),
+            ),
+            _action(
+              'Refresh Changes',
+              LucideIcons.refreshCw,
+              () => ref.invalidate(changes),
+            ),
+          ],
+        ),
+        Expanded(
+          child: documentContent(
+            value,
+            (diff) => DiffView(
+              patch: diff.patch,
+              truncated: diff.truncated,
+              path: document.path,
+              options: options,
+              navigator: _navigator,
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _action(
+    String tooltip,
+    IconData icon,
+    VoidCallback? onPressed, {
+    bool selected = false,
+  }) => IconAction(
+    tooltip: tooltip,
+    icon: icon,
+    selected: selected,
+    size: AleraWebTokens.iconButtonSize,
+    onPressed: onPressed,
+  );
+}

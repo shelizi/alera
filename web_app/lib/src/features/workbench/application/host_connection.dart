@@ -186,7 +186,7 @@ Future<MobileWorkspaceGitStatus> workspaceGitStatus(
   String workspaceId,
 ) async {
   final client = await ref.watch(hostConnectionProvider(runtimeId).future);
-  return client.loadWorkspaceGitStatus(workspaceId);
+  return client.loadLongWorkspaceGitStatus(workspaceId);
 }
 
 /// Null when the Host cannot synchronize this workspace.
@@ -254,8 +254,12 @@ Future<({String patch, bool truncated})> workspaceFileChanges(
   Ref ref,
   String runtimeId,
   String workspaceId,
-  WorkbenchDocument document,
-) async {
+  WorkbenchDocument document, {
+
+  /// The whole file instead of a few lines around each change. Only the
+  /// changes in the working tree can be read that way.
+  bool wholeFile = false,
+}) async {
   final client = await ref.watch(hostConnectionProvider(runtimeId).future);
   if (document.commit case final commit?) {
     final diff = await client.loadWorkspaceGitBranchRevisionPatch(
@@ -271,6 +275,7 @@ Future<({String patch, bool truncated})> workspaceFileChanges(
           workspaceId: workspaceId,
           relativePath: document.path,
           area: document.area!,
+          fullContext: wholeFile,
         )
       : await client.diffWorkspaceFile(
           workspaceId: workspaceId,

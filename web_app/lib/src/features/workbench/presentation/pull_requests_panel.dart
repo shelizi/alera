@@ -1,4 +1,5 @@
 import 'package:alera_mobile/remote_client.dart';
+import 'package:alera_web/src/app/localization/web_localizations.dart';
 import 'package:alera_web/src/app/prompt_dialogs.dart';
 import 'package:alera_web/src/features/workbench/application/hosted_reviews.dart';
 import 'package:alera_web/src/features/workbench/presentation/icon_action.dart';
@@ -43,8 +44,9 @@ class _PullRequestsPanelState extends ConsumerState<PullRequestsPanel> {
               Expanded(
                 child: Text(
                   chosen != null
-                      ? 'Pull request #$chosen'
-                      : reviews.value?.repository ?? 'Pull requests',
+                      ? context.tr('Pull request #{number}', {'number': chosen})
+                      : reviews.value?.repository ??
+                            context.tr('Pull requests'),
                   overflow: .ellipsis,
                 ),
               ),
@@ -65,7 +67,7 @@ class _PullRequestsPanelState extends ConsumerState<PullRequestsPanel> {
         Expanded(
           child: switch (reviews) {
             AsyncValue(isLoading: false, error: final error?) =>
-              AleraEmptyState(message: errorText(error)),
+              AleraEmptyState(message: context.tr(errorText(error))),
             AsyncValue(value: final list?) =>
               chosen == null ? _list(list) : _detail(chosen),
             _ => const Center(child: CircularProgressIndicator()),
@@ -77,7 +79,7 @@ class _PullRequestsPanelState extends ConsumerState<PullRequestsPanel> {
 
   Widget _list(MobileHostedReviewList list) {
     if (list.reviews.isEmpty) {
-      return const AleraEmptyState(message: 'No open pull requests.');
+      return AleraEmptyState(message: context.tr('No open pull requests.'));
     }
     final active = list.activeNumber;
     final rows = [
@@ -102,7 +104,10 @@ class _PullRequestsPanelState extends ConsumerState<PullRequestsPanel> {
             [
               '#${review.number}',
               review.author,
-              if (review.number == active) 'this branch' else review.headBranch,
+              if (review.number == active)
+                context.tr('this branch')
+              else
+                review.headBranch,
             ].join(' - '),
             overflow: .ellipsis,
           ),
@@ -117,7 +122,7 @@ class _PullRequestsPanelState extends ConsumerState<PullRequestsPanel> {
       hostedReviewDetailProvider(widget.runtimeId, widget.workspaceId, number),
     );
     if (detail.error case final error? when !detail.isLoading) {
-      return AleraEmptyState(message: errorText(error));
+      return AleraEmptyState(message: context.tr(errorText(error)));
     }
     final value = detail.value;
     if (value == null) return const Center(child: CircularProgressIndicator());
@@ -138,12 +143,15 @@ class _PullRequestsPanelState extends ConsumerState<PullRequestsPanel> {
         ),
         const SizedBox(height: AleraTokens.space8),
         Text(
-          '${review.author} wants to merge ${review.headBranch} '
-          'into ${review.baseBranch}',
+          context.tr('{author} wants to merge {headBranch} into {baseBranch}', {
+            'author': review.author,
+            'headBranch': review.headBranch,
+            'baseBranch': review.baseBranch,
+          }),
           style: text.bodySmall,
         ),
         if (review.mergeable == 'conflicting')
-          Text(
+          Tr(
             'This branch has conflicts.',
             style: text.bodySmall?.copyWith(color: AleraTokens.warning),
           ),
@@ -156,12 +164,12 @@ class _PullRequestsPanelState extends ConsumerState<PullRequestsPanel> {
               LucideIcons.externalLink,
               size: AleraTokens.space16,
             ),
-            label: const Text('Open on GitHub'),
+            label: const Tr('Open on GitHub'),
           ),
         ),
         if (value.checks.isNotEmpty) ...[
           const SizedBox(height: AleraTokens.space16),
-          Text('Checks', style: text.labelLarge),
+          Tr('Checks', style: text.labelLarge),
           const SizedBox(height: AleraTokens.space4),
           for (final check in value.checks)
             Padding(
@@ -177,7 +185,7 @@ class _PullRequestsPanelState extends ConsumerState<PullRequestsPanel> {
                       style: text.bodySmall,
                     ),
                   ),
-                  Text(
+                  Tr(
                     check.displayState.toLowerCase().replaceAll('_', ' '),
                     style: text.labelSmall,
                   ),
@@ -185,15 +193,15 @@ class _PullRequestsPanelState extends ConsumerState<PullRequestsPanel> {
               ),
             ),
           if (value.checksTruncated)
-            Text('Only the first checks are shown.', style: text.labelSmall),
+            Tr('Only the first checks are shown.', style: text.labelSmall),
         ],
         if (value.body.isNotEmpty) ...[
           const SizedBox(height: AleraTokens.space16),
-          Text('Description', style: text.labelLarge),
+          Tr('Description', style: text.labelLarge),
           const SizedBox(height: AleraTokens.space4),
           SelectableText(value.body, style: text.bodySmall),
           if (value.bodyTruncated)
-            Text('The rest is on GitHub.', style: text.labelSmall),
+            Tr('The rest is on GitHub.', style: text.labelSmall),
         ],
       ],
     );

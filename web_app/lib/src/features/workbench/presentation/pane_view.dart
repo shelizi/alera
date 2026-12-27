@@ -1,3 +1,5 @@
+import 'dart:math';
+
 import 'package:alera_mobile/remote_client.dart';
 import 'package:alera_web/src/app/theme/alera_web_tokens.dart';
 import 'package:alera_web/src/features/workbench/domain/pane_layout.dart';
@@ -16,6 +18,9 @@ class const PaneView({
   /// A tab was dropped on a pane, or beside it when a side is given.
   required final void Function(WorkbenchTab tab, int pane, PaneSide? side)
   onDrop,
+
+  /// How many tabs a pane has.
+  required final int Function(int pane) count,
 }) extends StatelessWidget {
   @override
   Widget build(BuildContext context) => _node(layout.root);
@@ -60,7 +65,15 @@ class const PaneView({
             : null,
       ),
       child: _DropArea(
-        canSplit: layout.canSplit,
+        place: (tab, side) {
+          final from = layout.paneOf(tab.item);
+          final alone = count(from) < 2;
+          // Its own pane has nothing to give up, or no room for another one.
+          return from == leaf.id && (alone || side == null) ||
+                  side != null && !alone && !layout.canSplit
+              ? null
+              : (side,);
+        },
         onDrop: (tab, side) => onDrop(tab, leaf.id, side),
         child: builder(leaf),
       ),
@@ -70,7 +83,8 @@ class const PaneView({
 
 /// Shows where a dragged tab would go while it is over a pane.
 class const _DropArea({
-  required final bool canSplit,
+  /// Null when dropping the tab there would do nothing.
+  required final (PaneSide?,)? Function(WorkbenchTab tab, PaneSide? side) place,
   required final void Function(WorkbenchTab tab, PaneSide? side) onDrop,
   required final Widget child,
 }) extends StatefulWidget {
@@ -79,36 +93,40 @@ class const _DropArea({
 }
 
 class _DropAreaState extends State<_DropArea> {
-  Offset? _at;
+  (PaneSide?,)? _aim;
 
-  PaneSide? _sideAt(Offset position, Size size) => widget.canSplit
-      ? paneSideAt(position.dx / size.width, position.dy / size.height)
-      : null;
+  (PaneSide?,)? _aimOf(DragTargetDetails<WorkbenchTab> drag) {
+    final box = context.findRenderObject()! as RenderBox;
+    return widget.place(
+      drag.data,
+      paneSideAt(box.globalToLocal(drag.offset), box.size),
+    );
+  }
+
+  void _show((PaneSide?,)? aim) {
+    if (aim != _aim) setState(() => _aim = aim);
+  }
 
   @override
   Widget build(BuildContext context) => DragTarget<WorkbenchTab>(
-    onMove: (drag) => setState(() {
-      _at = (context.findRenderObject()! as RenderBox).globalToLocal(
-        drag.offset,
-      );
-    }),
-    onLeave: (_) => setState(() => _at = null),
+    onMove: (drag) => _show(_aimOf(drag)),
+    onLeave: (_) => _show(null),
     onAcceptWithDetails: (drag) {
-      final box = context.findRenderObject()! as RenderBox;
-      final side = _sideAt(box.globalToLocal(drag.offset), box.size);
-      setState(() => _at = null);
-      widget.onDrop(drag.data, side);
+      final aim = _aimOf(drag);
+      _show(null);
+      if (aim case (final side,)) widget.onDrop(drag.data, side);
     },
     builder: (context, _, _) => Stack(
       fit: .expand,
       children: [
         widget.child,
-        if (_at case final at?)
+        if (_aim case (final side,))
           IgnorePointer(
             child: LayoutBuilder(
               builder: (_, box) {
-                final side = _sideAt(at, box.biggest);
-                return FractionallySizedBox(
+                final size = box.biggest;
+                final center = _center(size);
+                return Align(
                   alignment: switch (side) {
                     .left => .centerLeft,
                     .right => .centerRight,
@@ -116,9 +134,23 @@ class _DropAreaState extends State<_DropArea> {
                     .down => .bottomCenter,
                     null => .center,
                   },
-                  widthFactor: side?.horizontal ?? false ? 0.5 : 1,
-                  heightFactor: side == null || side.horizontal ? 1 : 0.5,
-                  child: const ColoredBox(color: AleraTokens.accentSubtle),
+                  child: Container(
+                    width: side == null
+                        ? center.width
+                        : side.horizontal
+                        ? size.width / 2
+                        : size.width,
+                    height: side == null
+                        ? center.height
+                        : side.horizontal
+                        ? size.height
+                        : size.height / 2,
+                    decoration: BoxDecoration(
+                      color: AleraTokens.accentSubtle,
+                      border: .all(color: AleraTokens.accent),
+                      borderRadius: .circular(AleraTokens.radiusMd),
+                    ),
+                  ),
                 );
               },
             ),
@@ -128,14 +160,24 @@ class _DropAreaState extends State<_DropArea> {
   );
 }
 
-/// The edge a point is near, given as shares of the pane, or null in the middle.
-PaneSide? paneSideAt(double x, double y) {
-  const edge = 0.25;
-  final (distance, side) = [
-    (x, PaneSide.left),
-    (1 - x, PaneSide.right),
-    (y, PaneSide.up),
-    (1 - y, PaneSide.down),
-  ].reduce((nearest, other) => other.$1 < nearest.$1 ? other : nearest);
-  return distance < edge ? side : null;
+/// The middle of a pane, where a tab joins it instead of splitting it.
+Rect _center(Size pane) {
+  const share = 0.36;
+  const least = 96.0;
+  return Rect.fromCenter(
+    center: pane.center(.zero),
+    width: min(pane.width, max(least, pane.width * share)),
+    height: min(pane.height, max(least, pane.height * share)),
+  );
+}
+
+/// The side of the middle a point is at, or null in the middle.
+PaneSide? paneSideAt(Offset point, Size pane) {
+  final center = _center(pane);
+  if (center.contains(point)) return null;
+  final across = max(center.left - point.dx, point.dx - center.right);
+  final along = max(center.top - point.dy, point.dy - center.bottom);
+  return max(0.0, across) >= max(0.0, along)
+      ? (point.dx < pane.width / 2 ? .left : .right)
+      : (point.dy < pane.height / 2 ? .up : .down);
 }

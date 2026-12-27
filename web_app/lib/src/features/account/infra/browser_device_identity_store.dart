@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:js_interop';
 import 'dart:typed_data';
 
+import 'package:alera_web/src/app/localization/web_localizations.dart';
 import 'package:alera_mobile/remote_client.dart';
 import 'package:alera_web/src/features/account/infra/device_identity_store.dart';
 import 'package:uuid/uuid.dart';
@@ -120,8 +121,9 @@ class BrowserDeviceIdentityStore implements DeviceIdentityStore {
     return completer.future;
   }
 
-  static StateError _failed(web.DOMException? error) => StateError(
-    'This browser could not store its device key: ${error?.name ?? 'unknown'}.',
+  static StateError _failed(web.DOMException? error) => LocalizedError(
+    'This browser could not store its device key: {reason}.',
+    {'reason': error?.name ?? 'unknown'},
   );
 }
 

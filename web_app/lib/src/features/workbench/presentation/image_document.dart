@@ -1,4 +1,5 @@
 import 'package:alera_mobile/remote_client.dart';
+import 'package:alera_web/src/app/localization/web_localizations.dart';
 import 'package:alera_web/src/app/prompt_dialogs.dart';
 import 'package:alera_web/src/features/account/application/web_account_controller.dart';
 import 'package:alera_web/src/features/workbench/application/host_connection.dart';
@@ -49,7 +50,7 @@ class const ImageDocument({
   Widget build(BuildContext context, WidgetRef ref) =>
       switch (ref.watch(workspaceImageProvider(runtimeId, workspaceId, path))) {
         AsyncValue(isLoading: false, error: final error?) => AleraEmptyState(
-          message: errorText(error),
+          message: context.tr(errorText(error)),
         ),
         AsyncValue(value: final image?) => Column(
           children: [
@@ -63,7 +64,10 @@ class const ImageDocument({
               child: Text(
                 image.width == image.previewWidth
                     ? '${image.width} x ${image.height}'
-                    : '${image.width} x ${image.height}, shown smaller',
+                    : context.tr('{width} x {height}, shown smaller', {
+                        'width': image.width,
+                        'height': image.height,
+                      }),
               ),
             ),
           ],

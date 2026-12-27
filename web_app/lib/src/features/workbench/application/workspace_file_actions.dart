@@ -1,3 +1,4 @@
+import 'package:alera_web/src/app/localization/web_localizations.dart';
 import 'package:alera_mobile/remote_client.dart';
 import 'package:alera_web/src/features/workbench/application/terminal_transfer.dart';
 
@@ -144,10 +145,14 @@ class const WorkspaceFileActions({
     // Checked first, so that one bad file does not leave half of them uploaded.
     for (final file in files) {
       if (!isSafeMobileWorkspaceFileName(file.name)) {
-        throw StateError('${file.name} cannot be used as a file name.');
+        throw LocalizedError('{name} cannot be used as a file name.', {
+          'name': file.name,
+        });
       }
       if (file.size > maxMobileWorkspaceUploadBytes) {
-        throw StateError('${file.name} is larger than 64 MiB.');
+        throw LocalizedError('{name} is larger than 64 MiB.', {
+          'name': file.name,
+        });
       }
     }
     for (final file in files) {

@@ -1,159 +1,304 @@
+import 'dart:async';
+
+import 'package:alera_management_ui/alera_management_ui.dart';
 import 'package:alera_mobile/remote_client.dart';
+import 'package:alera_web/src/app/localization/web_localizations.dart';
 import 'package:alera_web/src/app/prompt_dialogs.dart';
+import 'package:alera_web/src/app/theme/alera_web_tokens.dart';
 import 'package:alera_web/src/features/workbench/application/document_drafts.dart';
 import 'package:alera_web/src/features/workbench/application/host_connection.dart';
 import 'package:alera_web/src/features/workbench/domain/workbench_place.dart';
+import 'package:alera_web/src/features/workbench/presentation/changes_pane.dart';
 import 'package:alera_web/src/features/workbench/presentation/document_editor.dart';
 import 'package:alera_web/src/features/workbench/presentation/document_text_view.dart';
+import 'package:alera_web/src/features/workbench/presentation/file_icon.dart';
+import 'package:alera_web/src/features/workbench/presentation/history_pane.dart';
+import 'package:alera_web/src/features/workbench/presentation/icon_action.dart';
 import 'package:alera_web/src/features/workbench/presentation/image_document.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
-/// Text or changes of one workspace file. Text can be edited.
+/// One file of a workspace: its changes, or its text in an editor. Or a list of
+/// commits.
 class const DocumentPane({
   super.key,
   required final String runtimeId,
   required final String workspaceId,
   required final WorkbenchDocument document,
-}) extends ConsumerWidget {
-  // Fixed, so that starting to edit does not move the text.
-  static const _toolbarHeight = 40.0;
+  required final ValueChanged<WorkbenchDocument> onOpen,
+}) extends StatelessWidget {
+  @override
+  Widget build(BuildContext context) => document.isCommitGraph
+      ? CommitGraphPane(
+          runtimeId: runtimeId,
+          workspaceId: workspaceId,
+          onOpen: onOpen,
+        )
+      : document.history
+      ? FileHistoryPane(
+          runtimeId: runtimeId,
+          workspaceId: workspaceId,
+          path: document.path,
+          onOpen: onOpen,
+        )
+      : document.isFile
+      ? _FilePane(
+          runtimeId: runtimeId,
+          workspaceId: workspaceId,
+          document: document,
+          onOpen: onOpen,
+        )
+      : ChangesPane(
+          runtimeId: runtimeId,
+          workspaceId: workspaceId,
+          document: document,
+          onOpen: onOpen,
+        );
+}
 
-  DocumentKey get _key =>
-      (runtimeId: runtimeId, workspaceId: workspaceId, path: document.path);
+/// The band above a document: its path, and what can be done with it.
+class const DocumentBar({
+  super.key,
+  required final String path,
+  required final List<Widget> actions,
+  final String? detail,
+}) extends StatelessWidget {
+  // What the path keeps before the buttons have to scroll.
+  static const _actionsShare = 0.75;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final isFile = document.isFile;
-    final changes = workspaceFileChangesProvider(
-      runtimeId,
-      workspaceId,
-      document,
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, box) => Container(
+      height: AleraWebTokens.denseFieldHeight,
+      padding: const EdgeInsets.symmetric(horizontal: AleraTokens.space8),
+      decoration: const BoxDecoration(
+        border: Border(bottom: BorderSide(color: AleraTokens.borderSubtle)),
+      ),
+      child: Row(
+        spacing: AleraTokens.space8,
+        children: [
+          FileIcon(path: path, size: AleraTokens.space16),
+          Expanded(
+            child: Tooltip(
+              message: path,
+              child: Text(
+                [path, ?detail].join('  '),
+                maxLines: 1,
+                overflow: .ellipsis,
+                style: AleraTokens.monoStyle,
+              ),
+            ),
+          ),
+          ConstrainedBox(
+            constraints: BoxConstraints(maxWidth: box.maxWidth * _actionsShare),
+            child: SingleChildScrollView(
+              scrollDirection: .horizontal,
+              reverse: true,
+              child: Row(children: actions),
+            ),
+          ),
+        ],
+      ),
+    ),
+  );
+}
+
+/// A refresh keeps the previous content on screen until it is done.
+Widget documentContent<T>(
+  AsyncValue<T> value,
+  Widget Function(T value) build,
+) => switch (value) {
+  AsyncValue(isLoading: false, error: final error?) => Builder(
+    builder: (context) =>
+        AleraEmptyState(message: context.tr(errorText(error))),
+  ),
+  AsyncValue(value: final value?) => build(value),
+  _ => const Center(child: CircularProgressIndicator()),
+};
+
+class const _FilePane({
+  required final String runtimeId,
+  required final String workspaceId,
+  required final WorkbenchDocument document,
+  required final ValueChanged<WorkbenchDocument> onOpen,
+}) extends ConsumerStatefulWidget {
+  @override
+  ConsumerState<_FilePane> createState() => _FilePaneState();
+}
+
+class _FilePaneState extends ConsumerState<_FilePane> {
+  final _editor = DocumentEditorController();
+  bool _formatted = false;
+
+  String get _path => widget.document.path;
+
+  DocumentKey get _key => (
+    runtimeId: widget.runtimeId,
+    workspaceId: widget.workspaceId,
+    path: _path,
+  );
+
+  @override
+  void dispose() {
+    _editor.dispose();
+    super.dispose();
+  }
+
+  Future<void> _discard(DocumentDraft draft) async {
+    if (await confirmDiscard(context, _path, draft) && mounted) {
+      ref.read(documentDraftsProvider.notifier).discard(_key);
+    }
+  }
+
+  /// Unsaved edits, or the file as it is on the Host. A draft without edits
+  /// only counts until the version it was saved as has been read.
+  DocumentDraft? _draft(AsyncValue<MobileWorkspaceTextPreview> preview) {
+    final kept = ref.watch(
+      documentDraftsProvider.select((drafts) => drafts[_key]),
     );
-    final text = workspaceFileTextProvider(
-      runtimeId,
-      workspaceId,
-      document.path,
-    );
-    final draft = isFile
-        ? ref.watch(documentDraftsProvider.select((drafts) => drafts[_key]))
-        : null;
-    final preview = isFile && draft == null ? ref.watch(text) : null;
-    final editable = switch (preview) {
-      AsyncValue(value: final value?) => DocumentDraft.of(value),
+    if (kept != null && (kept.modified || preview.isLoading)) return kept;
+    final client = ref.watch(hostConnectionProvider(widget.runtimeId)).value;
+    return switch (preview.value) {
+      final value?
+          when value.isText && (client?.supportsWorkspaceTextEdit ?? false) =>
+        DocumentDraft.of(value),
       _ => null,
     };
-    final client = ref.watch(hostConnectionProvider(runtimeId)).value;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final provider = workspaceFileTextProvider(
+      widget.runtimeId,
+      widget.workspaceId,
+      _path,
+    );
+    final preview = ref.watch(provider);
+    final draft = _draft(preview);
+    final modified = draft?.modified ?? false;
+    final markdown = RegExp(
+      r'\.(md|markdown|mdx)$',
+      caseSensitive: false,
+    ).hasMatch(_path);
+    final text = draft?.text ?? preview.value?.text;
+    final changed = ref
+        .watch(workspaceGitStatusProvider(widget.runtimeId, widget.workspaceId))
+        .value
+        ?.items
+        .where((item) => item.relativePath == _path)
+        .firstOrNull;
     return Column(
       crossAxisAlignment: .stretch,
       children: [
-        Container(
-          height: _toolbarHeight,
-          padding: const EdgeInsets.only(left: AleraTokens.space12),
-          child: Row(
-            children: [
-              Expanded(
-                child: Text(switch (document) {
-                  WorkbenchDocument(:final area?) =>
-                    '${document.path} (${area.label})',
-                  WorkbenchDocument(:final commit?) =>
-                    '${document.path} (${commit.substring(0, 7)})',
-                  _ => document.path,
-                }, overflow: .ellipsis),
-              ),
-              if (draft != null) ...[
-                TextButton(
-                  onPressed: () => _stopEditing(context, ref, draft),
-                  child: Text(draft.modified ? 'Discard Edits' : 'Done'),
-                ),
-                TextButton(
-                  onPressed: draft.modified
-                      ? () => saveDocument(context, ref, _key)
-                      : null,
-                  child: const Text('Save'),
-                ),
-              ] else ...[
-                if (editable != null &&
-                    (client?.supportsWorkspaceTextEdit ?? false))
-                  IconButton(
-                    tooltip: 'Edit File',
-                    onPressed: () => ref
-                        .read(documentDraftsProvider.notifier)
-                        .put(_key, editable),
-                    icon: const Icon(
-                      LucideIcons.pencil,
-                      size: AleraTokens.space16,
+        DocumentBar(
+          path: _path,
+          detail: modified ? context.tr('Unsaved') : null,
+          actions: [
+            if (draft != null && !_formatted) ...[
+              ValueListenableBuilder(
+                valueListenable: _editor.undo,
+                builder: (_, history, _) => Row(
+                  children: [
+                    _action(
+                      'Undo',
+                      LucideIcons.undo2,
+                      history.canUndo ? _editor.undo.undo : null,
                     ),
-                  ),
-                IconButton(
-                  tooltip: 'Refresh File',
-                  onPressed: () =>
-                      isFile ? ref.invalidate(text) : ref.invalidate(changes),
-                  icon: const Icon(
-                    LucideIcons.refreshCw,
-                    size: AleraTokens.space16,
+                    _action(
+                      'Redo',
+                      LucideIcons.redo2,
+                      history.canRedo ? _editor.undo.redo : null,
+                    ),
+                  ],
+                ),
+              ),
+              _action('Find in File', LucideIcons.search, _editor.find),
+              _action('Go to Line', LucideIcons.hash, _editor.askLine),
+            ],
+            if (changed != null)
+              _action(
+                'View Diff',
+                LucideIcons.fileDiff,
+                () => widget.onOpen(
+                  .new(
+                    path: _path,
+                    area: changed.untracked
+                        ? .untracked
+                        : changed.unstaged
+                        ? .unstaged
+                        : .staged,
                   ),
                 ),
-              ],
+              ),
+            if (markdown && text != null)
+              _action(
+                _formatted ? 'Close Preview' : 'Open Preview',
+                _formatted ? LucideIcons.fileText : LucideIcons.bookOpen,
+                () => setState(() => _formatted = !_formatted),
+              ),
+            if (draft != null) ...[
+              _action(
+                'Discard Edits',
+                LucideIcons.rotateCcw,
+                modified ? () => unawaited(_discard(draft)) : null,
+              ),
+              _action(
+                'Save File',
+                LucideIcons.save,
+                modified
+                    ? () => unawaited(saveDocument(context, ref, _key))
+                    : null,
+              ),
             ],
-          ),
+            _action(
+              'Refresh File',
+              LucideIcons.refreshCw,
+              () => ref.invalidate(provider),
+            ),
+          ],
         ),
-        const Divider(height: 1),
         Expanded(
-          child: draft != null
+          child: _formatted && text != null
+              ? SelectionArea(
+                  child: SingleChildScrollView(
+                    padding: const EdgeInsets.all(AleraTokens.space24),
+                    child: ManagementMarkdown(source: text),
+                  ),
+                )
+              : draft != null
               ? DocumentEditor(
-                  key: document.line == null ? null : ObjectKey(document),
                   document: _key,
                   draft: draft,
-                  line: document.line,
+                  controller: _editor,
+                  line: widget.document.line,
                 )
-              : preview != null
-              ? _content(preview, _text)
-              : _content(
-                  ref.watch(changes),
-                  (diff) => MobileGitPatchView(
-                    patch: diff.patch,
-                    truncated: diff.truncated,
-                  ),
-                ),
+              : documentContent(preview, _readOnly),
         ),
       ],
     );
   }
 
-  Future<void> _stopEditing(
-    BuildContext context,
-    WidgetRef ref,
-    DocumentDraft draft,
-  ) async {
-    if (await confirmDiscard(context, document.path, draft)) {
-      ref.read(documentDraftsProvider.notifier).discard(_key);
-    }
-  }
+  Widget _action(String tooltip, IconData icon, VoidCallback? onPressed) =>
+      IconAction(
+        tooltip: tooltip,
+        icon: icon,
+        size: AleraWebTokens.iconButtonSize,
+        onPressed: onPressed,
+      );
 
-  // A refresh keeps the previous content on screen until it is done.
-  Widget _content<T>(AsyncValue<T> value, Widget Function(T value) build) =>
-      switch (value) {
-        AsyncValue(isLoading: false, error: final error?) => AleraEmptyState(
-          message: '$error',
-        ),
-        AsyncValue(value: final value?) => build(value),
-        _ => const Center(child: CircularProgressIndicator()),
-      };
-
-  Widget _text(MobileWorkspaceTextPreview preview) =>
-      !preview.isText && isPicture(document.path)
+  Widget _readOnly(MobileWorkspaceTextPreview preview) =>
+      !preview.isText && isPicture(_path)
       ? ImageDocument(
-          runtimeId: runtimeId,
-          workspaceId: workspaceId,
-          path: document.path,
+          runtimeId: widget.runtimeId,
+          workspaceId: widget.workspaceId,
+          path: _path,
         )
       : !preview.isText
-      ? const AleraEmptyState(
-          message: 'Only text and pictures can be shown here.',
+      ? AleraEmptyState(
+          message: context.tr('Only text and pictures can be shown here.'),
         )
-      : DocumentTextView(preview: preview, document: document);
+      : DocumentTextView(preview: preview, document: widget.document);
 }
 
 /// Whether the edits may be thrown away. Asks only when there are any.
@@ -167,6 +312,8 @@ Future<bool> confirmDiscard(
     await confirmAction(
       context,
       title: 'Discard Edits?',
-      message: 'Your unsaved edits to $path will be lost.',
+      message: context.tr('Your unsaved edits to {path} will be lost.', {
+        'path': path,
+      }),
       action: 'Discard',
     );

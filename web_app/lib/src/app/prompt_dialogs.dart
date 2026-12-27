@@ -1,3 +1,4 @@
+import 'package:alera_web/src/app/localization/web_localizations.dart';
 import 'package:flutter/material.dart';
 
 Future<bool> confirmAction(
@@ -9,16 +10,16 @@ Future<bool> confirmAction(
     await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
-        title: Text(title),
-        content: SelectableText(message),
+        title: Tr(title),
+        content: SelectableText(context.tr(message)),
         actions: [
           TextButton(
             onPressed: () => Navigator.of(context).pop(),
-            child: const Text('Cancel'),
+            child: const Tr('Cancel'),
           ),
           FilledButton(
             onPressed: () => Navigator.of(context).pop(true),
-            child: Text(action),
+            child: Tr(action),
           ),
         ],
       ),
@@ -56,8 +57,17 @@ String errorText(Object error) => '$error'.replaceFirst(
 );
 
 void showError(BuildContext context, Object error) =>
-    ScaffoldMessenger.of(context)
-        .showSnackBar(SnackBar(content: Text(errorText(error))));
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: switch (error) {
+          LocalizedError(:final source, :final values) => Tr(
+            source,
+            values: values,
+          ),
+          _ => Tr(errorText(error)),
+        },
+      ),
+    );
 
 class const _NameDialog({
   required final String title,
@@ -91,15 +101,18 @@ class _NameDialogState extends State<_NameDialog> {
 
   @override
   Widget build(BuildContext context) => AlertDialog(
-    title: Text(widget.title),
+    title: Tr(widget.title),
     content: TextField(
       controller: _name,
       autofocus: true,
       maxLength: widget.maxLength,
       onChanged: (_) => setState(() {}),
       decoration: InputDecoration(
-        labelText: widget.label,
-        errorText: _problem,
+        labelText: context.tr(widget.label),
+        errorText: switch (_problem) {
+          final problem? => context.tr(problem),
+          null => null,
+        },
         errorMaxLines: 2,
       ),
       // Unlike onSubmitted, this keeps the focus when the name is refused.
@@ -108,11 +121,11 @@ class _NameDialogState extends State<_NameDialog> {
     actions: [
       TextButton(
         onPressed: () => Navigator.of(context).pop(),
-        child: const Text('Cancel'),
+        child: const Tr('Cancel'),
       ),
       FilledButton(
         onPressed: _problem == null ? _submit : null,
-        child: Text(widget.action),
+        child: Tr(widget.action),
       ),
     ],
   );

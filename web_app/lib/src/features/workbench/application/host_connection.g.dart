@@ -412,7 +412,7 @@ final class WorkspaceGitStatusProvider
 }
 
 String _$workspaceGitStatusHash() =>
-    r'b03093a3ce2290d6dc5fa3299fd83fbfb7542e22';
+    r'd6a46ce3cec5e87ff464e6f482529aff83efbc64';
 
 final class WorkspaceGitStatusFamily extends $Family
     with
@@ -732,7 +732,8 @@ final class WorkspaceFileChangesProvider
         $FutureProvider<({String patch, bool truncated})> {
   WorkspaceFileChangesProvider._({
     required WorkspaceFileChangesFamily super.from,
-    required (String, String, WorkbenchDocument) super.argument,
+    required (String, String, WorkbenchDocument, {bool wholeFile})
+    super.argument,
   }) : super(
          retry: neverRetry,
          name: r'workspaceFileChangesProvider',
@@ -759,8 +760,15 @@ final class WorkspaceFileChangesProvider
 
   @override
   FutureOr<({String patch, bool truncated})> create(Ref ref) {
-    final argument = this.argument as (String, String, WorkbenchDocument);
-    return workspaceFileChanges(ref, argument.$1, argument.$2, argument.$3);
+    final argument =
+        this.argument as (String, String, WorkbenchDocument, {bool wholeFile});
+    return workspaceFileChanges(
+      ref,
+      argument.$1,
+      argument.$2,
+      argument.$3,
+      wholeFile: argument.wholeFile,
+    );
   }
 
   @override
@@ -775,13 +783,13 @@ final class WorkspaceFileChangesProvider
 }
 
 String _$workspaceFileChangesHash() =>
-    r'a013e7a5be184f76970c6de98ef85a7b32d5b3eb';
+    r'0a3406602ef2d5d2f1d77574cd4034b464c13d22';
 
 final class WorkspaceFileChangesFamily extends $Family
     with
         $FunctionalFamilyOverride<
           FutureOr<({String patch, bool truncated})>,
-          (String, String, WorkbenchDocument)
+          (String, String, WorkbenchDocument, {bool wholeFile})
         > {
   WorkspaceFileChangesFamily._()
     : super(
@@ -795,9 +803,10 @@ final class WorkspaceFileChangesFamily extends $Family
   WorkspaceFileChangesProvider call(
     String runtimeId,
     String workspaceId,
-    WorkbenchDocument document,
-  ) => WorkspaceFileChangesProvider._(
-    argument: (runtimeId, workspaceId, document),
+    WorkbenchDocument document, {
+    bool wholeFile = false,
+  }) => WorkspaceFileChangesProvider._(
+    argument: (runtimeId, workspaceId, document, wholeFile: wholeFile),
     from: this,
   );
 

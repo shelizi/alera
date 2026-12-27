@@ -1,70 +1,80 @@
+import 'package:alera_web/src/app/page_state.dart';
 import 'package:alera_web/src/features/workbench/application/workbench_place_controller.dart';
 import 'package:alera_web/src/features/workbench/domain/pane_layout.dart';
+import 'package:alera_web/src/features/workbench/domain/workbench_place.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
 part 'workbench_panes.g.dart';
 
-/// The splits of one workspace, kept until the page is reloaded.
+/// The splits of one workspace and the tabs in them. A reload brings
+/// them back.
 @Riverpod(keepAlive: true)
 class WorkbenchPanes extends _$WorkbenchPanes {
   @override
-  PaneLayout build(String runtimeId, String workspaceId) => const .new();
+  PaneLayout build(String runtimeId, String workspaceId) {
+    // A file opened from a side panel goes to the focused pane.
+    ref.listen(workbenchPlaceControllerProvider, (_, place) {
+      final item = _itemOf(place);
+      if (item == null || item == state.shownIn(state.focused)) return;
+      state = state.show(item, state.homes[item] ?? state.focused);
+    });
+    final store = ref.watch(pageStateStoreProvider);
+    final key = 'panes/$runtimeId/$workspaceId';
+    listenSelf((_, layout) => store.write(key, layout.toJson()));
+    final item = _itemOf(ref.read(workbenchPlaceControllerProvider));
+    final saved = store.restore(key, PaneLayout.fromJson);
+    if (saved == null) return .new(root: PaneLeaf(0, item));
+    return item == null || item == saved.shownIn(saved.focused)
+        ? saved
+        : saved.show(item, saved.paneOf(item));
+  }
 
-  WorkbenchItem? get _current =>
-      WorkbenchItem.of(ref.read(workbenchPlaceControllerProvider));
+  WorkbenchItem? _itemOf(WorkbenchPlace? place) =>
+      place?.runtimeId == runtimeId && place?.workspaceId == workspaceId
+      ? .of(place)
+      : null;
 
+  /// Moves [item] to [pane], or to a new one at a [side] of it. [items] are all
+  /// tabs there are.
   void put(
     WorkbenchItem item, {
+    required Iterable<WorkbenchItem> items,
     int? pane,
     PaneSide? side,
-    WorkbenchItem? spare,
   }) {
     final next = state.put(
       item,
       pane ?? state.focused,
       side: side,
-      current: _current,
-      spare: spare,
+      items: items,
     );
-    if (identical(next, state)) return;
-    state = next;
-    _show(item);
+    if (!identical(next, state)) _go(next);
   }
+
+  /// Shows [item] in the pane it belongs to.
+  void open(WorkbenchItem item) => _go(state.show(item, state.paneOf(item)));
 
   void focus(int pane) {
-    if (pane == state.focused) return;
-    final leaf = state.leaves.where((leaf) => leaf.id == pane).firstOrNull;
-    if (leaf == null) return;
-    final item = leaf.item;
-    state = state.focus(pane, current: _current);
-    _show(item);
+    if (pane != state.focused) _go(state.focus(pane));
   }
 
-  /// Focuses the pane that already shows [item], or else shows it in the
-  /// focused one.
-  void open(WorkbenchItem item) {
-    final shown = state.showing(item);
-    shown == null ? _show(item) : focus(shown.id);
-  }
+  void close([int? pane]) => _go(state.close(pane ?? state.focused));
 
-  void close([int? pane]) {
-    if (!state.isSplit) return;
-    final closed = pane ?? state.focused;
-    final wasFocused = closed == state.focused;
-    state = state.close(closed, current: _current);
-    if (!wasFocused) return;
-    _show(state.leaves.firstWhere((leaf) => leaf.id == state.focused).item);
-  }
+  void tidy(Iterable<WorkbenchItem> items) => _go(state.tidy(items));
 
   void resize(int split, double fraction) =>
       state = state.resize(split, fraction);
 
-  void _show(WorkbenchItem? item) {
+  void _go(PaneLayout layout) {
+    state = layout;
     final place = ref.read(workbenchPlaceControllerProvider.notifier);
-    switch (item) {
+    final documents = ref.read(workbenchPlaceControllerProvider)?.documents;
+    switch (layout.shownIn(layout.focused)) {
       case WorkbenchItem(:final tabId?):
         place.openTerminal(workspaceId, tabId);
-      case WorkbenchItem(:final document?):
+      // One that was closed since must not open again.
+      case WorkbenchItem(:final document?)
+          when documents?.contains(document) ?? false:
         place.openDocument(workspaceId, document);
       case _:
     }

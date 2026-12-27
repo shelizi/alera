@@ -1,0 +1,274 @@
+import 'package:alera_mobile/remote_client.dart';
+import 'package:alera_web/src/features/workbench/application/workbench_panes.dart';
+import 'package:alera_web/src/features/workbench/application/workbench_place_controller.dart';
+import 'package:alera_web/src/features/workbench/domain/pane_layout.dart';
+import 'package:alera_web/src/features/workbench/domain/workbench_place.dart';
+import 'package:alera_web/src/features/workbench/presentation/tab_strip.dart';
+import 'package:alera_web/src/features/workbench/presentation/terminal_area.dart';
+import 'package:alera_web/src/features/workbench/presentation/workbench_tab_chip.dart';
+import 'package:flutter/gestures.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
+
+import 'sidebar_fixture.dart' show agent, fixtureHost;
+import 'workbench_tabs_fixture.dart';
+
+/// The titles in each strip, from the first to the last pane.
+List<List<String>> _strips(WidgetTester tester) => [
+  for (final strip in tester.widgetList<TabStrip>(find.byType(TabStrip)))
+    [for (final tab in strip.tabs) tab.title],
+];
+
+List<String?> _active(WidgetTester tester) => [
+  for (final strip in tester.widgetList<TabStrip>(find.byType(TabStrip)))
+    strip.active?.split('\n').elementAtOrNull(1) ?? strip.active,
+];
+
+Finder _chip(String title) => find.ancestor(
+  of: find.text(title),
+  matching: find.byType(WorkbenchTabChip),
+);
+
+ProviderContainer _container(WidgetTester tester) =>
+    ProviderScope.containerOf(tester.element(find.byType(TerminalArea)));
+
+Future<TabsClient> _open(
+  WidgetTester tester, {
+  List<String> tabs = const ['one', 'two', 'three'],
+}) async {
+  tester.view
+    ..physicalSize = const Size(1200, 700)
+    ..devicePixelRatio = 1;
+  addTearDown(tester.view.reset);
+  final client = TabsClient([for (final tab in tabs) terminalTab(tab)]);
+  await tester.pumpWidget(
+    tabsApp(client, agents: [agent('two', tabsWorkspace)]),
+  );
+  _container(tester).read(workbenchPlaceControllerProvider.notifier)
+    ..openHost(fixtureHost)
+    ..openWorkspace(tabsWorkspace);
+  await _settle(tester);
+  return client;
+}
+
+/// The terminals keep a timer, so nothing ever settles.
+Future<void> _settle(WidgetTester tester) async {
+  for (var frame = 0; frame < 8; frame++) {
+    await tester.pump(const Duration(milliseconds: 100));
+  }
+}
+
+Future<void> _drag(WidgetTester tester, String tab, Offset to) async {
+  final mouse = await tester.startGesture(
+    tester.getCenter(find.text(tab)),
+    kind: PointerDeviceKind.mouse,
+  );
+  await mouse.moveBy(const Offset(30, 0));
+  await tester.pump();
+  await mouse.moveTo(to);
+  await tester.pump();
+  await mouse.up();
+  await _settle(tester);
+}
+
+Future<void> _menu(WidgetTester tester, String tab, String entry) async {
+  await tester.tap(find.text(tab), buttons: kSecondaryButton);
+  await _settle(tester);
+  await tester.tap(find.text(entry));
+  await _settle(tester);
+}
+
+void main() {
+  testWidgets('a tab is dragged to a place, a side and another pane', (
+    tester,
+  ) async {
+    await _open(tester);
+    expect(_strips(tester), [
+      ['one', 'two', 'three'],
+    ]);
+
+    final last = tester.getRect(_chip('three'));
+    await _drag(tester, 'one', last.centerRight - const Offset(4, 0));
+    expect(_strips(tester), [
+      ['two', 'three', 'one'],
+    ]);
+
+    await _drag(tester, 'two', const Offset(1180, 400));
+    expect(_strips(tester), [
+      ['three', 'one'],
+      ['two'],
+    ]);
+    expect(_active(tester).last, 'two');
+
+    // Behind the last tab of the other pane.
+    final strip = tester.getRect(find.byType(TabStrip).last);
+    await _drag(tester, 'one', strip.centerRight - const Offset(80, 0));
+    expect(_strips(tester), [
+      ['three'],
+      ['two', 'one'],
+    ]);
+
+    // The left pane goes away with its only tab.
+    await _drag(tester, 'three', const Offset(900, 400));
+    expect(_strips(tester), [
+      ['two', 'one', 'three'],
+    ]);
+    expect(_active(tester), ['three']);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('closing the last tab of a pane closes the pane', (tester) async {
+    final client = await _open(tester);
+    await _menu(tester, 'one', 'Split Right');
+    expect(_strips(tester), [
+      ['one', 'two', 'three'],
+      ['new'],
+    ]);
+    await tester.tap(
+      find.descendant(of: _chip('new'), matching: find.byIcon(LucideIcons.x)),
+    );
+    await _settle(tester);
+    await tester.tap(find.text('Close Tab'));
+    await _settle(tester);
+    expect(client.tabs, hasLength(3));
+    expect(_strips(tester), [
+      ['one', 'two', 'three'],
+    ]);
+  });
+
+  testWidgets('a file stays in its pane and is replaced until it is kept', (
+    tester,
+  ) async {
+    await _open(tester);
+    final container = _container(tester);
+    final place = container.read(workbenchPlaceControllerProvider.notifier);
+    // The changes of a commit need no draft and no file on the Host.
+    WorkbenchDocument file(String name) =>
+        .new(path: name, commit: '0123456789');
+    place.openDocument(tabsWorkspace, file('a'));
+    await _settle(tester);
+    tester.takeException();
+    expect(_strips(tester).single, ['one', 'two', 'three', 'a']);
+    Text title() => tester.widget(
+      find.descendant(
+        of: find.byType(WorkbenchTabChip),
+        matching: find.text('a'),
+      ),
+    );
+    expect(title().style?.fontStyle, FontStyle.italic);
+
+    await _menu(tester, 'a', 'Keep Open');
+    expect(title().style?.fontStyle, isNot(FontStyle.italic));
+
+    // Closing a file shows the next tab of the same pane.
+    final panes = workbenchPanesProvider(fixtureHost, tabsWorkspace);
+    container.read(panes.notifier)
+      ..open(const .terminal('one'))
+      ..put(
+        .document(file('a')),
+        side: PaneSide.right,
+        items: [
+          for (final id in ['one', 'two', 'three']) .terminal(id),
+          .document(file('a')),
+        ],
+      )
+      ..put(
+        const .terminal('two'),
+        items: [
+          for (final id in ['one', 'two', 'three']) .terminal(id),
+          .document(file('a')),
+        ],
+      )
+      ..open(.document(file('a')));
+    await _settle(tester);
+    await _menu(tester, 'a', 'Close');
+    expect(_strips(tester), [
+      ['one', 'three'],
+      ['two'],
+    ]);
+    expect(container.read(panes).focused, 1);
+  });
+
+  testWidgets('the commit graph is a tab that opens once and can be split', (
+    tester,
+  ) async {
+    final client = await _open(tester);
+    final container = _container(tester);
+    final place = container.read(workbenchPlaceControllerProvider.notifier);
+    const file = WorkbenchDocument(path: 'a', commit: '0123456789');
+    place
+      ..openDocument(tabsWorkspace, file)
+      ..openDocument(tabsWorkspace, WorkbenchDocument.commitGraph);
+    await _settle(tester);
+    tester.takeException();
+    // It does not take the place of the file that was open.
+    expect(_strips(tester).single, [
+      'one', 'two', 'three', 'a', 'Commit Graph', //
+    ]);
+    expect(find.text('First commit'), findsOneWidget);
+
+    // Choosing a file in it keeps the graph.
+    place
+      ..openDocument(tabsWorkspace, const .new(path: 'b', commit: '0123456789'))
+      ..openDocument(tabsWorkspace, WorkbenchDocument.commitGraph);
+    await _settle(tester);
+    tester.takeException();
+    expect(_strips(tester).single.where((tab) => tab == 'Commit Graph'), [
+      'Commit Graph',
+    ]);
+    expect(_strips(tester).single, contains('b'));
+
+    await tester.tap(find.text('This Branch'));
+    await _settle(tester);
+    expect(client.scopes.last, MobileGitBranchScope.head);
+
+    // The choice is still there after a look at another tab.
+    await tester.tap(find.text('one'));
+    await _settle(tester);
+    expect(find.text('First commit'), findsNothing);
+    await tester.tap(find.text('Commit Graph'));
+    await _settle(tester);
+    final read = client.scopes.length;
+    expect(
+      tester
+          .widget<ChoiceChip>(find.widgetWithText(ChoiceChip, 'This Branch'))
+          .selected,
+      isTrue,
+    );
+    expect(client.scopes, hasLength(read));
+
+    await _drag(tester, 'Commit Graph', const Offset(1180, 400));
+    expect(_strips(tester).last, ['Commit Graph']);
+    expect(find.text('First commit'), findsOneWidget);
+    await _menu(tester, 'Commit Graph', 'Close');
+    expect(_strips(tester), hasLength(1));
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('tabs that do not fit can be scrolled to', (tester) async {
+    await _open(
+      tester,
+      tabs: [for (var index = 10; index < 40; index++) 'tab $index'],
+    );
+    final scroll = find.descendant(
+      of: find.byType(TabStrip),
+      matching: find.byType(SingleChildScrollView),
+    );
+    ScrollPosition position() =>
+        tester.widget<SingleChildScrollView>(scroll).controller!.position;
+    expect(position().pixels, 0);
+    await tester.tap(find.byTooltip('Scroll Tabs Right'));
+    await _settle(tester);
+    expect(position().pixels, greaterThan(100));
+
+    final panes = workbenchPanesProvider(fixtureHost, tabsWorkspace);
+    _container(tester).read(panes.notifier).open(const .terminal('tab 39'));
+    await _settle(tester);
+    expect(
+      tester.getRect(_chip('tab 39')).right,
+      lessThan(tester.getRect(scroll).right),
+    );
+  });
+}
