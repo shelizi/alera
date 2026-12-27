@@ -49,6 +49,18 @@ impl ServerActor {
         Ok(json!({"commands":commands.unwrap_or_default()}))
     }
 
+    /// Ends what the Agent of the Bot does for the group chat, never a turn the
+    /// user began in that chat itself. Messages that wait stay.
+    pub(super) async fn stop_room_answer(&self, payload: &Value) -> HostResult<Value> {
+        let request: OfBot = parse(payload)?;
+        let chat = self.chat_of_room_bot(&request.bot_id).await?;
+        let stopped = chat.is_some_and(|chat| self.management_agent.stop_answer(&chat));
+        if stopped {
+            self.look_at_rooms();
+        }
+        Ok(json!({"stopped":stopped}))
+    }
+
     /// Where the Bot answers the group chat, if it ever did.
     pub(super) async fn chat_of_room_bot(&self, bot: &str) -> HostResult<Option<String>> {
         let chats = self.runtime_store.room_chats().await.map_err(stored)?;

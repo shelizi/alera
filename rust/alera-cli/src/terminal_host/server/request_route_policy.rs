@@ -446,6 +446,7 @@ pub(super) fn request_route_policy(request_type: &str) -> RequestRoutePolicy {
         | "mobile.management.setConfigOption"
         | "mobile.management.actionDecision" => MOBILE_CONFLICT,
         "mobile.management.cancel"
+        | "mobile.management.stopRoomAnswer"
         | "mobile.management.stop"
         | "mobile.management.permission"
         | "mobile.management.flushHistory" => MOBILE,

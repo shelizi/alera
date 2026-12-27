@@ -130,6 +130,20 @@ impl ManagementAgent {
         answers
     }
 
+    /// Whether a turn that Alera began was running and ends now.
+    pub(crate) fn stop_answer(&self, id: &str) -> bool {
+        // The user began a turn that has no origin.
+        let ours = self.reads(id).is_some_and(|read| read["origin"].is_string());
+        let Some(run) = self.named.get(id).filter(|_| ours) else {
+            return false;
+        };
+        let (generation, turn) = {
+            let run = state(&run.shared);
+            (run.generation.clone(), run.turn.clone())
+        };
+        turn.is_some_and(|turn| self.cancel(&generation, &turn).is_ok())
+    }
+
     /// What it says and does right now in a turn that Alera began.
     pub(crate) fn live_words(&self, id: &str) -> Option<(String, Option<String>)> {
         self.reads(id)?["origin"].as_str()?;

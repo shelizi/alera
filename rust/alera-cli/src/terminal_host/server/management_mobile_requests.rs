@@ -34,6 +34,7 @@ pub(super) fn mobile_fields(method: &str) -> Option<(&'static [&'static str], bo
         "deleteBotSchedule" | "runBotSchedule" => (&["id"], false, false),
         "rooms" => (&[], false, false),
         "roomBoard" => (&["projectId"], false, false),
+        "stopRoomAnswer" => (&["botId"], false, false),
         "roomCommands" => (&["botId"], false, false),
         "roomRelations" => (&["messageId"], false, false),
         "roomMessages" => (
@@ -214,7 +215,7 @@ fn permitted(mode: ManagementMobileAccess, method: &str) -> bool {
         | "bots" | "rooms" | "roomMessages" | "roomRelations" | "roomBoard" | "roomCommands" | "toolDetail"
         | "events" => mode != Disabled,
         "permission" | "actionDecision" => mode == Review,
-        "createSession" | "updateSession" | "startSession" | "prompt" | "cancel" | "stop"
+        "createSession" | "updateSession" | "startSession" | "prompt" | "cancel" | "stopRoomAnswer" | "stop"
         | "flushHistory" | "setConfigOption" | "saveBots" | "createBotSession"
         | "saveBotSchedule" | "deleteBotSchedule" | "runBotSchedule" | "switchAgent"
         | "rewindSession" | "forkBotSession" | "uploadAttachment" | "postRoomMessage"
