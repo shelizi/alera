@@ -13,9 +13,19 @@ Widget view(String source, {Brightness brightness = Brightness.dark}) =>
     );
 
 String displayed(WidgetTester tester) => tester
-    .widgetList<SelectableText>(find.byType(SelectableText))
+    .widgetList<Text>(find.byType(Text))
     .map((w) => w.data ?? w.textSpan?.toPlainText() ?? '')
     .join('\n');
+
+/// The words of code blocks, which scroll sideways.
+final codes = find.descendant(
+  of: find.byWidgetPredicate(
+    (widget) =>
+        widget is SingleChildScrollView &&
+        widget.scrollDirection == Axis.horizontal,
+  ),
+  matching: find.byType(Text),
+);
 
 void main() {
   test('local grammars preserve text and reject unsupported or oversized fences', () {
@@ -69,7 +79,7 @@ void main() {
           view('~~~rust\n${code}~~~', brightness: brightness),
         );
         await tester.pumpAndSettle();
-        final text = tester.widget<SelectableText>(find.byType(SelectableText));
+        final text = tester.widget<Text>(codes);
         expect(text.textSpan, isNotNull);
         expect(text.textSpan!.toPlainText(), code.trimRight());
         await tester.tap(find.byTooltip('Copy code'));
@@ -79,10 +89,7 @@ void main() {
       }
       await tester.pumpWidget(view('~~~unknown\n${code}~~~'));
       await tester.pumpAndSettle();
-      expect(
-        tester.widget<SelectableText>(find.byType(SelectableText)).data,
-        code.trimRight(),
-      );
+      expect(tester.widget<Text>(codes).data, code.trimRight());
       await tester.tap(find.byTooltip('Copy code'));
       await tester.pumpAndSettle();
       expect(clipboard, code);
@@ -97,9 +104,7 @@ void main() {
     ).join('\n\n');
     await tester.pumpWidget(view(source));
     await tester.pumpAndSettle();
-    final widgets = tester
-        .widgetList<SelectableText>(find.byType(SelectableText))
-        .toList();
+    final widgets = tester.widgetList<Text>(codes).toList();
     expect(widgets.length, 10);
     expect(widgets.where((w) => w.textSpan != null).length, 8);
     expect(displayed(tester), contains('let n = 9;'));

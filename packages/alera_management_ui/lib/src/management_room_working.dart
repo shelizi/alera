@@ -228,42 +228,51 @@ class ManagementRoomLiveEntry extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final muted = theme.colorScheme.onSurfaceVariant;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Row(
-          children: [
-            Icon(Icons.smart_toy_outlined, size: 14, color: muted),
-            const SizedBox(width: 6),
-            Flexible(
+    return Container(
+      // The card of the answer it turns into.
+      padding: ManagementEntryKind.padding,
+      decoration: ManagementEntryKind.answer.decoration(theme.colorScheme),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Row(
+            children: [
+              Icon(
+                Icons.smart_toy_outlined,
+                size: 14,
+                color: ManagementColors.answer,
+              ),
+              const SizedBox(width: 6),
+              Flexible(
+                child: Text(
+                  reply.name,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: theme.textTheme.labelLarge,
+                ),
+              ),
+              const SizedBox(width: 8),
+              const ManagementBusyMark(),
+            ],
+          ),
+          if (reply.text.trim().isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.only(left: 20, top: 2),
+              child: ManagementMarkdown(source: reply.text),
+            ),
+          if (reply.tool case final tool? when tool.trim().isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.only(left: 20, top: 2),
               child: Text(
-                reply.name,
+                tool.trim(),
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: theme.textTheme.labelLarge,
+                style: theme.textTheme.bodySmall?.copyWith(color: muted),
               ),
             ),
-            const SizedBox(width: 8),
-            const ManagementBusyMark(),
-          ],
-        ),
-        if (reply.text.trim().isNotEmpty)
-          Padding(
-            padding: const EdgeInsets.only(left: 20, top: 2),
-            child: ManagementMarkdown(source: reply.text),
-          ),
-        if (reply.tool case final tool? when tool.trim().isNotEmpty)
-          Padding(
-            padding: const EdgeInsets.only(left: 20, top: 2),
-            child: Text(
-              tool.trim(),
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: theme.textTheme.bodySmall?.copyWith(color: muted),
-            ),
-          ),
-      ],
+        ],
+      ),
     );
   }
 }

@@ -2,6 +2,7 @@ import 'dart:math' as math;
 
 import 'package:alera/src/features/management_agent/application/management_agent_client.dart';
 import 'package:alera/src/features/management_agent/application/management_bot_tabs.dart';
+import 'package:alera/src/features/management_agent/application/management_bot_tabs_store.dart';
 import 'package:alera/src/features/management_agent/application/management_dock_visibility.dart';
 import 'package:alera/src/features/management_agent/presentation/management_composer_drop_target.dart';
 import 'package:alera/src/shared/infra/runtime/runtime_host_providers.dart';
@@ -102,6 +103,8 @@ class _ManagementAgentDockState extends ConsumerState<ManagementAgentDock> {
             onToggleSize: _toggleSize,
             sessionsElsewhere: tabs.shown,
             onShowElsewhere: _showInWorkArea,
+            roomElsewhere: tabs.shown.contains(ManagementBotTab.roomId),
+            onChosen: ref.read(managementBotTabsProvider.notifier).chooseInDock,
             composerBuilder: managementComposerDropTarget,
             platform: managementDesktopChatPlatform(
               ref,
@@ -110,7 +113,6 @@ class _ManagementAgentDockState extends ConsumerState<ManagementAgentDock> {
                 ref
                     .read(managementBotTabsProvider.notifier)
                     .showRoom(memory.selectedRoom ?? '');
-                memory.selectedRoom = null;
                 if (_open) _toggle();
                 widget.onShowRoom();
               },
@@ -127,7 +129,10 @@ class _ManagementAgentDockState extends ConsumerState<ManagementAgentDock> {
         onTap: (target) {
           if (!_open && target != null) {
             if (tabs.shown.contains(target)) return _showInWorkArea(target);
-            memory.selectedId = target;
+            memory
+              ..selectedId = target
+              ..selectedRoom = null;
+            ref.read(managementBotTabsProvider.notifier).chooseInDock(target);
           }
           _toggle();
         },

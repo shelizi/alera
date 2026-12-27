@@ -4,7 +4,6 @@ import 'dart:convert';
 import 'package:alera_management/alera_management.dart';
 import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:flutter/material.dart';
-import 'package:flutter/rendering.dart' show ScrollDirection;
 import 'package:flutter/services.dart';
 import 'package:uuid/uuid.dart';
 
@@ -19,9 +18,7 @@ import 'src/management_changed_files.dart';
 import 'src/management_chat_find.dart';
 import 'src/management_chat_platform.dart';
 import 'src/management_empty_chat.dart';
-import 'src/management_follow_scroll.dart';
 import 'src/management_localizations.dart';
-import 'src/management_message_rail.dart';
 import 'src/management_message_rows.dart';
 import 'src/management_permission_card.dart';
 import 'src/management_queue_cards.dart';
@@ -35,6 +32,8 @@ import 'src/management_tool_detail_view.dart';
 import 'src/management_tool_line.dart';
 import 'src/management_transcript_line.dart';
 import 'src/management_transcript_rows.dart';
+import 'src/management_transcript_scroll.dart';
+import 'src/management_transcript_view.dart';
 import 'src/management_turn_bar.dart';
 import 'src/management_turn_status.dart';
 
@@ -464,6 +463,8 @@ class ManagementAgentPanel extends StatefulWidget {
     this.onChoose,
     this.sessionsElsewhere = const {},
     this.onShowElsewhere,
+    this.roomElsewhere = false,
+    this.onChosen,
     this.composerBuilder,
     this.platform = const ManagementChatPlatform(),
     this.takesKeyboard = false,
@@ -495,6 +496,13 @@ class ManagementAgentPanel extends StatefulWidget {
   /// [onShowElsewhere], so a conversation never has two composers.
   final Set<String> sessionsElsewhere;
   final ValueChanged<String>? onShowElsewhere;
+
+  /// Another panel shows the group chat, so this one opens with a conversation.
+  final bool roomElsewhere;
+
+  /// Told what a person chose, null for the group chat, so that it opens again
+  /// next time. A conversation that is gone gives way to the group chat then.
+  final ValueChanged<String?>? onChosen;
   final ManagementComposerBuilder? composerBuilder;
   final ManagementChatPlatform platform;
 
@@ -528,7 +536,17 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
       widget.connected &&
       widget.active &&
       (!_mobile || widget.mobileAccess!['enabled'] == true);
-  final _scroll = ScrollController();
+  late final _place = ManagementTranscriptScroll(
+    followsEnd: () => _sessionId == null || _memory.followsEnd(_sessionId!),
+    saveFollowsEnd: (follows) {
+      if (_sessionId case final id?) _memory.saveFollowsEnd(id, follows);
+    },
+    saveOffset: (offset) {
+      if (_showSessions || _settings || _showReceiptArchive) return;
+      if (_sessionId case final id?) _memory.saveScroll(id, offset);
+    },
+    railKeyOf: _railKeyOf,
+  );
   final _draft = TextEditingController();
   final _adapter = TextEditingController();
   final _search = TextEditingController();
@@ -566,18 +584,12 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
   final _findFocus = FocusNode();
   String? _found;
 
-  /// The rows on screen, by the key each one has in [_rowKeys].
-  final _anchors = <String, BuildContext>{};
   List<ManagementTranscriptRow> _rows = const [];
-  List<String> _rowKeys = const [];
-  final _railCurrent = ValueNotifier<String?>(null);
-  int _jumpEpoch = 0;
 
   /// Answers that arrived while this chat was open, by how much of each is
   /// shown. Anything loaded as history is complete from the start.
   final _revealed = <String, int>{};
   Set<String>? _knownAnswers;
-  final _showJump = ValueNotifier(false);
   final _recall = ManagementRecall();
 
   /// Set once per turn, so the clock never jumps between two polls.
@@ -613,13 +625,10 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
   bool _listLoaded = false;
   bool _listDirty = true;
   bool _forceFollow = false;
-  bool _restoreOffset = false;
   bool _historyCaughtUp = false;
   int _selectionEpoch = 0;
   String? _preparedId;
   Future<String?>? _preparing;
-  int _scrollInteractionEpoch = 0;
-  bool _userScrolling = false;
   DateTime? _lastList;
   DateTime? _lastHistory;
   int? _lastSavedCursor;
@@ -667,7 +676,7 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
     if (widget.sessionsElsewhere.contains(_sessionId)) _sessionId = null;
     if (_sessionId != null) {
       _draft.text = _memory.draft(_sessionId!);
-      _restoreOffset = true;
+      _place.restoring = true;
     }
     if (widget.platform.workChanges case final changes?) {
       _work = ManagementBotWorkController(widget.client, changes)
@@ -680,7 +689,9 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
               changes,
               agents: _mobile ? _phoneAgents : null,
             )
-            ..open(_single ? null : _memory.selectedRoom)
+            ..open(
+              _single || widget.roomElsewhere ? null : _memory.selectedRoom,
+            )
             ..addListener(_roomsChanged);
     }
     _draft
@@ -691,7 +702,6 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
     if (widget.navigationTarget != null || widget.takesKeyboard) {
       _focusComposer();
     }
-    _scroll.addListener(_rememberScroll);
     unawaited(_refresh());
   }
 
@@ -702,7 +712,8 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
   void _roomsChanged() {
     // The list beside a conversation only counts what is unread.
     if (!mounted || _single) return;
-    _memory.selectedRoom = _rooms!.project;
+    // Leaving it is remembered where it is left.
+    if (_rooms!.project case final project?) _memory.selectedRoom = project;
     setState(() {});
   }
 
@@ -718,11 +729,11 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
   /// Empty for all projects. Null goes back to the chat.
   void _openRoom(String? id) {
     if (_rooms == null) return;
-    _rememberScroll();
+    _place.remember();
     if (_single) return widget.onChoose!(null, '');
     _memory.selectedRoom = id;
     _rooms!.open(id);
-    if (id == null) _restoreOffset = true;
+    if (id == null) _place.restoring = true;
     if (_showSessions) _toggleSessionList();
     if (id == null) _restoreScroll();
     // Out of sight, the dock may take the conversation.
@@ -785,8 +796,8 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
       if (_canRead) unawaited(_refresh());
     }
     if (oldWidget.expanded != widget.expanded) {
-      _rememberScroll();
-      _restoreOffset = true;
+      _place.remember();
+      _place.restoring = true;
       _restoreScroll();
     }
   }
@@ -801,57 +812,11 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
     }
   }
 
-  void _rememberScroll() {
-    // A session transition can still expose the departing viewport. Do not
-    // replace the destination's saved offset until its own restore completes.
-    if (_restoreOffset || _showSessions || _settings || _showReceiptArchive)
-      return;
-    final id = _sessionId;
-    final pos = _scrollPosition;
-    if (id != null && pos != null) _memory.saveScroll(id, pos.pixels);
-  }
-
-  bool get _following =>
-      !_restoreOffset &&
-      (_sessionId == null || _memory.followsEnd(_sessionId!));
-
-  void _setFollowing(bool value) {
-    final id = _sessionId;
-    if (id != null) _memory.saveFollowsEnd(id, value);
-    _updateJump();
-  }
-
-  void _updateJump() {
-    _trackRail();
-    final pos = _scrollPosition;
-    _showJump.value =
-        pos != null &&
-        !_restoreOffset &&
-        !_following &&
-        pos.extentAfter > ManagementFollowPhysics.jumpDistance;
-  }
-
-  void _jumpToLatest() {
-    _restoreOffset = false;
-    _setFollowing(true);
-    final pos = _scrollPosition;
-    if (pos != null) pos.jumpTo(pos.maxScrollExtent);
-  }
-
-  // During a layout/session transition the old and new ListViews can briefly
-  // coexist. Never access ScrollController.position unless exactly one
-  // laid-out viewport is attached.
-  ScrollPosition? get _scrollPosition {
-    if (_scroll.positions.length != 1) return null;
-    final pos = _scroll.positions.single;
-    return pos.hasPixels && pos.hasContentDimensions ? pos : null;
-  }
-
   @override
   void dispose() {
     _disposed = true;
     _work?.dispose();
-    _rememberScroll();
+    _place.remember();
     _timer?.cancel();
     _probeEpoch++;
     _probeTimer?.cancel();
@@ -869,14 +834,11 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
     _findFocus.dispose();
     _chatFocus.dispose();
     _rooms?.dispose();
-    _railCurrent.dispose();
     _draft.dispose();
     _draftFocus
       ..removeListener(_prepareAgent)
       ..dispose();
-    _scroll.removeListener(_rememberScroll);
-    _scroll.dispose();
-    _showJump.dispose();
+    _place.dispose();
     _adapter.dispose();
     _search.dispose();
     super.dispose();
@@ -1021,8 +983,8 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
               ),
             );
           });
-          _restoreOffset = false;
-          _setFollowing(true);
+          _place.restoring = false;
+          _place.setFollowing(true);
           _scrollToLatest(id, _selectionEpoch);
           handedOver = await _deliver(id, message);
           if (handedOver &&
@@ -1238,83 +1200,23 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
         _remember(_expandedToolGroups, 'tool-$id-${row.key}');
       }
     }
-    _restoreOffset = false;
-    _scrollInteractionEpoch++;
-    _setFollowing(false);
     setState(() {});
-    _approach(id, index, ++_jumpEpoch, 0, 0);
+    _place.show(
+      () => mounted && _sessionId == id
+          ? _rows.indexWhere((row) => row.covers(index))
+          : -1,
+    );
   }
 
-  /// Rows are only measured on screen, so a far one is approached by what the
-  /// visible ones suggest until it is there.
-  void _approach(String id, int message, int epoch, int tries, double last) {
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      final pos = _scrollPosition;
-      if (!mounted || _sessionId != id || epoch != _jumpEpoch || pos == null) {
-        return;
-      }
-      final target = _rows.indexWhere((row) => row.covers(message));
-      if (target < 0) return;
-      final anchor = _anchors[_rowKeys[target]];
-      if (anchor != null) {
-        final box = anchor.findRenderObject();
-        // The start of what is taller than the view matters, not its middle.
-        final tall =
-            box is RenderBox && box.size.height > pos.viewportDimension * 0.8;
-        unawaited(Scrollable.ensureVisible(anchor, alignment: tall ? 0 : 0.15));
-        return;
-      }
-      final built = [
-        for (final (index, key) in _rowKeys.indexed)
-          if (_anchors.containsKey(key)) index,
-      ];
-      if (built.isEmpty || tries >= 60) return;
-      final distance = target < built.first
-          ? target - built.first
-          : target - built.last;
-      var step = distance * pos.viewportDimension / built.length;
-      // Having gone past it, close in instead of swinging to and fro.
-      if (last != 0 && step.sign != last.sign) {
-        step = step.sign * (last.abs() / 2).clamp(20, step.abs());
-      }
-      pos.jumpTo(
-        (pos.pixels + step).clamp(pos.minScrollExtent, pos.maxScrollExtent),
-      );
-      setState(() {});
-      _approach(id, message, epoch, tries + 1, step);
-    });
-  }
-
-  /// Marks the message whose turn is at the top of the view.
-  void _trackRail() {
-    final pos = _scrollPosition;
+  /// The message of the person whose turn has this row.
+  String? _railKeyOf(int row) {
     final messages = _cache?.messages;
-    if (pos == null || messages == null || _rows.isEmpty) return;
-    final viewport = pos.context.notificationContext?.findRenderObject();
-    if (viewport is! RenderBox || !viewport.attached) return;
-    var row = _rows.length - 1;
-    if (pos.extentAfter > ManagementFollowPhysics.rearmDistance) {
-      for (final (index, key) in _rowKeys.indexed) {
-        final box = _anchors[key]?.findRenderObject();
-        if (box is! RenderBox || !box.attached || !box.hasSize) continue;
-        final bottom = box
-            .localToGlobal(Offset(0, box.size.height), ancestor: viewport)
-            .dy;
-        if (bottom > 24) {
-          row = index;
-          break;
-        }
-      }
-    }
-    if (row >= _rows.length) return;
+    if (messages == null || row >= _rows.length) return null;
     final last = _rows[row].end.clamp(0, messages.length);
     for (var i = last - 1; i >= 0; i--) {
-      if (messages[i].kind == 'user') {
-        _railCurrent.value = messages[i].key;
-        return;
-      }
+      if (messages[i].kind == 'user') return messages[i].key;
     }
-    _railCurrent.value = null;
+    return null;
   }
 
   @override
@@ -1343,7 +1245,7 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
   void _select(String? id, {bool refresh = true, bool chosen = true}) {
     if (widget.onChoose case final choose?
         when chosen && id != null && id != widget.onlySessionId) {
-      _rememberScroll();
+      _place.remember();
       final row = _sessions
           .where((row) => managementJson(row['record'])['id'] == id)
           .firstOrNull;
@@ -1358,6 +1260,7 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
       widget.onShowElsewhere?.call(id);
       return;
     }
+    if (chosen && id != null) widget.onChosen?.call(id);
     if (chosen && _inRoom) _openRoom(null);
     if (_sessionId == id) {
       // Another panel may have shown it behind the group chat.
@@ -1365,14 +1268,14 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
       if (chosen && _showSessions) _toggleSessionList();
       return;
     }
-    _rememberScroll();
+    _place.remember();
     _stopEditing();
     setState(() {
       _finding = false;
       _found = null;
-      _jumpEpoch++;
+      _place.stopShowing();
       _toolDetails.clear();
-      _railCurrent.value = null;
+      _place.railCurrent.value = null;
       _sessionId = id;
       _preparedId = null;
       _preparing = null;
@@ -1391,9 +1294,9 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
       _lastHistory = null;
       _lastSavedCursor = null;
       _historyCaughtUp = false;
-      _restoreOffset = true;
+      _place.restoring = true;
       _forceFollow = false;
-      _userScrolling = false;
+      _place.userScrolling = false;
       _knownAnswers = null;
       _revealed.clear();
       _recall.reset();
@@ -1409,13 +1312,13 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
   }
 
   void _toggleSessionList() {
-    if (!_showSessions) _rememberScroll();
+    if (!_showSessions) _place.remember();
     setState(() {
       _showSessions = !_showSessions;
       _showReceiptArchive = false;
       if (!_showSessions) {
         _search.clear();
-        _restoreOffset = true;
+        _place.restoring = true;
       }
     });
     if (!_showSessions) _restoreScroll();
@@ -1425,38 +1328,19 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
     final id = _sessionId;
     if (id == null) return;
     final epoch = _selectionEpoch;
-    final offset = _memory.followsEnd(id) ? null : _memory.scroll(id);
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      final pos = _scrollPosition;
-      if (!_isCurrent(id, epoch) || pos == null || !_restoreOffset) return;
+    _place.restore(
+      _memory.followsEnd(id) ? null : _memory.scroll(id),
       // If the cache has not loaded yet, retain the requested scroll
       // position until the initial durable page arrives.
-      if (!_memory.cache(id).historyLoaded &&
-          _memory.cache(id).messages.isEmpty)
-        return;
-      pos.jumpTo(
-        (offset ?? pos.maxScrollExtent)
-            .clamp(pos.minScrollExtent, pos.maxScrollExtent)
-            .toDouble(),
-      );
-      _restoreOffset = false;
-      _rememberScroll();
-      _updateJump();
-    });
+      ready: () =>
+          _isCurrent(id, epoch) &&
+          (_memory.cache(id).historyLoaded ||
+              _memory.cache(id).messages.isNotEmpty),
+    );
   }
 
-  void _scrollToLatest(String id, int epoch) {
-    final interaction = _scrollInteractionEpoch;
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      final pos = _scrollPosition;
-      if (_isCurrent(id, epoch) &&
-          pos != null &&
-          !_restoreOffset &&
-          interaction == _scrollInteractionEpoch) {
-        pos.jumpTo(pos.maxScrollExtent);
-      }
-    });
-  }
+  void _scrollToLatest(String id, int epoch) =>
+      _place.scrollToLatest(() => _isCurrent(id, epoch));
 
   Future<void> _loadPreferences() async {
     if (_mobile) {
@@ -1671,6 +1555,12 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
             if (!ids.contains(_sessionId)) return;
           } else if (!(widget.page && _inRoom) &&
               (_sessionId == null || !ids.contains(_sessionId))) {
+            if (_sessionId != null &&
+                widget.onChosen != null &&
+                !widget.roomElsewhere &&
+                !_inRoom) {
+              _openRoom('');
+            }
             _select(_firstSession(sessions), refresh: false, chosen: false);
           }
         } catch (_) {
@@ -1810,14 +1700,14 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
         );
       }
       final arrived = _settleOutgoing(id, cache.messages);
-      if (cache.version != beforeVersion || _restoreOffset || arrived) {
+      if (cache.version != beforeVersion || _place.restoring || arrived) {
         _noticeAnswers(cache.messages);
         // Whether the reader is at the end is known from their own scrolling,
         // never from a position captured when polling started.
-        if (_forceFollow) _setFollowing(true);
-        final follow = _following;
+        if (_forceFollow) _place.setFollowing(true);
+        final follow = _place.following;
         setState(() {});
-        if (_restoreOffset) {
+        if (_place.restoring) {
           _restoreScroll();
         } else if (follow) {
           _scrollToLatest(id, epoch);
@@ -2245,8 +2135,8 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
       id,
       ManagementOutgoing(message.text, _cache!.messages, message.attachments),
     );
-    _restoreOffset = false;
-    _setFollowing(true);
+    _place.restoring = false;
+    _place.setFollowing(true);
     unawaited(
       _run(() async {
         var handedOver = false;
@@ -3250,7 +3140,7 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
               record?['id'] == _sessionId &&
               _sessionId != null &&
               _view['receiptArchiveVersion'] == 1) {
-            _rememberScroll();
+            _place.remember();
             setState(() {
               _showSessions = false;
               _showReceiptArchive = true;
@@ -3387,7 +3277,10 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
             ManagementRoomEntrance(
               controller: rooms,
               query: query,
-              onOpen: () => _openRoom(rooms.project ?? ''),
+              onOpen: () {
+                widget.onChosen?.call(null);
+                _openRoom(rooms.project ?? '');
+              },
             ),
           Padding(
             padding: const EdgeInsets.fromLTRB(12, 6, 12, 2),
@@ -3472,7 +3365,7 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
 
   /// Opening something settled is a request to read it in place.
   void _toggleRow(bool opening, VoidCallback change) {
-    if (opening && !_working) _setFollowing(false);
+    if (opening && !_working) _place.setFollowing(false);
     setState(change);
   }
 
@@ -4130,7 +4023,7 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
                 onPressed: () {
                   setState(() {
                     _showReceiptArchive = false;
-                    _restoreOffset = true;
+                    _place.restoring = true;
                   });
                   _restoreScroll();
                 },
@@ -4313,9 +4206,10 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
       }
     }
     final olderCount = split + (earlier ? 1 : 0);
-    final centerKey = ValueKey('management-history-center-$id');
     _rows = historyRows;
-    _rowKeys = [for (var i = 0; i < historyRows.length; i++) historyKey(i)];
+    _place.rowKeys = [
+      for (var i = 0; i < historyRows.length; i++) historyKey(i),
+    ];
     final matches = _finding
         ? managementFindMatches(messages, _find.text)
         : const <String>[];
@@ -4390,7 +4284,7 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
             ),
             child: ManagementRowAnchor(
               id: historyKey(index),
-              anchors: _anchors,
+              anchors: _place.anchors,
               marked:
                   _found != null &&
                   row.kind != ManagementRowKind.turn &&
@@ -4689,305 +4583,121 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
                 ),
               if (!_single) const Divider(height: 1),
               Expanded(
-                child: NotificationListener<ScrollMetricsNotification>(
-                  onNotification: (notification) {
-                    if (notification.depth != 0 ||
-                        notification.metrics.axis != Axis.vertical ||
-                        _restoreOffset) {
-                      return false;
+                child: ManagementTranscriptView(
+                  scroll: _place,
+                  id: id,
+                  top: _single ? 48 : 16,
+                  bottom: _single ? 32 : 24,
+                  hasOlder: olderCount > 0,
+                  dismissesKeyboard: _mobile,
+                  fades: true,
+                  rail: rail,
+                  onRail: _showMessage,
+                  onUserScroll: () => _forceFollow = false,
+                  onNearStart: () {
+                    if (!earlier || _loadingOlder || _refreshing || _busy) {
+                      return;
                     }
-                    // Folding something can bring the end back to a reader who had
-                    // left it; scrolling cannot tell, because nothing scrolled.
-                    if (!_userScrolling &&
-                        notification.metrics.extentAfter <=
-                            ManagementFollowPhysics.rearmDistance) {
-                      _setFollowing(true);
-                    } else {
-                      _updateJump();
-                    }
-                    return false;
+                    WidgetsBinding.instance.addPostFrameCallback((_) {
+                      if (mounted && _sessionId == id) unawaited(_loadOlder());
+                    });
                   },
-                  child: LayoutBuilder(
-                    builder: (context, constraints) {
-                      final railShown =
-                          rail.length >= ManagementMessageRail.minItems &&
-                          constraints.maxWidth >=
-                              ManagementMessageRail.minWidth;
-                      final side =
-                          railShown &&
-                              constraints.maxWidth <
-                                  ManagementMessageRail.roomyWidth
-                          ? 36.0
-                          : 12.0;
-                      final top = _single ? 48.0 : 16.0;
-                      return Stack(
-                        children: [
-                          if (messages.isEmpty &&
-                              reviewWidgets.isEmpty &&
-                              (_historyCaughtUp || !_canRead))
-                            Positioned.fill(
-                              child: ManagementEmptyChat(
-                                identity: _single
-                                    ? widget.platform.identity
-                                    : null,
-                              ),
-                            ),
-                          NotificationListener<ScrollNotification>(
-                            onNotification: (notification) {
-                              // Code blocks and review cards may contain their own scrollable
-                              // surfaces. Only the transcript controls its reading position.
-                              if (notification.depth != 0 ||
-                                  notification.metrics.axis != Axis.vertical)
-                                return false;
-                              if (notification is UserScrollNotification) {
-                                _userScrolling =
-                                    notification.direction !=
-                                    ScrollDirection.idle;
-                              } else if (notification
-                                  is ScrollEndNotification) {
-                                _userScrolling = false;
-                                _rememberScroll();
-                              }
-                              if (notification is ScrollUpdateNotification &&
-                                  !_restoreOffset) {
-                                _setFollowing(
-                                  managementFollowsAfterScroll(
-                                    following: _following,
-                                    delta: notification.scrollDelta ?? 0,
-                                    extentAfter:
-                                        notification.metrics.extentAfter,
-                                  ),
-                                );
-                              }
-                              if (notification is ScrollStartNotification &&
-                                      notification.dragDetails != null ||
-                                  notification is UserScrollNotification &&
-                                      notification.direction !=
-                                          ScrollDirection.idle) {
-                                _scrollInteractionEpoch++;
-                                _restoreOffset = false;
-                                _forceFollow = false;
-                                _userScrolling = true;
-                              }
-                              if (notification is ScrollUpdateNotification &&
-                                  (_userScrolling ||
-                                      notification.dragDetails != null) &&
-                                  notification.metrics.extentBefore < 64 &&
-                                  (notification.scrollDelta ?? 0) < 0 &&
-                                  earlier &&
-                                  !_loadingOlder &&
-                                  !_refreshing &&
-                                  !_busy) {
-                                WidgetsBinding.instance.addPostFrameCallback((
-                                  _,
-                                ) {
-                                  if (mounted && _sessionId == id)
-                                    unawaited(_loadOlder());
-                                });
-                              }
-                              return false;
-                            },
-                            child: CustomScrollView(
-                              key: ValueKey('management-history-$id'),
-                              controller: _scroll,
-                              physics: ManagementFollowPhysics(
-                                () => _following,
-                              ),
-                              keyboardDismissBehavior: _mobile
-                                  ? ScrollViewKeyboardDismissBehavior.onDrag
-                                  : ScrollViewKeyboardDismissBehavior.manual,
-                              center: centerKey,
-                              slivers: [
-                                SliverPadding(
-                                  padding: EdgeInsets.fromLTRB(
-                                    12,
-                                    olderCount > 0 ? top : 0,
-                                    side,
-                                    0,
-                                  ),
-                                  sliver: SliverList(
-                                    delegate: SliverChildBuilderDelegate(
-                                      (context, index) {
-                                        if (index < split)
-                                          return historyRow(
-                                            context,
-                                            split - 1 - index,
-                                          );
-                                        return TextButton(
-                                          key: ValueKey(
-                                            'management-history-older-$id',
-                                          ),
-                                          onPressed: _loadingOlder || _busy
-                                              ? null
-                                              : () => unawaited(_loadOlder()),
-                                          child: ManagementText(
-                                            _loadingOlder
-                                                ? 'Loading earlier messages…'
-                                                : 'Load earlier messages',
-                                          ),
-                                        );
-                                      },
-                                      childCount: olderCount,
-                                      findChildIndexCallback: (key) {
-                                        if (key ==
-                                            ValueKey(
-                                              'management-history-older-$id',
-                                            ))
-                                          return earlier ? split : null;
-                                        final index = key is ValueKey<String>
-                                            ? historyIndices[key.value]
-                                            : null;
-                                        return index != null && index < split
-                                            ? split - 1 - index
-                                            : null;
-                                      },
-                                    ),
-                                  ),
-                                ),
-                                SliverPadding(
-                                  key: centerKey,
-                                  padding: EdgeInsets.fromLTRB(
-                                    12,
-                                    olderCount > 0 ? 0 : top,
-                                    side,
-                                    _single ? 32 : 24,
-                                  ),
-                                  sliver: SliverList(
-                                    delegate: SliverChildBuilderDelegate(
-                                      (context, index) =>
-                                          historyRow(context, split + index),
-                                      childCount:
-                                          historyRows.length -
-                                          split +
-                                          reviewWidgets.length,
-                                      findChildIndexCallback: (key) {
-                                        final index = key is ValueKey<String>
-                                            ? historyIndices[key.value]
-                                            : null;
-                                        return index != null && index >= split
-                                            ? index - split
-                                            : reviewIndices[key];
-                                      },
-                                    ),
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                          // Lines run out under the composer instead of being cut.
-                          Positioned(
-                            left: 0,
-                            right: 0,
-                            bottom: 0,
-                            height: 24,
-                            child: IgnorePointer(
-                              child: DecoratedBox(
-                                decoration: BoxDecoration(
-                                  gradient: LinearGradient(
-                                    begin: Alignment.bottomCenter,
-                                    end: Alignment.topCenter,
-                                    colors: [
-                                      Theme.of(context).colorScheme.surface,
-                                      Theme.of(context).colorScheme.surface
-                                          .withValues(alpha: 0),
-                                    ],
-                                  ),
-                                ),
-                              ),
-                            ),
-                          ),
-                          if (_single) ...[
-                            if (widget.platform.identity case final identity?
-                                when identity.home)
-                              Positioned(
-                                top: 8,
-                                left: 72,
-                                right: 72,
-                                child: Center(
-                                  child: ManagementChatPill(identity: identity),
-                                ),
-                              ),
-                            Positioned(
-                              top: 8,
-                              right: 8,
-                              child: DecoratedBox(
-                                // Messages pass below it.
-                                decoration: BoxDecoration(
-                                  color: Theme.of(context).colorScheme.surface,
-                                  borderRadius: BorderRadius.circular(20),
-                                ),
-                                child: statusControls,
-                              ),
-                            ),
-                          ],
-                          Positioned(
-                            left: 0,
-                            right: 0,
-                            bottom: 12,
-                            child: Center(
-                              child: ValueListenableBuilder(
-                                valueListenable: _showJump,
-                                builder: (context, shown, _) => shown
-                                    ? IconButton.filledTonal(
-                                        tooltip: managementText(
-                                          context,
-                                          'Jump to latest message',
-                                        ),
-                                        onPressed: _jumpToLatest,
-                                        iconSize: 16,
-                                        style: IconButton.styleFrom(
-                                          fixedSize: const Size.square(32),
-                                          minimumSize: const Size.square(32),
-                                          padding: EdgeInsets.zero,
-                                          side: BorderSide(
-                                            color: Theme.of(context)
-                                                .colorScheme
-                                                .outline,
-                                          ),
-                                        ),
-                                        icon: const Icon(Icons.arrow_downward),
-                                      )
-                                    : const SizedBox.shrink(),
-                              ),
-                            ),
-                          ),
-                          if (railShown)
-                            Positioned(
-                              right: 10,
-                              top: 56,
-                              bottom: 56,
-                              child: Center(
-                                child: ManagementMessageRail(
-                                  items: rail,
-                                  current: _railCurrent,
-                                  onJump: _showMessage,
-                                ),
-                              ),
-                            ),
-                          if (_finding)
-                            Positioned(
-                              right: _single ? 48 : 12,
-                              top: 8,
-                              child: ManagementFindBar(
-                                controller: _find,
-                                focusNode: _findFocus,
-                                count: matches.length,
-                                current: _found == null
-                                    ? null
-                                    : matches
-                                          .indexOf(_found!)
-                                          .clamp(0, matches.length),
-                                loading:
-                                    _findingEarlier &&
-                                    _find.text.trim().isNotEmpty,
-                                onStep: _stepFind,
-                                onClose: _closeFind,
-                              ),
-                            ),
-                        ],
+                  behind:
+                      messages.isEmpty &&
+                          reviewWidgets.isEmpty &&
+                          (_historyCaughtUp || !_canRead)
+                      ? ManagementEmptyChat(
+                          identity: _single ? widget.platform.identity : null,
+                        )
+                      : null,
+                  older: SliverChildBuilderDelegate(
+                    (context, index) {
+                      if (index < split) {
+                        return historyRow(context, split - 1 - index);
+                      }
+                      return TextButton(
+                        key: ValueKey('management-history-older-$id'),
+                        onPressed: _loadingOlder || _busy
+                            ? null
+                            : () => unawaited(_loadOlder()),
+                        child: ManagementText(
+                          _loadingOlder
+                              ? 'Loading earlier messages…'
+                              : 'Load earlier messages',
+                        ),
                       );
                     },
+                    childCount: olderCount,
+                    findChildIndexCallback: (key) {
+                      if (key == ValueKey('management-history-older-$id')) {
+                        return earlier ? split : null;
+                      }
+                      final index = key is ValueKey<String>
+                          ? historyIndices[key.value]
+                          : null;
+                      return index != null && index < split
+                          ? split - 1 - index
+                          : null;
+                    },
                   ),
+                  newer: SliverChildBuilderDelegate(
+                    (context, index) => historyRow(context, split + index),
+                    childCount:
+                        historyRows.length - split + reviewWidgets.length,
+                    findChildIndexCallback: (key) {
+                      final index = key is ValueKey<String>
+                          ? historyIndices[key.value]
+                          : null;
+                      return index != null && index >= split
+                          ? index - split
+                          : reviewIndices[key];
+                    },
+                  ),
+                  children: [
+                    if (_single) ...[
+                      if (widget.platform.identity case final identity?
+                          when identity.home)
+                        Positioned(
+                          top: 8,
+                          left: 72,
+                          right: 72,
+                          child: Center(
+                            child: ManagementChatPill(identity: identity),
+                          ),
+                        ),
+                      Positioned(
+                        top: 8,
+                        right: 8,
+                        child: DecoratedBox(
+                          // Messages pass below it.
+                          decoration: BoxDecoration(
+                            color: Theme.of(context).colorScheme.surface,
+                            borderRadius: BorderRadius.circular(20),
+                          ),
+                          child: statusControls,
+                        ),
+                      ),
+                    ],
+                    if (_finding)
+                      Positioned(
+                        right: _single ? 48 : 12,
+                        top: 8,
+                        child: ManagementFindBar(
+                          controller: _find,
+                          focusNode: _findFocus,
+                          count: matches.length,
+                          current: _found == null
+                              ? null
+                              : matches
+                                    .indexOf(_found!)
+                                    .clamp(0, matches.length),
+                          loading:
+                              _findingEarlier && _find.text.trim().isNotEmpty,
+                          onStep: _stepFind,
+                          onClose: _closeFind,
+                        ),
+                      ),
+                  ],
                 ),
               ),
               if (scope != null && waitingActions.isNotEmpty)
@@ -5382,8 +5092,8 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
                       onPressed: _busy
                           ? null
                           : () {
-                              _rememberScroll();
-                              _restoreOffset = true;
+                              _place.remember();
+                              _place.restoring = true;
                               setState(() {
                                 _settings = !_settings;
                                 _showReceiptArchive = false;

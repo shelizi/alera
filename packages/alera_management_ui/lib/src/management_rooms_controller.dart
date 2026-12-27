@@ -51,6 +51,13 @@ class ManagementRoomsController extends ChangeNotifier {
   Map<String, ManagementAssignment> _workers = const {};
   Set<String> _reachable = const {};
   Map<(String, String), String> _chats = const {};
+
+  /// What was last read of the messages shown.
+  ManagementRoomPage? _page;
+
+  /// Bots that finished while their message was not read yet. Their words stay
+  /// until then, so they never vanish for a moment.
+  List<ManagementRoomLiveReply> _finished = const [];
   bool _hasMore = false;
   bool _loadingOlder = false;
   bool _loaded = false;
@@ -387,6 +394,8 @@ class ManagementRoomsController extends ChangeNotifier {
     };
     _reachable = _state?.people.reachable ?? const {};
     _chats = const {};
+    _page = null;
+    _finished = const [];
     _hasMore = _loaded = _loadingOlder = false;
     _error = null;
     _notify();
@@ -407,6 +416,26 @@ class ManagementRoomsController extends ChangeNotifier {
           client.rooms(),
           client.bots(),
         ).wait;
+        if (state != null &&
+            managementSameJson(state.source, _state?.source) &&
+            managementSameJson(
+              [for (final bot in bots.bots) bot.toJson()],
+              [for (final bot in _bots) bot.toJson()],
+            )) {
+          continue;
+        }
+        if (_project != null) {
+          final finished = [
+            for (final reply in _state?.live ?? const [])
+              if (reply.text.trim().isNotEmpty &&
+                  state?.live.any((now) => now.botId == reply.botId) != true)
+                reply,
+          ];
+          if (finished.isNotEmpty) {
+            _finished = [..._finished, ...finished];
+            unawaited(_loadMessages());
+          }
+        }
         _rooms = rooms;
         _state = state;
         if (state != null) {
@@ -414,7 +443,7 @@ class ManagementRoomsController extends ChangeNotifier {
             ..._workers,
             for (final worker in state.people.workers) worker.id: worker,
           };
-          _reachable = state.people.reachable;
+          _reachable = {...state.people.reachable, ...?_page?.reachable};
         }
         _bots = bots.bots;
         if (_project case final shown?
@@ -431,7 +460,7 @@ class ManagementRoomsController extends ChangeNotifier {
     }
   }
 
-  Future<ManagementRoomPage> _page([int? before]) => client.roomMessages(
+  Future<ManagementRoomPage> _read([int? before]) => client.roomMessages(
     projectId: showsAll ? null : _project,
     workspaceId: _worktree,
     before: before,
@@ -447,12 +476,19 @@ class ManagementRoomsController extends ChangeNotifier {
       do {
         _messagesAgain = false;
         final epoch = _epoch;
+        final finished = _finished;
         try {
-          final page = await _page();
+          final page = await _read();
           if (_disposed || epoch != _epoch) {
             _messagesAgain = _project != null;
             continue;
           }
+          if (finished.isEmpty &&
+              _error != _notLoaded &&
+              managementSameJson(page.source, _page?.source)) {
+            continue;
+          }
+          _page = page;
           final first = page.messages.firstOrNull?.sequence;
           // After a long absence there may be messages in between.
           final gap =
@@ -487,6 +523,10 @@ class ManagementRoomsController extends ChangeNotifier {
             _error = _notLoaded;
           }
         }
+        _finished = [
+          for (final reply in _finished)
+            if (!finished.contains(reply)) reply,
+        ];
         _notify();
       } while (_messagesAgain && !_disposed);
     } finally {
@@ -496,7 +536,24 @@ class ManagementRoomsController extends ChangeNotifier {
 
   /// Null for an older Host, which only shows answers.
   bool? get showsLive => _state?.showsLive;
-  List<ManagementRoomLiveReply> get live => _state?.live ?? const [];
+  List<ManagementRoomLiveReply> get live => [
+    for (final reply in [..._finished, ...?_state?.live])
+      if (!_said(reply)) reply,
+  ];
+
+  /// Whether its message is there already.
+  bool _said(ManagementRoomLiveReply reply) {
+    final text = reply.text.trim();
+    return text.isNotEmpty &&
+        _messages.reversed
+            .take(20)
+            .any(
+              (message) =>
+                  message.authorId == reply.botId &&
+                  message.text.trim().endsWith(text),
+            );
+  }
+
   Future<bool> setShowsLive({required bool live}) => _act(() async {
     await client.setRoomLiveReplies(live: live);
     await _loadRooms();
@@ -526,7 +583,7 @@ class ManagementRoomsController extends ChangeNotifier {
     _loadingOlder = true;
     final epoch = _epoch;
     try {
-      final page = await _page(first.sequence);
+      final page = await _read(first.sequence);
       if (_disposed || epoch != _epoch) return;
       _messages = [...page.messages, ..._messages];
       _hasMore = page.hasMore;

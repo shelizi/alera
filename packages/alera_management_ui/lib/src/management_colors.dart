@@ -13,6 +13,10 @@ abstract final class ManagementColors {
   static const mine = Color(0xFF60A5FA);
   static const answer = Color(0xFFA78BFA);
   static const report = Color(0xFF2DD4BF);
+
+  /// Behind marked words. The gray of the theme is hard to read on the grounds
+  /// of the entries.
+  static const selection = Color(0x803B82F6);
 }
 
 /// What an entry of the group chat is to the reader, which its look tells.
@@ -50,6 +54,9 @@ enum ManagementEntryKind {
           _ => passing,
         },
       };
+
+  /// Inside of [decoration].
+  static const padding = EdgeInsets.fromLTRB(10, 8, 10, 8);
 
   Color? tint(ColorScheme colors) => switch (this) {
     mine => ManagementColors.mine,

@@ -10,6 +10,7 @@ A Bot is a persistent assistant with its own name, picture, purpose, Agent and c
 * **Workspace** at the start of the tab strip returns to the editor and Terminals. Closing a chat tab closes only the view: the conversation, its Agent and the draft stay. Close Tab, Next Tab and Previous Tab act on Bot chats while one is on screen.
 * After a restart the tabs are listed again without covering the Workspace. A chat that was archived or removed is explained and never replaced by another one. Drafts are kept in memory only.
 * The Management Agent dock remains for quick questions. Selecting a chat there that is open in a tab switches to the tab, so a conversation never has two composers.
+* The dock opens with the group chat until another conversation is chosen in it. The last choice is kept in `terminal_host/management-dock-v1.json` and opens again, also after a restart. When that conversation is archived or removed, the dock opens with the group chat. While the page in the main work area shows the group chat, the dock opens with a conversation. The page and the phone keep their own choice.
 * Archiving or deleting a Bot archives the conversations made for it and closes their tabs. Conversations that an earlier version had linked to a Bot stay untouched.
 
 ## Group chat

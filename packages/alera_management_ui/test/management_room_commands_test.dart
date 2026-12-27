@@ -1,3 +1,4 @@
+import 'package:alera_management/alera_management.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -21,7 +22,7 @@ class _Commands extends Rooms {
     };
     final bots = host.answers['bots']!;
     host.answers['bots'] = (request) {
-      final answer = bots(request);
+      final answer = bots(request) as ManagementJson;
       final scout = (answer['bots'] as List).first as Map;
       return {
         ...answer,
