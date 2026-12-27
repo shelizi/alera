@@ -2,6 +2,7 @@ import 'package:alera/src/app/app.dart';
 import 'package:alera/src/app/resource_manager_terminal_composition.dart';
 import 'package:alera/src/app/runtime_host_window_exit_composition.dart';
 import 'package:alera/src/app/terminal_runtime_composition.dart';
+import 'package:alera/src/features/agent_status/application/agent_status_providers.dart';
 import 'package:alera/src/features/shell/presentation/alera_shell_page.dart';
 import 'package:alera/src/features/runtime_host/presentation/runtime_host_quit_gate_scope.dart';
 import 'package:alera/src/shared/infra/storage/drift_database.dart';
@@ -10,6 +11,8 @@ import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+
+import 'widget/inert_agent_hook_reconciler.dart';
 
 void main() {
   testWidgets('renders alera shell', (tester) async {
@@ -49,6 +52,9 @@ Future<AleraDatabase> _pumpTestApp(WidgetTester tester) async {
         terminalSessionTitleSourceOverride(),
         runtimeHostWindowExitOverride(),
         aleraDatabaseProvider.overrideWith((ref) => db),
+        agentHookReconciliationServiceProvider.overrideWithValue(
+          const InertAgentHookReconciler(),
+        ),
       ],
       child: const AleraApp(),
     ),
