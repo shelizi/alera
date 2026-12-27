@@ -143,6 +143,35 @@ void main() {
     await close(tester);
   });
 
+  testWidgets('each work names its project and worktree', (tester) async {
+    final rooms = Board();
+    await _enter(tester, rooms);
+    await tester.tap(_line);
+    await settle(tester);
+    Rect of(String text) => tester.getRect(_in(_list, text).first);
+    expect(
+      of('APP / main').center.dy,
+      closeTo(of('Agent asks · Task asks').center.dy, 2),
+    );
+    await tester.tap(_open);
+    await settle(tester);
+    expect(_in(card('works'), 'Agent works · APP / main'), findsOneWidget);
+    await close(tester);
+  });
+
+  testWidgets('a narrow list has the place below the title', (tester) async {
+    final rooms = Board();
+    await _enter(tester, rooms, width: 390, phone: true);
+    await tester.tap(_line);
+    await settle(tester);
+    final title = tester.getRect(_in(_list, 'Agent asks · Task asks'));
+    final place = tester.getRect(_in(_list, 'APP / main').first);
+    expect(place.top, greaterThanOrEqualTo(title.bottom - 1));
+    expect(place.left, title.left);
+    expect(_in(_list, 'Open'), findsNothing);
+    await close(tester);
+  });
+
   testWidgets('it says when Git could not tell about changes', (tester) async {
     final rooms = Board(
       closes: {'closed': false, 'working': false, 'changes': 0},

@@ -428,8 +428,10 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
     ].where((part) => part.isNotEmpty).join(' · ');
   }
 
-  String _place(String? project, String worktree) =>
-      [?_rooms.ofProject(project)?.name, worktree].join(' / ');
+  String _place(String? project, String worktree) => [
+    ?_rooms.ofProject(project)?.name,
+    worktree,
+  ].where((part) => part.isNotEmpty).join(' / ');
 
   void _take(_Offer offer) => setState(() {
     if (offer.project) {
@@ -623,7 +625,7 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
               widget.openWorker == null
           ? null
           : () => unawaited(_openWorker(item)),
-    ));
+    ), place: _place(item.projectId, item.workspaceName));
   }
 
   Future<void> _closeWorker(ManagementAssignment item) async {

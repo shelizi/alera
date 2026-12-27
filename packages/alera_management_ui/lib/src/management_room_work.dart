@@ -30,16 +30,23 @@ class ManagementRoomWork {
     required this.actions,
     this.asks,
     this.cache,
-  }) : item = null;
+  }) : place = '',
+       item = null;
 
-  ManagementRoomWork.worker(ManagementAssignment this.item, this.actions)
-    : name = item.profileName,
-      title = item.title,
-      asks = item.approval?.title,
-      cache = item.cache;
+  ManagementRoomWork.worker(
+    ManagementAssignment this.item,
+    this.actions, {
+    required this.place,
+  }) : name = item.profileName,
+       title = item.title,
+       asks = item.approval?.title,
+       cache = item.cache;
 
   final String name;
   final String title;
+
+  /// The project and the worktree.
+  final String place;
 
   /// What it asks to be allowed.
   final String? asks;
@@ -113,54 +120,93 @@ class _Work extends StatelessWidget {
     ];
     final asks = work.asks;
     if (!card) {
-      return Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 6),
-        child: SizedBox(
-          height: touch ? 40 : 28,
-          child: Row(
-            children: [
-              sign,
-              const SizedBox(width: 6),
-              Expanded(
-                child: Text.rich(
-                  TextSpan(
-                    children: [
-                      TextSpan(
-                        text: work.name,
-                        style: TextStyle(
-                          color: work.waits
-                              ? ManagementColors.waiting
-                              : colors.onSurface,
-                          fontWeight: FontWeight.w500,
-                        ),
-                      ),
-                      if ((asks ?? work.title).isNotEmpty)
-                        TextSpan(text: ' · ${asks ?? work.title}'),
-                    ],
-                  ),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: muted,
-                ),
+      final line = Text.rich(
+        TextSpan(
+          children: [
+            TextSpan(
+              text: work.name,
+              style: TextStyle(
+                color: work.waits ? ManagementColors.waiting : colors.onSurface,
+                fontWeight: FontWeight.w500,
               ),
-              if (work.cache case final cache?)
-                Flexible(
-                  child: Align(
-                    alignment: AlignmentDirectional.centerEnd,
-                    widthFactor: 1,
-                    child: ManagementCacheTime(cache: cache, sized: !touch),
-                  ),
-                ),
-              if (time != null) ...[const SizedBox(width: 8), time],
-              ...buttons,
-            ],
-          ),
+            ),
+            if ((asks ?? work.title).isNotEmpty)
+              TextSpan(text: ' · ${asks ?? work.title}'),
+          ],
         ),
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: muted,
+      );
+      final place = work.place.isEmpty
+          ? null
+          : Tooltip(
+              message: work.place,
+              child: Text(
+                work.place,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: muted,
+              ),
+            );
+      final cache = work.cache == null
+          ? null
+          : ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 110),
+              // Its tooltip tells the size.
+              child: ManagementCacheTime(cache: work.cache!, sized: false),
+            );
+      return LayoutBuilder(
+        builder: (context, size) {
+          // Where it is narrow, the title and the buttons come first.
+          final wide = size.maxWidth >= 560;
+          final second = !wide && place != null;
+          return Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 6),
+            child: ConstrainedBox(
+              constraints: BoxConstraints(minHeight: touch ? 40 : 28),
+              child: Row(
+                children: [
+                  sign,
+                  const SizedBox(width: 6),
+                  Expanded(
+                    flex: 3,
+                    child: !second
+                        ? line
+                        : Padding(
+                            padding: const EdgeInsets.symmetric(vertical: 4),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                line,
+                                Row(
+                                  children: [
+                                    Expanded(child: place),
+                                    ?cache,
+                                  ],
+                                ),
+                              ],
+                            ),
+                          ),
+                  ),
+                  if (wide && place != null) ...[
+                    const SizedBox(width: 8),
+                    Expanded(flex: 2, child: place),
+                  ],
+                  if (!second) ?cache,
+                  if (time != null) ...[const SizedBox(width: 8), time],
+                  ...buttons,
+                ],
+              ),
+            ),
+          );
+        },
       );
     }
     final place = [
       work.name,
-      item?.workspaceName ?? '',
+      work.place,
     ].where((part) => part.isNotEmpty).join(' · ');
     final said =
         asks ??
