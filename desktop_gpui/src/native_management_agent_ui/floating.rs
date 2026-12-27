@@ -24,6 +24,7 @@ pub(crate) struct ManagementWindow {
     shown: Option<(gpui::AnyWindowHandle, isize)>,
     opening: bool,
     main: Option<isize>,
+    main_window: Option<gpui::AnyWindowHandle>,
     /// The program that had the keyboard before.
     before: isize,
     /// Counts the places, so that only the last one is written.
@@ -114,10 +115,12 @@ impl Workbench {
             return;
         }
         self.management_window.main = system::id_of(window).or(Some(0));
+        self.management_window.main_window = Some(window.window_handle());
         cx.observe_window_activation(window, |view, window, cx| {
             if window.is_window_active() {
                 view.retry_management_shortcut(cx);
             }
+            view.follow_front_window(cx);
         })
         .detach();
         cx.on_app_quit(|view, _| {
@@ -246,6 +249,10 @@ impl Workbench {
                 });
                 let this = window.window_handle();
                 cx.new(|cx| {
+                    cx.observe_window_activation(window, |view: &mut FloatingView, _, cx| {
+                        let _ = view.owner.update(cx, |view, cx| view.follow_front_window(cx));
+                    })
+                    .detach();
                     cx.observe_window_bounds(window, |view: &mut FloatingView, _, cx| {
                         let owner = view.owner.clone();
                         cx.defer(move |cx| {
@@ -445,20 +452,66 @@ impl Workbench {
         if !system::AVAILABLE {
             return;
         }
-        let chord = definition(TOGGLE_ANYWHERE)
-            .and_then(|action| self.keyboard_settings.effective(action, false).into_iter().next());
+        self.renew_management_shortcut();
         let own = &mut self.management_window;
-        own.anywhere.set(chord);
         if !std::mem::replace(&mut own.listening, true) {
             let presses = own.anywhere.keys().presses.clone();
             cx.spawn(async move |view, cx| loop {
                 presses.next().await;
-                let pressed = view.update(cx, |view, cx| view.toggle_management_anywhere(cx));
-                if pressed.is_err() {
+                let Ok(main) = view.update(cx, |view, cx| view.take_management_press(cx)) else {
                     break;
+                };
+                // What the ordinary key does needs the window.
+                if let Some(main) = main {
+                    let _ = main.update(cx, |_, window, cx| {
+                        view.update(cx, |view, cx| view.toggle_management_here(window, cx))
+                    });
                 }
             })
             .detach();
+        }
+    }
+
+    /// While a new shortcut is being typed in the settings, the key goes there.
+    pub(crate) fn renew_management_shortcut(&mut self) {
+        let typed = self.keyboard_recording.is_some();
+        let chord = definition(TOGGLE_ANYWHERE)
+            .filter(|_| !typed && system::AVAILABLE)
+            .and_then(|action| self.keyboard_settings.effective(action, false).into_iter().next());
+        self.management_window.anywhere.set(chord);
+    }
+
+    /// Whether another program or a window of Alera has the keyboard is only
+    /// known once Windows is done.
+    fn follow_front_window(&mut self, cx: &mut Context<Self>) {
+        cx.spawn(async move |view, cx| {
+            let _ = view.update(cx, |view, _| {
+                view.management_window.anywhere.set_in_front(system::in_front());
+            });
+        })
+        .detach();
+    }
+
+    /// The main window when the key has to do there what it does in Alera.
+    fn take_management_press(&mut self, cx: &mut Context<Self>) -> Option<gpui::AnyWindowHandle> {
+        if !system::in_front() {
+            self.toggle_management_anywhere(cx);
+            return None;
+        }
+        if self.management_shown(cx).keyboard {
+            self.close_management_window(cx);
+            return None;
+        }
+        self.management_window.main_window
+    }
+
+    /// From any window of Alera, also from one that was moved out.
+    fn toggle_management_here(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.toggle_management_shortcut(&ToggleManagementAgent, window, cx);
+        if let Some(main) = self.management_window.main {
+            if self.management_shown(cx).dock && system::foreground() != main {
+                after_update(cx, move || system::raise(main));
+            }
         }
     }
 

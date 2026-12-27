@@ -242,11 +242,74 @@ pub fn system_key(chord: &Chord) -> Option<SystemKey> {
     })
 }
 
+/// Who tells Alera about the shortcut, so that one press acts once.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum KeySource {
+    /// Windows takes the key from every program, also from Alera.
+    System,
+    /// Another program has it. While Alera is in front, Alera takes it first.
+    Watch,
+    /// The ordinary key binding of the window.
+    Binding,
+    Nobody,
+}
+
+pub fn key_source(state: AnywhereState, in_front: bool) -> KeySource {
+    match (state, in_front) {
+        (AnywhereState::Working, _) => KeySource::System,
+        (AnywhereState::Taken, true) => KeySource::Watch,
+        (AnywhereState::Off | AnywhereState::Unsupported, true) => KeySource::Binding,
+        (_, false) => KeySource::Nobody,
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum KeyStep {
+    /// Not ours.
+    Pass,
+    Press,
+    /// The key is still down.
+    Repeat,
+}
+
+/// Follows the watched key from down to up.
+#[derive(Debug, Clone, Copy)]
+pub struct WatchedKey {
+    pub key: SystemKey,
+    held: bool,
+}
+
+impl WatchedKey {
+    pub fn new(key: SystemKey) -> Self {
+        Self { key, held: false }
+    }
+
+    pub fn step(&mut self, key: u32, down: bool, modifiers: u32, in_front: bool) -> KeyStep {
+        if key != self.key.key {
+            return KeyStep::Pass;
+        }
+        if !down {
+            self.held = false;
+            return KeyStep::Pass;
+        }
+        if self.held {
+            return KeyStep::Repeat;
+        }
+        if modifiers != self.key.modifiers || !in_front {
+            return KeyStep::Pass;
+        }
+        self.held = true;
+        KeyStep::Press
+    }
+}
+
 /// The one shortcut that Windows reports from any program.
 pub trait SystemKeys {
     /// False when Windows refuses it, because another program has it.
     fn register(&mut self, key: SystemKey) -> bool;
     fn release(&mut self);
+    /// Takes the key before any other program can. None stops it.
+    fn watch(&mut self, key: Option<SystemKey>);
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -264,6 +327,8 @@ pub struct AnywhereShortcut<K> {
     keys: K,
     wanted: Option<Chord>,
     state: AnywhereState,
+    in_front: bool,
+    watched: Option<SystemKey>,
 }
 
 impl<K: SystemKeys> AnywhereShortcut<K> {
@@ -280,6 +345,21 @@ impl<K: SystemKeys> AnywhereShortcut<K> {
         if chord != self.wanted {
             self.wanted = chord;
             self.apply();
+        }
+    }
+
+    /// Whether the user is in a window of Alera.
+    pub fn set_in_front(&mut self, in_front: bool) {
+        self.in_front = in_front;
+        self.follow();
+    }
+
+    fn follow(&mut self) {
+        let watches = key_source(self.state, self.in_front) == KeySource::Watch;
+        let key = self.wanted.as_ref().filter(|_| watches).and_then(system_key);
+        if key != self.watched {
+            self.watched = key;
+            self.keys.watch(key);
         }
     }
 
@@ -303,6 +383,7 @@ impl<K: SystemKeys> AnywhereShortcut<K> {
             Some(Some(key)) if self.keys.register(key) => AnywhereState::Working,
             Some(Some(_)) => AnywhereState::Taken,
         };
+        self.follow();
     }
 }
 
@@ -418,6 +499,50 @@ mod tests {
         fn release(&mut self) {
             self.log.push("released");
         }
+        fn watch(&mut self, key: Option<SystemKey>) {
+            self.log.push(if key.is_some() { "watched" } else { "unwatched" });
+        }
+    }
+
+    #[test]
+    fn management_shortcut_has_one_source_for_each_press() {
+        use {AnywhereState as State, KeySource::*};
+        let all = [State::Working, State::Taken, State::Off, State::Unsupported];
+        assert_eq!(all.map(|state| key_source(state, true)), [System, Watch, Binding, Binding]);
+        assert_eq!(all.map(|state| key_source(state, false)), [System, Nobody, Nobody, Nobody]);
+    }
+
+    #[test]
+    fn management_shortcut_is_watched_only_in_front_while_another_program_has_it() {
+        let mut shortcut = AnywhereShortcut::<FakeKeys>::default();
+        shortcut.set_in_front(true);
+        shortcut.keys.taken = true;
+        shortcut.set(Chord::parse("Mod+Alt+M"));
+        shortcut.set_in_front(false);
+        shortcut.set_in_front(true);
+        shortcut.keys.taken = false;
+        assert!(shortcut.retry());
+        shortcut.set(None);
+        assert_eq!(
+            shortcut.keys.log,
+            ["refused", "watched", "unwatched", "watched", "registered", "unwatched", "released"]
+        );
+    }
+
+    #[test]
+    fn management_shortcut_acts_once_until_the_key_is_up() {
+        use KeyStep::*;
+        let key = system_key(&Chord::parse("Mod+Alt+M").unwrap()).unwrap();
+        let mut watched = WatchedKey::new(key);
+        assert_eq!(watched.step(0x4b, true, 3, true), Pass);
+        assert_eq!(watched.step(0x4d, true, 2, true), Pass);
+        assert_eq!(watched.step(0x4d, true, 3, false), Pass);
+        assert_eq!(watched.step(0x4d, true, 3, true), Press);
+        assert_eq!(watched.step(0x4d, true, 3, true), Repeat);
+        // Letting go of Ctrl first must not type a letter.
+        assert_eq!(watched.step(0x4d, true, 1, true), Repeat);
+        assert_eq!(watched.step(0x4d, false, 0, true), Pass);
+        assert_eq!(watched.step(0x4d, true, 3, true), Press);
     }
 
     #[test]

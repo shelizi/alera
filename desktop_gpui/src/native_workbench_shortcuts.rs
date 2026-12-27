@@ -1,7 +1,7 @@
 //! Classic default workbench shortcuts route through the same owners as clicks.
 use super::*;
 
-pub(super) fn classic_workbench_key_bindings() -> [KeyBinding; 47] {
+pub(super) fn classic_workbench_key_bindings() -> [KeyBinding; 46] {
     [
         KeyBinding::new("f5", ReloadWorkbenchDocument, Some("AleraGpuiEditor")),
         KeyBinding::new("ctrl-shift-w", CloseWorkbenchSplit, None),
@@ -14,8 +14,7 @@ pub(super) fn classic_workbench_key_bindings() -> [KeyBinding; 47] {
         KeyBinding::new("cmd-,", OpenWorkbenchSettings, None),
         KeyBinding::new("ctrl-b", ToggleProjectsSidebar, None),
         KeyBinding::new("cmd-b", ToggleProjectsSidebar, None),
-        KeyBinding::new("ctrl-shift-m", ToggleManagementAgent, None),
-        KeyBinding::new("cmd-shift-m", ToggleManagementAgent, None),
+        KeyBinding::new("ctrl-alt-m", ToggleManagementAgent, None),
         KeyBinding::new("alt-left", NavigateWorkspaceBack, None),
         KeyBinding::new("cmd-[", NavigateWorkspaceBack, None),
         KeyBinding::new("alt-right", NavigateWorkspaceForward, None),
@@ -670,6 +669,6 @@ mod tests {
 
     #[test]
     fn classic_workbench_key_bindings_construct() {
-        assert_eq!(classic_workbench_key_bindings().len(), 47);
+        assert_eq!(classic_workbench_key_bindings().len(), 46);
     }
 }

@@ -270,6 +270,7 @@ impl Workbench {
             return;
         }
         self.keyboard_recording = None;
+        self.renew_management_shortcut();
         self.keyboard_recording_error = None;
         self.change_shared_desktop_setting(OVERRIDES, next, cx);
     }
@@ -284,11 +285,13 @@ impl Workbench {
             base: self.keyboard_settings.clone(),
             reassign: None,
         });
+        self.renew_management_shortcut();
         cx.notify();
     }
 
     pub(super) fn cancel_keyboard_recording(&mut self) {
         self.keyboard_recording = None;
+        self.renew_management_shortcut();
         self.keyboard_recording_error = None;
     }
 
@@ -322,6 +325,7 @@ impl Workbench {
         }
         if !self.keyboard_overrides_writable() || recording.base != self.keyboard_settings {
             self.keyboard_recording = None;
+            self.renew_management_shortcut();
             self.keyboard_recording_error = Some(
                 tr(
                     self.settings_menu_locale,
@@ -400,6 +404,7 @@ impl Workbench {
         };
         if recording.base != self.keyboard_settings {
             self.keyboard_recording = None;
+            self.renew_management_shortcut();
             self.keyboard_recording_error = Some(tr(
                 self.settings_menu_locale,
                 "Keyboard settings changed; record again",

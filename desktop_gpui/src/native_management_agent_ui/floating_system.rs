@@ -1,6 +1,8 @@
 //! The few things of Windows that the floating window needs. Calls that send
 //! messages to our own windows must not run while GPUI updates something.
 use alera_gpui_desktop::management_floating::{Place, Screen, SystemKey, SystemKeys};
+#[cfg(windows)]
+use alera_gpui_desktop::management_floating::{KeyStep, WatchedKey};
 use std::{
     sync::{Arc, Mutex},
     task::{Poll, Waker},
@@ -41,10 +43,12 @@ impl Presses {
 pub(super) struct HotkeyThread {
     pub(super) presses: Arc<Presses>,
     running: Option<(u32, std::thread::JoinHandle<()>)>,
+    watching: Option<(u32, std::thread::JoinHandle<()>)>,
 }
 
 impl Drop for HotkeyThread {
     fn drop(&mut self) {
+        self.watch(None);
         self.release();
     }
 }
@@ -59,17 +63,20 @@ mod system {
     use windows::{
         core::BOOL,
         Win32::{
-            Foundation::{HWND, LPARAM, RECT, WPARAM},
+            Foundation::{HWND, LPARAM, LRESULT, RECT, WPARAM},
             Graphics::Gdi::{
                 EnumDisplayMonitors, GetMonitorInfoW, HDC, HMONITOR, MONITORINFO,
             },
-            System::Threading::GetCurrentThreadId,
+            System::Threading::{GetCurrentProcessId, GetCurrentThreadId},
             UI::{
                 HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI},
                 Input::KeyboardAndMouse::{
-                    RegisterHotKey, UnregisterHotKey, HOT_KEY_MODIFIERS, MOD_NOREPEAT,
+                    GetAsyncKeyState, RegisterHotKey, UnregisterHotKey, HOT_KEY_MODIFIERS,
+                    MOD_NOREPEAT, VIRTUAL_KEY, VK_CONTROL, VK_LWIN, VK_MENU, VK_RWIN, VK_SHIFT,
                 },
                 WindowsAndMessaging::{
+                    CallNextHookEx, GetWindowThreadProcessId, SetWindowsHookExW,
+                    UnhookWindowsHookEx, HC_ACTION, KBDLLHOOKSTRUCT, LLKHF_UP, WH_KEYBOARD_LL,
                     SystemParametersInfoW, SPI_GETCLIENTAREAANIMATION,
                     SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS,
                     GetForegroundWindow, GetMessageW, GetWindowRect, IsIconic, IsWindowVisible,
@@ -109,6 +116,15 @@ mod system {
 
     pub fn foreground() -> isize {
         unsafe { GetForegroundWindow().0 as isize }
+    }
+
+    /// Whether the user is in any window of this program.
+    pub fn in_front() -> bool {
+        let mut process = 0;
+        unsafe {
+            GetWindowThreadProcessId(GetForegroundWindow(), Some(&mut process));
+            process == GetCurrentProcessId()
+        }
     }
 
     /// To the front, with the keyboard.
@@ -211,7 +227,76 @@ mod system {
         }
     }
 
+    thread_local! {
+        static WATCHED: std::cell::RefCell<Option<(WatchedKey, Arc<Presses>)>> =
+            const { std::cell::RefCell::new(None) };
+    }
+
+    fn held_modifiers() -> u32 {
+        let held = |key: VIRTUAL_KEY| unsafe { GetAsyncKeyState(i32::from(key.0)) } < 0;
+        u32::from(held(VK_MENU))
+            | u32::from(held(VK_CONTROL)) << 1
+            | u32::from(held(VK_SHIFT)) << 2
+            | u32::from(held(VK_LWIN) || held(VK_RWIN)) << 3
+    }
+
+    /// Windows waits for this with every key, so it only looks at its own one.
+    unsafe extern "system" fn watch_key(code: i32, message: WPARAM, event: LPARAM) -> LRESULT {
+        if code == HC_ACTION as i32 {
+            let event = unsafe { &*(event.0 as *const KBDLLHOOKSTRUCT) };
+            let ours = WATCHED.with_borrow_mut(|watched| {
+                let Some((watched, presses)) = watched else {
+                    return false;
+                };
+                if event.vkCode != watched.key.key {
+                    return false;
+                }
+                let down = !event.flags.contains(LLKHF_UP);
+                let step = watched.step(event.vkCode, down, held_modifiers(), in_front());
+                if step == KeyStep::Press {
+                    presses.add();
+                }
+                step != KeyStep::Pass
+            });
+            if ours {
+                return LRESULT(1);
+            }
+        }
+        unsafe { CallNextHookEx(None, code, message, event) }
+    }
+
     impl SystemKeys for HotkeyThread {
+        fn watch(&mut self, key: Option<SystemKey>) {
+            stop(&mut self.watching);
+            // A test must never look at the keys of the whole computer.
+            if cfg!(any(test, feature = "kit-interaction-smoke")) {
+                return;
+            }
+            let Some(key) = key else {
+                return;
+            };
+            let presses = self.presses.clone();
+            let (answer, answered) = std::sync::mpsc::channel();
+            let thread = std::thread::Builder::new().name("alera-key-watch".into());
+            let thread = thread.spawn(move || unsafe {
+                let mut message = MSG::default();
+                let _ = PeekMessageW(&mut message, None, 0, 0, PM_NOREMOVE);
+                WATCHED.set(Some((WatchedKey::new(key), presses)));
+                let hook = SetWindowsHookExW(WH_KEYBOARD_LL, Some(watch_key), None, 0);
+                let _ = answer.send(GetCurrentThreadId());
+                let Ok(hook) = hook else {
+                    return;
+                };
+                while GetMessageW(&mut message, None, 0, 0).0 > 0 {}
+                let _ = UnhookWindowsHookEx(hook);
+            });
+            if let Ok(thread) = thread {
+                if let Ok(id) = answered.recv() {
+                    self.watching = Some((id, thread));
+                }
+            }
+        }
+
         fn register(&mut self, key: SystemKey) -> bool {
             // A test must never take a shortcut from the whole computer.
             if cfg!(any(test, feature = "kit-interaction-smoke")) {
@@ -254,10 +339,14 @@ mod system {
         }
 
         fn release(&mut self) {
-            if let Some((id, thread)) = self.running.take() {
-                if unsafe { PostThreadMessageW(id, WM_QUIT, WPARAM(0), LPARAM(0)) }.is_ok() {
-                    let _ = thread.join();
-                }
+            stop(&mut self.running);
+        }
+    }
+
+    fn stop(thread: &mut Option<(u32, std::thread::JoinHandle<()>)>) {
+        if let Some((id, thread)) = thread.take() {
+            if unsafe { PostThreadMessageW(id, WM_QUIT, WPARAM(0), LPARAM(0)) }.is_ok() {
+                let _ = thread.join();
             }
         }
     }
@@ -276,6 +365,9 @@ mod system {
     pub fn foreground() -> isize {
         0
     }
+    pub fn in_front() -> bool {
+        false
+    }
     pub fn raise(_: isize) {}
     pub fn give_back(_: isize) {}
     pub fn place_of(_: isize) -> Option<Place> {
@@ -293,6 +385,9 @@ mod system {
         }
         fn release(&mut self) {
             self.running = None;
+        }
+        fn watch(&mut self, _: Option<SystemKey>) {
+            self.watching = None;
         }
     }
 }
