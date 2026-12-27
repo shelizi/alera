@@ -2,8 +2,8 @@
 //! its own chat. A worker only has its Terminal, so it reads where they are.
 use super::room_requests::{check_text, stored, MAX_WORKER_TEXT_BYTES};
 use super::ServerActor;
-use crate::management_bot_instructions::conversation_folder;
 use crate::management_agent::attachments::{self, Attachment};
+use crate::management_bot_instructions::conversation_folder;
 use crate::terminal_host::host_error::{HostError, HostResult};
 use alera_core::runtime::RoomAttachment;
 use serde_json::Value;
@@ -59,9 +59,7 @@ pub(super) fn for_a_bot(files: Vec<RoomAttachment>) -> Vec<Attachment> {
 
 /// Where a file lies on the computer is of no use to a phone.
 pub(super) fn hide_message_paths(message: &mut Value) {
-    let files = message
-        .get_mut("attachments")
-        .and_then(Value::as_array_mut);
+    let files = message.get_mut("attachments").and_then(Value::as_array_mut);
     for file in files.into_iter().flatten() {
         if let Some(file) = file.as_object_mut() {
             file.remove("path");
@@ -80,7 +78,10 @@ pub(super) fn hide_paths(answer: &mut Value) {
 
 impl ServerActor {
     /// An upload lies in the chat of a Bot, and the message may go to another.
-    pub(super) async fn room_files(&self, requested: Option<Value>) -> HostResult<Vec<RoomAttachment>> {
+    pub(super) async fn room_files(
+        &self,
+        requested: Option<Value>,
+    ) -> HostResult<Vec<RoomAttachment>> {
         let requested = requested.unwrap_or_default();
         if requested.is_null() {
             return Ok(Vec::new());
@@ -89,7 +90,12 @@ impl ServerActor {
         let chats = self.runtime_store.room_chats().await.map_err(stored)?;
         let mut places: Vec<_> = chats
             .into_iter()
-            .map(|chat| (conversation_folder(&self.runtime_dir, &chat.chat_id), chat.chat_id))
+            .map(|chat| {
+                (
+                    conversation_folder(&self.runtime_dir, &chat.chat_id),
+                    chat.chat_id,
+                )
+            })
             .filter(|(folder, _)| known.insert(folder.clone()))
             .collect();
         // A file of this computer needs no chat.
@@ -110,10 +116,13 @@ impl ServerActor {
             .and_then(Result::ok)
             .ok_or_else(|| HostError::state("Attachments could not be read."))?
             .map_err(HostError::format)?;
-        let found: Vec<RoomAttachment> = serde_json::from_value(found)
-            .map_err(|_| HostError::format("Invalid attachment."))?;
+        let found: Vec<RoomAttachment> =
+            serde_json::from_value(found).map_err(|_| HostError::format("Invalid attachment."))?;
         // Such a name could type keys into a Terminal.
-        if found.iter().any(|file| file.path.chars().any(char::is_control)) {
+        if found
+            .iter()
+            .any(|file| file.path.chars().any(char::is_control))
+        {
             return Err(HostError::format("Invalid attachment."));
         }
         Ok(found)

@@ -955,6 +955,7 @@ mod tests {
                         | "alera.cancel_sent_message"
                         | "alera.reorder_sent_messages"
                         | "alera.set_requirement_state"
+                        | "alera.close_agent"
                 )
             {
                 assert_eq!(tool["annotations"]["readOnlyHint"], false);

@@ -26,7 +26,9 @@ pub(super) fn upload(fixture: &Fixture, name: &str) -> String {
 async fn a_bot_gets_files_like_in_its_own_chat_and_in_a_turn_of_their_own() {
     let mut fixture = room().await;
     let bot = json!({"kind":"bot","id":fixture.bot});
-    let first = post(&mut fixture, "Begin", json!({"target":bot})).await.unwrap();
+    let first = post(&mut fixture, "Begin", json!({"target":bot}))
+        .await
+        .unwrap();
     fixture
         .actor
         .management_agent
@@ -39,14 +41,19 @@ async fn a_bot_gets_files_like_in_its_own_chat_and_in_a_turn_of_their_own() {
     assert_eq!(second["attachments"][0]["path"], json!(path));
     assert_eq!(second["attachments"][1]["id"], json!(id));
     assert_eq!(second["attachments"][1]["image"], true);
-    let third = post(&mut fixture, "Go on", json!({"target":bot})).await.unwrap();
+    let third = post(&mut fixture, "Go on", json!({"target":bot}))
+        .await
+        .unwrap();
     // The running turn takes only words, and the order stays.
     for waiting in [&second, &third] {
         assert_eq!(state(&fixture, waiting).await, Some(RoomDelivery::Queued));
     }
     answer(&mut fixture, 1, Some("room"), "Begun.").await;
     assert_eq!(state(&fixture, &first).await, Some(RoomDelivery::Answered));
-    assert_eq!(state(&fixture, &second).await, Some(RoomDelivery::Answering));
+    assert_eq!(
+        state(&fixture, &second).await,
+        Some(RoomDelivery::Answering)
+    );
     let sent = prompts(&fixture);
     let last = sent.last().unwrap();
     assert_eq!(last["message"], second["id"]);
@@ -63,9 +70,9 @@ async fn a_bot_gets_files_like_in_its_own_chat_and_in_a_turn_of_their_own() {
 
 #[tokio::test]
 async fn a_worker_reads_where_the_files_are() {
-    let mut fixture = working("codex").await;
+    let mut fixture = working("claude").await;
     let native = uuid::Uuid::new_v4().to_string();
-    hook(&mut fixture, "codex", &native, "Stop", "Done").await;
+    hook(&mut fixture, "claude", &native, "UserPromptSubmit", "").await;
     fixture.actor.rooms.enabled = true;
     let session = fixture.actor.sessions.get_mut("recipient").unwrap();
     let mut typed = session.capture_test_input();
@@ -74,9 +81,13 @@ async fn a_worker_reads_where_the_files_are() {
     let more = json!({"target":target,"attachments":[{"path":path}]});
     let sent = post(&mut fixture, "Follow this", more).await.unwrap();
     assert_eq!(sent["text"], "Follow this");
-    let (text, _) = typed().unwrap();
+    let shown = page(&mut fixture).await;
+    let (text, _) = typed().unwrap_or_else(|| panic!("nothing was typed: {shown}"));
     let text = String::from_utf8(text).unwrap();
-    assert!(text.contains(&format!("Follow this\n\nAttached files:\n- {path}")), "{text}");
+    assert!(
+        text.contains(&format!("Follow this\n\nAttached files:\n- {path}")),
+        "{text}"
+    );
     // The places count for the length.
     let more = json!({"target":target,"attachments":[{"path":path}]});
     assert!(post(&mut fixture, &"x".repeat(4090), more).await.is_err());
@@ -105,16 +116,33 @@ async fn files_must_be_there_and_a_phone_names_no_place() {
         json!({"messageId":uuid::Uuid::new_v4().to_string(),"projectId":"project",
             "text":"","note":true,"attachments":files})
     };
-    let refused = from_phone(&mut fixture, "postRoomMessage", request(json!([{"path":path}])));
+    let refused = from_phone(
+        &mut fixture,
+        "postRoomMessage",
+        request(json!([{"path":path}])),
+    );
     assert!(refused.await.is_err());
     let sent = from_phone(&mut fixture, "postRoomMessage", request(json!([{"id":id}])));
     let sent = sent.await.unwrap()["message"].clone();
     let shown = json!([{"id":id,"name":"shot.png","image":true}]);
     assert_eq!(sent["attachments"], shown);
-    let page = from_phone(&mut fixture, "roomMessages", json!({})).await.unwrap();
+    let page = from_phone(&mut fixture, "roomMessages", json!({}))
+        .await
+        .unwrap();
     assert_eq!(page["messages"][0]["attachments"], shown);
     let rooms = from_phone(&mut fixture, "rooms", json!({})).await.unwrap();
-    assert_eq!(rooms["room"]["features"], json!(["attachments", "board", "commands", "stopAnswer", "changes", "search", "pins"]));
+    assert_eq!(
+        rooms["room"]["features"],
+        json!([
+            "attachments",
+            "board",
+            "commands",
+            "stopAnswer",
+            "changes",
+            "search",
+            "pins"
+        ])
+    );
     // A message without files is stored as before.
     let store = fixture.actor.runtime_store.clone();
     let id = sent["id"].as_str().unwrap();

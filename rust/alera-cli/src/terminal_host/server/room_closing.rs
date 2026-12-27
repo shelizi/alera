@@ -49,7 +49,7 @@ pub(super) struct Reopen {
 }
 
 /// Who waits while the open changes of a worktree are counted.
-pub(super) enum Closing {
+pub(crate) enum Closing {
     User {
         assignment: String,
     },
