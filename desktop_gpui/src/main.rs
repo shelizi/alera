@@ -4807,7 +4807,7 @@ impl Workbench {
             self.mixed_panes.focus_pane(PaneSlot::Primary);
             self.clear_dashboard_popup_state();
             self.global_agent_maximized = false;
-            self.bot_tabs.state.visible = false;
+            self.uncover_workspace();
             self.global_agent_history_open = false;
             self.git_original_active = true;
             self.explorer_preview_active = false;
@@ -6604,7 +6604,7 @@ impl Workbench {
             return;
         }
         if canonical == self.model.root() {
-            self.bot_tabs.state.visible = false;
+            self.uncover_workspace();
             self.initial_terminal_pending = initialize_empty_terminal;
             self.show_recent_workspaces = true;
             self.model.set_status("Workspace already open");
@@ -6639,7 +6639,7 @@ impl Workbench {
             }
         };
         self.startup_preview_restore_pending = false;
-        self.bot_tabs.state.visible = false;
+        self.uncover_workspace();
         // Preserve only tab identities/display mode, never PTY output or
         // credentials. Other workspaces never inherit this local layout.
         self.save_mixed_pane_layout(cx);
@@ -11357,7 +11357,7 @@ impl Workbench {
         // touching the Agent Host session or unsaved editor contents.
         self.clear_dashboard_popup_state();
         self.global_agent_maximized = false;
-        self.bot_tabs.state.visible = false;
+        self.uncover_workspace();
         self.global_agent_history_open = false;
         // Selecting or dragging an actual Tab is a newer user focus intent.
         // Never let an older Host recheck or deferred navigation steal it.
@@ -11524,7 +11524,7 @@ impl Workbench {
 
     fn finish_terminal_close_review(&mut self,ids:Vec<WorkbenchTabIdentity>,confirmed:Vec<WorkbenchTabIdentity>,reports:Vec<(TerminalTabContextTarget,alera_gpui_desktop::terminal::TerminalCloseInspection)>,window:&mut Window,cx:&mut Context<Self>){
         use alera_gpui_desktop::terminal::TerminalCloseInspection;
-        if !self.workbench_shortcut_ready(window,cx) || self.terminals.session_list_is_stale()
+        if !self.shortcut_ready_beside_bots(window,cx) || self.terminals.session_list_is_stale()
             || !ids.iter().all(|id|self.mixed_tab_is_current(id,cx)){
             self.terminals.status="Close review expired; retry from the current tabs".into();cx.notify();return;
         }
@@ -14601,13 +14601,12 @@ impl Render for Workbench {
                             )),
                     )
                     .child(div()
-                        .id("native-center-with-bot-tabs")
+                        .id("native-center")
                         .flex_1()
                         .min_w_0()
                         .min_h_0()
                         .flex()
                         .flex_col()
-                        .children(self.bot_tab_strip(cx))
                         .child(
                         // Central page routing: only one child owns the center
                         // height. No absolute modal and no hidden flex sibling.
@@ -14624,13 +14623,14 @@ impl Render for Workbench {
                                     div()
                                         .id("global-agent-center-tab-bar")
                                         .h(px(TAB_STRIP_HEIGHT))
-                                        .px_3()
+                                        .pr_3()
                                         .flex()
                                         .items_center()
                                         .gap_2()
                                         .bg(rgb(TOOLBAR))
                                         .border_b_1()
                                         .border_color(rgb(BORDER))
+                                        .children(self.chat_tabs(cx))
                                         .child(icon(UiIcon::List, 14.0, TEXT))
                                         .child(div().text_sm().font_weight(gpui::FontWeight::SEMIBOLD).child("Dashboard"))
                                         .child(div().flex_1())
@@ -14645,15 +14645,13 @@ impl Render for Workbench {
                                 )
                                 .child(native_global_agents_ui::panel(self, cx))
                                 .into_any_element()
-                        } else if let Some(page) = self.bot_chat_visible().then(|| self.bot_page()).flatten() {
-                            div()
-                                .id("native-bot-center-page")
-                                .flex_1()
-                                .min_w_0()
-                                .min_h_0()
-                                .child(page)
-                                .into_any_element()
                         } else {
+                        let cover = self.workspace_cover();
+                        let covered = cover.is_some();
+                        // The chat tab stands in the pane at the upper left, in
+                        // its uppermost row.
+                        let chat_in_second = mixed_has_secondary && mixed_secondary_first;
+                        let second_two_rows = if mixed_split_horizontal { shared_pinned_row } else { secondary_two_rows };
                         // Stacked panes carry their own tab chrome, so reverse
                         // visual order moves the header together with its content.
                         let primary_chrome = div()
@@ -14681,13 +14679,20 @@ impl Render for Workbench {
                                             .min_w_0()
                                             .flex()
                                             .items_center()
-                                            .overflow_x_scroll()
-                                            .pl(px(TAB_STRIP_LEADING_PADDING))
                                             .bg(rgb(TOOLBAR))
                                             .border_b_1()
                                             .border_color(rgb(BORDER))
-                                            .children((if primary_two_rows { primary_pinned_tabs } else { Vec::new() }).into_iter().enumerate().map(|(index, tab)| {
-                                                let selected = mixed_primary_active.as_ref() == Some(&tab.identity);
+                                            .children((!chat_in_second).then(|| self.chat_tabs(cx)).flatten())
+                                            .child(div()
+                                                .id("mixed-primary-pinned-tabs-scroll")
+                                                .flex_1()
+                                                .min_w_0()
+                                                .flex()
+                                                .items_center()
+                                                .overflow_x_scroll()
+                                                .pl(px(TAB_STRIP_LEADING_PADDING))
+                                                .children((if primary_two_rows { primary_pinned_tabs } else { Vec::new() }).into_iter().enumerate().map(|(index, tab)| {
+                                                let selected = !covered && mixed_primary_active.as_ref() == Some(&tab.identity);
                                                 let preview = self.is_preview_tab(&tab.identity);
                                                 Self::render_mixed_tab_chip(
                                                     index + 512,
@@ -14702,7 +14707,7 @@ impl Render for Workbench {
                                                     show_agent_task_summaries, self.settings_menu_locale,
                                                     cx,
                                                 )
-                                            }))
+                                            })))
                                     }),
                             )
                             .child(
@@ -14718,6 +14723,7 @@ impl Render for Workbench {
                                     .bg(rgb(TOOLBAR))
                                     .border_b_1()
                                     .border_color(rgb(BORDER))
+                                    .children((!chat_in_second && !shared_pinned_row).then(|| self.chat_tabs(cx)).flatten())
                                     .child(
                                         div()
                                             .id("mixed-tabs-scroll")
@@ -14729,7 +14735,7 @@ impl Render for Workbench {
                                             .pl(px(TAB_STRIP_LEADING_PADDING))
                                             .track_scroll(&self.tab_strips[0].0)
                                             .children(mixed_primary_tabs.into_iter().enumerate().map(|(index, tab)| {
-                                                let selected = !showing_explorer_preview
+                                                let selected = !covered && !showing_explorer_preview
                                                     && mixed_primary_active.as_ref() == Some(&tab.identity);
                                                 let pinned = pinned_ids.contains(&tab.identity);
                                                 let preview = self.is_preview_tab(&tab.identity);
@@ -14740,7 +14746,7 @@ impl Render for Workbench {
                                             }))
                                             .children(git_original_tabs.into_iter().enumerate().map(|(index, tab)| {
                                                 let id = tab.instance;
-                                                let active = active_git_original.as_ref().is_some_and(|selected| selected.instance == id);
+                                                let active = !covered && active_git_original.as_ref().is_some_and(|selected| selected.instance == id);
                                                 let title = tab.title();
                                                 native_components::tab_chip_shell(("git-original-tab", index), active)
                                                     .child(div()
@@ -14764,7 +14770,7 @@ impl Render for Workbench {
                                             // to the same visual strip, never a
                                             // second line beneath live tabs.
                                             .children(tabs.into_iter().map(|(index, title, ticket, transient)| {
-                                                let selected = showing_explorer_preview && active_tab == Some(index);
+                                                let selected = !covered && showing_explorer_preview && active_tab == Some(index);
                                                 let file_icon = explorer_file_icon_element(&title, false, false, 12.0, if selected { TEXT } else { MUTED });
                                                 native_components::tab_chip_shell(("file-preview-tab", index), selected)
                                                     .child({
@@ -14875,13 +14881,20 @@ impl Render for Workbench {
                                                             .min_w_0()
                                                             .flex()
                                                             .items_center()
-                                                            .overflow_x_scroll()
-                                                            .pl(px(TAB_STRIP_LEADING_PADDING))
                                                             .bg(rgb(TOOLBAR))
                                                             .border_b_1()
                                                             .border_color(rgb(BORDER))
-                                                            .children((if secondary_two_rows { secondary_pinned_tabs.clone() } else { Vec::new() }).into_iter().enumerate().map(|(index, tab)| {
-                                                                let selected = mixed_secondary_active.as_ref() == Some(&tab.identity);
+                                                            .children(chat_in_second.then(|| self.chat_tabs(cx)).flatten())
+                                                            .child(div()
+                                                                .id("mixed-secondary-pinned-tabs-scroll")
+                                                                .flex_1()
+                                                                .min_w_0()
+                                                                .flex()
+                                                                .items_center()
+                                                                .overflow_x_scroll()
+                                                                .pl(px(TAB_STRIP_LEADING_PADDING))
+                                                                .children((if secondary_two_rows { secondary_pinned_tabs.clone() } else { Vec::new() }).into_iter().enumerate().map(|(index, tab)| {
+                                                                let selected = !covered && mixed_secondary_active.as_ref() == Some(&tab.identity);
                                                                 let preview = self.is_preview_tab(&tab.identity);
                                                                 Self::render_mixed_tab_chip(
                                                                     index + 512,
@@ -14896,7 +14909,7 @@ impl Render for Workbench {
                                                                     show_agent_task_summaries, self.settings_menu_locale,
                                                                     cx,
                                                                 )
-                                                            }))
+                                                            })))
                                                     }),
                                             )
                                             .child(
@@ -14910,6 +14923,7 @@ impl Render for Workbench {
                                                     .bg(rgb(TOOLBAR))
                                                     .border_b_1()
                                                     .border_color(rgb(BORDER))
+                                                    .children((chat_in_second && !second_two_rows).then(|| self.chat_tabs(cx)).flatten())
                                                     .child(
                                                         div()
                                                             .id("mixed-secondary-tabs-scroll")
@@ -14921,7 +14935,7 @@ impl Render for Workbench {
                                                             .pl(px(TAB_STRIP_LEADING_PADDING))
                                                             .track_scroll(&self.tab_strips[1].0)
                                                             .children(mixed_secondary_tabs.clone().into_iter().enumerate().map(|(index, tab)| {
-                                                                let selected = mixed_secondary_active.as_ref() == Some(&tab.identity);
+                                                                let selected = !covered && mixed_secondary_active.as_ref() == Some(&tab.identity);
                                                                 let pinned = pinned_ids.contains(&tab.identity);
                                                                 let preview = self.is_preview_tab(&tab.identity);
                                                                 Self::render_mixed_tab_chip(
@@ -14997,7 +15011,7 @@ impl Render for Workbench {
                                     .justify_between()
                                     .text_sm()
                                     .text_color(rgb(MUTED))
-                                    .when(graph_in_primary || compare_in_primary.is_some() || branch_range_in_primary.is_some() || working_diff_in_primary.is_some() || markdown_in_primary.is_some() || conflict_in_primary.is_some() || !show_editor_toolbar || show_center_git_conflict, |panel| panel.hidden())
+                                    .when(covered || graph_in_primary || compare_in_primary.is_some() || branch_range_in_primary.is_some() || working_diff_in_primary.is_some() || markdown_in_primary.is_some() || conflict_in_primary.is_some() || !show_editor_toolbar || show_center_git_conflict, |panel| panel.hidden())
                                     .child(
                                         div()
                                             .flex_1()
@@ -15035,11 +15049,158 @@ impl Render for Workbench {
                                     ),
                             )
                             .into_any_element();
+                        let stacked = mixed_has_secondary && !mixed_split_horizontal;
+                        let stacked_secondary_header = (stacked && mixed_secondary_preview.is_some()).then(|| {
+                                                div()
+                                                    .id("mixed-secondary-stacked-header")
+                                                    .flex()
+                                                    .flex_col()
+                                                    .min_w_0()
+                                            .child(
+                                                div()
+                                                    .id("mixed-secondary-pinned-tab-strip")
+
+                                                    .when(secondary_two_rows, |row| {
+                                                        row.h(px(TAB_STRIP_HEIGHT))
+                                                            .min_w_0()
+                                                            .flex()
+                                                            .items_center()
+                                                            .bg(rgb(TOOLBAR))
+                                                            .border_b_1()
+                                                            .border_color(rgb(BORDER))
+                                                            .children(chat_in_second.then(|| self.chat_tabs(cx)).flatten())
+                                                            .child(div()
+                                                                .id("mixed-secondary-stacked-pinned-tabs-scroll")
+                                                                .flex_1()
+                                                                .min_w_0()
+                                                                .flex()
+                                                                .items_center()
+                                                                .overflow_x_scroll()
+                                                                .pl(px(TAB_STRIP_LEADING_PADDING))
+                                                                .children(secondary_pinned_tabs.into_iter().enumerate().map(|(index, tab)| {
+                                                                let selected = !covered && mixed_secondary_active.as_ref() == Some(&tab.identity);
+                                                                let preview = self.is_preview_tab(&tab.identity);
+                                                                Self::render_mixed_tab_chip(
+                                                                    index + 512,
+                                                                    tab,
+                                                                    PaneSlot::Secondary,
+                                                                    selected,
+                                                                    true, preview,
+                                                                    mixed_drag_generation,
+                                                                    &self.terminals.sessions,
+                                                                    &self.host_pin_snapshots,
+                                                                    !self.terminals.session_list_is_stale(),
+                                                                    show_agent_task_summaries, self.settings_menu_locale,
+                                                                    cx,
+                                                                )
+                                                            })))
+                                                    }),
+                                            )
+                                            .child(
+                                                div()
+                                                    .id("mixed-secondary-toolbar")
+
+                                                    .h(px(TAB_STRIP_HEIGHT))
+                                                    .pr_2()
+                                                    .flex()
+                                                    .items_center()
+                                                    .gap_1()
+                                                    .bg(rgb(TOOLBAR))
+                                                    .border_b_1()
+                                                    .border_color(rgb(BORDER))
+                                                    .children((chat_in_second && !second_two_rows).then(|| self.chat_tabs(cx)).flatten())
+                                                    .child(
+                                                        div()
+                                                            .id("mixed-secondary-tabs-scroll")
+                                                            .flex_1()
+                                                            .min_w_0()
+                                                            .flex()
+                                                            .items_center()
+                                                            .overflow_x_scroll()
+                                                            .pl(px(TAB_STRIP_LEADING_PADDING))
+                                                            .track_scroll(&self.tab_strips[1].0)
+                                                            .children(mixed_secondary_tabs.into_iter().enumerate().map(|(index, tab)| {
+                                                                let selected = !covered && mixed_secondary_active.as_ref() == Some(&tab.identity);
+                                                                let pinned = pinned_ids.contains(&tab.identity);
+                                                                let preview = self.is_preview_tab(&tab.identity);
+                                                                Self::render_mixed_tab_chip(
+                                                                    index, tab, PaneSlot::Secondary, selected, pinned, preview,
+                                                                    mixed_drag_generation, &self.terminals.sessions, &self.host_pin_snapshots, !self.terminals.session_list_is_stale(), show_agent_task_summaries, self.settings_menu_locale, cx,
+                                                                )
+                                                            }))
+                                                            .child(
+                                                                div()
+                                                                    .id("mixed-secondary-tabs-empty-area")
+                                                                    .flex_1()
+                                                                    .min_w(px(40.0))
+                                                                    .h(px(TAB_STRIP_HEIGHT - 1.0))
+                                                                    .on_click(cx.listener(|this, event: &gpui::ClickEvent, _, cx| {
+                                                                        if event.click_count() == 2 {
+                                                                            this.new_editor_in_pane(PaneSlot::Secondary, cx);
+                                                                        }
+                                                                    }))
+                                                                    .on_drop(cx.listener(|this, drag: &MixedTabDrag, window, cx| {
+                                                                        this.drop_mixed_tab_on_strip_tail(drag, PaneSlot::Secondary, window, cx);
+                                                                    })),
+                                                            )
+
+                                                    )
+                                                    .child(self.render_tab_strip_chevrons(PaneSlot::Secondary, cx))
+                                                    .child({
+                                                        let owner = cx.entity().downgrade();
+                                                        let refresh_owner = owner.clone();
+                                                        let target = PaneAttachGuard::capture(
+                                                            self.workspace_generation,
+                                                            PaneSlot::Secondary,
+                                                            &self.mixed_panes,
+                                                        );
+                                                        let installed = self.installed_agent_clis.clone();
+                                                        icon_button("mixed-secondary-new-tab", UiIcon::Add, tr(self.settings_menu_locale, "New Tab in second pane"), terminal_creating
+                                                            && self.terminal_create_pane.as_ref().is_some_and(|pending| pending.target.pane() == PaneSlot::Secondary))
+                                                            .w(px(28.0))
+                                                            .h(px(28.0))
+                                                            .dropdown_menu(Self::kit_new_tab_menu(
+                                                                owner,
+                                                                target,
+                                                                installed,
+                                                            ))
+                                                            .on_open_change(move |open, _, cx| {
+                                                                if *open {
+                                                                    let _ = refresh_owner.update(cx, |view, cx| {
+                                                                        view.refresh_installed_agent_clis(cx);
+                                                                    });
+                                                                }
+                                                            })
+                                                    })
+                                                    .child(
+                                                        icon_button("mixed-secondary-pane-actions", UiIcon::More, tr(self.settings_menu_locale, "Second pane actions"), false)
+                                                            .dropdown_menu(Self::kit_pane_actions_menu(
+                                                                cx.entity().downgrade(),
+                                                                mixed_secondary_active.clone(),
+                                                                mixed_has_secondary,
+                                                            )),
+                                                    ),
+                                            )
+                                                    .into_any_element()
+                        });
                         let (shared_chrome, stacked_primary_chrome) = if mixed_has_secondary && !mixed_split_horizontal {
                             (None, Some(primary_chrome))
                         } else {
                             (Some(primary_chrome), None)
                         };
+                        if let Some(cover) = cover {
+                            let upper = if chat_in_second { stacked_secondary_header } else { stacked_primary_chrome };
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .min_h_0()
+                                .flex()
+                                .flex_col()
+                                .children(shared_chrome)
+                                .children(upper)
+                                .child(cover)
+                                .into_any_element()
+                        } else {
                         div()
                             .flex_1()
                             .min_w_0()
@@ -15448,129 +15609,7 @@ impl Render for Workbench {
                                             .child(if mixed_split_horizontal {
                                                 div().h(px(0.0)).into_any_element()
                                             } else {
-                                                div()
-                                                    .id("mixed-secondary-stacked-header")
-                                                    .flex()
-                                                    .flex_col()
-                                                    .min_w_0()
-                                            .child(
-                                                div()
-                                                    .id("mixed-secondary-pinned-tab-strip")
-
-                                                    .when(secondary_two_rows, |row| {
-                                                        row.h(px(TAB_STRIP_HEIGHT))
-                                                            .min_w_0()
-                                                            .flex()
-                                                            .items_center()
-                                                            .overflow_x_scroll()
-                                                            .pl(px(TAB_STRIP_LEADING_PADDING))
-                                                            .bg(rgb(TOOLBAR))
-                                                            .border_b_1()
-                                                            .border_color(rgb(BORDER))
-                                                            .children(secondary_pinned_tabs.into_iter().enumerate().map(|(index, tab)| {
-                                                                let selected = mixed_secondary_active.as_ref() == Some(&tab.identity);
-                                                                let preview = self.is_preview_tab(&tab.identity);
-                                                                Self::render_mixed_tab_chip(
-                                                                    index + 512,
-                                                                    tab,
-                                                                    PaneSlot::Secondary,
-                                                                    selected,
-                                                                    true, preview,
-                                                                    mixed_drag_generation,
-                                                                    &self.terminals.sessions,
-                                                                    &self.host_pin_snapshots,
-                                                                    !self.terminals.session_list_is_stale(),
-                                                                    show_agent_task_summaries, self.settings_menu_locale,
-                                                                    cx,
-                                                                )
-                                                            }))
-                                                    }),
-                                            )
-                                            .child(
-                                                div()
-                                                    .id("mixed-secondary-toolbar")
-
-                                                    .h(px(TAB_STRIP_HEIGHT))
-                                                    .pr_2()
-                                                    .flex()
-                                                    .items_center()
-                                                    .gap_1()
-                                                    .bg(rgb(TOOLBAR))
-                                                    .border_b_1()
-                                                    .border_color(rgb(BORDER))
-                                                    .child(
-                                                        div()
-                                                            .id("mixed-secondary-tabs-scroll")
-                                                            .flex_1()
-                                                            .min_w_0()
-                                                            .flex()
-                                                            .items_center()
-                                                            .overflow_x_scroll()
-                                                            .pl(px(TAB_STRIP_LEADING_PADDING))
-                                                            .track_scroll(&self.tab_strips[1].0)
-                                                            .children(mixed_secondary_tabs.into_iter().enumerate().map(|(index, tab)| {
-                                                                let selected = mixed_secondary_active.as_ref() == Some(&tab.identity);
-                                                                let pinned = pinned_ids.contains(&tab.identity);
-                                                                let preview = self.is_preview_tab(&tab.identity);
-                                                                Self::render_mixed_tab_chip(
-                                                                    index, tab, PaneSlot::Secondary, selected, pinned, preview,
-                                                                    mixed_drag_generation, &self.terminals.sessions, &self.host_pin_snapshots, !self.terminals.session_list_is_stale(), show_agent_task_summaries, self.settings_menu_locale, cx,
-                                                                )
-                                                            }))
-                                                            .child(
-                                                                div()
-                                                                    .id("mixed-secondary-tabs-empty-area")
-                                                                    .flex_1()
-                                                                    .min_w(px(40.0))
-                                                                    .h(px(TAB_STRIP_HEIGHT - 1.0))
-                                                                    .on_click(cx.listener(|this, event: &gpui::ClickEvent, _, cx| {
-                                                                        if event.click_count() == 2 {
-                                                                            this.new_editor_in_pane(PaneSlot::Secondary, cx);
-                                                                        }
-                                                                    }))
-                                                                    .on_drop(cx.listener(|this, drag: &MixedTabDrag, window, cx| {
-                                                                        this.drop_mixed_tab_on_strip_tail(drag, PaneSlot::Secondary, window, cx);
-                                                                    })),
-                                                            )
-
-                                                    )
-                                                    .child(self.render_tab_strip_chevrons(PaneSlot::Secondary, cx))
-                                                    .child({
-                                                        let owner = cx.entity().downgrade();
-                                                        let refresh_owner = owner.clone();
-                                                        let target = PaneAttachGuard::capture(
-                                                            self.workspace_generation,
-                                                            PaneSlot::Secondary,
-                                                            &self.mixed_panes,
-                                                        );
-                                                        let installed = self.installed_agent_clis.clone();
-                                                        icon_button("mixed-secondary-new-tab", UiIcon::Add, tr(self.settings_menu_locale, "New Tab in second pane"), terminal_creating
-                                                            && self.terminal_create_pane.as_ref().is_some_and(|pending| pending.target.pane() == PaneSlot::Secondary))
-                                                            .w(px(28.0))
-                                                            .h(px(28.0))
-                                                            .dropdown_menu(Self::kit_new_tab_menu(
-                                                                owner,
-                                                                target,
-                                                                installed,
-                                                            ))
-                                                            .on_open_change(move |open, _, cx| {
-                                                                if *open {
-                                                                    let _ = refresh_owner.update(cx, |view, cx| {
-                                                                        view.refresh_installed_agent_clis(cx);
-                                                                    });
-                                                                }
-                                                            })
-                                                    })
-                                                    .child(
-                                                        icon_button("mixed-secondary-pane-actions", UiIcon::More, tr(self.settings_menu_locale, "Second pane actions"), false)
-                                                            .dropdown_menu(Self::kit_pane_actions_menu(
-                                                                cx.entity().downgrade(),
-                                                                mixed_secondary_active.clone(),
-                                                                mixed_has_secondary,
-                                                            )),
-                                                    ),
-                                            )
-                                                    .into_any_element()
+                                                stacked_secondary_header.unwrap_or_else(|| div().into_any_element())
                                             })
                                             .child(if graph_in_secondary {
                                                 self.render_center_git_graph((primary_width-4.).max(0.), secondary_workbench_height, window, cx)
@@ -15774,6 +15813,7 @@ impl Render for Workbench {
                                     }),
                             )
                         .into_any_element()
+                        }
                         }
                     ))
                     .child(self.render_projects_resize_handle(cx))

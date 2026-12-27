@@ -608,24 +608,6 @@ impl NativeManagementPanel {
         })
     }
 
-    pub(in crate::native_management_agent_ui) fn bot_tab_label(
-        &self,
-        chat: &str,
-    ) -> Option<String> {
-        let bot = self
-            .bots
-            .profiles
-            .iter()
-            .find(|bot| bot.session_ids.iter().any(|id| id == chat))?;
-        let title = self
-            .bot_chat_title(chat)
-            .filter(|title| bot.home() != Some(chat) && *title != bot.name);
-        Some(match title {
-            Some(title) => format!("{} · {title}", bot.name),
-            None => bot.name.clone(),
-        })
-    }
-
     fn begin_bot_edit(
         &mut self,
         id: Option<String>,

@@ -25,6 +25,8 @@ use bots::{bot_text, BotWorktreeNavigation, NativeBots};
 mod center_tabs;
 use center_tabs::BotChatEvent;
 pub(crate) use center_tabs::CenterBotTabs;
+#[cfg(all(feature = "workbench-graph-smoke", debug_assertions))]
+pub(crate) use center_tabs::capture_window;
 pub(crate) use floating::ManagementWindow;
 #[cfg(all(test, windows, feature = "kit-interaction-smoke"))]
 mod center_smoke;

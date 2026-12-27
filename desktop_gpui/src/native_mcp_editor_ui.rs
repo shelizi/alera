@@ -160,7 +160,7 @@ impl Workbench {
         }
         self.clear_dashboard_popup_state();
         self.global_agent_maximized = false;
-        self.bot_tabs.state.visible = false;
+        self.uncover_workspace();
         self.global_agent_history_open = false;
         self.agent_navigation.cancel();
         self.mixed_tab_context = None;

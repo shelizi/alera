@@ -549,7 +549,9 @@ impl Workbench {
         if step.is_some() && self.bot_tab_shortcut(step, window, cx) {
             return;
         }
-        if !self.workbench_shortcut_ready(window, cx) {
+        // The tabs stay in sight above a chat, so their keys keep working.
+        let docked = self.management_panel.as_ref().is_some_and(|panel| panel.read(cx).is_docked());
+        if docked || !self.shortcut_ready_beside_bots(window, cx) {
             return;
         }
         if let Some(target) = self.mixed_panes.shortcut_target(shortcut).cloned() {

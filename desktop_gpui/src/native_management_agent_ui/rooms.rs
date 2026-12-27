@@ -324,6 +324,18 @@ impl NativeManagementPanel {
         cx.notify();
     }
 
+    /// What is new for the user, or else how many wait for an answer.
+    pub(super) fn room_count(&self) -> u64 {
+        let state = self.rooms.state.as_ref();
+        let asks = state.map_or(0, |state| {
+            let workers = state.workers.iter();
+            let workers = workers.filter(|one| one.is_busy() && one.waits()).count() as u64;
+            let lead = state.lead.as_ref();
+            workers + u64::from(lead.is_some_and(|lead| !lead.approval.is_null()))
+        });
+        self.room_unread().max(asks)
+    }
+
     pub(super) fn room_unread(&self) -> u64 {
         match &self.rooms.state {
             Some(state) => state.unread,
@@ -435,13 +447,13 @@ impl NativeManagementPanel {
     /// Runs with the tick of the dock and asks only for what is on screen.
     pub(super) fn refresh_rooms(&mut self, cx: &mut Context<Self>) {
         let listed = self.spreads() || self.mode == Mode::Sessions;
-        let shown = self.in_room() && self.mode == Mode::Chat;
+        // The dock counts what is new for the tab, also while it is closed.
+        let counts = !self.open && !self.center && !self.hub;
+        let shown = self.open && self.in_room() && self.mode == Mode::Chat;
         let interval = if shown { SHOWN_INTERVAL } else { LIST_INTERVAL };
         let recent = |at: Option<Instant>, time| at.is_some_and(|at| at.elapsed() < time);
         if self.center && !shown
-            || !self.open
-            || self.mode == Mode::Bots
-            || !(listed || shown)
+            || !counts && (!self.open || self.mode == Mode::Bots || !(listed || shown))
             || self.rooms.polling
             || recent(self.rooms.looked, interval)
             || recent(self.rooms.unsupported, UNSUPPORTED_RETRY)
@@ -521,20 +533,28 @@ impl NativeManagementPanel {
         };
         self.rooms.unsupported = None;
         let mut changed = self.rooms.list != look.rooms || self.rooms.state != look.state;
+        let count = self.room_count();
         self.rooms.list = look.rooms;
         self.rooms.state = look.state;
-        self.follow_lead(cx);
-        self.ensure_lead(cx);
-        self.load_room_commands(cx);
-        self.note_ask(cx);
+        if count != self.room_count() {
+            cx.emit(ManagementAttentionChanged);
+        }
         let workers = self.rooms.state.as_ref().map(|state| &state.workers);
         let news = workers.map(|workers| self.rooms.notices.take(workers, &look.ended));
         // Whoever reads the group chat sees it there.
-        if !self.in_room() || self.mode != Mode::Chat {
+        if !self.open || !self.in_room() || self.mode != Mode::Chat {
             for notice in news.into_iter().flatten() {
                 cx.emit(notice);
             }
         }
+        // Nothing else is asked for before somebody looks.
+        if !self.open {
+            return;
+        }
+        self.follow_lead(cx);
+        self.ensure_lead(cx);
+        self.load_room_commands(cx);
+        self.note_ask(cx);
         // Which project the words will belong to is known when they are posted.
         let shown = self.rooms.state.iter().filter(|_| self.shows_all_projects());
         let live = shown.flat_map(|state| &state.live);

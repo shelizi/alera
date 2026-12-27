@@ -7,7 +7,7 @@ fn require(ok: bool, message: &str) -> Result<(), String> {
     ok.then_some(()).ok_or_else(|| message.to_owned())
 }
 
-pub(crate) fn run(
+fn run(
     root: &Path, entity: &Entity<Workbench>, window: &mut Window, cx: &mut App,
 ) -> Result<(), String> {
     let text = |error: std::io::Error| error.to_string();
@@ -53,11 +53,100 @@ pub(crate) fn run(
             ("a new file", &scratch),
         ];
         for (name, open) in cases {
-            view.bot_tabs.state.open(ROOM_TAB, "");
+            view.bot_tabs.state.open(ROOM_TAB);
             open(view, window, cx);
             require(!view.bot_chat_visible(), &format!("the chat still covers {name}"))?;
             println!("CHAT_COVER_PASS {name}");
         }
         Ok(())
     })
+}
+
+pub(crate) const STEPS: usize = 6;
+const MISSING_CLI: &str = "chat-cover/no-such-cli.exe";
+
+/// The chat tab in the real rows of tabs, for one pane and for two.
+pub(crate) fn advance(
+    step: usize, root: &Path, entity: &Entity<Workbench>, window: &mut Window, cx: &mut App,
+) -> Result<bool, String> {
+    let click = |position: gpui::Point<gpui::Pixels>, window: &mut Window, cx: &mut App| {
+        let (button, modifiers, click_count) = (gpui::MouseButton::Left, Default::default(), 1);
+        window.dispatch_event(gpui::PlatformInput::MouseMove(gpui::MouseMoveEvent {
+            position, pressed_button: None, modifiers,
+        }), cx);
+        window.dispatch_event(gpui::PlatformInput::MouseDown(gpui::MouseDownEvent {
+            button, position, modifiers, click_count, first_mouse: false,
+        }), cx);
+        window.dispatch_event(gpui::PlatformInput::MouseUp(gpui::MouseUpEvent {
+            button, position, modifiers, click_count,
+        }), cx);
+    };
+    let covered = entity.read(cx).bot_chat_visible();
+    if step > 0 {
+        native_management_agent_ui::capture_window(window, &format!("chat-tab-{step}"));
+    }
+    match step {
+        0 => {
+            run(root, entity, window, cx)?;
+            entity.update(cx, |view, cx| {
+                let runtime = root.join("chat-cover/runtime");
+                view.runtime_bridge = Some(RuntimeCliBridge::new(root.join(MISSING_CLI), runtime));
+                cx.notify();
+            });
+        }
+        1 => {
+            require(!covered, "the chat covers the last file at the start")?;
+            FIRST.set(Some(chat_tab_at()?));
+            click(FIRST.get().unwrap(), window, cx);
+        }
+        2 => {
+            require(covered, "a click on the chat tab does not show the chat")?;
+            entity.update(cx, |view, cx| {
+                view.close_mixed_tab_shortcut(&CloseMixedTab, window, cx);
+                require(view.bot_chat_visible(), "the chat tab was closed")?;
+                view.select_mixed_tab_shortcut(TabShortcut::Number(1), window, cx);
+                require(!view.bot_chat_visible(), "a key for a tab leaves the chat there")?;
+                // Two panes, the second one at the left.
+                let tabs = view.mixed_panes.tabs_in(PaneSlot::Primary).to_vec();
+                let moved = view.transfer_editor_to_pane(tabs.last().unwrap(), PaneSlot::Secondary, cx);
+                require(moved, "the tab did not move to the second pane")?;
+                view.mixed_panes.set_direction(PaneDirection::Left);
+                cx.notify();
+                Ok::<_, String>(())
+            })?;
+        }
+        3 => {
+            require(entity.read(cx).mixed_panes.has_secondary(), "the split is gone")?;
+            let tab = chat_tab_at()?;
+            require(FIRST.get() == Some(tab), "the chat tab has moved")?;
+            click(tab, window, cx);
+        }
+        4 => {
+            require(covered, "the chat tab of two panes does not show the chat")?;
+            entity.update(cx, |view, cx| {
+                view.mixed_panes.set_direction(PaneDirection::Up);
+                cx.notify();
+            });
+        }
+        _ => {
+            require(covered, "another split hides the chat")?;
+            require(FIRST.get() == Some(chat_tab_at()?), "the chat tab is not in the upper pane")?;
+        }
+    }
+    Ok(true)
+}
+
+thread_local! {
+    static FIRST: std::cell::Cell<Option<gpui::Point<gpui::Pixels>>> = const { std::cell::Cell::new(None) };
+    static PLACE: std::cell::Cell<Option<gpui::Bounds<gpui::Pixels>>> = const { std::cell::Cell::new(None) };
+}
+
+/// Notes where the chat tab was drawn.
+pub(crate) fn note_place(tab: impl IntoElement) -> gpui::Div {
+    let note = gpui::canvas(|_, _, _| (), |bounds, _, _, _| PLACE.set(Some(bounds)));
+    div().relative().child(tab).child(note.absolute().size_full().top_0().left_0())
+}
+
+fn chat_tab_at() -> Result<gpui::Point<gpui::Pixels>, String> {
+    PLACE.take().map(|place| place.center()).ok_or_else(|| "the chat tab was not drawn".into())
 }

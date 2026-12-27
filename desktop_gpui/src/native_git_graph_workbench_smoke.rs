@@ -2014,8 +2014,10 @@ impl Scenario {
             return Ok(true);
         }
         if std::env::var("ALERA_GPUI_GRAPH_SMOKE_SUITE").as_deref() == Ok("chat-cover") {
-            crate::native_chat_cover_smoke::run(&fixture.root, entity, window, cx)?;
-            return Ok(true);
+            use crate::native_chat_cover_smoke as smoke;
+            smoke::advance(self.step, &fixture.root, entity, window, cx).map_err(|error| format!("chat cover step {}: {error}", self.step))?;
+            self.step += 1;
+            return Ok(self.step >= smoke::STEPS);
         }
         if self.external_editor_settings_suite {
             match crate::native_external_editor_ui::smoke::advance(self.step,entity,window,cx) {

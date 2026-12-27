@@ -2,7 +2,7 @@
 //! switching or closing one never disturbs a draft or a message being sent.
 use super::{prompt_queue::Prompt, *};
 use crate::native_project_sidebar_ui::SidebarPathDrag;
-use alera_gpui_desktop::management_bot_tabs::{dropped_path_text, BotTab, BotTabs, ROOM_TAB};
+use alera_gpui_desktop::management_bot_tabs::{dropped_path_text, ChatTab, ROOM_TAB};
 use std::collections::HashSet;
 
 /// What the dock and the Bots section ask the main work area to do.
@@ -28,23 +28,14 @@ impl gpui::EventEmitter<BotChatEvent> for NativeManagementPanel {}
 
 #[derive(Default)]
 pub(crate) struct CenterBotTabs {
-    pub(crate) state: BotTabs,
+    pub(crate) state: ChatTab,
     owner: Option<gpui::EntityId>,
-    directory: PathBuf,
     /// The chat that was drawn last.
     shown: Option<String>,
     /// Closed chats keep their panel, and with it their draft.
     panels: HashMap<String, Entity<NativeManagementPanel>>,
     /// The panel whose form is shown in a dialog.
     pub(super) dialog: Option<Entity<NativeManagementPanel>>,
-}
-
-impl CenterBotTabs {
-    fn save(&self) {
-        if let Err(error) = self.state.save(&self.directory) {
-            eprintln!("Alera GPUI: Bot tabs were not saved: {:?}", error.kind());
-        }
-    }
 }
 
 impl NativeManagementPanel {
@@ -93,13 +84,6 @@ impl NativeManagementPanel {
             local.fill_draft(draft, cx);
             cx.notify();
         }
-    }
-
-    fn tab_label(&self, tab: &str) -> Option<String> {
-        if tab == ROOM_TAB {
-            return Some(self.t("Group Chat"));
-        }
-        self.bot_tab_label(tab).or_else(|| self.session_title(tab))
     }
 
     fn set_elsewhere(&mut self, chats: HashSet<String>, cx: &mut Context<Self>) {
@@ -205,18 +189,9 @@ impl Workbench {
     }
 
     fn open_bot_chat(&mut self, chat: &str, focus: bool, cx: &mut Context<Self>) {
-        // The page may list a chat that was made there a moment ago.
-        let hub = self.bot_tabs.panels.get(ROOM_TAB);
-        let label = self
-            .management_panel
-            .iter()
-            .chain(hub)
-            .find_map(|panel| panel.read(cx).tab_label(chat))
-            .unwrap_or_default();
-        self.bot_tabs.state.open(chat, &label);
+        self.bot_tabs.state.open(chat);
         self.global_agent_maximized = false;
         self.global_agent_history_open = false;
-        self.bot_tabs.save();
         self.sync_bot_tabs(cx);
         if let Some(hub) = self.bot_tabs.panels.get(ROOM_TAB) {
             hub.update(cx, |hub, cx| {
@@ -238,33 +213,29 @@ impl Workbench {
     }
 
     pub(crate) fn close_bot_chats(&mut self, chats: &[String], cx: &mut Context<Self>) {
-        if self.bot_tabs.state.close(chats) {
-            self.bot_tabs.save();
+        if self.bot_tabs.state.forget(chats) {
             cx.notify();
         }
     }
 
-    /// Closes the page that is on screen. There is no next or previous one, and
-    /// the tabs behind the page must not change unseen.
+    /// The keys for closing a tab and for the next one, while a chat covers the
+    /// workspace. Its tab stays, and the next one is what it covers.
     pub(crate) fn bot_tab_shortcut(
         &mut self,
-        shortcut: Option<bool>,
+        step: Option<bool>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
         if !self.bot_chat_visible() || window.has_active_dialog(cx) {
             return false;
         }
-        let Some(active) = self.bot_tabs.state.active.clone() else {
-            return false;
-        };
-        if shortcut.is_none() {
-            self.close_bot_chats(&[active], cx);
+        if step.is_some() {
+            self.show_workspace(cx);
         }
         true
     }
 
-    /// Keeps pages, dock and labels in step with the tabs before drawing.
+    /// Keeps pages and dock in step with the tab before drawing.
     pub(crate) fn sync_bot_tabs(&mut self, cx: &mut Context<Self>) {
         let (Some(dock), Some(bridge)) = (self.management_panel.clone(), &self.runtime_bridge)
         else {
@@ -272,30 +243,17 @@ impl Workbench {
         };
         if self.bot_tabs.owner != Some(dock.entity_id()) {
             // Another Host never sees the chats or drafts of the previous one.
-            let directory = bridge.management_metadata_directory().to_owned();
             self.bot_tabs = CenterBotTabs {
-                state: BotTabs::load(&directory).unwrap_or_default(),
+                state: ChatTab::default(),
                 owner: Some(dock.entity_id()),
-                directory,
                 shown: None,
                 panels: HashMap::new(),
                 dialog: self.bot_tabs.dialog.take(),
             };
         }
-        let mut renamed = false;
-        for tab in &mut self.bot_tabs.state.tabs {
-            if let Some(label) = dock.read(cx).tab_label(&tab.chat) {
-                renamed |= label != tab.label;
-                tab.label = label;
-            }
-        }
-        if renamed {
-            self.bot_tabs.save();
-        }
         let shown = self
             .bot_chat_visible()
-            .then(|| self.bot_tabs.state.active.clone())
-            .flatten();
+            .then(|| self.bot_tabs.state.active.clone());
         let (locale, generation) = (self.settings_menu_locale, self.workspace_generation);
         let room = ROOM_TAB.to_owned();
         for chat in shown.iter().chain(shown.as_ref().map(|_| &room)) {
@@ -401,7 +359,7 @@ impl Workbench {
     }
 
     pub(crate) fn group_chat_visible(&self) -> bool {
-        self.bot_chat_visible() && self.bot_tabs.state.active.as_deref() == Some(ROOM_TAB)
+        self.bot_chat_visible() && self.bot_tabs.state.active == ROOM_TAB
     }
 
     pub(crate) fn show_group_chat(&mut self, cx: &mut Context<Self>) {
@@ -423,7 +381,7 @@ impl Workbench {
         self.bot_tabs.state.visible = false;
     }
 
-    /// Back to the editor and Terminals. Open Bot chats keep their tabs.
+    /// Back to the editor and Terminals.
     pub(crate) fn show_workspace(&mut self, cx: &mut Context<Self>) {
         self.bot_tabs.state.visible = false;
         self.global_agent_maximized = false;
@@ -437,98 +395,70 @@ impl Workbench {
 
     /// The panel of the page that has the conversation.
     pub(super) fn bot_chat_page(&self) -> Option<Entity<NativeManagementPanel>> {
-        let active = self.bot_tabs.state.active.as_ref()?;
-        self.bot_tabs.panels.get(active).cloned()
+        self.bot_tabs.panels.get(&self.bot_tabs.state.active).cloned()
     }
 
-    pub(crate) fn bot_tab_strip(&self, cx: &mut Context<Self>) -> Option<gpui::AnyElement> {
-        if self.bot_tabs.state.tabs.is_empty() {
-            return None;
+    /// Leads to what the tab showed last. Selected again it leads to the group
+    /// chat, which may be behind a conversation.
+    fn open_chat_tab(&mut self, cx: &mut Context<Self>) {
+        if self.bot_chat_visible() {
+            return self.show_group_chat(cx);
         }
-        let locale = self.settings_menu_locale;
-        let visible = self.bot_chat_visible();
-        let mut strip = div()
-            .id("native-bot-tab-strip")
-            .h(px(crate::TAB_STRIP_HEIGHT))
+        let chat = self.bot_tabs.state.active.clone();
+        self.open_bot_chat(&chat, true, cx);
+    }
+
+    /// What stands before the tabs of the workspace and never scrolls away.
+    pub(crate) fn chat_tabs(&self, cx: &mut Context<Self>) -> Option<gpui::Div> {
+        let dock = self.management_panel.as_ref()?;
+        let selected = self.bot_chat_visible();
+        let count = dock.read(cx).room_count();
+        let label = management_tr(self.settings_menu_locale, "Group Chat");
+        let tooltip = label.clone();
+        let color = if selected { TEXT } else { MUTED };
+        let badge = (count > 0).then(|| {
+            let count = if count > 99 { "99+".to_owned() } else { count.to_string() };
+            div()
+                .id("native-chat-tab-count")
+                .px(px(5.))
+                .rounded_full()
+                .bg(rgb(AGENT_WAITING))
+                .text_color(rgb(BG))
+                .text_size(px(10.))
+                .child(count)
+        });
+        let chat = crate::native_components::tab_chip_shell("native-chat-tab", selected)
             .flex_shrink_0()
-            .px_2()
-            .flex()
-            .items_center()
             .gap_1()
-            .overflow_x_scroll()
-            .bg(rgb(TOOLBAR))
-            .border_b_1()
-            .border_color(rgb(BORDER))
-            .child(
-                bot_tab(
-                    "native-bot-tab-workspace".into(),
-                    UiIcon::Terminal,
-                    bot_text(locale, "Workspace"),
-                    !visible && !self.global_agent_maximized,
-                )
-                .on_click(cx.listener(|view, _, _, cx| view.show_workspace(cx))),
-            );
-        for BotTab { chat, label } in &self.bot_tabs.state.tabs {
-            let label = if label.is_empty() {
-                bot_text(locale, "Bot Chat")
-            } else {
-                label.clone()
-            };
-            let selected = visible && self.bot_tabs.state.active.as_ref() == Some(chat);
-            let (open, close, middle) = (chat.clone(), chat.clone(), chat.clone());
-            strip = strip.child(
-                bot_tab(
-                    format!("native-bot-tab-{chat}").into(),
-                    if chat == ROOM_TAB {
-                        UiIcon::Composer
-                    } else {
-                        UiIcon::Bot
-                    },
-                    label,
-                    selected,
-                )
-                .on_click(cx.listener(move |view, _, _, cx| view.open_bot_chat(&open, true, cx)))
-                .on_mouse_down(
-                    gpui::MouseButton::Middle,
-                    cx.listener(move |view, _, _, cx| view.close_bot_chats(&[middle.clone()], cx)),
-                )
-                .child(
-                    icon_button(
-                        gpui::SharedString::from(format!("native-bot-tab-close-{chat}")),
-                        UiIcon::Close,
-                        bot_text(locale, "Close Tab"),
-                        false,
-                    )
-                    .on_click(cx.listener(move |view, _, _, cx| {
-                        cx.stop_propagation();
-                        view.close_bot_chats(&[close.clone()], cx);
-                    })),
-                ),
-            );
-        }
-        Some(strip.into_any_element())
+            .cursor_pointer()
+            .role(gpui::Role::Button)
+            .aria_label(label)
+            .tooltip(move |window, cx| {
+                gpui_kit::component::tooltip::Tooltip::new(tooltip.clone()).build(window, cx)
+            })
+            .child(icon(UiIcon::Composer, 16.0, color))
+            .children(badge)
+            .on_click(cx.listener(|view, _, _, cx| view.open_chat_tab(cx)));
+        #[cfg(all(feature = "workbench-graph-smoke", debug_assertions))]
+        let chat = crate::native_chat_cover_smoke::note_place(chat);
+        Some(div().flex_shrink_0().flex().items_center().pl_2().child(chat))
+    }
+
+    /// Covers all panes. None shows them.
+    pub(crate) fn workspace_cover(&self) -> Option<gpui::AnyElement> {
+        let page = self.bot_page().filter(|_| self.bot_chat_visible())?;
+        let cover = div().id("native-bot-center-page").flex_1().min_w_0().min_h_0();
+        Some(cover.child(page).into_any_element())
     }
 }
 
-fn bot_tab(
-    id: gpui::SharedString,
-    kind: UiIcon,
-    label: String,
-    selected: bool,
-) -> gpui::Stateful<gpui::Div> {
-    let color = if selected { TEXT } else { MUTED };
-    div()
-        .id(id)
-        .flex_shrink_0()
-        .flex()
-        .items_center()
-        .gap_1()
-        .px_2()
-        .rounded_md()
-        .cursor_pointer()
-        .text_sm()
-        .text_color(rgb(color))
-        .when(selected, |tab| tab.bg(rgb(PANEL)))
-        .child(icon(kind, 14.0, color))
-        .child(div().max_w(px(180.)).truncate().child(label))
+#[cfg(all(feature = "workbench-graph-smoke", debug_assertions))]
+pub(crate) fn capture_window(window: &Window, name: &str) {
+    #[cfg(feature = "terminal-visual-smoke")]
+    if let Some(directory) = std::env::var_os("ALERA_CHAT_CAPTURE_DIR") {
+        let image = window.render_to_image().expect("read the window back");
+        image.save(PathBuf::from(directory).join(format!("{name}.png"))).expect("save the picture");
+    }
+    #[cfg(not(feature = "terminal-visual-smoke"))]
+    let _ = (window, name);
 }
