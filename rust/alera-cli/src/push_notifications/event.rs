@@ -157,6 +157,28 @@ impl PushEvent {
         }
     }
 
+    /// `agent` is None for a Bot. Names chosen by the user stay here too.
+    pub(crate) fn room_notice(kind: &str, agent: Option<&str>, location: PushLocation) -> Self {
+        let who = agent.map_or_else(|| "A Bot", agent_label);
+        let title = match kind {
+            "failed" => format!("{who} could not start"),
+            "lost" => format!("{who} ended without a report"),
+            _ => format!("{who} needs a decision"),
+        };
+        Self {
+            event_id: Uuid::new_v4().to_string(),
+            category: "attention".to_string(),
+            event_type: format!("room_{kind}"),
+            title,
+            body: location_body(&location),
+            data: location_data(
+                &location,
+                json!({ "kind": "roomNotice", "notice": kind, "route": "groupChat" }),
+            ),
+            occurred_at: Utc::now(),
+        }
+    }
+
     pub(crate) fn into_request(self, runtime_id: &str) -> PushEventRequest {
         PushEventRequest {
             runtime_id: runtime_id.to_string(),

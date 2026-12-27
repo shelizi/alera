@@ -49,6 +49,7 @@ impl ServerActor {
             .ask_in_room(room, &bot.name, &items, Utc::now())
             .await
             .map_err(stored)?;
+        self.announce_question(&id).await;
         self.notice_room(None);
         Ok(json!({"kind":"questionAsked","questionId":id,
             "note":"The user sees the choices now. End your turn without repeating them. The answer arrives as the next message."}))

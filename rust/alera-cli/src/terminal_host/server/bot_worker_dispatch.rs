@@ -215,13 +215,15 @@ impl ServerActor {
             // A worker launch never waits for a Terminal write.
             Outcome::Queued(_) | Outcome::Delivered(_) => return outcome,
         };
-        if let Err(error) = self
+        match self
             .runtime_store
             .advance_bot_assignment(id, event, Utc::now())
             .await
         {
+            Ok((item, true)) => self.announce_work(&item),
+            Ok(_) => {}
             // It stays in preparation, which the next Host start resolves.
-            tracing::warn!("a worker start was not recorded: {error}");
+            Err(error) => tracing::warn!("a worker start was not recorded: {error}"),
         }
         self.notice_bot_work(bot);
         let reports = self.reports_automatically(&target.provider).await;

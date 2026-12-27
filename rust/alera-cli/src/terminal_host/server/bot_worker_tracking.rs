@@ -170,9 +170,13 @@ impl ServerActor {
                         error: format!("The Terminal closed before the Agent reported: {reason}"),
                     }
                 };
-                self.runtime_store
+                let (lost, new) = self
+                    .runtime_store
                     .advance_bot_assignment(&item.id, event, Utc::now())
                     .await?;
+                if new {
+                    self.announce_work(&lost);
+                }
                 self.notice_bot_work(&item.bot_id);
             }
             self.hide_worker_question(&item, Utc::now()).await

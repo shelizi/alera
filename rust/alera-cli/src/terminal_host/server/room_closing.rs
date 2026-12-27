@@ -442,11 +442,14 @@ impl ServerActor {
         let bot = bots
             .bot(&room.bot_id)
             .ok_or_else(|| HostError::state("Bot not found"))?;
-        let id = self
+        let (id, new) = self
             .runtime_store
             .ask_to_close(&room, &bot.name, &asked, &agent, Utc::now())
             .await
             .map_err(stored)?;
+        if new {
+            self.announce_question(&id).await;
+        }
         self.notice_room(None);
         Ok(json!({"kind":"closeQuestionAsked","questionId":id,
             "note":"The Agent works or its worktree has open changes, so Alera asked the user in the group chat whether to close it. Only the user can answer, and Alera then closes it itself. End your turn without repeating the question."}))

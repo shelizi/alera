@@ -116,6 +116,7 @@ impl RuntimeStore {
     }
 
     /// Asks once about one process, however often the lead wants it closed.
+    /// The flag is false when the question is there already.
     pub async fn ask_to_close(
         &self,
         chat: &RoomChat,
@@ -123,14 +124,14 @@ impl RuntimeStore {
         item: &RoomQuestion,
         agent: &ClosingAgent,
         now: DateTime<Utc>,
-    ) -> Result<String> {
+    ) -> Result<(String, bool)> {
         let open: Option<String> = sqlx::query_scalar("SELECT q.messageId FROM roomCloseQuestions c JOIN roomQuestions q ON q.messageId=c.messageId WHERE q.closedAt IS NULL AND json_extract(c.agent,'$.sessionId')=? AND json_extract(c.agent,'$.sessionInstance')=? LIMIT 1")
             .bind(&agent.session_id)
             .bind(agent.session_instance as i64)
             .fetch_optional(self.pool())
             .await?;
         if let Some(open) = open {
-            return Ok(open);
+            return Ok((open, false));
         }
         let id = self
             .ask_in_room(chat, bot_name, std::slice::from_ref(item), now)
@@ -148,7 +149,7 @@ impl RuntimeStore {
             .bind(&id)
             .execute(self.pool())
             .await?;
-        Ok(id)
+        Ok((id, true))
     }
 
     pub async fn closing_agent(&self, question: &str) -> Result<Option<ClosingAgent>> {
