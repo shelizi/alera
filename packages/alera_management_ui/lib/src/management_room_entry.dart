@@ -332,9 +332,7 @@ class ManagementRoomEntry extends StatelessWidget {
     final card = _mine ? null : kind.decoration(colors, marked: marked);
     return AnimatedContainer(
       duration: const Duration(milliseconds: 200),
-      padding: card == null
-          ? EdgeInsets.zero
-          : const EdgeInsets.fromLTRB(10, 8, 10, 8),
+      padding: card == null ? EdgeInsets.zero : ManagementEntryKind.padding,
       decoration:
           card ??
           BoxDecoration(

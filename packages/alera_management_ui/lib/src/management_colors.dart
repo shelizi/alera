@@ -55,6 +55,9 @@ enum ManagementEntryKind {
         },
       };
 
+  /// Inside of [decoration].
+  static const padding = EdgeInsets.fromLTRB(10, 8, 10, 8);
+
   Color? tint(ColorScheme colors) => switch (this) {
     mine => ManagementColors.mine,
     answer => ManagementColors.answer,

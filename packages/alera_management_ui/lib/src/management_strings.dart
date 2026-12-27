@@ -1722,4 +1722,5 @@ const managementStrings = <String, List<String>>{
     '{count} 个等你回答',
     '{count} 件回答待ち',
   ],
+  'New Messages': ['有新訊息', '有新消息', '新着メッセージ'],
 };

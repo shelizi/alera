@@ -11,6 +11,7 @@ import 'management_localizations.dart';
 import 'management_recall.dart';
 import 'management_room_entry.dart';
 import 'management_room_message_menu.dart';
+import 'management_room_messages.dart';
 import 'management_room_relations.dart';
 import 'management_room_working.dart';
 import 'management_rooms_controller.dart';
@@ -63,7 +64,10 @@ class _ManagementRoomViewState extends State<ManagementRoomView> {
   final _draft = TextEditingController();
   final _focus = FocusNode();
   final _recall = ManagementRecall();
-  final _scroll = ScrollController();
+  final _messages = GlobalKey<ManagementRoomMessagesState>();
+
+  /// Kept as it is, so that writing does not draw the messages again.
+  Widget? _list;
   String? _shown;
   ManagementRoomTarget? _target;
 
@@ -82,9 +86,6 @@ class _ManagementRoomViewState extends State<ManagementRoomView> {
   /// Suggested before the last message was sent, so it is out of date.
   String? _oldSuggestion;
   bool _workerGone = false;
-  final _places = <String, GlobalKey>{};
-  String? _marked;
-  Timer? _markTimer;
   int _search = 0;
 
   /// The Host announces every change. This only catches up with what was
@@ -98,7 +99,6 @@ class _ManagementRoomViewState extends State<ManagementRoomView> {
   void initState() {
     super.initState();
     _draft.addListener(_draftChanged);
-    _scroll.addListener(_scrolled);
     _rooms.addListener(_changed);
     _catchUp = Timer.periodic(Duration(seconds: widget.touch ? 30 : 10), (_) {
       final state = WidgetsBinding.instance.lifecycleState;
@@ -121,6 +121,14 @@ class _ManagementRoomViewState extends State<ManagementRoomView> {
   @override
   void didUpdateWidget(ManagementRoomView old) {
     super.didUpdateWidget(old);
+    if (old.canControl != widget.canControl ||
+        old.canDecide != widget.canDecide ||
+        old.touch != widget.touch ||
+        (old.onOpenChat == null) != (widget.onOpenChat == null) ||
+        (old.openWorker == null) != (widget.openWorker == null) ||
+        !identical(old.controller, widget.controller)) {
+      _list = null;
+    }
     if (identical(old.controller, widget.controller)) return;
     old.controller.removeListener(_changed);
     _rooms.addListener(_changed);
@@ -131,12 +139,10 @@ class _ManagementRoomViewState extends State<ManagementRoomView> {
   @override
   void dispose() {
     _rooms.removeListener(_changed);
-    _markTimer?.cancel();
     _catchUp?.cancel();
     _lifecycle.dispose();
     _draft.dispose();
     _focus.dispose();
-    _scroll.dispose();
     super.dispose();
   }
 
@@ -151,14 +157,12 @@ class _ManagementRoomViewState extends State<ManagementRoomView> {
       selection: TextSelection.collapsed(offset: text.length),
     );
     if (!widget.touch && widget.canControl) _focus.requestFocus();
-    _markRead();
   }
 
   /// Only other messages are shown. What is being written stays.
   void _filtered() {
     _shown = _rooms.project;
     _workerGone = false;
-    if (_scroll.hasClients) _scroll.jumpTo(0);
   }
 
   void _clearRecipient() {
@@ -232,18 +236,7 @@ class _ManagementRoomViewState extends State<ManagementRoomView> {
     if (_rooms.project != _shown) _filtered();
     _offer();
     setState(() {});
-    _markRead();
     _offerLead();
-  }
-
-  /// The list is reversed, so zero is the newest message.
-  void _markRead() {
-    if (!_scroll.hasClients || _scroll.offset < 48) _rooms.markRead();
-  }
-
-  void _scrolled() {
-    _markRead();
-    if (_scroll.position.extentAfter < 400) unawaited(_rooms.loadOlder());
   }
 
   void _draftChanged() {
@@ -391,7 +384,7 @@ class _ManagementRoomViewState extends State<ManagementRoomView> {
       _clearRecipient();
       _about = null;
     });
-    if (_scroll.hasClients) _scroll.jumpTo(0);
+    _messages.currentState?.toEnd();
   }
 
   /// Goes to a message, or shows it beside what belongs to it when it is not
@@ -401,37 +394,7 @@ class _ManagementRoomViewState extends State<ManagementRoomView> {
     final there = await _rooms.reach(id);
     if (!mounted || search != _search) return;
     if (!there) return _showRelations(id);
-    // Heights are only known on screen, so it is approached step by step.
-    for (var step = 0; step < 400; step++) {
-      await WidgetsBinding.instance.endOfFrame;
-      if (!mounted || search != _search || !_scroll.hasClients) return;
-      final place = _places[id]?.currentContext;
-      if (place != null && place.mounted) {
-        await Scrollable.ensureVisible(place, alignment: 0.5);
-        break;
-      }
-      final messages = _rooms.messages;
-      final wanted = messages.indexWhere((message) => message.id == id);
-      final built = messages.indexWhere(
-        (message) => _places[message.id]?.currentContext != null,
-      );
-      if (wanted < 0 || built < 0) return;
-      final position = _scroll.position;
-      final by = position.viewportDimension * 0.8;
-      final next = (position.pixels + (wanted < built ? by : -by)).clamp(
-        position.minScrollExtent,
-        position.maxScrollExtent,
-      );
-      if (next == position.pixels) return;
-      _scroll.jumpTo(next);
-      setState(() {});
-    }
-    if (!mounted || search != _search) return;
-    setState(() => _marked = id);
-    _markTimer?.cancel();
-    _markTimer = Timer(const Duration(seconds: 2), () {
-      if (mounted) setState(() => _marked = null);
-    });
+    _messages.currentState?.show(id);
   }
 
   Future<void> _showRelations(String id) async {
@@ -575,18 +538,7 @@ class _ManagementRoomViewState extends State<ManagementRoomView> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final messages = _rooms.messages;
-    // Only the last entry of a worker offers what can be done with it now.
-    final newest = <String, String>{
-      for (final message in messages)
-        if (message.assignmentId case final worker?) worker: message.id,
-    };
-    _places.removeWhere((id, _) => _rooms.message(id) == null);
-    final open = managementRoomOpenMessages(messages);
     final busy = _busy(messages);
-    // Which project the words will belong to is known when they are posted.
-    final live = _rooms.showsAll
-        ? _rooms.live
-        : const <ManagementRoomLiveReply>[];
     final problem = _workerGone
         ? 'The Terminal of this worker is gone.'
         : _rooms.error;
@@ -595,62 +547,11 @@ class _ManagementRoomViewState extends State<ManagementRoomView> {
       children: [
         _header(context),
         Expanded(
-          child: messages.isEmpty && live.isEmpty
-              ? Center(
-                  child: Padding(
-                    padding: const EdgeInsets.all(24),
-                    child: ManagementText(
-                      !_rooms.loaded
-                          ? 'Loading…'
-                          : !_rooms.showsAll
-                          ? 'Nothing was written about this project yet.'
-                          : 'Write @ to choose a Bot or a worker. Work they start and finish appears here.',
-                      textAlign: TextAlign.center,
-                      style: theme.textTheme.bodySmall,
-                    ),
-                  ),
-                )
-              : ListView.separated(
-                  key: ValueKey('management-room-messages-$_shown'),
-                  controller: _scroll,
-                  reverse: true,
-                  padding: const EdgeInsets.all(12),
-                  itemCount: messages.length + live.length,
-                  separatorBuilder: (_, _) => const SizedBox(height: 12),
-                  itemBuilder: (context, index) {
-                    final said = live.length - 1 - index;
-                    if (said >= 0) {
-                      return Align(
-                        heightFactor: 1,
-                        child: ConstrainedBox(
-                          constraints: const BoxConstraints(maxWidth: 760),
-                          child: ManagementRoomLiveEntry(
-                            key: ValueKey(
-                              'management-room-live-${live[said].botId}',
-                            ),
-                            reply: live[said],
-                          ),
-                        ),
-                      );
-                    }
-                    final message =
-                        messages[messages.length - 1 - index + live.length];
-                    return Align(
-                      heightFactor: 1,
-                      child: ConstrainedBox(
-                        constraints: const BoxConstraints(maxWidth: 760),
-                        child: SizedBox(
-                          width: double.infinity,
-                          child: _entry(
-                            message,
-                            newest[message.assignmentId] == message.id,
-                            open.contains(message.id),
-                          ),
-                        ),
-                      ),
-                    );
-                  },
-                ),
+          child: _list ??= ManagementRoomMessages(
+            key: _messages,
+            controller: _rooms,
+            builder: _entry,
+          ),
         ),
         if (busy.isNotEmpty)
           ManagementRoomWorking(busy: busy, touch: widget.touch),
@@ -667,10 +568,9 @@ class _ManagementRoomViewState extends State<ManagementRoomView> {
     );
   }
 
-  Widget _entry(ManagementRoomMessage message, bool newest, bool open) {
-    final actions = _actions(message, newest);
+  Widget _entry(ManagementRoomMessage message, ManagementRoomMessageLook look) {
+    final actions = _actions(message, look.newest);
     return ManagementRoomMessageMenu(
-      key: _places.putIfAbsent(message.id, GlobalKey.new),
       text: message.text,
       touch: widget.touch,
       reply: actions.reply,
@@ -685,8 +585,8 @@ class _ManagementRoomViewState extends State<ManagementRoomView> {
             ? _rooms.ofProject(message.projectId)?.name
             : null,
         actions: actions,
-        told: open ? _rooms.worker(message.target?.id) : null,
-        marked: message.id == _marked,
+        told: look.open ? _rooms.worker(message.target?.id) : null,
+        marked: look.marked,
         touch: widget.touch,
       ),
     );
