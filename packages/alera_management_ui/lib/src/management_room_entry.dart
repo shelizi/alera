@@ -86,6 +86,7 @@ class ManagementRoomEntry extends StatelessWidget {
       color: colors.onSurfaceVariant,
     );
     final event = message.event;
+    final kind = ManagementEntryKind.of(message);
     final buttons = [
       ('Open Chat', actions.openChat),
       ('Open Agent', actions.offersWorker ? actions.openWorker : null),
@@ -136,7 +137,9 @@ class ManagementRoomEntry extends StatelessWidget {
               ? Icons.terminal
               : managementAssignmentLook(event).$2,
           size: 14,
-          color: managementAssignmentTint(colors, event),
+          color: event == null
+              ? kind.tint(colors) ?? colors.onSurfaceVariant
+              : managementAssignmentTint(colors, event),
         ),
         const SizedBox(width: 6),
         Flexible(
@@ -322,14 +325,21 @@ class ManagementRoomEntry extends StatelessWidget {
           ),
       ],
     );
+    // The bubble of the user has its own ground.
+    final card = _mine ? null : kind.decoration(colors, marked: marked);
     return AnimatedContainer(
       duration: const Duration(milliseconds: 200),
-      decoration: BoxDecoration(
-        color: marked
-            ? colors.secondaryContainer
-            : colors.secondaryContainer.withValues(alpha: 0),
-        borderRadius: BorderRadius.circular(8),
-      ),
+      padding: card == null
+          ? EdgeInsets.zero
+          : const EdgeInsets.fromLTRB(10, 8, 10, 8),
+      decoration:
+          card ??
+          BoxDecoration(
+            color: marked
+                ? colors.secondaryContainer
+                : colors.secondaryContainer.withValues(alpha: 0),
+            borderRadius: BorderRadius.circular(8),
+          ),
       child: entry,
     );
   }
@@ -361,11 +371,7 @@ class ManagementRoomEntry extends StatelessWidget {
         child: Container(
           margin: const EdgeInsets.only(top: 2),
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-          decoration: BoxDecoration(
-            color: colors.secondaryContainer,
-            borderRadius: BorderRadius.circular(14),
-            border: Border.all(color: colors.outlineVariant),
-          ),
+          decoration: ManagementEntryKind.mine.decoration(colors),
           child: SelectableText.rich(
             TextSpan(
               children: [
