@@ -1,5 +1,7 @@
 import 'dart:io';
 
+import 'package:alera/src/features/keyboard/domain/keyboard_action.dart';
+import 'package:alera/src/features/keyboard/presentation/keyboard_command_dispatcher.dart';
 import 'package:alera/src/features/management_agent/application/management_bot_tabs.dart';
 import 'package:alera/src/features/management_agent/application/management_bot_tabs_store.dart';
 import 'package:alera/src/features/management_agent/application/management_path_text.dart';
@@ -235,6 +237,47 @@ void main() {
     tabs().open(first);
     await settle(tester);
     expect(draft(tester, first), 'half written');
+    await close(tester);
+  });
+
+  testWidgets('the shortcut opens the dock to write and closes it again', (
+    tester,
+  ) async {
+    await pump(tester);
+    final before = FocusNode();
+    addTearDown(before.dispose);
+    tester
+        .state<NavigatorState>(find.byType(Navigator))
+        .push(
+          PageRouteBuilder<void>(
+            opaque: false,
+            pageBuilder: (_, _, _) => Align(
+              alignment: Alignment.topRight,
+              child: Focus(focusNode: before, child: const SizedBox()),
+            ),
+          ),
+        );
+    await settle(tester);
+    before.requestFocus();
+    await tester.pump();
+    final dock = tester.element(find.byType(ManagementAgentDock));
+    void press() => KeyboardCommandDispatcher(
+      ref: dock as WidgetRef,
+      context: dock,
+    ).dispatch(KeyboardActionId.toggleManagementAgent);
+
+    press();
+    await settle(tester);
+    final focus = tester.widget<TextField>(_input(first)).focusNode!;
+    expect(focus.hasFocus, isTrue);
+    await tester.enterText(_input(first), 'kept');
+    press();
+    await settle(tester);
+    expect(_input(first), findsNothing);
+    expect(before.hasPrimaryFocus, isTrue);
+    press();
+    await settle(tester);
+    expect(draft(tester, first), 'kept');
     await close(tester);
   });
 

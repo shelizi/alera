@@ -434,6 +434,7 @@ const Map<String, String> _traditionalChineseShell = <String, String>{
   'Search and open a file in the active workspace.': '搜尋並開啟目前工作區中的檔案。',
   'Search and run an Alera command.': '搜尋並執行 Alera 指令。',
   'Open the add-project dialog.': '開啟新增專案對話框。',
+  'Open or close the management agent.': '開啟或關閉管理代理。',
   'Collapse or expand the project sidebar.': '收合或展開專案側邊欄。',
   'Create a linked workspace for the active Git project.':
       '為目前的 Git 專案建立連結工作區。',
@@ -471,6 +472,7 @@ const Map<String, String> _traditionalChineseShell = <String, String>{
   'Panes': '窗格',
   'Open Automations': '開啟自動化',
   'Open Workspace in External Editor': '在外部編輯器中開啟工作區',
+  'Toggle Management Agent': '開關管理代理',
   'Toggle Sidebar': '切換側邊欄',
   'Go Back': '返回',
   'Go Forward': '前進',

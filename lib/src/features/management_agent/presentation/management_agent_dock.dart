@@ -2,6 +2,7 @@ import 'dart:math' as math;
 
 import 'package:alera/src/features/management_agent/application/management_agent_client.dart';
 import 'package:alera/src/features/management_agent/application/management_bot_tabs.dart';
+import 'package:alera/src/features/management_agent/application/management_dock_visibility.dart';
 import 'package:alera/src/features/management_agent/presentation/management_composer_drop_target.dart';
 import 'package:alera/src/shared/infra/runtime/runtime_host_providers.dart';
 import 'package:alera/src/features/management_agent/presentation/management_chat_platform.dart';
@@ -30,17 +31,34 @@ class ManagementAgentDock extends ConsumerStatefulWidget {
 
 class _ManagementAgentDockState extends ConsumerState<ManagementAgentDock> {
   final _portal = OverlayPortalController();
-  bool _open = false;
   bool _expanded = false;
 
   void _toggleSize() => setState(() => _expanded = !_expanded);
-  void _toggle() {
-    setState(() => _open = !_open);
-    if (_open) {
-      _portal.show();
-    } else {
-      _portal.hide();
-    }
+
+  /// Where the keyboard was before a shortcut opened the window.
+  FocusNode? _before;
+
+  bool get _open => ref.read(managementDockVisibilityProvider).open;
+  void _toggle() =>
+      ref.read(managementDockVisibilityProvider.notifier).toggle();
+
+  @override
+  void initState() {
+    super.initState();
+    ref.listenManual(managementDockVisibilityProvider, (previous, next) {
+      if (next.open == (previous?.open ?? false)) return;
+      if (next.open) {
+        _before = next.typing ? FocusManager.instance.primaryFocus : null;
+        _portal.show();
+      } else {
+        _portal.hide();
+        final before = _before;
+        _before = null;
+        if (before?.context?.mounted ?? false) before!.requestFocus();
+      }
+    });
+    // It outlives this widget.
+    if (_open) _portal.show();
   }
 
   void _showInWorkArea(String id) {
@@ -55,6 +73,7 @@ class _ManagementAgentDockState extends ConsumerState<ManagementAgentDock> {
 
   @override
   Widget build(BuildContext context) {
+    final dock = ref.watch(managementDockVisibilityProvider);
     final host = ref.watch(runtimeHostClientProvider);
     final tabs = ref.watch(managementBotTabsProvider);
     final memory = ref.read(managementBotTabsProvider.notifier).memory;
@@ -79,6 +98,7 @@ class _ManagementAgentDockState extends ConsumerState<ManagementAgentDock> {
             memory: memory,
             onClose: _toggle,
             expanded: _expanded,
+            takesKeyboard: dock.typing,
             onToggleSize: _toggleSize,
             sessionsElsewhere: tabs.shown,
             onShowElsewhere: _showInWorkArea,
@@ -102,7 +122,7 @@ class _ManagementAgentDockState extends ConsumerState<ManagementAgentDock> {
         key: const Key('management-agent-dock'),
         connectionIdentity: host,
         compact: true,
-        open: _open,
+        open: dock.open,
         load: ManagementAgentClient(host.runtimeRequest).attention,
         onTap: (target) {
           if (!_open && target != null) {
