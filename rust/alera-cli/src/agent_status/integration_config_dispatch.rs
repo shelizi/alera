@@ -48,7 +48,7 @@ pub(crate) fn prepare_enabled_integrations_for_terminal(
         match descriptor.hook_strategy {
             AgentHookStrategy::RuntimeHome => {
                 if !settings.is_enabled(descriptor.id) {
-                    if descriptor.id == "claude" {
+                    if descriptor.id == "claude" && settings.is_switched_off("claude") {
                         if let Some(directory) = environment.get("CLAUDE_CONFIG_DIR") {
                             if let Err(error) = user_hooks::cleanup_claude_hooks_file(
                                 &Path::new(directory).join("settings.json"),
@@ -99,15 +99,17 @@ pub(crate) fn prepare_enabled_integrations_for_terminal(
             | AgentHookStrategy::None => {}
         }
     }
-    if !settings.is_enabled("cursor") {
+    if settings.is_switched_off("cursor") {
         if let Err(error) = super::home_dir().and_then(|home| cursor::cleanup_user_hooks(&home)) {
             warnings.push(format!("Cursor: {error}"));
         }
     }
     // The host is the only writer of Vibe's hooks, so it also owns removing
     // them once the toggle is off.
-    if let Err(error) = vibe::reconcile(&script, environment, settings.is_enabled("vibe")) {
-        warnings.push(format!("Mistral Vibe: {error}"));
+    if settings.is_enabled("vibe") || settings.is_switched_off("vibe") {
+        if let Err(error) = vibe::reconcile(&script, environment, settings.is_enabled("vibe")) {
+            warnings.push(format!("Mistral Vibe: {error}"));
+        }
     }
     for descriptor in AGENT_DESCRIPTORS {
         if !settings.is_enabled(descriptor.id)

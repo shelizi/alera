@@ -2505,8 +2505,14 @@ fn choose_runtime_dir(
     // Only inspect control-file *presence*. The authenticated CLI decides
     // whether the Host is live/compatible. Reading host.json in GPUI would
     // expose a credential that belongs exclusively to the Host and CLI.
+    // The database counts too: while Classic's Host is replaced there is no
+    // control file for a moment, and choosing the other folder then would start
+    // a second Host with settings of its own.
     if let Some(path) = classic {
-        if path.join("host.json").is_file() {
+        if ["runtime-host.json", "host.json", "runtime.sqlite"]
+            .iter()
+            .any(|file| path.join(file).is_file())
+        {
             return path;
         }
     }
@@ -2831,14 +2837,17 @@ mod tests {
         assert_eq!(
             choose_runtime_dir(None, Some(classic.clone()), standalone.clone()),
             standalone,
-            "missing Classic host.json keeps standalone CLI fallback",
+            "without a Classic profile the standalone CLI folder is used",
         );
-        std::fs::write(classic.join("host.json"), "{}").unwrap();
-        assert_eq!(
-            choose_runtime_dir(None, Some(classic.clone()), standalone),
-            classic,
-            "Classic Host takes precedence over stale standalone control files",
-        );
+        for file in ["host.json", "runtime-host.json", "runtime.sqlite"] {
+            std::fs::write(classic.join(file), "{}").unwrap();
+            assert_eq!(
+                choose_runtime_dir(None, Some(classic.clone()), standalone.clone()),
+                classic,
+                "{file} shows that Classic keeps its data here",
+            );
+            std::fs::remove_file(classic.join(file)).unwrap();
+        }
     }
 
     #[test]

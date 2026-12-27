@@ -289,6 +289,12 @@ impl RuntimeAgentStatusHookSettings {
         self.values.get(agent).copied().unwrap_or(false)
     }
 
+    /// Off because the user chose so. A runtime where nobody chose anything
+    /// must not remove hooks that another runtime of this user installed.
+    pub fn is_switched_off(&self, agent: &str) -> bool {
+        self.values.get(agent) == Some(&false)
+    }
+
     pub fn set_enabled(&mut self, agent: &str, enabled: bool) -> bool {
         if agent.is_empty() {
             return false;
@@ -328,6 +334,8 @@ mod tests {
 
         assert!(settings.is_enabled("codex"));
         assert!(!settings.is_enabled("new-agent"));
+        assert!(settings.is_switched_off("new-agent"));
+        assert!(!settings.is_switched_off("codex") && !settings.is_switched_off("claude"));
         assert_eq!(serde_json::to_value(settings).unwrap(), encoded);
     }
 
