@@ -1,3 +1,4 @@
+import 'package:alera_web/src/app/page_state.dart';
 import 'package:alera_web/src/features/workbench/application/workbench_place_controller.dart';
 import 'package:alera_web/src/features/workbench/domain/pane_layout.dart';
 import 'package:alera_web/src/features/workbench/domain/workbench_place.dart';
@@ -5,8 +6,8 @@ import 'package:riverpod_annotation/riverpod_annotation.dart';
 
 part 'workbench_panes.g.dart';
 
-/// The splits of one workspace and the tabs in them, kept until the page is
-/// reloaded.
+/// The splits of one workspace and the tabs in them. A reload brings
+/// them back.
 @Riverpod(keepAlive: true)
 class WorkbenchPanes extends _$WorkbenchPanes {
   @override
@@ -17,9 +18,15 @@ class WorkbenchPanes extends _$WorkbenchPanes {
       if (item == null || item == state.shownIn(state.focused)) return;
       state = state.show(item, state.homes[item] ?? state.focused);
     });
-    return .new(
-      root: PaneLeaf(0, _itemOf(ref.read(workbenchPlaceControllerProvider))),
-    );
+    final store = ref.watch(pageStateStoreProvider);
+    final key = 'panes/$runtimeId/$workspaceId';
+    listenSelf((_, layout) => store.write(key, layout.toJson()));
+    final item = _itemOf(ref.read(workbenchPlaceControllerProvider));
+    final saved = store.restore(key, PaneLayout.fromJson);
+    if (saved == null) return .new(root: PaneLeaf(0, item));
+    return item == null || item == saved.shownIn(saved.focused)
+        ? saved
+        : saved.show(item, saved.paneOf(item));
   }
 
   WorkbenchItem? _itemOf(WorkbenchPlace? place) =>

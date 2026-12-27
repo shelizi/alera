@@ -15,6 +15,13 @@ class const WorkbenchItem._({
     _ => null,
   };
 
+  factory fromJson(Object? json) => switch (json) {
+    final String tabId => .terminal(tabId),
+    _ => .document(.fromJson(json! as Map<String, Object?>)),
+  };
+
+  Object toJson() => tabId ?? document!.toJson();
+
   @override
   bool operator ==(Object other) =>
       other is WorkbenchItem &&
@@ -36,7 +43,41 @@ enum PaneSide(
   up('Split Up', horizontal: false, before: true),
 }
 
-sealed class const PaneNode();
+sealed class const PaneNode() {
+  static PaneNode fromJson(Object? json) {
+    final node = json! as Map<String, Object?>;
+    final id = node['id']! as int;
+    if (!node.containsKey('first')) {
+      final item = node['item'];
+      return PaneLeaf(id, item == null ? null : .fromJson(item));
+    }
+    return PaneSplit(
+      id: id,
+      horizontal: node['horizontal'] == true,
+      fraction: (node['fraction']! as num).toDouble(),
+      first: fromJson(node['first']),
+      second: fromJson(node['second']),
+    );
+  }
+
+  Map<String, Object?> toJson() => switch (this) {
+    PaneLeaf(:final id, :final item) => {'id': id, 'item': ?item?.toJson()},
+    PaneSplit(
+      :final id,
+      :final horizontal,
+      :final fraction,
+      :final first,
+      :final second,
+    ) =>
+      {
+        'id': id,
+        'horizontal': horizontal,
+        'fraction': fraction,
+        'first': first.toJson(),
+        'second': second.toJson(),
+      },
+  };
+}
 
 class const PaneLeaf(final int id, final WorkbenchItem? item) extends PaneNode;
 
@@ -70,6 +111,31 @@ class const PaneLayout({
   final Map<WorkbenchItem, int> homes = const {},
   final int home = 0,
 }) {
+  factory fromJson(Object json) {
+    final layout = json as Map<String, Object?>;
+    return PaneLayout(
+      root: PaneNode.fromJson(layout['root']),
+      focused: layout['focused']! as int,
+      nextId: layout['nextId']! as int,
+      home: layout['home']! as int,
+      homes: {
+        for (final home in layout['homes']! as List<Object?>)
+          if (home case [final item, final int pane])
+            WorkbenchItem.fromJson(item): pane,
+      },
+    );
+  }
+
+  Map<String, Object?> toJson() => {
+    'root': root.toJson(),
+    'focused': focused,
+    'nextId': nextId,
+    'home': home,
+    'homes': [
+      for (final MapEntry(:key, :value) in homes.entries) [key.toJson(), value],
+    ],
+  };
+
   static const maxPanes = 4;
   static const _minFraction = 0.15;
 

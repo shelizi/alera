@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:alera_mobile/remote_client.dart';
 import 'package:alera_web/src/app/localization/web_localizations.dart';
+import 'package:alera_web/src/app/page_state.dart';
 import 'package:alera_web/src/app/prompt_dialogs.dart';
 import 'package:alera_web/src/app/theme/alera_web_tokens.dart';
 import 'package:alera_web/src/features/workbench/application/host_connection.dart';
@@ -38,7 +39,9 @@ class const GitChangesPanel({
 
 class _GitChangesPanelState extends ConsumerState<GitChangesPanel> {
   final _filter = TextEditingController();
-  Set<String> _collapsed = {};
+  late final _store = ref.read(pageStateStoreProvider);
+  late final _storeKey = 'changes/${widget.runtimeId}/${widget.workspace.id}';
+  late Set<String> _collapsed = _store.strings(_storeKey);
   bool _busy = false;
 
   String get _workspaceId => widget.workspace.id;
@@ -183,8 +186,13 @@ class _GitChangesPanelState extends ConsumerState<GitChangesPanel> {
     }
   });
 
-  void _toggle(String key) => setState(
-    () => _collapsed = _collapsed.contains(key)
+  void _collapse(Set<String> keys) {
+    setState(() => _collapsed = keys);
+    _store.write(_storeKey, keys.isEmpty ? null : [...keys]);
+  }
+
+  void _toggle(String key) => _collapse(
+    _collapsed.contains(key)
         ? _collapsed.difference({key})
         : {..._collapsed, key},
   );
@@ -313,9 +321,7 @@ class _GitChangesPanelState extends ConsumerState<GitChangesPanel> {
                 anyOpen
                     ? LucideIcons.chevronsDownUp
                     : LucideIcons.chevronsUpDown,
-                all.isEmpty
-                    ? null
-                    : () => setState(() => _collapsed = anyOpen ? all : {}),
+                all.isEmpty ? null : () => _collapse(anyOpen ? all : {}),
               ),
               _action('Refresh Changes', LucideIcons.refreshCw, _refresh),
             ],

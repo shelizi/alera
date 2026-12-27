@@ -108,17 +108,17 @@ final class ManagementBotsFamily extends $Family
 }
 
 /// Closing a chat only closes the view: the conversation, its Agent and the
-/// draft stay.
+/// draft stay. A reload brings the tabs back.
 
 @ProviderFor(OpenChats)
 final openChatsProvider = OpenChatsFamily._();
 
 /// Closing a chat only closes the view: the conversation, its Agent and the
-/// draft stay.
+/// draft stay. A reload brings the tabs back.
 final class OpenChatsProvider
     extends $NotifierProvider<OpenChats, OpenChatTabs> {
   /// Closing a chat only closes the view: the conversation, its Agent and the
-  /// draft stay.
+  /// draft stay. A reload brings the tabs back.
   OpenChatsProvider._({
     required OpenChatsFamily super.from,
     required String super.argument,
@@ -163,10 +163,10 @@ final class OpenChatsProvider
   }
 }
 
-String _$openChatsHash() => r'80da6f734111e8536b2342181fbde361b36bcdd2';
+String _$openChatsHash() => r'74caa523bb433de78e53f484a001ff5c1ba1dd02';
 
 /// Closing a chat only closes the view: the conversation, its Agent and the
-/// draft stay.
+/// draft stay. A reload brings the tabs back.
 
 final class OpenChatsFamily extends $Family
     with
@@ -187,7 +187,7 @@ final class OpenChatsFamily extends $Family
       );
 
   /// Closing a chat only closes the view: the conversation, its Agent and the
-  /// draft stay.
+  /// draft stay. A reload brings the tabs back.
 
   OpenChatsProvider call(String runtimeId) =>
       OpenChatsProvider._(argument: runtimeId, from: this);
@@ -197,7 +197,7 @@ final class OpenChatsFamily extends $Family
 }
 
 /// Closing a chat only closes the view: the conversation, its Agent and the
-/// draft stay.
+/// draft stay. A reload brings the tabs back.
 
 abstract class _$OpenChats extends $Notifier<OpenChatTabs> {
   late final _$args = ref.$arg as String;

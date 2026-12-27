@@ -1,6 +1,9 @@
 import 'package:alera_mobile/remote_client.dart';
 import 'package:alera_web/src/app/localization/browser_language_store.dart';
 import 'package:alera_web/src/app/localization/web_language.dart';
+import 'package:alera_web/src/app/browser_page_state.dart';
+import 'package:alera_web/src/app/page_state.dart';
+import 'package:alera_web/src/features/management/application/open_chats.dart';
 import 'package:alera_web/src/app/theme/alera_web_theme.dart';
 import 'package:alera_web/src/app/unload_guard.dart';
 import 'package:alera_web/src/app/web_app_shell.dart';
@@ -28,11 +31,13 @@ Future<void> main() async {
   // The workbench has context menus of its own.
   await BrowserContextMenu.disableContextMenu();
   final sessions = browserSessionStore();
+  final pageState = BrowserPageState();
   final container = ProviderContainer(
     overrides: [
       deviceIdentityStoreProvider.overrideWithValue(
         BrowserDeviceIdentityStore(),
       ),
+      pageStateStoreProvider.overrideWithValue(pageState),
       webSessionStoreProvider.overrideWithValue(sessions),
       workbenchPlaceStoreProvider.overrideWithValue(
         TabPlaceStore(() => sessions.remembered),
@@ -54,12 +59,23 @@ Future<void> main() async {
   // same Host there would disconnect the original.
   if (container.read(webAccountControllerProvider) == null) {
     container.read(workbenchPlaceControllerProvider.notifier).close();
+    pageState.clear();
   }
+  container.listen(webAccountControllerProvider, (_, session) {
+    if (session == null) pageState.clear();
+  });
+  onPageHidden(() {
+    if (container.read(webAccountControllerProvider) == null) return;
+    container.read(documentDraftsProvider.notifier).keepForReload();
+    final host = container.read(workbenchPlaceControllerProvider)?.runtimeId;
+    if (host != null) keepMessagesForReload(container, host);
+  });
   container.listen(
     documentDraftsProvider,
     (_, _) => guardUnload(
       unsaved: container.read(documentDraftsProvider.notifier).hasUnsaved,
     ),
+    fireImmediately: true,
   );
   runApp(
     UncontrolledProviderScope(container: container, child: const _AleraWeb()),

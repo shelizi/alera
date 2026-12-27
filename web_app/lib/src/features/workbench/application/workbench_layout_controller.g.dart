@@ -114,15 +114,18 @@ abstract class _$WorkbenchLayoutController extends $Notifier<WorkbenchLayout> {
   }
 }
 
-/// The page in the middle. Every visit starts with the terminals.
+/// The page in the middle. Every visit starts with the terminals, but a reload
+/// stays where it was.
 
 @ProviderFor(CurrentWorkbenchView)
 final currentWorkbenchViewProvider = CurrentWorkbenchViewProvider._();
 
-/// The page in the middle. Every visit starts with the terminals.
+/// The page in the middle. Every visit starts with the terminals, but a reload
+/// stays where it was.
 final class CurrentWorkbenchViewProvider
     extends $NotifierProvider<CurrentWorkbenchView, WorkbenchView> {
-  /// The page in the middle. Every visit starts with the terminals.
+  /// The page in the middle. Every visit starts with the terminals, but a reload
+  /// stays where it was.
   CurrentWorkbenchViewProvider._()
     : super(
         from: null,
@@ -151,9 +154,10 @@ final class CurrentWorkbenchViewProvider
 }
 
 String _$currentWorkbenchViewHash() =>
-    r'c8bdd125db874379c348b70a136888c01fb00c85';
+    r'f1235c635e5dbefa2882252229eed2fe7025a198';
 
-/// The page in the middle. Every visit starts with the terminals.
+/// The page in the middle. Every visit starts with the terminals, but a reload
+/// stays where it was.
 
 abstract class _$CurrentWorkbenchView extends $Notifier<WorkbenchView> {
   WorkbenchView build();

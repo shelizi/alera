@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:alera_mobile/remote_client.dart';
 import 'package:alera_web/src/app/localization/web_localizations.dart';
 import 'package:alera_web/src/app/context_menu.dart';
+import 'package:alera_web/src/app/page_state.dart';
 import 'package:alera_web/src/app/prompt_dialogs.dart';
 import 'package:alera_web/src/features/workbench/application/document_drafts.dart';
 import 'package:alera_web/src/features/workbench/application/host_connection.dart';
@@ -38,7 +39,9 @@ class _FileTreePanelState extends ConsumerState<FileTreePanel>
     with AutomaticKeepAliveClientMixin {
   static const _typingPause = Duration(milliseconds: 150);
 
-  final _expanded = <String>{};
+  late final _store = ref.read(pageStateStoreProvider);
+  late final _storeKey = 'files/${widget.runtimeId}/${widget.workspaceId}';
+  late final _expanded = _store.strings(_storeKey);
   final _search = TextEditingController();
   Timer? _typing;
   String _query = '';
@@ -54,6 +57,11 @@ class _FileTreePanelState extends ConsumerState<FileTreePanel>
   void _searchLater(String text) {
     _typing?.cancel();
     _typing = Timer(_typingPause, () => setState(() => _query = text.trim()));
+  }
+
+  void _expand(void Function() change) {
+    setState(change);
+    _store.write(_storeKey, _expanded.isEmpty ? null : [..._expanded]);
   }
 
   void _clearSearch() {
@@ -154,12 +162,12 @@ class _FileTreePanelState extends ConsumerState<FileTreePanel>
     if (name == null || !mounted) return;
     if (action == .newFolder) {
       final path = await _request(actions.createFolder(folder, name));
-      if (mounted) setState(() => _expanded.addAll([folder, path]));
+      if (mounted) _expand(() => _expanded.addAll([folder, path]));
       return;
     }
     final file = await _request(actions.createFile(folder, name));
     if (!mounted) return;
-    setState(() => _expanded.add(folder));
+    _expand(() => _expanded.add(folder));
     // Opened first: a file being edited would not replace the previous one.
     widget.onOpen(.new(path: file.relativePath));
     ref
@@ -185,7 +193,7 @@ class _FileTreePanelState extends ConsumerState<FileTreePanel>
     final files = await ref.read(terminalTransferProvider).choose();
     if (files.isEmpty || !mounted) return;
     await _request(actions.upload(folder, files, isCurrent: () => mounted));
-    if (mounted && folder.isNotEmpty) setState(() => _expanded.add(folder));
+    if (mounted && folder.isNotEmpty) _expand(() => _expanded.add(folder));
   }
 
   Future<void> _moveOrCopy(
@@ -208,7 +216,7 @@ class _FileTreePanelState extends ConsumerState<FileTreePanel>
     if (to == null || !mounted) return;
     if (!copy) return _relocate(entry, actions.move(entry, to));
     await _request(actions.copy(entry, to));
-    if (mounted) setState(() => _expanded.add(splitPath(to).$1));
+    if (mounted) _expand(() => _expanded.add(splitPath(to).$1));
   }
 
   /// Keeps open files and folders open under the path [request] returns.
@@ -224,7 +232,7 @@ class _FileTreePanelState extends ConsumerState<FileTreePanel>
       for (final folder in _expanded)
         movedPath(folder, entry.relativePath, path) ?? folder,
     };
-    setState(
+    _expand(
       () => _expanded
         ..clear()
         ..addAll(expanded),
@@ -377,7 +385,7 @@ class _FileTreePanelState extends ConsumerState<FileTreePanel>
                         unawaited(_act(actions, entry, action)),
                   ),
             onTap: () => entry.isDirectory
-                ? setState(
+                ? _expand(
                     () => open ? _expanded.remove(path) : _expanded.add(path),
                   )
                 : widget.onOpen(.new(path: path)),

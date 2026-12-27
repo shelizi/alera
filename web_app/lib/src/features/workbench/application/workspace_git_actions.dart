@@ -1,4 +1,5 @@
 import 'package:alera_mobile/remote_client.dart';
+import 'package:alera_web/src/app/page_state.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
 part 'workspace_git_actions.g.dart';
@@ -102,11 +103,19 @@ MobileGitSyncTarget? syncTarget(MobileGitSyncState state) {
   );
 }
 
-/// The message being written, kept while other workspaces are shown.
+/// The message being written, kept while other workspaces are shown and across
+/// a reload.
 @Riverpod(keepAlive: true)
 class CommitMessage extends _$CommitMessage {
   @override
-  String build(String runtimeId, String workspaceId) => '';
+  String build(String runtimeId, String workspaceId) {
+    final store = ref.watch(pageStateStoreProvider);
+    final key = 'commit/$runtimeId/$workspaceId';
+    listenSelf(
+      (_, message) => store.write(key, message.isEmpty ? null : message),
+    );
+    return store.restore(key, (message) => message as String) ?? '';
+  }
 
   void write(String message) => state = message;
 }

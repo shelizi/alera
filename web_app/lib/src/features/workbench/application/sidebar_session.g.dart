@@ -8,18 +8,18 @@ part of 'sidebar_session.dart';
 
 // GENERATED CODE - DO NOT MODIFY BY HAND
 // ignore_for_file: type=lint, type=warning
-/// What the sidebar keeps until the page is reloaded: the search, and which of
-/// the Not Active and Archived groups were opened.
+/// What the sidebar keeps until the tab is closed: the search, and which of the
+/// Not Active and Archived groups were opened.
 
 @ProviderFor(SidebarSession)
 final sidebarSessionProvider = SidebarSessionFamily._();
 
-/// What the sidebar keeps until the page is reloaded: the search, and which of
-/// the Not Active and Archived groups were opened.
+/// What the sidebar keeps until the tab is closed: the search, and which of the
+/// Not Active and Archived groups were opened.
 final class SidebarSessionProvider
     extends $NotifierProvider<SidebarSession, SidebarSessionState> {
-  /// What the sidebar keeps until the page is reloaded: the search, and which of
-  /// the Not Active and Archived groups were opened.
+  /// What the sidebar keeps until the tab is closed: the search, and which of the
+  /// Not Active and Archived groups were opened.
   SidebarSessionProvider._({
     required SidebarSessionFamily super.from,
     required String super.argument,
@@ -64,10 +64,10 @@ final class SidebarSessionProvider
   }
 }
 
-String _$sidebarSessionHash() => r'3e2c53c740ad4839d7192be8591d045df427d123';
+String _$sidebarSessionHash() => r'2d9178c90dbd35899edaafe97644d189217f1e2f';
 
-/// What the sidebar keeps until the page is reloaded: the search, and which of
-/// the Not Active and Archived groups were opened.
+/// What the sidebar keeps until the tab is closed: the search, and which of the
+/// Not Active and Archived groups were opened.
 
 final class SidebarSessionFamily extends $Family
     with
@@ -87,8 +87,8 @@ final class SidebarSessionFamily extends $Family
         isAutoDispose: false,
       );
 
-  /// What the sidebar keeps until the page is reloaded: the search, and which of
-  /// the Not Active and Archived groups were opened.
+  /// What the sidebar keeps until the tab is closed: the search, and which of the
+  /// Not Active and Archived groups were opened.
 
   SidebarSessionProvider call(String runtimeId) =>
       SidebarSessionProvider._(argument: runtimeId, from: this);
@@ -97,8 +97,8 @@ final class SidebarSessionFamily extends $Family
   String toString() => r'sidebarSessionProvider';
 }
 
-/// What the sidebar keeps until the page is reloaded: the search, and which of
-/// the Not Active and Archived groups were opened.
+/// What the sidebar keeps until the tab is closed: the search, and which of the
+/// Not Active and Archived groups were opened.
 
 abstract class _$SidebarSession extends $Notifier<SidebarSessionState> {
   late final _$args = ref.$arg as String;

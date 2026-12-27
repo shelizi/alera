@@ -1,3 +1,4 @@
+import 'package:alera_web/src/app/page_state.dart';
 import 'package:alera_web/src/features/workbench/application/workbench_place_controller.dart';
 import 'package:alera_web/src/features/workbench/domain/workbench_place.dart';
 import 'package:alera_web/src/features/workbench/domain/workspace_visits.dart';
@@ -7,13 +8,27 @@ part 'sidebar_session.g.dart';
 
 typedef SidebarSessionState = ({String query, Set<String> expandedBuckets});
 
-/// What the sidebar keeps until the page is reloaded: the search, and which of
-/// the Not Active and Archived groups were opened.
+/// What the sidebar keeps until the tab is closed: the search, and which of the
+/// Not Active and Archived groups were opened.
 @Riverpod(keepAlive: true)
 class SidebarSession extends _$SidebarSession {
   @override
-  SidebarSessionState build(String runtimeId) =>
-      (query: '', expandedBuckets: const {});
+  SidebarSessionState build(String runtimeId) {
+    final store = ref.watch(pageStateStoreProvider);
+    final (query, buckets) = (
+      'sidebar/$runtimeId/query',
+      'sidebar/$runtimeId/buckets',
+    );
+    listenSelf((_, session) {
+      store
+        ..write(query, session.query)
+        ..write(buckets, [...session.expandedBuckets]);
+    });
+    return (
+      query: store.restore(query, (text) => text as String) ?? '',
+      expandedBuckets: store.strings(buckets),
+    );
+  }
 
   void search(String query) =>
       state = (query: query, expandedBuckets: state.expandedBuckets);

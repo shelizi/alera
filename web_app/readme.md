@@ -31,10 +31,11 @@ The private cloud's own proxy can serve `build/web` over HTTPS from the same ori
 ## What it can do
 
 - The window is arranged like the desktop app: a rail, the projects sidebar with sections, tags, pins and nested workspaces, tabs, a side panel and a status bar. Widths, collapsed sides and the order of tabs are kept in this browser; how the sidebar is sorted and grouped is shared with the Host.
-- Split the middle into up to four panes from a menu, a shortcut or by dropping a tab at the side of a pane. Every pane has its own tabs, which can be dragged to another place or pane. Splits last until the page is reloaded.
+- Split the middle into up to four panes from a menu, a shortcut or by dropping a tab at the side of a pane. Every pane has its own tabs, which can be dragged to another place or pane.
+- Reload the page and go on: the page, workspace, tabs, splits, open chats, open folders, unsaved edits, the commit message and unsent chat text come back. This is kept per browser tab and goes away when the tab is closed or you sign out.
 - A file opened from a side panel takes the place of the last one, whose title is in italics, until it is edited, double-clicked in the tab strip or kept with Keep Open.
 - Use the desktop's keyboard shortcuts, the command palette and Quick Open. Where a browser keeps a key for itself, such as Ctrl+T or Ctrl+W, the shortcut uses Ctrl+Alt instead. Open Settings lists them.
-- Find projects and workspaces in the same sidebar as on the desktop: the same groups, order, icons and menus. Grouping, sorting, filters and the manual order are shared through the Host. Which Agent lists are open is kept in the browser, and an open Not Active or Archived group lasts until the page is reloaded.
+- Find projects and workspaces in the same sidebar as on the desktop: the same groups, order, icons and menus. Grouping, sorting, filters and the manual order are shared through the Host. Which Agent lists are open is kept in the browser, and an open Not Active or Archived group until the tab is closed.
 - Right-click projects, workspaces, tabs, files and changes for their actions.
 - See every Agent of the Host in one list. What has been read is shared with the desktop and the phone.
 - Chat with Bots from the sidebar, manage their schedules, and open the group chat from the rail, as far as the Management Agent settings on the desktop allow paired devices to.
@@ -66,6 +67,7 @@ Only an approved desktop approves devices: Alera on the desktop asks about each 
 
 - The session and the open page are in the tab's session storage: reloading keeps them, closing the tab ends it, and script on the same origin could read it. A duplicated tab signs in again, because two tabs sharing one rotating refresh token would have it revoked.
 - Remember This Device keeps both in local storage instead, until you sign out, 30 days pass without a visit or a year passes after signing in. Anyone who can use this browser profile can then open the Hosts, so it is off by default. Signing out, or removing the browser under Manage Devices, ends it. One tab at a time uses the remembered session; a second one asks for the password.
+- What a reload brings back, including unsaved text of files and messages, is in the tab's session storage too.
 - Notifications name the Agent, workspace and project, never prompts or answers.
 - The browser generates the device key itself (X25519 in WebCrypto) and keeps it in IndexedDB without ever revealing it. Script on the same origin could use the key while the page is open, but not copy it: tokens taken from session storage do not open a Host elsewhere. This needs HTTPS or loopback and Chrome 133, Firefox 130, Safari 17 or later. Clearing the site data makes a new device that needs approval.
 - Someone who only knows the password can sign in as a new device, which reaches nothing until it is approved: no Hosts, no device list and no synchronized configuration. There is no other second factor, and an approved browser needs only the password. Keep the server behind a VPN or an IP allowlist.
@@ -81,11 +83,12 @@ The English text is the source and the key. Wrap it with `Tr('...')` or `context
 - Two tabs of one browser share a device id, so opening the same Host in the second replaces the first.
 - A browser needs an approved desktop of the same account. Phones do not show their key fingerprint yet, so approving one relies on recognizing the sign-in.
 - Flutter downloads fallback glyphs, including Chinese, from `fonts.gstatic.com`.
-- Files over 256 KiB, files that are not UTF-8 and files that mix line breaks are read-only. Unsaved edits are lost on reload; the browser asks first.
+- Files over 256 KiB, files that are not UTF-8 and files that mix line breaks are read-only. The browser asks before a reload or close with unsaved edits, because it cannot tell the two apart: a reload brings them back, closing the tab does not. A few megabytes of edits are too much to bring back.
 - Code is highlighted on the page's own thread, so opening a file near the 64 KiB highlighting limit can pause it briefly.
 - Content search lists at most 500 lines, and the history ends at 1000 commits.
 - Conflicts are resolved in the file editor or a terminal; there is no view that compares both sides. Blame, amending a commit and comparing two branches need a terminal or another Alera app.
 - A file is moved under its own name, so moving and renaming it takes two steps. An upload is limited to 64 MiB per file and never replaces a file.
+- Scroll positions, the undo history, files attached to an unsent message and searches in the side panel are not kept across a reload.
 - The editor has no language server, so there is no completion or going to a definition. A diff cannot be edited in place; Open File leads to the editor.
 - Source Control lists up to 5000 changed files with a Host from version 1.1.1, and 200 with an older one.
 - Pull requests cannot be reviewed or merged here.

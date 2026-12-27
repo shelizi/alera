@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:alera_web/src/app/page_state.dart';
 import 'package:alera_web/src/app/theme/alera_web_tokens.dart';
 import 'package:alera_web/src/features/workbench/domain/diff_options.dart';
 import 'package:alera_web/src/features/workbench/domain/workbench_layout.dart';
@@ -83,11 +84,22 @@ class WorkbenchLayoutController extends _$WorkbenchLayoutController {
   }
 }
 
-/// The page in the middle. Every visit starts with the terminals.
+/// The page in the middle. Every visit starts with the terminals, but a reload
+/// stays where it was.
 @Riverpod(keepAlive: true)
 class CurrentWorkbenchView extends _$CurrentWorkbenchView {
   @override
-  WorkbenchView build() => .workspace;
+  WorkbenchView build() {
+    final store = ref.watch(pageStateStoreProvider);
+    listenSelf((_, view) => store.write(_key, view.name));
+    return store.restore(
+          _key,
+          (name) => WorkbenchView.values.byName(name as String),
+        ) ??
+        .workspace;
+  }
+
+  static const _key = 'view';
 
   void show(WorkbenchView view) => state = view;
 }

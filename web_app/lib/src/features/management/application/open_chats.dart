@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:alera_management/alera_management.dart';
 import 'package:alera_management_ui/management_bots.dart';
+import 'package:alera_web/src/app/page_state.dart';
 import 'package:alera_web/src/features/account/application/web_account_controller.dart';
 import 'package:alera_web/src/features/management/application/management_access.dart';
 import 'package:alera_web/src/features/workbench/application/workbench_layout_controller.dart';
@@ -49,7 +50,7 @@ Raw<ManagementBotsController> managementBots(Ref ref, String runtimeId) {
 typedef OpenChatTabs = ({List<String> ids, String? active});
 
 /// Closing a chat only closes the view: the conversation, its Agent and the
-/// draft stay.
+/// draft stay. A reload brings the tabs back.
 @Riverpod(keepAlive: true)
 class OpenChats extends _$OpenChats {
   /// Stands for the group chat among the ids of Bot chats.
@@ -58,7 +59,22 @@ class OpenChats extends _$OpenChats {
   @override
   OpenChatTabs build(String runtimeId) {
     ref.watch(webAccountControllerProvider);
-    return (ids: const [], active: null);
+    final store = ref.watch(pageStateStoreProvider);
+    final key = 'chats/$runtimeId';
+    listenSelf(
+      (_, tabs) => store.write(
+        key,
+        tabs.ids.isEmpty ? null : {'ids': tabs.ids, 'active': tabs.active},
+      ),
+    );
+    return store.restore(key, (saved) {
+          final tabs = saved as Map<String, Object?>;
+          return (
+            ids: [...(tabs['ids']! as List).cast<String>()],
+            active: tabs['active'] as String?,
+          );
+        }) ??
+        (ids: const [], active: null);
   }
 
   void open(String id) {
@@ -93,6 +109,20 @@ String? shownChat(Ref ref, String runtimeId) =>
     ref.watch(currentWorkbenchViewProvider) == .chats
     ? ref.watch(openChatsProvider(runtimeId)).active
     : null;
+
+/// Lets a reload bring back what was written and not sent in the open chats.
+void keepMessagesForReload(ProviderContainer container, String runtimeId) {
+  final drafts = managementDraftsProvider(runtimeId);
+  if (!container.exists(drafts)) return;
+  container
+      .read(pageStateStoreProvider)
+      .write(
+        'messages/$runtimeId',
+        container
+            .read(drafts)
+            .textsOf(container.read(openChatsProvider(runtimeId)).ids),
+      );
+}
 
 extension BotOfChat on ManagementBotsController {
   ManagementBot? botOf(String? chat) =>

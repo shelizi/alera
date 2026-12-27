@@ -274,7 +274,12 @@ class _WorkbenchPageState extends ConsumerState<WorkbenchPage> {
     final connection = ref.watch(hostConnectionProvider(_host.id));
     final place = ref.watch(workbenchPlaceControllerProvider);
     final catalog = ref.watch(hostCatalogProvider(_host.id));
-    final view = ref.watch(currentWorkbenchViewProvider);
+    final chosen = ref.watch(currentWorkbenchViewProvider);
+    // Another Host may have no open chat to show.
+    final view =
+        chosen == .chats && ref.watch(openChatsProvider(_host.id)).ids.isEmpty
+        ? WorkbenchView.workspace
+        : chosen;
     final layout = ref.watch(workbenchLayoutControllerProvider);
     final workspace = _workspaceOf(catalog.value, place?.workspaceId);
     if (workspace != null) {
