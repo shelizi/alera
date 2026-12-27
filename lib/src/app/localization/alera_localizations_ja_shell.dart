@@ -480,6 +480,12 @@ const Map<String, String> _japaneseShell = <String, String>{
   'Open Automations': 'オートメーションを開く',
   'Open Workspace in External Editor': 'ワークスペースを外部エディターで開く',
   'Toggle Management Agent': '管理エージェントの表示切り替え',
+  'Toggle Floating Management Agent': 'フローティング管理エージェントの表示切り替え',
+  'Open or close the management agent in its own window from any program.':
+      'どのプログラムからでも別ウィンドウの管理エージェントを開閉します。',
+  'Used by another program or the other Alera app.':
+      'ほかのプログラムまたはもう一方の Alera が使用しています。',
+  'Windows cannot use this shortcut.': 'Windows ではこのショートカットを使用できません。',
   'Toggle Sidebar': 'サイドバーの表示切り替え',
   'Go Back': '戻る',
   'Go Forward': '進む',

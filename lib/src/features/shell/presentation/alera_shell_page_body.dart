@@ -727,7 +727,7 @@ class _AleraShellPageBodyState extends ConsumerState<_AleraShellPageBody>
         ),
       ),
     );
-    return content;
+    return ManagementAnywhereShortcutScope(child: content);
   }
 
   Future<void> _openWorkspaceFile({

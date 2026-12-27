@@ -40,6 +40,8 @@ class KeybindingResolver({
       return null;
     }
     for (final definition in keybindingDefinitions) {
+      // Windows reports it. When it comes as a key, another program has it.
+      if (definition.systemWide) continue;
       final chords = effectiveChords(definition.id);
       for (final chord in chords) {
         if (chord.matches(event, modifiers, isMacOS: platform.isMacOS)) {
@@ -60,7 +62,7 @@ class KeybindingResolver({
     required KeyboardActionId excluding,
   }) {
     for (final definition in keybindingDefinitions) {
-      if (definition.id == excluding) {
+      if (definition.id == excluding || !definition.availableOn(platform)) {
         continue;
       }
       if (effectiveChords(definition.id).contains(chord)) {

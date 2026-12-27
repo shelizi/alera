@@ -468,6 +468,11 @@ const Map<String, String> _simplifiedChineseShell = <String, String>{
   'Open Automations': '打开自动化',
   'Open Workspace in External Editor': '在外部编辑器中打开工作区',
   'Toggle Management Agent': '打开或关闭管理代理',
+  'Toggle Floating Management Agent': '打开或关闭浮动的管理代理',
+  'Open or close the management agent in its own window from any program.':
+      '在任何程序中打开或关闭独立窗口里的管理代理。',
+  'Used by another program or the other Alera app.': '已被其他程序或另一个 Alera 使用。',
+  'Windows cannot use this shortcut.': 'Windows 无法使用这组快捷键。',
   'Toggle Sidebar': '切换侧边栏',
   'Go Back': '返回',
   'Go Forward': '前进',

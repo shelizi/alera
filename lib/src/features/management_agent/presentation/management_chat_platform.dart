@@ -19,6 +19,7 @@ ManagementChatPlatform managementDesktopChatPlatform(
   ManagementAgentClient client, {
   void Function(String sessionId, String title)? openChat,
   VoidCallback? openRoom,
+  VoidCallback? onWorkerShown,
   ManagementChatIdentity? identity,
 }) => ManagementChatPlatform(
   pickFiles: () async => [
@@ -42,7 +43,11 @@ ManagementChatPlatform managementDesktopChatPlatform(
   workChanges: managementWorkChanges(ref.read(runtimeHostClientProvider)),
   roomChanges: managementRoomChanges(ref.read(runtimeHostClientProvider)),
   openRoom: openRoom,
-  openWorker: (worker) => openManagementWorker(ref, worker),
+  openWorker: (worker) async {
+    final shown = await openManagementWorker(ref, worker);
+    if (shown) onWorkerShown?.call();
+    return shown;
+  },
 );
 
 /// Bots whose workers changed, and null once a Host is connected again.
