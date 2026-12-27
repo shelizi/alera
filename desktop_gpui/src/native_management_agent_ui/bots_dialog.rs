@@ -14,10 +14,14 @@ pub(in crate::native_management_agent_ui) fn follow_bot_forms(
     cx: &mut Context<crate::Workbench>,
 ) {
     let mut open = false;
-    cx.observe(panel, move |_, panel, cx| {
+    cx.observe(panel, move |view, panel, cx| {
         let next = panel.read(cx).bot_form_open();
         if next != open {
             open = next;
+            if open {
+                // Its form belongs to the main window.
+                view.bring_main_window_forward(cx);
+            }
             cx.notify();
         }
     })

@@ -23,6 +23,7 @@ use bots::{bot_text, BotWorktreeNavigation, NativeBots};
 mod center_tabs;
 use center_tabs::BotChatEvent;
 pub(crate) use center_tabs::CenterBotTabs;
+pub(crate) use floating::ManagementWindow;
 #[cfg(all(test, windows, feature = "kit-interaction-smoke"))]
 mod center_smoke;
 #[cfg(all(test, windows, feature = "kit-interaction-smoke"))]
@@ -53,6 +54,10 @@ mod composer_queue;
 mod composer_tray;
 mod composer_view;
 mod dock_place;
+mod floating;
+#[cfg(all(test, windows, feature = "kit-interaction-smoke"))]
+mod floating_smoke;
+mod floating_system;
 mod management_reviews;
 mod markdown_view;
 mod message_actions;
@@ -198,6 +203,11 @@ pub(super) struct NativeManagementPanel {
     attention_polling: bool,
     last_attention: Option<Instant>,
     open: bool,
+    /// Shown by a native window of its own instead of the main window.
+    floating: bool,
+    /// Whether there is room for the conversations beside the open one.
+    wide: bool,
+    keep_on_top: bool,
     /// A page of the main work area, which shows one chat and nothing else.
     center: bool,
     /// The page of the main work area: the list, and beside it the group chat
@@ -491,6 +501,9 @@ impl NativeManagementPanel {
             attention_polling: false,
             last_attention: None,
             open: false,
+            floating: false,
+            wide: true,
+            keep_on_top: true,
             center: false,
             hub: false,
             beside: None,
@@ -573,8 +586,8 @@ impl NativeManagementPanel {
             smoke_rendered: None,
         }
     }
-    pub(super) fn is_open(&self) -> bool {
-        self.open
+    pub(super) fn is_floating(&self) -> bool {
+        self.floating
     }
     fn toggle(&mut self, cx: &mut Context<Self>) {
         self.open = !self.open;
@@ -1966,6 +1979,7 @@ impl Workbench {
         self.ensure_management_panel(cx);
         if let Some(panel) = &self.management_panel {
             panel.update(cx, |panel, cx| panel.enter_bots_mode(cx));
+            self.raise_management_window(cx);
         } else {
             self.model.set_status(bot_text(
                 self.settings_menu_locale,
@@ -2015,6 +2029,7 @@ impl Workbench {
                     .as_ref()
                     .is_some_and(|bridge| bridge.owns_management_relay(&panel.read(cx).relay))
                 {
+                    view.bring_main_window_forward(cx);
                     view.switch_workspace_without_terminal(event.0.clone(), cx);
                 }
             })
@@ -2032,6 +2047,9 @@ impl Workbench {
             })
             .detach();
             cx.subscribe(&panel, |view, _, event: &BotChatEvent, cx| {
+                if !matches!(event, BotChatEvent::WorkChanged(_) | BotChatEvent::Closed(_)) {
+                    view.bring_main_window_forward(cx);
+                }
                 view.on_bot_chat_event(event, cx);
             })
             .detach();
@@ -2039,6 +2057,7 @@ impl Workbench {
                 cx.notify()
             })
             .detach();
+            self.follow_management_panel(&panel, cx);
             self.management_panel = Some(panel);
         } else if let Some(panel) = &self.management_panel {
             let locale = self.settings_menu_locale;
@@ -2110,7 +2129,10 @@ impl Workbench {
             .into_any_element()
     }
     pub(super) fn toggle_management_panel(&mut self, cx: &mut Context<Self>) {
-        self.toggle_management_dock(None, cx);
+        let step = self.management_shown(cx).on_button();
+        if !self.move_management_window(step, cx) {
+            self.toggle_management_dock(None, cx);
+        }
     }
 
     pub(super) fn toggle_management_shortcut(
@@ -2119,7 +2141,11 @@ impl Workbench {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.shortcut_ready_beside_bots(window, cx) {
+        if !self.shortcut_ready_beside_bots(window, cx) {
+            return;
+        }
+        let step = self.management_shown(cx).on_key();
+        if !self.move_management_window(step, cx) {
             self.toggle_management_dock(Some(window), cx);
         }
     }

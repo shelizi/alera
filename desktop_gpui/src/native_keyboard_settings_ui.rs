@@ -4,7 +4,7 @@
 use super::*;
 use alera_gpui_desktop::shared_keyboard::{
     definition, Chord, ClassicShortcut, SharedKeyboardSettings, CLASSIC_SHORTCUTS, OVERRIDES,
-    TERMINAL_POLICY,
+    TERMINAL_POLICY, TOGGLE_ANYWHERE,
 };
 use gpui::{Action, AsKeystroke, KeyBindingContextPredicate};
 use std::{any::TypeId, collections::HashSet, rc::Rc};
@@ -76,6 +76,7 @@ fn managed_action(id: &str) -> Option<Box<dyn Action>> {
         "openQuickOpen" => Box::new(ToggleFileSearch),
         "toggleSidebar" => Box::new(ToggleProjectsSidebar),
         "toggleManagementAgent" => Box::new(ToggleManagementAgent),
+        TOGGLE_ANYWHERE => Box::new(ToggleManagementAgentAnywhere),
         "navigateBack" => Box::new(NavigateWorkspaceBack),
         "navigateForward" => Box::new(NavigateWorkspaceForward),
         "findInFiles" => Box::new(ToggleContentSearch),
@@ -126,6 +127,7 @@ fn binding_context(def: &ClassicShortcut, terminal_first: bool, keys: &str) -> S
         "saveFile" => "(AleraGpuiEditor || AleraKitEditor)".to_owned(),
         "reloadDocument" | "goToDefinition" | "goToImplementation" | "findReferences" => "(AleraGpuiEditor || AleraKitEditor) && !!AleraGpuiWorkbench".to_owned(),
         "findInTerminal" | "toggleTerminalComposer" => "!!AleraGpuiWorkbench && (!!AleraGpuiTerminalRaw || !!AleraGpuiTerminalInput || !!AleraGpuiTerminalTool)".to_owned(),
+        "toggleManagementAgent" => "(!!AleraGpuiWorkbench || !!AleraGpuiManagementWindow)".to_owned(),
         _ => "!!AleraGpuiWorkbench".to_owned(),
     };
     context.push_str(" && !AleraGpuiCommandPalette");
@@ -227,12 +229,14 @@ impl Workbench {
         let Some(next) = SharedKeyboardSettings::from_values(values) else {
             // Old Host binaries do not expose the two optional fields. Keep
             // the last verified keymap; do not silently reset it on refresh.
+            self.apply_management_shortcut(cx);
             return Ok(());
         };
         if next != self.keyboard_settings {
             install_shared_keymap(&next, cx)?;
             self.keyboard_settings = next;
         }
+        self.apply_management_shortcut(cx);
         Ok(())
     }
 
@@ -515,6 +519,7 @@ impl Workbench {
         let writable = self.keyboard_overrides_writable();
         let rows = CLASSIC_SHORTCUTS
             .iter()
+            .filter(|def| def.available())
             .filter_map(|def| {
                 let effective = self.keyboard_settings.effective(def, mac);
                 let chords = effective
@@ -751,6 +756,13 @@ impl Workbench {
         if !def.connected {
             row = row.child(native_settings_row::setting_note(tr(locale, "Classic only")));
         }
+        let refused = Some(def.id).filter(|id| *id == TOGGLE_ANYWHERE);
+        if let Some(reason) = refused.and_then(|_| self.management_shortcut_refused()) {
+            row = row.child(
+                native_settings_row::setting_note(tr(locale, reason))
+                    .text_color(rgb(AGENT_BLOCKED)),
+            );
+        }
         if let Some(recording) = recording {
             if let Some(chord) = recording.reassign.as_ref() {
                 row = row.child(self.render_reassign_question(id, chord, cx));
@@ -834,6 +846,7 @@ mod tests {
             ("openSettings", true, [true, true, true, true, false]),
             ("saveFile", true, [false, false, false, true, true]),
             ("reloadDocument", false, [false, false, false, true, false]),
+            ("toggleManagementAgent", true, [true, true, true, true, false]),
         ] {
             let predicate = KeyBindingContextPredicate::parse(&binding_context(
                 definition(id).unwrap(),

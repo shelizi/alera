@@ -26,7 +26,8 @@ impl Render for Root {
         div()
             .size_full()
             .relative()
-            .child(self.page.clone())
+            // Like the Workbench, which leaves it to its own window.
+            .children((!self.page.read(cx).floating).then(|| self.page.clone()))
             .children(form)
     }
 }
@@ -88,7 +89,7 @@ pub(super) fn view(phase: &str) -> Value {
 }
 
 #[cfg(feature = "terminal-visual-smoke")]
-fn capture(window: &Window, name: &str) {
+pub(super) fn capture(window: &Window, name: &str) {
     if let Some(dir) = std::env::var_os("ALERA_CHAT_CAPTURE_DIR") {
         let image = window
             .render_to_image()

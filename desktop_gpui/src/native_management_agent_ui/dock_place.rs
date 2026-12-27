@@ -15,6 +15,10 @@ pub(super) struct DockPlace {
 }
 
 impl DockPlace {
+    pub(super) fn directory(&self) -> Option<&PathBuf> {
+        self.directory.as_ref()
+    }
+
     pub fn load(directory: PathBuf) -> Self {
         let chat = load_dock_chat(&directory);
         Self {
@@ -88,10 +92,6 @@ impl NativeManagementPanel {
         }
         self.dock_place.before = focused;
         self.toggle(cx);
-        if self.in_room() {
-            self.rooms.focus = true;
-        } else {
-            self.focus_new_draft = self.selected.clone();
-        }
+        self.type_next();
     }
 }

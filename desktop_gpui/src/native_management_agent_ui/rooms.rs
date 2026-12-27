@@ -399,8 +399,10 @@ impl NativeManagementPanel {
             return;
         }
         if let Some(draft) = self.room_draft() {
-            let focus = draft.read(cx).focus_handle(cx);
-            window.defer(cx, move |window, cx| window.focus(&focus, cx));
+            let draft = draft.clone();
+            window.defer(cx, move |window, cx| {
+                draft.update(cx, |input, cx| input.focus_native_form(window, cx));
+            });
         }
     }
 
@@ -432,7 +434,7 @@ impl NativeManagementPanel {
 
     /// Runs with the tick of the dock and asks only for what is on screen.
     pub(super) fn refresh_rooms(&mut self, cx: &mut Context<Self>) {
-        let listed = self.expanded || self.mode == Mode::Sessions;
+        let listed = self.spreads() || self.mode == Mode::Sessions;
         let shown = self.in_room() && self.mode == Mode::Chat;
         let interval = if shown { SHOWN_INTERVAL } else { LIST_INTERVAL };
         let recent = |at: Option<Instant>, time| at.is_some_and(|at| at.elapsed() < time);

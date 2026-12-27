@@ -6,6 +6,8 @@ use std::collections::HashSet;
 
 pub const OVERRIDES: &str = "keyboard.overrides";
 pub const TERMINAL_POLICY: &str = "keyboard.terminalPolicy";
+/// Windows itself reports this one, in whichever program the keyboard is.
+pub const TOGGLE_ANYWHERE: &str = "toggleManagementAgentAnywhere";
 
 #[derive(Debug, Clone, Copy)]
 pub struct ClassicShortcut {
@@ -18,6 +20,13 @@ pub struct ClassicShortcut {
     pub mac: &'static [&'static str],
     pub allow_in_terminal: bool,
     pub connected: bool,
+}
+
+impl ClassicShortcut {
+    /// Other systems have no shortcut of all programs.
+    pub fn available(&self) -> bool {
+        self.id != TOGGLE_ANYWHERE || cfg!(windows)
+    }
 }
 
 pub const CLASSIC_SHORTCUTS: &[ClassicShortcut] = &[
@@ -96,6 +105,17 @@ pub const CLASSIC_SHORTCUTS: &[ClassicShortcut] = &[
         other: &["Mod+Shift+M"],
         mac: &["Mod+Shift+M"],
         allow_in_terminal: true,
+        connected: true,
+    },
+    ClassicShortcut {
+        id: TOGGLE_ANYWHERE,
+        label: "Toggle Floating Management Agent",
+        group: "Global",
+        description: "Open or close the management agent in its own window from any program.",
+        keywords: &["bot", "chat", "window", "on top"],
+        other: if cfg!(windows) { &["Mod+Alt+M"] } else { &[] },
+        mac: &[],
+        allow_in_terminal: false,
         connected: true,
     },
     ClassicShortcut {
@@ -683,7 +703,8 @@ impl SharedKeyboardSettings {
         let mut seen = HashSet::new();
         CLASSIC_SHORTCUTS
             .iter()
-            .filter(|def| def.connected)
+            // When Windows does not report it, another program has it.
+            .filter(|def| def.connected && def.id != TOGGLE_ANYWHERE)
             .flat_map(|def| {
                 self.effective(def, mac)
                     .into_iter()

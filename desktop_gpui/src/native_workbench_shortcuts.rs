@@ -61,7 +61,7 @@ impl Workbench {
     ) -> bool {
         self.shortcut_ready_beside_bots(window, cx)
             && !self.bot_chat_visible()
-            && self.management_panel.as_ref().is_none_or(|panel| !panel.read(cx).is_open())
+            && self.management_panel.as_ref().is_none_or(|panel| !panel.read(cx).is_docked())
     }
 
     /// Whether nothing covers the window, apart from the chats of Bots.

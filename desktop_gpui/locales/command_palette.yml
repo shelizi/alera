@@ -214,3 +214,38 @@ _version: 2
   zh-TW: "請先新增 Git 專案"
   zh-CN: "请先添加 Git 项目"
   ja: "先に Git プロジェクトを追加してください"
+"Toggle Management Agent":
+  en: "Toggle Management Agent"
+  zh-TW: "開關管理代理"
+  zh-CN: "打开或关闭管理代理"
+  ja: "管理エージェントの表示切り替え"
+"Open or close the management agent.":
+  en: "Open or close the management agent."
+  zh-TW: "開啟或關閉管理代理。"
+  zh-CN: "打开或关闭管理代理。"
+  ja: "管理エージェントを開閉します。"
+"Toggle Floating Management Agent":
+  en: "Toggle Floating Management Agent"
+  zh-TW: "開關浮動的管理代理"
+  zh-CN: "打开或关闭浮动的管理代理"
+  ja: "フローティング管理エージェントの表示切り替え"
+"Open or close the management agent in its own window from any program.":
+  en: "Open or close the management agent in its own window from any program."
+  zh-TW: "在任何程式中開關獨立視窗裡的管理代理。"
+  zh-CN: "在任何程序中打开或关闭独立窗口里的管理代理。"
+  ja: "どのプログラムからでも別ウィンドウの管理エージェントを開閉します。"
+"Used by another program or the other Alera app.":
+  en: "Used by another program or the other Alera app."
+  zh-TW: "已被其他程式或另一個 Alera 使用。"
+  zh-CN: "已被其他程序或另一个 Alera 使用。"
+  ja: "ほかのプログラムまたはもう一方の Alera が使用しています。"
+"Windows cannot use this shortcut.":
+  en: "Windows cannot use this shortcut."
+  zh-TW: "Windows 無法使用這組快速鍵。"
+  zh-CN: "Windows 无法使用这组快捷键。"
+  ja: "Windows ではこのショートカットを使用できません。"
+"The window could not be opened.":
+  en: "The window could not be opened."
+  zh-TW: "無法開啟視窗。"
+  zh-CN: "无法打开窗口。"
+  ja: "ウィンドウを開けませんでした。"

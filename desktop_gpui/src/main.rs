@@ -348,6 +348,7 @@ actions!(
         ToggleTerminalComposer,
         ToggleProjectsSidebar,
         ToggleManagementAgent,
+        ToggleManagementAgentAnywhere,
         NavigateWorkspaceBack,
         NavigateWorkspaceForward,
         NextMixedTab,
@@ -928,6 +929,7 @@ struct ProjectCopyRowInputs {
 
 struct Workbench {
     management_panel: Option<Entity<native_management_agent_ui::NativeManagementPanel>>,
+    management_window: native_management_agent_ui::ManagementWindow,
     /// Bot chats in the main work area. They survive Workspace switches.
     bot_tabs: native_management_agent_ui::CenterBotTabs,
     model: WorkbenchModel,
@@ -13094,6 +13096,7 @@ impl Render for Workbench {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         #[cfg(all(feature = "workbench-graph-smoke", debug_assertions))]
         let _render_timer = native_render_metrics::timer(native_render_metrics::Cost::WorkbenchRender);
+        self.watch_management_windows(window, cx);
         self.ensure_management_panel(cx);
         self.sync_bot_tabs(cx);
         self.sync_bot_dialog(window, cx);
@@ -15800,7 +15803,7 @@ impl Render for Workbench {
             .when(self.global_agent_inspector.is_some(), |root| {
                 root.child(native_global_agents_ui::inspector_overlay(self, cx))
             })
-            .children(self.management_panel.clone())
+            .children(self.management_panel.clone().filter(|panel| !panel.read(cx).is_floating()))
             .when(self.execution_plans.is_open(), |root| root.child(self.execution_plans_panel(window, cx)))
             .children(self.render_status_branch_row_menu())
             .child(self.toasts.clone())
@@ -16202,6 +16205,7 @@ fn main() {
                             .detach();
                         let mut workbench = Workbench {
                             management_panel: None,
+                            management_window: Default::default(),
                             bot_tabs: Default::default(),
                             tree: WorkspaceTree::new_with_persisted_expansion(model.root(), initial_visibility, session_store.as_ref())
                                 .ok(),
