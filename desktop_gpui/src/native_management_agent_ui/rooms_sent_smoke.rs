@@ -144,7 +144,7 @@ fn scene_step(
     };
     page.update(cx, |panel, cx| match step {
         0 => {
-            panel.locale = UiLocale::TraditionalChinese;
+            panel.set_locale(UiLocale::TraditionalChinese, cx);
             let (room, page) = scene();
             show_room(panel, room, cx);
             panel.rooms.page = RoomPage::default();
