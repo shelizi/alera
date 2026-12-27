@@ -82,6 +82,11 @@ pub(crate) fn has_recoverable_worker(runtime_dir: &Path, session_id: &str, tab_i
     enabled() && recovery::has_recoverable_worker(runtime_dir, session_id, tab_id)
 }
 
+/// Keeps the folder and the records of any worker private to this user.
+pub(crate) fn protect_worker_registry(path: &Path, directory: bool) -> io::Result<()> {
+    recovery::protect_registry(path, directory)
+}
+
 pub(crate) fn is_invocation() -> bool {
     std::env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new(WORKER_ARGUMENT))
 }

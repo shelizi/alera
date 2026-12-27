@@ -59,6 +59,13 @@ fn verify_unix_registry_path(path: &Path, directory: bool) -> io::Result<()> {
     Ok(())
 }
 
+pub(super) fn protect_registry(path: &Path, directory: bool) -> io::Result<()> {
+    #[cfg(windows)]
+    return acl::protect_path(path, directory);
+    #[cfg(unix)]
+    return verify_unix_registry_path(path, directory);
+}
+
 const SCHEMA_VERSION: u32 = 2;
 const RECOVERY_BACKLOG_MAX: usize = 4 * 1024 * 1024;
 const CONNECTION_TIMEOUT: Duration = Duration::from_secs(3);

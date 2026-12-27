@@ -20,6 +20,7 @@ mod native_remote_dictation_commands;
 mod automation_autostart;
 mod automation_commands;
 mod automation_ssh_precheck;
+mod bot_worker;
 mod cli;
 mod cli_async_runtime;
 mod cli_orchestration;
@@ -143,6 +144,9 @@ fn main() {
     #[cfg(any(windows, unix))]
     if terminal_host::session::pty_worker::is_invocation() {
         std::process::exit(terminal_host::session::pty_worker::run());
+    }
+    if bot_worker::is_invocation() {
+        std::process::exit(bot_worker::run());
     }
     let cli = match Cli::try_parse() {
         Ok(cli) => cli,
