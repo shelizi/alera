@@ -53,7 +53,7 @@ pub(super) fn plan_grok_command(
 fn copy_grok_configuration(target: &Path) {
     let source = std::env::var_os("GROK_HOME")
         .map(PathBuf::from)
-        .or_else(|| dirs::home_dir().map(|home| home.join(".grok")));
+        .or_else(|| crate::user_home::home_dir().map(|home| home.join(".grok")));
     let Some(source) = source else {
         return;
     };

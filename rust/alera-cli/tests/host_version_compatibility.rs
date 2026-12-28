@@ -82,6 +82,7 @@ fn spawn_host(
             "60",
         ])
         .env("HOME", &home_path)
+        .env("ALERA_TEST_HOME", &home_path)
         .env("SHELL", "/bin/sh")
         .spawn()
         .expect("failed to spawn compatibility host");

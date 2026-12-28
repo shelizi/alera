@@ -80,7 +80,7 @@ impl GitConfigEnvironment {
             .expect("the test Git environment should be valid")
             .unwrap_or(false);
         Self::new(
-            dirs::home_dir(),
+            crate::user_home::home_dir(),
             std::env::var_os("XDG_CONFIG_HOME").map(PathBuf::from),
             std::env::var_os("GIT_CONFIG_GLOBAL").map(PathBuf::from),
             std::env::var_os("GIT_CONFIG_SYSTEM").map(PathBuf::from),

@@ -62,6 +62,12 @@ pub fn start_agent_integrations(
     warnings
 }
 
+/// Another program may have rewritten the settings since they were installed.
+pub fn claude_hooks_are_missing() -> bool {
+    !crate::user_home::keeps_agent_settings()
+        && home_dir().is_ok_and(|home| user_hooks::claude_user_hooks_are_missing(&home))
+}
+
 pub fn reconcile_agent_integrations(
     runtime_dir: &Path,
     settings: &RuntimeAgentStatusHookSettings,
@@ -825,7 +831,7 @@ pub(super) fn link_if_present(source: &Path, target: &Path) {
 }
 
 pub(super) fn home_dir() -> anyhow::Result<PathBuf> {
-    dirs::home_dir().ok_or_else(|| anyhow::anyhow!("Could not resolve the user home directory."))
+    crate::user_home::home_dir().ok_or_else(|| anyhow::anyhow!("Could not resolve the user home directory."))
 }
 
 fn devin_user_config_path() -> anyhow::Result<PathBuf> {

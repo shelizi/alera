@@ -1,10 +1,12 @@
 #![cfg(unix)]
 
+mod agent_integration_home_isolation;
+
+use agent_integration_home_isolation::alera_command;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
-use alera_core::child_process::windowless_command;
 use serde_json::Value;
 
 struct RuntimeGuard {
@@ -13,7 +15,7 @@ struct RuntimeGuard {
 
 impl Drop for RuntimeGuard {
     fn drop(&mut self) {
-        let _ = windowless_command(env!("CARGO_BIN_EXE_alera"))
+        let _ = alera_command()
             .args([
                 "runtime",
                 "--runtime-dir",
@@ -27,7 +29,7 @@ impl Drop for RuntimeGuard {
 
 fn alera(runtime_dir: &Path, args: &[&str]) -> Output {
     let (group, rest) = args.split_first().expect("command group required");
-    windowless_command(env!("CARGO_BIN_EXE_alera"))
+    alera_command()
         .arg(group)
         .arg("--runtime-dir")
         .arg(runtime_dir)

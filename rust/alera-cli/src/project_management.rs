@@ -173,7 +173,7 @@ pub async fn rename_project(store: &RuntimeStore, id: &str, name: &str) -> Resul
 
 pub fn host_directory_roots() -> Vec<HostDirectoryRoot> {
     let mut roots = Vec::new();
-    if let Some(home) = dirs::home_dir() {
+    if let Some(home) = crate::user_home::home_dir() {
         roots.push(HostDirectoryRoot {
             name: "Home".to_string(),
             path: home.to_string_lossy().to_string(),

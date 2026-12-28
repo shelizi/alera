@@ -56,6 +56,7 @@ mod agent_context_copilot;
 mod agent_history_resume;
 mod agent_history_transcript;
 mod agent_hook_events;
+mod agent_hook_watch;
 mod agent_hook_settings;
 mod agent_identity_probe;
 mod agent_models;

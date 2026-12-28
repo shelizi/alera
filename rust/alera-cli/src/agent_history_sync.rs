@@ -107,7 +107,7 @@ pub(crate) fn spawn(
 }
 
 async fn resolve_accounts(settings: &RuntimeAgentQuotaSettings) -> Vec<HistoryAccount> {
-    let Some(home) = dirs::home_dir() else {
+    let Some(home) = crate::user_home::home_dir() else {
         return Vec::new();
     };
     let codex_home = crate::login_shell_environment::login_shell_variable("CODEX_HOME")

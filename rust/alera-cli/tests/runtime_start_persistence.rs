@@ -1,10 +1,12 @@
 #![cfg(unix)]
 
+mod agent_integration_home_isolation;
+
+use agent_integration_home_isolation::{alera_command, shared_test_home, TEST_HOME};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Stdio};
 use std::time::{Duration, Instant};
 
-use alera_core::child_process::windowless_command;
 use portable_pty::{native_pty_system, CommandBuilder, PtySize};
 use serde_json::Value;
 
@@ -23,7 +25,7 @@ impl Drop for ChildGuard {
 
 impl Drop for RuntimeGuard {
     fn drop(&mut self) {
-        let _ = windowless_command(env!("CARGO_BIN_EXE_alera"))
+        let _ = alera_command()
             .args([
                 "runtime",
                 "--runtime-dir",
@@ -52,6 +54,7 @@ fn runtime_start_survives_its_launching_pty_closing() {
         })
         .unwrap();
     let mut command = CommandBuilder::new(env!("CARGO_BIN_EXE_alera"));
+    command.env(TEST_HOME, shared_test_home());
     for argument in [
         "runtime",
         "--runtime-dir",
@@ -72,7 +75,7 @@ fn runtime_start_survives_its_launching_pty_closing() {
     std::thread::sleep(Duration::from_millis(500));
     assert!(process_exists(pid), "runtime host died when its PTY closed");
 
-    let output = windowless_command(env!("CARGO_BIN_EXE_alera"))
+    let output = alera_command()
         .args([
             "runtime",
             "--runtime-dir",
@@ -100,7 +103,7 @@ fn runtime_start_promotes_an_existing_host_without_restarting_it() {
         runtime_dir: runtime_dir.clone(),
     };
     let control_path = runtime_dir.join("runtime-host.json");
-    let child = windowless_command(env!("CARGO_BIN_EXE_alera"))
+    let child = alera_command()
         .args([
             "runtime-host",
             "--runtime-dir",
@@ -123,7 +126,7 @@ fn runtime_start_promotes_an_existing_host_without_restarting_it() {
     let before = read_control(&control_path);
     assert_eq!(before["persistent"], false);
 
-    let output = windowless_command(env!("CARGO_BIN_EXE_alera"))
+    let output = alera_command()
         .args([
             "runtime",
             "--runtime-dir",

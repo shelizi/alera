@@ -1,4 +1,6 @@
-use alera_core::child_process::windowless_command;
+mod agent_integration_home_isolation;
+
+use agent_integration_home_isolation::alera_command;
 use std::io::{BufRead, BufReader, Write};
 use std::net::TcpStream;
 use std::path::Path;
@@ -57,7 +59,7 @@ fn start_host() -> Host {
     let dir = tempfile::tempdir().unwrap();
     let control_path = dir.path().join("runtime-host.json");
     let token = "orchestration-review-test-token".to_string();
-    let mut command = windowless_command(env!("CARGO_BIN_EXE_alera"));
+    let mut command = alera_command();
     command.args([
         "runtime-host",
         "--runtime-dir",

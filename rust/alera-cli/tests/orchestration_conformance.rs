@@ -3,7 +3,9 @@
 //! waits, tasks, dispatch, gates, agent presence, and push-on-idle delivery
 //! against a live PTY.
 
-use alera_core::child_process::windowless_command;
+mod agent_integration_home_isolation;
+
+use agent_integration_home_isolation::alera_command;
 use std::io::{BufRead, BufReader, Write};
 use std::net::TcpStream;
 use std::process::Child;
@@ -50,7 +52,7 @@ fn spawn_host(
     control_path: &std::path::Path,
     token: &str,
 ) -> (HostGuard, u16) {
-    let mut command = windowless_command(env!("CARGO_BIN_EXE_alera"));
+    let mut command = alera_command();
     command.args([
         "runtime-host",
         "--runtime-dir",
