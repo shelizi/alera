@@ -133,7 +133,8 @@ impl NativeManagementPanel {
     }
 
     fn room_messages(&self, cx: &mut Context<Self>) -> gpui::AnyElement {
-        let messages = if self.rooms.page.messages.is_empty() && self.rooms.live.is_empty() {
+        let nothing = self.rooms.page.messages.is_empty() && self.rooms.live.is_empty();
+        let messages = if nothing || self.room_place_is_open() {
             div()
                 .flex_1()
                 .flex()
@@ -143,7 +144,7 @@ impl NativeManagementPanel {
                 .text_xs()
                 .text_color(rgb(MUTED))
                 .text_center()
-                .child(div().min_w_0().child(self.t(if !self.rooms.loaded {
+                .child(div().min_w_0().child(self.t(if !self.rooms.loaded || !nothing {
                     "Loading…"
                 } else if !self.shows_all_projects() {
                     "Nothing was written about this project yet."
@@ -200,7 +201,7 @@ impl NativeManagementPanel {
         if at_end(rows) {
             self.rooms.seen.set(last);
         }
-        let news = last > self.rooms.seen.get();
+        let news = last > self.rooms.seen.get() || self.first_unread().is_some();
         let jump = cx.listener(|panel, _: &gpui::ClickEvent, _, cx| {
             panel.rooms.rows.set_follow_mode(gpui::FollowMode::Tail);
             cx.notify();

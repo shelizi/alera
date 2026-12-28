@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:alera_management/alera_management.dart';
 import 'package:alera_management_ui/alera_management_ui.dart';
@@ -40,7 +41,7 @@ class Rooms {
             'name': project.toUpperCase(),
             'leadBotId': project == 'app' ? lead : null,
             'unread': project == 'app' ? unread : 0,
-            'readSequence': 0,
+            'readSequence': readUpTo,
             'lastMessage': null,
           },
       ],
@@ -49,7 +50,7 @@ class Rooms {
           'leadBotId': lead,
           if (settings) 'lead': leadSettings,
           'unread': unread,
-          'readSequence': 0,
+          'readSequence': readUpTo,
           'workers': work,
           'start': ?start,
           ...extra,
@@ -203,6 +204,9 @@ class Rooms {
   ManagementJson? start;
   int page = 60;
   int unread = 2;
+
+  /// The newest messages are the unread ones.
+  int get readUpTo => math.max(0, messages.length - unread);
   String state = 'reported';
   String? lead;
   bool refuse = false;
@@ -1131,7 +1135,7 @@ void main() {
   });
 
   testWidgets('a question is answered with its choices', (tester) async {
-    final rooms = Rooms();
+    final rooms = Rooms()..unread = 0;
     final question = <String, Object?>{
       'open': true,
       'answers': null,

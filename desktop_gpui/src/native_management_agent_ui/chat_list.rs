@@ -45,6 +45,8 @@ pub(super) fn at_end(list: &ListState) -> bool {
     let last = list.item_count().checked_sub(1);
     list.is_following_tail()
         || list.is_scrolled_to_end() == Some(true)
+        // The list keeps no place while the last rows fill the view.
+        || last.is_some_and(|last| list.logical_scroll_top().item_ix > last)
         || last
             .and_then(|last| list.bounds_for_item(last))
             .is_some_and(|row| row.bottom() <= list.viewport_bounds().bottom() + px(1.))

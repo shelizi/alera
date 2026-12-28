@@ -862,6 +862,8 @@ class ManagementPromptQueue {
   }
 }
 
+typedef ManagementRoomPlaceSeen = ({String id, double bottom});
+
 class _Conversations {
   List<ManagementJson> summaries = const [];
   bool includeArchived = false;
@@ -911,6 +913,11 @@ class ManagementSessionMemory {
 
   /// The group on screen instead of a chat. Empty for all groups.
   String? selectedRoom;
+
+  /// Where someone read further up in the group chat, by what was shown: the
+  /// uppermost message and how far below the upper edge it ended. Whoever was
+  /// at the end has none.
+  final roomPlaces = <String, ManagementRoomPlaceSeen>{};
   String get roomDraft => _conversations.roomDraft;
   set roomDraft(String value) => _conversations.roomDraft = value;
   List<ManagementAttachment> get roomAttachments =>
@@ -1030,6 +1037,7 @@ class ManagementSessionMemory {
     _outgoing.clear();
     _queues.clear();
     _readingBack.clear();
+    roomPlaces.clear();
     selectedId = null;
     sessionSummaries = const [];
     includeArchived = false;

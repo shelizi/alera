@@ -118,6 +118,76 @@ class ManagementTranscriptScroll {
     });
   }
 
+  /// Shows the row [id] so that it ends [bottom] below the upper edge, or as
+  /// a whole at the top without one. The rows below it start at the lower edge
+  /// until this was done.
+  void placeAt(
+    String id,
+    double? bottom, {
+    required bool Function() still,
+    required VoidCallback onThere,
+  }) {
+    final interaction = ++_interaction;
+    _search++;
+    restoring = true;
+    void step(int left) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!still()) return;
+        if (!restoring || interaction != _interaction) return onThere();
+        if (position case final pos?) {
+          final now = _bottomOf(id);
+          final wanted = bottom ?? (_box(id)?.size.height ?? 0) + 12;
+          pos.jumpTo(
+            (now == null
+                    ? pos.viewportDimension - wanted
+                    : pos.pixels + now - wanted)
+                .clamp(pos.minScrollExtent, pos.maxScrollExtent),
+          );
+        }
+        // How far one can scroll is only known once the rows are built.
+        if (left > 0) return step(left - 1);
+        restoring = false;
+        onThere();
+      });
+      WidgetsBinding.instance.scheduleFrame();
+    }
+
+    step(3);
+  }
+
+  RenderBox? get _viewport {
+    final box = position?.context.notificationContext?.findRenderObject();
+    return box is RenderBox && box.attached ? box : null;
+  }
+
+  double? _bottomOf(String key) {
+    final (box, viewport) = (_box(key), _viewport);
+    if (box == null || viewport == null) return null;
+    return box.localToGlobal(Offset(0, box.size.height), ancestor: viewport).dy;
+  }
+
+  /// The uppermost row in view and how far below the upper edge it ends.
+  ({String id, double bottom})? get topRow {
+    for (final key in rowKeys) {
+      final bottom = _bottomOf(key);
+      if (bottom != null && bottom > 0) return (id: key, bottom: bottom);
+    }
+    return null;
+  }
+
+  /// The lowest row whose end is in view.
+  String? get lowestRow {
+    final height = _viewport?.size.height;
+    if (height == null) return null;
+    for (final key in rowKeys.reversed) {
+      final bottom = _bottomOf(key);
+      if (bottom != null && bottom <= height + 1) {
+        return bottom > 0 ? key : null;
+      }
+    }
+    return null;
+  }
+
   /// Moves to the row at [target], which is asked again with every step. Rows
   /// are only measured on screen, so a far one is approached by what the
   /// visible ones suggest until it is there.

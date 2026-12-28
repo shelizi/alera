@@ -186,7 +186,7 @@ impl Render for RoomMessages {
             panel.motion.lists.set(panel.motion.lists.get() + 1);
             gpui::list(
                 panel.rooms.rows.clone(),
-                cx.processor(|panel, index: usize, _, cx| panel.room_entry(index, cx)),
+                cx.processor(|panel, index: usize, _, cx| panel.room_row(index, cx)),
             )
             .size_full()
         });

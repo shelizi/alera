@@ -31,11 +31,15 @@ class ManagementRoomMessages extends StatefulWidget {
     super.key,
     required this.controller,
     required this.builder,
+    required this.places,
     this.covered,
     this.touch = false,
   });
   final ManagementRoomsController controller;
   final bool touch;
+
+  /// Where someone read further up, kept while this is closed.
+  final Map<String, ManagementRoomPlaceSeen> places;
 
   /// Whether something else is shown over them, so nobody reads them.
   final bool Function()? covered;
@@ -53,14 +57,41 @@ class ManagementRoomMessagesState extends State<ManagementRoomMessages> {
   late final _place = ManagementTranscriptScroll(
     followsEnd: () => _follows,
     saveFollowsEnd: _setFollows,
-    saveOffset: (_) => markRead(),
+    saveOffset: (_) => _look(),
     railKeyOf: _railKeyOf,
   );
   bool _follows = true;
 
-  /// The newest message when the reader left the end. What comes later is
-  /// added below it, so nothing above moves.
+  /// The message at which the rows are split. What comes later is added below
+  /// it, so nothing above moves.
   String? _left;
+
+  /// The newest message when the reader left the end.
+  String? _known;
+
+  /// The first message nobody had seen when the group chat was opened.
+  String? _unreadFrom;
+
+  /// The place to read on from is not on screen yet.
+  bool _arriving = true;
+
+  /// Nothing is shown before that, as after opening.
+  bool _blank = true;
+  bool _placing = false;
+  int _arrival = 0;
+
+  /// The end was followed until nobody could see it any more.
+  bool _held = false;
+  bool _wasSeen = false;
+
+  /// The Host could not say what is new when this was opened.
+  bool _blind = false;
+  bool _onScreen = true;
+  bool _uncovered = true;
+  bool _looking = false;
+  String? _lowest;
+  Timer? _readTimer;
+  late final AppLifecycleListener _lifecycle;
   List<ManagementRoomMessage> _messages = const [];
   String? _project;
   String? _worktree;
@@ -75,7 +106,26 @@ class ManagementRoomMessagesState extends State<ManagementRoomMessages> {
     _project = _rooms.project;
     _worktree = _rooms.worktree;
     _rooms.addListener(_changed);
-    markRead();
+    _onScreen = _shows(WidgetsBinding.instance.lifecycleState);
+    _lifecycle = AppLifecycleListener(
+      onStateChange: (state) {
+        _onScreen = _shows(state);
+        attend();
+      },
+    );
+  }
+
+  static bool _shows(AppLifecycleState? state) =>
+      state == null ||
+      state == AppLifecycleState.resumed ||
+      state == AppLifecycleState.inactive;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    // Another page or tab may be shown over it.
+    _uncovered = Visibility.of(context) && TickerMode.valuesOf(context).enabled;
+    attend();
   }
 
   @override
@@ -89,6 +139,9 @@ class ManagementRoomMessagesState extends State<ManagementRoomMessages> {
   @override
   void dispose() {
     _rooms.removeListener(_changed);
+    _lifecycle.dispose();
+    if (_readTimer?.isActive ?? false) _rooms.markRead(_lowest);
+    _readTimer?.cancel();
     _markTimer?.cancel();
     _place.dispose();
     super.dispose();
@@ -98,10 +151,129 @@ class ManagementRoomMessagesState extends State<ManagementRoomMessages> {
     if (_rooms.project != _project || _rooms.worktree != _worktree) {
       _project = _rooms.project;
       _worktree = _rooms.worktree;
-      toEnd();
+      _place.stopShowing();
+      _arrived();
+      _arriving = _blank = _follows = true;
+      _held = false;
+      _left = _known = _unreadFrom = null;
     }
+    attend();
     setState(() {});
-    markRead();
+  }
+
+  String get _view => '${_rooms.project}|${_rooms.worktree ?? ''}';
+
+  bool get _seen =>
+      _onScreen && _uncovered && !(widget.covered?.call() ?? false);
+
+  /// Called when it may have come into view or gone out of it. Out of view
+  /// nothing scrolls and nothing is read.
+  void attend() {
+    final seen = _seen;
+    if (!seen) {
+      if (_follows && !_arriving) {
+        _held = true;
+        _follows = false;
+        _left = _known = _messages.lastOrNull?.id;
+      }
+    } else if (_held) {
+      _held = false;
+      _arriving = true;
+    } else if (!_wasSeen && !_arriving) {
+      _unreadFrom = _rooms.firstUnread;
+    }
+    _wasSeen = seen;
+    if (!seen) return;
+    if (_blind && !_rooms.missesRead) {
+      _blind = false;
+      if (_follows) _arriving = true;
+    }
+    if (_arriving && !_placing && _rooms.loaded && _rooms.knowsRead) {
+      _placing = true;
+      unawaited(_arrive(++_arrival));
+    }
+    _look();
+  }
+
+  /// Goes on where reading stopped: further up, or at the first new message.
+  Future<void> _arrive(int arrival) async {
+    bool current() => mounted && arrival == _arrival;
+    final saved = widget.places[_view];
+    var (id, bottom) = (saved?.id, saved?.bottom);
+    if (id != null && !await _rooms.reach(id)) id = null;
+    if (!current()) return;
+    await _rooms.reachRead();
+    if (!current()) return;
+    final messages = _rooms.messages;
+    final unread = _rooms.firstUnread;
+    final at = messages.indexWhere((message) => message.id == unread);
+    if (id == null && at >= 0) {
+      id = messages[math.max(0, at - 1)].id;
+      bottom = at == 0 ? null : 0;
+    }
+    setState(() {
+      _blind = _rooms.missesRead;
+      _unreadFrom = unread;
+      _follows = id == null;
+      _left = id;
+      _known = messages.lastOrNull?.id;
+    });
+    if (id == null) {
+      _place.jumpToLatest();
+      setState(_arrived);
+      return _look();
+    }
+    _place.placeAt(
+      id,
+      bottom,
+      still: current,
+      onThere: () {
+        setState(_arrived);
+        if (_place.atEnd) {
+          _place.setFollowing(true);
+        } else {
+          _place.updateJump();
+        }
+        _look();
+      },
+    );
+  }
+
+  void _arrived() {
+    _arrival++;
+    _arriving = _placing = _blank = false;
+  }
+
+  /// Remembers what is on screen after the next frame.
+  void _look() {
+    if (_looking) return;
+    _looking = true;
+    WidgetsBinding.instance
+      ..addPostFrameCallback((_) {
+        _looking = false;
+        if (!mounted || _arriving || !_seen) return;
+        final top = _follows ? null : _place.topRow;
+        if (top == null) {
+          widget.places.remove(_view);
+        } else {
+          widget.places[_view] = top;
+        }
+        final after = _place.position?.extentAfter ?? 0;
+        if (_follows || after < ManagementFollowPhysics.jumpDistance) {
+          _readTimer?.cancel();
+          return _rooms.markRead();
+        }
+        final lowest = _place.lowestRow;
+        if (lowest == null || lowest == _lowest) return;
+        _lowest = lowest;
+        // Not with every step of the wheel.
+        _readTimer?.cancel();
+        _readTimer = Timer(
+          const Duration(milliseconds: 300),
+          () => _rooms.markRead(_lowest),
+        );
+      })
+      ..ensureVisualUpdate();
   }
 
   void _setFollows(bool value) {
@@ -109,22 +281,18 @@ class ManagementRoomMessagesState extends State<ManagementRoomMessages> {
     _follows = value;
     if (value) {
       // What was added below joins the rest.
-      setState(() => _left = null);
+      setState(() => _left = _known = null);
     } else {
-      _left = _messages.lastOrNull?.id;
-    }
-  }
-
-  void markRead() {
-    if (widget.covered?.call() ?? false) return;
-    final after = _place.position?.extentAfter ?? 0;
-    if (_follows || after < ManagementFollowPhysics.jumpDistance) {
-      _rooms.markRead();
+      _left = _known = _messages.lastOrNull?.id;
     }
   }
 
   /// Follows the newest message again.
   void toEnd() {
+    setState(() {
+      _arrived();
+      _unreadFrom = null;
+    });
     _place
       ..stopShowing()
       ..jumpToLatest();
@@ -132,6 +300,7 @@ class ManagementRoomMessagesState extends State<ManagementRoomMessages> {
 
   /// Goes to a message that is loaded.
   void show(String id, {bool mark = true}) {
+    setState(_arrived);
     _place.show(
       () => mounted ? _place.rowKeys.indexOf(id) : -1,
       onThere: () {
@@ -209,16 +378,22 @@ class ManagementRoomMessagesState extends State<ManagementRoomMessages> {
                 id: key,
                 anchors: _place.anchors,
                 marked: false,
-                child: message == null
-                    ? ManagementRoomLiveEntry(
-                        reply: live[index - messages.length],
-                        touch: widget.touch,
-                      )
-                    : widget.builder(message, (
-                        newest: newest[message.assignmentId] == key,
-                        open: open.contains(key),
-                        marked: key == _marked,
-                      )),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    if (key == _unreadFrom) const _UnreadLine(),
+                    message == null
+                        ? ManagementRoomLiveEntry(
+                            reply: live[index - messages.length],
+                            touch: widget.touch,
+                          )
+                        : widget.builder(message, (
+                            newest: newest[message.assignmentId] == key,
+                            open: open.contains(key),
+                            marked: key == _marked,
+                          )),
+                  ],
+                ),
               ),
             ),
           ),
@@ -228,7 +403,7 @@ class ManagementRoomMessagesState extends State<ManagementRoomMessages> {
 
     int? place(Key key) => key is ValueKey<String> ? places[key.value] : null;
 
-    return ManagementTranscriptView(
+    final view = ManagementTranscriptView(
       scroll: _place,
       id: 'room',
       hangsAtEnd: true,
@@ -237,7 +412,10 @@ class ManagementRoomMessagesState extends State<ManagementRoomMessages> {
       hasOlder: split > 0,
       nearStart: 400,
       onNearStart: () => unawaited(_rooms.loadOlder()),
-      news: () => split < messages.length || live.isNotEmpty,
+      news: () =>
+          live.isNotEmpty ||
+          _known != null && messages.lastOrNull?.id != _known ||
+          _rooms.firstUnread != null,
       rail: [
         for (final message in messages)
           if (_mine(message) && message.text.isNotEmpty)
@@ -259,6 +437,36 @@ class ManagementRoomMessagesState extends State<ManagementRoomMessages> {
           final at? when at >= split => at - split,
           _ => null,
         },
+      ),
+    );
+    return Opacity(opacity: _blank ? 0 : 1, child: view);
+  }
+}
+
+/// Above the first message nobody had seen.
+class _UnreadLine extends StatelessWidget {
+  const _UnreadLine();
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final color = theme.colorScheme.primary;
+    final line = Expanded(
+      child: Divider(height: 1, color: color.withValues(alpha: 0.4)),
+    );
+    return Padding(
+      key: const Key('management-room-unread'),
+      padding: const EdgeInsets.only(bottom: 12),
+      child: Row(
+        spacing: 8,
+        children: [
+          line,
+          ManagementText(
+            'Unread Messages',
+            style: theme.textTheme.labelSmall?.copyWith(color: color),
+          ),
+          line,
+        ],
       ),
     );
   }

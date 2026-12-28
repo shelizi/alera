@@ -91,6 +91,9 @@ mod rooms_lead_smoke;
 mod rooms_outgoing;
 mod rooms_question_view;
 mod effort_slider;
+mod rooms_reading;
+#[cfg(all(test, windows, feature = "kit-interaction-smoke"))]
+mod rooms_reading_smoke;
 mod rooms_recipient;
 mod rooms_relations;
 mod rooms_undo;

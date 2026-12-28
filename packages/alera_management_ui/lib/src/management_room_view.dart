@@ -360,7 +360,7 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
       _looked.project = _rooms.showsAll ? null : _rooms.project;
     }
     setState(() => _panel = panel);
-    if (panel == null) _messages.currentState?.markRead();
+    _messages.currentState?.attend();
   }
 
   void _draftChanged() {
@@ -831,6 +831,7 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
                 child: _list ??= ManagementRoomMessages(
                   key: _messages,
                   controller: _rooms,
+                  places: widget.memory.roomPlaces,
                   covered: () => _covered != null,
                   touch: widget.touch,
                   builder: _entry,

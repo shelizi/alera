@@ -5,7 +5,7 @@ use alera_gpui_desktop::management_rooms::RoomPage;
 const OFFSET: f32 = 14.;
 
 /// Long enough to scroll, with a worker that every fifth message is about.
-fn page(messages: std::ops::Range<i64>, state: &str) -> RoomPage {
+pub(super) fn page(messages: std::ops::Range<i64>, state: &str) -> RoomPage {
     let messages = messages.map(|n| {
         let text = format!("Message {n}\n\n{}", "It has a few lines.\n\n".repeat(3));
         let mut entry = json!({"sequence":n,"id":format!("m{n}"),"projectId":"p","text":text,
