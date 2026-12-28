@@ -85,6 +85,26 @@ impl RuntimeHostSnapshot {
     }
 }
 
+/// Whether the app still owes the user a Host. It is asked for once, when the
+/// app starts. A Host that stops later, or was stopped by the user, stays so.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum HostStartup {
+    #[default]
+    Settled,
+    Wanted,
+}
+
+impl HostStartup {
+    /// True when the Host has to be started now. An unclear status, such as a
+    /// slow answer, is no proof that there is none.
+    pub fn take(&mut self, snapshot: &RuntimeHostSnapshot) -> bool {
+        if snapshot.error.is_some() && !snapshot.running {
+            return false;
+        }
+        std::mem::take(self) == Self::Wanted && !snapshot.running
+    }
+}
+
 pub fn chip_label(snapshot: Option<&RuntimeHostSnapshot>) -> String {
     let Some(snapshot) = snapshot else {
         return "Runtime".into();
@@ -375,6 +395,21 @@ mod tests {
             host_commit: Some("aaaaaaaa1".into()),
             ..Default::default()
         }
+    }
+
+    #[test]
+    fn the_host_is_started_once_and_only_when_there_is_none() {
+        let stopped = RuntimeHostSnapshot::default();
+        let unclear = RuntimeHostSnapshot { error: Some("x".into()), ..Default::default() };
+        let mut startup = HostStartup::Wanted;
+        assert!(!startup.take(&unclear));
+        assert!(startup.take(&stopped));
+        assert!(!startup.take(&stopped));
+        let mut startup = HostStartup::Wanted;
+        assert!(!startup.take(&running("0.91.2", "0.91.2")));
+        // The user stopped it, or it ended by itself.
+        assert!(!startup.take(&stopped));
+        assert!(!HostStartup::default().take(&stopped));
     }
 
     #[test]
