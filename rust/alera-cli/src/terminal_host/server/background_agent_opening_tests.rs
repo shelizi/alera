@@ -1,4 +1,5 @@
 use alera_core::runtime::BotAssignmentState as State;
+#[cfg(feature = "isolated-host-conformance")]
 use chrono::Utc;
 use serde_json::json;
 
