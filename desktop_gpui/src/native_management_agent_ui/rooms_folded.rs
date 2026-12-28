@@ -97,7 +97,7 @@ impl NativeManagementPanel {
                 let name = div().flex_shrink_0().max_w(gpui::relative(0.3)).truncate().child(name);
                 name.font_weight(gpui::FontWeight::MEDIUM)
             }))
-            .child(div().flex_1().min_w_0().truncate().child(first_line(&message.text)))
+            .child(div().flex_1().min_w_0().truncate().child(first_line(&super::rooms_close_question::host_words(self.locale, &message.text))))
             .children(busy.as_ref().map(|busy| match narrow {
                 true => self.busy_time(busy),
                 false => self.busy_mark(busy).flex_shrink_0(),

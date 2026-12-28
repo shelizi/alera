@@ -2,6 +2,7 @@ import 'package:alera_management/alera_management.dart';
 import 'package:flutter/material.dart';
 
 import 'management_assignment_card.dart';
+import 'management_close_question.dart';
 import 'management_localizations.dart';
 
 /// A message outside the chat: who wrote it, when, and how it begins.
@@ -75,7 +76,7 @@ class ManagementRoomMessageLine extends StatelessWidget {
                     ),
                     body ??
                         Text(
-                          message.text.trim(),
+                          managementHostWords(context, message.text.trim()),
                           maxLines: maxLines,
                           overflow: TextOverflow.ellipsis,
                           style: theme.textTheme.bodyMedium,

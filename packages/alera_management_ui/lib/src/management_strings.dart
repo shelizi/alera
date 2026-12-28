@@ -2331,4 +2331,9 @@ const managementStrings = <String, List<String>>{
     '没有匹配的项目。',
     '一致するプロジェクトがありません。',
   ],
+  'This turn ended without an answer.': [
+    '這一輪結束了，但沒有回答。',
+    '这一轮结束了，但没有回答。',
+    'このターンは回答がないまま終了しました。',
+  ],
 };

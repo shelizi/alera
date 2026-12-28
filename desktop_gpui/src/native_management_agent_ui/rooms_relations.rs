@@ -397,7 +397,7 @@ impl NativeManagementPanel {
             .child(head)
             .child(markdown_blocks(
                 self.locale,
-                &parse(message.text.trim()),
+                &parse(super::rooms_close_question::host_words(self.locale, &message.text).trim()),
                 &format!("room-related-text-{}", message.id),
                 cx,
             ));

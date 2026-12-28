@@ -1,6 +1,7 @@
 import 'package:alera_management/alera_management.dart';
 import 'package:flutter/material.dart';
 
+import 'management_close_question.dart';
 import 'management_colors.dart';
 import 'management_localizations.dart';
 import 'management_room_message_line.dart';
@@ -66,7 +67,10 @@ class _ManagementRoomPinsState extends State<ManagementRoomPins> {
                       child: Text(
                         _open
                             ? managementText(context, 'Pinned Messages')
-                            : widget.pins.first.text.trim().split('\n').first,
+                            : managementHostWords(
+                                context,
+                                widget.pins.first.text.trim(),
+                              ).split('\n').first,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: theme.textTheme.bodySmall,

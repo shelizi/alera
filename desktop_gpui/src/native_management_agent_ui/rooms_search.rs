@@ -343,7 +343,7 @@ impl NativeManagementPanel {
         let files = message.attachments.iter().map(|file| file.name.as_str());
         let text = match message.text.trim() {
             "" => files.collect::<Vec<_>>().join(", "),
-            text => text.to_owned(),
+            text => super::rooms_close_question::host_words(self.locale, text),
         };
         div()
             .id(id)

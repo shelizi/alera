@@ -18,6 +18,22 @@ pub(super) fn asks_to_close(text: &str) -> bool {
     CLOSING.is_match(text)
 }
 
+/// Posted by the Host for a lead whose turn ended without words.
+const NO_ANSWER: &str = "This turn ended without an answer.";
+
+pub(super) fn is_no_answer(text: &str) -> bool {
+    text.trim() == NO_ANSWER
+}
+
+/// What the Host wrote into a message, in the language of the app. The words
+/// of anyone else stay as they are.
+pub(super) fn host_words(locale: UiLocale, text: &str) -> String {
+    match is_no_answer(text) {
+        true => management_tr(locale, NO_ANSWER),
+        false => close_question(locale, text),
+    }
+}
+
 /// Anything else stays as it is.
 pub(super) fn close_question(locale: UiLocale, text: &str) -> String {
     let Some(asked) = CLOSING.captures(text) else {
@@ -56,6 +72,9 @@ mod tests {
             told("Close Claude \"Fix \"CI\"? now\"? It is still working. Its worktree has 2 changes that are not committed."),
             "要關閉 Claude「Fix \"CI\"? now」嗎？ 它還在工作。 它的工作樹有 2 項修改還沒提交。"
         );
+        let said = |text| host_words(UiLocale::TraditionalChinese, text);
+        assert_eq!(said("This turn ended without an answer."), "這一輪結束了，但沒有回答。");
+        assert_eq!(said("The turn ended."), "The turn ended.");
         assert_eq!(told("Close Codex?"), "要關閉 Codex 嗎？");
         assert_eq!(told("Close the door? Or not."), "Close the door? Or not.");
         assert!(!asks_to_close("Which database?"));

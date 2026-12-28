@@ -1,7 +1,7 @@
 //! How one message of the group chat looks. Everything about it lies in its
 //! card: the heading, the words, the files, and then what became of it.
 use super::{
-    rooms_close_question::{asks_to_close, close_question},
+    rooms_close_question::{asks_to_close, host_words, is_no_answer},
     center_tabs::BotChatEvent, markdown_view::markdown_blocks, rooms_kinds::EntryKind,
     rooms_undo::taken_back_label,
     rooms_view::{event_tint, first_line, LINK}, selectable_text::selectable,
@@ -149,7 +149,7 @@ impl NativeManagementPanel {
                 .border_l_2()
                 .border_color(rgb(BORDER_ACTIVE))
                 .truncate()
-                .child(format!("{author}: {}", first_line(&close_question(self.locale, &text))));
+                .child(format!("{author}: {}", first_line(&host_words(self.locale, &text))));
             let source = message.reply_to.clone().filter(|id| {
                 self.rooms.page.message(id).is_some() || self.shows_relations()
             });
@@ -371,7 +371,8 @@ impl NativeManagementPanel {
             let asked = message.quote.as_ref().filter(|_| message.mine());
             return match asked.is_some_and(|(_, text)| asks_to_close(text)) {
                 true => self.t(&message.text),
-                false => message.text.clone(),
+                false if message.mine() => message.text.clone(),
+                false => host_words(self.locale, &message.text),
             };
         };
         let text = if used < limit {
@@ -390,6 +391,7 @@ impl NativeManagementPanel {
             .markdown
             .get(&message.id)
             .filter(|_| message.author != RoomAuthor::User && message.wakes.is_none())
+            .filter(|_| !is_no_answer(&message.text))
         {
             let prefix = format!("room-{}", message.id);
             return div()
