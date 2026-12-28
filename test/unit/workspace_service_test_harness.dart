@@ -147,7 +147,6 @@ class _FakeWorkbenchRepository implements WorkbenchRepository {
 
 class _FakeManagedWorkspaceRuntime implements ManagedWorkspaceRuntime {
   Workspace? removedWorkspace;
-  bool? deleteBranch;
   Workspace? switchedWorkspace;
   String? switchedBranch;
 
@@ -180,12 +179,11 @@ class _FakeManagedWorkspaceRuntime implements ManagedWorkspaceRuntime {
   @override
   Future<void> removeWorkspace({
     required Workspace workspace,
-    bool? deleteBranch,
     String? activeWorkspaceId,
     bool allowExternalWorktreeRemoval = false,
+    WorkspaceBranchRemoval? branchRemoval,
   }) async {
     removedWorkspace = workspace;
-    this.deleteBranch = deleteBranch;
   }
 }
 

@@ -36,6 +36,7 @@ export 'package:alera_mobile/src/features/runtime/domain/mobile_language_navigat
 export 'package:alera_mobile/src/features/runtime/domain/mobile_workspace_upload.dart';
 export 'package:alera_mobile/src/features/runtime/domain/project_summary.dart';
 export 'package:alera_mobile/src/features/runtime/domain/runtime_client_surfaces.dart';
+export 'package:alera_mobile/src/features/runtime/domain/workspace_branch_removal.dart';
 export 'package:alera_mobile/src/features/runtime/domain/workspace_creation_result.dart';
 export 'package:alera_mobile/src/features/runtime/domain/workspace_section_summary.dart';
 export 'package:alera_mobile/src/features/runtime/domain/workspace_sidebar_snapshot.dart';
@@ -69,3 +70,4 @@ export 'package:alera_mobile/src/features/workbench/presentation/agent_run_state
 export 'package:alera_mobile/src/features/workbench/presentation/mobile_git_graph_gutter.dart';
 export 'package:alera_mobile/src/features/workbench/presentation/mobile_workspace_code_field.dart';
 export 'package:alera_mobile/src/features/workbench/presentation/mobile_workspace_syntax_controller.dart';
+export 'package:alera_mobile/src/features/workbench/presentation/workspace_removal_error_text.dart';

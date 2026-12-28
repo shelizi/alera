@@ -13,7 +13,7 @@ const NO_ANSWER: &str = "Alera did not answer. The request may have been carried
 const LONGEST: usize = 400;
 
 pub(crate) fn explain(error: &anyhow::Error) -> String {
-    let Some(HostRefusal(message)) = error.downcast_ref() else {
+    let Some(HostRefusal { reason: message, .. }) = error.downcast_ref() else {
         let text = error.to_string();
         return match text.as_str() {
             NOT_RUNNING | crate::mcp::HOST_LEFT => text,
@@ -59,7 +59,7 @@ mod tests {
     use super::*;
 
     fn refused(message: &str) -> String {
-        explain(&HostRefusal(message.into()).into())
+        explain(&HostRefusal { reason: message.into(), conflict: None }.into())
     }
 
     #[test]

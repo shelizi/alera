@@ -15,7 +15,10 @@ import 'package:alera_mobile/src/features/runtime/domain/runtime_client_surfaces
 import 'package:alera_mobile/src/features/runtime/domain/workspace_creation_result.dart';
 import 'package:alera_mobile/src/features/runtime/domain/mobile_git_integration.dart';
 import 'package:alera_mobile/src/features/runtime/domain/mobile_git_branch_management.dart';
+import 'package:alera_mobile/src/features/runtime/domain/workspace_branch_removal.dart';
 import 'package:alera_mobile/src/features/runtime/domain/workspace_summary.dart';
+import 'package:alera_mobile/src/features/runtime/infra/mobile_runtime_client.dart'
+    show MobileRuntimeConflictException;
 import 'package:logging/logging.dart';
 
 // Managed workspace lifecycle mirrors the desktop client timeouts
@@ -35,6 +38,7 @@ mixin MobileRuntimeWorkspaceClient
         MobileAgentHistoryRecoveryClient,
         MobileWorkspaceArchiveClient,
         MobileWorkspaceBranchSwitchClient,
+        MobileWorkspaceBranchRemovalClient,
         MobileWorkspaceGitBranchCreateWorktreeClient,
         MobileWorkspaceGitRemoteWorktreeClient {
   Set<String> get runtimeCapabilities;
@@ -566,11 +570,37 @@ mixin MobileRuntimeWorkspaceClient
   Future<void> removeManagedWorkspace(
     String workspaceId, {
     bool? deleteBranch,
+    String? expectedCleanPath,
   }) async {
     await request('workspace.removeManaged', <String, Object?>{
       'id': workspaceId,
       'deleteBranch': ?deleteBranch,
+      'expectedCleanPath': ?expectedCleanPath,
     }, _managedWorkspaceRemoveTimeout);
+  }
+
+  @override
+  bool get supportsBranchRemoval =>
+      runtimeCapabilities.contains(workspaceRemovalBranchChoiceCapability);
+
+  @override
+  Future<void> removeManagedWorkspaceAndBranch(
+    String workspaceId,
+    WorkspaceBranchRemoval branchRemoval,
+  ) async {
+    try {
+      await request('workspace.removeManaged', <String, Object?>{
+        'id': workspaceId,
+        'removeBranch': true,
+        'confirmedUnmergedTip': branchRemoval.confirmedUnmergedTip,
+      }, _managedWorkspaceRemoveTimeout);
+    } on MobileRuntimeConflictException catch (error) {
+      throw WorkspaceBranchNotMergedException.fromConflict(
+            error.code,
+            error.details,
+          ) ??
+          error;
+    }
   }
 
   Future<List<String>> cascadePreview(String workspaceId) async {

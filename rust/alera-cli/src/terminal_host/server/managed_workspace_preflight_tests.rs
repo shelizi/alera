@@ -1,5 +1,6 @@
 use alera_core::runtime::AutomationDefinition;
 
+use super::super::ClientKind;
 use super::*;
 
 #[tokio::test]
@@ -22,6 +23,14 @@ async fn managed_workspace_preflight_does_not_block_status_or_stop_sessions() {
         .expect("the mutation worker should reach the removal preflight");
     assert!(fixture.actor.mutation_queue.has_runtime_mutations());
     assert!(fixture.actor.sessions["terminal"].running());
+    // Only the check was announced; nothing asks to close sessions yet.
+    assert!(matches!(
+        fixture.commands.try_recv(),
+        Ok(ServerCommand::WorkspaceRemovalProgress {
+            step: "checking",
+            ..
+        })
+    ));
     assert!(fixture.commands.try_recv().is_err());
 
     fixture
@@ -275,4 +284,138 @@ async fn active_automation_preflight_keeps_sessions_running() {
     assert!(fixture.actor.sessions["terminal"].running());
     assert!(std::path::Path::new(&fixture.workspace.path).exists());
     assert!(!fixture.actor.mutation_queue.has_runtime_mutations());
+}
+
+/// Older phones, browsers and desktops still ask to delete the branch and know
+/// nothing about uncommitted changes. The Host decides for all of them.
+#[tokio::test]
+async fn an_older_app_can_neither_delete_the_branch_nor_unsaved_work() {
+    // Newer apps learn from this that they need no check of their own.
+    assert!(crate::terminal_host::server::mobile_gateway_surface::MOBILE_HELLO_CAPABILITIES
+        .contains(&"workspaceRemovalRequiresCleanV1"));
+    for (kind, payload) in [
+        (ClientKind::Mobile, json!({"id": "workspace", "deleteBranch": true})),
+        (
+            ClientKind::Mobile,
+            json!({"id": "workspace", "deleteBranch": true, "forceDeleteBranch": true}),
+        ),
+        (
+            ClientKind::Local,
+            json!({"id": "workspace", "deleteBranch": true, "closeSessions": true}),
+        ),
+        (ClientKind::Local, json!({"id": "workspace", "closeSessions": true})),
+    ] {
+        let mut fixture = Fixture::new().await;
+        // An older phone never asks to close sessions, so none may be open.
+        if payload.get("closeSessions").is_none() {
+            fixture.actor.sessions.remove("terminal");
+        }
+        fixture.actor.clients.get_mut(&1).unwrap().kind = kind;
+        let unsaved = std::path::Path::new(&fixture.workspace.path).join("unsaved.txt");
+        std::fs::write(&unsaved, "keep").unwrap();
+        let response = fixture.request("workspace.removeManaged", payload.clone()).await;
+        assert_eq!(response["ok"], false, "{payload}: {response}");
+        assert_eq!(
+            response["error"],
+            "Worktree has uncommitted or untracked files (1). Commit or discard them, then remove it again."
+        );
+        assert!(unsaved.exists());
+        assert!(fixture.actor.sessions.values().all(|session| session.running()));
+
+        std::fs::remove_file(unsaved).unwrap();
+        let response = fixture.request("workspace.removeManaged", payload.clone()).await;
+        assert_eq!(response["ok"], true, "{payload}: {response}");
+        assert!(!std::path::Path::new(&fixture.workspace.path).exists());
+        let repo = git2::Repository::open(fixture._root.path().join("repo")).unwrap();
+        assert!(repo.find_branch("feature/remove", git2::BranchType::Local).is_ok());
+    }
+}
+
+/// The question about unmerged commits comes before anything is touched.
+#[tokio::test]
+async fn an_unmerged_branch_is_deleted_only_after_a_second_confirmation() {
+    assert!(crate::terminal_host::server::mobile_gateway_surface::MOBILE_HELLO_CAPABILITIES
+        .contains(&"workspaceRemovalBranchChoiceV1"));
+    let mut fixture = Fixture::new().await;
+    let checkout = std::path::PathBuf::from(&fixture.workspace.path);
+    let commit = |name: &str| {
+        std::fs::write(checkout.join(name), name).unwrap();
+        for args in [
+            &["add", "."][..],
+            &["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", name][..],
+        ] {
+            let done = alera_core::child_process::windowless_command("git")
+                .arg("-C").arg(&checkout).args(args).status().unwrap();
+            assert!(done.success());
+        }
+    };
+    commit("one");
+    commit("two");
+    let tip = |fixture: &Fixture| {
+        git2::Repository::open(fixture._root.path().join("repo")).unwrap()
+            .find_branch("feature/remove", git2::BranchType::Local).ok()
+            .map(|branch| branch.get().target().unwrap().to_string())
+    };
+    let first = tip(&fixture).unwrap();
+    let ask = |confirmed: Option<&str>| json!({
+        "id": "workspace", "closeSessions": true, "removeBranch": true, "confirmedUnmergedTip": confirmed,
+    });
+
+    let response = fixture.request("workspace.removeManaged", ask(None)).await;
+    assert_eq!(response["ok"], false, "{response}");
+    assert_eq!(response["errorCode"], "workspaceBranchNotMerged");
+    assert_eq!(response["errorDetails"], json!({"branch": "feature/remove", "tip": first, "commits": 2}));
+    // Cancelling here leaves everything as it was.
+    assert!(fixture.actor.sessions["terminal"].running());
+    assert!(checkout.join("two").exists() && tip(&fixture).is_some());
+
+    // A confirmation is only good for the commits that were shown.
+    commit("three");
+    let response = fixture.request("workspace.removeManaged", ask(Some(&first))).await;
+    assert_eq!(response["errorDetails"]["commits"], 3, "{response}");
+    assert!(fixture.actor.sessions["terminal"].running());
+
+    let now = tip(&fixture).unwrap();
+    let response = fixture.request("workspace.removeManaged", ask(Some(&now))).await;
+    assert_eq!(response["ok"], true, "{response}");
+    assert!(!checkout.exists() && tip(&fixture).is_none());
+}
+
+/// `alera workspace remove --delete-branch` keeps doing what it says.
+#[tokio::test]
+async fn an_explicit_cli_request_still_deletes_the_branch() {
+    let mut fixture = Fixture::new().await;
+    std::fs::write(std::path::Path::new(&fixture.workspace.path).join("unsaved.txt"), "").unwrap();
+    let response = fixture
+        .request(
+            "workspace.removeManaged",
+            json!({"id": "workspace", "closeSessions": true, "deleteBranch": true, "forceDeleteBranch": true}),
+        )
+        .await;
+    assert_eq!(response["ok"], true, "{response}");
+    let repo = git2::Repository::open(fixture._root.path().join("repo")).unwrap();
+    assert!(repo.find_branch("feature/remove", git2::BranchType::Local).is_err());
+}
+
+/// Work saved by an Agent while its session closes must survive the removal.
+#[tokio::test]
+async fn work_that_appears_while_sessions_close_is_kept() {
+    let mut fixture = Fixture::new().await;
+    fixture.actor.handle_line(1, json!({"id": 1, "type": "workspace.removeManaged", "payload": {"id": "workspace", "closeSessions": true}}).to_string()).await;
+    let late = std::path::Path::new(&fixture.workspace.path).join("late.txt");
+    loop {
+        let command = fixture.commands.recv().await.unwrap();
+        let prepares = matches!(command, ServerCommand::PrepareRuntimeMutation { .. });
+        if prepares {
+            std::fs::write(&late, "late").unwrap();
+        }
+        fixture.actor.handle(command).await;
+        if prepares {
+            break;
+        }
+    }
+    let response = fixture.wait_for_response(1).await;
+    assert_eq!(response["ok"], false, "{response}");
+    assert!(response["error"].as_str().unwrap().contains("untracked files (1)"));
+    assert!(late.exists());
 }

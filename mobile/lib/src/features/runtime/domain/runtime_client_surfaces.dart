@@ -1,3 +1,4 @@
+import 'package:alera_mobile/src/features/runtime/domain/workspace_branch_removal.dart';
 import 'package:alera_mobile/src/features/runtime/domain/workspace_section_summary.dart';
 import 'package:alera_mobile/src/features/runtime/domain/mobile_raw_terminal_history_page.dart';
 
@@ -47,6 +48,18 @@ abstract interface class MobileWorkspaceBranchSwitchClient {
   Future<WorkspaceSummary> switchWorkspaceBranch(
     WorkspaceSummary observed,
     String branch,
+  );
+}
+
+/// A runtime that may also delete the local branch of a removed worktree.
+abstract interface class MobileWorkspaceBranchRemovalClient {
+  bool get supportsBranchRemoval;
+
+  /// Throws [WorkspaceBranchNotMergedException] before anything is changed
+  /// when the branch needs a second confirmation.
+  Future<void> removeManagedWorkspaceAndBranch(
+    String workspaceId,
+    WorkspaceBranchRemoval branchRemoval,
   );
 }
 
@@ -921,7 +934,14 @@ abstract interface class MobileWorkspaceClient {
     String? name,
     String? parentWorkspaceId,
   });
-  Future<void> removeManagedWorkspace(String workspaceId, {bool? deleteBranch});
+  /// The runtime keeps the branch and refuses a worktree with uncommitted
+  /// files, whatever [deleteBranch] says. A runtime from before that rule only
+  /// does so for [deleteBranch] false and a given [expectedCleanPath].
+  Future<void> removeManagedWorkspace(
+    String workspaceId, {
+    bool? deleteBranch,
+    String? expectedCleanPath,
+  });
   Future<List<String>> cascadePreview(String workspaceId);
   Future<void> removeTab(String tabId);
   Future<WorkspaceTabSummary> renameTab(String tabId, String title);

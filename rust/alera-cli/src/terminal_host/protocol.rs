@@ -277,6 +277,14 @@ pub const RUNTIME_HOST_BOT_WORK_CAPABILITY: &str = "botWorkV1";
 pub const RUNTIME_HOST_ROOMS_CAPABILITY: &str = "roomsV1";
 /// The host keeps the last finished turn of each Agent and answers `agentActivity.list`.
 pub const RUNTIME_HOST_AGENT_ACTIVITY_CAPABILITY: &str = "agentActivityV1";
+/// The host itself refuses to remove a worktree with uncommitted files and
+/// keeps the branch, so a client needs no check of its own.
+pub const RUNTIME_HOST_WORKSPACE_REMOVAL_REQUIRES_CLEAN_CAPABILITY: &str =
+    "workspaceRemovalRequiresCleanV1";
+/// The host deletes the local branch too when `removeBranch` asks for it, and
+/// refuses with `workspaceBranchNotMerged` until an unmerged one is confirmed.
+pub const RUNTIME_HOST_WORKSPACE_REMOVAL_BRANCH_CHOICE_CAPABILITY: &str =
+    "workspaceRemovalBranchChoiceV1";
 /// A paired phone may read and mark the same list.
 pub const RUNTIME_HOST_MOBILE_AGENT_ACTIVITY_CAPABILITY: &str = "mobileAgentActivityV1";
 pub const RUNTIME_HOST_AGENT_STATUS_CAPABILITY: &str = "runtimeAgentStatusV1";

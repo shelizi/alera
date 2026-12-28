@@ -396,9 +396,9 @@ class const _ManagedWorkspaceRuntimeWithoutWatcher()
   @override
   Future<void> removeWorkspace({
     required Workspace workspace,
-    bool? deleteBranch,
     String? activeWorkspaceId,
     bool allowExternalWorktreeRemoval = false,
+    WorkspaceBranchRemoval? branchRemoval,
   }) async {}
 }
 
@@ -444,8 +444,8 @@ class const _ManagedWorkspaceRuntimeWithDeferredSetup(
   @override
   Future<void> removeWorkspace({
     required Workspace workspace,
-    bool? deleteBranch,
     String? activeWorkspaceId,
     bool allowExternalWorktreeRemoval = false,
+    WorkspaceBranchRemoval? branchRemoval,
   }) async {}
 }

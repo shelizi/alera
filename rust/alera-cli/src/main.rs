@@ -46,6 +46,7 @@ mod management_actions;
 mod management_settings;
 mod management_mcp;
 mod management_mcp_errors;
+mod management_room_mcp;
 mod management_work_mcp;
 #[cfg(test)]
 mod managed_workspace_removal_tests;
@@ -1017,7 +1018,7 @@ async fn run_workspace_command(command: WorkspaceCommand) -> i32 {
             };
             let delete_branch = if args.delete_branch {
                 Some(true)
-            } else if args.keep_branch {
+            } else if args.keep_branch || args.delete_merged_branch {
                 Some(false)
             } else {
                 None
@@ -1025,14 +1026,29 @@ async fn run_workspace_command(command: WorkspaceCommand) -> i32 {
             let payload = json!({
                 "id": args.id,
                 "deleteBranch": delete_branch,
+                "forceDeleteBranch": args.delete_branch,
+                "removeBranch": args.delete_merged_branch,
+                "confirmedUnmergedTip": args.confirm_unmerged,
                 "expectedCleanPath": args.expected_clean_path,
                 "closeSessions": args.close_sessions,
             });
             let value: Value = match runtime_host_required(&runtime).await {
-                Ok(mut client) => match client.request_value(request_type, &payload).await {
-                    Ok(value) => value,
-                    Err(error) => return print_error(error),
-                },
+                Ok(mut client) => {
+                    // An environment variable and not a flag: the desktop may
+                    // run an older CLI, which would refuse an unknown flag.
+                    let for_app = std::env::var_os("ALERA_WORKSPACE_PROGRESS").is_some();
+                    if for_app {
+                        client.on_removal_progress(|step| {
+                            println!("{}", json!({ "progress": step }))
+                        });
+                    }
+                    match client.request_value(request_type, &payload).await {
+                        Ok(value) => value,
+                        Err(error) => {
+                            return print_removal_refusal(error, for_app);
+                        }
+                    }
+                }
                 Err(error) => return print_error(error),
             };
             print_value(&value, json_output, "workspace removed");
@@ -2061,6 +2077,22 @@ pub(crate) fn print_value<T: Serialize>(value: &T, json_output: bool, message: &
     } else {
         println!("{message}");
     }
+}
+
+/// The desktop asks once more before a branch with unmerged commits goes, and
+/// needs the facts of the refusal for it.
+fn print_removal_refusal(error: anyhow::Error, for_app: bool) -> i32 {
+    if let Some(conflict) = error
+        .downcast_ref::<runtime_host_client::HostRefusal>()
+        .and_then(|refusal| refusal.conflict.as_ref())
+    {
+        if for_app {
+            println!("{conflict}");
+        } else if let Some(tip) = conflict["details"]["tip"].as_str() {
+            eprintln!("To delete it anyway, add --confirm-unmerged {tip}");
+        }
+    }
+    print_error(error)
 }
 
 pub(crate) fn print_error(error: impl std::fmt::Display) -> i32 {

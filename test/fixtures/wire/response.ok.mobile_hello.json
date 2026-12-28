@@ -140,6 +140,8 @@
       "mobileTabPinV1",
       "mobileAgentInterruptV1",
       "mobileAgentActivityV1",
+      "workspaceRemovalRequiresCleanV1",
+      "workspaceRemovalBranchChoiceV1",
       "mobileAgentSteerV1",
       "mobileAgentContextV1",
       "mobileAgentHistoryV1",

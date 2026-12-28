@@ -3,6 +3,7 @@
 //! The presenter is *never* allowed to decide delivery ownership itself.
 
 use crate::agent_status_notifications::AgentNotice;
+use crate::native_i18n::{tr_message, UiLocale};
 use crate::terminal::AgentActivityState;
 
 fn escape_xml_text(text: &str) -> String {
@@ -25,10 +26,11 @@ fn escape_xml_text(text: &str) -> String {
 /// Toast XML. Activation uses an in-process callback bound to a typed notice.
 /// Native is a separate AUMID; never register Classic's icon/notification ID.
 pub fn build_windows_toast_xml(notices: &[AgentNotice]) -> Option<String> {
-    build_windows_toast_xml_with_launch(notices, None)
+    build_windows_toast_xml_with_launch(UiLocale::English, notices, None)
 }
 
 fn build_windows_toast_xml_with_launch(
+    locale: UiLocale,
     notices: &[AgentNotice],
     launch_token: Option<&str>,
 ) -> Option<String> {
@@ -42,7 +44,7 @@ fn build_windows_toast_xml_with_launch(
         return None;
     }
     let title = if notices.len() > 1 {
-        format!("{} agents need attention", notices.len())
+        tr_message(locale, &format!("{} agents need attention", notices.len()))
     } else {
         "Alera Native Agent".to_owned()
     };
@@ -56,7 +58,7 @@ fn build_windows_toast_xml_with_launch(
             .filter(|notice| notice.state == AgentActivityState::Blocked)
             .count();
         let done = notices.len() - waiting - blocked;
-        format!("{waiting} waiting, {blocked} blocked, {done} finished")
+        tr_message(locale, &format!("{waiting} waiting, {blocked} blocked, {done} finished"))
     } else {
         let notice = &notices[0];
         let status = match notice.state {
@@ -65,7 +67,7 @@ fn build_windows_toast_xml_with_launch(
             AgentActivityState::Blocked => "needs approval or is blocked",
             AgentActivityState::Done => "has finished",
         };
-        format!("{} {status}", notice.agent_type)
+        tr_message(locale, &format!("{} {status}", notice.agent_type))
     };
     let launch = match launch_token {
         Some(token)
@@ -148,7 +150,7 @@ mod windows_toast {
             }
         }
 
-        pub fn show(&mut self, notices: &[AgentNotice]) -> Result<(), String> {
+        pub fn show(&mut self, locale: UiLocale, notices: &[AgentNotice]) -> Result<(), String> {
             // A randomly generated per-toast key is all Windows sees. Never
             // serialize raw Host session/workspace/tab identities in XML.
             let launch_token = if notices.len() == 1 {
@@ -159,7 +161,7 @@ mod windows_toast {
             } else {
                 None
             };
-            let xml = build_windows_toast_xml_with_launch(notices, launch_token.as_deref())
+            let xml = build_windows_toast_xml_with_launch(locale, notices, launch_token.as_deref())
                 .ok_or("Invalid attention notice")?;
             let doc = XmlDocument::new().map_err(|error| format!("Toast XML: {error}"))?;
             doc.LoadXml(&HSTRING::from(xml))
@@ -249,7 +251,7 @@ mod windows_toast {
 
         /// Explicit Native-local PR notification opt-in. The activation opens
         /// only the exact GitHub PR, never an Agent's opaque activation token.
-        pub fn show_pr_failure(&mut self, summary: &crate::pull_request_monitor::Summary) -> Result<(), String> {
+        pub fn show_pr_failure(&mut self, locale: UiLocale, summary: &crate::pull_request_monitor::Summary) -> Result<(), String> {
             if !summary.failed { return Err("Not a failed PR".into()); }
             let parsed = url::Url::parse(&summary.url).map_err(|_| "Invalid PR URL")?;
             let parts: Vec<_> = parsed.path().trim_start_matches('/').split('/').collect();
@@ -260,7 +262,7 @@ mod windows_toast {
                 || !parts[..2].iter().all(|p| !p.is_empty() && p.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.'))) {
                 return Err("Invalid PR notification target".into());
             }
-            let xml = format!("<toast activationType=\"protocol\" launch=\"{}\"><visual><binding template=\"ToastGeneric\"><text>PR #{} checks failed</text><text>{}</text></binding></visual></toast>", summary.url, summary.number, escape_xml_text(&format!("{}/{}",parts[0],parts[1])));
+            let xml = format!("<toast activationType=\"protocol\" launch=\"{}\"><visual><binding template=\"ToastGeneric\"><text>{}</text><text>{}</text></binding></visual></toast>", summary.url, escape_xml_text(&tr_message(locale, &format!("PR #{} checks failed", summary.number))), escape_xml_text(&format!("{}/{}",parts[0],parts[1])));
             let doc = XmlDocument::new().map_err(|_| "Cannot create PR notification")?;
             doc.LoadXml(&HSTRING::from(xml)).map_err(|_| "Cannot load PR notification")?;
             let toast = ToastNotification::CreateToastNotification(&doc).map_err(|_| "Cannot create PR notification")?;
@@ -413,10 +415,10 @@ mod tests {
             state: AgentActivityState::Waiting,
         }];
         let token = "alera-native:0123456789abcdef0123456789abcdef";
-        let xml = build_windows_toast_xml_with_launch(&notes, Some(token)).expect("safe launch");
+        let xml = build_windows_toast_xml_with_launch(UiLocale::English, &notes, Some(token)).expect("safe launch");
         assert!(xml.contains(&format!("launch=\"{token}\"")));
         assert!(!xml.contains("h03-secret"));
-        assert!(build_windows_toast_xml_with_launch(&notes, Some("host:sensitive")).is_none());
+        assert!(build_windows_toast_xml_with_launch(UiLocale::English, &notes, Some("host:sensitive")).is_none());
     }
 
     /// Opt-in OS end-to-end test. It intentionally does NOT register a COM
@@ -463,7 +465,7 @@ mod tests {
             .store_notice(&token, &notice)
             .expect("persist DPAPI activation payload before Toast.Show");
 
-        let xml = build_windows_toast_xml_with_launch(&[notice], Some(&token))
+        let xml = build_windows_toast_xml_with_launch(UiLocale::English, &[notice], Some(&token))
             .expect("safe synthetic toast");
         let doc = windows::Data::Xml::Dom::XmlDocument::new().expect("H03 XML document");
         doc.LoadXml(&windows::core::HSTRING::from(xml))

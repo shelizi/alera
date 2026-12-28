@@ -971,7 +971,7 @@ impl Workbench {
             ))
             .when(show_history && !status.is_empty(),|pane|pane.child(
                 div().px_3().py_1().min_w_0().truncate().text_size(px(10.)).line_height(px(14.))
-                    .text_color(rgb(MUTED)).child(status)
+                    .text_color(rgb(MUTED)).child(tr_message(locale, &status))
             ))
             .when(show_history && (full_search || topology_error.is_some()), |pane| {
                 pane.child(div().px_3().py_1().text_xs().text_color(rgb(MUTED)).child(

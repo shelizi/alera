@@ -35,6 +35,11 @@ pub(super) struct RuntimeHostUi {
 }
 
 impl RuntimeHostUi {
+    /// A start or stop that is under way.
+    pub(super) fn is_busy(&self) -> bool {
+        self.busy
+    }
+
     /// For an app the user opened, which needs a Host for nearly everything.
     pub(super) fn starting_the_host() -> Self {
         Self { startup: HostStartup::Wanted, ..Default::default() }
@@ -139,6 +144,7 @@ impl Workbench {
                         elapsed_ms,
                     );
                 }
+                let quitting = view.runtime_quit_under_way();
                 let ui = &mut view.runtime_host_ui;
                 ui.loading = false;
                 ui.last_refresh = Some(Instant::now());
@@ -146,7 +152,7 @@ impl Workbench {
                 if snapshot.running && std::mem::take(&mut ui.start_failed) {
                     ui.action_error = None;
                 }
-                let start = ui.startup.take(&snapshot);
+                let start = ui.startup.take(&snapshot, quitting);
                 ui.snapshot = Some(snapshot);
                 if changed || ui.pinned || ui.hovered {
                     cx.notify();
@@ -256,7 +262,7 @@ impl Workbench {
                 .ok_variant(ButtonVariant::Danger)
                 .cancel_text(tr(locale, "Cancel"))
                 .description(div().min_w_0().flex().flex_col().gap_2()
-                    .child(div().text_sm().child(reason.clone()))
+                    .child(div().text_sm().child(tr_message(locale, &reason)))
                     .child(div().text_sm().text_color(rgb(AGENT_BLOCKED))
                         .child(tr(locale, "Force stop terminates them."))))
                 .on_ok(move |_, window, cx| {
@@ -277,7 +283,7 @@ impl Workbench {
         } else if ui.start_failed {
             (tr(self.settings_menu_locale, "Runtime Not Started"), RuntimeHostTone::Error)
         } else {
-            (chip_label(snapshot), chip_tone(snapshot))
+            (tr(self.settings_menu_locale, &chip_label(snapshot)), chip_tone(snapshot))
         };
         let color = tone_color(tone);
         let trigger = Button::new("runtime-host-chip")
@@ -365,7 +371,7 @@ impl Workbench {
             .child(row("Sessions", status.active_sessions.to_string(), MUTED))
             .child(row("Agents", status.active_agents.to_string(), MUTED))
             .children(error.map(|error| {
-                div().pt(px(4.0)).text_xs().text_color(rgb(AGENT_BLOCKED)).child(error)
+                div().pt(px(4.0)).text_xs().text_color(rgb(AGENT_BLOCKED)).child(tr_message(locale, &error))
             }))
             .child(
                 div().pt(px(8.0)).flex().flex_wrap().justify_end().gap(px(8.0))

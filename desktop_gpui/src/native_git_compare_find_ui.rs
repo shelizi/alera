@@ -3,7 +3,7 @@ use crate::native_git_compare_viewport::{
     CompareFindNext, CompareFindPrevious, CompareHideFind, CompareShowFind, CompareViewport,
 };
 use crate::quick_open_ui::QuickOpenInput;
-use alera_gpui_desktop::native_i18n::{tr, UiLocale};
+use alera_gpui_desktop::native_i18n::{tr, tr_message, UiLocale};
 use alera_gpui_desktop::visual_tokens::{BORDER, MUTED, TOOLBAR};
 use gpui::Focusable;
 use gpui::{div, prelude::*, px, rgb, App, Context, Entity, Window};
@@ -318,7 +318,7 @@ pub(super) fn render_compare_find_toolbar<T: 'static>(
         .flex().items_center().gap_1().h(px(28.)).flex_1().min_w(px(136.))
         .child(div().flex_1().min_w_0().overflow_hidden().child(find.input.clone()))
         .child(div().flex_shrink_0().max_w(px(52.)).truncate()
-            .text_xs().text_color(rgb(MUTED)).child(summary));
+            .text_xs().text_color(rgb(MUTED)).child(tr_message(locale, &summary)));
     let actions = crate::native_git_compare_viewport::compare_toolbar_row(&toolbar_scope, &["prev", "next", "case", "close"])
         .flex().items_center().justify_end().gap_1().flex_shrink_0().h(px(28.))
         .child(

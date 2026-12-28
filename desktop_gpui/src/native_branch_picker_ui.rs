@@ -1,3 +1,4 @@
+use alera_gpui_desktop::native_i18n::{tr, tr_message};
 use gpui::{div, prelude::*, px, rgb, App, IntoElement, UniformListScrollHandle, Window};
 use gpui_kit::component::{list::ListItem, button::{Button, ButtonVariants as _}, Disableable as _, Selectable as _, Sizable as _};
 use std::{cell::{Cell, RefCell}, collections::HashSet, rc::Rc};
@@ -206,7 +207,8 @@ pub(super) fn render_favorite_branch_picker_results(
     let tree_viewport = viewport.clone();
     #[cfg(feature = "kit-interaction-smoke")]
     let rendered = viewport.rendered.clone();
-    gpui::uniform_list(id, entries.len(), move |range, _, _| {
+    gpui::uniform_list(id, entries.len(), move |range, _, cx| {
+        let locale = crate::native_ui_language::ui_locale(cx);
         range.map(|index| {
             #[cfg(feature = "kit-interaction-smoke")]
             rendered.borrow_mut().push(index);
@@ -216,7 +218,7 @@ pub(super) fn render_favorite_branch_picker_results(
                         .flex().items_center().px_2().text_xs()
                         .font_weight(gpui::FontWeight::SEMIBOLD)
                         .text_color(rgb(alera_gpui_desktop::visual_tokens::MUTED))
-                        .child(format!("{label} · {count}")).into_any_element()
+                        .child(format!("{} · {count}", tr(locale, label))).into_any_element()
                 }
                 BranchPickerEntry::Folder { key, segment, depth, collapsed } => {
                     let key = key.clone();
@@ -225,7 +227,7 @@ pub(super) fn render_favorite_branch_picker_results(
                     let tree_changed = tree_changed.clone();
                     ListItem::new(format!("branch-folder:{key}")).w_full().min_w_0().h(px(30.)).py_0()
                         .pl(px(8. + (*depth).min(8) as f32 * 14.)).text_sm()
-                        .accessibility_label(format!("{} folder {key}", if collapsed { "Expand" } else { "Collapse" }))
+                        .accessibility_label(tr_message(locale, &format!("{} folder {key}", if collapsed { tr(locale, "Expand") } else { tr(locale, "Collapse") })))
                         .child(div().flex().items_center().gap_1().min_w_0()
                             .child(crate::native_components::icon(
                                 if collapsed { crate::native_components::UiIcon::ChevronRight } else { crate::native_components::UiIcon::ChevronDown },

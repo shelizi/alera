@@ -6,6 +6,7 @@ use super::*;
 /// viewer for the original PTY; it never selects a different Workspace/Tab.
 /// The 32px exterior gutter is the only outside-dismiss click target.
 pub(crate) fn inspector_overlay(view: &Workbench, cx: &mut Context<Workbench>) -> gpui::AnyElement {
+    let locale = crate::native_ui_language::ui_locale(cx);
     let Some(state) = view.global_agent_inspector.as_ref() else {
         return div().hidden().into_any_element();
     };
@@ -42,10 +43,10 @@ pub(crate) fn inspector_overlay(view: &Workbench, cx: &mut Context<Workbench>) -
             div()
                 .text_sm()
                 .font_weight(gpui::FontWeight::SEMIBOLD)
-                .child("Overall objective"),
+                .child(tr(locale, "Overall objective")),
         )
         .child(div().text_sm().child(if goal.is_empty() {
-            "No verified goal reported".to_owned()
+            tr(locale, "No verified goal reported")
         } else {
             goal
         }))
@@ -53,14 +54,14 @@ pub(crate) fn inspector_overlay(view: &Workbench, cx: &mut Context<Workbench>) -
             div()
                 .text_sm()
                 .font_weight(gpui::FontWeight::SEMIBOLD)
-                .child("Latest progress"),
+                .child(tr(locale, "Latest progress")),
         )
         .child(
             div()
                 .text_xs()
                 .text_color(rgb(MUTED))
                 .child(if progress.is_empty() {
-                    "No verified progress reported".to_owned()
+                    tr(locale, "No verified progress reported")
                 } else {
                     progress
                 }),
@@ -70,7 +71,7 @@ pub(crate) fn inspector_overlay(view: &Workbench, cx: &mut Context<Workbench>) -
             div()
                 .text_sm()
                 .font_weight(gpui::FontWeight::SEMIBOLD)
-                .child(format!("Progress timeline ({})", timeline.len())),
+                .child(tr_message(locale, &format!("Progress timeline ({})", timeline.len()))),
         );
         let mut events = div()
             .id("global-inspector-timeline-events")
@@ -225,7 +226,7 @@ pub(crate) fn inspector_overlay(view: &Workbench, cx: &mut Context<Workbench>) -
                         .child(
                             div()
                                 .font_weight(gpui::FontWeight::SEMIBOLD)
-                                .child(format!("Live Agent Terminal · {target_label}")),
+                                .child(tr_message(locale, &format!("Live Agent Terminal · {target_label}"))),
                         )
                         .child(div().flex_1())
                         .child(
@@ -233,13 +234,13 @@ pub(crate) fn inspector_overlay(view: &Workbench, cx: &mut Context<Workbench>) -
                                 .text_xs()
                                 .text_color(rgb(if verified { TEXT } else { MUTED }))
                                 .child(if verified {
-                                    "Verified Host session"
+                                    tr(locale, "Verified Host session")
                                 } else {
-                                    "Stale · read-only"
+                                    tr(locale, "Stale · read-only")
                                 }),
                         )
                         .child(
-                            native_components::compact_action("global-agent-inspector-close", "× Close", true)
+                            native_components::compact_action("global-agent-inspector-close", tr(locale, "× Close"), true)
                                 .on_click(cx.listener(|view, _, _, cx| {
                                     view.close_global_agent_inspector(cx);
                                 })),
@@ -262,7 +263,7 @@ pub(crate) fn inspector_overlay(view: &Workbench, cx: &mut Context<Workbench>) -
                         .border_color(rgb(BORDER))
                         .text_xs()
                         .text_color(rgb(MUTED))
-                        .child(status),
+                        .child(tr_message(locale, &status)),
                 ),
         )
         .into_any_element()

@@ -814,7 +814,7 @@ impl Workbench {
                             cx.notify();
                         }))))
                 .child(div().flex().items_center().gap_1().min_w_0()
-                    .child(Button::new("replace-search-ignored").ghost().compact().label("Ignore")
+                    .child(Button::new("replace-search-ignored").ghost().compact().label(tr(locale, "Ignore"))
                         .selected(self.content_include_ignored)
                         .disabled(state.applying)
                         .tooltip(tr(locale, if self.content_include_ignored { "Ignore ignored files" } else { "Search ignored files" }))
@@ -892,7 +892,7 @@ impl Workbench {
                     )
                 })
                 .when_some(state.message.clone(), |panel, message| {
-                    panel.child(div().text_xs().child(message))
+                    panel.child(div().text_xs().child(tr_message(locale, &message)))
                 });
         if let Some(plan) = state.preview.as_ref().filter(|_| fresh) {
             panel = panel.child(div().text_xs().text_color(rgb(MUTED)).child(format!(
@@ -976,7 +976,7 @@ impl Workbench {
                                             !self.workspace_replace_applying(),
                                         )
                                             .flex_1().min_w_0()
-                                            .tooltip("Open match in editor")
+                                            .tooltip(tr(locale, "Open match in editor"))
                                             .on_click(cx.listener(move |view, _, window, cx| {
                                                 if !view.workspace_replace_applying()
                                                     && view.workspace_replace.as_ref().is_some_and(

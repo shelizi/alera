@@ -1,6 +1,7 @@
 //! Optional bridge to the *existing* Alera CLI Runtime Host.
 //! No RPC token parsing, direct SQLite access, host startup, or PTY spawning.
 //! The CLI owns authentication, version negotiation and request semantics.
+use crate::worktree_progress::{BranchRemoval, RemovalOutcome, UnmergedBranch, WorktreeStep};
 use crate::host_tab_pins::{parse_pin_readback, parse_pin_snapshot, parse_title_readback, parse_title_generation_readback, valid_host_title, HostTabPinSnapshot};
 use crate::sidebar_manual_order::SidebarOrderPrefs;
 use alera_core::child_process::windowless_command;
@@ -704,8 +705,12 @@ impl RuntimeCliBridge {
         Ok(response)
     }
 
+    pub fn has_runtime_control_file(&self) -> bool {
+        ["host.json", "runtime-host.json"].iter().any(|name| self.runtime_dir.join(name).is_file())
+    }
+
     pub fn prepare_runtime_quit(&self, force_instance: Option<&str>) -> io::Result<Value> {
-        if !self.runtime_dir.join("host.json").is_file() && !self.runtime_dir.join("runtime-host.json").is_file() {
+        if !self.has_runtime_control_file() {
             return Ok(serde_json::json!({"status":"notRunning"}));
         }
         let mut args = vec![OsString::from("runtime-quit")];
@@ -1667,8 +1672,8 @@ impl RuntimeCliBridge {
         Ok(path)
     }
 
-    /// Sleep an inactive Classic workspace, closing Host-managed tabs/sessions
-    /// without deleting its branch, worktree or files. UI must confirm first.
+    /// Sleep a Classic workspace, closing Host-managed tabs/sessions without
+    /// deleting its branch, worktree or files. UI must confirm first.
     pub fn sleep_registered_workspace(&self, workspace_id: &str) -> io::Result<()> {
         validate_catalog_identifier(workspace_id)?;
         let mut command = windowless_command(&self.executable);
@@ -1682,10 +1687,18 @@ impl RuntimeCliBridge {
             .arg(workspace_id)
             .stdin(Stdio::null())
             .stdout(Stdio::null())
-            .stderr(Stdio::null());
+            .stderr(Stdio::piped());
         let mut child = command.spawn()?;
         if !wait_with_timeout(&mut child, Duration::from_secs(60))?.success() {
-            return Err(io::Error::other("Classic Host workspace sleep refused"));
+            let mut reason = Vec::new();
+            if let Some(stderr) = child.stderr.take() {
+                stderr.take(4096).read_to_end(&mut reason)?;
+            }
+            let reason = String::from_utf8_lossy(&reason);
+            return Err(io::Error::other(match reason.trim() {
+                "" => "Classic Host workspace sleep refused".to_owned(),
+                reason => reason.chars().take(1024).collect(),
+            }));
         }
         Ok(())
     }
@@ -2398,20 +2411,37 @@ impl RuntimeCliBridge {
         Ok(())
     }
 
+    /// False as well while the Host cannot answer.
+    pub fn host_can_delete_branches(&self) -> bool {
+        self.runtime_status_bytes().ok()
+            .and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok())
+            .is_some_and(|status| status["host"]["runtimeCapabilities"].as_array()
+                .is_some_and(|known| known.iter().any(|name| name == "workspaceRemovalBranchChoiceV1")))
+    }
+
     /// Host-managed cleanup of a *registered* worktree, never a direct Git
     /// prune. The Host revalidates the exact checkout and removes it without
-    /// force. Branches are always kept.
+    /// force. The local branch is kept unless `branch` is given.
     pub fn remove_registered_worktree(
         &self,
         workspace_id: &str,
         project_root: &Path,
         target: &Path,
-    ) -> io::Result<()> {
+        continued: bool,
+        branch: Option<&BranchRemoval>,
+        mut on_step: impl FnMut(WorktreeStep),
+    ) -> io::Result<RemovalOutcome> {
         validate_catalog_identifier(workspace_id)?;
         let manager = crate::worktree_manager::WorktreeManager::discover(project_root)?;
         // Require the exact managed checkout under primary/.worktrees, a clean
         // status, and no locked/stale checkout, without deleting anything yet.
-        let target = manager.preflight_remove(target)?;
+        let target = if continued && !manager.list()?.iter().any(|entry| entry.path == target) {
+            // Git gave this folder up in an earlier attempt. Only the Host
+            // knows whether it may finish the rest.
+            target.to_path_buf()
+        } else {
+            manager.preflight_remove(target)?
+        };
         // Never remove the checkout that hosts this UI or its CLI binary.
         for location in [std::env::current_exe(), dunce::canonicalize(&self.executable)] {
             if let Ok(path) = location.and_then(|path| dunce::canonicalize(path)) {
@@ -2424,7 +2454,9 @@ impl RuntimeCliBridge {
             &self.catalog_list_json("project")?,
             &self.catalog_list_json("workspace")?,
         )?;
-        let mut matches = catalog.workspaces.iter().filter(|entry| entry.path == target);
+        let mut matches = catalog.workspaces.iter()
+            .chain(catalog.unlisted.iter().filter(|_| continued))
+            .filter(|entry| entry.path == target);
         let workspace = matches.next().ok_or_else(|| io::Error::other("Worktree registration changed"))?;
         if workspace.id != workspace_id || matches.next().is_some() {
             return Err(io::Error::other("Worktree registration is ambiguous or changed"));
@@ -2442,24 +2474,43 @@ impl RuntimeCliBridge {
             .arg("remove")
             .arg("--id")
             .arg(workspace_id)
-            .arg("--keep-branch")
+            .arg(if branch.is_some() { "--delete-merged-branch" } else { "--keep-branch" })
             .arg("--expected-clean-path")
             .arg(&target)
             .arg("--close-sessions")
+            .args(branch.and_then(|branch| branch.confirmed_tip.as_ref()).into_iter()
+                .flat_map(|tip| ["--confirm-unmerged", tip.as_str()]))
+            .env("ALERA_WORKSPACE_PROGRESS", "1")
             .stdin(Stdio::null())
-            .stdout(Stdio::null())
+            .stdout(Stdio::piped())
             .stderr(Stdio::piped());
+        on_step(WorktreeStep::Asked);
         // A dedicated deletion worker owns this wait. Do not kill the CLI
         // and release the local target fence while the Host still removes files.
-        let output = command.output()?;
+        // The CLI writes only one short reason to stderr, so it cannot fill up.
+        let mut child = command.spawn()?;
+        let mut unmerged = None;
+        if let Some(stdout) = child.stdout.take() {
+            for line in io::BufRead::lines(io::BufReader::new(stdout)) {
+                let Ok(line) = serde_json::from_str::<Value>(&line?) else { continue };
+                if let Some(step) = line["progress"].as_str().and_then(WorktreeStep::from_host) {
+                    on_step(step);
+                }
+                unmerged = unmerged.or_else(|| UnmergedBranch::from_refusal(&line));
+            }
+        }
+        let output = child.wait_with_output()?;
         if !output.status.success() {
+            if let Some(unmerged) = unmerged {
+                return Ok(RemovalOutcome::BranchNotMerged(unmerged));
+            }
             let reason = String::from_utf8_lossy(&output.stderr);
             let reason: String = reason.trim().chars().take(1024).collect();
             return Err(io::Error::other(format!(
                 "Classic Host refused clean Worktree removal: {reason}"
             )));
         }
-        Ok(())
+        Ok(RemovalOutcome::Removed)
     }
 
     /// Never start a host on behalf of the GPUI preview, and never read its

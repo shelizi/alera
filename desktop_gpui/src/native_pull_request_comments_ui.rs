@@ -185,7 +185,7 @@ impl Workbench {
                         .child(input)
                         .when_some(action_error.clone(), |box_div, message| {
                             box_div.child(
-                                div().text_xs().text_color(rgb(0xe66b6b)).child(message),
+                                div().text_xs().text_color(rgb(0xe66b6b)).child(tr_message(locale, &message)),
                             )
                         })
                         .child(
@@ -230,7 +230,7 @@ impl Workbench {
                 )
             })
             .when_some(error, |col, message| {
-                col.child(div().text_xs().text_color(rgb(MUTED)).child(message))
+                col.child(div().text_xs().text_color(rgb(MUTED)).child(tr_message(locale, &message)))
             })
             .when(
                 !loading && loaded && comments.is_empty() && self.pull_request_ui.comments_error.is_none(),

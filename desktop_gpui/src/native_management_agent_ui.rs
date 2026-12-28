@@ -85,6 +85,7 @@ mod rooms_entry;
 mod rooms_folded;
 mod rooms_kinds;
 mod rooms_pins;
+mod rooms_projects;
 mod rooms_search;
 mod rooms_kept;
 mod rooms_lead;
@@ -2141,7 +2142,7 @@ impl Workbench {
         let total = pending.saturating_add(unread as u64);
         let label = management_tr(self.settings_menu_locale, "Management Agent");
         let tooltip = if total > 0 {
-            format!("{label} · {pending} pending · {unread} unread")
+            tr_message(self.settings_menu_locale, &format!("{label} · {pending} pending · {unread} unread"))
         } else {
             label.clone()
         };

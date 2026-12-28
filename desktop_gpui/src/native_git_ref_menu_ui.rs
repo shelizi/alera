@@ -27,7 +27,7 @@ fn lazy_overflow_submenu(
                 });
             });
         }
-        div().child("Loading references…")
+        div().child(tr(ui_locale(cx), "Loading references…"))
     }).disabled(true)).scrollable(true).max_h(px(400.))
 }
 
@@ -208,6 +208,7 @@ impl Workbench {
 
     #[cfg_attr(not(all(feature = "workbench-graph-smoke", debug_assertions)), allow(dead_code))]
     pub(super) fn open_graph_ref_mutation_modal(&mut self, target: GraphRefTarget, mutation: GitGraphRefMutation, window: &mut Window, cx: &mut Context<Self>) {
+        let locale = self.settings_menu_locale;
         if window.has_active_dialog(cx) || self.git_action_busy || !target.current_in(self) { return; }
         if matches!(mutation, GitGraphRefMutation::PullCurrentBranch)
             && (!target.current || target.is_remote() || target.is_tag() || target.scope.is_some()) {
@@ -240,17 +241,17 @@ impl Workbench {
             let close_armed = armed.clone();
             let footer_cancel = armed.clone();
             let width = (f32::from(window.viewport_size().width) - 48.).clamp(280., 500.);
-            dialog.title(title).w(px(width)).centered().close_button(true).overlay_closable(true)
+            dialog.title(tr(locale, title)).w(px(width)).centered().close_button(true).overlay_closable(true)
                 .on_ok(|_, _, _| false)
                 .on_cancel(move |_, _, _| { cancel_armed.set(false); true })
                 .on_close(move |_, _, _| { close_armed.set(false); })
                 .child(div().flex().flex_col().gap_3().p_2()
                     .child(div().text_sm().font_weight(gpui::FontWeight::SEMIBOLD).child(target.reference.clone()))
-                    .child(div().text_xs().text_color(rgb(MUTED)).child(format!("Object: {}", target.object_oid)))
-                    .child(div().text_sm().child(detail.clone()))
-                    .when(!current,|body|body.child(div().text_xs().text_color(rgb(MUTED)).child("Reference or workspace changed. Close and reopen this review.")))
+                    .child(div().text_xs().text_color(rgb(MUTED)).child(tr_message(locale, &format!("Object: {}", target.object_oid))))
+                    .child(div().text_sm().child(tr_message(locale, &detail)))
+                    .when(!current,|body|body.child(div().text_xs().text_color(rgb(MUTED)).child(tr(locale, "Reference or workspace changed. Close and reopen this review."))))
                     .child(div().flex().justify_end().gap_2()
-                         .child(native_components::graph_review_action("ref-cancel",true,native_components::action_button("graph-ref-cancel", "Cancel", false, false)
+                         .child(native_components::graph_review_action("ref-cancel",true,native_components::action_button("graph-ref-cancel", tr(locale, "Cancel"), false, false)
                             .on_click(move |_, window, cx| { footer_cancel.set(false); window.close_dialog(cx); })))
                         .child(native_components::graph_review_action(if matches!(mutation,GitGraphRefMutation::PullCurrentBranch) {"ref-current-pull-confirm"} else {"ref-confirm"},current,native_components::action_button("graph-ref-confirm", title, !destructive, destructive)
                             .on_click(move |_, window, cx| {

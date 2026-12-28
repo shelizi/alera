@@ -36,7 +36,7 @@ fn words(more: i64) -> RoomPage {
     let bot = || json!({"author":"bot","authorId":BOT,"authorName":"Scout"});
     let mut messages = vec![
         entry(1, "mine alone here", json!({"author":"user","authorName":"You"})),
-        entry(2, "answer alone here\n\n```\ncode alone here\n```", bot()),
+        entry(2, "answer alone here\n\n```\ncode alone here\n```\n\n[yours](alera-message:w1) is there", bot()),
         entry(3, "report alone here", json!({"author":"worker","authorName":"Codex",
             "event":"reported","assignmentId":"a3"})),
     ];
@@ -138,6 +138,33 @@ fn copies(
     failures
 }
 
+/// A click on the words of a link goes to its message, marking them does not.
+fn link_opens(
+    page: &Entity<NativeManagementPanel>,
+    window: &mut Window,
+    cx: &mut gpui::App,
+) -> bool {
+    const LINK: &str = "yours is there";
+    let Some(place) = DRAWN.with_borrow(|drawn| drawn.get(LINK).copied()) else {
+        let drawn = DRAWN.with_borrow(|drawn| drawn.keys().cloned().collect::<Vec<_>>());
+        eprintln!("links: not on screen, only {drawn:?}");
+        return false;
+    };
+    let start = point(place.left() + px(6.), place.top() + px(8.));
+    let mut goes = |to: Point<Pixels>, cx: &mut gpui::App| {
+        let events = pointer(start, true).into_iter().chain(pointer(to, false));
+        for event in events {
+            window.dispatch_event(event, cx);
+            draw(window, cx);
+        }
+        page.update(cx, |panel, _| panel.rooms.marked.take())
+    };
+    let dragged = goes(point(start.x + px(12.), start.y), cx);
+    let clicked = goes(start, cx);
+    eprintln!("links: {dragged:?} {clicked:?}");
+    dragged.is_none() && clicked.as_deref() == Some("w1")
+}
+
 fn select_step(
     step: usize,
     page: &Entity<NativeManagementPanel>,
@@ -159,7 +186,12 @@ fn select_step(
             panel.type_next();
             cx.notify();
         }),
-        3 => failures = copies("dock", page, window, cx),
+        3 => {
+            failures = copies("dock", page, window, cx);
+            if !link_opens(page, window, cx) {
+                failures.push("a link does not lead to its message");
+            }
+        }
         4 => {
             page.update(cx, |panel, cx| {
                 panel.floating = true;

@@ -3,6 +3,7 @@ use super::*;
 
 impl Workbench {
     pub(super) fn render_content_search_panel(&self, search_generation: u64, cx: &mut Context<Self>) -> impl IntoElement {
+        let locale = self.settings_menu_locale;
         let content_query = self.content_query.clone();
         let content_loading = self.content_loading;
         let content_search_all = self.content_search_scope == WorktreeContentScope::AllWorktrees;
@@ -114,7 +115,7 @@ impl Workbench {
                         .gap_1()
                         .child(self.render_workspace_replace_toggle(cx))
                         .child(div().flex_1().min_w_0().child(input))
-                        .child(icon_button("content-search-run", UiIcon::Search, "Search selected content scope (Ctrl/Cmd+Enter)", content_loading)
+                        .child(icon_button("content-search-run", UiIcon::Search, tr(locale, "Search selected content scope (Ctrl/Cmd+Enter)"), content_loading)
                             .when(self.workspace_replace.is_some(), |button| button.hidden())
                             .on_click(cx.listener(|this, _, _, cx| {
                                 this.search_project_contents(cx);
@@ -143,7 +144,7 @@ impl Workbench {
                                 this.refresh_content_search_options(cx);
                             })))
                         .child(div().flex_1())
-                        .child(Button::new("content-search-ignored").ghost().compact().label("Ignore")
+                        .child(Button::new("content-search-ignored").ghost().compact().label(tr(locale, "Ignore"))
                             .selected(self.content_include_ignored)
                             .tooltip(tr(self.settings_menu_locale, if self.content_include_ignored { "Ignore ignored files" } else { "Search ignored files" }))
                             .on_click(cx.listener(|this, _, _, cx| {
@@ -202,7 +203,7 @@ impl Workbench {
                         div()
                             .text_xs()
                             .text_color(rgb(MUTED))
-                            .child(content_status),
+                            .child(tr_message(locale, &content_status)),
                     )
                     .child(
                         div()
@@ -217,7 +218,7 @@ impl Workbench {
                                     .py_3()
                                     .text_xs()
                                     .text_color(rgb(MUTED))
-                                    .child("No matching lines in the selected worktree scope"),
+                                    .child(tr(locale, "No matching lines in the selected worktree scope")),
                             )),
                     ).into_any_element()
                     })

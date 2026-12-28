@@ -1,6 +1,6 @@
 use alera_gpui_desktop::{
     git_branch_compare::{BranchFileComparison, ComparedFile},
-    native_i18n::{tr, UiLocale},
+    native_i18n::{tr, tr_message, UiLocale},
     visual_tokens::{MUTED, TEXT},
 };
 use crate::native_components::{icon, icon_button, UiIcon};
@@ -310,21 +310,21 @@ pub(super) fn compared_all_files_row(
 /// Shared Kit row; the enclosing viewport revalidates the snapshot on every
 /// action. Nested controls must not also invoke the parent row preview.
 pub(super) fn compared_file_row(
-    index: usize, file: &ComparedFile, selected: bool, center: bool,
+    locale: UiLocale, index: usize, file: &ComparedFile, selected: bool, center: bool,
     action: impl Fn(ComparedFileAction, &mut Window, &mut App) + 'static,
 ) -> ListItem {
-    compared_file_row_impl(index, file, selected, center, false, None, action)
+    compared_file_row_impl(locale, index, file, selected, center, false, None, action)
 }
 
 pub(super) fn compared_file_picker_row(
-    index: usize, file: &ComparedFile, selected: bool,
+    locale: UiLocale, index: usize, file: &ComparedFile, selected: bool,
     action: impl Fn(ComparedFileAction, &mut Window, &mut App) + 'static,
 ) -> ListItem {
-    compared_file_row_impl(index, file, selected, true, true, None, action)
+    compared_file_row_impl(locale, index, file, selected, true, true, None, action)
 }
 
 fn compared_file_row_impl(
-    index: usize, file: &ComparedFile, selected: bool, center: bool, picker: bool,
+    locale: UiLocale, index: usize, file: &ComparedFile, selected: bool, center: bool, picker: bool,
     stats: Option<Option<alera_gpui_desktop::git_branch_compare::CommitFileLineStats>>,
     action: impl Fn(ComparedFileAction, &mut Window, &mut App) + 'static,
 ) -> ListItem {
@@ -353,7 +353,7 @@ fn compared_file_row_impl(
         .selected(selected)
         .accessibility_label(match stats {
             Some(Some(stat)) => format!("{status} · {path} · +{} -{}",stat.additions,stat.deletions),
-            Some(None) => format!("{status} · {path} · line counts unavailable"),
+            Some(None) => tr_message(locale, &format!("{status} · {path} · line counts unavailable")),
             None => format!("{status} · {path}"),
         })
         .child(row.w_full().min_w_0().flex().items_center().gap_2()
@@ -368,14 +368,14 @@ fn compared_file_row_impl(
                     .when(stat.is_none(),|row|row.child(div().text_color(rgb(MUTED)).child("N/A")))
             ))
             .when(!center, |item| item.child(
-                icon_button(("git-compare-preview", index), UiIcon::Edit, "Preview committed file differences", false)
+                icon_button(("git-compare-preview", index), UiIcon::Edit, tr(locale, "Preview committed file differences"), false)
                     .on_click(move |_, window, cx| {
                         cx.stop_propagation();
                         preview(ComparedFileAction::Preview, window, cx);
                     })
             ))
             .when(status != "A", |item| item.child(
-                icon_button(("git-compare-original", index), UiIcon::Open, "Open committed source-side original as a read-only tab", false)
+                icon_button(("git-compare-original", index), UiIcon::Open, tr(locale, "Open committed source-side original as a read-only tab"), false)
                     .on_click(move |_, window, cx| {
                         cx.stop_propagation();
                         original(ComparedFileAction::Original, window, cx);

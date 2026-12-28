@@ -100,7 +100,7 @@ impl NativeManagementPanel {
                 id: id.to_owned(),
                 name: name.to_owned(),
             },
-            detail: "Bot".to_owned(),
+            detail: chat_text(self.locale, "Bot"),
             starts: false,
             project: false,
             insert: None,

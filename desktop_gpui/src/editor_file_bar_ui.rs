@@ -179,7 +179,7 @@ impl NativeEditor {
         let can_save = dirty || file.is_none();
         let text_actions = self.text_actions_available(cx);
         let drafts = self.tabs.has_draft_store();
-        let tooltip = if drafts { format!("{detail}\n{RECOVERY_PLAINTEXT_NOTICE}") } else { detail };
+        let tooltip = if drafts { format!("{detail}\n{}", tr(self.locale, RECOVERY_PLAINTEXT_NOTICE)) } else { detail };
         div()
             .id("editor-file-bar")
             .h(px(alera_gpui_desktop::visual_tokens::SECTION_HEADER_HEIGHT))

@@ -350,7 +350,7 @@ impl Workbench {
             div().flex().flex_col().gap_1().flex_1().min_w_0()
                 .child(div().text_xs().text_color(rgb(MUTED)).child(tr(locale, if base { "Base branch" } else { "Compare branch" })))
                 .child(native_components::choice_button(("branch-range-slot", usize::from(base)), display_label(value), active, true)
-                    .w_full().tooltip(branch_label(value)).on_click(cx.listener(move |view, _, window, cx| {
+                    .w_full().tooltip(tr_message(locale, &branch_label(value))).on_click(cx.listener(move |view, _, window, cx| {
                         if !view.branch_range_draft_current(ticket, generation) { return; }
                         let draft = view.git_branch_range_draft.as_mut().unwrap();
                         if !draft.query.update(cx, |input, cx| input.form_action_ready(window, cx)) { return; }
@@ -918,7 +918,7 @@ impl Workbench {
                             let expected = snapshot.clone();
                             let owner = cx.entity().downgrade();
                             let row_filter=list_filter.clone();
-                            compared_file_row(index, file, !show_all && selected == Some(index), true, move |action, _, cx| {
+                            compared_file_row(ui_locale(cx), index, file, !show_all && selected == Some(index), true, move |action, _, cx| {
                                 let _ = owner.update(cx, |view,cx| {
                                     if view.workspace_generation != generation || !view.git_branch_range_tabs.iter().any(|tab| tab.instance == instance && tab.snapshot.as_ref().is_some_and(|other| Arc::ptr_eq(other,&expected))) || !row_filter.accepts(index,cx) { return; }
                                     match action {
@@ -941,9 +941,9 @@ impl Workbench {
                     })))
                 .child(icon_button(("branch-range-tab-close", instance as usize), UiIcon::Close, tr(locale, "Close comparison"), false)
                     .on_click(cx.listener(move |view, _, _, cx| view.close_mixed_tab(&WorkbenchTabIdentity::GitBranchCompare(instance), cx)))))
-            .child(div().h(px(28.)).px_3().flex_shrink_0().flex().items_center().text_xs().text_color(rgb(MUTED)).truncate().child(summary))
+            .child(div().h(px(28.)).px_3().flex_shrink_0().flex().items_center().text_xs().text_color(rgb(MUTED)).truncate().child(tr_message(locale, &summary)))
             .when(loading, |panel| panel.child(div().p_3().text_sm().child(tr(locale, "Loading immutable comparison..."))))
-            .when_some(error.clone(), |panel, error| panel.child(div().p_3().text_sm().child(error)))
+            .when_some(error.clone(), |panel, error| panel.child(div().p_3().text_sm().child(tr_message(locale, &error))))
             .when(!loading && count == 0 && error.is_none(), |panel| panel.child(div().p_3().text_sm().child(tr(locale, "No changed files"))))
             .when(count > 0, |panel| panel.child(div().flex_1().min_h_0().min_w_0().flex()
                 .when(inline_files, |panel| panel.child(div().min_h_0().min_w_0().flex().flex_col().border_color(rgb(BORDER))
@@ -1081,13 +1081,13 @@ impl Workbench {
                         .when_some(shared_patch, |pane, content| pane.child(content))
                         .when(patch_count > 0, |pane| pane.child(div().h(px(30.)).px_2().flex_shrink_0().flex().items_center().gap_2()
                             .child(div().flex_1().min_w_0().truncate().text_xs().text_color(rgb(MUTED)).child(tr(locale, "Committed differences - read-only")))
-                            .child(div().text_xs().text_color(rgb(MUTED)).child(hunk_label))
+                            .child(div().text_xs().text_color(rgb(MUTED)).child(tr_message(locale, &hunk_label)))
                             .child(icon_button(("branch-range-prev", instance as usize), UiIcon::ChevronUp, tr(locale, "Previous hunk"), false).disabled(!previous)
                                 .on_click(cx.listener(move |view, _, _, cx| view.jump_branch_range_hunk(instance,ticket,&prev_patch,false,cx))))
                             .child(icon_button(("branch-range-next", instance as usize), UiIcon::ChevronDown, tr(locale, "Next hunk"), false).disabled(!next)
                                 .on_click(cx.listener(move |view, _, _, cx| view.jump_branch_range_hunk(instance,ticket,&next_patch,true,cx))))))
                         .when(file_loading, |panel| panel.child(div().p_2().text_xs().child(tr(locale, "Loading file differences..."))))
-                        .when_some(file_error, |panel,error| panel.child(div().p_2().text_xs().child(error)))
+                        .when_some(file_error, |panel,error| panel.child(div().p_2().text_xs().child(tr_message(locale, &error))))
                         .when(ready && patch_count == 0 && fallback_empty, |panel| panel.child(div().p_2().text_xs().child(tr(locale, "No textual differences"))))
                         .when(patch_count > 0 && !file_loading, |panel| panel.child(
                             gpui::uniform_list(("branch-range-patch",instance as usize), patch_count,

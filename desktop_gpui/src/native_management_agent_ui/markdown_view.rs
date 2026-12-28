@@ -7,7 +7,11 @@ use super::{
 };
 
 /// `key` names the place of the text in what is shown.
-fn markdown_inline(key: String, value: &MarkdownInline) -> SelectableStyledText {
+fn markdown_inline(
+    key: String,
+    value: &MarkdownInline,
+    cx: &mut Context<NativeManagementPanel>,
+) -> SelectableStyledText {
     let highlights = value.spans.iter().map(|(range, style)| {
             (
                 range.clone(),
@@ -29,7 +33,14 @@ fn markdown_inline(key: String, value: &MarkdownInline) -> SelectableStyledText 
                 },
             )
     });
-    selectable(key, value.text.clone(), highlights)
+    let text = selectable(key, value.text.clone(), highlights);
+    if value.messages.is_empty() {
+        return text;
+    }
+    let owner = cx.entity().downgrade();
+    text.with_links(value.messages.clone(), move |id, cx| {
+        let _ = owner.update(cx, |panel, cx| panel.open_message_link(id, cx));
+    })
 }
 
 pub(super) fn markdown_blocks(
@@ -55,7 +66,7 @@ pub(super) fn markdown_blocks(
                         .text_size(px(TEXT_SIZE * scale))
                         .line_height(gpui::relative(1.4))
                 })
-                .child(markdown_inline(format!("{key}-text"), inline))
+                .child(markdown_inline(format!("{key}-text"), inline, cx))
                 .into_any_element(),
             MarkdownBlock::Code {
                 language,
@@ -196,7 +207,7 @@ pub(super) fn markdown_blocks(
                                 .border_color(rgb(BORDER))
                                 .text_xs()
                                 .when(j == 0, |d| d.font_weight(gpui::FontWeight::SEMIBOLD))
-                                .child(markdown_inline(format!("{key}-{j}-{k}"), cell)),
+                                .child(markdown_inline(format!("{key}-{j}-{k}"), cell, cx)),
                         );
                     }
                     table = table.child(line);

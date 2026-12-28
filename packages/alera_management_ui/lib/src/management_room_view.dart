@@ -17,6 +17,8 @@ import 'management_picture_paste.dart';
 import 'management_recall.dart';
 import 'management_room_sent.dart';
 import 'management_room_agents_panel.dart';
+import 'management_message_links.dart';
+import 'management_project_filter.dart';
 import 'management_room_approval.dart';
 import 'management_room_board.dart';
 import 'management_room_changes_card.dart';
@@ -47,7 +49,7 @@ typedef _Offer = ({
 });
 
 /// What takes the place of the messages.
-enum _Panel { board, search, agents }
+enum _Panel { board, search, agents, relations }
 
 /// The group chat: everything that is said and done, or only what is about
 /// one project.
@@ -56,6 +58,7 @@ class ManagementRoomView extends StatefulWidget {
     super.key,
     required this.controller,
     required this.memory,
+    this.request,
     this.canControl = true,
     this.canDecide = true,
     this.touch = false,
@@ -73,6 +76,10 @@ class ManagementRoomView extends StatefulWidget {
 
   /// Keeps the unsent text while the view is closed.
   final ManagementSessionMemory memory;
+
+  /// Another one says that someone was led here, maybe to a message that
+  /// [memory] knows.
+  final Object? request;
   final bool canControl;
 
   /// Whether this is the computer. A phone decides only what the Host offers.
@@ -118,6 +125,13 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
   Widget? _list;
   String? _shown;
   _Panel? _panel;
+
+  /// The message whose related ones are shown.
+  String? _related;
+
+  /// A message is on its way that was not loaded yet.
+  bool _seeking = false;
+  bool _unreached = false;
   final _looked = ManagementRoomSearchState();
   ManagementRoomTarget? _target;
 
@@ -173,6 +187,15 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
     });
     _lifecycle = AppLifecycleListener(onShow: _rooms.refresh);
     _enter();
+    _openWanted();
+  }
+
+  void _openWanted() {
+    final id = widget.memory.takeWantedMessage();
+    if (id == null) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) unawaited(_openLink(id));
+    });
   }
 
   @override
@@ -184,6 +207,7 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
   @override
   void didUpdateWidget(ManagementRoomView old) {
     super.didUpdateWidget(old);
+    if (old.request != widget.request) _openWanted();
     if (old.canControl != widget.canControl ||
         old.canDecide != widget.canDecide ||
         old.touch != widget.touch ||
@@ -378,6 +402,7 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
     _Panel.board when !_rooms.offers('board') => null,
     _Panel.search when !_rooms.offers('search') => null,
     _Panel.agents when !_rooms.offers('followAgents') => null,
+    _Panel.relations when !_rooms.showsRelations => null,
     final panel => panel,
   };
 
@@ -386,6 +411,7 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
       // What is shown is where one looks first.
       _looked.project = _rooms.showsAll ? null : _rooms.project;
     }
+    _giveUp();
     setState(() => _panel = panel);
     _messages.currentState?.attend();
   }
@@ -599,31 +625,77 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
       _about = null;
       _panel = null;
     });
+    _giveUp();
     _messages.currentState?.toEnd();
+  }
+
+  /// Whatever was looked for is no longer wanted.
+  void _giveUp() {
+    _search++;
+    if (_seeking || _unreached) {
+      setState(() => _seeking = _unreached = false);
+    }
+  }
+
+  /// Goes to a message that the Host has just told of and stays there, also
+  /// when it is hidden by the filter or very old.
+  Future<void> _find(ManagementRoomMessage message) async {
+    _show(null);
+    final search = _search;
+    bool still() => mounted && search == _search;
+    setState(() => _seeking = _rooms.message(message.id) == null);
+    final there = await _rooms.find(message, still: still);
+    if (!still()) return;
+    setState(() {
+      _seeking = false;
+      _unreached = there == false;
+    });
+    if (there ?? false) _messages.currentState?.stayAt(message.id);
+  }
+
+  /// Goes to a message of which only the ID is known.
+  Future<void> _openLink(String id) async {
+    var found = _rooms.message(id);
+    if (found == null) {
+      _show(null);
+      final search = _search;
+      setState(() => _seeking = true);
+      try {
+        final related = await _rooms.relations(id);
+        found = related.where((message) => message.id == id).firstOrNull;
+      } catch (_) {
+        // It says below that the message could not be shown.
+      }
+      if (!mounted || search != _search) return;
+      if (found == null) {
+        setState(() {
+          _seeking = false;
+          _unreached = true;
+        });
+        return;
+      }
+    }
+    await _find(found);
   }
 
   /// Goes to a message, or shows it beside what belongs to it when it is not
   /// in what is shown.
   Future<void> _goTo(String id) async {
-    final search = ++_search;
     if (_panel != null) _show(null);
+    _giveUp();
+    final search = _search;
     final there = await _rooms.reach(id);
     if (!mounted || search != _search) return;
     if (!there) return _showRelations(id);
     _messages.currentState?.show(id);
   }
 
-  Future<void> _showRelations(String id) async {
+  void _showRelations(String id) {
     if (!_rooms.showsRelations) return;
-    final chosen = await showManagementRoomRelations(
-      context,
-      rooms: _rooms,
-      messageId: id,
-    );
-    // Asking for what is out of reach once more would only open it again.
-    if (mounted && chosen != null && await _rooms.reach(chosen)) {
-      await _goTo(chosen);
-    }
+    // The keyboard would leave no room for them.
+    if (widget.touch) _focus.unfocus();
+    _related = id;
+    _show(_Panel.relations);
   }
 
   /// Ends the answer of a Bot, where the Host can do it.
@@ -917,11 +989,15 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
         rooms: _rooms,
         state: _looked,
         touch: widget.touch,
-        onOpen: (message) => unawaited(
-          _rooms.showsRelations
-              ? _showRelations(message.id)
-              : _goTo(message.id),
-        ),
+        onOpen: (message) => unawaited(_find(message)),
+        onClose: () => _show(null),
+      ),
+      _Panel.relations => ManagementRoomRelations(
+        key: ValueKey('management-relations-$_related'),
+        rooms: _rooms,
+        messageId: _related!,
+        touch: widget.touch,
+        onOpen: (message) => unawaited(_find(message)),
         onClose: () => _show(null),
       ),
       _Panel.agents => ManagementRoomAgentsPanel(
@@ -938,11 +1014,14 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
     final pins = _rooms.pins;
     final problem = _workerGone
         ? 'The Terminal of this worker is gone.'
+        : _unreached
+        ? 'The message could not be shown. Try again.'
         : _files.problem ?? _rooms.error;
-    return Column(
+    final view = Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         _header(context),
+        if (_seeking) _progress(context),
         if (pins.isNotEmpty && panel == null)
           ManagementRoomPins(
             pins: pins,
@@ -1028,7 +1107,44 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
           ),
       ],
     );
+    final linked = ManagementMessageLinks(
+      onOpen: (id) => unawaited(_openLink(id)),
+      child: view,
+    );
+    if (!widget.touch) return linked;
+    final onScreen =
+        Visibility.of(context) && TickerMode.valuesOf(context).enabled;
+    // The way back of the phone leads to the messages first.
+    return PopScope(
+      canPop: panel == null || !onScreen,
+      onPopInvokedWithResult: (popped, _) {
+        if (!popped && _covered != null) _show(null);
+      },
+      child: linked,
+    );
   }
+
+  /// An old message may take many pages.
+  Widget _progress(BuildContext context) => Padding(
+    key: const Key('management-room-seeking'),
+    padding: const EdgeInsets.only(left: 12),
+    child: Row(
+      children: [
+        const SizedBox.square(
+          dimension: 12,
+          child: CircularProgressIndicator(strokeWidth: 2),
+        ),
+        const SizedBox(width: 8),
+        Expanded(
+          child: ManagementText(
+            'Looking for the message…',
+            style: Theme.of(context).textTheme.bodySmall,
+          ),
+        ),
+        TextButton(onPressed: _giveUp, child: const ManagementText('Cancel')),
+      ],
+    ),
+  );
 
   /// Always in sight, whatever is shown.
   Widget? _approval() {
@@ -1074,7 +1190,7 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
       touch: widget.touch,
       reply: actions.reply,
       showRelations: _rooms.showsRelations && !_rooms.isOutgoing(message)
-          ? () => unawaited(_showRelations(message.id))
+          ? () => _showRelations(message.id)
           : null,
       takeBack: widget.canControl && _takesBack(message)
           ? () => unawaited(_rooms.takeBack(message))
@@ -1207,27 +1323,20 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
                       ),
                     ),
                   Flexible(
-                    child: PopupMenuButton<String>(
+                    child: ManagementProjectFilter(
                       key: const Key('management-room-project'),
                       tooltip: managementText(context, 'Show one project only'),
-                      onSelected: _rooms.open,
-                      itemBuilder: (context) => [
-                        PopupMenuItem(
-                          value: '',
-                          child: ManagementText('All Projects'),
-                        ),
+                      projects: [
                         for (final room in _rooms.rooms)
-                          PopupMenuItem(
-                            value: room.projectId,
-                            child: Row(
-                              children: [
-                                Expanded(child: Text(room.name)),
-                                if (room.unread > 0)
-                                  Badge.count(count: room.unread),
-                              ],
-                            ),
+                          (
+                            id: room.projectId,
+                            name: room.name,
+                            unread: room.unread,
                           ),
                       ],
+                      chosen: _rooms.project ?? '',
+                      touch: widget.touch,
+                      onChosen: _rooms.open,
                       child: button(
                         Icons.filter_list,
                         _rooms.ofProject(_rooms.project)?.name ??
@@ -1447,6 +1556,10 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
         _about = null;
         _offer();
       });
+      return KeyEventResult.handled;
+    }
+    if (key == LogicalKeyboardKey.escape && _covered == _Panel.relations) {
+      _show(null);
       return KeyEventResult.handled;
     }
     if (_stopLead case final stop?

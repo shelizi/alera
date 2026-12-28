@@ -98,7 +98,7 @@ impl ServerActor {
             .map_err(action_error)?;
         self.bot_of_chat(chat.as_deref())
             .await?
-            .ok_or_else(|| HostError::state("Only a chat of a Bot has assignments."))
+            .ok_or_else(|| HostError::state("Only a chat of a Bot can use this tool."))
     }
 
     /// Never tells a Bot that the assignment of another one exists.

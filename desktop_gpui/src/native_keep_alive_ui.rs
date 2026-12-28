@@ -59,6 +59,7 @@ impl Workbench {
     }
 
     pub(super) fn render_keep_alive_chip(&self, cx: &mut Context<Self>) -> gpui::AnyElement {
+        let locale = self.settings_menu_locale;
         let enabled = self.native_settings.keep_alive_enabled;
         let active = self.keep_alive_active;
         let has_error = !active && self.keep_alive_status.starts_with("Keep-awake not applied");
@@ -91,7 +92,7 @@ impl Workbench {
             .border_color(rgb(BORDER))
             .disabled(!ready)
             .tooltip(tooltip)
-            .accessibility_label("Keep Alive")
+            .accessibility_label(tr(locale, "Keep Alive"))
             .on_click(cx.listener(move |view, _, _, cx| {
                 view.apply_keep_alive(!enabled, true, cx);
             }))
@@ -107,7 +108,7 @@ impl Workbench {
                             .font_family("JetBrains Mono")
                             .text_size(px(10.0))
                             .text_color(rgb(color))
-                            .child("Keep Alive"),
+                            .child(tr(locale, "Keep Alive")),
                     ),
             )
             .into_any_element()

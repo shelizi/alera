@@ -312,13 +312,13 @@ impl Workbench {
                     .border_b_1().border_color(rgb(BORDER)).bg(rgb(TOOLBAR))
                     .child(div().flex_1().min_w_0().truncate().text_xs().text_color(rgb(MUTED)).px_1()
                         .child(if matches!(owner, CompareViewportOwner::Graph(_) | CompareViewportOwner::BranchRange(_, _)) {
-                            "Source (old)"
-                        } else { "Committed reference \u{00b7} old" }))
+                            tr(locale, "Source (old)")
+                        } else { tr(locale, "Committed reference \u{00b7} old") }))
                     .child(div().flex_1().min_w_0().truncate().text_xs().text_color(rgb(MUTED)).px_1()
                         .border_l_1().border_color(rgb(BORDER))
                         .child(if matches!(owner, CompareViewportOwner::Graph(_) | CompareViewportOwner::BranchRange(_, _)) {
-                            "Target (new)"
-                        } else { "Current working file \u{00b7} new" })),
+                            tr(locale, "Target (new)")
+                        } else { tr(locale, "Current working file \u{00b7} new") })),
             )
             .child(self.render_workbench_compare_body(list, key, &viewport, &scope, cx));
         bind_compare_find_actions(root, &find, &viewport, cx).into_any_element()
@@ -340,13 +340,14 @@ impl Workbench {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> gpui::AnyElement {
+        let locale = self.settings_menu_locale;
         let key = CompareViewportKey { owner, full: true, split: false };
         let scope = key.scope();
         if rows.is_empty() {
             return div().id(format!("git-file-full-unified-empty-{scope}"))
                 .when(embedded, |node| node.flex_1().min_h_0())
                 .when(!embedded, |node| node.h(px(418.)))
-                .p_3().text_color(rgb(MUTED)).child("Both files are empty").into_any_element();
+                .p_3().text_color(rgb(MUTED)).child(tr(locale, "Both files are empty")).into_any_element();
         }
         let viewport = self.compare_viewport(key, || unified_change_starts(&rows), rows.len(), || unified_context_folds(&rows), || unified_overview_kinds(&rows), CompareSearchDocument::Unified(rows.clone()), rows.iter(), window, cx);
         viewport.horizontal.set_compact(compact_code);
@@ -389,7 +390,7 @@ impl Workbench {
             .child(div().h(px(28.)).flex_shrink_0().flex().items_center().px_3()
                 .bg(rgb(TOOLBAR)).border_b_1().border_color(rgb(BORDER))
                 .text_xs().text_color(rgb(MUTED))
-                .child("Complete file \u{00b7} old deletions and new additions \u{00b7} read-only"))
+                .child(tr(locale, "Complete file \u{00b7} old deletions and new additions \u{00b7} read-only")))
             .child(self.render_workbench_compare_body(list, key, &viewport, &scope, cx));
         bind_compare_find_actions(root, &find, &viewport, cx).into_any_element()
     }
@@ -448,13 +449,14 @@ impl Workbench {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> gpui::AnyElement {
+        let locale = self.settings_menu_locale;
         let Some(tab) = self.git_compare_tabs.get(instance).cloned() else {
             return div()
                 .flex_1()
                 .min_h_0()
                 .p_4()
                 .text_color(rgb(MUTED))
-                .child("Git comparison was closed")
+                .child(tr(locale, "Git comparison was closed"))
                 .into_any_element();
         };
         let generation = self.workspace_generation;
@@ -582,7 +584,7 @@ impl Workbench {
                     .py_2()
                     .text_xs()
                     .text_color(rgb(MUTED))
-                    .child(details),
+                    .child(tr_message(locale, &details)),
             )
             .when(tab.full_error.is_some(), |view| {
                 view.child(
@@ -591,10 +593,10 @@ impl Workbench {
                         .px_3()
                         .text_xs()
                         .text_color(rgb(MUTED))
-                        .child(format!(
+                        .child(tr_message(locale, &format!(
                             "Full file unavailable: {} · showing bounded diff only",
                             tab.full_error.as_deref().unwrap_or("unknown")
-                        )),
+                        ))),
                 )
             })
             .child(content)
@@ -665,11 +667,12 @@ impl Workbench {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> gpui::AnyElement {
+        let locale = self.settings_menu_locale;
         if self.workspace_generation != generation || self.git_file_compare_ticket != ticket {
             return div()
                 .p_4()
                 .text_color(rgb(MUTED))
-                .child("Workspace or comparison changed. Close this dialog and select again.")
+                .child(tr(locale, "Workspace or comparison changed. Close this dialog and select again."))
                 .into_any_element();
         }
         let result = self
@@ -732,7 +735,7 @@ impl Workbench {
                 .font_family("Consolas")
                 .text_sm()
                 .text_color(rgb(TEXT))
-                .child(patch)
+                .child(if valid { patch } else { tr_message(locale, &patch) })
                 .into_any_element()
         };
         div()
@@ -753,7 +756,7 @@ impl Workbench {
                             .truncate()
                             .text_sm()
                             .text_color(rgb(TEXT))
-                            .child(title),
+                            .child(tr(locale, title)),
                     )
                     .when(valid, |bar| {
                         bar.child(
@@ -797,19 +800,19 @@ impl Workbench {
                         )
                     }),
             )
-            .child(div().text_xs().text_color(rgb(MUTED)).child(format!(
+            .child(div().text_xs().text_color(rgb(MUTED)).child(tr_message(locale, &format!(
                 "{detail} · {} · no Git writes",
                 if full {
-                    "Complete file"
+                    tr(locale, "Complete file")
                 } else {
-                    "Changed sections only"
+                    tr(locale, "Changed sections only")
                 }
-            )))
+            ))))
             .when(valid && !full_available, |panel| {
-                panel.child(div().text_xs().text_color(rgb(MUTED)).child(format!(
+                panel.child(div().text_xs().text_color(rgb(MUTED)).child(tr_message(locale, &format!(
                     "Full file unavailable: {}. Differences preview remains available.",
                     full_error.unwrap_or_else(|| "Source unavailable".to_owned())
-                )))
+                ))))
             })
             .child(displayed)
             .into_any_element()
@@ -862,7 +865,7 @@ impl Workbench {
                         )
                     })
                 })
-                .unwrap_or_else(|| div().p_4().child("Workspace closed").into_any_element());
+                .unwrap_or_else(|| div().p_4().child(tr(locale, "Workspace closed")).into_any_element());
             dialog
                 .title(tr(locale, "Git file comparison"))
                 .w(px(1050.))
@@ -1007,9 +1010,9 @@ impl Workbench {
             let select_viewport = viewport.clone();
             let selected_path = relative.clone();
             let content = if !current {
-                div().text_sm().child("Workspace changed. Close and reopen branch search.").into_any_element()
+                div().text_sm().child(tr(locale, "Workspace changed. Close and reopen branch search.")).into_any_element()
             } else if rows.is_empty() {
-                div().text_xs().text_color(rgb(MUTED)).child("No matching local branches").into_any_element()
+                div().text_xs().text_color(rgb(MUTED)).child(tr(locale, "No matching local branches")).into_any_element()
             } else {
                 render_branch_picker_results("git-file-branch-results", Rc::new(rows), &viewport,
                     move |row, window, cx| {
@@ -1064,9 +1067,9 @@ impl Workbench {
                         .flex_col()
                         .gap_2()
                         .child(div().child(input.clone()))
-                        .child(div().text_xs().text_color(rgb(MUTED)).child(format!(
+                        .child(div().text_xs().text_color(rgb(MUTED)).child(tr_message(locale, &format!(
                             "{matching} matching local branch(es); showing up to 60"
-                        )))
+                        ))))
                         .child(
                             div()
                                 .id("git-file-branch-results-container")

@@ -379,7 +379,7 @@ impl Workbench {
                     .child(marker)
                     .child(div().flex_1().min_w_0().flex().flex_col()
                         .child(div().truncate().text_size(px(13.)).child(root_label(locale, &root)))
-                        .child(div().truncate().text_size(px(11.)).text_color(rgb(FAINT)).child(detail)))
+                        .child(div().truncate().text_size(px(11.)).text_color(rgb(FAINT)).child(tr_message(locale, &detail))))
                     .when(changed > 0, |row| row.child(div().text_size(px(12.)).child(changed.to_string())))
                     .on_click(cx.listener(move |view, _, _, cx| {
                         if view.workspace_generation == generation { view.pick_git_repository(&root, cx); }

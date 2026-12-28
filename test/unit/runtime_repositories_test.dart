@@ -1,3 +1,5 @@
+import 'package:alera/src/features/workbench/domain/workspace_branch_removal.dart';
+
 import 'dart:async';
 
 import 'package:alera/src/features/projects/application/project_config_repository.dart';
@@ -290,71 +292,77 @@ void main() {
     );
   });
 
-  test('RuntimeStateMigration preserves Host workspace root and removal policy', () async {
-    final client = _FakeRuntimeHostClient()
-      ..responses['runtimeSettings.get'] = <String, Object?>{
-        'workspaceDirectory': '/host/configured-worktrees',
-        'confirmWorkspaceRemoval': false,
-        'revision': 17,
+  test(
+    'RuntimeStateMigration preserves Host workspace root and removal policy',
+    () async {
+      final client = _FakeRuntimeHostClient()
+        ..responses['runtimeSettings.get'] = <String, Object?>{
+          'workspaceDirectory': '/host/configured-worktrees',
+          'confirmWorkspaceRemoval': false,
+          'revision': 17,
+        }
+        ..metadataValues['settings.general.workspaceDirectory'] =
+            '/host/configured-worktrees'
+        ..metadataValues['settings.general.confirmWorkspaceRemoval'] = 'false';
+      final legacySettings = _MemorySettingsRepository();
+      legacySettings.settings = legacySettings.settings.copyWith(
+        general: legacySettings.settings.general.copyWith(
+          workspaceDirectory: '/legacy/stale-worktrees',
+          confirmWorkspaceRemoval: true,
+        ),
+      );
+      final migration = RuntimeStateMigration(
+        runtimeClient: client,
+        legacyRepositories: () async => RuntimeStateLegacyRepositories(
+          projectRepository: _MemoryProjectRepository(),
+          projectConfigRepository: _MemoryProjectConfigRepository(),
+          settingsRepository: legacySettings,
+          workbenchRepository: _MemoryWorkbenchRepository(),
+        ),
+        runtimeProjects: _MemoryProjectRepository(),
+        runtimeWorkbench: _MemoryWorkbenchRepository(),
+      );
+      await migration.ensureMigrated();
+      for (final patch in client.payloads['runtimeSettings.update']!) {
+        expect(patch, isNot(contains('workspaceDirectory')));
+        expect(patch, isNot(contains('confirmWorkspaceRemoval')));
       }
-      ..metadataValues['settings.general.workspaceDirectory'] =
-          '/host/configured-worktrees'
-      ..metadataValues['settings.general.confirmWorkspaceRemoval'] = 'false';
-    final legacySettings = _MemorySettingsRepository();
-    legacySettings.settings = legacySettings.settings.copyWith(
-      general: legacySettings.settings.general.copyWith(
-        workspaceDirectory: '/legacy/stale-worktrees',
-        confirmWorkspaceRemoval: true,
-      ),
-    );
-    final migration = RuntimeStateMigration(
-      runtimeClient: client,
-      legacyRepositories: () async => RuntimeStateLegacyRepositories(
-        projectRepository: _MemoryProjectRepository(),
-        projectConfigRepository: _MemoryProjectConfigRepository(),
-        settingsRepository: legacySettings,
-        workbenchRepository: _MemoryWorkbenchRepository(),
-      ),
-      runtimeProjects: _MemoryProjectRepository(),
-      runtimeWorkbench: _MemoryWorkbenchRepository(),
-    );
-    await migration.ensureMigrated();
-    for (final patch in client.payloads['runtimeSettings.update']!) {
-      expect(patch, isNot(contains('workspaceDirectory')));
-      expect(patch, isNot(contains('confirmWorkspaceRemoval')));
-    }
-  });
+    },
+  );
 
-  test('RuntimeStateMigration seeds nonempty legacy root with Host revision', () async {
-    final client = _FakeRuntimeHostClient()
-      ..responses['runtimeSettings.get'] = <String, Object?>{'revision': 4};
-    final legacySettings = _MemorySettingsRepository();
-    legacySettings.settings = legacySettings.settings.copyWith(
-      general: legacySettings.settings.general.copyWith(
-        workspaceDirectory: '/legacy/worktrees',
-      ),
-    );
-    final migration = RuntimeStateMigration(
-      runtimeClient: client,
-      legacyRepositories: () async => RuntimeStateLegacyRepositories(
-        projectRepository: _MemoryProjectRepository(),
-        projectConfigRepository: _MemoryProjectConfigRepository(),
-        settingsRepository: legacySettings,
-        workbenchRepository: _MemoryWorkbenchRepository(),
-      ),
-      runtimeProjects: _MemoryProjectRepository(),
-      runtimeWorkbench: _MemoryWorkbenchRepository(),
-    );
-    await migration.ensureMigrated();
-    expect(
-      client.payloads['runtimeSettings.update']!.first,
-      containsPair('workspaceDirectory', '/legacy/worktrees'),
-    );
-    expect(
-      client.payloads['runtimeSettings.update']!.first,
-      containsPair('expectedRevision', 4),
-    );
-  });
+  test(
+    'RuntimeStateMigration seeds nonempty legacy root with Host revision',
+    () async {
+      final client = _FakeRuntimeHostClient()
+        ..responses['runtimeSettings.get'] = <String, Object?>{'revision': 4};
+      final legacySettings = _MemorySettingsRepository();
+      legacySettings.settings = legacySettings.settings.copyWith(
+        general: legacySettings.settings.general.copyWith(
+          workspaceDirectory: '/legacy/worktrees',
+        ),
+      );
+      final migration = RuntimeStateMigration(
+        runtimeClient: client,
+        legacyRepositories: () async => RuntimeStateLegacyRepositories(
+          projectRepository: _MemoryProjectRepository(),
+          projectConfigRepository: _MemoryProjectConfigRepository(),
+          settingsRepository: legacySettings,
+          workbenchRepository: _MemoryWorkbenchRepository(),
+        ),
+        runtimeProjects: _MemoryProjectRepository(),
+        runtimeWorkbench: _MemoryWorkbenchRepository(),
+      );
+      await migration.ensureMigrated();
+      expect(
+        client.payloads['runtimeSettings.update']!.first,
+        containsPair('workspaceDirectory', '/legacy/worktrees'),
+      );
+      expect(
+        client.payloads['runtimeSettings.update']!.first,
+        containsPair('expectedRevision', 4),
+      );
+    },
+  );
 }
 
 Map<String, Object?> _projectJson({required String id, required String name}) {

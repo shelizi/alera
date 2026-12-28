@@ -72,7 +72,7 @@ impl Workbench {
             .on_click(cx.listener(|view, _, _, cx| view.check_native_updates(cx))));
         native_settings_row::setting_row(tr(locale, "Updates"), status, native_settings_row::WIDE_CONTROL_WIDTH, actions)
             .child(div().flex().items_center().gap_2()
-                .child(native_settings_row::setting_note(state.installed.label()).flex_1())
+                .child(native_settings_row::setting_note(tr_message(locale, &state.installed.label())).flex_1())
                 .child(native_components::compact_action("native-updates-releases", tr(locale, "GitHub Releases"), true)
                     .on_click(cx.listener(|_, _, _, cx| cx.open_url(native_updates::RELEASES_PAGE))))
                 .child(native_components::compact_action("native-updates-previews", tr(locale, "Preview Builds"), true)

@@ -664,6 +664,7 @@ impl Workbench {
         &mut self, index: usize, row: &PreparedGitGraphRow, lane_count: usize,
         geometry:GraphRowGeometry, interactive:bool, cx: &mut Context<Self>,
     ) -> gpui::AnyElement {
+        let locale = self.settings_menu_locale;
         let oid = row.commit.oid.clone();
         let menu_subject = row.commit.subject.clone();
         let menu_oid = oid.clone();
@@ -711,7 +712,7 @@ impl Workbench {
             .child(div().flex_1().min_w_0().flex().items_center().gap_1().overflow_hidden()
                 .when(cfg!(all(feature="workbench-graph-smoke",debug_assertions)) && std::env::var("ALERA_GPUI_WORKBENCH_GRAPH_SMOKE").as_deref()==Ok("1"),
                     |column|column.relative().child(probe_commit_column(format!("column:{oid}"))))
-                .when(geometry.anchor_chip(is_anchor),|item|item.child(native_components::status_tag("Base",ELEVATED,TEXT)))
+                .when(geometry.anchor_chip(is_anchor),|item|item.child(native_components::status_tag(tr(locale, "Base"),ELEVATED,TEXT)))
                 .children(badges)
                 .when_some(overflow,|item,button|item.child(button))
                 .when(!interactive && hidden_labels>0,|item|item.child(Button::new(("git-center-ref-overflow",index)).small().ghost().w(px(REF_OVERFLOW_WIDTH)).h(px(22.)).p_0().flex_shrink_0().label(format!("+{hidden_labels}")).disabled(true)))

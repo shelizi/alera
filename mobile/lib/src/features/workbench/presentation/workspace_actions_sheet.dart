@@ -1,3 +1,4 @@
+import 'package:alera_mobile/src/features/runtime/domain/workspace_branch_removal.dart';
 import 'package:alera_mobile/src/app/localization/mobile_localizations.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/section_picker_sheet.dart';
 import 'package:alera_mobile/src/design_system/layout/alera_confirm_dialog.dart';
@@ -9,6 +10,7 @@ import 'package:alera_mobile/src/features/runtime/domain/runtime_client_surfaces
 import 'package:alera_mobile/src/features/workbench/application/workspace_list_controller.dart';
 import 'package:alera_mobile/src/features/workbench/application/workspace_listing_tree.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/delete_workspace_dialog.dart';
+import 'package:alera_mobile/src/features/workbench/presentation/workspace_removal_error_text.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/parent_picker_sheet.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/sleep_workspace_dialog.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_tags_sheet.dart';
@@ -401,7 +403,7 @@ Future<void> showWorkspaceActionsSheet(
         SnackBar(
           content: MobileText(
             'Workspace action failed: {error}',
-            values: {'error': error},
+            values: {'error': workspaceRemovalErrorText(context, error)},
           ),
         ),
       );
@@ -518,26 +520,46 @@ Future<void> _confirmAndDelete(
   if (!context.mounted) {
     return;
   }
-  final decision = data.confirmWorkspaceRemoval
+  // Without the question there is no choice either, so the branch stays.
+  final deleteBranch = data.confirmWorkspaceRemoval
       ? await showDeleteWorkspaceDialog(
           context,
           workspace: workspace,
           cascadeCount: cascadeCount,
+          offersBranchRemoval: data.supportsBranchRemoval,
         )
-      : DeleteWorkspaceDecision(deleteBranch: !workspace.reusesExistingBranch);
-  if (decision == null || !context.mounted) {
+      : false;
+  if (deleteBranch == null || !context.mounted) {
     return;
   }
   final messenger = ScaffoldMessenger.of(context);
-  messenger.showSnackBar(
-    SnackBar(
-      content: MobileText('Removing {name}', values: {'name': workspace.name}),
-    ),
-  );
-  await controller.deleteWorkspace(
-    workspace.id,
-    deleteBranch: decision.deleteBranch,
-  );
+  String? confirmedTip;
+  while (true) {
+    messenger.showSnackBar(
+      SnackBar(
+        content: MobileText(
+          'Removing {name}',
+          values: {'name': workspace.name},
+        ),
+      ),
+    );
+    try {
+      await controller.deleteWorkspace(
+        workspace,
+        branchRemoval: deleteBranch
+            ? WorkspaceBranchRemoval(confirmedUnmergedTip: confirmedTip)
+            : null,
+      );
+      break;
+    } on WorkspaceBranchNotMergedException catch (unmerged) {
+      messenger.hideCurrentSnackBar();
+      if (!context.mounted ||
+          !await confirmUnmergedBranchRemoval(context, unmerged)) {
+        return;
+      }
+      confirmedTip = unmerged.tip;
+    }
+  }
   messenger.showSnackBar(
     SnackBar(
       content: MobileText('Removed {name}', values: {'name': workspace.name}),

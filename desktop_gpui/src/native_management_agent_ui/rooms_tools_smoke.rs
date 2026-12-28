@@ -645,8 +645,60 @@ fn search_step(
         4 => {
             panel.take_found(None, true);
             check(panel.rooms.search.found.is_some(), "a failure drops what was found");
-            panel.go_to_message("m1".into(), cx);
+            // The last message, so that others come in right below it.
+            let last = panel.rooms.page.messages.last().unwrap().clone();
+            panel.open_message(&last, cx);
             check(panel.room_panel() == RoomPanel::Messages, "the message stays covered");
+            check(panel.rooms.relations.is_none(), "a result opens what belongs to it");
+            check(panel.rooms.marked.as_ref() == Some(&last.id), "the message is not marked");
+            check(!panel.rooms.rows.is_following_tail(), "the end is followed");
+        }
+        5 => {
+            let last = panel.rooms.stays.borrow().clone();
+            let last = last.expect("nothing keeps the message in view");
+            let mut page = panel.rooms.page.clone();
+            let mut newer = page.message(&last).unwrap().clone();
+            newer.text = "A new line\n\n".repeat(60);
+            newer.id = "newer".into();
+            newer.sequence += 1;
+            page.messages.push(newer);
+            panel.show_page(page);
+        }
+        6 => {
+            let rows = &panel.rooms.rows;
+            let last = panel.rooms.stays.borrow().clone().unwrap_or_default();
+            let at = panel.rooms.page.messages.iter().position(|message| message.id == last);
+            let there = at.and_then(|at| rows.bounds_for_item(at));
+            check(
+                there.is_some_and(|row| row.top() >= rows.viewport_bounds().top()
+                    && row.top() < rows.viewport_bounds().bottom()),
+                "new messages push the message away",
+            );
+            panel.open_room_search(window, cx);
+            check(
+                panel.rooms.search.found.is_some() && panel.rooms.search.query.text == "log",
+                "the search starts anew",
+            );
+            // It is hidden by the project that is shown, and older than what is loaded.
+            let mut far = panel.rooms.page.messages[0].clone();
+            far.id = "far".into();
+            far.sequence = -1;
+            far.project_id = "q".into();
+            panel.open_room(Some("p".into()), cx);
+            panel.open_message(&far, cx);
+            check(panel.shows_all_projects(), "the project still hides the message");
+            panel.rooms.loaded = true;
+            panel.seek_message(cx);
+            check(panel.seek_note(cx).is_none(), "a missing message is looked for forever");
+            check(panel.rooms.error.is_some(), "nothing says that it is missing");
+            // A link in an answer, to a message that is shown and to another.
+            let shown = panel.rooms.page.messages.first().map(|message| message.id.clone());
+            if let Some(id) = shown {
+                panel.open_message_link(&id, cx);
+                check(panel.rooms.marked.as_ref() == Some(&id), "a link leads nowhere");
+            }
+            panel.open_message_link("elsewhere", cx);
+            check(panel.seek_note(cx).is_some(), "a link to an old message does nothing");
         }
         _ => {}
     });
@@ -658,7 +710,78 @@ fn search_step(
 #[test]
 #[ignore = "requires Windows GPUI; run alone with kit-interaction-smoke"]
 fn native_room_search_hidden_window() {
-    run_steps("room-search", 5, view("ready"), transcript(), search_step);
+    run_steps("room-search", 7, view("ready"), transcript(), search_step);
+}
+
+fn projects_step(
+    step: usize,
+    page: &Entity<NativeManagementPanel>,
+    window: &mut Window,
+    cx: &mut gpui::App,
+) -> Vec<&'static str> {
+    use rooms_projects::ProjectList;
+    let mut failures = Vec::new();
+    let mut check = |ok: bool, name: &'static str| {
+        if !ok {
+            failures.push(name);
+        }
+    };
+    let press = |window: &mut Window, keys: &[&'static str], cx: &mut gpui::App| {
+        for key in keys {
+            window.dispatch_keystroke(gpui::Keystroke::parse(key).unwrap(), cx);
+        }
+    };
+    let shown = |cx: &gpui::App| page.read(cx).rooms.open.clone().unwrap_or_default();
+    let listed = |cx: &gpui::App| page.read(cx).rooms.projects.open;
+    match step {
+        0 => page.update(cx, |panel, cx| {
+            show_room(panel, json!({"workers":[],"features":["search"]}), cx);
+            panel.open_projects(ProjectList::Room, true, window, cx);
+        }),
+        // Typing reaches the field without a click.
+        1 => press(window, &["s", "i"], cx),
+        2 => {
+            let query = |cx: &gpui::App| {
+                let input = page.read(cx).rooms.projects.input.clone();
+                input.map(|input| input.read(cx).query().to_owned())
+            };
+            check(query(cx).as_deref() == Some("si"), "the field is not ready for typing");
+            press(window, &["enter"], cx);
+            check(shown(cx) == "q", "Enter does not take what was found");
+            check(listed(cx).is_none(), "the list stays open");
+        }
+        3 => page.update(cx, |panel, cx| {
+            panel.open_projects(ProjectList::Room, true, window, cx);
+        }),
+        // From the chosen one, the second project, up to the first.
+        4 => {
+            press(window, &["up", "enter"], cx);
+            check(shown(cx) == "p", "the arrow keys do not move");
+            page.update(cx, |panel, cx| panel.open_room_search(window, cx));
+        }
+        5 => page.update(cx, |panel, cx| {
+            panel.open_projects(ProjectList::Search, true, window, cx);
+        }),
+        6 => {
+            press(window, &["escape"], cx);
+            check(listed(cx).is_none(), "Escape leaves the list open");
+            let panel = page.read(cx);
+            check(
+                panel.room_panel() == rooms_board::RoomPanel::Search,
+                "Escape closes more than the list",
+            );
+        }
+        _ => {}
+    }
+    page.update(cx, |_, cx| cx.notify());
+    window.draw(cx).clear(cx);
+    failures
+}
+
+#[test]
+#[ignore = "requires Windows GPUI; run alone with kit-interaction-smoke"]
+fn native_room_projects_hidden_window() {
+    run_steps("room-projects", 7, view("ready"), transcript(), projects_step);
 }
 
 fn approval_step(

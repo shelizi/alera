@@ -139,12 +139,13 @@ impl Workbench {
     }
 
     fn browse_workspace_directory(&mut self, cx: &mut Context<Self>) {
+        let locale = self.settings_menu_locale;
         let state = &mut self.workspace_directory_ui;
         if state.busy || state.picking || state.observed.is_none() { return; }
         state.picking = true;
         let selection = cx.prompt_for_paths(PathPromptOptions {
             files: false, directories: true, multiple: false,
-            prompt: Some("Use as workspace directory".into()),
+            prompt: Some(tr(locale, "Use as workspace directory").into()),
         });
         cx.notify();
         cx.spawn(async move |owner, cx| {
@@ -202,7 +203,7 @@ impl Workbench {
                     native_components::action_button("workspace-directory-save", tr(locale, "Save"), true, false)
                         .disabled(!ready)
                         .on_click(cx.listener(|view, _, window, cx| view.save_workspace_directory(false, window, cx)))))))
-            .when(!state.status.is_empty(), |panel| panel.child(native_settings_row::setting_note(tr(locale, &state.status))))
+            .when(!state.status.is_empty(), |panel| panel.child(native_settings_row::setting_note(tr_message(locale, &state.status))))
             .into_any_element()
     }
 }

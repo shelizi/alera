@@ -4,7 +4,7 @@ use serde_json::{json, Value};
 use crate::hosted_review_retention;
 use crate::managed_workspace::{
     remove_managed_workspace, switch_observed_managed_workspace_branch, validate_managed_workspace_removal,
-    ManagedWorkspaceRemoveRequest, ManagedWorkspaceSwitchBranchRequest, ObservedWorkspaceBranch,
+    ManagedWorkspaceRemoveRequest, ManagedWorkspaceSwitchBranchRequest, ObservedWorkspaceBranch, UnmergedBranch,
 };
 use crate::terminal_host::host_error::{HostError, HostResult};
 
@@ -448,6 +448,17 @@ async fn workspace_ids_for_project(
 }
 
 fn managed_workspace_removal_error(error: anyhow::Error) -> HostError {
+    if let Some(unmerged) = error.downcast_ref::<UnmergedBranch>() {
+        return HostError::conflict(
+            "workspaceBranchNotMerged",
+            unmerged.to_string(),
+            json!({
+                "branch": unmerged.branch,
+                "tip": unmerged.tip,
+                "commits": unmerged.commits,
+            }),
+        );
+    }
     // Anyhow's normal Display hides the underlying Git/filesystem failure.
     HostError::state(format!("{error:#}"))
 }

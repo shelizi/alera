@@ -1,0 +1,86 @@
+_version: 2
+"Sleep Workspace?":
+  en: "Sleep Workspace?"
+  zh-TW: "要讓工作區休眠嗎？"
+  zh-CN: "要让工作区休眠吗？"
+  ja: "ワークスペースをスリープしますか？"
+"Sleep Project?":
+  en: "Sleep Project?"
+  zh-TW: "要讓專案休眠嗎？"
+  zh-CN: "要让项目休眠吗？"
+  ja: "プロジェクトをスリープしますか？"
+"Sleep":
+  en: "Sleep"
+  zh-TW: "休眠"
+  zh-CN: "休眠"
+  ja: "スリープ"
+"Sleep All":
+  en: "Sleep All"
+  zh-TW: "全部休眠"
+  zh-CN: "全部休眠"
+  ja: "すべてスリープ"
+"This closes all tabs and terminal sessions for \"{name}\". The workspace, branch, and files will be preserved.":
+  en: "This closes all tabs and terminal sessions for \"{name}\". The workspace, branch, and files will be preserved."
+  zh-TW: "這會關閉「{name}」的所有分頁與終端機工作階段。工作區、分支與檔案會保留。"
+  zh-CN: "这会关闭“{name}”的所有标签页与终端会话。工作区、分支与文件会保留。"
+  ja: "「{name}」のタブとターミナルセッションをすべて閉じます。ワークスペース、ブランチ、ファイルは保持されます。"
+"This closes all tabs and terminal sessions in all {workspaces} workspaces of \"{name}\". Worktrees, branches, and files will be preserved.":
+  en: "This closes all tabs and terminal sessions in all {workspaces} workspaces of \"{name}\". Worktrees, branches, and files will be preserved."
+  zh-TW: "這會關閉「{name}」全部 {workspaces} 個工作區中的分頁與終端機工作階段。Worktree、分支與檔案會保留。"
+  zh-CN: "这会关闭“{name}”中全部 {workspaces} 个工作区的标签页与终端会话。Worktree、分支与文件会保留。"
+  ja: "「{name}」にある {workspaces} 個のワークスペースのタブとターミナルセッションをすべて閉じます。Worktree、ブランチ、ファイルは保持されます。"
+"Tabs to close: {count}":
+  en: "Tabs to close: {count}"
+  zh-TW: "會關閉的分頁：{count} 個"
+  zh-CN: "会关闭的标签页：{count} 个"
+  ja: "閉じるタブ: {count} 個"
+"Agents to end: {count}":
+  en: "Agents to end: {count}"
+  zh-TW: "會結束的 Agent：{count} 個"
+  zh-CN: "会结束的 Agent：{count} 个"
+  ja: "終了する Agent: {count} 個"
+"No Agent is running here.":
+  en: "No Agent is running here."
+  zh-TW: "這裡沒有執行中的 Agent。"
+  zh-CN: "这里没有运行中的 Agent。"
+  ja: "ここで実行中の Agent はありません。"
+"{count} more":
+  en: "{count} more"
+  zh-TW: "還有 {count} 個"
+  zh-CN: "还有 {count} 个"
+  ja: "他 {count} 個"
+"Files open in the editor stay open.":
+  en: "Files open in the editor stay open."
+  zh-TW: "編輯器中開啟的檔案不會關閉。"
+  zh-CN: "编辑器中打开的文件不会关闭。"
+  ja: "エディターで開いているファイルは閉じません。"
+"Workspace slept":
+  en: "Workspace slept"
+  zh-TW: "工作區已休眠"
+  zh-CN: "工作区已休眠"
+  ja: "ワークスペースをスリープしました"
+"Project slept":
+  en: "Project slept"
+  zh-TW: "專案已休眠"
+  zh-CN: "项目已休眠"
+  ja: "プロジェクトをスリープしました"
+"Could not sleep workspace":
+  en: "Could not sleep workspace"
+  zh-TW: "無法讓工作區休眠"
+  zh-CN: "无法让工作区休眠"
+  ja: "ワークスペースをスリープできませんでした"
+"Could not sleep project":
+  en: "Could not sleep project"
+  zh-TW: "無法讓專案休眠"
+  zh-CN: "无法让项目休眠"
+  ja: "プロジェクトをスリープできませんでした"
+"Another Worktree operation is already running":
+  en: "Another Worktree operation is already running"
+  zh-TW: "另一個 Worktree 作業正在執行"
+  zh-CN: "另一个 Worktree 操作正在运行"
+  ja: "別の Worktree 操作を実行中です"
+"Alera CLI unavailable":
+  en: "Alera CLI unavailable"
+  zh-TW: "無法使用 Alera CLI"
+  zh-CN: "无法使用 Alera CLI"
+  ja: "Alera CLI を利用できません"

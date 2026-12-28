@@ -740,11 +740,33 @@ const workbenchStrings = <String, List<String>>{
     '要删除尚未合并的分支吗？',
     '未マージのブランチを削除しますか？',
   ],
-  'The branch {branch} has commits that are not merged. Deleting it can lose them.':
+  'Commits of the branch {branch} that are neither in the default branch nor pushed: {count}. They are lost when it is deleted.':
       [
-        '分支 {branch} 有尚未合併的提交，刪除後可能會遺失。',
-        '分支 {branch} 有尚未合并的提交，删除后可能会丢失。',
-        'ブランチ {branch} には未マージのコミットがあります。削除すると失われる可能性があります。',
+        '分支 {branch} 有 {count} 個提交尚未合併到預設分支，也沒有推送。刪除分支後會遺失這些內容。',
+        '分支 {branch} 有 {count} 个提交尚未合并到默认分支，也没有推送。删除分支后会丢失这些内容。',
+        'ブランチ {branch} には、デフォルトブランチに未マージで、プッシュもされていないコミットが {count} 件あります。削除すると失われます。',
       ],
+  'It is not known whether the branch {branch} is merged. Commits that exist only there are lost when it is deleted.':
+      [
+        '無法判斷分支 {branch} 是否已合併。只存在於這個分支的提交會在刪除後遺失。',
+        '无法判断分支 {branch} 是否已合并。只存在于这个分支的提交会在删除后丢失。',
+        'ブランチ {branch} がマージ済みか判断できません。このブランチにしかないコミットは、削除すると失われます。',
+      ],
+  'Nothing was closed or deleted yet.': [
+    '目前還沒有關閉或刪除任何內容。',
+    '目前还没有关闭或删除任何内容。',
+    'まだ何も閉じたり削除したりしていません。',
+  ],
+  'Remove with Branch': ['連同分支移除', '连同分支移除', 'ブランチごと削除'],
+  'The local branch {branch} is deleted too. Branches on a remote are kept.': [
+    '本機分支 {branch} 也會刪除，遠端的分支會保留。',
+    '本地分支 {branch} 也会删除，远端的分支会保留。',
+    'ローカルブランチ {branch} も削除されます。リモートのブランチは残ります。',
+  ],
+  'This branch was not created together with the workspace.': [
+    '這個分支不是隨工作區一起建立的。',
+    '这个分支不是随工作区一起创建的。',
+    'このブランチはワークスペースと一緒に作成されたものではありません。',
+  ],
   'Also Delete the Local Branch': ['同時刪除本機分支', '同时删除本地分支', 'ローカルブランチも削除'],
 };

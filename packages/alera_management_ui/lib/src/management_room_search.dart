@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 
 import 'management_bot_labels.dart';
 import 'management_localizations.dart';
+import 'management_project_filter.dart';
 import 'management_room_board.dart';
 import 'management_room_message_line.dart';
 import 'management_rooms_controller.dart';
@@ -19,6 +20,12 @@ class ManagementRoomSearchState {
   String? project;
   _Time time = _Time.any;
   DateTimeRange? dates;
+
+  /// What was found, for which question, and how far it was read.
+  List<ManagementRoomMessage>? found;
+  bool hasMore = false;
+  Object? asked;
+  double offset = 0;
 
   void dispose() => text.dispose();
 }
@@ -56,8 +63,9 @@ class ManagementRoomSearch extends StatefulWidget {
 }
 
 class _ManagementRoomSearchState extends State<ManagementRoomSearch> {
-  List<ManagementRoomMessage>? _found;
-  bool _hasMore = false;
+  late final ScrollController _results = ScrollController(
+    initialScrollOffset: _state.offset,
+  )..addListener(() => _state.offset = _results.offset);
   bool _failed = false;
   bool _loading = false;
 
@@ -71,12 +79,16 @@ class _ManagementRoomSearchState extends State<ManagementRoomSearch> {
   @override
   void initState() {
     super.initState();
-    unawaited(_search());
+    // Whoever comes back from a result goes on with the others.
+    if (_state.found == null || _state.asked != _question) {
+      unawaited(_search());
+    }
   }
 
   @override
   void dispose() {
     _typing?.cancel();
+    _results.dispose();
     super.dispose();
   }
 
@@ -99,6 +111,9 @@ class _ManagementRoomSearchState extends State<ManagementRoomSearch> {
     };
   }
 
+  Object get _question =>
+      (_text, _state.author, _state.project, _range.$1, _range.$2);
+
   void _typed(String _) {
     _typing?.cancel();
     _typing = Timer(const Duration(milliseconds: 250), _search);
@@ -115,12 +130,15 @@ class _ManagementRoomSearchState extends State<ManagementRoomSearch> {
         from == null &&
         until == null) {
       setState(() {
-        _found = null;
-        _failed = _loading = _hasMore = false;
+        _state
+          ..found = null
+          ..hasMore = false;
+        _failed = _loading = false;
       });
       return;
     }
-    final before = more ? _found?.firstOrNull?.sequence : null;
+    final before = more ? _state.found?.firstOrNull?.sequence : null;
+    final question = _question;
     setState(() => _loading = true);
     ManagementRoomPage? page;
     try {
@@ -140,12 +158,15 @@ class _ManagementRoomSearchState extends State<ManagementRoomSearch> {
       _loading = false;
       _failed = page == null;
       if (page != null) {
-        _hasMore = page.hasMore;
-        _found = [...page.messages, if (before != null) ...?_found];
+        _state
+          ..hasMore = page.hasMore
+          ..asked = question
+          ..found = [...page.messages, if (before != null) ...?_state.found];
       } else if (!more) {
-        _found = null;
+        _state.found = null;
       }
     });
+    if (!more && _results.hasClients) _results.jumpTo(0);
   }
 
   Future<void> _chooseTime(_Time time) async {
@@ -171,7 +192,7 @@ class _ManagementRoomSearchState extends State<ManagementRoomSearch> {
       color: theme.colorScheme.onSurfaceVariant,
     );
     final rooms = widget.rooms;
-    final found = _found;
+    final found = _state.found;
     final local = MaterialLocalizations.of(context);
     final agents = {
       for (final worker in rooms.knownWorkers)
@@ -216,7 +237,7 @@ class _ManagementRoomSearchState extends State<ManagementRoomSearch> {
             child: TextField(
               key: const Key('management-room-search'),
               controller: _state.text,
-              autofocus: true,
+              autofocus: !widget.touch || _state.found == null,
               textInputAction: TextInputAction.search,
               onChanged: _typed,
               onSubmitted: (_) => _search(),
@@ -244,18 +265,23 @@ class _ManagementRoomSearchState extends State<ManagementRoomSearch> {
                   unawaited(_search());
                 },
               ),
-              _filter<String?>(
-                'project',
-                Icons.tag,
-                [
-                  (managementText(context, 'All Projects'), null),
-                  for (final room in rooms.rooms) (room.name, room.projectId),
+              ManagementProjectFilter(
+                key: const ValueKey('management-room-search-project'),
+                projects: [
+                  for (final room in rooms.rooms)
+                    (id: room.projectId, name: room.name, unread: 0),
                 ],
-                _state.project,
-                (project) {
-                  _state.project = project;
+                chosen: _state.project ?? '',
+                touch: widget.touch,
+                onChosen: (project) {
+                  _state.project = project.isEmpty ? null : project;
                   unawaited(_search());
                 },
+                child: _button(
+                  Icons.tag,
+                  rooms.ofProject(_state.project)?.name ??
+                      managementText(context, 'All Projects'),
+                ),
               ),
               _filter<_Time>(
                 'time',
@@ -295,8 +321,9 @@ class _ManagementRoomSearchState extends State<ManagementRoomSearch> {
                 )
               : ListView.separated(
                   key: const Key('management-room-search-results'),
+                  controller: _results,
                   padding: const EdgeInsets.fromLTRB(12, 4, 12, 12),
-                  itemCount: found.length + (_hasMore || _failed ? 1 : 0),
+                  itemCount: found.length + (_state.hasMore || _failed ? 1 : 0),
                   separatorBuilder: (_, _) => const SizedBox(height: 4),
                   itemBuilder: (context, index) {
                     if (index == found.length) {
@@ -334,7 +361,6 @@ class _ManagementRoomSearchState extends State<ManagementRoomSearch> {
     ValueChanged<T> onChosen, {
     String? shown,
   }) {
-    final theme = Theme.of(context);
     final label =
         shown ??
         choices.where((choice) => choice.$2 == chosen).firstOrNull?.$1 ??
@@ -352,27 +378,32 @@ class _ManagementRoomSearchState extends State<ManagementRoomSearch> {
             child: Text(name),
           ),
       ],
-      child: Padding(
-        padding: EdgeInsets.symmetric(
-          horizontal: 6,
-          vertical: widget.touch ? 12 : 6,
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(icon, size: 14, color: theme.colorScheme.onSurfaceVariant),
-            const SizedBox(width: 4),
-            ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 140),
-              child: Text(
-                label,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: theme.textTheme.bodySmall,
-              ),
+      child: _button(icon, label),
+    );
+  }
+
+  Widget _button(IconData icon, String label) {
+    final theme = Theme.of(context);
+    return Padding(
+      padding: EdgeInsets.symmetric(
+        horizontal: 6,
+        vertical: widget.touch ? 12 : 6,
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, size: 14, color: theme.colorScheme.onSurfaceVariant),
+          const SizedBox(width: 4),
+          ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 140),
+            child: Text(
+              label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: theme.textTheme.bodySmall,
             ),
-          ],
-        ),
+          ),
+        ],
       ),
     );
   }

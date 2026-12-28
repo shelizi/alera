@@ -489,7 +489,7 @@ impl Workbench {
                                 let owner = cx.entity().downgrade();
                                 let picker = list_picker.clone();
                                 let expected_query = raw.clone();
-                                native_compared_file_ui::compared_file_picker_row(index, file, selected == Some(index), move |choice, window, cx| {
+                                native_compared_file_ui::compared_file_picker_row(ui_locale(cx), index, file, selected == Some(index), move |choice, window, cx| {
                                     let _ = owner.update(cx, |view, cx| {
                                         if picker.status.get()==expected_status { view.choose_committed_picker_file(&picker, &expected_query, index, choice, window, cx); }
                                     });
@@ -690,7 +690,7 @@ impl Workbench {
                     .map(|(index, file)| {
                         let row_snapshot = snapshot.clone();
                         let owner = cx.entity().downgrade();
-                        compared_file_row(index, file, !show_all && selected_index == Some(index), center,
+                        compared_file_row(ui_locale(cx), index, file, !show_all && selected_index == Some(index), center,
                             move |action, _, cx| {
                                 let _ = owner.update(cx, |view, cx| {
                                     if !view.compared_file_snapshot_is_current(generation, &row_snapshot, center, index) {
@@ -895,14 +895,14 @@ impl Workbench {
                             .truncate()
                             .text_xs()
                             .text_color(rgb(TEXT))
-                            .child(summary),
+                            .child(tr_message(locale, &summary)),
                     )
                     .when_some(selected_branch, |row, branch| {
                         row.child(
                             icon_button(
                                 "git-center-compare-reverse",
                                 UiIcon::History,
-                                "Reverse committed branch tips and Diff additions/deletions",
+                                tr(locale, "Reverse committed branch tips and Diff additions/deletions"),
                                 false,
                             ).h(px(24.))
                             .on_click(cx.listener(
@@ -928,7 +928,7 @@ impl Workbench {
                         icon_button(
                             "git-center-compare-close",
                             UiIcon::Close,
-                            "Close Git Graph comparison (does not change Git or Editor state)",
+                            tr(locale, "Close Git Graph comparison (does not change Git or Editor state)"),
                             false,
                         ).h(px(24.))
                         .on_click(cx.listener(|this, _, _, cx| {

@@ -131,7 +131,7 @@ impl Workbench {
                         && monitor::new_failure(before.get(&path), &observation) {
                         if let Some(summary) = observation.summary.as_ref() {
                             if delivered.insert((summary.url.clone(),summary.sha.clone()))
-                                && view.agent_windows_toast.show_pr_failure(summary).is_err() {
+                                && view.agent_windows_toast.show_pr_failure(view.settings_menu_locale, summary).is_err() {
                                 notification_failed = true;
                             }
                         }
@@ -192,7 +192,7 @@ impl Workbench {
             .when(notifications && !cfg!(windows), |row| row.child(native_settings_row::setting_note(
                 tr(locale, "Available on Windows only."))))
             .when(!notifications && !self.pull_request_ui.status.is_empty(), |row| row.child(
-                native_settings_row::setting_note(tr(locale, &self.pull_request_ui.status))))
+                native_settings_row::setting_note(tr_message(locale, &self.pull_request_ui.status))))
             .into_any_element()
     }
 
@@ -494,7 +494,7 @@ impl Workbench {
                                 .flex()
                                 .flex_col()
                                 .gap_2()
-                                .child(div().text_xs().text_color(rgb(MUTED)).child(message))
+                                .child(div().text_xs().text_color(rgb(MUTED)).child(tr_message(locale, &message)))
                                 .when(browser_url.is_some(), |box_div| {
                                     box_div.child(
                                         native_components::action_button(

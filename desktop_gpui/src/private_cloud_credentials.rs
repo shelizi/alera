@@ -1,6 +1,7 @@
 //! OS-managed secure input. No editable password field or its undo history
 //! enters GPUI state. This prompt is only opened by an explicit user action.
 use super::Window;
+use alera_gpui_desktop::native_i18n::{tr, tr_message, UiLocale};
 use std::io;
 
 pub(super) struct LocalCredentials {
@@ -23,7 +24,7 @@ impl Drop for LocalCredentials {
 }
 
 #[cfg(windows)]
-pub(super) fn prompt(window: &Window, origin: &str) -> io::Result<Option<LocalCredentials>> {
+pub(super) fn prompt(locale: UiLocale, window: &Window, origin: &str) -> io::Result<Option<LocalCredentials>> {
     use raw_window_handle::{HasWindowHandle, RawWindowHandle};
     use std::{ffi::c_void, ptr::null_mut};
 
@@ -78,10 +79,10 @@ pub(super) fn prompt(window: &Window, origin: &str) -> io::Result<Option<LocalCr
     let RawWindowHandle::Win32(handle) = handle.as_raw() else {
         return Err(io::Error::other("Native window unavailable"));
     };
-    let caption = wide("Alera private cloud sign-in");
-    let message = wide(&format!(
+    let caption = wide(&tr(locale, "Alera private cloud sign-in"));
+    let message = wide(&tr_message(locale, &format!(
         "Sign in with the local account created by your server administrator.\nServer: {origin}"
-    ));
+    )));
     let target = wide(&format!("Alera private cloud {origin}"));
     let info = CredUiInfo {
         size: std::mem::size_of::<CredUiInfo>() as u32,

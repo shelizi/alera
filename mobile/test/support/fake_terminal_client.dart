@@ -440,6 +440,7 @@ class FakeTerminalClient
   Future<void> removeManagedWorkspace(
     String workspaceId, {
     bool? deleteBranch,
+    String? expectedCleanPath,
   }) async {
     calls.add('removeWorkspace $workspaceId $deleteBranch');
   }

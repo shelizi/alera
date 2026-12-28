@@ -220,9 +220,9 @@ extension WorkbenchCatalogOwnerProjects on WorkbenchCatalogOwner {
   Future<void> deleteWorkspace({
     required Project project,
     required Workspace workspace,
-    bool deleteBranch = true,
     String? activeWorkspaceId,
     bool allowExternalWorktreeRemoval = false,
+    WorkspaceBranchRemoval? branchRemoval,
   }) async {
     try {
       final workspaceTabs = _host.readState().tabsFor(workspace.id);
@@ -231,9 +231,9 @@ extension WorkbenchCatalogOwnerProjects on WorkbenchCatalogOwner {
         () => _host.workspaceService.removeWorkspace(
           project: project,
           workspace: workspace,
-          deleteBranch: deleteBranch,
           activeWorkspaceId: activeWorkspaceId,
           allowExternalWorktreeRemoval: allowExternalWorktreeRemoval,
+          branchRemoval: branchRemoval,
         ),
       );
       // The managed runtime has already stopped the process trees. Preserve the
@@ -249,6 +249,9 @@ extension WorkbenchCatalogOwnerProjects on WorkbenchCatalogOwner {
         fallbackWorkspacePath: project.repoPath,
       );
       _host.emitState(_host.readState().copyWith(error: null));
+    } on WorkspaceBranchNotMergedException {
+      // A question for the user and not a failure.
+      rethrow;
     } catch (error) {
       _host.emitState(_host.readState().copyWith(error: error.toString()));
       rethrow;

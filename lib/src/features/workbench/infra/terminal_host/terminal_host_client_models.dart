@@ -387,6 +387,7 @@ const Set<String> runtimeHostEventNames = <String>{
   'projectsChanged',
   'workspacesChanged',
   'workspaceTabsChanged',
+  'workspaceRemovalProgress',
   'workspaceTagsChanged',
   'workspaceRelationsChanged',
   'runtimeSettingsChanged',

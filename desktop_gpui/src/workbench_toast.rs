@@ -194,7 +194,7 @@ mod tests {
             assert_eq!(status_tone(error), Some(ToastTone::Error), "{error}");
         }
         for success in [
-            "Pushed topic to origin", "Switched to branch topic", "Project added to saved projects", "Clean managed Worktree removed (Git branch kept)",
+            "Pushed topic to origin", "Switched to branch topic", "Project added to saved projects", "Worktree folder removed; its branch is kept",
             "Restored 2 tracked file(s) from index; staged changes preserved", "Workspace created and opened in external editor",
         ] {
             assert_eq!(status_tone(success), Some(ToastTone::Success), "{success}");

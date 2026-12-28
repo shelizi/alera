@@ -9,8 +9,7 @@ Future<bool?> askWorkspaceRemoval(
   BuildContext context, {
   required WorkspaceSummary workspace,
 
-  /// Whether the Host can delete the branch only when that loses no commits,
-  /// or after a second question.
+  /// Whether the Host asks again before commits are lost.
   required bool canDeleteBranch,
   required bool hasChildren,
 }) => showDialog<bool>(
@@ -22,17 +21,24 @@ Future<bool?> askWorkspaceRemoval(
   ),
 );
 
-/// The second question, for a branch with commits that no other branch has.
-Future<bool> confirmUnmergedBranch(BuildContext context, String branch) =>
-    confirmAction(
-      context,
-      title: 'Delete a Branch That Is Not Merged?',
-      message: context.tr(
-        'The branch {branch} has commits that are not merged. Deleting it can lose them.',
-        {'branch': branch},
-      ),
-      action: 'Delete Branch',
-    );
+/// The second question, for a branch with commits that are nowhere else.
+Future<bool> confirmUnmergedBranch(
+  BuildContext context,
+  WorkspaceBranchNotMergedException unmerged,
+) => confirmAction(
+  context,
+  title: 'Delete a Branch That Is Not Merged?',
+  message: [
+    context.tr(
+      unmerged.commits == null
+          ? 'It is not known whether the branch {branch} is merged. Commits that exist only there are lost when it is deleted.'
+          : 'Commits of the branch {branch} that are neither in the default branch nor pushed: {count}. They are lost when it is deleted.',
+      {'branch': unmerged.branch, 'count': unmerged.commits},
+    ),
+    context.tr('Nothing was closed or deleted yet.'),
+  ].join('\n'),
+  action: 'Remove with Branch',
+);
 
 class const _RemoveWorkspaceDialog({
   required final WorkspaceSummary workspace,
@@ -49,7 +55,10 @@ class _RemoveWorkspaceDialogState extends State<_RemoveWorkspaceDialog> {
   @override
   Widget build(BuildContext context) {
     final workspace = widget.workspace;
-    final branch = workspace.branch;
+    final branch = switch (workspace.branch) {
+      '' => null,
+      final branch => branch,
+    };
     return AlertDialog(
       title: Text(
         context.tr('Remove {workspace}?', {'workspace': workspace.name}),
@@ -65,10 +74,17 @@ class _RemoveWorkspaceDialogState extends State<_RemoveWorkspaceDialog> {
                 context.tr(
                   'Its folder and the files that Git ignores are permanently deleted from the Host.',
                 ),
-                if (branch != null && !_deleteBranch)
-                  context.tr('The branch {branch} is kept.', {
-                    'branch': branch,
-                  }),
+                if (branch != null)
+                  context.tr(
+                    _deleteBranch
+                        ? 'The local branch {branch} is deleted too. Branches on a remote are kept.'
+                        : 'The branch {branch} is kept.',
+                    {'branch': branch},
+                  ),
+                if (_deleteBranch && workspace.reusesExistingBranch)
+                  context.tr(
+                    'This branch was not created together with the workspace.',
+                  ),
                 context.tr(
                   'It cannot be removed while it has uncommitted changes.',
                 ),

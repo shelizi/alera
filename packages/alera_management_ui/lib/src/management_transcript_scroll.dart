@@ -36,6 +36,10 @@ class ManagementTranscriptScroll {
   bool restoring = false;
   bool userScrolling = false;
 
+  /// Someone was led to a row. Nothing leads away from it, not even the end
+  /// coming into view, before they scroll themselves.
+  bool stays = false;
+
   /// Counts what the reader did, so a late jump does not take them away.
   int _interaction = 0;
   int _search = 0;
@@ -60,7 +64,7 @@ class ManagementTranscriptScroll {
   bool get following => !restoring && followsEnd();
 
   void setFollowing(bool value) {
-    saveFollowsEnd(value);
+    saveFollowsEnd(value && !stays);
     updateJump();
   }
 
@@ -85,7 +89,7 @@ class ManagementTranscriptScroll {
   }
 
   void jumpToLatest() {
-    restoring = false;
+    restoring = stays = false;
     setFollowing(true);
     final pos = position;
     if (pos != null) pos.jumpTo(pos.maxScrollExtent);
@@ -154,6 +158,9 @@ class ManagementTranscriptScroll {
 
     step(3);
   }
+
+  /// Whether the row is built, so that its place is known.
+  bool knows(String id) => _box(id) != null;
 
   RenderBox? get _viewport {
     final box = position?.context.notificationContext?.findRenderObject();
@@ -308,7 +315,7 @@ class ManagementTranscriptScroll {
         notification is UserScrollNotification &&
             notification.direction != ScrollDirection.idle) {
       _interaction++;
-      restoring = false;
+      restoring = stays = false;
       return userScrolling = true;
     }
     return false;

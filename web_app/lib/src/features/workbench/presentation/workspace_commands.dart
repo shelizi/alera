@@ -298,9 +298,10 @@ class const WorkspaceCommands({
   /// The Host itself refuses to remove a workspace with uncommitted changes.
   static const _keepsUncommittedWork = 'workspaceRemovalRequiresCleanV1';
 
-  /// Deletes the folder of [workspace] and keeps its branch.
+  /// Deletes the folder of [workspace], and its branch only when the user
+  /// chose that.
   Future<void> remove(WorkspaceSummary workspace) async {
-    Future<void> remove() => _change(() async {
+    Future<void> remove() => _changeRemoval(() async {
       if (!client.runtimeCapabilities.contains(_keepsUncommittedWork)) {
         // An older Host deletes them, and does not look into archived ones.
         if (workspace.isArchived) {
@@ -327,12 +328,48 @@ class const WorkspaceCommands({
     final deleteBranch = await askWorkspaceRemoval(
       context,
       workspace: workspace,
-      // No Host offers this yet.
-      canDeleteBranch: false,
+      canDeleteBranch: client.supportsBranchRemoval,
       hasChildren: children > 0,
     );
-    if (deleteBranch != null && context.mounted) await remove();
+    if (deleteBranch == null || !context.mounted) return;
+    await (deleteBranch ? _removeWithBranch(workspace) : remove());
   }
+
+  Future<void> _removeWithBranch(WorkspaceSummary workspace) async {
+    WorkspaceBranchNotMergedException? unmerged;
+    Future<void> remove(String? confirmed) async {
+      unmerged = null;
+      try {
+        await client.removeManagedWorkspaceAndBranch(
+          workspace.id,
+          .new(confirmedUnmergedTip: confirmed),
+        );
+      } on WorkspaceBranchNotMergedException catch (question) {
+        unmerged = question;
+      }
+    }
+
+    await _changeRemoval(() => remove(null));
+    // Asked again when the branch moved on meanwhile.
+    while (true) {
+      final question = unmerged;
+      if (question == null || !context.mounted) return;
+      if (!await confirmUnmergedBranch(context, question)) return;
+      await _changeRemoval(() => remove(question.tip));
+    }
+  }
+
+  /// Explains in the language of the user why the Host refused.
+  Future<void> _changeRemoval(Future<void> Function() change) => _change(
+    () async {
+      try {
+        await change();
+      } on Object catch (error) {
+        if (!context.mounted) rethrow;
+        throw StateError(workspaceRemovalErrorText(context, errorText(error)));
+      }
+    },
+  );
 
   List<MenuEntry> menu(WorkspaceSummary workspace) {
     final shared = client.supportsWorkspaceSidebarParity && canChange;

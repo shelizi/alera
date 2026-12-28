@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:alera_management_ui/alera_management_ui.dart';
 import 'package:alera_mobile/src/app/app_navigation.dart';
 import 'package:alera_mobile/src/app/navigation/last_opened_location.dart';
+import 'package:alera_mobile/src/features/management_agent/presentation/mobile_bots_screen.dart';
 import 'package:alera_mobile/src/features/management_agent/presentation/mobile_management_agent_sheet.dart';
 import 'package:alera_mobile/src/features/management_agent/presentation/mobile_management_page.dart';
 import 'package:alera_mobile/src/features/runtime/domain/workspace_summary.dart';
@@ -98,7 +99,46 @@ class _TalkHost extends ChatHost {
   }
 }
 
+class _BotHost extends ChatHost {
+  @override
+  Set<String> get runtimeCapabilities => {
+    ...super.runtimeCapabilities,
+    mobileBotsCapability,
+  };
+}
+
 void main() {
+  testWidgets('a link in the chat of a Bot leads to the group chat', (
+    tester,
+  ) async {
+    final chat = _BotHost();
+    await openHost(tester, chat: chat);
+    final there = find.byKey(const Key('management-room-seeking'));
+    for (var visit = 0; visit < 2; visit++) {
+      await tester.tap(section('workspaces'));
+      await settle(tester);
+      await tester.tap(find.byKey(const Key('open-mobile-bots')));
+      await settle(tester);
+      expect(page.hitTestable(), findsNothing);
+      chat.asked.clear();
+      tester
+          .widget<MobileBotsScreen>(find.byType(MobileBotsScreen))
+          .onRoomMessage!(visit == 0 ? 'message-a' : 'gone');
+      await settle(tester);
+      await settle(tester);
+      expect(find.byType(MobileBotsScreen), findsNothing);
+      expect(find.text('Done a').hitTestable(), findsOneWidget);
+      expect(there, findsNothing);
+      // One that is not there is asked for.
+      expect(chat.asked.contains('roomRelations'), visit == 1);
+    }
+    expect(
+      find.text('The message could not be shown. Try again.'),
+      findsOneWidget,
+    );
+    await end(tester);
+  });
+
   for (final size in [const Size(400, 820), const Size(320, 640)]) {
     testWidgets('a Host opens with its group chat from edge to edge at $size', (
       tester,

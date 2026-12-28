@@ -14,27 +14,28 @@ impl StashReviewRoute {
 }
 use std::{cell::{Cell, RefCell}, rc::Rc};
 
-fn patch_panel(title: &'static str, id: &'static str, patch: &str, truncated: bool) -> impl IntoElement {
+fn patch_panel(locale: UiLocale, title: &'static str, id: &'static str, patch: &str, truncated: bool) -> impl IntoElement {
     let mut lines = patch.lines();
     let rows: Vec<_> = lines.by_ref().take(250).map(|line| {
         line.chars().take(1000).collect::<String>()
     }).collect();
     let clipped = truncated || lines.next().is_some() || patch.lines().any(|line| line.chars().count() > 1000);
     div().flex().flex_col().gap_1()
-        .child(div().text_xs().font_weight(gpui::FontWeight::SEMIBOLD).child(title))
+        .child(div().text_xs().font_weight(gpui::FontWeight::SEMIBOLD).child(tr(locale, title)))
         .child(div().id(id).max_h(px(120.)).overflow_y_scroll().flex().flex_col().p_2().bg(rgb(ACTIVE))
-            .when(rows.is_empty(),|body|body.child(div().text_xs().text_color(rgb(MUTED)).child("No changes")))
+            .when(rows.is_empty(),|body|body.child(div().text_xs().text_color(rgb(MUTED)).child(tr(locale, "No changes"))))
             .children(rows.into_iter().map(|line| {
                 let color = if line.starts_with('+') && !line.starts_with("+++") { AGENT_DONE }
                     else if line.starts_with('-') && !line.starts_with("---") { AGENT_BLOCKED }
                     else { TEXT };
                 div().font_family("Consolas").text_xs().text_color(rgb(color)).child(line)
             })))
-        .when(clipped,|body|body.child(div().text_xs().text_color(rgb(MUTED)).child("Preview limited; Git restores the entire selected stash.")))
+        .when(clipped,|body|body.child(div().text_xs().text_color(rgb(MUTED)).child(tr(locale, "Preview limited; Git restores the entire selected stash."))))
 }
 
 impl Workbench {
     pub(super) fn open_git_stash_review(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let locale = self.settings_menu_locale;
         if self.git_action_busy || self.git_loading || window.has_active_dialog(cx) {return;}
         let route = StashReviewRoute { root: self.git_root().to_path_buf(), request: self.git_action_request };
         let generation = self.workspace_generation;
@@ -93,7 +94,7 @@ impl Workbench {
                     rows=rows.child(div().id(("stash-reviewed-item",index)).p_2().rounded_md()
                         .bg(rgb(if chosen { ACTIVE } else { PANEL })).cursor_pointer()
                         .child(div().flex().items_center().gap_2()
-                            .child(div().text_xs().text_color(rgb(MUTED)).child(format!("stash@{{{index}}} · {}",item.oid.chars().take(8).collect::<String>())))
+                            .child(div().text_xs().text_color(rgb(MUTED)).child(tr_message(locale, &format!("stash@{{{index}}} · {}",item.oid.chars().take(8).collect::<String>()))))
                             .child(div().flex_1().min_w_0().truncate().text_sm().child(item.message.clone())))
                         .on_click(move |_,_,cx|{
                             if !current || !pick_armed.get(){return;}
@@ -127,12 +128,12 @@ impl Workbench {
             }
             let selected_detail = selected.as_ref().map(|target|target.oid.clone()).unwrap_or_else(||"Select a stash to review its saved changes.".into());
             let preview_body=div().flex().flex_col().gap_2()
-                .child(div().text_xs().text_color(rgb(MUTED)).child(selected_detail));
+                .child(div().text_xs().text_color(rgb(MUTED)).child(tr_message(locale, &selected_detail)));
             let preview_body=match patch.as_ref(){
-                Some(Ok(p))=>preview_body.child(patch_panel("Staged changes","stash-review-staged",&p.staged_patch,p.staged_truncated))
-                    .child(patch_panel("Unstaged changes","stash-review-unstaged",&p.unstaged_patch,p.unstaged_truncated)),
-                Some(Err(e))=>preview_body.child(div().text_xs().child(e.clone())),
-                None if selected.is_some()=>preview_body.child(div().text_xs().text_color(rgb(MUTED)).child("Loading selected stash preview…")),
+                Some(Ok(p))=>preview_body.child(patch_panel(locale, "Staged changes","stash-review-staged",&p.staged_patch,p.staged_truncated))
+                    .child(patch_panel(locale, "Unstaged changes","stash-review-unstaged",&p.unstaged_patch,p.unstaged_truncated)),
+                Some(Err(e))=>preview_body.child(div().text_xs().child(tr_message(locale, e))),
+                None if selected.is_some()=>preview_body.child(div().text_xs().text_color(rgb(MUTED)).child(tr(locale, "Loading selected stash preview…"))),
                 None=>preview_body,
             };
             let warning=if state.is_some_and(|list|list.tracked_changes || list.operation_in_progress) {
@@ -144,7 +145,7 @@ impl Workbench {
             let close=armed.clone();
             let footer_cancel=armed.clone();
             let mut actions=div().flex().justify_end().gap_2()
-                .child(native_components::action_button("stash-review-cancel","Cancel",false,false)
+                .child(native_components::action_button("stash-review-cancel",tr(locale, "Cancel"),false,false)
                     .on_click(move |_,window,cx|{footer_cancel.set(false);window.close_dialog(cx);}));
             for (mode,id,label) in [(StashRestoreMode::Apply,"stash-review-apply","Apply"),(StashRestoreMode::Pop,"stash-review-pop","Pop")] {
                 let submit=owner.clone();
@@ -155,7 +156,7 @@ impl Workbench {
                 let captured=selected.clone();
                 let submit_route=route.clone();
                 actions=actions.child(native_components::graph_review_action(id,can_restore,
-                    native_components::action_button(id,label,true,false).on_click(move |_,window,cx|{
+                    native_components::action_button(id,tr(locale, label),true,false).on_click(move |_,window,cx|{
                         if !can_restore || !submit_armed.get(){return;}
                         let Some(target)=captured.clone()else{return;};
                         if !submit_selection.borrow().as_ref().is_some_and(|current|current.oid==target.oid)
@@ -177,17 +178,17 @@ impl Workbench {
                     })));
             }
             let width=(f32::from(window.viewport_size().width)-48.).clamp(280.,680.);
-            dialog.title("Restore Stash").w(px(width)).centered().close_button(true).overlay_closable(true)
+            dialog.title(tr(locale, "Restore Stash")).w(px(width)).centered().close_button(true).overlay_closable(true)
                 .on_ok(|_,_,_|false)
                 .on_cancel(move |_,_,_|{cancel.set(false);true})
                 .on_close(move |_,_,_|close.set(false))
                 .child(div().p_2().flex().flex_col().gap_2()
                     .child(div().text_xs().text_color(rgb(MUTED)).child(root_label.clone()))
-                    .child(div().text_sm().child(detail))
+                    .child(div().text_sm().child(tr_message(locale, &detail)))
                     .child(rows)
                     .child(preview_body)
-                    .child(div().text_xs().text_color(rgb(MUTED)).child(warning))
-                    .when_some(submit_error.borrow().clone(), |body,error| body.child(div().text_xs().text_color(rgb(AGENT_BLOCKED)).child(error)))
+                    .child(div().text_xs().text_color(rgb(MUTED)).child(tr(locale, warning)))
+                    .when_some(submit_error.borrow().clone(), |body,error| body.child(div().text_xs().text_color(rgb(AGENT_BLOCKED)).child(tr_message(locale, &error))))
                     .child(actions))
         });
         cx.notify();

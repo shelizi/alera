@@ -157,7 +157,7 @@ impl Workbench {
             ),
         )
         .when(!self.native_scrollback_status.is_empty(), |panel| {
-            panel.child(setting_note(tr(locale, &self.native_scrollback_status)))
+            panel.child(setting_note(tr_message(locale, &self.native_scrollback_status)))
         })
         .into_any_element()
     }
@@ -389,7 +389,7 @@ impl Workbench {
                             div()
                                 .text_xs()
                                 .text_color(rgb(palette.ansi[2]))
-                                .child("✓ Alera"),
+                                .child(tr(locale, "✓ Alera")),
                         )
                         .child(
                             div()
@@ -937,7 +937,7 @@ impl Workbench {
                 cx.listener(|view, checked: &bool, _, cx| view.change_native_terminal_close_confirmation(*checked, cx)),
             )
             .when(!self.native_close_confirmation_status.is_empty(), |panel| {
-                panel.child(setting_note(tr(locale, &self.native_close_confirmation_status)))
+                panel.child(setting_note(tr_message(locale, &self.native_close_confirmation_status)))
             })
             .into_any_element());
         }
@@ -952,7 +952,7 @@ impl Workbench {
                 cx.listener(|view, checked: &bool, _, cx| view.change_native_osc52(*checked, cx)),
             )
             .when(!self.native_osc52_status.is_empty(), |panel| {
-                panel.child(setting_note(tr(locale, &self.native_osc52_status)))
+                panel.child(setting_note(tr_message(locale, &self.native_osc52_status)))
             })
             .into_any_element());
         }
@@ -967,7 +967,7 @@ impl Workbench {
                 cx.listener(|view, checked: &bool, _, cx| view.change_native_code_copy(*checked, cx)),
             )
             .when(!self.native_code_copy_status.is_empty(), |panel| {
-                panel.child(setting_note(tr(locale, &self.native_code_copy_status)))
+                panel.child(setting_note(tr_message(locale, &self.native_code_copy_status)))
             })
             .into_any_element());
         }
@@ -1070,7 +1070,7 @@ impl Workbench {
                     locale, "Windows terminals already receive the current environment.",
                 ))))
                 .when(!self.shell_environment_reload_status.is_empty(), |panel| {
-                    panel.child(setting_note(tr(locale, &self.shell_environment_reload_status)))
+                    panel.child(setting_note(tr_message(locale, &self.shell_environment_reload_status)))
                 })
                 .into_any_element());
             }
@@ -1230,17 +1230,17 @@ impl Workbench {
             let short: String = session["handle"].as_str().unwrap_or("").chars().take(12).collect();
             panel = panel.child(div().text_xs().child(format!(
                 "{} · {short} · {}",
-                session["provider"].as_str().unwrap_or("Agent"),
+                session["provider"].as_str().unwrap_or(&tr(locale, "Agent")),
                 session["status"].as_str().unwrap_or("unknown"),
             )));
         }
         if let Some(tools) = diagnostics["tools"].as_array() {
             panel = panel
-                .child(setting_note(format!(
+                .child(setting_note(tr_message(locale, &format!(
                     "alera-workbench · {} {}",
                     tools.len(),
                     tr(locale, "Available MCP tools"),
-                )))
+                ))))
                 .child(div().text_xs().font_family("JetBrains Mono").child(
                     tools.iter().filter_map(|tool| tool.as_str()).collect::<Vec<_>>().join(", "),
                 ));

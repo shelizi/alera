@@ -3,9 +3,11 @@
 use super::*;
 use gpui::{
     App, BorderStyle, Bounds, Corners, Edges, Element, ElementId, GlobalElementId, Hitbox,
-    HitboxBehavior, InspectorElementId, LayoutId, PaintQuad, Pixels, Point,
+    HitboxBehavior, InspectorElementId, LayoutId, MouseDownEvent, MouseMoveEvent, MouseUpEvent,
+    PaintQuad, Pixels, Point,
 };
 use gpui_kit::base::{TextSelectionHandle, TextSelectionRegistration, TextSelectionRun};
+use std::rc::Rc;
 
 #[cfg(all(test, windows, feature = "kit-interaction-smoke"))]
 thread_local! {
@@ -17,11 +19,79 @@ thread_local! {
         Default::default();
 }
 
+type OpenLink = Rc<dyn Fn(&str, &mut App)>;
+
 pub(super) struct SelectableStyledText {
     id: ElementId,
     text: gpui::SharedString,
     styled: gpui::StyledText,
+    links: Rc<Vec<(std::ops::Range<usize>, String)>>,
+    open: Option<OpenLink>,
 }
+
+impl SelectableStyledText {
+    /// Words that can be clicked, and what `open` gets for them.
+    pub(super) fn with_links(
+        mut self,
+        links: Vec<(std::ops::Range<usize>, String)>,
+        open: impl Fn(&str, &mut App) + 'static,
+    ) -> Self {
+        self.links = Rc::new(links);
+        self.open = Some(Rc::new(open));
+        self
+    }
+
+    fn listen_for_links(&self, pressed: Pressed, hitbox: &Hitbox, window: &mut Window) {
+        let Some(open) = self.open.clone() else {
+            return;
+        };
+        let (layout, links) = (self.styled.layout().clone(), self.links.clone());
+        let link_at = Rc::new(move |position: Point<Pixels>| {
+            let at = layout.index_for_position(position).ok()?;
+            links.iter().position(|(words, _)| words.contains(&at))
+        });
+        let over = link_at(window.mouse_position());
+        if over.is_some() {
+            window.set_cursor_style(gpui::CursorStyle::PointingHand, hitbox);
+        }
+        window.on_mouse_event({
+            let (link_at, hitbox) = (link_at.clone(), hitbox.clone());
+            move |event: &MouseMoveEvent, phase, window, _| {
+                if phase.bubble() && hitbox.is_hovered(window) && link_at(event.position) != over {
+                    window.refresh();
+                }
+            }
+        });
+        window.on_mouse_event({
+            let (link_at, hitbox, pressed) = (link_at.clone(), hitbox.clone(), pressed.clone());
+            move |event: &MouseDownEvent, phase, window, _| {
+                if phase.capture() {
+                    let hit = event.button == gpui::MouseButton::Left && hitbox.is_hovered(window);
+                    let link = hit.then(|| link_at(event.position)).flatten();
+                    pressed.set(link.map(|link| (link, event.position)));
+                }
+            }
+        });
+        let (links, hitbox) = (self.links.clone(), hitbox.clone());
+        window.on_mouse_event(move |event: &MouseUpEvent, phase, window, cx| {
+            if !phase.capture() {
+                return;
+            }
+            let Some((link, from)) = pressed.take() else {
+                return;
+            };
+            // Whoever marks the words does not want to go anywhere.
+            let moved = event.position - from;
+            let still = moved.x.abs() < px(4.) && moved.y.abs() < px(4.);
+            if still && hitbox.is_hovered(window) && link_at(event.position) == Some(link) {
+                open(&links[link].1, cx);
+            }
+        });
+    }
+}
+
+/// The link that the mouse went down on, and where.
+type Pressed = Rc<std::cell::Cell<Option<(usize, Point<Pixels>)>>>;
 
 /// `id` has to stay the same while the text is shown.
 pub(super) fn selectable(
@@ -34,6 +104,8 @@ pub(super) fn selectable(
         id: ElementId::Name(id.into()),
         styled: gpui::StyledText::new(text.clone()).with_highlights(highlights),
         text,
+        links: Rc::default(),
+        open: None,
     }
 }
 
@@ -76,7 +148,7 @@ impl IntoElement for SelectableStyledText {
 }
 
 impl Element for SelectableStyledText {
-    type RequestLayoutState = TextSelectionHandle;
+    type RequestLayoutState = (TextSelectionHandle, Pressed);
     type PrepaintState = Hitbox;
 
     fn id(&self) -> Option<ElementId> {
@@ -93,21 +165,21 @@ impl Element for SelectableStyledText {
         inspector: Option<&InspectorElementId>,
         window: &mut Window,
         cx: &mut App,
-    ) -> (LayoutId, TextSelectionHandle) {
-        let handle = window.with_element_state(
+    ) -> (LayoutId, (TextSelectionHandle, Pressed)) {
+        let state = window.with_element_state(
             id.expect("selectable text has an ID"),
-            |known: Option<(TextSelectionHandle, gpui::Subscription)>, window| {
+            |known: Option<(TextSelectionHandle, Pressed, gpui::Subscription)>, window| {
                 let kept = known.unwrap_or_else(|| {
                     let handle = TextSelectionHandle::new(self.text.clone(), cx);
                     // Messages are only drawn again when something changed.
                     let marked = handle.refresh_window_on_change(window, cx);
-                    (handle, marked)
+                    (handle, Pressed::default(), marked)
                 });
-                (kept.0.clone(), kept)
+                ((kept.0.clone(), kept.1.clone()), kept)
             },
         );
         let (layout, ()) = self.styled.request_layout(id, inspector, window, cx);
-        (layout, handle)
+        (layout, state)
     }
 
     fn prepaint(
@@ -115,7 +187,7 @@ impl Element for SelectableStyledText {
         id: Option<&GlobalElementId>,
         inspector: Option<&InspectorElementId>,
         bounds: Bounds<Pixels>,
-        handle: &mut TextSelectionHandle,
+        (handle, _): &mut (TextSelectionHandle, Pressed),
         window: &mut Window,
         cx: &mut App,
     ) -> Hitbox {
@@ -134,7 +206,7 @@ impl Element for SelectableStyledText {
         id: Option<&GlobalElementId>,
         inspector: Option<&InspectorElementId>,
         bounds: Bounds<Pixels>,
-        handle: &mut TextSelectionHandle,
+        (handle, pressed): &mut (TextSelectionHandle, Pressed),
         hitbox: &mut Hitbox,
         window: &mut Window,
         cx: &mut App,
@@ -142,6 +214,7 @@ impl Element for SelectableStyledText {
         #[cfg(all(test, windows, feature = "kit-interaction-smoke"))]
         DRAWN.with_borrow_mut(|drawn| drawn.insert(self.text.to_string(), bounds));
         window.set_cursor_style(gpui::CursorStyle::IBeam, hitbox);
+        self.listen_for_links(pressed.clone(), hitbox, window);
         let layout = self.styled.layout().clone();
         let run = TextSelectionRun::new(self.text.clone(), layout.clone(), bounds);
         let shown = handle.update_runs(&[run], cx);

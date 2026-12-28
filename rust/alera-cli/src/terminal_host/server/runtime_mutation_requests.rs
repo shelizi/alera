@@ -52,6 +52,18 @@ impl ServerActor {
                     request.expected_clean_path = Some(require_string_key(payload, "expectedCleanPath")?);
                     request.delete_branch = Some(false);
                     request.allow_external_worktree_removal = false;
+                    request.force_delete_branch = false;
+                }
+                // Apps of every version may only remove a clean worktree. The
+                // branch stays unless `remove_branch` asks, which older apps
+                // do not know. Their `delete_branch` has no effect.
+                let mobile = self
+                    .clients
+                    .get(&client_id)
+                    .is_some_and(|client| client.kind == super::ClientKind::Mobile);
+                if mobile || !request.force_delete_branch || request.delete_branch != Some(true) {
+                    request.force_delete_branch = false;
+                    request.delete_branch = Some(false);
                 }
                 RuntimeMutationRequest::RemoveManagedWorkspace {
                     request,

@@ -92,6 +92,7 @@ pub(super) fn panel(
     feedback: Option<&str>,
     cx: &mut Context<Workbench>,
 ) -> gpui::AnyElement {
+    let locale = crate::native_ui_language::ui_locale(cx);
     // Feedback belongs to the panel rather than a scrolled-away report card.
     let panel = div()
         .flex_1()
@@ -107,13 +108,13 @@ pub(super) fn panel(
                 .px_3()
                 .pt_3()
                 .pb_2()
-                .child(div().text_sm().font_weight(gpui::FontWeight::SEMIBOLD).child("Agent Context"))
+                .child(div().text_sm().font_weight(gpui::FontWeight::SEMIBOLD).child(tr(locale, "Agent Context")))
                 .when_some(feedback.filter(|_| context.is_some()).map(str::to_owned), |header, message| {
                     header.child(
                         div().id("agent-context-feedback")
                             .min_w_0().max_h(px(72.)).overflow_y_scroll()
                             .rounded_sm().bg(rgb(ELEVATED)).px_2().py_1()
-                            .text_xs().text_color(rgb(MUTED)).child(message),
+                            .text_xs().text_color(rgb(MUTED)).child(tr_message(locale, &message)),
                     )
                 }),
         );
@@ -129,29 +130,29 @@ pub(super) fn panel(
         .flex_col()
         .gap_2()
         .child(div().text_xs().text_color(rgb(MUTED)).child(
-            "AI summaries are preferred when available. Reports are not independently verified.",
+            tr(locale, "AI summaries are preferred when available. Reports are not independently verified."),
         ));
 
     let Some(context) = context else {
         return panel.child(body.child(
             div().text_sm().text_color(rgb(MUTED))
-                .child("Select a running Agent tab to see its overall task and timeline."),
+                .child(tr(locale, "Select a running Agent tab to see its overall task and timeline.")),
         )).into_any_element();
     };
 
     let goal = if context.goal.is_empty() {
-        "No overall task goal received yet".to_owned()
+        tr(locale, "No overall task goal received yet")
     } else {
         context.goal.clone()
     };
     let progress = if context.progress.is_empty() {
-        "Waiting for an Agent work report".to_owned()
+        tr(locale, "Waiting for an Agent work report")
     } else {
         context.progress.clone()
     };
     let latest = context.timeline.iter().find(|event| event.kind == "report");
     let overall = if context.overall_summary.is_empty() {
-        div().text_xs().text_color(rgb(MUTED)).child("Generate a cumulative summary from retained reports.").into_any_element()
+        div().text_xs().text_color(rgb(MUTED)).child(tr(locale, "Generate a cumulative summary from retained reports.")).into_any_element()
     } else {
         summary_text("overall".to_owned(), context.overall_summary.clone(), "summary", expanded, cx)
     };
@@ -167,20 +168,20 @@ pub(super) fn panel(
         "latest", selection, Some(&event.at), context.is_summary, pending, cx,
     ));
     let mut body = body
-        .child(section("Overall objective", summary_text("goal".to_owned(), goal, "objective", expanded, cx), None))
+        .child(section(&tr(locale, "Overall objective"), summary_text("goal".to_owned(), goal, "objective", expanded, cx), None))
         .when(latest.is_some() || !context.overall_summary.is_empty(), |body| body.child(
-            section("Cumulative progress summary", overall, overall_action),
+            section(&tr(locale, "Cumulative progress summary"), overall, overall_action),
         ))
         .child(section(
-            if context.is_summary { "Latest report · AI summary" } else if context.has_report { "Latest report · Original reply" } else { "Latest report" },
+            &if context.is_summary { tr(locale, "Latest report · AI summary") } else if context.has_report { tr(locale, "Latest report · Original reply") } else { tr(locale, "Latest report") },
             latest_body, latest_action,
         ))
         .when(!context.is_summary || context.timeline.iter().any(|event| event.kind == "report" && !event.is_summary), |body| body.child(
-            div().text_xs().text_color(rgb(MUTED)).child("Auto-summarize: Settings → AI Assist → Agent Work Report."),
+            div().text_xs().text_color(rgb(MUTED)).child(tr(locale, "Auto-summarize: Settings → AI Assist → Agent Work Report.")),
         ))
-        .child(div().pt_1().text_xs().font_weight(gpui::FontWeight::SEMIBOLD).child("Timeline · Newest first"));
+        .child(div().pt_1().text_xs().font_weight(gpui::FontWeight::SEMIBOLD).child(tr(locale, "Timeline · Newest first")));
     if context.timeline.is_empty() {
-        body = body.child(div().text_xs().text_color(rgb(MUTED)).child("No meaningful updates yet."));
+        body = body.child(div().text_xs().text_color(rgb(MUTED)).child(tr(locale, "No meaningful updates yet.")));
     } else {
         for (index, event) in context.timeline.iter().enumerate() {
             let label = match event.kind.as_str() {
@@ -206,10 +207,10 @@ pub(super) fn panel(
                     .bg(rgb(ELEVATED))
                     .px_2()
                     .py_2()
-                    .child(summary_header(label, Some(event.at.clone()), action))
+                    .child(summary_header(&tr(locale, label), Some(event.at.clone()), action))
                     .child(if event.kind == "report" {
                         if event.text.is_empty() {
-                            div().text_xs().text_color(rgb(MUTED)).child("Report received · no summary").into_any_element()
+                            div().text_xs().text_color(rgb(MUTED)).child(tr(locale, "Report received · no summary")).into_any_element()
                         } else {
                             summary_text(format!("event-{index}-{}", event.at), event.text.clone(), if event.is_summary { "summary" } else { "reply" }, expanded, cx)
                         }
@@ -234,12 +235,14 @@ fn summary_action(
     let report_at = report_at.map(str::to_owned);
     let key = report_at.clone().unwrap_or_else(|| "overall".into());
     let busy = pending.contains(&key);
+    let locale = crate::native_ui_language::ui_locale(cx);
     let label = if busy { "Submitting summary request…" } else if exists { "Regenerate summary" } else { "Generate summary" };
     let action_icon = if exists { UiIcon::Refresh } else { UiIcon::Sparkles };
+    let label = tr(locale, label);
     Some(Button::new(format!("agent-context-generate-{id}"))
         .ghost().compact()
         .w(px(28.)).h(px(28.)).p_0().flex_shrink_0()
-        .accessibility_label(label).tooltip(label)
+        .accessibility_label(label.clone()).tooltip(label)
         .disabled(busy).loading(busy)
         .child(icon(action_icon, 15., if busy || exists { MUTED } else { ACCENT }))
         .on_click(cx.listener(move |this, _, _, cx| {
@@ -324,6 +327,7 @@ fn summary_text(
     expanded: &HashSet<String>,
     cx: &mut Context<Workbench>,
 ) -> gpui::AnyElement {
+    let locale = crate::native_ui_language::ui_locale(cx);
     let long = value.chars().count() > 120;
     let key = format!("{id}:{label}:{value}");
     let open = expanded.contains(&key);
@@ -339,7 +343,7 @@ fn summary_text(
         body = body.child(
             div().flex().items_center().child(native_components::compact_action(
                 format!("agent-context-toggle-{id}"),
-                format!("{} {label}", if open { "Collapse" } else { "Expand" }),
+                format!("{} {label}", if open { tr(locale, "Collapse") } else { tr(locale, "Expand") }),
                 true,
             )
                 .child(icon(if open { UiIcon::ChevronUp } else { UiIcon::ChevronDown }, 12.0, ACCENT))

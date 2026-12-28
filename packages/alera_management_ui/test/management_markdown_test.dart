@@ -1,5 +1,6 @@
 import 'package:alera_management_ui/src/management_markdown.dart';
 import 'package:alera_management_ui/src/management_code_highlight.dart';
+import 'package:alera_management_ui/src/management_message_links.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -28,6 +29,25 @@ final codes = find.descendant(
 );
 
 void main() {
+  testWidgets('only a link to a message can be opened', (tester) async {
+    const source =
+        'See [the **plan**](alera-message:0a-1), [docs](https://example.com) '
+        'and [this](alera-message:../x).';
+    await tester.pumpWidget(view(source));
+    // Without a group chat the words are all there is.
+    expect(displayed(tester), startsWith('See the plan, docs (https://'));
+
+    final opened = <String>[];
+    await tester.pumpWidget(
+      ManagementMessageLinks(onOpen: opened.add, child: view(source)),
+    );
+    expect(displayed(tester), startsWith('See the plan, docs (https://'));
+    await tester.tapOnText(find.textRange.ofSubstring('the plan'));
+    await tester.tapOnText(find.textRange.ofSubstring('docs'));
+    await tester.tapOnText(find.textRange.ofSubstring('this'));
+    expect(opened, ['0a-1']);
+  });
+
   test('local grammars preserve text and reject unsupported or oversized fences', () {
     const raw =
         'fn main() {\n  let name = "你好 😀";\n  // comment\n  println!("{}", name);\n}';

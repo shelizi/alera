@@ -292,6 +292,7 @@ impl Workbench {
     pub(super) fn render_native_document_preview(
         &mut self, window: &mut Window, cx: &mut Context<Self>,
     ) -> gpui::AnyElement {
+        let locale = self.settings_menu_locale;
         let Some(target) = self.native_document_target() else {
             return div().into_any_element();
         };
@@ -317,14 +318,14 @@ impl Workbench {
             .when(!live_ready && !blocked, |pane| pane.child(
                 div().flex().items_center().justify_between().gap_2().px_3().py_2()
                     .child(div().text_xs().text_color(rgb(MUTED))
-                        .child("Large or complex documents may take longer."))
-                    .child(native_components::compact_action("cancel-native-document-preview", "Cancel", true)
+                        .child(tr(locale, "Large or complex documents may take longer.")))
+                    .child(native_components::compact_action("cancel-native-document-preview", tr(locale, "Cancel"), true)
                         .on_click(cx.listener(move |view, _, _, cx| view.cancel_native_document(&cancel_target, cx))))
             ))
             .when_some(width, |pane, _| pane.child(
                 div().flex().justify_end().px_3().py_1().child(
                     native_components::compact_action("native-document-preview-width",
-                        if full_width { "Center preview" } else { "Fit preview to width" }, true)
+                        if full_width { tr(locale, "Center preview") } else { tr(locale, "Fit preview to width") }, true)
                         .on_click(cx.listener(move |view, _, _, cx| {
                             if !view.native_document_action_is_current(&width_target) { return; }
                             let mut surface = view.native_document_preview.borrow_mut();
@@ -337,7 +338,7 @@ impl Workbench {
             .child(find_panel)
             .child(div().flex_1().min_h_0().min_w_0().relative().overflow_hidden()
             .child(div().size_full().flex().items_center().justify_center()
-                .text_sm().text_color(rgb(MUTED)).child(message))
+                .text_sm().text_color(rgb(MUTED)).child(tr_message(locale, &message)))
             .child(gpui::canvas(
                 |_, _, _| (),
                 move |bounds, _, window, cx| {
@@ -1175,6 +1176,7 @@ impl Workbench {
     }
 
     fn open_document_find(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let locale = self.settings_menu_locale;
         if !self.explorer_preview_active || self.native_document_blocked(window, cx) { return; }
         let Some(target) = self.native_document_target().filter(|target| supports_search(&target.path)) else { return; };
         let existing = self.native_document_preview.borrow().find.as_ref()
@@ -1182,7 +1184,7 @@ impl Workbench {
         let input = if let Some(input) = existing {
             input
         } else {
-            let input = cx.new(|cx| InputState::new(window, cx).placeholder("Find in document"));
+            let input = cx.new(|cx| InputState::new(window, cx).placeholder(tr(locale, "Find in document")));
             let subscription = cx.subscribe_in(&input, window, |view: &mut Workbench, input, event: &InputEvent, window, cx| {
                 let current = view.native_document_preview.borrow().find.as_ref()
                     .is_some_and(|find| find.input == *input);
@@ -1248,6 +1250,7 @@ impl Workbench {
     }
 
     fn render_document_find(&mut self, target: &Target, cx: &mut Context<Self>) -> gpui::AnyElement {
+        let locale = self.settings_menu_locale;
         if !supports_search(&target.path) { return div().into_any_element(); }
         let snapshot = self.native_document_preview.borrow().find.as_ref()
             .filter(|find| &find.target == target).map(|find| {
@@ -1258,7 +1261,7 @@ impl Workbench {
             });
         let Some((input, case_sensitive, busy, error, index, total, count, hit, navigation, waiting_for_preview, cell_context_expanded, cell_context_selection)) = snapshot else {
             return div().flex().justify_end().px_3().py_1().child(
-                native_components::compact_action("native-document-find-open", "Find in document (Ctrl+F)", true)
+                native_components::compact_action("native-document-find-open", tr(locale, "Find in document (Ctrl+F)"), true)
                     .on_click(cx.listener(|view, _, window, cx| view.open_document_find(window, cx)))
             ).into_any_element();
         };
@@ -1287,7 +1290,7 @@ impl Workbench {
                         }
                         cx.notify();
                     })))
-                .child(native_components::compact_action("native-document-find-submit", if busy {"Cancel search"} else {"Find"}, true)
+                .child(native_components::compact_action("native-document-find-submit", if busy {tr(locale, "Cancel search")} else {tr(locale, "Find")}, true)
                     .on_click(cx.listener(|view, _, window, cx| {
                         let mut surface = view.native_document_preview.borrow_mut();
                         if let Some(find) = surface.find.as_mut().filter(|find| find.job.is_some()) {
@@ -1300,14 +1303,14 @@ impl Workbench {
                             view.run_document_find(window, cx);
                         }
                     })))
-                .child(native_components::compact_action("native-document-find-close", "Close", true)
+                .child(native_components::compact_action("native-document-find-close", tr(locale, "Close"), true)
                     .on_click(cx.listener(|view, _, window, cx| view.close_document_find(window, cx)))))
             .when(!status.is_empty(), |panel| panel.child(div().flex().items_center().gap_2()
-                .child(div().flex_1().min_w_0().text_xs().text_color(rgb(MUTED)).child(status))
+                .child(div().flex_1().min_w_0().text_xs().text_color(rgb(MUTED)).child(tr_message(locale, &status)))
                 .when(count != 0, |row| row
-                    .child(native_components::compact_action("native-document-find-prev", "Previous", true)
+                    .child(native_components::compact_action("native-document-find-prev", tr(locale, "Previous"), true)
                         .on_click(cx.listener(|view, _, _, cx| view.step_document_find(-1, cx))))
-                    .child(native_components::compact_action("native-document-find-next", "Next", true)
+                    .child(native_components::compact_action("native-document-find-next", tr(locale, "Next"), true)
                         .on_click(cx.listener(|view, _, _, cx| view.step_document_find(1, cx)))))));
         if let Some(hit) = hit {
             let cell_context = hit.cell_context.as_ref().filter(|data| data.valid_for(&hit.location)).cloned();
@@ -1329,29 +1332,29 @@ impl Workbench {
                     .child(div().flex_1().min_w_0().truncate().text_sm().child(hit.location))
                     .when_some(cell_reference, |row, reference| row.child(
                         cell_reference_button("copy-match-reference",
-                            native_components::compact_action("native-document-find-copy-cell-reference", "Copy cell reference", true)
+                            native_components::compact_action("native-document-find-copy-cell-reference", tr(locale, "Copy cell reference"), true)
                                 .on_click(cx.listener(move |_, _, _, cx| {
                                     write_cell_reference(reference.clone(), cx);
                                 })))))
-                    .child(native_components::compact_action("native-document-find-copy", "Copy match", true)
+                    .child(native_components::compact_action("native-document-find-copy", tr(locale, "Copy match"), true)
                         .on_click(cx.listener(move |_, _, _, cx| {
                             cx.write_to_clipboard(gpui::ClipboardItem::new_string(copy.clone()));
                         }))))
                 .child(div().max_h(px(72.0)).overflow_hidden().text_sm().child(styled))
                 .when(total.is_some_and(|total| total > count), |panel| panel.child(
-                    div().text_xs().text_color(rgb(MUTED)).child("Showing the first 300 matches.")))
+                    div().text_xs().text_color(rgb(MUTED)).child(tr(locale, "Showing the first 300 matches."))))
                 .when(supports_navigation(&target.path), |panel| panel.child(div().flex().items_center().gap_2()
                     .child(div().flex_1().min_w_0().text_xs().text_color(rgb(MUTED))
-                        .child(if waiting_for_preview { "Loading native document preview…" }
-                            else if navigation == NavigationStatus::Idle { "Word navigation is available for uniquely verified body text." } else { navigation.message() }))
-                    .child(native_components::compact_action("native-document-find-locate", "Locate", true)
+                        .child(if waiting_for_preview { tr(locale, "Loading native document preview…") }
+                            else if navigation == NavigationStatus::Idle { tr(locale, "Word navigation is available for uniquely verified body text.") } else { tr(locale, navigation.message()) }))
+                    .child(native_components::compact_action("native-document-find-locate", tr(locale, "Locate"), true)
                         .on_click(cx.listener(|view, _, _, cx| {
                             if let Some(find) = view.native_document_preview.borrow_mut().find.as_mut() { find.locate(); }
                             cx.notify();
                         })))))
                 .when(cell_context.is_some(), |panel| panel.child(div().flex().justify_end().child(
                         native_components::compact_action("native-document-find-cell-context",
-                            if cell_context_expanded { "Hide cells" } else { "View cells" }, true)
+                            if cell_context_expanded { tr(locale, "Hide cells") } else { tr(locale, "View cells") }, true)
                             .on_click(cx.listener(|view, _, _, cx| {
                                 if let Some(find) = view.native_document_preview.borrow_mut().find.as_mut() {
                                     find.cell_context_expanded = !find.cell_context_expanded;
@@ -1377,6 +1380,7 @@ fn render_cell_context_grid(
     hit_index: usize,
     cx: &mut Context<Workbench>,
 ) -> gpui::AnyElement {
+    let locale = crate::native_ui_language::ui_locale(cx);
     let chosen = selection.unwrap_or((data.selected_row, data.selected_column));
     let reference = data.excel_reference_at(chosen.0, chosen.1);
     let address = format!("{}{}",
@@ -1395,8 +1399,8 @@ fn render_cell_context_grid(
             data.first_column + column),true,false).flex_1());
     }
     let mut grid = div().id("native-document-cell-context-grid").flex().flex_col()
-        .child(div().text_xs().text_color(rgb(MUTED)).truncate().child(format!("Read-only cell context · {}{}",
-            data.sheet, if data.hidden_sheet { " · Hidden sheet" } else { "" })))
+        .child(div().text_xs().text_color(rgb(MUTED)).truncate().child(tr_message(locale, &format!("Read-only cell context · {}{}",
+            data.sheet, if data.hidden_sheet { tr(locale, " · Hidden sheet") } else { String::new() }))))
         .child(header);
     for row in 0..3 {
         let mut line = div().flex().child(cell((data.first_row+row as u32).to_string(),true,false).w(px(58.)).flex_none());
@@ -1426,10 +1430,10 @@ fn render_cell_context_grid(
         grid = grid.child(line);
     }
     grid.child(div().flex().items_center().gap_2()
-        .child(div().flex_1().min_w_0().truncate().text_xs().child(format!("Selected cell: {address}")))
+        .child(div().flex_1().min_w_0().truncate().text_xs().child(tr_message(locale, &format!("Selected cell: {address}"))))
         .when(reference.is_some(), |row| row.child(
             cell_reference_button("copy-selected",
-                native_components::compact_action("native-document-copy-selected-cell-reference", "Copy selected cell reference", true)
+                native_components::compact_action("native-document-copy-selected-cell-reference", tr(locale, "Copy selected cell reference"), true)
                     .on_click(cx.listener(move |view, _, _, cx| {
                         let reference = view.native_document_preview.borrow().find.as_ref()
                             .filter(|find| find.input == input && find.index == hit_index)
@@ -1439,5 +1443,5 @@ fn render_cell_context_grid(
                         }
                     }))))))
         .child(div().text_xs().text_color(rgb(MUTED))
-        .child("Stored values, not Excel formatting. Office preview stays unchanged.")).into_any_element()
+        .child(tr(locale, "Stored values, not Excel formatting. Office preview stays unchanged."))).into_any_element()
 }

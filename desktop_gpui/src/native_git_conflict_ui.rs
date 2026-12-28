@@ -962,7 +962,7 @@ impl Workbench {
                             .truncate()
                             .text_sm()
                             .text_color(rgb(TEXT))
-                            .child(heading),
+                            .child(tr_message(locale, &heading)),
                     )
                     .child(
                         native_components::compact_action(

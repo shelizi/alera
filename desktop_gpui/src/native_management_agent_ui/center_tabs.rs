@@ -24,6 +24,8 @@ pub(super) enum BotChatEvent {
         tab: String,
     },
     OpenFile(ChatFileLink),
+    /// A message of the group chat, by its ID.
+    OpenMessage(String),
 }
 impl gpui::EventEmitter<BotChatEvent> for NativeManagementPanel {}
 
@@ -179,6 +181,12 @@ impl Workbench {
             }
             BotChatEvent::OpenWorker { workspace, tab } => self.open_worker(workspace, tab, cx),
             BotChatEvent::OpenFile(link) => self.open_chat_file(link.clone(), cx),
+            BotChatEvent::OpenMessage(id) => {
+                self.open_bot_chat(ROOM_TAB, true, cx);
+                if let Some(hub) = self.bot_tabs.panels.get(ROOM_TAB) {
+                    hub.update(cx, |hub, cx| hub.open_message_link(id, cx));
+                }
+            }
             BotChatEvent::Branched { chat, prompt } => {
                 if let Some(dock) = &self.management_panel {
                     // The Host already lists it under its Bot.

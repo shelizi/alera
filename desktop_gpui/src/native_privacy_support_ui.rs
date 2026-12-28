@@ -161,7 +161,7 @@ impl Workbench{
             }
         };
         if let Some(summary) = summary {
-            panel = panel.child(div().text_xs().text_color(rgb(MUTED)).child(summary));
+            panel = panel.child(div().text_xs().text_color(rgb(MUTED)).child(tr_message(locale, &summary)));
         }
         panel.into_any_element()
     }

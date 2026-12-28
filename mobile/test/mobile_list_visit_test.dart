@@ -61,6 +61,8 @@ class _ListClient extends FakeTerminalClient implements MobileRuntimeClient {
   @override
   bool get supportsWorkspaceArchive => false;
   @override
+  bool get supportsBranchRemoval => false;
+  @override
   bool get supportsWorkspaceBranchSwitch => false;
   @override
   Future<List<ProjectSummary>> listProjects() async {

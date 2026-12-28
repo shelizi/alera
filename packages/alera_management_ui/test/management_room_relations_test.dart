@@ -210,12 +210,64 @@ void main() {
             .dx,
       ),
     );
-    await tester.tap(related);
+    // In the chat itself, not above it.
+    expect(find.byType(Dialog), findsNothing);
+    await tester.tap(
+      find.descendant(of: related, matching: find.textContaining('Scout · ')),
+    );
     for (var i = 0; i < 90; i++) {
       await tester.pump(const Duration(milliseconds: 20));
     }
     expect(find.text('The answer').hitTestable(), findsOneWidget);
     await tester.pump(const Duration(seconds: 3));
+    await close(tester);
+  });
+
+  testWidgets('on a phone the way back leads to where one was reading', (
+    tester,
+  ) async {
+    final rooms = Rooms()..unread = 0;
+    for (var i = 0; i < 40; i++) {
+      rooms.say('Something else $i');
+    }
+    _current(rooms);
+    var refuse = true;
+    rooms.host.answers['roomRelations'] = (request) {
+      if (refuse) throw StateError('gone');
+      return {
+        'messages': [rooms.messages[3], rooms.messages[20]],
+      };
+    };
+    await _open(tester, rooms, phone: true);
+    await tester.enterText(input, 'Not sent yet');
+    await tester.drag(
+      find.textContaining('Something else 39'),
+      const Offset(0, 900),
+    );
+    await tester.pumpAndSettle();
+    final shown = find.textContaining('Something else').hitTestable().at(1);
+    final text = (tester.widget(shown) as Text).textSpan!.toPlainText();
+    final at = tester.getTopLeft(shown);
+    await tester.longPress(shown);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Show Related Messages'));
+    await tester.pumpAndSettle();
+    expect(find.byType(BottomSheet), findsNothing);
+    expect(find.byType(Dialog), findsNothing);
+    refuse = false;
+    await tester.tap(find.text('Try Again'));
+    await tester.pumpAndSettle();
+    expect(find.text('Something else 3'), findsOneWidget);
+    expect(
+      tester.getSize(find.byTooltip('Back to Messages')).height,
+      greaterThanOrEqualTo(48),
+    );
+    // The app itself stays open.
+    expect(await tester.binding.handlePopRoute(), isTrue);
+    await tester.pumpAndSettle();
+    expect(find.text('Related Messages'), findsNothing);
+    expect(tester.getTopLeft(find.textContaining(text).hitTestable()), at);
+    expect(tester.widget<TextField>(input).controller!.text, 'Not sent yet');
     await close(tester);
   });
 
