@@ -34,6 +34,8 @@ pub(super) struct McpUiControlState {
     pub(super) terminal_search_cache: super::mcp_terminal_search::TerminalTabSearchCache,
     pub(super) history_search_cache: super::mcp_history_search::NativeHistorySearchCache,
     windows: HashMap<u64, String>,
+    /// Higher for a window that was in front, or opened, more recently.
+    window_uses: HashMap<u64, u64>,
     /// Ephemeral capabilities are bound to live PTYs, never database rows.
     tokens: HashMap<String, String>,
     // Diagnostics only: no capability or private provider arguments escape this state.
@@ -380,6 +382,7 @@ impl McpUiControlState {
 
     pub(super) fn disconnect(&mut self, client_id: u64) {
         self.windows.remove(&client_id);
+        self.window_uses.remove(&client_id);
         self.discovery_clients.remove(&client_id);
         self.requests.retain(|_, receipt| {
             receipt
@@ -393,6 +396,22 @@ impl McpUiControlState {
                 receipt.error_code = Some("ui_disconnected");
             }
         }
+    }
+
+    /// An app registers again whenever its window comes to the front.
+    fn note_window(&mut self, client_id: u64, focused: Option<bool>) {
+        if focused != Some(false) {
+            let latest = self.window_uses.values().max().copied().unwrap_or(0);
+            self.window_uses.insert(client_id, latest + 1);
+        }
+    }
+
+    /// The window the user had in front last.
+    fn recent_window(&self) -> Option<(u64, String)> {
+        self.windows
+            .iter()
+            .max_by_key(|(id, _)| (self.window_uses.get(id).copied().unwrap_or(0), **id))
+            .map(|(id, window)| (*id, window.clone()))
     }
 
     fn compact(&mut self) {
@@ -437,6 +456,7 @@ impl ServerActor {
                     ));
                 }
                 self.mcp_ui.windows.insert(client_id, window_id.clone());
+                self.mcp_ui.note_window(client_id, payload["focused"].as_bool());
                 Ok(json!({"registered": true, "windowId": window_id}))
             }
             "uiControl.unregister" => {
@@ -618,15 +638,9 @@ impl ServerActor {
                         .ok_or_else(|| {
                             HostError::state("Requested Workbench window is not connected.")
                         })?,
-                    None if self.mcp_ui.windows.len() == 1 => {
-                        let (client_id, id) = self.mcp_ui.windows.iter().next().unwrap();
-                        (*client_id, id.clone())
-                    }
-                    None => {
-                        return Err(HostError::state(
-                            "No unique Workbench window is connected. Specify windowId.",
-                        ));
-                    }
+                    None => self.mcp_ui.recent_window().ok_or_else(|| {
+                        HostError::state("No Workbench window is connected.")
+                    })?,
                 };
                 if native_target.is_some() || action == "list_native_editor_tabs" {
                     self.require_mcp_ui_app(target_client_id)?;
@@ -1806,6 +1820,25 @@ mod tests {
         assert!(!state.tokens.contains_key("handle"));
     }
 
+    #[test]
+    fn the_window_used_last_is_chosen_until_it_closes() {
+        let mut state = McpUiControlState::default();
+        assert!(state.recent_window().is_none());
+        for (client, window) in [(1, "classic"), (2, "native"), (3, "hidden")] {
+            state.windows.insert(client, window.into());
+            // Registering in the background is not being used.
+            state.note_window(client, (client == 3).then_some(false));
+        }
+        let recent = |state: &McpUiControlState| state.recent_window().unwrap().1;
+        assert_eq!(recent(&state), "native");
+        state.note_window(1, Some(true));
+        assert_eq!(recent(&state), "classic");
+        state.note_window(2, Some(false));
+        assert_eq!(recent(&state), "classic");
+        state.disconnect(1);
+        assert_eq!(recent(&state), "native");
+    }
+
     #[tokio::test]
     async fn host_accepts_only_proven_pty_and_reports_applied_only_after_correct_app_ack() {
         let dir = tempfile::tempdir().unwrap();
@@ -1923,7 +1956,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn explicit_window_target_delivers_only_to_that_app_and_ambiguity_fails_closed() {
+    async fn one_window_gets_a_command_the_named_one_or_the_one_used_last() {
         let dir = tempfile::tempdir().unwrap();
         let (first_events, mut first_output) = mpsc::unbounded_channel();
         let (first_pty, _) = mpsc::channel(4);
@@ -1973,10 +2006,18 @@ mod tests {
             .handle_mcp_ui_request(20, "uiControl.register", &json!({"windowId":"second"}))
             .await
             .unwrap();
-        assert!(actor
+        // Without a window, the one the user had in front last is meant.
+        let front = json!({"windowId":"first","focused":true});
+        actor
+            .handle_mcp_ui_request(10, "uiControl.register", &front)
+            .await
+            .unwrap();
+        actor
             .handle_mcp_ui_request(30, "uiControl.request", &request)
             .await
-            .is_err());
+            .unwrap();
+        assert!(first_output.try_recv().is_ok());
+        assert!(second_output.try_recv().is_err());
         request["windowId"] = json!("missing");
         assert!(actor
             .handle_mcp_ui_request(30, "uiControl.request", &request)

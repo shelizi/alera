@@ -156,6 +156,7 @@ class ManagementRoomMessage {
     this.held = false,
     this.takenBack,
     this.wakes,
+    this.terminal,
   });
 
   static ManagementRoomMessage? fromJson(ManagementJson json) {
@@ -227,6 +228,7 @@ class ManagementRoomMessage {
           messageId: json['id'] as String?,
         ),
         changes: ManagementRoomChanges.fromJson(json['changes']),
+        terminal: _terminal(json['opensTerminal']),
         held: json['heldUntil'] != null,
         takenBack: json['recall'] == null
             ? null
@@ -238,6 +240,27 @@ class ManagementRoomMessage {
     }
     return null;
   }
+
+  /// Opens in the same way as the Terminal of a worker.
+  static ManagementAssignment? _terminal(Object? json) => switch (json) {
+    {
+      'projectId': final String project,
+      'workspaceId': final String workspace,
+      'tabId': final String tab,
+    } =>
+      ManagementAssignment(
+        id: '',
+        title: json['title'] as String? ?? '',
+        state: ManagementAssignmentState.running,
+        chatId: '',
+        projectId: project,
+        workspaceId: workspace,
+        workspaceInstanceId: json['workspaceInstanceId'] as String? ?? '',
+        workspaceName: json['workspaceName'] as String? ?? '',
+        tabId: tab,
+      ),
+    _ => null,
+  };
 
   final int sequence;
   final String id;
@@ -286,6 +309,9 @@ class ManagementRoomMessage {
       ))
         file,
   ];
+
+  /// A Terminal the user asked a Bot to open.
+  final ManagementAssignment? terminal;
 }
 
 /// What the user sent and the Host has not confirmed yet. It is shown at once,

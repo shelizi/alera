@@ -14,6 +14,7 @@ class _AleraShellPageBodyState extends ConsumerState<_AleraShellPageBody>
   final String _mcpWindowId = const Uuid().v4();
   StreamSubscription<RuntimeHostEvent>? _mcpUiSubscription;
   Timer? _mcpUiRegistrationRetry;
+  AppLifecycleListener? _mcpUiFront;
   Future<void>? _mcpUiRegistrationInFlight;
   int _mcpUiRegistrationFailures = 0;
   int _mcpUiConnectionGeneration = 0;

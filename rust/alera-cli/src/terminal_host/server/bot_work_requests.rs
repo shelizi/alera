@@ -360,6 +360,20 @@ impl ServerActor {
                 }
                 continue;
             }
+            // The Host has just started its Terminal again.
+            let reopened = item
+                .session_id
+                .as_deref()
+                .and_then(|id| self.sessions.get(id))
+                .filter(|live| live.running() && live.agent_identity.resumed.is_some());
+            if let Some(session) =
+                reopened.filter(|_| matches!(item.state, State::Reported | State::Stopped))
+            {
+                store
+                    .rebind_bot_assignment(&item.id, session.instance_id())
+                    .await?;
+                continue;
+            }
             let event = match item.state {
                 State::Preparing => BotAssignmentEvent::Uncertain {
                     error: "Alera closed while the worker started.".into(),

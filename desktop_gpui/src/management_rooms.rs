@@ -223,6 +223,8 @@ pub struct RoomMessage {
     pub taken_back: Option<TakenBack>,
     /// How many automatic turns its Bot used today, and how many it may.
     pub wakes: Option<(u64, u64)>,
+    /// The worktree and tab of a Terminal it offers to open.
+    pub terminal: Option<(String, String)>,
 }
 
 /// How far taking back a message came.
@@ -381,6 +383,8 @@ impl RoomMessage {
             named_files: files(&value["namedFiles"]),
             changes: RoomChanges::read(&value["changes"]),
             wakes: wakes(value),
+            terminal: known(&value["opensTerminal"], "workspaceId")
+                .zip(known(&value["opensTerminal"], "tabId")),
             held: value["heldUntil"].is_string(),
             taken_back: value["recall"].as_str().map(|state| match state {
                 "delivered" => TakenBack::Delivered,
@@ -715,6 +719,7 @@ impl RoomDraft {
             held: false,
             taken_back: None,
             wakes: None,
+            terminal: None,
         }
     }
 

@@ -223,6 +223,11 @@ async fn run_checked(args: NativeUiBridgeCommand) -> Result<()> {
                 let Some(line) = line? else { break; };
                 if line.len() > MAX_RECEIPT_BYTES { continue; }
                 let Ok(decoded) = serde_json::from_str::<Value>(&line) else { continue; };
+                if decoded["kind"] == "front" {
+                    let front = json!({"windowId":args.window_id,"focused":true});
+                    let _ = client.request_value("uiControl.register", &front).await;
+                    continue;
+                }
                 let Ok(receipt) = validate_completion(&decoded, &pending) else { continue; };
                 let Some(request_id) = receipt["requestId"].as_str() else { continue; };
                 let request_id = request_id.to_owned();

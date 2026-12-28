@@ -453,3 +453,92 @@ fn payload_sensitive_custom_handlers_keep_their_irregular_behavior() {
     .expect("grok status");
     assert_eq!(grok.state, AgentPresenceState::Waiting);
 }
+
+#[test]
+fn only_a_resumed_or_cleared_conversation_awaits_input() {
+    let start = |agent: &str, name: &str, payload: serde_json::Value| AgentHookEvent {
+        terminal_session_id: "terminal".into(),
+        workspace_id: "workspace".into(),
+        tab_id: "tab".into(),
+        agent_type: agent.into(),
+        event_name: Some(name.into()),
+        payload,
+    };
+    for (agent, name, payload, resumed, awaits) in [
+        (
+            "claude",
+            "SessionStart",
+            json!({"source":"resume"}),
+            false,
+            true,
+        ),
+        (
+            "claude",
+            "SessionStart",
+            json!({"source":"clear"}),
+            false,
+            true,
+        ),
+        // Its first prompt can be on its way, or a turn can be running.
+        (
+            "claude",
+            "SessionStart",
+            json!({"source":"startup"}),
+            true,
+            false,
+        ),
+        (
+            "claude",
+            "SessionStart",
+            json!({"source":"compact"}),
+            true,
+            false,
+        ),
+        ("claude", "UserPromptSubmit", json!({}), true, false),
+        (
+            "grok",
+            "session_start",
+            json!({"source":"resume"}),
+            true,
+            true,
+        ),
+        (
+            "grok",
+            "session_start",
+            json!({"source":"new"}),
+            true,
+            false,
+        ),
+        ("vibe", "session_start", json!({}), true, true),
+        ("vibe", "session_start", json!({}), false, false),
+        // These start with the prompt, so they work.
+        (
+            "codex",
+            "SessionStart",
+            json!({"source":"resume"}),
+            true,
+            false,
+        ),
+        (
+            "codex",
+            "SessionStart",
+            json!({AWAITS_INPUT: true}),
+            true,
+            true,
+        ),
+        (
+            "copilot",
+            "SessionStart",
+            json!({"source":"resume"}),
+            true,
+            false,
+        ),
+    ] {
+        let event = start(agent, name, payload);
+        assert_eq!(
+            hook_event_awaits_input(&event, resumed),
+            awaits,
+            "{event:?}"
+        );
+    }
+}

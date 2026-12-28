@@ -1,8 +1,9 @@
 use serde_json::json;
 
 use crate::agent_status::{
-    asked_questions, hook_event_closes_session, hook_event_resets_session, normalize_hook_event,
-    resolve_agent_status_identity, AgentHookEvent, AGENT_STATUS_IDENTITY_STALE_THRESHOLD,
+    asked_questions, hook_event_awaits_input, hook_event_closes_session, hook_event_resets_session,
+    normalize_hook_event, resolve_agent_status_identity, AgentHookEvent, NormalizedAgentStatus,
+    AGENT_STATUS_IDENTITY_STALE_THRESHOLD,
 };
 use crate::terminal_host::orchestration::agent_presence::AgentPresenceState;
 
@@ -110,7 +111,22 @@ impl ServerActor {
         }
         self.note_claude_conversation(&event);
         let now = chrono::Utc::now();
-        if hook_event_resets_session(&event) {
+        // A resumed Agent says nothing more until someone gives it work, so
+        // this is what makes it reachable. One that is known already may be
+        // at work: Grok can report the start after its first prompt.
+        let resumed = self
+            .sessions
+            .get(&event.terminal_session_id)
+            .is_some_and(|session| {
+                session.agent_identity.resumed == Some(event.agent_type.as_str())
+            });
+        let awaits_input = hook_event_awaits_input(&event, resumed)
+            && (event.agent_type == "claude"
+                || self
+                    .agent_presence
+                    .get(&event.terminal_session_id)
+                    .is_none());
+        if hook_event_resets_session(&event) && !awaits_input {
             self.cancel_agent_report_for_handle(&event.terminal_session_id);
             if self.agent_presence.remove(&event.terminal_session_id) {
                 self.broadcast_agent_presence_changes(vec![json!({
@@ -147,7 +163,12 @@ impl ServerActor {
             return;
         }
         let previous = self.agent_presence.get(&event.terminal_session_id);
-        let Some(mut normalized) = normalize_hook_event(&event, previous) else {
+        let normalized = if awaits_input {
+            Some(NormalizedAgentStatus::awaits_input())
+        } else {
+            normalize_hook_event(&event, previous)
+        };
+        let Some(mut normalized) = normalized else {
             tracing::debug!(provider = %event.agent_type, reason = "unsupported_event", "Agent Hook ignored");
             return;
         };
@@ -205,6 +226,7 @@ impl ServerActor {
             .filter(|entry| entry.state == normalized.state)
             .map(|entry| entry.state_started_at)
             .unwrap_or(now);
+        let news = awaits_input || previous.is_none_or(|old| old.state != normalized.state);
         let previous_state = previous.map(|entry| entry.state);
         let was_busy = previous.is_some_and(|entry| entry.state != AgentPresenceState::Done);
         let previous_report = previous.and_then(|entry| {
@@ -217,7 +239,8 @@ impl ServerActor {
         });
         let completed = identity.effective_agent_type == event.agent_type
             && normalized.state == AgentPresenceState::Done
-            && normalized.interrupted != Some(true);
+            && normalized.interrupted != Some(true)
+            && !awaits_input;
         if identity.effective_agent_type == event.agent_type {
             self.observe_management_native_turn(
                 &event,
@@ -227,7 +250,22 @@ impl ServerActor {
             )
             .await;
         }
-        if identity.effective_agent_type == event.agent_type && !only_reopened {
+        let mid_turn = !awaits_input
+            && !only_reopened
+            && (was_busy || fresh_report.is_some() || normalized.state != AgentPresenceState::Done);
+        let named =
+            conversation_id.filter(|_| news && identity.effective_agent_type == event.agent_type);
+        if let Some(conversation) = named {
+            self.take_up_bot_work(
+                &event.terminal_session_id,
+                &event.agent_type,
+                conversation,
+                mid_turn,
+                now,
+            )
+            .await;
+        }
+        if identity.effective_agent_type == event.agent_type && !only_reopened && !awaits_input {
             self.track_bot_worker(
                 WorkerStatus {
                     session: &event.terminal_session_id,
@@ -239,6 +277,14 @@ impl ServerActor {
                     questions: asked_questions(&event),
                 },
                 now,
+            )
+            .await;
+        }
+        if let Some(conversation) = named {
+            self.keep_work_conversation(
+                &event.terminal_session_id,
+                &event.agent_type,
+                conversation,
             )
             .await;
         }
@@ -258,6 +304,7 @@ impl ServerActor {
                         "toolInput": normalized.tool_input,
                         "lastAssistantMessage": normalized.last_assistant_message,
                         "interrupted": normalized.interrupted,
+                        "awaitsInput": awaits_input,
                     }],
                 }),
                 conversation_id,

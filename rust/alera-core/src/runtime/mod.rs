@@ -42,9 +42,11 @@ mod bot_wake_store;
 mod agent_activity_store;
 #[cfg(test)]
 mod agent_activity_store_tests;
+mod resumed_assignment_store;
 mod room_attachment_store;
 mod room_change_store;
 mod room_question_store;
+mod room_terminal_store;
 #[cfg(test)]
 mod room_question_store_tests;
 mod room_reading_store;
@@ -150,6 +152,7 @@ pub use bot_followed_store::{FollowedTerminal, FOLLOWED_AGENT};
 pub use room_attachment_store::RoomAttachment;
 pub use room_change_store::{RoomChangedFile, RoomChanges, WorkBaseline};
 pub use room_search_store::{RoomSearch, MAX_ROOM_PINS, TOO_MANY_ROOM_PINS};
+pub use room_terminal_store::RoomTerminal;
 pub use room_question_store::{check_room_questions, RoomOption, RoomQuestion, RoomQuestions};
 pub use room_reading_store::RoomWorktree;
 pub use room_store::{

@@ -119,6 +119,9 @@ pub(super) struct NativeRooms {
     pub old_suggestion: Option<String>,
     /// Where reading goes on.
     pub(super) reading: rooms_reading::RoomReading,
+    /// What was written here, so a Terminal it asks for opens here.
+    pub sent_here: Vec<String>,
+    pub(super) terminals_seen: BTreeSet<String>,
     /// Grows with every change, so an answer that started before is dropped.
     epoch: u64,
     polling: bool,
@@ -187,6 +190,8 @@ impl Default for NativeRooms {
             focus: false,
             old_suggestion: None,
             reading: Default::default(),
+            sent_here: Vec::new(),
+            terminals_seen: BTreeSet::new(),
             epoch: 0,
             polling: false,
             looked: None,
@@ -659,6 +664,7 @@ impl NativeManagementPanel {
                 if self.rooms.error == Some(NOT_LOADED) {
                     self.rooms.error = None;
                 }
+                self.open_asked_terminal(&next, cx);
                 self.show_page(next);
                 self.rooms.reading.stale = !self.room_window_visible();
             }
@@ -852,6 +858,7 @@ impl NativeManagementPanel {
             attachments: std::mem::take(&mut self.rooms.files.ready),
             undo: self.undo_setting() == Some(true),
         };
+        self.rooms.sent_here.push(message.id.clone());
         self.rooms.panel = RoomPanel::Messages;
         let lead = self.rooms.state.as_ref().and_then(|room| room.lead.as_ref());
         self.rooms.old_suggestion = lead.and_then(|lead| lead.suggestion.clone());

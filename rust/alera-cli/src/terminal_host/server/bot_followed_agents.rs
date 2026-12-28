@@ -1,8 +1,10 @@
 //! What a Bot can see of all Agents, whoever started them, and how it follows
 //! one of them. A followed Agent is an assignment from then on, so the Bot is
 //! told when it finishes, asks or stops.
+use super::background_agent_opening::can_open_in_background;
 use super::management_action_requests::action_error;
 use super::room_requests::{can_be_told, stored};
+use super::terminal_startup_commands::terminal_session_id;
 use super::ServerActor;
 use crate::terminal_host::host_error::{HostError, HostResult};
 use crate::terminal_host::orchestration::agent_presence::AgentPresenceState;
@@ -135,6 +137,14 @@ impl ServerActor {
             item["since"] = json!(at);
             item["running"] = json!(false);
             item["lastAnswer"] = json!(turn.preview);
+            // It can still be written to: Alera opens the Terminal by itself.
+            let tab = store.find_workspace_tab(&turn.tab_id).await;
+            if let Some(tab) = tab.map_err(stored)?.filter(can_open_in_background) {
+                let handle = terminal_session_id(&tab);
+                let session = self.sessions.get(&handle);
+                item["running"] = json!(session.is_some_and(|live| live.running()));
+                item["handle"] = json!(handle);
+            }
             found.push((rank("done"), at, item));
         }
         found.sort_by_key(|(rank, at, _)| (*rank, std::cmp::Reverse(*at)));
@@ -272,9 +282,7 @@ impl ServerActor {
                 "This Bot is paused. Only the user can resume it.",
             ));
         }
-        if !self.can_reach(&item) {
-            return Err(HostError::state("This worker is no longer there."));
-        }
+        let item = self.bring_back_worker(item).await?;
         let chat = self.management_agent.mcp_session_owner(generation);
         let about = match chat.map_err(action_error)? {
             Some(chat) => self.message_behind(&chat, Some(id)).await.map_err(stored)?,

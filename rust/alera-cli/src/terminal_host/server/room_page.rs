@@ -73,6 +73,7 @@ impl ServerActor {
             .collect();
         let named = store.room_attachments(&wordless).await.map_err(stored)?;
         let questions = store.room_questions_of(&ids).await.map_err(stored)?;
+        let terminals = store.room_terminals(&ids).await.map_err(stored)?;
         let files = store.room_attachments(&ids).await.map_err(stored)?;
         let named_files = self.files_named_in(messages).await?;
         let key = match files.is_empty() && named_files.is_empty() {
@@ -124,6 +125,9 @@ impl ServerActor {
             }
             if let Some(question) = questions.get(&message.id) {
                 value["question"] = json!(question);
+            }
+            if let Some(terminal) = terminals.get(&message.id) {
+                value["opensTerminal"] = json!(terminal);
             }
             value
         };

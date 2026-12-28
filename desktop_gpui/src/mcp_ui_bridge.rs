@@ -247,6 +247,12 @@ impl NativeMcpUiBridge {
         })
     }
 
+    /// Tells the Host that the user turned to this window.
+    pub fn came_to_front(&mut self) -> io::Result<()> {
+        self.stdin.write_all(b"{\"kind\":\"front\"}\n")?;
+        self.stdin.flush()
+    }
+
     pub fn window_id(&self) -> &str {
         &self.window_id
     }

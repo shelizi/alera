@@ -30,6 +30,7 @@ use std::time::Duration;
 
 const COUNT_DEADLINE: Duration = Duration::from_secs(10);
 const MAX_NAME_CHARS: usize = 80;
+pub(super) const OPEN_ELSEWHERE: &str = "This conversation is already open in another tab.";
 const STARTING: &str = "The Agent is still starting. Try again in a moment.";
 const ENDED: &str = "This Agent has already ended, so nothing was closed.";
 const BUSY_ELSEWHERE: &str =
@@ -63,7 +64,7 @@ pub(crate) enum Closing {
 
 /// Whether the saved tab goes on in its own conversation. A launch that could
 /// not would give the Agent its first task again.
-fn goes_on(tab: &WorkspaceTabRecord) -> bool {
+pub(super) fn goes_on(tab: &WorkspaceTabRecord) -> bool {
     if !user_agent_recovery_allowed(tab) || has_transfer_recovery_evidence(tab) {
         return false;
     }
@@ -661,9 +662,7 @@ impl ServerActor {
                 || conversation.is_some()
                     && provider_resume_id(other).map(|(_, id)| id) == conversation
         }) {
-            return Err(HostError::state(
-                "This conversation is already open in another tab.",
-            ));
+            return Err(HostError::state(OPEN_ELSEWHERE));
         }
         let session = terminal_session_id(&tab);
         self.upsert_workspace_tab_and_spawn(tab).await?;

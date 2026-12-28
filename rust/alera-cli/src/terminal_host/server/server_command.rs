@@ -93,6 +93,13 @@ pub enum ServerCommand {
         lease: crate::management_agent::ManagementSearchLease,
         result: HostResult<Value>,
     },
+    /// Looks again whether the Agent of a held message can take it.
+    HeldAgentMessage {
+        client_id: u64,
+        request_id: i64,
+        payload: Value,
+        until: tokio::time::Instant,
+    },
     /// How much in the worktree of an Agent is not committed, or None when Git
     /// could not tell.
     AgentChangesCounted {

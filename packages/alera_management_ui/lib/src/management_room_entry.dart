@@ -158,7 +158,7 @@ class ManagementRoomEntry extends StatelessWidget {
     final buttons = [
       ('Open Chat', actions.openChat),
       (
-        'Open Agent',
+        message.terminal == null ? 'Open Agent' : 'Open Terminal',
         actions.offersWorker && onFold == null ? actions.openWorker : null,
       ),
       ('Automatic Checks', actions.checks),

@@ -91,6 +91,20 @@ fn steady_step(
             8 => {
                 take(panel, json!({"workers":[]}), question_page(json!([[1], [0, 1]])), cx);
             }
+            9 => {
+                // A Terminal that was asked for here opens once, also when
+                // another project shows its message on another page.
+                let mut shown = answered(WORDS);
+                let last = shown.messages.last_mut().unwrap();
+                last.reply_to = Some("asked-here".into());
+                last.terminal = Some(("w".into(), "t".into()));
+                panel.rooms.sent_here.push("asked-here".into());
+                check(panel.new_terminal(&shown).is_some(), "the terminal is not new");
+                check(panel.new_terminal(&shown).is_none(), "the terminal opens again");
+                shown.messages.last_mut().unwrap().id = "m6".into();
+                shown.messages.last_mut().unwrap().reply_to = Some("elsewhere".into());
+                check(panel.new_terminal(&shown).is_none(), "it was asked for elsewhere");
+            }
             _ => {}
         }
         if step != 5 {
@@ -116,5 +130,5 @@ fn steady_step(
 #[test]
 #[ignore = "requires Windows GPUI; run alone with kit-interaction-smoke"]
 fn native_room_steady_hidden_window() {
-    run_steps("room-steady", 9, view("ready"), transcript(), steady_step);
+    run_steps("room-steady", 10, view("ready"), transcript(), steady_step);
 }
