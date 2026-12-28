@@ -601,6 +601,7 @@ class TerminalSessionController extends _$TerminalSessionController {
     final completion = Completer<void>();
     _recoveryCompletion = completion;
     var nextClient = client;
+    var unanswered = 0;
     try {
       while (!_desktopReclaimed && !_disposed && (_viewActive || keepMounted)) {
         _pendingRecoveryClient = null;
@@ -637,7 +638,24 @@ class TerminalSessionController extends _$TerminalSessionController {
             );
             break;
           }
-          state = AsyncError(error, stackTrace);
+          // The replacement can be lost as well before it answered. The last
+          // frame then waits for the next one, like for the first loss.
+          final lost = isRetryableHostFailure(error);
+          final replacing =
+              _hostIsReplacingConnection() ||
+              (nextClient is MobileRuntimeClient &&
+                  !nextClient.isConnectionUsable);
+          if (!(lost && keepScreen && replacing)) {
+            // Nobody else repeats an attach whose reply was lost on a
+            // connection that stays.
+            if (lost &&
+                !replacing &&
+                _pendingRecoveryClient == null &&
+                ++unanswered < 3) {
+              continue;
+            }
+            state = AsyncError(error, stackTrace);
+          }
         }
         final pendingClient = _pendingRecoveryClient;
         if (pendingClient == null || identical(pendingClient, nextClient)) {

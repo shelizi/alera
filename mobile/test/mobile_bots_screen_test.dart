@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:alera_management/alera_management.dart';
 import 'package:alera_management_ui/alera_management_ui.dart';
 import 'package:alera_mobile/src/app/theme/alera_theme.dart';
@@ -31,6 +33,9 @@ class _Runtime implements MobileRuntimeClient {
   String mode;
   final bool supported;
   bool usable = true;
+
+  /// Thrown instead of the answer to an access check.
+  Object? accessFailure;
   int revision = 1;
   List<Object?> bots = [
     const ManagementBot(
@@ -87,6 +92,7 @@ class _Runtime implements MobileRuntimeClient {
     };
     switch (method) {
       case 'access':
+        if (accessFailure case final failure?) throw failure;
         return {
           'enabled': mode != 'disabled',
           'mode': mode,
@@ -142,6 +148,7 @@ class _Connection extends HostConnectionController {
   final MobileRuntimeClient client;
   @override
   Future<MobileRuntimeClient> build(String hostId) async => client;
+  void show(AsyncValue<MobileRuntimeClient> next) => state = next;
 }
 
 Future<void> _pump(
@@ -353,6 +360,71 @@ void main() {
     await _settle(tester);
     expect(find.byType(ManagementAgentPanel), findsNothing);
     expect(find.textContaining('Enable paired mobile'), findsOneWidget);
+  });
+
+  testWidgets('a long outage keeps the chat and what was typed', (
+    tester,
+  ) async {
+    final runtime = _Runtime();
+    await _pump(tester, runtime);
+    await tester.tap(_bot);
+    await _settle(tester);
+    final chat = tester.state(find.byType(ManagementAgentPanel));
+    final field = find.byKey(const ValueKey('management-agent-input-$_home'));
+    await tester.enterText(field, 'half a thought');
+    final connection = ProviderScope.containerOf(
+      tester.element(find.byType(MobileBotsScreen)),
+    ).read(hostConnectionControllerProvider(_host.id).notifier) as _Connection;
+    runtime.usable = false;
+    for (var attempt = 0; attempt < 3; attempt++) {
+      connection.show(
+        const AsyncError(RuntimeConnectionLost(), StackTrace.empty),
+      );
+      await tester.pump(const Duration(seconds: 10));
+      connection.show(const AsyncLoading());
+      await tester.pump(const Duration(seconds: 10));
+    }
+    await _settle(tester);
+    expect(find.text('Disconnected · cached history only'), findsOneWidget);
+    expect(tester.state(find.byType(ManagementAgentPanel)), same(chat));
+
+    connection.show(AsyncData(_Runtime()));
+    await tester.pump(const Duration(seconds: 1));
+    await _settle(tester);
+    expect(find.text('Disconnected · cached history only'), findsNothing);
+    expect(tester.state(find.byType(ManagementAgentPanel)), same(chat));
+    expect(find.text('half a thought'), findsOneWidget);
+  });
+
+  testWidgets('a slow network keeps the chat and what was typed', (
+    tester,
+  ) async {
+    final runtime = _Runtime();
+    await _pump(tester, runtime);
+    await tester.tap(_bot);
+    await _settle(tester);
+    final chat = tester.state(find.byType(ManagementAgentPanel));
+    final field = find.byKey(const ValueKey('management-agent-input-$_home'));
+    await tester.enterText(field, 'half a thought');
+    for (final failure in [
+      TimeoutException('no answer'),
+      StateError('The runtime host is busy. Retry the request.'),
+    ]) {
+      runtime.accessFailure = failure;
+      await tester.pump(const Duration(seconds: 4));
+      await _settle(tester);
+      expect(tester.state(find.byType(ManagementAgentPanel)), same(chat));
+      expect(find.text('half a thought'), findsOneWidget);
+      runtime.accessFailure = null;
+      await tester.pump(const Duration(seconds: 4));
+      await _settle(tester);
+      expect(tester.state(find.byType(ManagementAgentPanel)), same(chat));
+      expect(find.text('half a thought'), findsOneWidget);
+    }
+    runtime.accessFailure = StateError('Unauthorized');
+    await tester.pump(const Duration(seconds: 4));
+    await _settle(tester);
+    expect(find.byType(ManagementAgentPanel), findsNothing);
   });
 
   testWidgets('Management Agent still opens behind the same check', (

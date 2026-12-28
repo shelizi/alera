@@ -58,6 +58,42 @@ void main() {
       expect(isRelayFallbackTransportFailure(channelError), isTrue);
     });
 
+    test('classifies a connection cut during the TLS handshake', () {
+      for (final error in const [
+        HandshakeException('Connection terminated during handshake'),
+        HandshakeException(
+          'Handshake error in client',
+          OSError('Connection reset by peer', 104),
+        ),
+      ]) {
+        final channelError = WebSocketChannelException.from(error);
+        expect(
+          normalizeHostConnectionError(channelError),
+          isA<HostUnreachableException>(),
+        );
+        expect(isRelayFallbackTransportFailure(channelError), isTrue);
+      }
+      const refused = HandshakeException(
+        'Handshake error in client',
+        OSError('CERTIFICATE_VERIFY_FAILED: self signed certificate', 0),
+      );
+      expect(normalizeHostConnectionError(refused), same(refused));
+      expect(isHostCertificateFailure(refused), isTrue);
+    });
+
+    test('classifies a proxy whose Host is away', () {
+      Object answer(int status) => normalizeHostConnectionError(
+        WebSocketChannelException.from(
+          WebSocketException(
+            "Connection to 'wss://host' was not upgraded to websocket, "
+            'HTTP status code: $status',
+          ),
+        ),
+      );
+      expect(answer(502), isA<HostUnreachableException>());
+      expect(answer(401), isNot(isA<HostUnreachableException>()));
+    });
+
     test('preserves TLS, protocol, and programming failures', () {
       final tlsError = WebSocketChannelException.from(
         const HandshakeException('Certificate verification failed.'),
