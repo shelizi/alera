@@ -5,13 +5,17 @@ import 'package:alera_management_ui/alera_management_ui.dart';
 import 'package:alera_mobile/management_client.dart';
 import 'package:alera_mobile/remote_client.dart';
 import 'package:alera_web/src/app/theme/alera_web_theme.dart';
+import 'package:alera_web/src/features/management/application/file_saver.dart';
 import 'package:alera_web/src/features/management/application/management_access.dart';
+import 'package:alera_web/src/features/management/application/open_chats.dart';
 import 'package:alera_web/src/features/management/presentation/bots_section.dart';
 import 'package:alera_web/src/features/management/presentation/chat_tabs.dart';
-import 'package:alera_web/src/features/management/presentation/group_chat_page.dart';
+import 'package:alera_web/src/features/management/presentation/open_chat_page.dart';
 import 'package:alera_web/src/features/workbench/application/host_connection.dart';
+import 'package:alera_web/src/features/workbench/application/terminal_transfer.dart';
 import 'package:alera_web/src/features/workbench/application/workbench_layout_controller.dart';
 import 'package:alera_web/src/features/workbench/domain/workbench_layout.dart';
+import 'package:alera_web/src/features/workbench/presentation/path_drag.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -23,6 +27,10 @@ const _home = '00000000-0000-4000-8000-000000000011';
 class _Client extends Fake implements MobileRuntimeClient {
   _Client(this.mode);
   String mode;
+  Map<String, Object?> room = {
+    'unread': 0,
+    'features': ['attachments'],
+  };
   final calls = <String>[];
   final sent = StreamController<MobileRuntimeEvent>.broadcast();
   List<Object?> bots = [
@@ -87,12 +95,51 @@ class _Client extends Fake implements MobileRuntimeClient {
         'rooms': [
           {'projectId': 'project', 'name': 'Alera'},
         ],
+        'room': room,
       },
       'sessionStatus' => _session,
       _ => {'items': <Object?>[], 'hasMore': false},
     };
   }
 }
+
+class _File(@override final String name, final List<int> bytes)
+    implements LocalFile {
+  @override
+  int get size => bytes.length;
+  @override
+  Stream<List<int>> read() => .value(bytes);
+}
+
+/// Stands for the browser, which hands over files.
+class _Transfer implements TerminalTransfer {
+  bool Function()? isCurrent;
+  bool Function()? acceptsPaste;
+  void Function(List<LocalFile> files)? onFiles;
+  void Function(bool over)? onHover;
+
+  @override
+  void pick() {}
+  @override
+  Future<List<LocalFile>> choose() async => const [];
+  @override
+  void Function() receive({
+    required bool Function() isCurrent,
+    required bool Function() acceptsPaste,
+    void Function(String text)? onText,
+    required void Function(List<LocalFile> files) onFiles,
+    void Function(bool over)? onHover,
+  }) {
+    this
+      ..isCurrent = isCurrent
+      ..acceptsPaste = acceptsPaste
+      ..onFiles = onFiles
+      ..onHover = onHover;
+    return () => this.isCurrent = null;
+  }
+}
+
+final _transfer = _Transfer();
 
 final _shown = ValueNotifier(true);
 
@@ -122,6 +169,8 @@ Future<ProviderContainer> _pump(
     overrides: [
       hostConnectionProvider.overrideWith2((_) => _Connection(client)),
       workbenchLayoutStoreProvider.overrideWithValue(_Layouts()),
+      terminalTransferProvider.overrideWithValue(_transfer),
+      fileSaverProvider.overrideWithValue((_, _) {}),
     ],
   );
   addTearDown(container.dispose);
@@ -158,54 +207,52 @@ void _testPage(String name, Future<void> Function(WidgetTester) body) =>
       await body(tester);
       _shown.value = false;
       await _settle(tester);
-    });
+      // As on a computer: on a phone Enter ends a line.
+    }, variant: TargetPlatformVariant.only(.windows));
+
+Finder _badge(String count) =>
+    find.descendant(of: find.byType(ChatTab), matching: find.text(count));
 
 void main() {
+  final chat = Column(
+    crossAxisAlignment: .start,
+    children: [
+      const ChatTab(runtimeId: 'runtime'),
+      Expanded(
+        child: OpenChatPage(
+          runtimeId: 'runtime',
+          workspacePath: r'C:\work\app',
+          onOpenTerminal: (_, {tabId}) {},
+        ),
+      ),
+    ],
+  );
   final page = Row(
     children: [
       const SizedBox(
         width: 300,
         child: BotsSection(runtimeId: 'runtime', maxListHeight: 400),
       ),
-      Expanded(
-        child: Column(
-          children: [
-            const ChatTabStrip(runtimeId: 'runtime'),
-            Expanded(
-              child: OpenChatPage(
-                runtimeId: 'runtime',
-                onOpenTerminal: (_, {tabId}) {},
-              ),
-            ),
-          ],
-        ),
-      ),
+      Expanded(child: chat),
     ],
   );
-  const tab = ValueKey('chat-tab-$_home');
+  const input = ValueKey('management-agent-input-$_home');
 
   _testPage('nothing is asked for without access', (tester) async {
     final client = _Client('disabled');
     await _pump(tester, client, page);
-    expect(find.text(mobileManagementDisabledMessage), findsOneWidget);
+    expect(find.text(mobileManagementDisabledMessage), findsNWidgets(2));
     expect(client.calls.toSet(), {'access'});
   });
 
   _testPage('a Bot opens beside the list', (tester) async {
     await _pump(tester, _Client('control'), page);
     expect(_bot, findsOneWidget);
-    await tester.tap(find.text('Scout').first);
+    await tester.tap(_bot);
     await _settle(tester);
     expect(_bot, findsOneWidget);
-    expect(find.byKey(tab), findsOneWidget);
-    expect(find.byKey(const ValueKey(_home)), findsOneWidget);
-    // Closing the tab closes the view, not the chat.
-    await tester.tap(
-      find.descendant(of: find.byKey(tab), matching: find.byType(IconButton)),
-    );
-    await _settle(tester);
-    expect(find.byKey(tab), findsNothing);
-    expect(_bot, findsOneWidget);
+    expect(find.byKey(input), findsOneWidget);
+    expect(tester.takeException(), isNull);
   });
 
   _testPage('a Bot is pinned from its menu', (tester) async {
@@ -222,7 +269,7 @@ void main() {
     final client = _Client('readOnly');
     await _pump(tester, client, page);
     expect(find.textContaining('can only read'), findsOneWidget);
-    await tester.tap(find.text('Scout').first, buttons: kPrimaryButton);
+    await tester.tap(_bot, buttons: kPrimaryButton);
     await _settle(tester);
     expect(
       client.calls.toSet().intersection(mobileManagementControls),
@@ -257,15 +304,7 @@ void main() {
 
   _testPage('the group chat follows the Host', (tester) async {
     final client = _Client('control');
-    await _pump(
-      tester,
-      client,
-      GroupChatPage(
-        runtimeId: 'runtime',
-        onOpenTerminal: (_, {tabId}) {},
-        onClose: () {},
-      ),
-    );
+    await _pump(tester, client, chat);
     expect(tester.takeException(), isNull);
     expect(client.calls, contains('rooms'));
     client.calls.clear();
@@ -281,23 +320,12 @@ void main() {
     tester,
   ) async {
     final client = _Client('control');
-    await _pump(
-      tester,
-      client,
-      GroupChatPage(
-        runtimeId: 'runtime',
-        onOpenTerminal: (_, {tabId}) {},
-        onClose: () {},
-      ),
-    );
+    await _pump(tester, client, chat);
     expect(find.byType(ManagementRoomView), findsOneWidget);
     await tester.tap(find.byKey(const ValueKey(_home)));
     await _settle(tester);
     expect(find.byType(ManagementRoomView), findsNothing);
-    expect(
-      find.byKey(const ValueKey('management-agent-input-$_home')),
-      findsOneWidget,
-    );
+    expect(find.byKey(input), findsOneWidget);
     await tester.tap(find.byKey(const Key('management-room-entrance')));
     await _settle(tester);
     expect(find.byType(ManagementRoomView), findsOneWidget);
@@ -308,20 +336,128 @@ void main() {
     tester,
   ) async {
     final client = _Client('readOnly');
-    await _pump(
-      tester,
-      client,
-      GroupChatPage(
-        runtimeId: 'runtime',
-        onOpenTerminal: (_, {tabId}) {},
-        onClose: () {},
-      ),
-    );
+    await _pump(tester, client, chat);
     expect(client.calls, contains('rooms'));
     expect(
       client.calls.toSet().intersection(mobileManagementControls),
       isEmpty,
     );
     expect(tester.takeException(), isNull);
+  });
+
+  _testPage('the pinned tab counts what waits', (tester) async {
+    final client = _Client('control')..room['unread'] = 3;
+    await _pump(tester, client, chat);
+    expect(_badge('3'), findsOneWidget);
+    client.room = {...client.room, 'unread': 0};
+    client.sent.add(.new('roomsChanged', const {'projectId': null}));
+    await _settle(tester);
+    expect(_badge('3'), findsNothing);
+  });
+
+  _testPage('files are put into the message by dropping them', (tester) async {
+    await _pump(tester, _Client('control'), chat);
+    expect(_transfer.isCurrent!(), isTrue);
+    expect(_transfer.acceptsPaste!(), isFalse);
+    _transfer.onHover!(true);
+    await tester.pump();
+    expect(find.byKey(const Key('chat-drop-hint')), findsOneWidget);
+    _transfer.onHover!(false);
+    await tester.runAsync(() async {
+      _transfer.onFiles!([
+        _File('notes.txt', [104, 105]),
+      ]);
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+    });
+    await _settle(tester);
+    expect(find.text('notes.txt'), findsOneWidget);
+    // Text is left to the browser, but files are taken while writing.
+    await tester.tap(find.byType(TextField).last);
+    await _settle(tester);
+    expect(_transfer.acceptsPaste!(), isTrue);
+  });
+
+  _testPage('a browser that can only read takes no files', (tester) async {
+    await _pump(tester, _Client('readOnly'), chat);
+    _transfer.onHover?.call(true);
+    await tester.pump();
+    expect(find.byKey(const Key('chat-drop-hint')), findsNothing);
+  });
+
+  _testPage('a path dropped on the message is written as a whole path', (
+    tester,
+  ) async {
+    await _pump(
+      tester,
+      _Client('control'),
+      Row(
+        children: [
+          const SizedBox(
+            width: 100,
+            child: PathDraggable(path: 'lib/my file.dart', child: Text('drag')),
+          ),
+          Expanded(child: chat),
+        ],
+      ),
+    );
+    final field = find.byType(TextField).last;
+    final mouse = await tester.startGesture(
+      tester.getCenter(find.text('drag')),
+      kind: PointerDeviceKind.mouse,
+    );
+    await mouse.moveBy(const Offset(40, 0));
+    await tester.pump();
+    await mouse.moveTo(tester.getCenter(field));
+    await tester.pump();
+    expect(find.text('Drop to insert the path'), findsOneWidget);
+    await mouse.up();
+    await _settle(tester);
+    expect(
+      tester.widget<TextField>(field).controller!.text,
+      r'`C:\work\app\lib\my file.dart` ',
+    );
+  });
+
+  _testPage('files of messages open beside the chat', (tester) async {
+    final client = _Client('control');
+    final container = await _pump(tester, client, chat);
+    final chats = container.read(openChatsProvider('runtime').notifier);
+    for (final name in ['a.txt', 'b.txt']) {
+      chats.openFile(
+        .new(id: name, name: name, view: Text('content of $name')),
+      );
+    }
+    await _settle(tester);
+    expect(find.text('content of b.txt'), findsOneWidget);
+    expect(find.byType(ManagementRoomView), findsNothing);
+    await tester.tap(
+      find.descendant(
+        of: find.byKey(const ValueKey('chat-file-b.txt')),
+        matching: find.byType(IconButton),
+      ),
+    );
+    await _settle(tester);
+    expect(find.text('content of a.txt'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('chat-tab')));
+    await _settle(tester);
+    expect(find.byType(ManagementRoomView), findsOneWidget);
+    // They may be private, so they do not outlive the access.
+    client.mode = 'disabled';
+    await tester.pump(const Duration(seconds: 3));
+    await _settle(tester);
+    expect(container.read(openChatsProvider('runtime')).files, isEmpty);
+    expect(find.text('a.txt'), findsNothing);
+  });
+
+  _testPage('the shortcut opens the group chat and leaves it', (tester) async {
+    final container = await _pump(tester, _Client('control'), chat);
+    final chats = container.read(openChatsProvider('runtime').notifier);
+    final view = currentWorkbenchViewProvider;
+    chats.open(_home);
+    chats.toggleRoom();
+    expect(container.read(openChatsProvider('runtime')).chat, OpenChats.roomId);
+    expect(container.read(view), WorkbenchView.chats);
+    chats.toggleRoom();
+    expect(container.read(view), WorkbenchView.workspace);
   });
 }

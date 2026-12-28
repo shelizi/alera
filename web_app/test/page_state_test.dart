@@ -106,8 +106,8 @@ void main() {
     final after = load();
     expect(after.read(currentWorkbenchViewProvider), WorkbenchView.chats);
     final chats = after.read(openChatsProvider('host'));
-    expect(chats.ids, [OpenChats.roomId, 'chat']);
-    expect(chats.active, 'chat');
+    expect(chats.visited, [OpenChats.roomId, 'chat']);
+    expect(chats.chat, 'chat');
     final drafts = after.read(managementDraftsProvider('host'));
     expect(drafts.room.roomDraft, 'to all');
     expect(drafts.bots.draft('chat'), 'to one');
@@ -170,7 +170,7 @@ void main() {
       after.read(workbenchPanesProvider('host', 'workspace')).isSplit,
       isFalse,
     );
-    expect(after.read(openChatsProvider('host')).ids, isEmpty);
+    expect(after.read(openChatsProvider('host')).visited, isEmpty);
     expect(after.read(documentDraftsProvider), isEmpty);
   });
 }

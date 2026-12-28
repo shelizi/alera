@@ -8,8 +8,9 @@ import 'package:web/web.dart' as web;
 typedef _Receiver = ({
   bool Function() isCurrent,
   bool Function() acceptsPaste,
-  void Function(String text) onText,
+  void Function(String text)? onText,
   void Function(List<LocalFile> files) onFiles,
+  void Function(bool over)? onHover,
 });
 
 class BrowserTerminalTransfer implements TerminalTransfer {
@@ -26,31 +27,39 @@ class BrowserTerminalTransfer implements TerminalTransfer {
   /// One for every terminal on screen.
   final _receivers = <_Receiver>[];
 
-  _Receiver? get _receiver =>
-      _receivers.where((receiver) => receiver.isCurrent()).firstOrNull ??
-      _receivers.lastOrNull;
+  _Receiver? get _current =>
+      _receivers.where((receiver) => receiver.isCurrent()).firstOrNull;
+
+  _Receiver? _hovered;
+  Timer? _left;
 
   @override
   void Function() receive({
     required bool Function() isCurrent,
     required bool Function() acceptsPaste,
-    required void Function(String text) onText,
+    void Function(String text)? onText,
     required void Function(List<LocalFile> files) onFiles,
+    void Function(bool over)? onHover,
   }) {
     final receiver = (
       isCurrent: isCurrent,
       acceptsPaste: acceptsPaste,
       onText: onText,
       onFiles: onFiles,
+      onHover: onHover,
     );
     _receivers.add(receiver);
-    return () => _receivers.remove(receiver);
+    return () {
+      _receivers.remove(receiver);
+      if (identical(_hovered, receiver)) _hovered = null;
+    };
   }
 
   @override
   void pick() => unawaited(
     choose().then((files) {
-      if (files.isNotEmpty) _receiver?.onFiles(files);
+      if (files.isEmpty) return;
+      (_current ?? _receivers.lastOrNull)?.onFiles(files);
     }),
   );
 
@@ -71,11 +80,31 @@ class BrowserTerminalTransfer implements TerminalTransfer {
     return chosen.future;
   }
 
-  void _dragOver(web.DragEvent event) => event.preventDefault();
+  void _dragOver(web.DragEvent event) {
+    event.preventDefault();
+    final types = event.dataTransfer?.types.toDart ?? const [];
+    if (types.any((type) => type.toDart == 'Files')) _hover(_current);
+  }
+
+  /// Leaving the page has no event of its own that is reliable, but the browser
+  /// repeats the last one at least every 350 ms while files are above it.
+  void _hover(_Receiver? receiver) {
+    _left?.cancel();
+    if (receiver != null) {
+      _left = Timer(const Duration(milliseconds: 600), () => _hover(null));
+    }
+    if (identical(receiver, _hovered)) return;
+    _hovered?.onHover?.call(false);
+    _hovered = receiver;
+    receiver?.onHover?.call(true);
+  }
 
   void _drop(web.DragEvent event) {
     event.preventDefault();
-    _deliver(event.dataTransfer?.files);
+    _hover(null);
+    final files = _files(event.dataTransfer?.files);
+    // Nothing hidden behind another page may take them.
+    if (files.isNotEmpty) _current?.onFiles(files);
   }
 
   void _paste(web.ClipboardEvent event) {
@@ -84,17 +113,14 @@ class BrowserTerminalTransfer implements TerminalTransfer {
         .firstOrNull;
     final data = event.clipboardData;
     if (receiver == null || data == null) return;
+    // Copied text, as from a spreadsheet, can come with a picture of itself.
+    final text = data.getData('text/plain');
+    final files = text.isEmpty ? _files(data.files) : const <LocalFile>[];
+    if (receiver.onText == null && files.isEmpty) return;
     event
       ..preventDefault()
       ..stopImmediatePropagation();
-    // Copied text, as from a spreadsheet, can come with a picture of itself.
-    final text = data.getData('text/plain');
-    text.isEmpty ? receiver.onFiles(_files(data.files)) : receiver.onText(text);
-  }
-
-  void _deliver(web.FileList? list) {
-    final files = _files(list);
-    if (files.isNotEmpty) _receiver?.onFiles(files);
+    text.isEmpty ? receiver.onFiles(files) : receiver.onText!(text);
   }
 
   static List<LocalFile> _files(web.FileList? files) => [

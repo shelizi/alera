@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:alera_management/alera_management.dart';
+import 'package:alera_management_ui/alera_management_ui.dart';
 import 'package:alera_management_ui/management_bots.dart';
 import 'package:alera_web/src/app/page_state.dart';
 import 'package:alera_web/src/features/account/application/web_account_controller.dart';
@@ -46,11 +47,35 @@ Raw<ManagementBotsController> managementBots(Ref ref, String runtimeId) {
   return controller;
 }
 
-/// The chats open above the workspace. [active] is the one shown last.
-typedef OpenChatTabs = ({List<String> ids, String? active});
+/// What the pinned chat tab holds: one chat at a time and the files that were
+/// opened from its messages.
+class const OpenChatTabs({
+  /// The group chat or the chat of a Bot.
+  final String chat = OpenChats.roomId,
 
-/// Closing a chat only closes the view: the conversation, its Agent and the
-/// draft stay. A reload brings the tabs back.
+  /// Every chat shown since the page was opened, whose drafts a reload keeps.
+  final List<String> visited = const [],
+  final List<ManagementOpenFile> files = const [],
+
+  /// Null while the chat itself is shown.
+  final String? fileId,
+}) {
+  OpenChatTabs copyWith({
+    String? chat,
+    List<String>? visited,
+    List<ManagementOpenFile>? files,
+    String? Function()? fileId,
+  }) => OpenChatTabs(
+    chat: chat ?? this.chat,
+    visited: visited ?? this.visited,
+    files: files ?? this.files,
+    fileId: fileId == null ? this.fileId : fileId(),
+  );
+}
+
+/// The pinned chat tab of a Host. Leaving it only leaves the view: the
+/// conversation, its Agent and the draft stay. A reload comes back to the chat,
+/// but not to the files, which may be private.
 @Riverpod(keepAlive: true)
 class OpenChats extends _$OpenChats {
   /// Stands for the group chat among the ids of Bot chats.
@@ -64,51 +89,102 @@ class OpenChats extends _$OpenChats {
     listenSelf(
       (_, tabs) => store.write(
         key,
-        tabs.ids.isEmpty ? null : {'ids': tabs.ids, 'active': tabs.active},
+        tabs.visited.isEmpty
+            ? null
+            : {'ids': tabs.visited, 'active': tabs.chat},
       ),
     );
     return store.restore(key, (saved) {
           final tabs = saved as Map<String, Object?>;
-          return (
-            ids: [...(tabs['ids']! as List).cast<String>()],
-            active: tabs['active'] as String?,
+          return OpenChatTabs(
+            visited: [...(tabs['ids']! as List).cast<String>()],
+            chat: tabs['active'] as String? ?? roomId,
           );
         }) ??
-        (ids: const [], active: null);
+        const OpenChatTabs();
   }
+
+  void _show() => ref.read(currentWorkbenchViewProvider.notifier).show(.chats);
 
   void open(String id) {
-    state = (
-      ids: state.ids.contains(id) ? state.ids : [...state.ids, id],
-      active: id,
+    state = state.copyWith(
+      chat: id,
+      visited: state.visited.contains(id)
+          ? state.visited
+          : [...state.visited, id],
+      fileId: () => null,
     );
-    ref.read(currentWorkbenchViewProvider.notifier).show(.chats);
+    _show();
   }
 
-  void close(String id) {
-    final index = state.ids.indexOf(id);
-    if (index < 0) return;
-    final ids = [...state.ids]..removeAt(index);
-    state = (
-      ids: ids,
-      active: state.active != id
-          ? state.active
-          : ids.isEmpty
-          ? null
-          : ids[index.clamp(0, ids.length - 1)],
-    );
-    if (ids.isEmpty && ref.read(currentWorkbenchViewProvider) == .chats) {
-      ref.read(currentWorkbenchViewProvider.notifier).show(.workspace);
-    }
+  /// The chat that was shown last.
+  void showChat() => open(state.chat);
+
+  /// Opens the group chat, or leaves it when it is on screen already.
+  void toggleRoom() {
+    final shown =
+        ref.read(currentWorkbenchViewProvider) == .chats &&
+        state.chat == roomId &&
+        state.fileId == null;
+    shown ? leave() : open(roomId);
   }
+
+  void leave() =>
+      ref.read(currentWorkbenchViewProvider.notifier).show(.workspace);
+
+  void openFile(ManagementOpenFile file) {
+    state = state.copyWith(
+      files: state.files.any((open) => open.id == file.id)
+          ? state.files
+          : [...state.files, file],
+      fileId: () => file.id,
+    );
+    _show();
+  }
+
+  void showFile(String id) {
+    state = state.copyWith(fileId: () => id);
+    _show();
+  }
+
+  /// Shows the file beside it, or the chat after the last one.
+  void closeFile(String id) {
+    final index = state.files.indexWhere((file) => file.id == id);
+    if (index < 0) return;
+    final files = [...state.files]..removeAt(index);
+    state = state.copyWith(
+      files: files,
+      fileId: state.fileId != id
+          ? null
+          : () => files.isEmpty
+                ? null
+                : files[index.clamp(0, files.length - 1)].id,
+    );
+  }
+
+  /// They may be private, so they go together with the access.
+  void closeFiles() {
+    if (state.files.isEmpty) return;
+    state = state.copyWith(files: const [], fileId: () => null);
+  }
+
+  /// A chat that is gone gives way to the group chat.
+  void forget(String id) => state = state.copyWith(
+    chat: state.chat == id ? roomId : null,
+    visited: [
+      for (final other in state.visited)
+        if (other != id) other,
+    ],
+  );
 }
 
-/// The chat on screen, or null when another page is.
+/// The chat on screen, or null when another page or a file is.
 @riverpod
-String? shownChat(Ref ref, String runtimeId) =>
-    ref.watch(currentWorkbenchViewProvider) == .chats
-    ? ref.watch(openChatsProvider(runtimeId)).active
-    : null;
+String? shownChat(Ref ref, String runtimeId) {
+  if (ref.watch(currentWorkbenchViewProvider) != .chats) return null;
+  final tabs = ref.watch(openChatsProvider(runtimeId));
+  return tabs.fileId == null ? tabs.chat : null;
+}
 
 /// Lets a reload bring back what was written and not sent in the open chats.
 void keepMessagesForReload(ProviderContainer container, String runtimeId) {
@@ -120,7 +196,7 @@ void keepMessagesForReload(ProviderContainer container, String runtimeId) {
         'messages/$runtimeId',
         container
             .read(drafts)
-            .textsOf(container.read(openChatsProvider(runtimeId)).ids),
+            .textsOf(container.read(openChatsProvider(runtimeId)).visited),
       );
 }
 

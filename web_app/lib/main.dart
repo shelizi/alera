@@ -4,7 +4,9 @@ import 'package:alera_web/src/app/localization/browser_language_store.dart';
 import 'package:alera_web/src/app/localization/web_language.dart';
 import 'package:alera_web/src/app/browser_page_state.dart';
 import 'package:alera_web/src/app/page_state.dart';
+import 'package:alera_web/src/features/management/application/file_saver.dart';
 import 'package:alera_web/src/features/management/application/open_chats.dart';
+import 'package:alera_web/src/features/management/infra/browser_file_saver.dart';
 import 'package:alera_web/src/app/theme/alera_web_theme.dart';
 import 'package:alera_web/src/app/unload_guard.dart';
 import 'package:alera_web/src/app/web_app_shell.dart';
@@ -48,6 +50,7 @@ Future<void> main() async {
       workbenchLayoutStoreProvider.overrideWithValue(BrowserLayoutStore()),
       agentAlertPortProvider.overrideWithValue(BrowserAgentAlerts()),
       linkOpenerProvider.overrideWithValue(openInNewTab),
+      fileSaverProvider.overrideWithValue(downloadInBrowser),
       terminalTransferProvider.overrideWithValue(BrowserTerminalTransfer()),
     ],
   );

@@ -113,7 +113,7 @@ class const BotCommands({
 
   void _close(Iterable<String> chats) {
     if (!context.mounted) return;
-    chats.forEach(ref.read(openChatsProvider(runtimeId).notifier).close);
+    chats.forEach(ref.read(openChatsProvider(runtimeId).notifier).forget);
   }
 
   void botMenu(ManagementBot bot, Offset position) => unawaited(

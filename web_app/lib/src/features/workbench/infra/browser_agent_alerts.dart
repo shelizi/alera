@@ -52,8 +52,7 @@ class BrowserAgentAlerts implements AgentAlertPort {
         web.NotificationOptions(
           body: alert.body,
           icon: 'icons/Icon-192.png',
-          // A newer alert about the same Agent replaces the older one.
-          tag: 'alera.${alert.address.tabId}',
+          tag: 'alera.${alert.tag}',
         ),
       );
       shown.onclick = ((web.Event _) {

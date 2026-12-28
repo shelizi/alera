@@ -45,6 +45,21 @@ class AgentAlertChoices extends _$AgentAlertChoices {
   }
 }
 
+extension TranslateAlerts on Ref {
+  /// An alert is shown outside of any widget.
+  String translateAlert(
+    String source, [
+    Map<String, Object?> values = const {},
+  ]) => translateWeb(
+    resolveWebLocale(
+      read(webLanguageProvider),
+      PlatformDispatcher.instance.locales,
+    ),
+    source,
+    values,
+  );
+}
+
 /// Tells the user about the Agents of one Host while they look elsewhere. Its
 /// state is the terminal whose alert was clicked last.
 @riverpod
@@ -62,7 +77,7 @@ class AgentAlerts extends _$AgentAlerts {
         final due = tracker.look(rows, ref.read(agentAlertChoicesProvider));
         if (port.isWatched) return;
         for (final row in due) {
-          final alert = AgentAlert.of(row, _tr);
+          final alert = AgentAlert.of(row, ref.translateAlert);
           port.show(
             alert,
             onOpen: () {
@@ -74,16 +89,6 @@ class AgentAlerts extends _$AgentAlerts {
       ..onDispose(() => port.showCount(0));
     return null;
   }
-
-  String _tr(String source, [Map<String, Object?> values = const {}]) =>
-      translateWeb(
-        resolveWebLocale(
-          ref.read(webLanguageProvider),
-          PlatformDispatcher.instance.locales,
-        ),
-        source,
-        values,
-      );
 
   @override
   bool updateShouldNotify(AgentTabAddress? previous, AgentTabAddress? next) =>

@@ -1,0 +1,268 @@
+import 'package:alera_management/alera_management.dart';
+import 'package:alera_management_ui/alera_management_ui.dart';
+import 'package:alera_management_ui/management_bots.dart';
+import 'package:alera_mobile/remote_client.dart';
+import 'package:alera_web/src/app/touch_device.dart';
+import 'package:alera_web/src/features/management/application/file_saver.dart';
+import 'package:alera_web/src/features/management/application/management_access.dart';
+import 'package:alera_web/src/features/management/application/open_chats.dart';
+import 'package:alera_web/src/features/management/domain/path_text.dart';
+import 'package:alera_web/src/features/management/presentation/bot_commands.dart';
+import 'package:alera_web/src/features/management/presentation/chat_drop_area.dart';
+import 'package:alera_web/src/features/management/presentation/management_files.dart';
+import 'package:alera_web/src/features/management/presentation/management_unavailable.dart';
+import 'package:alera_web/src/features/workbench/application/host_connection.dart';
+import 'package:alera_web/src/features/workbench/application/terminal_transfer.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+Widget _agentIcon(String provider, double size) => AgentIdentityIcon(
+  agentType: provider,
+  size: size,
+  showTooltip: false,
+  assetPackage: 'alera_mobile',
+);
+
+/// What the pinned chat tab shows: a file, the group chat or the chat of a Bot,
+/// the last two with the list of all chats beside them.
+class const OpenChatPage({
+  super.key,
+  required final String runtimeId,
+
+  /// The folder of the workspace whose files are on screen.
+  final String? workspacePath,
+  required final void Function(String workspaceId, {String? tabId})
+  onOpenTerminal,
+}) extends ConsumerWidget {
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final tabs = ref.watch(openChatsProvider(runtimeId));
+    final provider = managementAccessProvider(runtimeId);
+    final scope = ref.watch(provider);
+    final management = ref.read(provider.notifier);
+    final isRoom = tabs.chat == OpenChats.roomId;
+    if (scope.access == null ||
+        isRoom && !management.supportsRoom && scope.connected) {
+      return ManagementUnavailable(
+        message: scope.access == null
+            ? scope.message
+            : 'Update Alera on the computer to use this here.',
+        onRefresh: management.check,
+      );
+    }
+    if (tabs.fileId case final file?) {
+      // Every open one keeps its place and zoom.
+      return IndexedStack(
+        index: tabs.files.indexWhere((open) => open.id == file),
+        sizing: .expand,
+        children: [for (final open in tabs.files) open.view],
+      );
+    }
+    return isRoom
+        ? _RoomChat(
+            key: ValueKey(runtimeId),
+            runtimeId: runtimeId,
+            workspacePath: workspacePath,
+            onOpenTerminal: onOpenTerminal,
+          )
+        : _BotChat(
+            key: ValueKey((runtimeId, tabs.chat)),
+            runtimeId: runtimeId,
+            id: tabs.chat,
+            workspacePath: workspacePath,
+          );
+  }
+}
+
+class const _RoomChat({
+  super.key,
+  required final String runtimeId,
+  required final String? workspacePath,
+  required final void Function(String workspaceId, {String? tabId})
+  onOpenTerminal,
+}) extends ConsumerStatefulWidget {
+  @override
+  ConsumerState<_RoomChat> createState() => _RoomChatState();
+}
+
+class _RoomChatState extends ConsumerState<_RoomChat> {
+  @override
+  void initState() {
+    super.initState();
+    ref.read(managementDraftsProvider(widget.runtimeId)).room.selectedRoom = '';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final provider = managementAccessProvider(widget.runtimeId);
+    final scope = ref.watch(provider);
+    final management = ref.read(provider.notifier);
+    final chats = ref.read(openChatsProvider(widget.runtimeId).notifier);
+    final save = ref.watch(fileSaverProvider);
+    return ManagementAgentPanel(
+      client: management.client,
+      memory: ref.watch(managementDraftsProvider(widget.runtimeId)).room,
+      page: true,
+      mobileAccess: scope.access,
+      touch: isTouchDevice,
+      connected: scope.connected,
+      onClose: chats.leave,
+      onChoose: (chat, _) => chats.open(chat ?? OpenChats.roomId),
+      composerBuilder: (_, editor, composer) => ChatDropArea(
+        editor: editor,
+        workspacePath: widget.workspacePath,
+        child: composer,
+      ),
+      platform: ManagementChatPlatform(
+        pickFiles: () =>
+            pickManagementFiles(ref.read(terminalTransferProvider)),
+        roomChanges: management.roomChanges,
+        openWorker: _openWorker,
+        showFile: chats.openFile,
+        exportFile: (name, bytes) async => save(name, bytes),
+        exportLabel: 'Download',
+        agentIcon: _agentIcon,
+      ),
+    );
+  }
+
+  Future<bool> _openWorker(ManagementAssignment worker) async {
+    final tabId = worker.tabId;
+    if (tabId == null) return false;
+    widget.onOpenTerminal(worker.workspaceId, tabId: tabId);
+    return true;
+  }
+}
+
+class const _BotChat({
+  super.key,
+  required final String runtimeId,
+  required final String id,
+  required final String? workspacePath,
+}) extends ConsumerStatefulWidget {
+  @override
+  ConsumerState<_BotChat> createState() => _BotChatState();
+}
+
+class _BotChatState extends ConsumerState<_BotChat> {
+  /// The files of the worktree the chat works in, listed at the first search
+  /// and kept for the next ones.
+  ({
+    String workspaceId,
+    ProviderSubscription<AsyncValue<MobileWorkspaceQuickOpenSession>> files,
+  })?
+  _index;
+
+  Future<List<ManagementSuggestion>?> _findFiles(
+    ManagementBot? bot,
+    String query,
+  ) async {
+    final target = bot?.worktreesBySession[widget.id];
+    final workspace = ref
+        .read(hostCatalogProvider(widget.runtimeId))
+        .value
+        ?.workspace(target?.workspaceId);
+    // Another computer than the Host cannot be searched.
+    if (target == null ||
+        target.hostId != 'local' ||
+        workspace == null ||
+        workspace.projectId != target.projectId) {
+      return null;
+    }
+    final files = workspaceFileIndexProvider(widget.runtimeId, workspace.id);
+    if (_index?.workspaceId != workspace.id) {
+      _index?.files.close();
+      _index = (
+        workspaceId: workspace.id,
+        files: ref.listenManual(files, (_, _) {}),
+      );
+    }
+    final client = await ref.read(
+      hostConnectionProvider(widget.runtimeId).future,
+    );
+    if (!mounted) return null;
+    final index = await ref.read(files.future);
+    final found = await client.searchWorkspaceQuickOpen(
+      index,
+      query,
+      limit: 20,
+    );
+    return [
+      for (final match in found)
+        (
+          insert: pathForPrompt(wholePath(workspace.path, match.relativePath)),
+          title: match.relativePath.split('/').last,
+          detail: switch (match.relativePath.lastIndexOf('/')) {
+            -1 => '',
+            final end => match.relativePath.substring(0, end),
+          },
+        ),
+    ];
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final provider = managementAccessProvider(widget.runtimeId);
+    final scope = ref.watch(provider);
+    final management = ref.read(provider.notifier);
+    final chats = ref.read(openChatsProvider(widget.runtimeId).notifier);
+    final bots = ref.watch(managementBotsProvider(widget.runtimeId));
+    final save = ref.watch(fileSaverProvider);
+    final canControl = scope.connected && scope.access?['canControl'] == true;
+    final commands = BotCommands(
+      context: context,
+      ref: ref,
+      runtimeId: widget.runtimeId,
+      controller: bots,
+      canControl: canControl,
+    );
+    return ListenableBuilder(
+      listenable: bots,
+      builder: (context, _) {
+        final bot = bots.botOf(widget.id);
+        return ManagementAgentPanel(
+          client: management.client,
+          memory: ref.watch(managementDraftsProvider(widget.runtimeId)).bots,
+          page: true,
+          mobileAccess: scope.access,
+          touch: isTouchDevice,
+          connected: scope.connected,
+          onlySessionId: widget.id,
+          onClose: chats.leave,
+          onChoose: (chat, _) => chats.open(chat ?? OpenChats.roomId),
+          composerBuilder: (_, editor, composer) => ChatDropArea(
+            editor: editor,
+            workspacePath: widget.workspacePath,
+            child: composer,
+          ),
+          platform: ManagementChatPlatform(
+            pickFiles: () =>
+                pickManagementFiles(ref.read(terminalTransferProvider)),
+            findFiles: (_, query) => _findFiles(bots.botOf(widget.id), query),
+            roomChanges: management.roomChanges,
+            openChat: (chat, _) => commands.openFork(chat).ignore(),
+            removeChat: canControl && bot != null
+                ? () => commands.removeChat(bot, widget.id).ignore()
+                : null,
+            showFile: chats.openFile,
+            exportFile: (name, bytes) async => save(name, bytes),
+            exportLabel: 'Download',
+            agentIcon: _agentIcon,
+            identity: bot == null
+                ? null
+                : ManagementChatIdentity(
+                    name: bot.name,
+                    purpose: bot.purpose,
+                    home: bot.homeSessionId == widget.id,
+                    picture: (size) => Icon(
+                      managementBotIcons[bot.avatar] ??
+                          managementBotIcons['bot'],
+                      size: size * 0.7,
+                    ),
+                  ),
+          ),
+        );
+      },
+    );
+  }
+}

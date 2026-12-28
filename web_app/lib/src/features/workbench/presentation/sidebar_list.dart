@@ -8,6 +8,7 @@ import 'package:alera_web/src/features/workbench/application/sidebar_row.dart';
 import 'package:alera_web/src/features/workbench/application/sidebar_session.dart';
 import 'package:alera_web/src/features/workbench/application/workbench_layout_controller.dart';
 import 'package:alera_web/src/features/workbench/domain/sidebar_order.dart';
+import 'package:alera_web/src/features/workbench/presentation/path_drag.dart';
 import 'package:alera_web/src/features/workbench/presentation/project_commands.dart';
 import 'package:alera_web/src/features/workbench/presentation/sidebar_agents_view.dart';
 import 'package:alera_web/src/features/workbench/presentation/sidebar_reorder.dart';
@@ -141,25 +142,38 @@ class const SidebarList({
       visible: rows.whereType<SidebarProjectRow>().map((it) => it.project.id),
       known: commands.catalog.projects.map((it) => it.id),
       save: (prefs, order) => prefs.copyWith(projectOrder: order),
-      child: SidebarGroupTile(
-        icon: row.collapsed ? LucideIcons.folder : LucideIcons.folderOpen,
+      child: DragSource(
+        data: PlaceDrag((
+          projectId: project.id,
+          workspaceId: null,
+          tabId: null,
+        )),
         label: project.name,
-        count: row.count,
-        expanded: !row.collapsed,
-        query: query,
-        agents: row.agents,
-        onToggle: () => _change(
-          ref,
-          (prefs) => prefs.copyWith(
-            collapsedProjectIds: toggled(prefs.collapsedProjectIds, project.id),
+        icon: LucideIcons.folder,
+        child: SidebarGroupTile(
+          icon: row.collapsed ? LucideIcons.folder : LucideIcons.folderOpen,
+          label: project.name,
+          count: row.count,
+          expanded: !row.collapsed,
+          query: query,
+          agents: row.agents,
+          onToggle: () => _change(
+            ref,
+            (prefs) => prefs.copyWith(
+              collapsedProjectIds: toggled(
+                prefs.collapsedProjectIds,
+                project.id,
+              ),
+            ),
           ),
+          onCreate: commands.canChange && project.supportsLinkedWorkspaces
+              ? () => unawaited(commands.create(project))
+              : null,
+          onContextMenu: menu.isEmpty
+              ? null
+              : (position) =>
+                    unawaited(showContextMenu(context, position, menu)),
         ),
-        onCreate: commands.canChange && project.supportsLinkedWorkspaces
-            ? () => unawaited(commands.create(project))
-            : null,
-        onContextMenu: menu.isEmpty
-            ? null
-            : (position) => unawaited(showContextMenu(context, position, menu)),
       ),
     );
   }
@@ -245,6 +259,11 @@ class const SidebarList({
             ),
           ),
       onOpen: (tabId) => onSelected(id, tabId: tabId),
+      dragOf: (tabId) => PlaceDrag((
+        projectId: row.workspace.projectId,
+        workspaceId: id,
+        tabId: tabId,
+      )),
       onClose: (tabId) => unawaited(
         WorkspaceTabCommands(
           context: context,

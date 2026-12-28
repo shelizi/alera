@@ -6,6 +6,7 @@ import 'package:alera_mobile/remote_client.dart';
 import 'package:alera_web/src/app/page_state.dart';
 import 'package:alera_web/src/features/account/application/web_account_controller.dart';
 import 'package:alera_web/src/features/account/application/web_account_session.dart';
+import 'package:alera_web/src/features/management/application/open_chats.dart';
 import 'package:alera_web/src/features/workbench/application/host_connection.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
@@ -131,6 +132,7 @@ class ManagementAccess extends _$ManagementAccess {
     _access = null;
     _authorized = null;
     ref.read(managementDraftsProvider(runtimeId)).clear();
+    ref.read(openChatsProvider(runtimeId).notifier).closeFiles();
   }
 
   Future<void> check() async {

@@ -60,7 +60,9 @@ enum WorkbenchCommand(
   ]),
   openWorkspaceView('Show Workspace'),
   openAgents('Show Global Agents'),
-  openGroupChat('Show Group Chat'),
+  openGroupChat('Show Group Chat', [
+    KeyBinding(LogicalKeyboardKey.keyM, mod: true, alt: true),
+  ]),
   openAutomations('Show Automations'),
   openHosts('Show My Hosts'),
   openSettings('Open Settings', [

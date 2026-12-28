@@ -9,7 +9,9 @@ import 'package:alera_web/src/app/touch_device.dart';
 import 'package:alera_web/src/features/account/application/web_account_controller.dart';
 import 'package:alera_web/src/features/automations/presentation/automations_page.dart';
 import 'package:alera_web/src/features/management/application/open_chats.dart';
+import 'package:alera_web/src/features/management/application/room_status.dart';
 import 'package:alera_web/src/features/management/presentation/chat_tabs.dart';
+import 'package:alera_web/src/features/management/presentation/open_chat_page.dart';
 import 'package:alera_web/src/features/workbench/application/agent_alerts.dart';
 import 'package:alera_web/src/features/workbench/application/document_drafts.dart';
 import 'package:alera_web/src/features/workbench/application/host_connection.dart';
@@ -176,8 +178,7 @@ class _WorkbenchPageState extends ConsumerState<WorkbenchPage> {
       .toggleSidebar: _toggleSidebar,
       .openWorkspaceView: () => _showView(.workspace),
       .openAgents: () => _showView(.agents),
-      .openGroupChat: () =>
-          ref.read(openChatsProvider(_host.id).notifier).open(OpenChats.roomId),
+      .openGroupChat: ref.read(openChatsProvider(_host.id).notifier).toggleRoom,
       .openHosts: _showHosts,
       .openAutomations: () => _showView(.automations),
       .openSettings: _showSettings,
@@ -278,12 +279,7 @@ class _WorkbenchPageState extends ConsumerState<WorkbenchPage> {
     final connection = ref.watch(hostConnectionProvider(_host.id));
     final place = ref.watch(workbenchPlaceControllerProvider);
     final catalog = ref.watch(hostCatalogProvider(_host.id));
-    final chosen = ref.watch(currentWorkbenchViewProvider);
-    // Another Host may have no open chat to show.
-    final view =
-        chosen == .chats && ref.watch(openChatsProvider(_host.id)).ids.isEmpty
-        ? WorkbenchView.workspace
-        : chosen;
+    final view = ref.watch(currentWorkbenchViewProvider);
     final layout = ref.watch(workbenchLayoutControllerProvider);
     final workspace = _workspaceOf(catalog.value, place?.workspaceId);
     if (workspace != null) {
@@ -291,6 +287,7 @@ class _WorkbenchPageState extends ConsumerState<WorkbenchPage> {
     }
     // Kept here because the sidebar may be hidden while workspaces change.
     ref.listen(workspaceNavigationProvider(_host.id), (_, _) {});
+    ref.listen(roomAlertsProvider(_host.id), (_, _) {});
     ref.listen(agentAlertsProvider(_host.id), (_, clicked) {
       if (clicked != null) {
         _openWorkspace(clicked.workspaceId, tabId: clicked.tabId);
@@ -372,23 +369,16 @@ class _WorkbenchPageState extends ConsumerState<WorkbenchPage> {
                             ),
                           ],
                           Expanded(
-                            child: Column(
-                              children: [
-                                ChatTabStrip(runtimeId: _host.id),
-                                Expanded(
-                                  child: _center(
-                                    connection,
-                                    catalog,
-                                    workspace,
-                                    view,
-                                  ),
-                                ),
-                              ],
+                            child: _center(
+                              connection,
+                              catalog,
+                              workspace,
+                              view,
                             ),
                           ),
                           if (fixedPanel &&
                               workspace != null &&
-                              view == .workspace)
+                              (view == .workspace || view == .chats))
                             if (layout.panelCollapsed)
                               SidePanelRail(
                                 client: connection.value,
@@ -502,7 +492,12 @@ class _WorkbenchPageState extends ConsumerState<WorkbenchPage> {
               ]),
             ),
           ),
-          if (view == .chats) ChatTabStrip(runtimeId: _host.id),
+          if (view == .chats &&
+              ref.watch(
+                openChatsProvider(_host.id)
+                    .select((tabs) => tabs.files.isNotEmpty),
+              ))
+            _chatStrip(),
           Expanded(child: _center(connection, catalog, workspace, view)),
           // The keyboard needs the room more.
           if (MediaQuery.viewInsetsOf(context).bottom == 0)
@@ -553,9 +548,10 @@ class _WorkbenchPageState extends ConsumerState<WorkbenchPage> {
     return Stack(
       fit: .expand,
       children: [
-        // Terminals stay attached below the other pages.
+        // Terminals stay attached below the other pages, and their tabs stay
+        // in reach above a chat.
         Offstage(
-          offstage: view != .workspace,
+          offstage: view != .workspace && (view != .chats || _phone),
           child: ExcludeFocus(
             excluding: view != .workspace,
             child: _tabs(client, catalog, workspace, view),
@@ -564,12 +560,30 @@ class _WorkbenchPageState extends ConsumerState<WorkbenchPage> {
         if (view == .agents)
           AgentsPage(runtimeId: _host.id, onOpen: _openWorkspace),
         if (view == .chats)
-          OpenChatPage(runtimeId: _host.id, onOpenTerminal: _openWorkspace),
+          Positioned.fill(
+            top: _phone ? 0 : AleraWebTokens.headerHeight + 1,
+            child: Material(
+              color: AleraTokens.bg,
+              child: OpenChatPage(
+                runtimeId: _host.id,
+                workspacePath: workspace?.path,
+                onOpenTerminal: _openWorkspace,
+              ),
+            ),
+          ),
         if (view == .automations)
           AutomationsPage(key: ValueKey(_host.id), runtimeId: _host.id),
       ],
     );
   }
+
+  Widget _chatStrip() => Container(
+    height: AleraWebTokens.headerHeight,
+    color: AleraTokens.surface,
+    alignment: .centerLeft,
+    padding: const EdgeInsets.only(left: AleraTokens.space8),
+    child: ChatTab(runtimeId: _host.id),
+  );
 
   Widget _tabs(
     MobileRuntimeClient client,
@@ -578,7 +592,8 @@ class _WorkbenchPageState extends ConsumerState<WorkbenchPage> {
     WorkbenchView view,
   ) {
     if (workspace == null) {
-      return ref.read(workbenchPlaceControllerProvider)?.workspaceId != null &&
+      final empty =
+          ref.read(workbenchPlaceControllerProvider)?.workspaceId != null &&
               catalog.isLoading
           ? const Center(child: CircularProgressIndicator())
           : AleraEmptyState(
@@ -591,6 +606,16 @@ class _WorkbenchPageState extends ConsumerState<WorkbenchPage> {
                     )
                   : null,
             );
+      return _phone
+          ? empty
+          : Column(
+              crossAxisAlignment: .stretch,
+              children: [
+                _chatStrip(),
+                const Divider(height: 1, color: AleraTokens.borderSubtle),
+                Expanded(child: empty),
+              ],
+            );
     }
     if (_areaOf != (client, workspace.id)) {
       _areaOf = (client, workspace.id);
@@ -602,6 +627,9 @@ class _WorkbenchPageState extends ConsumerState<WorkbenchPage> {
       runtimeId: _host.id,
       workspaceId: workspace.id,
       onScreen: view == .workspace,
+      onShow: () => _showView(.workspace),
+      // A phone has the chats along the bottom.
+      leading: _phone ? null : ChatTab(runtimeId: _host.id),
       onOpenDocument: (document) => _openDocument(workspace.id, document),
     );
   }

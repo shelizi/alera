@@ -4,6 +4,7 @@ import 'package:alera_mobile/remote_client.dart';
 import 'package:alera_web/src/app/localization/web_localizations.dart';
 import 'package:alera_web/src/app/theme/alera_web_tokens.dart';
 import 'package:alera_web/src/features/management/application/open_chats.dart';
+import 'package:alera_web/src/features/management/application/room_status.dart';
 import 'package:alera_web/src/features/quotas/presentation/quota_bar.dart';
 import 'package:alera_web/src/features/workbench/application/agent_activity.dart';
 import 'package:alera_web/src/features/workbench/application/workbench_layout_controller.dart';
@@ -141,13 +142,9 @@ class const PhoneNavigation({super.key, required final String runtimeId})
             label: context.tr('Chats'),
             icon: LucideIcons.messagesSquare,
             selected: view == .chats,
-            onTap: () {
-              final chats = ref.read(openChatsProvider(runtimeId));
-              // Back to the chat that was open last, or to the group chat.
-              ref
-                  .read(openChatsProvider(runtimeId).notifier)
-                  .open(chats.active ?? OpenChats.roomId);
-            },
+            count: ref.watch(roomBadgeProvider(runtimeId)),
+            // Back to the chat that was open last, or to the group chat.
+            onTap: ref.read(openChatsProvider(runtimeId).notifier).showChat,
           ),
           _Destination(
             label: context.tr('Agents'),

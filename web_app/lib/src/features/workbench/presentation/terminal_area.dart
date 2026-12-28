@@ -42,8 +42,14 @@ class const TerminalArea({
   required final String workspaceId,
   required final ValueChanged<WorkbenchDocument> onOpenDocument,
 
-  /// False while another page covers the terminals.
+  /// False while a chat or another page covers the terminals.
   required final bool onScreen,
+
+  /// Brings the terminals back when one of the tabs is chosen.
+  final VoidCallback? onShow,
+
+  /// Pinned before the tabs of the first pane.
+  final Widget? leading,
 }) extends ConsumerStatefulWidget {
   @override
   ConsumerState<TerminalArea> createState() => TerminalAreaState();
@@ -128,6 +134,7 @@ class TerminalAreaState extends ConsumerState<TerminalArea> {
   /// A second click soon after the first keeps a file that the next one would
   /// replace. Waiting for it would delay every single click.
   void _select(WorkbenchTab tab) {
+    widget.onShow?.call();
     _panes.open(tab.item);
     final now = DateTime.now();
     if (_clicked case (final key, final at)
@@ -157,6 +164,7 @@ class TerminalAreaState extends ConsumerState<TerminalArea> {
     ref.invalidate(_tabsProvider);
     final terminals = await ref.read(_tabsProvider.future);
     if (!mounted) return;
+    widget.onShow?.call();
     _panes.put(
       .terminal(tabId),
       pane: pane,
@@ -377,7 +385,11 @@ class TerminalAreaState extends ConsumerState<TerminalArea> {
           _strip(panes, leaf.id, shown),
           const Divider(height: 1, color: AleraTokens.borderSubtle),
           Expanded(
-            child: _pane(leaf, shown, focused: leaf.id == panes.focused),
+            // Its tabs stay in reach, but nobody sees what is in them.
+            child: Offstage(
+              offstage: !widget.onScreen,
+              child: _pane(leaf, shown, focused: leaf.id == panes.focused),
+            ),
           ),
         ],
       );
@@ -401,11 +413,12 @@ class TerminalAreaState extends ConsumerState<TerminalArea> {
 
   Widget _strip(PaneLayout panes, int pane, WorkbenchTab? shown) => TabStrip(
     tabs: _tabsOf(pane),
-    active: shown?.key,
+    active: widget.onScreen ? shown?.key : null,
+    leading: pane == panes.leaves.first.id ? widget.leading : null,
     onDrop: (tab, gap) => _place(tab, pane, gap),
     chip: (tab) => WorkbenchTabChip(
       tab: tab,
-      active: tab.key == shown?.key,
+      active: widget.onScreen && tab.key == shown?.key,
       onSelect: () => _select(tab),
       onClose: _busy ? null : () => unawaited(_close([tab])),
       onContextMenu: (position) =>

@@ -6,6 +6,7 @@ import 'package:alera_web/src/app/theme/alera_web_tokens.dart';
 import 'package:alera_web/src/app/touch_device.dart';
 import 'package:alera_web/src/features/workbench/application/sidebar_agents.dart';
 import 'package:alera_web/src/features/workbench/presentation/icon_action.dart';
+import 'package:alera_web/src/features/workbench/presentation/path_drag.dart';
 import 'package:flutter/material.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
@@ -87,7 +88,19 @@ class const SidebarAgents({
   required final VoidCallback onToggle,
   required final ValueChanged<String> onOpen,
   required final ValueChanged<String> onClose,
+
+  /// What the group chat is told when the Agent in a tab is dragged there.
+  required final PlaceDrag Function(String tabId) dragOf,
 }) extends StatelessWidget {
+  Widget _draggable(BuildContext context, SidebarAgent agent, Widget child) =>
+      DragSource(
+        key: ValueKey(agent.tabId),
+        data: dragOf(agent.tabId),
+        label: agent.description(context.tr),
+        icon: LucideIcons.bot,
+        child: child,
+      );
+
   @override
   Widget build(BuildContext context) => Column(
     crossAxisAlignment: .stretch,
@@ -103,12 +116,15 @@ class const SidebarAgents({
                 runSpacing: AleraTokens.space2,
                 children: [
                   for (final agent in agents)
-                    _AgentIcon(
-                      key: ValueKey(agent.tabId),
-                      agent: agent,
-                      active: agent.tabId == activeTabId,
-                      onTap: () => onOpen(agent.tabId),
-                      onClose: () => onClose(agent.tabId),
+                    _draggable(
+                      context,
+                      agent,
+                      _AgentIcon(
+                        agent: agent,
+                        active: agent.tabId == activeTabId,
+                        onTap: () => onOpen(agent.tabId),
+                        onClose: () => onClose(agent.tabId),
+                      ),
                     ),
                 ],
               ),
@@ -126,12 +142,15 @@ class const SidebarAgents({
       if (asList || expanded) ...[
         const SizedBox(height: AleraTokens.space4),
         for (final agent in agents)
-          _AgentLine(
-            key: ValueKey(agent.tabId),
-            agent: agent,
-            active: agent.tabId == activeTabId,
-            onTap: () => onOpen(agent.tabId),
-            onClose: () => onClose(agent.tabId),
+          _draggable(
+            context,
+            agent,
+            _AgentLine(
+              agent: agent,
+              active: agent.tabId == activeTabId,
+              onTap: () => onOpen(agent.tabId),
+              onClose: () => onClose(agent.tabId),
+            ),
           ),
       ],
     ],
@@ -139,7 +158,6 @@ class const SidebarAgents({
 }
 
 class const _AgentIcon({
-  super.key,
   required final SidebarAgent agent,
   required final bool active,
   required final VoidCallback onTap,
@@ -210,7 +228,6 @@ class const _AgentIcon({
 }
 
 class const _AgentLine({
-  super.key,
   required final SidebarAgent agent,
   required final bool active,
   required final VoidCallback onTap,

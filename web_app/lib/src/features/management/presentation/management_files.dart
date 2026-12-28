@@ -7,7 +7,12 @@ import 'package:alera_web/src/features/workbench/application/terminal_transfer.d
 Future<List<ManagementAttachment>> pickManagementFiles(
   TerminalTransfer transfer,
 ) async {
-  final files = await transfer.choose();
+  return readManagementFiles(await transfer.choose());
+}
+
+Future<List<ManagementAttachment>> readManagementFiles(
+  List<LocalFile> files,
+) async {
   // Checked before reading, so a large video never fills the memory.
   if (files.any((file) => file.size > ManagementAgentClient.maxUpload)) {
     throw const ManagementAttachmentTooLarge();

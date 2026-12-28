@@ -1,3 +1,5 @@
+import 'package:alera_management_ui/alera_management_ui.dart'
+    show ManagementRoomPlace;
 import 'package:alera_mobile/remote_client.dart';
 import 'package:alera_web/src/app/theme/alera_web_tokens.dart';
 import 'package:flutter/gestures.dart';
@@ -8,6 +10,21 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 /// its files, and absolute for a workspace.
 class const PathDrag(final String path);
 
+/// Something of the sidebar that the group chat can be told about.
+abstract interface class SidebarPlace {
+  ManagementRoomPlace get place;
+}
+
+/// A project, or an Agent in its terminal. Nothing else takes them.
+class const PlaceDrag(@override final ManagementRoomPlace place)
+    implements SidebarPlace;
+
+/// A workspace is also a folder for a terminal and for the chat of a Bot.
+class const WorkspaceDrag(
+  super.path, {
+  @override required final ManagementRoomPlace place,
+}) extends PathDrag implements SidebarPlace;
+
 /// Lets [child] be dragged to a terminal, which then types its [path].
 class const PathDraggable({
   super.key,
@@ -16,8 +33,21 @@ class const PathDraggable({
   final IconData icon = LucideIcons.file,
 }) extends StatelessWidget {
   @override
-  Widget build(BuildContext context) => _PathDragSource(
-    data: PathDrag(path),
+  Widget build(BuildContext context) =>
+      DragSource(data: PathDrag(path), label: path, icon: icon, child: child);
+}
+
+/// Lets [child] be dragged with the mouse. [label] follows the pointer.
+class const DragSource({
+  super.key,
+  required final Object data,
+  required final String label,
+  required final IconData icon,
+  required final Widget child,
+}) extends StatelessWidget {
+  @override
+  Widget build(BuildContext context) => _SidewaysDraggable(
+    data: data,
     dragAnchorStrategy: pointerDragAnchorStrategy,
     feedback: Material(
       color: AleraTokens.surfaceElevated,
@@ -40,7 +70,7 @@ class const PathDraggable({
             Icon(icon, size: AleraWebTokens.iconMd),
             Flexible(
               child: Text(
-                path,
+                label,
                 maxLines: 1,
                 overflow: .ellipsis,
                 style: Theme.of(context).textTheme.bodySmall,
@@ -56,12 +86,12 @@ class const PathDraggable({
 
 /// Starts sideways and only after a real move. A plain [Draggable] takes every
 /// click during which the mouse moves by more than a pixel.
-class const _PathDragSource({
+class const _SidewaysDraggable({
   required super.data,
   required super.feedback,
   required super.child,
   super.dragAnchorStrategy,
-}) extends Draggable<PathDrag> {
+}) extends Draggable<Object> {
   this : super(affinity: .horizontal);
 
   @override

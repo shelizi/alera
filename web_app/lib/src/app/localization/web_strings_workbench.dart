@@ -555,10 +555,10 @@ const workbenchStrings = <String, List<String>>{
   'Waiting for input': ['等待輸入', '等待输入', '入力待ち'],
   'Weekly': ['每週', '每周', '週間'],
   'Weekly Fable': ['每週 Fable', '每周 Fable', '週間 Fable'],
-  'When an agent waits for input or is blocked.': [
-    '當 Agent 等待輸入或受阻時。',
-    '当 Agent 等待输入或受阻时。',
-    'Agent が入力待ちまたはブロック中のとき。',
+  'When an agent waits for input, is blocked, or ends without a report.': [
+    '當 Agent 等待輸入、受阻或沒有回報就結束時。',
+    '当 Agent 等待输入、受阻或没有汇报就结束时。',
+    'Agent が入力待ち、ブロック中、または報告せずに終了したとき。',
   ],
   'Workspace {workspace}': [
     '工作區 {workspace}',
