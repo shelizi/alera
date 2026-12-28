@@ -477,6 +477,8 @@ class ManagementAgentPanel extends StatefulWidget {
     this.onToggleSize,
     this.mobileAccess,
     this.touch,
+    this.leading,
+    this.trailing,
     this.connected = true,
     this.active = true,
     this.navigationTarget,
@@ -505,6 +507,11 @@ class ManagementAgentPanel extends StatefulWidget {
   /// that from [mobileAccess]; a browser on a computer has a remote policy but
   /// a mouse and a keyboard.
   final bool? touch;
+
+  /// Buttons of the app at both ends of the first row, where a phone has no
+  /// room for a row of its own above the panel.
+  final Widget? leading;
+  final Widget? trailing;
   final bool connected;
   final bool active;
   final ({Object request, String id})? navigationTarget;
@@ -555,8 +562,7 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
   /// On a phone the title is given up, so its buttons share the row of the
   /// conversation and the messages get the height.
   bool get _sheet =>
-      _touch &&
-      widget.onToggleSize != null &&
+      (_touch && widget.onToggleSize != null || widget.leading != null) &&
       MediaQuery.sizeOf(context).width < _twoPaneWidth;
   bool get _canControl =>
       widget.connected &&
@@ -3069,6 +3075,7 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
         ),
         child: Row(
           children: [
+            if (_sheet) ?widget.leading,
             Expanded(
               child: TextButton.icon(
                 key: const Key('management-session-selector'),
@@ -3114,7 +3121,7 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
               _refreshButton()
             else if (!_inRoom)
               _sessionMenu(_record),
-            if (_sheet) ..._panelButtons(),
+            if (_sheet) ...[..._panelButtons(), ?widget.trailing],
           ],
         ),
       ),
@@ -5209,6 +5216,7 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
                 padding: const EdgeInsets.only(left: 10, right: 2, top: 4),
                 child: Row(
                   children: [
+                    ?widget.leading,
                     Icon(
                       _touch ? Icons.support_agent : Icons.smart_toy_outlined,
                       size: 18,
@@ -5248,6 +5256,7 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
                         icon: const Icon(Icons.settings_outlined, size: 18),
                       ),
                     ..._panelButtons(),
+                    ?widget.trailing,
                   ],
                 ),
               ),

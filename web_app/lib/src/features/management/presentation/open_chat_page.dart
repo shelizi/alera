@@ -23,6 +23,18 @@ Widget _agentIcon(String provider, double size) => AgentIdentityIcon(
   assetPackage: 'alera_mobile',
 );
 
+/// Whether [OpenChatPage] shows a chat, whose first row has room for the buttons
+/// of the app, and not a file or a notice.
+bool chatHasHeader(WidgetRef ref, String runtimeId) {
+  final access = managementAccessProvider(runtimeId);
+  return ref.watch(access.select((scope) => scope.access != null)) &&
+      switch (ref.watch(shownChatProvider(runtimeId))) {
+        null => false,
+        OpenChats.roomId => ref.read(access.notifier).supportsRoom,
+        _ => true,
+      };
+}
+
 /// What the pinned chat tab shows: a file, the group chat or the chat of a Bot,
 /// the last two with the list of all chats beside them.
 class const OpenChatPage({
@@ -33,6 +45,10 @@ class const OpenChatPage({
   final String? workspacePath,
   required final void Function(String workspaceId, {String? tabId})
   onOpenTerminal,
+
+  /// Buttons a phone shows in the first row of the chat, see [chatHasHeader].
+  final Widget? leading,
+  final Widget? trailing,
 }) extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -64,12 +80,16 @@ class const OpenChatPage({
             runtimeId: runtimeId,
             workspacePath: workspacePath,
             onOpenTerminal: onOpenTerminal,
+            leading: leading,
+            trailing: trailing,
           )
         : _BotChat(
             key: ValueKey((runtimeId, tabs.chat)),
             runtimeId: runtimeId,
             id: tabs.chat,
             workspacePath: workspacePath,
+            leading: leading,
+            trailing: trailing,
           );
   }
 }
@@ -78,6 +98,8 @@ class const _RoomChat({
   super.key,
   required final String runtimeId,
   required final String? workspacePath,
+  required final Widget? leading,
+  required final Widget? trailing,
   required final void Function(String workspaceId, {String? tabId})
   onOpenTerminal,
 }) extends ConsumerStatefulWidget {
@@ -105,6 +127,8 @@ class _RoomChatState extends ConsumerState<_RoomChat> {
       page: true,
       mobileAccess: scope.access,
       touch: isTouchDevice,
+      leading: widget.leading,
+      trailing: widget.trailing,
       connected: scope.connected,
       onClose: chats.leave,
       onChoose: (chat, _) => chats.open(chat ?? OpenChats.roomId),
@@ -139,6 +163,8 @@ class const _BotChat({
   required final String runtimeId,
   required final String id,
   required final String? workspacePath,
+  required final Widget? leading,
+  required final Widget? trailing,
 }) extends ConsumerStatefulWidget {
   @override
   ConsumerState<_BotChat> createState() => _BotChatState();
@@ -226,6 +252,8 @@ class _BotChatState extends ConsumerState<_BotChat> {
           page: true,
           mobileAccess: scope.access,
           touch: isTouchDevice,
+          leading: widget.leading,
+          trailing: widget.trailing,
           connected: scope.connected,
           onlySessionId: widget.id,
           onClose: chats.leave,

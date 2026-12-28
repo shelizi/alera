@@ -41,18 +41,6 @@ class const PhoneHeader({
   required final VoidCallback? onFiles,
   required final void Function(BuildContext button) onMore,
 }) extends StatelessWidget {
-  static Widget _button(
-    String tooltip,
-    IconData icon,
-    VoidCallback onPressed,
-  ) => IconAction(
-    tooltip: tooltip,
-    icon: icon,
-    size: AleraWebTokens.phoneButtonSize,
-    iconSize: AleraTokens.space20,
-    onPressed: onPressed,
-  );
-
   @override
   Widget build(BuildContext context) {
     final text = Theme.of(context).textTheme;
@@ -65,7 +53,7 @@ class const PhoneHeader({
       ),
       child: Row(
         children: [
-          _button('Projects', LucideIcons.panelLeft, onProjects),
+          PhoneProjectsButton(onPressed: onProjects),
           Expanded(
             child: InkWell(
               onTap: onProjects,
@@ -99,18 +87,56 @@ class const PhoneHeader({
             ),
           ),
           if (onFiles case final onFiles?)
-            _button('Changes and Files', LucideIcons.panelRight, onFiles),
-          Builder(
-            builder: (button) => _button(
-              'More Actions',
-              LucideIcons.ellipsisVertical,
-              () => onMore(button),
+            PhoneButton(
+              tooltip: 'Changes and Files',
+              icon: LucideIcons.panelRight,
+              onPressed: onFiles,
             ),
-          ),
+          PhoneMoreButton(onMore: onMore),
         ],
       ),
     );
   }
+}
+
+class const PhoneButton({
+  super.key,
+  required final String tooltip,
+  required final IconData icon,
+  required final VoidCallback onPressed,
+}) extends StatelessWidget {
+  @override
+  Widget build(BuildContext context) => IconAction(
+    tooltip: tooltip,
+    icon: icon,
+    size: AleraWebTokens.phoneButtonSize,
+    iconSize: AleraTokens.space20,
+    onPressed: onPressed,
+  );
+}
+
+class const PhoneProjectsButton({
+  super.key,
+  required final VoidCallback onPressed,
+}) extends StatelessWidget {
+  @override
+  Widget build(BuildContext context) => PhoneButton(
+    tooltip: 'Projects',
+    icon: LucideIcons.panelLeft,
+    onPressed: onPressed,
+  );
+}
+
+class const PhoneMoreButton({
+  super.key,
+  required final void Function(BuildContext button) onMore,
+}) extends StatelessWidget {
+  @override
+  Widget build(BuildContext context) => PhoneButton(
+    tooltip: 'More Actions',
+    icon: LucideIcons.ellipsisVertical,
+    onPressed: () => onMore(context),
+  );
 }
 
 /// The pages of the workbench along the bottom, where a thumb reaches them. A

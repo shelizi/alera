@@ -456,42 +456,23 @@ class _WorkbenchPageState extends ConsumerState<WorkbenchPage> {
     return SafeArea(
       child: Column(
         children: [
-          PhoneHeader(
-            // The other pages have a title of their own.
-            title: onTabs ? workspace.name : _host.name,
-            subtitle: onTabs
-                ? [?project?.name, ?workspace.branch].join(' / ')
-                : workspace?.name,
-            onProjects: _toggleSidebar,
-            onFiles: onTabs
-                ? () => _scaffold.currentState?.openEndDrawer()
-                : null,
-            onMore: (button) => unawaited(
-              showMenuBelow(button, [
-                if (workspace != null)
-                  .new(
-                    label: 'Quick Open',
-                    icon: LucideIcons.file,
-                    onSelected: () => _showQuickOpen(workspace.id),
-                  ),
-                .new(
-                  label: 'Command Palette',
-                  icon: LucideIcons.keyboard,
-                  onSelected: _showPalette,
-                ),
-                .new(
-                  label: 'Settings',
-                  icon: LucideIcons.settings,
-                  onSelected: _showSettings,
-                ),
-                .new(
-                  label: 'My Hosts',
-                  icon: LucideIcons.monitor,
-                  onSelected: _showHosts,
-                ),
-              ]),
+          if (view != .chats ||
+              connection.value == null ||
+              connection.isLoading ||
+              connection.hasError ||
+              !chatHasHeader(ref, _host.id))
+            PhoneHeader(
+              // The other pages have a title of their own.
+              title: onTabs ? workspace.name : _host.name,
+              subtitle: onTabs
+                  ? [?project?.name, ?workspace.branch].join(' / ')
+                  : workspace?.name,
+              onProjects: _toggleSidebar,
+              onFiles: onTabs
+                  ? () => _scaffold.currentState?.openEndDrawer()
+                  : null,
+              onMore: (button) => _showMore(button, workspace),
             ),
-          ),
           if (view == .chats &&
               ref.watch(
                 openChatsProvider(_host.id)
@@ -506,6 +487,32 @@ class _WorkbenchPageState extends ConsumerState<WorkbenchPage> {
       ),
     );
   }
+
+  void _showMore(BuildContext button, WorkspaceSummary? workspace) => unawaited(
+    showMenuBelow(button, [
+      if (workspace != null)
+        .new(
+          label: 'Quick Open',
+          icon: LucideIcons.file,
+          onSelected: () => _showQuickOpen(workspace.id),
+        ),
+      .new(
+        label: 'Command Palette',
+        icon: LucideIcons.keyboard,
+        onSelected: _showPalette,
+      ),
+      .new(
+        label: 'Settings',
+        icon: LucideIcons.settings,
+        onSelected: _showSettings,
+      ),
+      .new(
+        label: 'My Hosts',
+        icon: LucideIcons.monitor,
+        onSelected: _showHosts,
+      ),
+    ]),
+  );
 
   Widget _collapsedProjects(WorkspaceSummary? workspace) => CollapsedProjects(
     runtimeId: _host.id,
@@ -568,6 +575,14 @@ class _WorkbenchPageState extends ConsumerState<WorkbenchPage> {
                 runtimeId: _host.id,
                 workspacePath: workspace?.path,
                 onOpenTerminal: _openWorkspace,
+                leading: _phone
+                    ? PhoneProjectsButton(onPressed: _toggleSidebar)
+                    : null,
+                trailing: _phone
+                    ? PhoneMoreButton(
+                        onMore: (button) => _showMore(button, workspace),
+                      )
+                    : null,
               ),
             ),
           ),
