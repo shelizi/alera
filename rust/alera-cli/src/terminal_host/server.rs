@@ -254,6 +254,9 @@ mod bot_takeover;
 mod bot_takeover_tests;
 mod bot_worker_dispatch;
 mod bot_worker_tracking;
+mod bot_worker_background;
+#[cfg(test)]
+mod bot_worker_background_tests;
 mod bot_worker_watch;
 #[cfg(test)]
 mod bot_worker_watch_tests;

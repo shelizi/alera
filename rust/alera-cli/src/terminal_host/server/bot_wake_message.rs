@@ -79,6 +79,9 @@ fn section(update: &Update) -> String {
         BotWakeCause::Uncertain => "unknown, it may or may not have started; do not start it again",
         BotWakeCause::Stalled => "working, but silent for long",
         BotWakeCause::Shared => "working, and not alone in its worktree",
+        BotWakeCause::Interrupted => {
+            "stopped before its work was done, by an error, an interruption or a closed Terminal"
+        }
     };
     let mut text = format!(
         "\n{ABOUT}{}\nTitle: {}\nStatus: {status}\nAgent: {}\nWorktree: {} / {}\n",
@@ -106,7 +109,17 @@ fn section(update: &Update) -> String {
         _ => {}
     }
     text.push_str(&from_user(&update.from_user));
-    if update.cause == BotWakeCause::Reported {
+    if update.cause == BotWakeCause::Reported && !item.background.is_empty() {
+        let mut kinds: Vec<_> = item.background.iter().map(|task| line(&task.kind)).collect();
+        kinds.sort();
+        kinds.dedup();
+        text.push_str(&format!(
+            "\nThis turn ended while work it had started still ran in the background: {} ({}). The Agent did not go on in time. That can be a service that never ends, work that takes long, or work that ended without a word. Look before you call it done or failed.\n",
+            item.background.len(),
+            kinds.join(", ")
+        ));
+    }
+    if matches!(update.cause, BotWakeCause::Reported | BotWakeCause::Interrupted) {
         match &item.report {
             Some(report) => text.push_str(&format!(
                 "\n{REPORT_HEAD}\n<worker-report>\n{}\n</worker-report>\n",

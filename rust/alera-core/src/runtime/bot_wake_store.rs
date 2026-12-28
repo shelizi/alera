@@ -45,6 +45,10 @@ pub enum BotWakeCause {
     Stalled,
     /// Another Agent works in the same worktree. Told once per assignment.
     Shared,
+    /// Its turn failed, or it was interrupted or closed after it had said
+    /// something that nobody was woken by, because its work in the background
+    /// still ran.
+    Interrupted,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -141,6 +145,25 @@ pub(super) async fn enqueue(
     Ok(())
 }
 
+/// A work can be interrupted several times within one turn sequence.
+pub(super) async fn enqueue_interrupted(
+    connection: &mut SqliteConnection,
+    assignment: &BotAssignment,
+    now: DateTime<Utc>,
+) -> Result<()> {
+    let count: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM botWakes WHERE assignmentId=? AND cause='interrupted'",
+    )
+    .bind(&assignment.id)
+    .fetch_one(&mut *connection)
+    .await?;
+    let numbered = BotAssignment {
+        turn_sequence: count + 1,
+        ..assignment.clone()
+    };
+    enqueue(connection, &numbered, BotWakeCause::Interrupted, now).await
+}
+
 impl BotWake {
     /// Whether the notice still says something new about the work. A worker
     /// that went on, or was already accepted, needs no message.
@@ -148,6 +171,9 @@ impl BotWake {
         if matches!(self.cause, BotWakeCause::Stalled | BotWakeCause::Shared) {
             // Whether it still holds is only seen in the live Terminals.
             return assignment.state == BotAssignmentState::Running;
+        }
+        if self.cause == BotWakeCause::Interrupted {
+            return assignment.state == BotAssignmentState::Stopped;
         }
         BotWakeCause::after(assignment.state) == Some(self.cause)
             && assignment.turn_sequence == self.turn_sequence
@@ -286,6 +312,16 @@ impl RuntimeStore {
     /// The Bot has seen the state of this work in its own turn.
     pub async fn consume_bot_assignment_wakes(&self, assignment: &str) -> Result<()> {
         sqlx::query("UPDATE botWakes SET state='consumed' WHERE assignmentId=? AND state='queued'")
+            .bind(assignment)
+            .execute(self.pool())
+            .await?;
+        Ok(())
+    }
+
+    /// The same after someone ended the work on purpose. What its Agent had
+    /// said before is still news.
+    pub async fn consume_ended_bot_wakes(&self, assignment: &str) -> Result<()> {
+        sqlx::query("UPDATE botWakes SET state='consumed' WHERE assignmentId=? AND state='queued' AND cause<>'interrupted'")
             .bind(assignment)
             .execute(self.pool())
             .await?;

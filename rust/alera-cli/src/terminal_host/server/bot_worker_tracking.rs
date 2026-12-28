@@ -4,7 +4,7 @@
 use super::{ServerActor, ServerCommand};
 use crate::agent_status::AgentHookEvent;
 use crate::terminal_host::orchestration::agent_presence::AgentPresenceState;
-use alera_core::runtime::{BotAssignment, BotAssignmentEvent, BotAssignmentState, RoomQuestion};
+use alera_core::runtime::{BotAssignment, BotAssignmentEvent, BotAssignmentState, HeldTurn, RoomQuestion};
 use anyhow::Result;
 use chrono::{DateTime, Utc};
 use std::time::Duration;
@@ -24,6 +24,12 @@ pub(super) struct WorkerStatus<'a> {
     pub report: Option<String>,
     /// The question with choices its Terminal shows.
     pub questions: Option<Vec<RoomQuestion>>,
+    /// The ID and the kind of what still runs at the end of the turn.
+    pub background: Vec<(String, String)>,
+    /// The turn ended with an error of the provider. The user did not end it.
+    pub failed: bool,
+    /// Said by a subagent, while its Agent may be idle.
+    pub beside: bool,
 }
 
 impl ServerActor {
@@ -77,6 +83,28 @@ impl ServerActor {
                 self.hide_worker_question(&item, now).await?;
             }
             _ => {}
+        }
+        if status.state == AgentPresenceState::Working
+            && item.background_until.is_some()
+            && !status.beside
+        {
+            store.release_bot_report(&item.id).await?;
+        }
+        if status.state == AgentPresenceState::Done && under_way && !status.interrupted {
+            // The same end can be told again.
+            if item.background_until.is_some() && !status.was_busy && !status.background.is_empty() {
+                return Ok(());
+            }
+            if (status.was_busy || status.report.is_some())
+                && self.hold_worker(&item, &status, now).await?
+            {
+                return Ok(());
+            }
+        }
+        if status.state == AgentPresenceState::Done && under_way && status.failed {
+            store
+                .note_failed_turn(&item.id, status.report.as_deref())
+                .await?;
         }
         let event = match status.state {
             AgentPresenceState::Working if item.state == State::Running => {
@@ -153,18 +181,32 @@ impl ServerActor {
         if !ended || !status.was_busy {
             return Ok(());
         }
-        let asked = self.agent_presence.get(status.session);
+        // Claude Code tells itself in a prompt when background work is done.
+        let asked = self
+            .agent_presence
+            .get(status.session)
+            .filter(|seen| !seen.prompt.trim_start().starts_with("<task-notification>"));
+        let (tasks, until) = self
+            .note_background_work(item, &status.background, now)
+            .await?;
+        let held = until.map(|until| HeldTurn {
+            tasks: &tasks,
+            until,
+        });
         let next = self
             .runtime_store
             .continue_accepted_assignment(
                 &item.id,
                 asked.map(|seen| seen.prompt.as_str()),
                 status.report.as_deref(),
+                held,
                 now,
             )
             .await?;
         if let Some(next) = next {
-            self.show_work_changes(&next).await;
+            if next.state == BotAssignmentState::Reported {
+                self.show_work_changes(&next).await;
+            }
             self.notice_bot_work(&next.bot_id);
             self.notice_room(Some(&next.project_id));
         }

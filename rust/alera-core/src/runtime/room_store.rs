@@ -425,6 +425,70 @@ pub(super) async fn origin_of(
 
 /// Runs in the transaction that changes the state, so the room can neither
 /// miss a report nor announce one that was not stored.
+/// The last message its Agent got and has answered now.
+async fn answer_delivered(
+    connection: &mut SqliteConnection,
+    assignment: &str,
+) -> Result<Option<String>> {
+    let answered: Option<String> = sqlx::query_scalar("SELECT id FROM roomMessages WHERE targetKind='assignment' AND targetId=? AND delivery='delivered' ORDER BY sequence DESC LIMIT 1")
+        .bind(assignment)
+        .fetch_optional(&mut *connection)
+        .await?;
+    if answered.is_some() {
+        sqlx::query("UPDATE roomMessages SET delivery='answered' WHERE targetKind='assignment' AND targetId=? AND delivery='delivered'")
+            .bind(assignment).execute(&mut *connection).await?;
+    }
+    Ok(answered)
+}
+
+async fn insert_step(
+    connection: &mut SqliteConnection,
+    item: &BotAssignment,
+    text: &str,
+    origin: Option<String>,
+    now: DateTime<Utc>,
+) -> Result<bool> {
+    let stored = sqlx::query("INSERT INTO roomMessages(id,projectId,workspaceId,author,authorId,authorName,text,replyTo,assignmentId,createdAt) SELECT ?,?,?,'worker',?,?,?,?,?,? WHERE EXISTS(SELECT 1 FROM projects WHERE id=?)")
+        .bind(uuid::Uuid::new_v4().to_string()).bind(&item.project_id).bind(&item.workspace_id)
+        .bind(&item.id).bind(&item.profile_name).bind(text).bind(origin).bind(&item.id)
+        .bind(format_timestamp(now)).bind(&item.project_id)
+        .execute(&mut *connection).await?;
+    prune(connection, Some(&item.project_id)).await?;
+    Ok(stored.rows_affected() == 1)
+}
+
+/// The last words of a turn whose work goes on in the background.
+pub(super) async fn post_progress(
+    connection: &mut SqliteConnection,
+    item: &BotAssignment,
+    text: &str,
+    now: DateTime<Utc>,
+) -> Result<()> {
+    let text = shorten(text);
+    let answered = answer_delivered(connection, &item.id).await?;
+    if text.is_empty() {
+        return Ok(());
+    }
+    // They may already be there, read from the transcript of this turn.
+    let last: Option<(String, String)> = sqlx::query_as("SELECT text,createdAt FROM roomMessages WHERE assignmentId=? AND author='worker' AND event IS NULL ORDER BY sequence DESC LIMIT 1")
+        .bind(&item.id).fetch_optional(&mut *connection).await?;
+    let began = match &item.tab_id {
+        Some(tab) => turn_end(connection, tab).await?,
+        None => None,
+    };
+    if last.is_some_and(|(last, at)| {
+        excerpt(&last) == excerpt(&text) && began.is_none_or(|began| parse_timestamp(&at) > began)
+    }) {
+        return Ok(());
+    }
+    let origin = match answered {
+        Some(answered) => Some(answered),
+        None => origin_of(connection, &item.id).await?,
+    };
+    insert_step(connection, item, &text, origin, now).await?;
+    Ok(())
+}
+
 pub(super) async fn post_assignment_event(
     connection: &mut SqliteConnection,
     item: &BotAssignment,
@@ -443,19 +507,10 @@ pub(super) async fn post_assignment_event(
         // Going on after a report is no news of its own.
         State::Preparing | State::Running => return Ok(()),
     };
-    let answered: Option<String> = match item.state {
-        State::Reported => {
-            sqlx::query_scalar("SELECT id FROM roomMessages WHERE targetKind='assignment' AND targetId=? AND delivery='delivered' ORDER BY sequence DESC LIMIT 1")
-                .bind(&item.id)
-                .fetch_optional(&mut *connection)
-                .await?
-        }
+    let answered = match item.state {
+        State::Reported => answer_delivered(connection, &item.id).await?,
         _ => None,
     };
-    if answered.is_some() {
-        sqlx::query("UPDATE roomMessages SET delivery='answered' WHERE targetKind='assignment' AND targetId=? AND delivery='delivered'")
-            .bind(&item.id).execute(&mut *connection).await?;
-    }
     // What it said last may already be there as one of its steps.
     if item.state == State::Reported && !text.trim().is_empty() {
         let last: Option<(String, String)> = sqlx::query_as("SELECT id,text FROM roomMessages WHERE event IS NULL AND sequence=(SELECT MAX(sequence) FROM roomMessages WHERE assignmentId=? AND author='worker') AND id NOT IN (SELECT messageId FROM roomQuestions UNION SELECT messageId FROM roomPins)")
@@ -865,14 +920,9 @@ impl RuntimeStore {
             return Ok(false);
         }
         let origin = origin_of(&mut tx, &item.id).await?;
-        let stored = sqlx::query("INSERT INTO roomMessages(id,projectId,workspaceId,author,authorId,authorName,text,replyTo,assignmentId,createdAt) SELECT ?,?,?,'worker',?,?,?,?,?,? WHERE EXISTS(SELECT 1 FROM projects WHERE id=?)")
-            .bind(uuid::Uuid::new_v4().to_string()).bind(&item.project_id).bind(&item.workspace_id)
-            .bind(&item.id).bind(&item.profile_name).bind(text).bind(origin).bind(&item.id)
-            .bind(format_timestamp(now)).bind(&item.project_id)
-            .execute(&mut *tx).await?;
-        prune(&mut tx, Some(&item.project_id)).await?;
+        let stored = insert_step(&mut tx, item, &text, origin, now).await?;
         tx.commit().await?;
-        Ok(stored.rows_affected() == 1)
+        Ok(stored)
     }
 
     pub async fn save_room_lead(&self, bot: &str, asks_first: bool) -> Result<()> {

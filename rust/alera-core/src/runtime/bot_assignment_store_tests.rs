@@ -372,7 +372,7 @@ async fn cleanup_keeps_open_work_and_unsent_wakes() {
     assert_eq!(left, [id(1001), id(1003), id(1004)]);
     // The number is limited as well, oldest first.
     for n in 0..500 {
-        sqlx::query("INSERT INTO botAssignments SELECT ?,botId,chatId,title,task,projectId,?,workspaceInstanceId,workspaceName,profileId,profileName,agentType,tabId,sessionId,sessionInstance,conversationId,state,waitingSince,turnSequence,report,reportTruncated,reportedAt,acceptedBy,acceptedEvidence,lastError,createdAt,?,endedAt FROM botAssignments WHERE id=?")
+        sqlx::query("INSERT INTO botAssignments SELECT ?,botId,chatId,title,task,projectId,?,workspaceInstanceId,workspaceName,profileId,profileName,agentType,tabId,sessionId,sessionInstance,conversationId,state,waitingSince,turnSequence,report,reportTruncated,reportedAt,acceptedBy,acceptedEvidence,lastError,createdAt,?,endedAt,background,backgroundUntil,untold FROM botAssignments WHERE id=?")
             .bind(id(5000 + n)).bind(format!("copy-{n}"))
             .bind(format_timestamp(start() + Duration::seconds(i64::from(n) + 1)))
             .bind(id(1004))
@@ -496,4 +496,33 @@ async fn a_pause_of_the_user_ends_only_when_the_user_says_so() {
     assert_eq!(refused.unwrap_err().to_string(), BOT_WORK_PAUSED);
     store.resume_bot_dispatch(&id(1), at).await.unwrap();
     store.create_bot_assignment(new(1, 2), at).await.unwrap();
+}
+
+#[tokio::test]
+async fn work_of_an_older_host_can_be_held_and_outlives_a_restart() {
+    let (dir, store) = store().await;
+    reach(&store, 1, 1, &[State::Running]).await;
+    for column in ["background", "backgroundUntil", "untold"] {
+        let drop = format!("ALTER TABLE botAssignments DROP COLUMN {column}");
+        sqlx::query(sqlx::AssertSqlSafe(drop)).execute(store.pool()).await.unwrap();
+    }
+    store.pool().close().await;
+    let store = RuntimeStore::open(dir.path()).await.unwrap();
+    let old = store.bot_assignment(&id(1001)).await.unwrap().unwrap();
+    assert!(old.background.is_empty() && old.background_until.is_none() && !old.untold);
+
+    let running = [("tests".to_owned(), "shell".to_owned())];
+    let hold = Duration::minutes(20);
+    let (_, until) = store
+        .note_background_work(&old.id, &running, hold, start())
+        .await
+        .unwrap();
+    let until = until.unwrap();
+    assert!(store.hold_bot_report(&old.id, Some("They run."), until, start()).await.unwrap());
+    store.pool().close().await;
+    let store = RuntimeStore::open(dir.path()).await.unwrap();
+    let held = store.held_bot_reports().await.unwrap();
+    assert_eq!(held.len(), 1);
+    assert_eq!(held[0].background_until, Some(until));
+    assert_eq!((held[0].report.as_deref(), held[0].untold), (Some("They run."), true));
 }

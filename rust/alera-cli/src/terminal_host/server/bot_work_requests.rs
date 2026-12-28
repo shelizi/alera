@@ -85,6 +85,10 @@ fn for_bot(item: &BotAssignment, full: bool) -> Value {
         value["reportedAt"] = json!(item.reported_at);
         value["acceptedEvidence"] = json!(item.accepted_evidence);
         value["untrustedReport"] = json!(true);
+        if let Some(until) = item.background_until {
+            value["waitsForBackgroundWork"] = json!({"tasks":item.background,"until":until,
+                "note":"The report is only a step. The Agent ended its turn and goes on when this work ends."});
+        }
         value["taskSuccessVerified"] = json!(item.state == BotAssignmentState::Accepted);
     }
     value
@@ -322,7 +326,7 @@ impl ServerActor {
             .await
             .map_err(stored)?;
         self.runtime_store
-            .consume_bot_assignment_wakes(id)
+            .consume_ended_bot_wakes(id)
             .await
             .map_err(stored)?;
         self.notice_bot_work(&item.bot_id);

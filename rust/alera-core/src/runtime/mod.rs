@@ -33,6 +33,7 @@ mod bot_assignment_store;
 #[cfg(test)]
 mod bot_assignment_store_tests;
 mod bot_closing_store;
+mod background_work_store;
 mod bot_followed_store;
 mod bot_requirement_store;
 #[cfg(test)]
@@ -145,6 +146,7 @@ pub use bot_assignment_store::{
 pub use agent_activity_store::{AgentActivity, AgentActivityMark, FinishedAgentTurn};
 pub use keep_warm_store::{default_warm_minutes, AgentWarmth, KeepWarmSettings, WarmthInForce};
 pub use bot_wake_limit_store::{BotWakeNotice, BOT_WAKES_A_DAY};
+pub use background_work_store::HeldTurn;
 pub use bot_wake_store::{BotWake, BotWakeCause, BotWakeState};
 pub use room_undo_store::{RoomRecall, ROOM_UNDO_SECONDS};
 pub use bot_requirement_store::{BotProgress, BotRequirement, BotRequirementState};

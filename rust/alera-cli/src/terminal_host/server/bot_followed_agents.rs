@@ -363,7 +363,7 @@ impl ServerActor {
             )),
         };
         Ok(json!({"kind":kind,"assignmentId":id,"messageId":message.id,
-            "note":format!("{note} Alera sends you a message when the Agent has answered, so end your turn.")}))
+            "note":format!("{note} Alera sends you a message when the Agent has finished its work, so end your turn.")}))
     }
 
     /// Whether the Terminal the assignment names is still the same process.

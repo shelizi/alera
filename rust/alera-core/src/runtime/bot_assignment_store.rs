@@ -5,7 +5,7 @@ use super::{
     bot_assignment_models::*,
     bot_followed_store::FOLLOWED_AGENT,
     bot_requirement_store::add_requirement,
-    bot_wake_store::{enqueue, from_column, to_column, BotWakeCause},
+    bot_wake_store::{enqueue, enqueue_interrupted, from_column, to_column, BotWakeCause},
     management_bot_store::bots_in,
     room_store::{forget_bot, post_assignment_event, post_start, NewRoomMessage},
     store::{format_timestamp, parse_timestamp},
@@ -121,6 +121,13 @@ pub(super) fn assignment(row: &SqliteRow) -> Result<BotAssignment> {
         created_at: required("createdAt")?,
         updated_at: required("updatedAt")?,
         ended_at: time("endedAt")?,
+        background: row
+            .try_get::<Option<String>, _>("background")?
+            .map(|tasks| serde_json::from_str(&tasks))
+            .transpose()?
+            .unwrap_or_default(),
+        background_until: time("backgroundUntil")?,
+        untold: row.try_get("untold")?,
     })
 }
 
@@ -420,6 +427,9 @@ impl RuntimeStore {
             }
             BotAssignmentEvent::Reported { report } => {
                 let (text, truncated) = excerpt(report.as_deref().unwrap_or_default());
+                // What was held back may be shortened already.
+                let held = item.report_truncated && item.report.as_ref() == Some(&text);
+                let truncated = truncated || held;
                 item.report = Some(text).filter(|text| !text.is_empty());
                 item.report_truncated = truncated;
                 item.reported_at = Some(now);
@@ -448,12 +458,18 @@ impl RuntimeStore {
             | BotAssignmentEvent::Resumed
             | BotAssignmentEvent::Stopped => {}
         }
+        let untold = item.untold;
+        // An answer it waits for in between does not end its work.
+        if !matches!(next, State::Running | State::NeedsInput) {
+            item.background_until = None;
+            item.untold = false;
+        }
         item.waiting_since = (next == State::NeedsInput).then(|| item.waiting_since.unwrap_or(now));
         let before = item.state;
         item.state = next;
         item.updated_at = now;
         item.ended_at = next.has_ended().then_some(now);
-        sqlx::query("UPDATE botAssignments SET tabId=?,sessionId=?,sessionInstance=?,state=?,waitingSince=?,turnSequence=?,report=?,reportTruncated=?,reportedAt=?,acceptedBy=?,acceptedEvidence=?,lastError=?,updatedAt=?,endedAt=? WHERE id=?")
+        sqlx::query("UPDATE botAssignments SET tabId=?,sessionId=?,sessionInstance=?,state=?,waitingSince=?,turnSequence=?,report=?,reportTruncated=?,reportedAt=?,acceptedBy=?,acceptedEvidence=?,lastError=?,updatedAt=?,endedAt=?,backgroundUntil=?,untold=? WHERE id=?")
             .bind(&item.tab_id).bind(&item.session_id)
             .bind(item.session_instance.map(|value| value as i64))
             .bind(to_column(next)?).bind(item.waiting_since.map(format_timestamp))
@@ -461,10 +477,14 @@ impl RuntimeStore {
             .bind(item.reported_at.map(format_timestamp))
             .bind(item.accepted_by.map(to_column).transpose()?)
             .bind(&item.accepted_evidence).bind(&item.last_error)
-            .bind(format_timestamp(now)).bind(item.ended_at.map(format_timestamp)).bind(id)
+            .bind(format_timestamp(now)).bind(item.ended_at.map(format_timestamp))
+            .bind(item.background_until.map(format_timestamp)).bind(item.untold).bind(id)
             .execute(&mut *tx).await?;
         if let Some(cause) = BotWakeCause::after(next).filter(|_| item.bot_id != USER_ASSIGNMENTS) {
             enqueue(&mut tx, &item, cause, now).await?;
+        }
+        if next == State::Stopped && untold && item.bot_id != USER_ASSIGNMENTS {
+            enqueue_interrupted(&mut tx, &item, now).await?;
         }
         post_assignment_event(&mut tx, &item, before, now).await?;
         // Stored times keep milliseconds, so return what a later read shows.

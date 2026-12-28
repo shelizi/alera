@@ -93,6 +93,7 @@ impl ServerActor {
         }
         let warm = self.keep_warm(now).await;
         let silent = self.notice_stalled_workers(now).await;
+        let held = self.report_held_workers(now).await;
         let next = match self.send_bot_wakes(now).await {
             Ok(next) => next,
             Err(error) => {
@@ -100,7 +101,7 @@ impl ServerActor {
                 Some(now + Duration::minutes(1))
             }
         };
-        let next = next.into_iter().chain(silent).chain(warm).min();
+        let next = next.into_iter().chain(silent).chain(held).chain(warm).min();
         let working = self.runtime_store.has_bot_work_under_way().await;
         self.bot_wakes.keeps_host = self.bot_wakes.sendable || working.unwrap_or(false);
         self.schedule_shutdown_if_idle();
