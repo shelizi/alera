@@ -1,6 +1,7 @@
 //! How one message of the group chat looks. Everything about it lies in its
 //! card: the heading, the words, the files, and then what became of it.
 use super::{
+    rooms_close_question::{asks_to_close, close_question},
     center_tabs::BotChatEvent, markdown_view::markdown_blocks, rooms_kinds::EntryKind,
     rooms_undo::taken_back_label,
     rooms_view::{event_tint, first_line, LINK}, selectable_text::selectable,
@@ -148,7 +149,7 @@ impl NativeManagementPanel {
                 .border_l_2()
                 .border_color(rgb(BORDER_ACTIVE))
                 .truncate()
-                .child(format!("{author}: {}", first_line(&text)));
+                .child(format!("{author}: {}", first_line(&close_question(self.locale, &text))));
             let source = message.reply_to.clone().filter(|id| {
                 self.rooms.page.message(id).is_some() || self.shows_relations()
             });
@@ -363,7 +364,11 @@ impl NativeManagementPanel {
     /// What the Host writes itself is written here again in the own language.
     fn said(&self, message: &RoomMessage) -> String {
         let Some((used, limit)) = message.wakes else {
-            return message.text.clone();
+            let asked = message.quote.as_ref().filter(|_| message.mine());
+            return match asked.is_some_and(|(_, text)| asks_to_close(text)) {
+                true => self.t(&message.text),
+                false => message.text.clone(),
+            };
         };
         let text = if used < limit {
             "{name} has used {used} of {limit} automatic turns for today. When they are used up, reports of its Agents wait until tomorrow or until you raise the limit in the settings of the group chat."

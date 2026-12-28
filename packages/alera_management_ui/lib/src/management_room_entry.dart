@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 
 import 'management_assignment_card.dart';
 import 'management_attachments.dart';
+import 'management_close_question.dart';
 import 'management_colors.dart';
 import 'management_localizations.dart';
 import 'management_markdown.dart';
@@ -345,7 +346,7 @@ class ManagementRoomEntry extends StatelessWidget {
                         author == 'You'
                             ? managementText(context, author)
                             : author,
-                        text,
+                        managementCloseQuestion(context, text),
                       ].where((part) => part.isNotEmpty).join(': '),
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
@@ -541,7 +542,11 @@ class ManagementRoomEntry extends StatelessWidget {
                 text: '@${target.name} ',
                 style: const TextStyle(color: ManagementColors.link),
               ),
-            TextSpan(text: message.text),
+            TextSpan(
+              text: managementAsksToClose(_quote?.$2 ?? '')
+                  ? managementText(context, message.text)
+                  : message.text,
+            ),
           ],
         ),
         style: managementBody(context),

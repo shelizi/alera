@@ -5,6 +5,7 @@ import 'package:alera_management/alera_management.dart';
 import 'package:flutter/foundation.dart';
 import 'package:uuid/uuid.dart';
 
+import 'management_host_reason.dart';
 import 'management_available_agents.dart';
 import 'management_suggestions.dart';
 
@@ -880,6 +881,7 @@ class ManagementRoomsController extends ChangeNotifier {
           choices: choices,
         ),
         'The answer could not be sent. The question may be closed.',
+        reasons: true,
       );
   Future<bool> retry(ManagementRoomMessage message) async {
     for (final outgoing in _outgoing) {
@@ -1036,13 +1038,18 @@ class ManagementRoomsController extends ChangeNotifier {
     return asked && stopped;
   }
 
-  Future<bool> _act(FutureOr<void> Function() action, String failure) async {
+  /// With [reasons] a refusal of the Host is shown in its own words.
+  Future<bool> _act(
+    FutureOr<void> Function() action,
+    String failure, {
+    bool reasons = false,
+  }) async {
     _error = null;
     try {
       await action();
       return true;
-    } catch (_) {
-      _error = failure;
+    } catch (error) {
+      _error = (reasons ? managementHostReason(error) : null) ?? failure;
       return false;
     } finally {
       _notify();

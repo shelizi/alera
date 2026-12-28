@@ -2,10 +2,12 @@ use super::agent_title_state::AgentTitleState;
 use super::bot_worker_dispatch_tests::Fixture;
 use super::bot_worker_tracking_tests::{hook, working};
 use super::room_closing::resumable;
-use super::room_delivery_tests::{call, page};
+use super::room_delivery_tests::{add_phone, call, from_phone, let_phone, page};
 use super::ServerCommand;
 use crate::terminal_host::host_error::HostResult;
-use alera_core::runtime::{BotAssignment, BotAssignmentState as State, WorkspaceTabRecord};
+use alera_core::runtime::{
+    BotAssignment, BotAssignmentState as State, ManagementMobileAccess, WorkspaceTabRecord,
+};
 use serde_json::{json, Value};
 
 const WORKER: &str = "assignment";
@@ -183,6 +185,28 @@ async fn a_yes_closes_the_agent_that_was_meant() {
     choose(&mut fixture, &asked["questionId"], 0).await.unwrap();
     assert!(no_tab_left(&fixture).await);
     assert_eq!(item(&fixture).await.state, State::Stopped);
+}
+
+#[tokio::test]
+async fn a_phone_with_control_answers_the_question() {
+    let mut fixture = led("claude").await;
+    add_phone(&mut fixture).await;
+    let asked = lead_closes(&mut fixture, Some(0)).await.unwrap();
+    for (access, choice) in [
+        (ManagementMobileAccess::ReadOnly, 0),
+        (ManagementMobileAccess::Control, 0),
+    ] {
+        let_phone(&fixture, access).await;
+        let request =
+            json!({"messageId":id(),"questionId":asked["questionId"],"choices":[[choice]]});
+        let answered = from_phone(&mut fixture, "answerRoomQuestion", request).await;
+        let closed = access == ManagementMobileAccess::Control;
+        assert_eq!(answered.is_ok(), closed, "{answered:?}");
+        assert_eq!(no_tab_left(&fixture).await, closed);
+    }
+    // Without the question a phone still closes nothing.
+    let request = json!({"assignmentId":WORKER,"confirmed":true});
+    assert!(from_phone(&mut fixture, "closeRoomWorker", request).await.is_err());
 }
 
 #[tokio::test]

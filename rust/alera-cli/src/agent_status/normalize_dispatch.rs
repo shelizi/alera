@@ -21,6 +21,8 @@ pub(super) fn normalize_state(
     }
     .map(to_presence_state);
     let state = match event.agent_type.as_str() {
+        // Written by the host itself, see `claude_interrupt`.
+        "claude" if name == "Interrupt" => Some(AgentPresenceState::Done),
         "copilot" => super::normalize_copilot(event, name, human_input).or(state),
         "cursor"
             if name == "afterAgentResponse"

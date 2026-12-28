@@ -64,6 +64,8 @@ pub(super) struct NativeRooms {
     /// None until the Host has answered.
     pub lead_agents: Option<Vec<String>>,
     pub error: Option<&'static str>,
+    /// Why the Host refused what led to the first text, when it said so.
+    pub reason: Option<(&'static str, String)>,
     pub busy: bool,
     pub rows: gpui::ListState,
     pub(super) markdown: HashMap<String, Vec<MarkdownBlock>>,
@@ -140,6 +142,7 @@ impl Default for NativeRooms {
             lead_options: LeadOptions::default(),
             lead_agents: None,
             error: None,
+            reason: None,
             busy: false,
             rows: new_rows(),
             markdown: HashMap::new(),
@@ -737,11 +740,16 @@ impl NativeManagementPanel {
         let relay = self.relay.clone();
         cx.spawn(async move |owner, cx| {
             let done = cx
-                .background_spawn(async move { relay.request(method, payload).ok() })
+                .background_spawn(async move { relay.request(method, payload) })
                 .await;
+            let reason = done.as_ref().err().and_then(host_reason).map(str::to_owned);
+            let done = done.ok();
             let _ = owner.update(cx, |panel, cx| {
                 panel.rooms.busy = false;
                 panel.rooms.error = done.is_none().then_some(failure);
+                panel.rooms.reason = reason
+                    .filter(|_| method == "answerRoomQuestion")
+                    .map(|reason| (failure, reason));
                 panel.rooms.epoch = panel.rooms.epoch.wrapping_add(1);
                 panel.rooms.looked = None;
                 complete(panel, done, cx);

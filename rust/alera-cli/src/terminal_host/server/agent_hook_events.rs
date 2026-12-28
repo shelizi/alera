@@ -108,6 +108,7 @@ impl ServerActor {
             tracing::debug!(provider = %event.agent_type, reason = "hook_disabled", "Agent Hook ignored");
             return;
         }
+        self.note_claude_conversation(&event);
         let now = chrono::Utc::now();
         if hook_event_resets_session(&event) {
             self.cancel_agent_report_for_handle(&event.terminal_session_id);

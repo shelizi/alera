@@ -80,6 +80,7 @@ impl ServerActor {
             },
             interrupt_bytes,
         )?;
+        self.watch_claude_interrupt(&session_id, interrupt_bytes);
         Ok(true)
     }
 
@@ -361,6 +362,7 @@ impl ServerActor {
                 .warm
                 .note_input(&session_id, &bytes, deferred_enter);
         }
+        self.watch_claude_interrupt(&session_id, &bytes);
         if deferred_enter || agent_identity_may_change(&bytes) {
             self.watch_agent_identity();
         }

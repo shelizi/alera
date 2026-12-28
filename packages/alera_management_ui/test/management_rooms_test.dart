@@ -1045,9 +1045,18 @@ void main() {
   const saveButton = Key('management-lead-save');
   String textOf(WidgetTester tester, Key key) =>
       tester.widget<TextField>(find.byKey(key)).controller!.text;
-  Future<void> openRoom(WidgetTester tester, Rooms rooms) async {
+  Future<void> openRoom(
+    WidgetTester tester,
+    Rooms rooms, {
+    Locale? locale,
+  }) async {
     rooms.host.memory.selectedRoom = '';
-    await tester.pumpWidget(rooms.panel());
+    final panel = rooms.panel();
+    await tester.pumpWidget(
+      locale == null
+          ? panel
+          : ManagementLocaleScope(locale: locale, child: panel),
+    );
     await settle(tester);
   }
 
@@ -1210,6 +1219,65 @@ void main() {
     expect(send, findsNothing);
     expect(find.byIcon(Icons.radio_button_checked), findsOneWidget);
     expect(find.byIcon(Icons.check_box), findsNWidgets(2));
+    await close(tester);
+  });
+
+  testWidgets('closing an Agent is asked in the language of the app', (
+    tester,
+  ) async {
+    const asked =
+        'Close Claude "Fix CI"? It is still working. '
+        'Its worktree has 2 changes that are not committed.';
+    const shown = '要關閉 Claude「Fix CI」嗎？ 它還在工作。 它的工作樹有 2 項修改還沒提交。';
+    final rooms = Rooms()..unread = 0;
+    rooms.say(
+      asked,
+      id: 'close',
+      more: {
+        'author': 'bot',
+        'authorId': bot,
+        'authorName': 'Scout',
+        'question': {
+          'open': true,
+          'answers': null,
+          'items': [
+            {
+              'question': asked,
+              'multiple': false,
+              'options': [
+                {
+                  'label': 'Close',
+                  'description':
+                      'Ends the Agent and closes its tab. '
+                      'Files and the conversation stay.',
+                },
+                {'label': 'Keep', 'description': 'Nothing changes.'},
+              ],
+            },
+          ],
+        },
+      },
+    );
+    var refusal = 'This Agent has already ended, so nothing was closed.';
+    rooms.host.answers['answerRoomQuestion'] = (_) => throw StateError(refusal);
+    await openRoom(
+      tester,
+      rooms,
+      locale: const Locale.fromSubtags(languageCode: 'zh', scriptCode: 'Hant'),
+    );
+    expect(find.text(shown), findsOneWidget);
+    expect(find.text('保留'), findsOneWidget);
+    expect(find.text('結束這個 Agent 並關閉它的分頁，檔案和對話都會保留。'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('management-room-choice-0-0')));
+    await tester.pump();
+    await tester.tap(find.byKey(const Key('management-room-answer')));
+    await settle(tester);
+    expect(find.text('這個 Agent 已經結束，沒有關閉任何東西。'), findsOneWidget);
+    // What is inside the Host is nothing to read.
+    refusal = r'database is locked at C:\data';
+    await tester.tap(find.byKey(const Key('management-room-answer')));
+    await settle(tester);
+    expect(find.text('無法送出回答，這個問題可能已結束。'), findsOneWidget);
     await close(tester);
   });
 

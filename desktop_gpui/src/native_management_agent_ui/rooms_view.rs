@@ -125,7 +125,10 @@ impl NativeManagementPanel {
                     .py_1()
                     .text_xs()
                     .text_color(rgb(AGENT_BLOCKED))
-                    .child(self.t(error))
+                    .child(match &self.rooms.reason {
+                        Some((of, reason)) if *of == error => self.t(reason),
+                        _ => self.t(error),
+                    })
             }))
             .children(self.room_working(cx))
             .children(self.room_composer(cx))

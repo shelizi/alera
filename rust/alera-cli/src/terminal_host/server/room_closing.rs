@@ -102,13 +102,23 @@ fn short(text: &str) -> String {
     line.chars().take(MAX_NAME_CHARS).collect()
 }
 
-fn question(name: &str, title: &str, working: bool, changes: Option<usize>) -> RoomQuestion {
+/// The apps translate these sentences, so they know each of them by heart, see
+/// `management_close_question.dart` and `rooms_close_question.rs`.
+fn question(
+    name: &str,
+    title: &str,
+    working: bool,
+    waiting: bool,
+    changes: Option<usize>,
+) -> RoomQuestion {
     let mut text = if title.is_empty() {
         format!("Close {name}?")
     } else {
         format!("Close {name} \"{title}\"?")
     };
-    if working {
+    if waiting {
+        text.push_str(" It waits for an answer in its Terminal.");
+    } else if working {
         text.push_str(" It is still working.");
     }
     match changes {
@@ -436,6 +446,7 @@ impl ServerActor {
             &short(&name),
             &short(&title),
             agent.working_on.is_some(),
+            self.agent_presence.asks_the_user(&agent.session_id),
             changes,
         );
         let bots = self.bots().await?;

@@ -3,8 +3,9 @@
 //! This never starts a Host, accepts arbitrary RPCs or retries mutations.
 use crate::{
     cli::RuntimeDirArgs,
+    management_mcp_errors::reason,
     mcp::{read_mcp_line, McpLine},
-    runtime_host_client::{ConnectionEvent, SharedHostSession, REQUEST_TIMEOUT},
+    runtime_host_client::{ConnectionEvent, MultiplexError, SharedHostSession, REQUEST_TIMEOUT},
 };
 use anyhow::{anyhow, Result};
 use serde_json::{json, Value};
@@ -362,9 +363,15 @@ async fn run_checked(args: RuntimeDirArgs) -> Result<()> {
                     } else {
                         "Management request rejected or outcome unknown"
                     };
+                    // Only a sentence the Host wrote for the user passes.
+                    let reason = match &error {
+                        MultiplexError::HostRejected { message, .. } => reason(message),
+                        _ => None,
+                    };
                     json!({
                         "id": id,
                         "error": message,
+                        "reason": reason,
                         "errorKind": error_kind,
                         "elapsedMs": elapsed_ms,
                     })

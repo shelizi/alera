@@ -407,6 +407,7 @@ mod tests {
             coordinators: HashMap::new(),
             resources: ResourceMonitorState::default(),
             agent_identity_probe: Default::default(),
+            claude_interrupts: Default::default(),
             terminal_pulses: Default::default(),
             codex: None,
             codex_starting: None,

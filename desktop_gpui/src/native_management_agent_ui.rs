@@ -9,7 +9,7 @@ use alera_gpui_desktop::management_center::{
 use alera_gpui_desktop::management_markdown::{
     self, Block as MarkdownBlock, Inline as MarkdownInline,
 };
-use alera_gpui_desktop::management_runtime_bridge::ManagementRelay;
+use alera_gpui_desktop::management_runtime_bridge::{host_reason, ManagementRelay};
 use alera_gpui_desktop::visual_tokens::AGENT_WORKING;
 use alera_gpui_desktop::native_i18n::{management_template, management_tr};
 use serde_json::{json, Value};
@@ -89,6 +89,7 @@ mod rooms_lead_model;
 #[cfg(all(test, windows, feature = "kit-interaction-smoke"))]
 mod rooms_lead_smoke;
 mod rooms_outgoing;
+mod rooms_close_question;
 mod rooms_question_view;
 mod effort_slider;
 mod rooms_reading;

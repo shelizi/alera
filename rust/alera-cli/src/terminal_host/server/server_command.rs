@@ -123,6 +123,13 @@ pub enum ServerCommand {
         session_id: String,
         generation: u64,
     },
+    ClaudeInterruptTick(String),
+    ClaudeInterruptRead {
+        event: AgentHookEvent,
+        instance: u64,
+        since: chrono::DateTime<chrono::Utc>,
+        interrupted: bool,
+    },
     VibeInterruptTick {
         session_id: String,
         instance_id: u64,

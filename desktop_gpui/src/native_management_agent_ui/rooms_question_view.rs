@@ -1,4 +1,5 @@
 //! A question with choices in the group chat.
+use super::rooms_close_question::{asks_to_close, close_question};
 use super::*;
 use alera_gpui_desktop::management_rooms::{RoomMessage, RoomQuestions};
 use std::collections::BTreeSet;
@@ -85,7 +86,10 @@ impl NativeManagementPanel {
             .border_1()
             .border_color(rgb(BORDER));
         for (at, item) in asked.items.iter().enumerate() {
-            card = card.child(div().child(item.question.clone()));
+            // Only the Host writes these. Words of an Agent stay as they are.
+            let closes = asks_to_close(&item.question);
+            let shown = |text: &String| if closes { self.t(text) } else { text.clone() };
+            card = card.child(div().child(close_question(self.locale, &item.question)));
             if asked.open {
                 card = card.child(muted().child(self.t(if item.multiple {
                     "Choose one or more"
@@ -135,9 +139,9 @@ impl NativeManagementPanel {
                             div()
                                 .flex_1()
                                 .min_w_0()
-                                .child(div().child(label.clone()))
+                                .child(div().child(shown(label)))
                                 .when(!description.is_empty(), |text| {
-                                    text.child(muted().child(description.clone()))
+                                    text.child(muted().child(shown(description)))
                                 }),
                         )
                         .when(asked.open, |row| {

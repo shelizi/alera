@@ -1,6 +1,7 @@
 import 'package:alera_management/alera_management.dart';
 import 'package:flutter/material.dart';
 
+import 'management_close_question.dart';
 import 'management_localizations.dart';
 import 'management_transcript_line.dart';
 
@@ -68,7 +69,10 @@ class _ManagementRoomQuestionCardState
         children: [
           for (final (at, item) in asked.items.indexed) ...[
             if (at > 0) const SizedBox(height: 12),
-            Text(item.question, style: managementBody(context)),
+            Text(
+              managementCloseQuestion(context, item.question),
+              style: managementBody(context),
+            ),
             if (asked.open)
               ManagementText(
                 item.multiple ? 'Choose one or more' : 'Choose one',
@@ -110,6 +114,9 @@ class _ManagementRoomQuestionCardState
   ) {
     final colors = Theme.of(context).colorScheme;
     final item = widget.asked.items[question];
+    // Only the Host writes these. Words of an Agent stay as they are.
+    final closes = managementAsksToClose(item.question);
+    String shown(String text) => closes ? managementText(context, text) : text;
     final marked =
         widget.asked.answers?[question].contains(option) ??
         widget.asked.open && _chosen[question].contains(option);
@@ -139,9 +146,9 @@ class _ManagementRoomQuestionCardState
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(choice.label, style: managementBody(context)),
+                    Text(shown(choice.label), style: managementBody(context)),
                     if (choice.description.isNotEmpty)
-                      Text(choice.description, style: muted),
+                      Text(shown(choice.description), style: muted),
                   ],
                 ),
               ),

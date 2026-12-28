@@ -57,6 +57,7 @@ mod agent_history_transcript;
 mod agent_hook_events;
 mod agent_hook_settings;
 mod agent_identity_probe;
+mod claude_interrupt;
 mod agent_profile_catalog_requests;
 mod agent_profile_launch_requests;
 mod agent_prompt_composition;
@@ -486,6 +487,7 @@ struct ServerActor {
     coordinators: HashMap<String, CoordinatorHandle>,
     resources: ResourceMonitorState,
     agent_identity_probe: agent_identity_probe::AgentIdentityProbe,
+    claude_interrupts: claude_interrupt::ClaudeInterrupts,
     terminal_pulses: terminal_pulse::TerminalPulseManager,
     codex: Option<codex_app_server::CodexAppServer>,
     codex_starting: Option<codex_server_startup::CodexServerStartup>,
@@ -631,6 +633,18 @@ impl ServerActor {
                 session_id,
                 generation,
             } => self.handle_durable_output_batch_tick(session_id, generation),
+            ServerCommand::ClaudeInterruptTick(session) => {
+                self.handle_claude_interrupt_tick(session)
+            }
+            ServerCommand::ClaudeInterruptRead {
+                event,
+                instance,
+                since,
+                interrupted,
+            } => {
+                self.handle_claude_interrupt_read(event, instance, since, interrupted)
+                    .await
+            }
             ServerCommand::VibeInterruptTick {
                 session_id,
                 instance_id,
