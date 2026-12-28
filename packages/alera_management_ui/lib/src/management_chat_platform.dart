@@ -19,6 +19,7 @@ class ManagementChatPlatform {
     this.agentIcon,
     this.workChanges,
     this.roomChanges,
+    this.agentChanges,
     this.openRoom,
     this.openRoomMessage,
     this.openWorker,
@@ -68,6 +69,10 @@ class ManagementChatPlatform {
   /// when any may have changed. Without it there is no group chat. Read once,
   /// when the panel is built.
   final Stream<String?>? roomChanges;
+
+  /// Says that an Agent was opened, closed, or does something else. Read once,
+  /// like [roomChanges].
+  final Stream<Object?>? agentChanges;
 
   /// Shows the group chat on a page of its own.
   final VoidCallback? openRoom;

@@ -2,6 +2,7 @@
 //! A failure here is only logged: it must never affect Agent status, titles or
 //! notifications.
 use super::{ServerActor, ServerCommand};
+use crate::agent_status::AgentHookEvent;
 use crate::terminal_host::orchestration::agent_presence::AgentPresenceState;
 use alera_core::runtime::{BotAssignment, BotAssignmentEvent, BotAssignmentState, RoomQuestion};
 use anyhow::Result;
@@ -59,6 +60,9 @@ impl ServerActor {
             _ => {}
         }
         use BotAssignmentState as State;
+        if item.state == State::Accepted {
+            return self.follow_accepted_work(&item, &status, now).await;
+        }
         let under_way = matches!(item.state, State::Running | State::NeedsInput);
         match (&status.questions, status.state) {
             (Some(items), AgentPresenceState::Waiting | AgentPresenceState::Blocked)
@@ -109,6 +113,64 @@ impl ServerActor {
         Ok(())
     }
 
+    /// Pi, OpenCode and others say their reply before the Hook that ends the
+    /// turn, which then has none.
+    pub(super) fn words_of_turn(
+        &mut self,
+        event: &AgentHookEvent,
+        state: AgentPresenceState,
+        was_busy: bool,
+        fresh: Option<String>,
+    ) -> Option<String> {
+        let said = &mut self.rooms.said;
+        let session = &event.terminal_session_id;
+        if state == AgentPresenceState::Done {
+            let earlier = said.remove(session).filter(|_| was_busy);
+            return fresh.or(earlier);
+        }
+        if !was_busy {
+            said.remove(session);
+        }
+        if let Some(text) = &fresh {
+            said.insert(session.clone(), text.clone());
+        }
+        fresh
+    }
+
+    /// What was accepted stays accepted. Only a further turn that really ended
+    /// is news, and it is told as work of its own.
+    async fn follow_accepted_work(
+        &self,
+        item: &BotAssignment,
+        status: &WorkerStatus<'_>,
+        now: DateTime<Utc>,
+    ) -> Result<()> {
+        if status.state == AgentPresenceState::Working && !status.was_busy {
+            self.remember_work_start(item).await;
+        }
+        // An end that is told again was not busy before.
+        let ended = status.state == AgentPresenceState::Done && !status.interrupted;
+        if !ended || !status.was_busy {
+            return Ok(());
+        }
+        let asked = self.agent_presence.get(status.session);
+        let next = self
+            .runtime_store
+            .continue_accepted_assignment(
+                &item.id,
+                asked.map(|seen| seen.prompt.as_str()),
+                status.report.as_deref(),
+                now,
+            )
+            .await?;
+        if let Some(next) = next {
+            self.show_work_changes(&next).await;
+            self.notice_bot_work(&next.bot_id);
+            self.notice_room(Some(&next.project_id));
+        }
+        Ok(())
+    }
+
     /// Counts the worker as waiting until its Agent says that it works. A new
     /// worker starts like this, because a question before the first turn, such
     /// as whether to trust the folder, reaches no Hook.
@@ -154,6 +216,7 @@ impl ServerActor {
 
     /// Call while the Terminal is still known, before it is removed.
     pub(super) async fn lose_bot_worker(&self, session: &str, reason: &str) {
+        self.notice_room_agents();
         let result: Result<()> = async {
             let Some(item) = self.bot_worker(session).await? else {
                 return Ok(());

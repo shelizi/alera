@@ -1,6 +1,7 @@
 //! What a Bot can see of all Agents, whoever started them, and how it follows
 //! one of them. A followed Agent is an assignment from then on, so the Bot is
 //! told when it finishes, asks or stops.
+use super::agent_title_state::AgentTitleState;
 use super::background_agent_opening::can_open_in_background;
 use super::management_action_requests::action_error;
 use super::room_requests::{can_be_told, stored};
@@ -10,7 +11,7 @@ use crate::terminal_host::host_error::{HostError, HostResult};
 use crate::terminal_host::orchestration::agent_presence::AgentPresenceState;
 use alera_core::agent_descriptor::agent_descriptor;
 use alera_core::runtime::{
-    BotAssignment, BotAssignmentState, FollowedTerminal, NewBotAssignment, RoomDelivery, RoomTargetKind, Workspace,
+    BotAssignment, BotAssignmentState, FollowedActivity, FollowedTerminal, NewBotAssignment, RoomDelivery, RoomTargetKind, Workspace,
     FOLLOWED_AGENT,
 };
 use chrono::{DateTime, Utc};
@@ -171,6 +172,29 @@ impl ServerActor {
             .mcp_session_owner(generation)
             .map_err(action_error)?
             .ok_or_else(|| HostError::state("Only a chat of a Bot can follow an Agent."))?;
+        if self.agent_presence.get(handle).is_none() {
+            return Err(HostError::state(
+                "This Terminal has not reported an Agent, so it cannot be followed.",
+            ));
+        }
+        let item = self
+            .follow_terminal((bot, chat), workspace_id, tab_id, handle, title)
+            .await?;
+        Ok(
+            json!({"kind":"agentFollowed","assignmentId":item.id,"state":item.state,
+            "note":"Alera sends you a message when this Agent finishes a turn, needs an answer or fails. The user keeps using its Terminal."}),
+        )
+    }
+
+    /// `bot` and `chat` say who is told, see `USER_ASSIGNMENTS`.
+    pub(super) async fn follow_terminal(
+        &self,
+        (bot, chat): (String, String),
+        workspace_id: &str,
+        tab_id: &str,
+        handle: &str,
+        title: Option<String>,
+    ) -> HostResult<BotAssignment> {
         let workspace = self.management_workspace_target(workspace_id).await?;
         let session = self
             .sessions
@@ -181,24 +205,38 @@ impl ServerActor {
                     && session.tab_id == tab_id
             })
             .ok_or_else(|| HostError::state("This Terminal is not running there."))?;
-        let presence = self.agent_presence.get(handle).ok_or_else(|| {
-            HostError::state("This Terminal has not reported an Agent, so it cannot be followed.")
-        })?;
-        if !self.reports_automatically(&presence.agent_type).await {
+        let agent = self
+            .agent_in(handle)
+            .ok_or_else(|| HostError::state("There is no Agent in this Terminal."))?;
+        let presence = self.agent_presence.get(handle);
+        if !self.reports_automatically(&agent).await {
             return Err(HostError::state(
                 "Status Hooks are off for this Agent, so it cannot be followed. Read its Terminal instead.",
             ));
         }
         let waits = matches!(
-            presence.state,
-            AgentPresenceState::Waiting | AgentPresenceState::Blocked
+            presence.map(|seen| seen.state),
+            Some(AgentPresenceState::Waiting | AgentPresenceState::Blocked)
         );
-        let name = agent_descriptor(&presence.agent_type)
-            .map_or(presence.agent_type.as_str(), |agent| agent.display_name)
+        let name = agent_descriptor(&agent)
+            .map_or(agent.as_str(), |agent| agent.display_name)
             .to_owned();
-        let task = Some(presence.prompt.trim())
+        let task = presence
+            .map(|seen| seen.prompt.trim())
             .filter(|prompt| !prompt.is_empty())
             .map_or_else(|| format!("Work of {name}"), preview);
+        let tab = self.runtime_store.find_workspace_tab(tab_id).await;
+        let known = tab
+            .map_err(stored)?
+            .and_then(|tab| AgentTitleState::read(&tab))
+            .filter(|state| state.agent.as_deref() == Some(agent.as_str()));
+        let activity = match presence {
+            None => FollowedActivity::Silent,
+            Some(seen) if seen.state == AgentPresenceState::Done => {
+                FollowedActivity::Finished(seen.last_assistant_message.clone())
+            }
+            Some(_) => FollowedActivity::Working,
+        };
         let item = self
             .runtime_store
             .follow_agent(
@@ -214,14 +252,15 @@ impl ServerActor {
                     workspace_name: workspace.name,
                     profile_id: FOLLOWED_AGENT.into(),
                     profile_name: name,
-                    agent_type: presence.agent_type.clone(),
+                    agent_type: agent,
                 },
                 FollowedTerminal {
                     tab_id: tab_id.to_owned(),
                     session_id: handle.to_owned(),
                     session_instance: session.instance_id(),
-                    finished: (presence.state == AgentPresenceState::Done)
-                        .then(|| presence.last_assistant_message.clone()),
+                    conversation_id: known.as_ref().map(|state| state.conversation_id.clone()),
+                    native_id: known.and_then(|state| state.native_id),
+                    activity,
                 },
                 Utc::now(),
             )
@@ -237,17 +276,15 @@ impl ServerActor {
         }
         self.notice_bot_work(&bot);
         self.notice_room(None);
-        Ok(
-            json!({"kind":"agentFollowed","assignmentId":item.id,"state":item.state,
-            "note":"Alera sends you a message when this Agent finishes a turn, needs an answer or fails. The user keeps using its Terminal."}),
-        )
+        self.notice_room_agents();
+        Ok(item)
     }
 
     pub(super) async fn unfollow_agent(&self, generation: &str, id: &str) -> HostResult<Value> {
         let bot = self.calling_bot(generation).await?;
         if !self
             .runtime_store
-            .unfollow_agent(&bot, id)
+            .unfollow_agent(Some(&bot), id)
             .await
             .map_err(stored)?
         {
@@ -255,6 +292,7 @@ impl ServerActor {
         }
         self.notice_bot_work(&bot);
         self.notice_room(None);
+        self.notice_room_agents();
         Ok(json!({"kind":"agentUnfollowed","assignmentId":id}))
     }
 

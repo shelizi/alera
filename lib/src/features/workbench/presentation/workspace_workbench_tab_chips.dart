@@ -598,6 +598,7 @@ enum _TabMenuAction {
   closeRight,
   changeTitle,
   generateTitle,
+  toggleChat,
   openExternalTerminal,
   detachWindow,
 }

@@ -74,6 +74,9 @@ Future<void> showWorkspaceTabContextMenu(
           for (final candidate in groupTabs.skip(tabIndex + 1))
             if (!candidate.isPinned) candidate.id,
         ];
+  final openAgents = ref.read(managementOpenAgentsProvider);
+  final agent = openAgents?.of(tab.id);
+  final chatLabel = managementAgentLinkLabel(context, agent);
   final filePath = tab.filePath;
   final canCompareWithGit =
       filePath != null &&
@@ -234,6 +237,13 @@ Future<void> showWorkspaceTabContextMenu(
           enabled: !isAgentTitleGenerating(tab.payload),
           leading: const Icon(AleraIcons.ai, size: 16),
         ),
+      if (chatLabel != null)
+        AleraDropdownEntry<_TabMenuAction>(
+          value: .toggleChat,
+          label: chatLabel,
+          localizeLabel: false,
+          leading: const Icon(managementAgentLinkIcon, size: 16),
+        ),
     ],
   );
   if (selected == null || !context.mounted) {
@@ -326,6 +336,8 @@ Future<void> showWorkspaceTabContextMenu(
           tone: .error,
         );
       }
+    case _TabMenuAction.toggleChat:
+      await toggleManagementAgentLink(context, openAgents!, agent!);
     case _TabMenuAction.changeTitle:
       final title = await showRenameDialog(
         context,

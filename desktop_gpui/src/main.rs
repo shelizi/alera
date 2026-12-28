@@ -63,6 +63,7 @@ mod native_workspace_switch_smoke;
 mod native_chat_cover_smoke;
 mod native_chat_file_ui;
 mod native_detached_editor_ui;
+mod native_room_agents_ui;
 mod native_terminal_driver_ui;
 mod native_mcp_editor_ui;
 mod native_popup_ui;
@@ -15456,7 +15457,7 @@ impl Render for Workbench {
                                             ))
                                             .children(self.render_terminal_corner_tools(PaneSlot::Primary, cx))
                                             .children(self.render_terminal_session_state(PaneSlot::Primary, cx))
-                                            .children(self.render_mobile_driver_overlay(PaneSlot::Primary, 12.0, cx).map(|overlay| {
+                                            .children(self.render_mobile_driver_overlay(PaneSlot::Primary, 12.0, cx).or_else(|| self.render_lost_agent_notice(PaneSlot::Primary, 12.0, cx)).map(|overlay| {
                                                 // An inner split shares this container; stay over the first half.
                                                 div().absolute().top_0().left_0()
                                                     .when(terminal_split_horizontal && self.terminal_panes.secondary.is_some(), |slot| slot.w(gpui::relative(0.5)))
@@ -15697,6 +15698,7 @@ impl Render for Workbench {
                                                     .children(self.render_terminal_corner_tools(PaneSlot::Secondary, cx))
                                                     .children(self.render_terminal_session_state(PaneSlot::Secondary, cx))
                                                     .children(self.render_mobile_driver_overlay(PaneSlot::Secondary, 12.0, cx))
+                                                    .children(self.render_lost_agent_notice(PaneSlot::Secondary, 12.0, cx))
                                                     .into_any_element()
                                             })
                                             .children(self.render_terminal_tool(PaneSlot::Secondary, cx))

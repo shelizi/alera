@@ -58,6 +58,7 @@ ManagementChatPlatform mobileManagementChatPlatform(
   exportFile: exportManagementFile,
   agentIcon: mobileAgentIcon,
   roomChanges: scope.roomChanges,
+  agentChanges: scope.agentChanges,
   openWorker: openWorker,
 );
 

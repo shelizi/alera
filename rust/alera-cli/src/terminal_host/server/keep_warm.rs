@@ -568,13 +568,11 @@ impl ServerActor {
     async fn cache_roots(&self) -> Result<Vec<ProviderHistoryRoot>> {
         let settings = self.runtime_store.agent_quota_settings().await?;
         let mut roots = crate::agent_history_sync::search_roots(&settings).await;
-        let home = std::env::var_os("COPILOT_HOME")
-            .map(std::path::PathBuf::from)
-            .or_else(|| Some(dirs::home_dir()?.join(".copilot")));
-        roots.extend(home.map(|home| ProviderHistoryRoot {
+        let logs = super::agent_context_copilot::session_logs();
+        roots.extend(logs.map(|path| ProviderHistoryRoot {
             provider: "copilot",
             account_id: "default".into(),
-            path: home.join("session-state"),
+            path,
         }));
         Ok(roots)
     }

@@ -163,8 +163,12 @@ class Rooms {
       'profileName': 'Codex',
       'tabId': 'tab',
       'canBeTold': true,
+      'continues': ?continues,
     },
   ];
+
+  /// The accepted work that went on.
+  String? continues;
 
   /// What a newer Host adds to the group chat, such as its features.
   ManagementJson extra = const {};

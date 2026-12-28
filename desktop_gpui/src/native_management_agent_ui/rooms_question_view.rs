@@ -1,5 +1,6 @@
 //! A question with choices in the group chat.
 use super::rooms_close_question::{asks_to_close, close_question};
+use super::rooms_own_answer::{all_answered, fits, is_answered, NOT_WRITTEN};
 use super::{rooms_accept::main_button, *};
 use alera_gpui_desktop::management_rooms::{RoomMessage, RoomQuestions};
 use std::collections::BTreeSet;
@@ -8,7 +9,7 @@ const NOT_ANSWERED: &str = "The answer could not be sent. The question may be cl
 
 impl NativeManagementPanel {
     /// What is marked: the answer, or what is chosen so far.
-    fn room_choices(&self, message: &str, asked: &RoomQuestions) -> Vec<BTreeSet<usize>> {
+    pub(super) fn room_choices(&self, message: &str, asked: &RoomQuestions) -> Vec<BTreeSet<usize>> {
         let sent = asked.answers.as_ref();
         sent.or_else(|| self.rooms.choices.get(message).filter(|_| asked.open))
             .cloned()
@@ -41,26 +42,40 @@ impl NativeManagementPanel {
         } else {
             *marked = BTreeSet::from([option]);
         }
+        let single = !item.multiple;
         self.rooms.choices.insert(message.to_owned(), chosen);
+        if single {
+            self.leave_own_answer(message, question);
+        }
         cx.notify();
     }
 
     pub(super) fn send_room_choices(&mut self, message: &str, cx: &mut Context<Self>) {
-        let Some(chosen) = self.rooms.choices.get(message).cloned() else {
+        let asked = self.rooms.page.message(message);
+        let Some(asked) = asked.and_then(|message| message.question.as_ref()) else {
             return;
         };
-        if chosen.iter().any(BTreeSet::is_empty) {
+        let chosen = self.room_choices(message, asked);
+        let own = self.own_answers(message, asked, cx);
+        if !asked.open || !all_answered(&chosen, &own) {
             return;
         }
         let id = message.to_owned();
+        let mut request =
+            json!({"messageId":uuid::Uuid::new_v4().to_string(),"questionId":id,"choices":chosen});
+        // An older Host refuses what it does not know.
+        if own.iter().any(Option::is_some) {
+            request["own"] = json!(own);
+        }
         self.change_room(
             "answerRoomQuestion",
-            json!({"messageId":uuid::Uuid::new_v4().to_string(),"questionId":id,"choices":chosen}),
+            request,
             NOT_ANSWERED,
             move |panel, sent, _| {
                 if sent.is_some() {
                     panel.rooms.choices.remove(&id);
                     panel.rooms.question_pages.remove(&id);
+                    panel.rooms.own_answers.retain(|(message, _), _| *message != id);
                     panel.rooms.rows.set_follow_mode(gpui::FollowMode::Tail);
                 }
             },
@@ -103,13 +118,14 @@ impl NativeManagementPanel {
         &self,
         message: &RoomMessage,
         chosen: &[BTreeSet<usize>],
+        own: &[Option<String>],
         shown: usize,
         cx: &mut Context<Self>,
     ) -> gpui::Div {
         let tab = |page: usize| {
-            let answered = match chosen.get(page) {
-                Some(marked) => !marked.is_empty(),
-                None => chosen.iter().all(|marked| !marked.is_empty()),
+            let answered = match page < chosen.len() {
+                true => is_answered(chosen, own, page),
+                false => all_answered(chosen, own),
             };
             let number = (page + 1).to_string();
             let label = match page < chosen.len() {
@@ -157,6 +173,7 @@ impl NativeManagementPanel {
         message: &RoomMessage,
         asked: &RoomQuestions,
         chosen: &[BTreeSet<usize>],
+        own: &[Option<String>],
         at: usize,
         cx: &mut Context<Self>,
     ) -> gpui::Stateful<gpui::Div> {
@@ -164,10 +181,14 @@ impl NativeManagementPanel {
         let marked = chosen.get(at).into_iter().flatten();
         let labels = marked
             .filter_map(|option| item.options.get(*option))
-            .map(|(label, _)| label.as_str())
+            .map(|(label, _)| label.clone());
+        let written = own.get(at).cloned().flatten();
+        let missing = asked.open && written.as_deref().is_some_and(|text| !fits(text));
+        let labels = labels
+            .chain(written.map(|text| format!("{}: {text}", self.t("Other"))))
             .collect::<Vec<_>>();
         let id = message.id.clone();
-        let answer = match (labels.is_empty(), asked.open) {
+        let answer = match (labels.is_empty() || missing, asked.open) {
             (false, _) => Some(
                 div()
                     .font_weight(gpui::FontWeight::SEMIBOLD)
@@ -176,7 +197,7 @@ impl NativeManagementPanel {
             (true, true) => Some(
                 div()
                     .text_color(rgb(AGENT_WAITING))
-                    .child(self.t("Not answered yet")),
+                    .child(self.t(if missing { NOT_WRITTEN } else { "Not answered yet" })),
             ),
             (true, false) => None,
         };
@@ -208,6 +229,7 @@ impl NativeManagementPanel {
         cx: &mut Context<Self>,
     ) -> gpui::AnyElement {
         let chosen = self.room_choices(&message.id, asked);
+        let own = self.own_answers(&message.id, asked, cx);
         let muted = || div().text_xs().text_color(rgb(MUTED));
         let mut card = div()
             .ml(px(20.))
@@ -226,14 +248,14 @@ impl NativeManagementPanel {
         };
         let reviews = paged && (!asked.open || page == asked.items.len());
         if paged && asked.open {
-            card = card.child(self.question_tabs(message, &chosen, page, cx));
+            card = card.child(self.question_tabs(message, &chosen, &own, page, cx));
         }
         if reviews {
             if asked.open {
                 card = card.child(muted().child(self.t("Check your answers before you send them.")));
             }
             for at in 0..asked.items.len() {
-                card = card.child(self.question_answer(message, asked, &chosen, at, cx));
+                card = card.child(self.question_answer(message, asked, &chosen, &own, at, cx));
             }
         }
         for (at, item) in asked.items.iter().enumerate() {
@@ -255,26 +277,7 @@ impl NativeManagementPanel {
                 let marked = chosen
                     .get(at)
                     .is_some_and(|marked| marked.contains(&option));
-                // A dot for one choice and a tick for several, as in a form.
-                let mark = div()
-                    .flex_shrink_0()
-                    .mt(px(3.))
-                    .size(px(14.))
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .border_1()
-                    .border_color(rgb(if marked { AGENT_WORKING } else { BORDER_ACTIVE }))
-                    .map(|mark| {
-                        if item.multiple {
-                            mark.rounded(px(3.))
-                                .when(marked, |mark| mark.child(icon(UiIcon::Check, 10., AGENT_WORKING)))
-                        } else {
-                            mark.rounded_full().when(marked, |mark| {
-                                mark.child(div().size(px(6.)).rounded_full().bg(rgb(AGENT_WORKING)))
-                            })
-                        }
-                    });
+                let mark = choice_mark(marked, item.multiple);
                 let id = message.id.clone();
                 card = card.child(
                     div()
@@ -307,12 +310,13 @@ impl NativeManagementPanel {
                         }),
                 );
             }
+            card = card.children(self.own_answer(message, asked, at, own.get(at), cx));
         }
         if asked.open {
             let next = (paged && !reviews).then_some(page + 1);
             let ready = match next {
-                Some(_) => chosen.get(page).is_some_and(|marked| !marked.is_empty()),
-                None => chosen.iter().all(|marked| !marked.is_empty()),
+                Some(_) => is_answered(&chosen, &own, page),
+                None => all_answered(&chosen, &own),
             };
             card = card.child(self.question_button(message, next, ready, cx));
         } else if asked.answers.is_none() {
@@ -320,4 +324,27 @@ impl NativeManagementPanel {
         }
         card.into_any_element()
     }
+}
+
+/// A dot for one choice and a tick for several, as in a form.
+pub(super) fn choice_mark(marked: bool, multiple: bool) -> gpui::Div {
+    div()
+        .flex_shrink_0()
+        .mt(px(3.))
+        .size(px(14.))
+        .flex()
+        .items_center()
+        .justify_center()
+        .border_1()
+        .border_color(rgb(if marked { AGENT_WORKING } else { BORDER_ACTIVE }))
+        .map(|mark| {
+            if multiple {
+                mark.rounded(px(3.))
+                    .when(marked, |mark| mark.child(icon(UiIcon::Check, 10., AGENT_WORKING)))
+            } else {
+                mark.rounded_full().when(marked, |mark| {
+                    mark.child(div().size(px(6.)).rounded_full().bg(rgb(AGENT_WORKING)))
+                })
+            }
+        })
 }

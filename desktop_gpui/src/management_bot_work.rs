@@ -111,6 +111,8 @@ pub struct Assignment {
     pub silent: bool,
     pub updated_at: Option<String>,
     pub reported_at: Option<String>,
+    /// The accepted work this is new progress of.
+    pub continues: Option<String>,
     /// The message of the group chat with its last report.
     pub report_message: Option<String>,
     pub ended_at: Option<String>,
@@ -148,6 +150,13 @@ impl Assignment {
         self.activity == WorkerActivity::Working || self.waits()
     }
 
+    pub fn label(&self) -> &'static str {
+        if self.state == AssignmentState::Reported && self.continues.is_some() {
+            return "New Progress After Acceptance";
+        }
+        self.state.label()
+    }
+
     pub fn waits(&self) -> bool {
         let asks = self.state == AssignmentState::NeedsInput;
         self.approval.is_some()
@@ -177,6 +186,7 @@ impl Assignment {
             error: known("lastError"),
             updated_at: known("updatedAt"),
             reported_at: known("reportedAt"),
+            continues: known("continues"),
             report_message: known("reportMessageId"),
             ended_at: known("endedAt"),
             can_close: value["canClose"] == true,
@@ -345,6 +355,9 @@ fn management_room_work_has_a_place_on_the_board() {
     assert!(asked.can_close && asked.waits() && asked.is_busy());
     assert_eq!(asked.approval.unwrap().detail, "cargo test");
     assert!(read("needsInput", json!({})).waits());
+    let later = json!({"continues":"b"});
+    assert_eq!(read("reported", later.clone()).label(), "New Progress After Acceptance");
+    assert_eq!(read("accepted", later).label(), "Accepted");
     let working = json!({"activity":{"state":"working"}});
     assert!(!read("needsInput", working).waits());
 }

@@ -509,6 +509,13 @@ fn only_a_resumed_or_cleared_conversation_awaits_input() {
             true,
             false,
         ),
+        (
+            "grok",
+            "session_start",
+            json!({"source":"load"}),
+            false,
+            true,
+        ),
         ("vibe", "session_start", json!({}), true, true),
         ("vibe", "session_start", json!({}), false, false),
         // These start with the prompt, so they work.

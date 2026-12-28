@@ -19,7 +19,10 @@ use crate::agent_status::AgentHookEvent;
 
 use super::agent_history_transcript::Message;
 
-fn verified_latest_message(
+type ReadMessage = fn(&Path, &str, &str) -> std::io::Result<Option<Message>>;
+
+fn verified_message(
+    read: ReadMessage,
     provider: &str,
     native: &str,
     claimed_path: &Path,
@@ -65,8 +68,7 @@ fn verified_latest_message(
     }) {
         return None;
     }
-    super::agent_history_transcript::read_latest_visible_message(&canonical, provider, native)
-        .ok()?
+    read(&canonical, provider, native).ok()?
 }
 
 /// What the Agent of a Hook said last, and when.
@@ -92,6 +94,9 @@ pub(super) async fn completed_hook_report(
 ) -> Option<String> {
     if event.agent_type == "agy" {
         return super::agent_context_agy::completed_agy_report(store, event).await;
+    }
+    if event.agent_type == "copilot" {
+        return super::agent_context_copilot::completed_report(&event.payload).await;
     }
     let name = event
         .event_name
@@ -119,6 +124,21 @@ pub(super) async fn latest_words(store: &RuntimeStore, event: &AgentHookEvent) -
 
 /// The last message of either side in the conversation of a Hook.
 pub(super) async fn latest_message(
+    store: &RuntimeStore,
+    event: &AgentHookEvent,
+) -> Option<Message> {
+    let read = super::agent_history_transcript::read_latest_visible_message;
+    message_of(read, store, event).await
+}
+
+/// How the conversation of a Hook began.
+pub(super) async fn first_message(store: &RuntimeStore, event: &AgentHookEvent) -> Option<Message> {
+    let read = super::agent_history_transcript::read_first_visible_message;
+    message_of(read, store, event).await
+}
+
+async fn message_of(
+    read: ReadMessage,
     store: &RuntimeStore,
     event: &AgentHookEvent,
 ) -> Option<Message> {
@@ -156,7 +176,7 @@ pub(super) async fn latest_message(
     let native = native.to_owned();
     let path = PathBuf::from(path);
     tokio::task::spawn_blocking(move || {
-        verified_latest_message(&provider, &native, &path, &roots, &known)
+        verified_message(read, &provider, &native, &path, &roots, &known)
     })
     .await
     .ok()
@@ -175,7 +195,8 @@ mod tests {
         roots: &[ProviderHistoryRoot],
         workspace: &RegisteredHistoryWorkspace,
     ) -> Option<String> {
-        verified_latest_message(provider, native, path, roots, workspace).and_then(words_of_agent)
+        let read = super::super::agent_history_transcript::read_latest_visible_message;
+        verified_message(read, provider, native, path, roots, workspace).and_then(words_of_agent)
     }
 
     #[test]

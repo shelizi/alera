@@ -14,7 +14,7 @@ use serde_json::{json, Value};
 
 pub(super) const MAX_PAGE: i64 = 60;
 /// What an app may offer. An older Host sends none of it.
-const FEATURES: &[&str] = &["attachments", "attachmentContent", "close", "reopen", "board", "commands", "stopAnswer", "changes", "search", "pins", "undo", "recall", "wakesADay", "keepWarm", "ensureLead", "accept", "stopWork", "updates"];
+const FEATURES: &[&str] = &["attachments", "attachmentContent", "close", "reopen", "board", "commands", "stopAnswer", "changes", "search", "pins", "undo", "recall", "wakesADay", "keepWarm", "ensureLead", "accept", "stopWork", "updates", "followAgents", "ownAnswers"];
 /// Decided at the computer only, so a phone is not told about it.
 pub(super) const DESKTOP_FEATURES: &[&str] = &["close", "reopen", "approvals"];
 /// What one verified instruction to an Agent may hold.
@@ -42,6 +42,9 @@ pub(super) fn is_room_request(method: &str) -> bool {
             | "managementAgent.closeRoomWorker"
             | "managementAgent.reopenRoomWorker"
             | "managementAgent.roomBoard"
+            | "managementAgent.roomAgents"
+            | "managementAgent.followRoomAgent"
+            | "managementAgent.unfollowRoomAgent"
             | "managementAgent.roomCommands"
             | "managementAgent.roomChangeDiff"
             | "managementAgent.searchRoomMessages"
@@ -322,6 +325,14 @@ impl ServerActor {
                 self.show_message(&message).await
             }
             "managementAgent.stopRoomAnswer" => self.stop_room_answer(payload).await,
+            "managementAgent.roomAgents" => {
+                if payload.as_object().is_none_or(|fields| !fields.is_empty()) {
+                    return Err(HostError::format("Invalid room request field."));
+                }
+                self.room_agents().await
+            }
+            "managementAgent.followRoomAgent" => self.follow_room_agent(payload).await,
+            "managementAgent.unfollowRoomAgent" => self.unfollow_room_agent(payload).await,
             "managementAgent.roomChangeDiff" => self.room_change_diff(payload).await,
             "managementAgent.searchRoomMessages" => self.search_room(payload).await,
             "managementAgent.pinRoomMessage" => self.pin_room_message(payload).await,

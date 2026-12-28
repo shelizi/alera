@@ -6,6 +6,9 @@ import 'package:alera_mobile/src/design_system/badges/alera_badge.dart';
 import 'package:alera_mobile/src/design_system/feedback/alera_empty_state.dart';
 import 'package:alera_mobile/src/design_system/feedback/alera_status_dot.dart';
 import 'package:alera_mobile/src/design_system/forms/alera_dropdown_field.dart';
+import 'package:alera_management_ui/alera_management_ui.dart';
+import 'package:alera_mobile/src/features/management_agent/application/mobile_open_agents.dart';
+import 'package:alera_mobile/src/features/management_agent/presentation/mobile_agent_link.dart';
 import 'package:alera_mobile/src/features/runtime/domain/mobile_agent_activity.dart';
 import 'package:alera_mobile/src/features/workbench/application/mobile_agent_activity_controller.dart';
 import 'package:alera_mobile/src/features/workbench/application/mobile_agent_feed.dart';
@@ -86,6 +89,7 @@ class _MobileAgentFeedViewState extends ConsumerState<MobileAgentFeedView> {
 
   @override
   Widget build(BuildContext context) {
+    final agents = ref.watch(mobileOpenAgentsProvider(widget.hostId)).value;
     final canOpenAgent = widget.actions.canOpenAgents(
       ref.watch(workspaceClientProvider(widget.hostId)).value,
     );
@@ -211,14 +215,19 @@ class _MobileAgentFeedViewState extends ConsumerState<MobileAgentFeedView> {
                                 .where((row) => row.group == group)
                                 .length,
                           ),
-                          final MobileAgentFeedRow row => _FeedRow(
+                          final MobileAgentFeedRow row => ListenableBuilder(
                             key: ValueKey(row.tabId),
-                            row: row,
-                            onOpen: () => widget.onOpen(row),
-                            canOpenAgent: canOpenAgent,
-                            onAction: widget.actions.changesTabs
-                                ? null
-                                : (action) => _act(row, action),
+                            listenable:
+                                agents ?? const AlwaysStoppedAnimation(0),
+                            builder: (context, _) => _FeedRow(
+                              row: row,
+                              agents: agents,
+                              onOpen: () => widget.onOpen(row),
+                              canOpenAgent: canOpenAgent,
+                              onAction: widget.actions.changesTabs
+                                  ? null
+                                  : (action) => _act(row, action),
+                            ),
                           ),
                           _ => const SizedBox.shrink(),
                         },
@@ -270,8 +279,8 @@ class const _GroupHeader({
 }
 
 class const _FeedRow({
-  super.key,
   required final MobileAgentFeedRow row,
+  required final ManagementRoomAgents? agents,
   required final VoidCallback onOpen,
   required final bool canOpenAgent,
 
@@ -283,6 +292,7 @@ class const _FeedRow({
     final theme = Theme.of(context).textTheme;
     final muted = theme.bodySmall?.copyWith(color: AleraTokens.foregroundMuted);
     final wants = row.wantsAttention;
+    final link = mobileAgentLinkItem<Object>(context, agents, row.tabId);
     final needsYou = row.group == MobileAgentFeedGroup.needsYou;
     return InkWell(
       onTap: onOpen,
@@ -335,6 +345,12 @@ class const _FeedRow({
                         const SizedBox(width: AleraTokens.space8),
                         AleraBadge(label: mobileText(context, 'Assigned')),
                       ],
+                      if (agents?.of(row.tabId)?.followed ?? false) ...[
+                        const SizedBox(width: AleraTokens.space8),
+                        AleraBadge(
+                          label: managementText(context, 'In the Chat'),
+                        ),
+                      ],
                       if (row.interrupted) ...[
                         const SizedBox(width: AleraTokens.space8),
                         AleraBadge(label: mobileText(context, 'Interrupted')),
@@ -380,6 +396,7 @@ class const _FeedRow({
                     value: MobileAgentActivityMark.clear,
                     child: MobileText('Clear'),
                   ),
+                ?link,
                 ...mobileTabActionItems(canOpenAgent: canOpenAgent),
               ],
             ),

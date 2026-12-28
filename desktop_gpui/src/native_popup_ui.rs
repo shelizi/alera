@@ -634,6 +634,10 @@ impl Workbench {
                 }
                 groups.push(title_actions);
             }
+            let chat = match &identity {
+                WorkbenchTabIdentity::Host(target) => view.tab_agent_item(target.tab_id(), owner.clone()),
+                _ => None,
+            };
             for (index, group) in groups.into_iter().enumerate() {
                 if index > 0 {
                     menu = menu.separator();
@@ -682,7 +686,7 @@ impl Workbench {
                     );
                 }
             }
-            menu
+            menu.when_some(chat, |menu, chat| menu.separator().item(chat))
         }
     }
 

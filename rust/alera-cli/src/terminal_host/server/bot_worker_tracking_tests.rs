@@ -263,3 +263,34 @@ async fn an_ended_agent_with_an_open_terminal_is_not_lost() {
     hook(&mut fixture, "claude", &native, "SessionEnd", "").await;
     assert_eq!(item(&fixture).await.state, State::Running);
 }
+
+#[tokio::test]
+async fn a_reply_that_came_before_the_end_of_the_turn_is_the_report() {
+    let native = uuid::Uuid::new_v4().to_string();
+    let mut fixture = working("pi").await;
+    let store = fixture.actor.runtime_store.clone();
+    store
+        .set_metadata("settings.agents.agentStatusHooks", r#"{"pi":true}"#)
+        .await
+        .unwrap();
+    for reply in ["Looking", "Fixed", ""] {
+        hook(&mut fixture, "pi", &native, "agent_start", "").await;
+        if !reply.is_empty() {
+            let event = crate::agent_status::AgentHookEvent {
+                terminal_session_id: "recipient".into(),
+                workspace_id: "workspace".into(),
+                tab_id: "tab-recipient".into(),
+                agent_type: "pi".into(),
+                event_name: Some("message_end".into()),
+                payload: json!({"hook_event_name":"message_end","session_id":native,
+                    "role":"assistant","text":reply}),
+            };
+            fixture.actor.handle_agent_hook_event(event).await;
+        }
+        hook(&mut fixture, "pi", &native, "agent_settled", "").await;
+        let item = store.bot_assignment("assignment").await.unwrap().unwrap();
+        // A reply of an earlier turn is never told again.
+        let told = item.report.unwrap_or_default();
+        assert_eq!(told, reply);
+    }
+}

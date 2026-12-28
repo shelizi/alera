@@ -573,7 +573,7 @@ impl ServerActor {
     ) -> HostResult<RoomMessage> {
         let store = self.runtime_store.clone();
         let text = store
-            .room_answer_text(&question.id, &choices)
+            .room_answer_text(&question.id, &choices, &[])
             .await
             .map_err(stored)?;
         let text = check_text(&message_id, &text)?;
@@ -615,6 +615,7 @@ impl ServerActor {
                     ..Default::default()
                 },
                 &choices,
+                &[],
                 Utc::now(),
             )
             .await

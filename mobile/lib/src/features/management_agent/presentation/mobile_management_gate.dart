@@ -53,6 +53,9 @@ typedef MobileManagementScope = ({
   /// Projects whose group changed, and null when any may have. It is null for
   /// a Host without groups.
   Stream<String?>? roomChanges,
+
+  /// Says that an open Agent does something else.
+  Stream<Object?>? agentChanges,
   bool checking,
 
   /// Whether the Host said that it has no such chat or denies this phone.
@@ -99,6 +102,7 @@ class MobileManagementGateState extends ConsumerState<MobileManagementGate>
   int _epoch = 0;
   final _disconnectedIdentity = Object();
   final _roomChanges = StreamController<String?>.broadcast();
+  final _agentChanges = StreamController<Object?>.broadcast();
   StreamSubscription<MobileRuntimeEvent>? _events;
   MobileRuntimeClient? _followed;
 
@@ -113,6 +117,8 @@ class MobileManagementGateState extends ConsumerState<MobileManagementGate>
       _events = client.events.listen((event) {
         if (event.name == 'roomsChanged') {
           _roomChanges.add(event.payload['projectId'] as String?);
+        } else if (event.name == 'roomAgentsChanged') {
+          _agentChanges.add(null);
         }
       }, onError: (Object _) {});
     }
@@ -305,6 +311,7 @@ class MobileManagementGateState extends ConsumerState<MobileManagementGate>
     _timer?.cancel();
     unawaited(_events?.cancel());
     unawaited(_roomChanges.close());
+    unawaited(_agentChanges.close());
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
   }
@@ -355,6 +362,7 @@ class MobileManagementGateState extends ConsumerState<MobileManagementGate>
               false
           ? _roomChanges.stream
           : null,
+      agentChanges: _agentChanges.stream,
       checking: _checking,
       refused: _unsupported || _denied,
       message: _unsupported

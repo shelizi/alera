@@ -3,6 +3,7 @@
 use super::{chat_completion::*, *};
 use alera_gpui_desktop::{
     management_bot_work::Assignment,
+    management_room_agents::RoomAgent,
     management_rooms::{RoomTarget, StartWorktree},
 };
 use gpui_kit::component::menu::DropdownMenu as _;
@@ -28,6 +29,15 @@ pub(super) struct RoomOffer {
     pub project: bool,
     /// It is a command, and this is written.
     pub insert: Option<String>,
+    /// The Agent is not in the chat yet, and the target is its tab.
+    pub join: Option<RoomAgent>,
+}
+
+impl RoomOffer {
+    pub fn matches(&self, wanted: &str) -> bool {
+        self.target.name.to_lowercase().contains(wanted)
+            || self.detail.to_lowercase().contains(wanted)
+    }
 }
 
 impl NativeManagementPanel {
@@ -36,6 +46,7 @@ impl NativeManagementPanel {
         self.rooms.reply = None;
         self.rooms.starts = false;
         self.rooms.start_in = None;
+        self.rooms.join = None;
     }
 
     /// Another worker may have taken the chosen worktree in the meantime.
@@ -65,6 +76,9 @@ impl NativeManagementPanel {
         if let Some(place) = self.start_worktree().filter(|_| rooms.starts) {
             return place.project_id.clone();
         }
+        if let Some(agent) = &rooms.join {
+            return agent.project_id.clone();
+        }
         let target = rooms.target.as_ref().filter(|target| !target.bot);
         if let Some(worker) = target.and_then(|target| self.room_worker(&target.id)) {
             return worker.project_id.clone();
@@ -90,6 +104,7 @@ impl NativeManagementPanel {
             starts: false,
             project: false,
             insert: None,
+            join: None,
         });
         // Everyone, whatever the filter shows.
         let state = self.rooms.state.as_ref();
@@ -110,6 +125,7 @@ impl NativeManagementPanel {
                 starts: false,
                 project: false,
                 insert: None,
+                join: None,
             })
         });
         let start = state.map(|state| &state.start);
@@ -125,6 +141,7 @@ impl NativeManagementPanel {
             starts: true,
             project: false,
             insert: None,
+            join: None,
         });
         bots.chain(workers).chain(agents).collect()
     }
@@ -148,6 +165,7 @@ impl NativeManagementPanel {
                 starts: false,
                 project: true,
                 insert: None,
+                join: None,
             })
             .collect()
     }
@@ -214,6 +232,7 @@ impl NativeManagementPanel {
             starts: false,
             project: false,
             insert: Some(item.insert),
+            join: None,
         };
         found.map(offer).collect()
     }
@@ -233,10 +252,8 @@ impl NativeManagementPanel {
                 Trigger::File(name) => {
                     let wanted = name.to_lowercase();
                     let mut items = self.room_offers();
-                    items.retain(|offer| {
-                        offer.target.name.to_lowercase().contains(&wanted)
-                            || offer.detail.to_lowercase().contains(&wanted)
-                    });
+                    items.retain(|offer| offer.matches(&wanted));
+                    items.extend(self.joining_offers(&wanted));
                     (format!("@{name}"), items)
                 }
             }
@@ -307,6 +324,7 @@ impl NativeManagementPanel {
                 }
                 self.rooms.target = Some(offer.target);
                 self.rooms.starts = offer.starts;
+                self.rooms.join = offer.join;
             }
             self.settle_start_place();
             self.load_room_commands(cx);

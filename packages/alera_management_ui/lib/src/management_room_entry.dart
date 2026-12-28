@@ -32,7 +32,7 @@ typedef ManagementRoomEntryActions = ({
   VoidCallback? accept,
   VoidCallback? stop,
   VoidCallback? showProject,
-  Future<bool> Function(List<List<int>> choices)? answer,
+  Future<bool> Function(List<List<int>> choices, List<String?> own)? answer,
   VoidCallback? showQuoted,
 });
 
@@ -58,6 +58,7 @@ class ManagementRoomEntry extends StatelessWidget {
     this.worker,
     this.answers,
     this.choices,
+    this.ownAnswers = false,
     this.projectName,
     this.told,
     this.lastReport = false,
@@ -80,6 +81,9 @@ class ManagementRoomEntry extends StatelessWidget {
 
   /// What is chosen so far when it is a question.
   final ManagementRoomChoices? choices;
+
+  /// Whether the Host takes an answer in own words.
+  final bool ownAnswers;
 
   /// Whether this is what [worker] reported last. Only this can be accepted,
   /// and only this tells whether it was.
@@ -132,7 +136,9 @@ class ManagementRoomEntry extends StatelessWidget {
         ? worker?.state
         : null) {
       ManagementAssignmentState.reported => (
-        'Reported, Not Checked',
+        worker?.continues == null
+            ? 'Reported, Not Checked'
+            : 'New Progress After Acceptance',
         ManagementAssignmentState.reported,
       ),
       ManagementAssignmentState.accepted => (
@@ -432,6 +438,7 @@ class ManagementRoomEntry extends StatelessWidget {
             ManagementRoomQuestionCard(
               asked: asked,
               choices: choices ?? ManagementRoomChoices(asked.items.length),
+              ownAnswers: ownAnswers,
               onAnswer: actions.answer,
               touch: touch,
             )

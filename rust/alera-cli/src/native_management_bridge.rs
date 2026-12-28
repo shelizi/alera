@@ -111,6 +111,9 @@ fn validate(value: &Value) -> Result<(u64, &str, &Value)> {
         "rooms" => (&[], false, false),
         "closeRoomWorker" => (&["assignmentId", "confirmed"], false, false),
         "reopenRoomWorker" => (&["assignmentId"], false, false),
+        "roomAgents" => (&[], false, false),
+        "followRoomAgent" => (&["workspaceId", "tabId"], false, false),
+        "unfollowRoomAgent" => (&["assignmentId"], false, false),
         "roomBoard" => (&["projectId"], false, false),
         "stopRoomAnswer" => (&["botId"], false, false),
         "searchRoomMessages" => (
@@ -132,7 +135,7 @@ fn validate(value: &Value) -> Result<(u64, &str, &Value)> {
             false,
             false,
         ),
-        "answerRoomQuestion" => (&["messageId", "questionId", "choices"], false, false),
+        "answerRoomQuestion" => (&["messageId", "questionId", "choices", "own"], false, false),
         "startRoomWorker" => (
             &["messageId", "projectId", "workspaceId", "profileId", "text", "attachments"],
             false,
@@ -475,6 +478,9 @@ mod tests {
             ("markAgentActivityRead", json!({"items":[{"tabId":"a","finishedAt":1}]})),
             ("markAgentActivityUnread", json!({"items":[]})),
             ("clearAgentActivity", json!({"items":[]})),
+            ("roomAgents", json!({})),
+            ("followRoomAgent", json!({"workspaceId":"w","tabId":"t"})),
+            ("unfollowRoomAgent", json!({"assignmentId":session})),
             ("botWork", json!({"botId":session})),
             ("setBotWorkPaused", json!({"botId":session,"paused":true})),
             ("acceptAssignment", json!({"assignmentId":session,"evidence":"A"})),

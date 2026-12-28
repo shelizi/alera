@@ -1,7 +1,7 @@
 //! Work whose conversation was opened again, maybe in another tab.
 use super::{
     bot_assignment_models::BotAssignment, bot_assignment_store::assignment,
-    store::format_timestamp, RuntimeStore,
+    bot_followed_store::FOLLOWED_AGENT, store::format_timestamp, RuntimeStore,
 };
 use anyhow::Result;
 use chrono::{DateTime, Utc};
@@ -45,8 +45,26 @@ impl RuntimeStore {
             .transpose()
     }
 
+    /// Work of this Agent in a worktree from before the native ID was kept.
+    pub async fn work_without_conversation(
+        &self,
+        agent: &str,
+        workspace: &str,
+    ) -> Result<Vec<BotAssignment>> {
+        sqlx::query("SELECT * FROM botAssignments WHERE agentType=? AND workspaceId=? AND profileId<>? AND state IN ('reported','stopped','lost','accepted') AND id NOT IN (SELECT assignmentId FROM assignmentConversations)")
+            .bind(agent)
+            .bind(workspace)
+            .bind(FOLLOWED_AGENT)
+            .fetch_all(self.pool())
+            .await?
+            .iter()
+            .map(assignment)
+            .collect()
+    }
+
     /// Moves work to the Terminal its conversation goes on in. A report stays
-    /// as it is and is not told again; only a further turn is news. The state
+    /// as it is and is not told again; only a further turn is news. What was
+    /// accepted only learns where it goes on. The state
     /// is checked once more, because the user may have decided meanwhile.
     pub async fn move_bot_assignment(
         &self,
@@ -58,7 +76,7 @@ impl RuntimeStore {
         now: DateTime<Utc>,
     ) -> Result<bool> {
         let mut tx = self.pool().begin_with("BEGIN IMMEDIATE").await?;
-        let moved = sqlx::query("UPDATE botAssignments SET tabId=?,sessionId=?,sessionInstance=?,conversationId=?,waitingSince=NULL,updatedAt=?,state=CASE state WHEN 'lost' THEN 'stopped' ELSE state END,lastError=CASE state WHEN 'lost' THEN NULL ELSE lastError END WHERE id=? AND state IN ('reported','stopped','lost')")
+        let moved = sqlx::query("UPDATE botAssignments SET tabId=?,sessionId=?,sessionInstance=?,conversationId=?,waitingSince=NULL,updatedAt=CASE state WHEN 'accepted' THEN updatedAt ELSE ? END,state=CASE state WHEN 'lost' THEN 'stopped' ELSE state END,lastError=CASE state WHEN 'lost' THEN NULL ELSE lastError END WHERE id=? AND state IN ('reported','stopped','lost','accepted')")
             .bind(tab)
             .bind(session)
             .bind(instance as i64)

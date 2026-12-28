@@ -271,6 +271,11 @@ impl ServerActor {
                 assignment,
                 cause: wake.cause,
                 detail,
+                continues: self
+                    .runtime_store
+                    .continued_assignments(&[&wake.assignment_id])
+                    .await?
+                    .remove(&wake.assignment_id),
                 from_user: self
                     .runtime_store
                     .user_messages_since_told(&wake.assignment_id)

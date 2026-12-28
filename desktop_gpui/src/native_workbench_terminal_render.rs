@@ -235,6 +235,7 @@ impl Workbench {
                     self.render_terminal_transcript(Some(transcript_target), "inner-split-transcript", cx)
                 }))
             .children(self.render_mobile_driver_overlay(PaneSlot::Secondary, TERMINAL_INNER_SPLIT_HEADER_HEIGHT + 12.0, cx))
+            .children(self.render_lost_agent_notice(PaneSlot::Secondary, TERMINAL_INNER_SPLIT_HEADER_HEIGHT + 12.0, cx))
             .into_any_element()
         } else {
             div().h(px(0.0)).into_any_element()

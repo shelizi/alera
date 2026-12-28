@@ -2,6 +2,7 @@ import 'management_agent_client.dart';
 import 'management_assignment.dart';
 import 'management_cache.dart';
 import 'management_lead_approval.dart';
+import 'management_room_agent.dart';
 import 'management_room_updates.dart';
 
 enum ManagementRoomAuthor { user, bot, worker }
@@ -47,9 +48,16 @@ typedef ManagementRoomQuestion = ({
 /// on screen. The page after the last one shows all answers.
 class ManagementRoomChoices {
   ManagementRoomChoices(int questions)
-    : chosen = [for (var at = 0; at < questions; at++) <int>{}];
+    : chosen = [for (var at = 0; at < questions; at++) <int>{}],
+      other = List.filled(questions, false),
+      own = List.filled(questions, '');
 
   final List<Set<int>> chosen;
+
+  /// Whether the user answers a question in own words, and those words. They
+  /// stay when another choice is tried in between.
+  final List<bool> other;
+  final List<String> own;
   int page = 0;
 }
 
@@ -58,6 +66,7 @@ class ManagementRoomQuestions {
   const ManagementRoomQuestions({
     required this.items,
     this.answers,
+    this.own,
     this.open = false,
   });
 
@@ -86,6 +95,7 @@ class ManagementRoomQuestions {
       }
     }
     final answers = json['answers'];
+    final own = json['own'];
     return ManagementRoomQuestions(
       items: items,
       answers: answers is List && answers.length == items.length
@@ -93,6 +103,9 @@ class ManagementRoomQuestions {
               for (final chosen in answers)
                 {...(chosen as List<Object?>).whereType<int>()},
             ]
+          : null,
+      own: own is List && own.length == items.length
+          ? [for (final text in own) text is String ? text : null]
           : null,
       open: json['open'] == true,
     );
@@ -102,6 +115,9 @@ class ManagementRoomQuestions {
 
   /// The chosen positions of each question.
   final List<Set<int>>? answers;
+
+  /// What the user wrote for each question, or null.
+  final List<String?>? own;
   final bool open;
 }
 
@@ -326,6 +342,7 @@ class ManagementRoomOutgoing {
     this.replyTo,
     this.quote,
     this.startIn,
+    this.join,
     this.attachments = const [],
     required this.sentAt,
   });
@@ -335,9 +352,12 @@ class ManagementRoomOutgoing {
   final String text;
   final String projectId;
   final String? workspaceId;
-  final ManagementRoomTarget? target;
+  ManagementRoomTarget? target;
   final String? replyTo;
   final ({String author, String text})? quote;
+
+  /// The Agent that is added to the chat first. It is the [target] then.
+  ManagementRoomAgent? join;
 
   /// Where a new Agent of the profile [target] starts with this message.
   final String? startIn;
@@ -834,16 +854,19 @@ extension ManagementRoomRequests on ManagementAgentClient {
   Future<void> cancelRoomMessage(String id) =>
       request('cancelRoomMessage', {'messageId': id});
 
-  /// [choices] holds the chosen positions of each question. The answer is a
+  /// [choices] holds the chosen positions of each question, and [own] what the
+  /// user wrote for it. An older Host does not know [own]. The answer is a
   /// message with this [id].
   Future<void> answerRoomQuestion({
     required String id,
     required String questionId,
     required List<List<int>> choices,
+    List<String?> own = const [],
   }) => request('answerRoomQuestion', {
     'messageId': id,
     'questionId': questionId,
     'choices': choices,
+    if (own.any((text) => text != null)) 'own': own,
   });
 
   Future<void> retryRoomMessage(String id) =>

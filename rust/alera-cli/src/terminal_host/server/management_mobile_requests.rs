@@ -66,12 +66,15 @@ pub(super) fn mobile_fields(method: &str) -> Option<(&'static [&'static str], bo
             false,
             false,
         ),
-        "answerRoomQuestion" => (&["messageId", "questionId", "choices"], false, false),
+        "answerRoomQuestion" => (&["messageId", "questionId", "choices", "own"], false, false),
         "startRoomWorker" => (
             &["messageId", "projectId", "workspaceId", "profileId", "text", "attachments"],
             false,
             false,
         ),
+        "roomAgents" => (&[], false, false),
+        "followRoomAgent" => (&["workspaceId", "tabId"], false, false),
+        "unfollowRoomAgent" => (&["assignmentId"], false, false),
         "cancelRoomMessage" | "retryRoomMessage" | "sendRoomMessageNow" | "recallRoomMessage" => {
             (&["messageId"], false, false)
         }
@@ -231,7 +234,7 @@ fn permitted(mode: ManagementMobileAccess, method: &str) -> bool {
     match method {
         "access" => true,
         "sessions" | "sessionStatus" | "sessionHistory" | "actionReceipts" | "attention"
-        | "bots" | "rooms" | "roomMessages" | "roomRelations" | "roomBoard" | "roomCommands" | "roomChangeDiff" | "searchRoomMessages" | "toolDetail" | "attachmentContent"
+        | "bots" | "rooms" | "roomMessages" | "roomRelations" | "roomBoard" | "roomAgents" | "roomCommands" | "roomChangeDiff" | "searchRoomMessages" | "toolDetail" | "attachmentContent"
         | "events" => mode != Disabled,
         "permission" | "actionDecision" => mode == Review,
         "createSession" | "updateSession" | "startSession" | "prompt" | "cancel" | "stopRoomAnswer" | "stop"
@@ -239,6 +242,7 @@ fn permitted(mode: ManagementMobileAccess, method: &str) -> bool {
         | "saveBotSchedule" | "deleteBotSchedule" | "runBotSchedule" | "switchAgent"
         | "rewindSession" | "forkBotSession" | "uploadAttachment" | "postRoomMessage"
         | "answerRoomQuestion" | "pinRoomMessage" | "acceptAssignment" | "stopAssignment"
+        | "followRoomAgent" | "unfollowRoomAgent"
         | "startRoomWorker" | "sendRoomMessageNow" | "cancelRoomMessage" | "retryRoomMessage"
         | "markRoomRead" | "setRoomLiveReplies" | "setRoomUndo" | "setBotWakesADay" | "setRoomKeepWarm" | "recallRoomMessage" | "setRoomLead" | "ensureRoomLead" | "saveRoomLead" | "roomLeadOptions"
         | "setRoomLeadOption" => matches!(mode, Control | Review),

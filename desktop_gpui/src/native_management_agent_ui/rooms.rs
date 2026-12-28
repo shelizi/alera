@@ -39,6 +39,8 @@ pub(super) struct NativeRooms {
     /// The recipient is an Agent profile that starts with this message.
     pub starts: bool,
     pub start_in: Option<String>,
+    /// The recipient is added to the chat with the message.
+    pub(super) join: Option<alera_gpui_desktop::management_room_agents::RoomAgent>,
     /// The project chosen after a `#`.
     pub about: Option<String>,
     /// The answered message, how it begins, and its project.
@@ -63,6 +65,8 @@ pub(super) struct NativeRooms {
     pub(super) lead_asked: (Option<Instant>, u32),
     /// What is chosen in the open questions, by message.
     pub choices: HashMap<String, Vec<BTreeSet<usize>>>,
+    /// What is written instead of a choice, by message and question.
+    pub(super) own_answers: HashMap<(String, usize), rooms_own_answer::OwnAnswer>,
     /// Which of several questions is on screen, by message. The page after the
     /// last one shows all answers.
     pub(super) question_pages: HashMap<String, usize>,
@@ -90,6 +94,7 @@ pub(super) struct NativeRooms {
     pub working_open: bool,
     pub(super) panel: RoomPanel,
     pub(super) board: RoomBoard,
+    pub(super) agents: rooms_agents::RoomAgents,
     pub(super) search: rooms_search::RoomSearch,
     pub(super) projects: rooms_projects::ProjectMenu,
     pub(super) pins_open: bool,
@@ -147,6 +152,7 @@ impl Default for NativeRooms {
             target: None,
             starts: false,
             start_in: None,
+            join: None,
             about: None,
             reply: None,
             recall: PromptRecall::default(),
@@ -161,6 +167,7 @@ impl Default for NativeRooms {
             lead_missing: false,
             lead_asked: (None, 0),
             choices: HashMap::new(),
+            own_answers: HashMap::new(),
             question_pages: HashMap::new(),
             lead_options: LeadOptions::default(),
             lead_agents: None,
@@ -176,6 +183,7 @@ impl Default for NativeRooms {
             working_open: false,
             panel: RoomPanel::default(),
             board: RoomBoard::default(),
+            agents: Default::default(),
             search: Default::default(),
             projects: Default::default(),
             pins_open: false,
@@ -513,6 +521,7 @@ impl NativeManagementPanel {
             cx.notify();
         }
         self.watch_room();
+        self.refresh_room_agents(cx);
         let listed = self.spreads() || self.mode == Mode::Sessions;
         // The dock counts what is new for the tab, also while it is closed.
         let counts = !self.open && !self.center && !self.hub;
@@ -877,6 +886,7 @@ impl NativeManagementPanel {
             reply_to: self.rooms.reply.as_ref().map(|(id, ..)| id.clone()),
             target: self.rooms.target.clone(),
             start_in: self.rooms.start_in.clone().filter(|_| self.rooms.starts),
+            join: self.rooms.join.clone(),
             attachments: std::mem::take(&mut self.rooms.files.ready),
             undo: self.undo_setting() == Some(true),
         };

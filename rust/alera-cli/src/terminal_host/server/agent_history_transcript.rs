@@ -329,6 +329,29 @@ pub(super) fn read_latest_visible_message(
     )
 }
 
+/// How a conversation began, or None when it does not begin with the user, was
+/// cut short, or is not found near the start of the file.
+pub(super) fn read_first_visible_message(
+    path: &Path,
+    provider: &str,
+    native: &str,
+) -> std::io::Result<Option<Message>> {
+    let (file, _) = open_page(path, provider, None, 1)?;
+    let mut reader = std::io::BufReader::new(file.take(PAGE_BYTES));
+    let mut line = Vec::new();
+    while std::io::BufRead::read_until(&mut reader, b'\n', &mut line)? > 0 {
+        let message = std::str::from_utf8(&line)
+            .ok()
+            .and_then(|line| parse_message(provider, line.trim(), native));
+        if let Some(message) = message {
+            let whole = message.text.chars().count() < MAX_TEXT_CHARS;
+            return Ok(Some(message).filter(|message| message.role == "user" && whole));
+        }
+        line.clear();
+    }
+    Ok(None)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

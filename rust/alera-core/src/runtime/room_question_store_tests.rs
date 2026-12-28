@@ -48,7 +48,9 @@ fn follow(bot: u32, n: u32) -> (NewBotAssignment, FollowedTerminal) {
         tab_id: format!("tab-{n}"),
         session_id: format!("own-{n}"),
         session_instance: 1,
-        finished: None,
+        conversation_id: None,
+        native_id: None,
+        activity: FollowedActivity::Working,
     };
     (new, terminal)
 }
@@ -95,17 +97,17 @@ async fn a_repeated_answer_is_the_same_message_and_another_one_is_refused() {
     assert_eq!(shown.text, "Which?\n\n- A\n- B\n\nWhich?\n\n- C\n- D");
     let answers = [vec![1], vec![0, 1]];
     let (first, new) = store
-        .answer_room_question(answer(1, &shown.id), &answers, start())
+        .answer_room_question(answer(1, &shown.id), &answers, &[], start())
         .await
         .unwrap();
     assert!(new);
     assert_eq!(first.text, "Which? B\nWhich? C, D");
     let (again, new) = store
-        .answer_room_question(answer(1, &shown.id), &answers, start())
+        .answer_room_question(answer(1, &shown.id), &answers, &[], start())
         .await
         .unwrap();
     assert_eq!((again.id, new), (first.id, false));
-    let other = store.answer_room_question(answer(2, &shown.id), &answers, start());
+    let other = store.answer_room_question(answer(2, &shown.id), &answers, &[], start());
     assert!(other.await.is_err());
     let kept = store.room_questions(&shown.id).await.unwrap().unwrap();
     assert_eq!((kept.open, kept.answers), (false, Some(answers.to_vec())));
@@ -134,9 +136,9 @@ async fn followed_agents_take_no_slot_and_have_one_bot() {
         .await
         .unwrap();
 
-    assert!(!store.unfollow_agent(&id(2), &id(1001)).await.unwrap());
-    assert!(!store.unfollow_agent(&id(1), &id(2001)).await.unwrap());
-    assert!(store.unfollow_agent(&id(1), &id(1001)).await.unwrap());
+    assert!(!store.unfollow_agent(Some(&id(2)), &id(1001)).await.unwrap());
+    assert!(!store.unfollow_agent(Some(&id(1)), &id(2001)).await.unwrap());
+    assert!(store.unfollow_agent(Some(&id(1)), &id(1001)).await.unwrap());
 }
 
 #[tokio::test]
@@ -149,4 +151,79 @@ async fn an_older_database_gets_the_questions() {
     drop(store);
     let store = RuntimeStore::open(dir.path()).await.unwrap();
     assert!(store.room_questions("none").await.unwrap().is_none());
+}
+
+#[tokio::test]
+async fn an_own_answer_is_kept_with_its_question() {
+    let (_dir, store) = room().await;
+    let work = reach(&store, 1, 1, &[State::Running]).await;
+    let asked = [question(false, &["A", "B"]), question(true, &["C", "D"])];
+    store
+        .post_worker_question(&work, &asked, start())
+        .await
+        .unwrap();
+    let page = RoomPage {
+        project: Some("project"),
+        limit: 100,
+        ..Default::default()
+    };
+    let shown = store.room_messages(page).await.unwrap();
+    let shown = shown.last().unwrap().id.clone();
+    let own = |text: &str| Some(text.to_owned());
+    for (choices, own) in [
+        // One choice or own words, not both.
+        ([vec![0], vec![0]], vec![own("E"), None]),
+        ([vec![], vec![0]], vec![own("  "), None]),
+        ([vec![], vec![0]], vec![None, None]),
+        ([vec![], vec![0]], vec![own("E")]),
+        ([vec![], vec![0]], vec![own(&"E".repeat(2001)), None]),
+        ([vec![], vec![0]], vec![own("\u{1b}[A"), None]),
+    ] {
+        let refused = store.answer_room_question(answer(1, &shown), &choices, &own, start());
+        assert!(refused.await.is_err(), "{choices:?} {own:?}");
+    }
+    let choices = [vec![], vec![1]];
+    let own = [own(" E\r\nand F "), own("G")];
+    let text = store
+        .room_answer_text(&shown, &choices, &own)
+        .await
+        .unwrap();
+    let (sent, _) = store
+        .answer_room_question(answer(1, &shown), &choices, &own, start())
+        .await
+        .unwrap();
+    assert_eq!(sent.text, text);
+    assert_eq!(
+        text,
+        "Which? Other (typed by the user): E\n  and F\nWhich? D, Other (typed by the user): G"
+    );
+    let kept = store.room_questions(&shown).await.unwrap().unwrap();
+    assert_eq!(kept.answers, Some(choices.to_vec()));
+    assert_eq!(
+        kept.own,
+        Some(vec![Some("E\nand F".into()), Some("G".into())])
+    );
+}
+
+#[tokio::test]
+async fn questions_from_before_own_answers_are_still_read() {
+    let (_dir, store) = room().await;
+    let work = reach(&store, 1, 1, &[State::Running]).await;
+    store
+        .post_worker_question(&work, &[question(false, &["A", "B"])], start())
+        .await
+        .unwrap();
+    sqlx::query("ALTER TABLE roomQuestions DROP COLUMN own")
+        .execute(store.pool())
+        .await
+        .unwrap();
+    super::room_store::migrate_rooms(store.pool())
+        .await
+        .unwrap();
+    let id: String = sqlx::query_scalar("SELECT messageId FROM roomQuestions")
+        .fetch_one(store.pool())
+        .await
+        .unwrap();
+    let kept = store.room_questions(&id).await.unwrap().unwrap();
+    assert_eq!((kept.open, kept.own), (true, None));
 }

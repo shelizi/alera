@@ -75,6 +75,7 @@ impl ServerActor {
                 seed,
             } => (Some(conversation_id.as_str()), *switched, seed.as_ref()),
         };
+        self.note_resumed_conversation(&event);
         let only_reopened = self.note_reopened(
             &event.terminal_session_id,
             event
@@ -187,7 +188,10 @@ impl ServerActor {
         if fresh_report.is_none()
             && normalized.state == AgentPresenceState::Done
             && normalized.interrupted != Some(true)
-            && matches!(event.agent_type.as_str(), "claude" | "codex" | "agy")
+            && matches!(
+                event.agent_type.as_str(),
+                "claude" | "codex" | "agy" | "copilot"
+            )
             && event
                 .event_name
                 .as_deref()
@@ -257,20 +261,21 @@ impl ServerActor {
             )
             .await;
         }
+        let report = if identity.effective_agent_type == event.agent_type {
+            self.words_of_turn(&event, normalized.state, was_busy, fresh_report.clone())
+        } else {
+            fresh_report.clone()
+        };
         let mid_turn = !awaits_input
             && !only_reopened
             && (was_busy || fresh_report.is_some() || normalized.state != AgentPresenceState::Done);
         let named =
             conversation_id.filter(|_| news && identity.effective_agent_type == event.agent_type);
+        let mut taken_up = false;
         if let Some(conversation) = named {
-            self.take_up_bot_work(
-                &event.terminal_session_id,
-                &event.agent_type,
-                conversation,
-                mid_turn,
-                now,
-            )
-            .await;
+            taken_up = self
+                .take_up_bot_work(&event, conversation, mid_turn, now)
+                .await;
         }
         if identity.effective_agent_type == event.agent_type && !only_reopened && !awaits_input {
             self.track_bot_worker(
@@ -279,8 +284,10 @@ impl ServerActor {
                     conversation: conversation_id,
                     state: normalized.state,
                     interrupted: normalized.interrupted == Some(true),
-                    was_busy,
-                    report: fresh_report.clone(),
+                    // Whoever names the conversation only at the end of the
+                    // turn was busy with it.
+                    was_busy: was_busy || (taken_up && mid_turn),
+                    report,
                     questions: asked_questions(&event),
                 },
                 now,
@@ -318,6 +325,9 @@ impl ServerActor {
                 seed,
             )
             .await;
+        if previous_state != Some(normalized.state) {
+            self.notice_room_agents();
+        }
         // The group chat shows whether a worker is busy right now.
         if previous_state != Some(normalized.state)
             && matches!(

@@ -599,6 +599,18 @@ impl RuntimeStore {
             != 0)
     }
 
+    /// Accepted work whose Terminal is still there, so that it is told when the
+    /// Agent goes on. Unlike open work it keeps its conversation: another one in
+    /// the same Terminal is no progress of it.
+    pub async fn keep_accepted_terminal(&self, session: &str, instance: u64) -> Result<()> {
+        sqlx::query("UPDATE botAssignments SET sessionInstance=? WHERE state='accepted' AND id=(SELECT id FROM botAssignments WHERE sessionId=? ORDER BY createdAt DESC,rowid DESC LIMIT 1)")
+            .bind(instance as i64)
+            .bind(session)
+            .execute(self.pool())
+            .await?;
+        Ok(())
+    }
+
     /// A new Host took over the same running Terminal process. Its next
     /// status names the conversation again.
     pub async fn rebind_bot_assignment(&self, id: &str, instance: u64) -> Result<()> {

@@ -124,7 +124,19 @@ pub(super) async fn migrate_rooms(pool: &SqlitePool) -> Result<()> {
     }
     join_rooms(pool).await?;
     // Refers to the messages, so it is made when they have their final table.
-    sqlx::query(ROOM_QUESTION_TABLE).execute(pool).await?;
+    let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
+    sqlx::query(ROOM_QUESTION_TABLE).execute(&mut *tx).await?;
+    let own: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM pragma_table_info('roomQuestions') WHERE name='own'",
+    )
+    .fetch_one(&mut *tx)
+    .await?;
+    if own == 0 {
+        sqlx::query("ALTER TABLE roomQuestions ADD COLUMN own TEXT")
+            .execute(&mut *tx)
+            .await?;
+    }
+    tx.commit().await?;
     sqlx::query(ROOM_ATTACHMENT_TABLE).execute(pool).await?;
     sqlx::query(ROOM_PIN_TABLE).execute(pool).await?;
     sqlx::query(ROOM_TERMINAL_TABLE).execute(pool).await?;

@@ -166,7 +166,7 @@ impl NativeManagementPanel {
                         div()
                             .flex_shrink_0()
                             .text_color(rgb(tint))
-                            .child(self.t(item.state.label())),
+                            .child(self.t(item.label())),
                     ),
             )
             .when(!place.is_empty(), |card| {

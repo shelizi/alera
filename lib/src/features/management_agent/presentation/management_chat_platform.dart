@@ -5,6 +5,7 @@ import 'package:alera/src/features/agent_status/presentation/agent_identity_icon
 import 'package:alera/src/features/management_agent/application/management_bot_tabs.dart';
 import 'package:alera/src/features/management_agent/application/management_bot_worktree.dart';
 import 'package:alera/src/features/management_agent/application/management_chat_files.dart';
+import 'package:alera/src/features/management_agent/application/management_open_agents.dart';
 import 'package:alera/src/features/management_agent/presentation/management_file_views.dart';
 import 'package:alera/src/features/projects/application/project_providers.dart';
 import 'package:alera/src/features/workbench/application/global_agent_dashboard_navigation.dart';
@@ -57,6 +58,7 @@ ManagementChatPlatform managementDesktopChatPlatform(
   agentIcon: managementAgentIcon,
   workChanges: managementWorkChanges(ref.read(runtimeHostClientProvider)),
   roomChanges: managementRoomChanges(ref.read(runtimeHostClientProvider)),
+  agentChanges: managementAgentChanges(ref.read(runtimeHostClientProvider)),
   openRoom: openRoom,
   openWorker: (worker) async {
     final shown = await openManagementWorker(ref, worker);

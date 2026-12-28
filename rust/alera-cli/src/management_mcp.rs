@@ -294,7 +294,7 @@ fn extra_catalog() -> Vec<Value> {
             &["assignmentId","text"],false),
         schema("alera.show_terminal","Open a Terminal for the user of the group chat, with exact values from alera.list_agents, alera.list_tabs or alera.list_terminals. Use it whenever the user asks to open or see a Terminal or an Agent. It opens on the device where the user asked, also on a phone, and a message with a button to open it appears in the group chat. alera.select_tab only moves a desktop window.",
             json!({"workspaceId":string(),"tabId":string()}),&["workspaceId","tabId"],false),
-        schema("alera.ask_user","Ask the user of the group chat to choose, with buttons instead of text. Use it whenever the answer is one or several of a few options. multiple allows several. The user can also answer in words. End your turn afterwards: the answer arrives as the next message.",
+        schema("alera.ask_user","Ask the user of the group chat to choose, with buttons instead of text. Use it whenever the answer is one or several of a few options. multiple allows several. The app adds Other to every question, where the user types an own answer, so never offer such an option yourself. The user can also answer in words. End your turn afterwards: the answer arrives as the next message.",
             json!({"questions":{"type":"array","minItems":1,"maxItems":4,"items":{"type":"object","properties":{
                 "question":{"type":"string","minLength":1,"maxLength":1000},
                 "multiple":{"type":"boolean","default":false},

@@ -14,6 +14,8 @@ pub(super) struct Update {
     pub cause: BotWakeCause,
     /// The silent minutes, or the other Agents.
     pub detail: String,
+    /// The accepted work this is new progress of.
+    pub continues: Option<String>,
     /// What the user told the worker without the Bot.
     pub from_user: Vec<RoomMessage>,
     pub project: String,
@@ -86,6 +88,12 @@ fn section(update: &Update) -> String {
         line(&update.project),
         line(&item.workspace_name),
     );
+    if let Some(accepted) = &update.continues {
+        text.push_str(&format!(
+            "\nThis work was accepted before, as {}. That stays as it is. The Agent worked on since, so this is new progress with an ID of its own: check it, accept it and write to the Agent under the new ID.\n",
+            line(accepted)
+        ));
+    }
     match update.cause {
         BotWakeCause::Stalled => text.push_str(&format!(
             "\nNothing was heard from it for {} minutes. It may still run a long command. Look at its Terminal with alera.read_terminal_output before you tell the user or write to it. Alera does not repeat this for the same silence.\n",

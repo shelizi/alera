@@ -124,6 +124,7 @@ impl NativeManagementPanel {
                 (Some(story), _) => self.room_relations(story, cx),
                 (None, RoomPanel::Board) => self.room_board(cx),
                 (None, RoomPanel::Search) => self.room_search(cx),
+                (None, RoomPanel::Agents) => self.room_agents(cx),
                 (None, RoomPanel::Messages) => self.room_messages(cx),
             })
             .children(self.closing_question(cx))
@@ -280,8 +281,20 @@ impl NativeManagementPanel {
             icon_button("management-room-board-open", UiIcon::GridView, label, here)
                 .on_click(cx.listener(move |panel, _, _, cx| panel.show_room_panel(next, cx)))
         });
+        let agents = self.room_can("followAgents").then(|| {
+            let here = shown == RoomPanel::Agents;
+            let next = if here { RoomPanel::Messages } else { RoomPanel::Agents };
+            let label = self.t("Agents in the Chat");
+            icon_button("management-room-agents-open", UiIcon::User, label, here)
+                .on_click(cx.listener(move |panel, _, _, cx| {
+                    panel.rooms.agents.problem = None;
+                    panel.show_room_panel(next, cx);
+                    panel.refresh_room_agents(cx);
+                }))
+        });
         let end = |header: gpui::Div| {
             let header = header.child(div().flex_1()).children(search).children(board);
+            let header = header.children(agents);
             let header = header.children(replies);
             header.child(lead).children(as_page)
         };
@@ -501,6 +514,8 @@ impl NativeManagementPanel {
             Some(name) => {
                 let label = if self.rooms.starts {
                     "New: {name}"
+                } else if self.rooms.join.is_some() {
+                    "Add to Chat and Send to: {name}"
                 } else {
                     "To: {name}"
                 };

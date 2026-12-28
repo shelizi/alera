@@ -183,3 +183,32 @@ async fn part_of_a_question_is_never_shown() {
         .iter()
         .all(|message| message["question"].is_null()));
 }
+
+#[tokio::test]
+async fn an_own_answer_reaches_the_bot_as_words_of_the_user() {
+    let mut fixture = room().await;
+    let bot = json!({"target":{"kind":"bot","id":fixture.bot}});
+    post(&mut fixture, "Add storage", bot).await.unwrap();
+    tool(&mut fixture, "alera.ask_user", question(true))
+        .await
+        .unwrap();
+    let asked = last(&mut fixture).await;
+    let request =
+        |own: Value| json!({"messageId":id(),"questionId":asked["id"],"choices":[[0]],"own":own});
+    let blank = call(&mut fixture, "answerRoomQuestion", request(json!([" "]))).await;
+    assert!(blank.is_err());
+    let sent = call(
+        &mut fixture,
+        "answerRoomQuestion",
+        request(json!(["DuckDB as well"])),
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        sent["message"]["text"],
+        "SQLite, Other (typed by the user): DuckDB as well"
+    );
+    let messages = page(&mut fixture).await["messages"].clone();
+    let shown = &messages[messages.as_array().unwrap().len() - 2]["question"];
+    assert_eq!(shown["own"], json!(["DuckDB as well"]));
+}

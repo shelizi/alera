@@ -345,6 +345,11 @@ impl ServerActor {
         use BotAssignmentState as State;
         let store = &self.runtime_store;
         store.settle_interrupted_bot_wakes().await?;
+        for (id, live) in &self.sessions {
+            if live.running() && (live.recovered || live.agent_identity.resumed.is_some()) {
+                store.keep_accepted_terminal(id, live.instance_id()).await?;
+            }
+        }
         for item in store.open_bot_assignments().await? {
             let live = item
                 .session_id

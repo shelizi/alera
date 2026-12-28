@@ -178,8 +178,12 @@ impl ServerActor {
         let closed = closed.map_err(stored)?;
         let reports = self.runtime_store.latest_room_reports(&ids).await;
         let reports = reports.map_err(stored)?;
+        let goes_on = self.runtime_store.continued_assignments(&ids).await;
+        let goes_on = goes_on.map_err(stored)?;
         let show = |item: &BotAssignment| {
             let mut shown = self.show_assignment(item, closed.get(&item.id));
+            // The accepted work this is new progress of.
+            shown["continues"] = json!(goes_on.get(&item.id));
             shown["reportMessageId"] = json!(reports.get(&item.id));
             shown
         };
@@ -209,6 +213,7 @@ impl ServerActor {
             "state":item.state,"projectId":item.project_id,"workspaceId":item.workspace_id,
             "workspaceInstanceId":item.workspace_instance_id,"createdAt":item.created_at,
             "workspaceName":item.workspace_name,"profileName":item.profile_name,
+            "followed":item.is_followed(),
             "agentType":item.agent_type,"tabId":item.tab_id,"sessionId":item.session_id,
             "canBeTold":self.can_reach(item),
             "canClose":self.can_close(item),"canReopen":self.can_reopen(closed),

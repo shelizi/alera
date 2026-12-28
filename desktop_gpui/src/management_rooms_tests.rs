@@ -48,6 +48,7 @@ fn management_rooms_repeat_only_the_same_message() {
             name: "Codex".into(),
         }),
         start_in: None,
+        join: None,
         attachments: Vec::new(),
         undo: false,
     };
@@ -74,6 +75,7 @@ fn management_rooms_repeat_only_the_same_message() {
     );
     let start = RoomDraft {
         start_in: Some("w".into()),
+        join: None,
         ..draft("2", "Go")
     };
     assert_eq!(start.method(), "startRoomWorker");
@@ -99,6 +101,7 @@ fn management_rooms_send_and_show_files_only_when_there_are_some() {
         reply_to: None,
         target: None,
         start_in: None,
+        join: None,
         attachments: Vec::new(),
         undo: false,
     };
@@ -241,6 +244,7 @@ fn management_rooms_ask_to_wait_only_for_messages() {
         reply_to: None,
         target: Some(RoomTarget { bot: true, id: "b".into(), name: "Scout".into() }),
         start_in: None,
+        join: None,
         attachments: Vec::new(),
         undo: true,
     };

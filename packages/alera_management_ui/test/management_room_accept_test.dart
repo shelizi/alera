@@ -149,4 +149,12 @@ void main() {
     expect(accept, findsNothing);
     await close(tester);
   });
+
+  testWidgets('progress after acceptance is told apart', (tester) async {
+    rooms.continues = 'earlier';
+    await open(tester);
+    expect(find.text('New Progress After Acceptance'), findsOneWidget);
+    expect(accept, findsOneWidget);
+    await close(tester);
+  });
 }
