@@ -253,9 +253,12 @@ async fn database_guards_reject_references_committed_after_profile_removal() {
         })
         .await
         .unwrap_err();
-    assert!(snapshot_tab_error
-        .to_string()
-        .contains("reference does not exist"));
+    assert!(
+        snapshot_tab_error
+            .to_string()
+            .contains("reference does not exist"),
+        "{snapshot_tab_error:#}"
+    );
 
     let definition = automation("prof_a");
     assert_eq!(
