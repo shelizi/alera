@@ -853,7 +853,10 @@ Paired phones need at least read-only access for toolDetail and attachmentConten
   Live controls require canonical session and generation UUIDs; arbitrary
   Host RPCs, the interim unscoped start, arbitrary shell commands and
   caller-supplied native resume IDs are rejected. The relay never starts a
-  Host, and failures are not automatically retried.
+  Host, and failures are not automatically retried. A request outside its
+  allowlist is refused alone; only a broken or replayed envelope ends the
+  relay. The room requests take the same fields as on the phone, which a test
+  compares.
 - GPUI holds one lazy persistent relay per opened Workbench panel; polling
   is dormant when the panel is collapsed. Background requests use a bounded
   response frame and deadlines. Scope/selection epochs reject stale UI

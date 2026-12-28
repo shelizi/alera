@@ -4,6 +4,9 @@
 #![cfg(windows)]
 
 use alera_core::child_process::windowless_command;
+use alera_gpui_desktop::management_room_reading::{ask_page, ask_rooms};
+use alera_gpui_desktop::management_room_updates::RoomCopies;
+use alera_gpui_desktop::management_runtime_bridge::ManagementRelay;
 use alera_gpui_desktop::mcp_ui_bridge::NativeMcpUiEvent;
 use alera_gpui_desktop::mcp_workspace_creation::HostManagedWorkspaceRequest;
 use alera_gpui_desktop::runtime_bridge::{RuntimeCliBridge, RuntimeStatus};
@@ -651,6 +654,52 @@ fn an_opening_app_starts_one_host_and_joins_a_running_one() {
     assert_eq!(control()["pid"], first);
     bridge.stop_runtime_host(true).unwrap();
     assert!(!bridge.runtime_host_snapshot(None).running);
+}
+
+/// Ends the Host also when the test fails.
+struct Started<'a>(&'a RuntimeCliBridge);
+
+impl Drop for Started<'_> {
+    fn drop(&mut self) {
+        let _ = self.0.stop_runtime_host(true);
+    }
+}
+
+/// Sends exactly what the panel sends. The second reading asks only for what
+/// changed, which the first one never does.
+#[test]
+#[ignore = "requires ALERA_GPUI_TEST_CLI and ALERA_TEST_ISOLATED_HOST=1"]
+fn the_group_chat_is_read_again_over_one_relay() {
+    assert_eq!(std::env::var("ALERA_TEST_ISOLATED_HOST").as_deref(), Ok("1"));
+    let cli = std::path::PathBuf::from(std::env::var_os("ALERA_GPUI_TEST_CLI").unwrap());
+    let temp = tempfile::tempdir().unwrap();
+    let runtime = temp.path().join("runtime");
+    let bridge = RuntimeCliBridge::new(&cli, &runtime);
+    bridge.start_runtime_host_explicitly().unwrap();
+    let _host = Started(&bridge);
+
+    let relay = ManagementRelay::new(cli, runtime);
+    let copies = std::sync::Mutex::new(RoomCopies::default());
+    let page = |shown: Option<&str>| ask_page(&relay, &copies, json!({}), shown).unwrap();
+    let first = ask_rooms(&relay, &copies).unwrap();
+    let program = relay.process_id().unwrap();
+    let (shown, version) = page(None);
+    assert!(shown.is_some() && version.is_some(), "the Host tells no changes");
+    for _ in 0..3 {
+        assert_eq!(ask_rooms(&relay, &copies).unwrap()["room"], first["room"]);
+        let (again, same) = page(version.as_deref());
+        assert!(again.is_none() && same == version);
+    }
+
+    // What the relay does not allow ends neither it nor other requests.
+    std::thread::scope(|scope| {
+        let other = scope.spawn(|| relay.request("roomBoard", json!({})).unwrap());
+        let refused = relay.request("rooms", json!({"path":"C:/"})).unwrap_err();
+        assert_eq!(refused.kind(), std::io::ErrorKind::Other);
+        other.join().unwrap();
+    });
+    ask_rooms(&relay, &copies).unwrap();
+    assert_eq!(relay.process_id(), Some(program), "the relay was started again");
 }
 
 #[test]

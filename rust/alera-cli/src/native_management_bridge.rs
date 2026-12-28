@@ -22,7 +22,9 @@ fn canonical_uuid(value: &Value) -> bool {
         .is_some_and(|s| uuid::Uuid::parse_str(s).is_ok_and(|u| u.to_string() == s))
 }
 
-fn validate(value: &Value) -> Result<(u64, &str, &Value)> {
+/// The three fields of every request. An app that gets these wrong cannot be
+/// understood any more, so its connection ends.
+fn envelope(value: &Value) -> Result<(u64, &str, &Value)> {
     let obj = value
         .as_object()
         .ok_or_else(|| anyhow!("Invalid management request"))?;
@@ -37,6 +39,15 @@ fn validate(value: &Value) -> Result<(u64, &str, &Value)> {
         .as_str()
         .ok_or_else(|| anyhow!("Invalid management method"))?;
     let payload = &value["payload"];
+    if !payload.is_object() {
+        return Err(anyhow!("Invalid management payload"));
+    }
+    Ok((id, method, payload))
+}
+
+/// Whether the app may ask for this. Only the one request is refused, because
+/// all others share the connection.
+fn check_scope(method: &str, payload: &Value) -> Result<()> {
     let fields = payload
         .as_object()
         .ok_or_else(|| anyhow!("Invalid management payload"))?;
@@ -108,7 +119,7 @@ fn validate(value: &Value) -> Result<(u64, &str, &Value)> {
             false,
         ),
         "deleteBotSchedule" | "runBotSchedule" => (&["id"], false, false),
-        "rooms" => (&[], false, false),
+        "rooms" => (&["have"], false, false),
         "closeRoomWorker" => (&["assignmentId", "confirmed"], false, false),
         "reopenRoomWorker" => (&["assignmentId"], false, false),
         "roomAgents" => (&[], false, false),
@@ -126,7 +137,7 @@ fn validate(value: &Value) -> Result<(u64, &str, &Value)> {
         "roomCommands" => (&["botId"], false, false),
         "roomRelations" => (&["messageId"], false, false),
         "roomMessages" => (
-            &["projectId", "workspaceId", "beforeSequence", "limit"],
+            &["projectId", "workspaceId", "beforeSequence", "limit", "have"],
             false,
             false,
         ),
@@ -248,7 +259,7 @@ fn validate(value: &Value) -> Result<(u64, &str, &Value)> {
     {
         return Err(anyhow!("Invalid named management scope"));
     }
-    Ok((id, method, payload))
+    Ok(())
 }
 
 async fn send(out: &Arc<Mutex<tokio::io::Stdout>>, value: &Value) -> Result<()> {
@@ -269,6 +280,16 @@ pub(crate) async fn run(args: RuntimeDirArgs) -> i32 {
     } else {
         1
     }
+}
+
+fn refused(id: u64) -> Value {
+    json!({
+        "id": id,
+        "error": "Management request not allowed",
+        "reason": null,
+        "errorKind": "not_allowed",
+        "elapsedMs": 0,
+    })
 }
 
 fn route_request(method: &str) -> (String, u64) {
@@ -335,11 +356,15 @@ async fn run_checked(args: RuntimeDirArgs) -> Result<()> {
             return Err(anyhow!("Invalid management frame"));
         };
         let request: Value = serde_json::from_str(&line)?;
-        let (id, method, payload) = validate(&request)?;
+        let (id, method, payload) = envelope(&request)?;
         if id <= previous {
             return Err(anyhow!("Replayed management envelope"));
         }
         previous = id;
+        if check_scope(method, payload).is_err() {
+            send(&output, &refused(id)).await?;
+            continue;
+        }
         let (request_type, deadline_ms) = route_request(method);
         let payload = payload.clone();
         let permit = semaphore
@@ -393,6 +418,50 @@ async fn run_checked(args: RuntimeDirArgs) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn validate(value: &Value) -> Result<()> {
+        let (_, method, payload) = envelope(value)?;
+        check_scope(method, payload)
+    }
+
+    /// The Host takes these from a phone, so the GPUI app sends them as well.
+    /// A field missing here breaks the group chat only there.
+    #[test]
+    fn requests_of_the_group_chat_match_those_of_the_phone() {
+        use crate::terminal_host::mobile_management_fields;
+        let methods = [
+            "rooms", "roomMessages", "roomBoard", "roomAgents", "roomRelations", "roomCommands",
+            "roomChangeDiff", "roomAgentModels", "roomLeadOptions", "searchRoomMessages",
+            "pinRoomMessage", "postRoomMessage", "answerRoomQuestion", "startRoomWorker",
+            "cancelRoomMessage", "retryRoomMessage", "sendRoomMessageNow", "recallRoomMessage",
+            "followRoomAgent", "unfollowRoomAgent",
+            "markRoomRead", "stopRoomAnswer", "acceptAssignment", "stopAssignment",
+            "setRoomLead", "ensureRoomLead", "saveRoomLead", "setRoomLeadOption",
+            "setRoomLiveReplies", "setRoomUndo", "setRoomKeepWarm", "setBotWakesADay",
+        ];
+        for method in methods {
+            let fields = mobile_management_fields(method).map(|known| known.0);
+            for field in fields.unwrap_or_else(|| panic!("{method}")) {
+                let payload = json!({ *field: "" });
+                assert!(check_scope(method, &payload).is_ok(), "{method} without {field}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_request_outside_its_scope_is_understood_but_refused() {
+        let request = json!({"id":7,"method":"rooms","payload":{"path":"C:/"}});
+        let (id, method, payload) = envelope(&request).unwrap();
+        assert!(check_scope(method, payload).is_err());
+        assert_eq!(refused(id)["id"], 7);
+        for broken in [
+            json!({"id":0,"method":"rooms","payload":{}}),
+            json!({"id":1,"method":"rooms","payload":[]}),
+            json!({"id":1,"method":"rooms","payload":{},"token":"x"}),
+        ] {
+            assert!(envelope(&broken).is_err());
+        }
+    }
     #[test]
     fn native_execution_plans_allowlist_rejects_wildcard_and_mutation_fields() {
         let envelope = |payload| json!({"id":1,"method":"executionPlans","payload":payload});

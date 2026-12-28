@@ -279,6 +279,15 @@ impl ManagementRelay {
         }
     }
 
+    /// The program in use. It stays the same for as long as nothing broke.
+    pub fn process_id(&self) -> Option<u32> {
+        let state = self.state.lock().ok()?;
+        let process = state.process.as_ref()?;
+        let running = process.alive.load(Ordering::Acquire);
+        let child = process.child.lock().ok()?;
+        running.then(|| child.id())
+    }
+
     pub fn matches(&self, executable: &Path, runtime_dir: &Path) -> bool {
         self.executable == executable && self.runtime_dir == runtime_dir
     }

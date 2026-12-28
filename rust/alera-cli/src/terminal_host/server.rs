@@ -422,6 +422,8 @@ mod workspace_sidebar_requests_tests;
 mod workspace_tab_requests;
 
 pub(crate) use disconnect_reason::DisconnectReason;
+#[cfg(test)]
+pub(crate) use management_mobile_requests::mobile_fields as mobile_management_fields;
 pub(crate) use request_route_policy::MobilePromptFileOperation;
 pub(crate) use request_route_policy::MobilePromptImageOperation;
 pub(crate) use request_route_policy::MobileWorkspaceFileOperation;
