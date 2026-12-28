@@ -1,5 +1,6 @@
 //! How the group chat looks: its header, entries and composer.
 use super::{
+    rooms_projects::ProjectList,
     center_tabs::BotChatEvent, rooms::NOT_SENT,
     chat_completion::completion_rows, composer_view::round_button, rooms_board::RoomPanel, chat_list::{at_end, jump_button}, transcript_view::column, *,
 };
@@ -117,6 +118,7 @@ impl NativeManagementPanel {
             .flex_col()
             .children(picker.then(|| self.dock_selector(self.t("Group Chat"), false, None, cx)))
             .child(self.room_header(picker, cx))
+            .children(self.seek_note(cx))
             .children(pins)
             .child(match (&self.rooms.relations, self.room_panel()) {
                 (Some(story), _) => self.room_relations(story, cx),
@@ -285,38 +287,12 @@ impl NativeManagementPanel {
         };
         let every = self.t("All Projects");
         let shown = self.rooms.open.clone().unwrap_or_default();
-        let shown_name = self.room_name(&shown).unwrap_or_else(|| every.clone());
-        let projects = self.rooms.list.iter().map(|room| {
-            let label = match room.unread {
-                0 => room.name.clone(),
-                unread => format!("{} ({unread})", room.name),
-            };
-            (room.project_id.clone(), label)
-        });
-        let projects = std::iter::once((String::new(), every))
-            .chain(projects)
-            .collect::<Vec<_>>();
-        let owner = cx.entity().downgrade();
-        let header = header.child(
-            action("management-room-project", shown_name, true)
-                .xsmall()
-                .child(icon(UiIcon::ChevronDown, 12., MUTED).flex_shrink_0())
-                .tooltip(self.t("Show one project only"))
-                .dropdown_menu(move |menu, _, _| {
-                    projects.iter().fold(menu, |menu, (id, label)| {
-                        let (owner, id) = (owner.clone(), id.clone());
-                        menu.item(
-                            PopupMenuItem::new(label.clone())
-                                .checked(id == shown)
-                                .on_click(move |_, _, cx| {
-                                    let id = id.clone();
-                                    let _ =
-                                        owner.update(cx, |panel, cx| panel.open_room(Some(id), cx));
-                                }),
-                        )
-                    })
-                }),
-        );
+        let shown_name = self.room_name(&shown).unwrap_or(every);
+        let trigger = action("management-room-project", shown_name, true)
+            .xsmall()
+            .child(icon(UiIcon::ChevronDown, 12., MUTED).flex_shrink_0())
+            .tooltip(self.t("Show one project only"));
+        let header = header.child(self.project_filter(ProjectList::Room, trigger, cx));
         let worktrees = self
             .rooms
             .page

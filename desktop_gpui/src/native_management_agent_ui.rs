@@ -84,6 +84,7 @@ mod rooms_entry;
 mod rooms_folded;
 mod rooms_kinds;
 mod rooms_pins;
+mod rooms_projects;
 mod rooms_search;
 mod rooms_kept;
 mod rooms_lead;

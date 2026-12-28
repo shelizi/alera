@@ -1,5 +1,6 @@
 //! Local text-only Markdown projection for management chat. No external
-//! resource resolution, HTML rendering, link activation or tool execution.
+//! resource resolution, HTML rendering or tool execution. Only a link to a
+//! message of the group chat can be opened.
 use crate::syntax_highlighting::{SyntaxBackend, SyntaxRequest, SyntaxSpan, SyntectBackend};
 use markdown::mdast::Node;
 use std::ops::Range;
@@ -23,6 +24,8 @@ pub struct InlineStyle {
 pub struct Inline {
     pub text: String,
     pub spans: Vec<(Range<usize>, InlineStyle)>,
+    /// The words that lead to a message of the group chat, and its ID.
+    pub messages: Vec<(Range<usize>, String)>,
 }
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Block {
@@ -43,6 +46,14 @@ pub enum Block {
     },
     Table(Vec<Vec<Inline>>),
     Rule,
+}
+/// What a Bot writes as the target of a link to a message, before its ID.
+fn linked_message(url: &str) -> Option<&str> {
+    let id = url.strip_prefix("alera-message:")?;
+    let sound = !id.is_empty()
+        && id.len() <= 64
+        && id.bytes().all(|byte| byte.is_ascii_alphanumeric() || byte == b'-');
+    sound.then_some(id)
 }
 fn push(out: &mut Inline, text: &str, style: InlineStyle) {
     let start = out.text.len();
@@ -83,10 +94,14 @@ fn inline(node: &Node, source: &str, out: &mut Inline, mut style: InlineStyle, d
         Node::Link(n) => {
             let mut link_style = style;
             link_style.link = true;
+            let start = out.text.len();
             for child in &n.children {
                 inline(child, source, out, link_style, depth + 1);
             }
-            push(out, &format!(" ({})", n.url), style);
+            match linked_message(&n.url) {
+                Some(id) => out.messages.push((start..out.text.len(), id.to_owned())),
+                None => push(out, &format!(" ({})", n.url), style),
+            }
         }
         Node::Strong(_) | Node::Emphasis(_) | Node::Delete(_) | Node::LinkReference(_) => {
             style.bold |= matches!(node, Node::Strong(_));
@@ -314,6 +329,7 @@ pub fn parse_unhighlighted(source: &str) -> Vec<Block> {
         inline: Inline {
             text: source.to_owned(),
             spans: vec![],
+            messages: vec![],
         },
         heading: 0,
     }]
@@ -399,6 +415,15 @@ mod tests {
             assert_eq!(text, &format!("let n = {i};"));
             assert_eq!(spans.is_empty(), i >= MAX_CODE_BLOCKS);
         }
+    }
+    #[test]
+    fn management_links_lead_only_to_messages() {
+        let source = "See [the **plan**](alera-message:0a-1), [docs](https://a.test) and [x](alera-message:../y).";
+        let Block::Text { inline, .. } = &parse(source)[0] else {
+            panic!("no text");
+        };
+        assert!(inline.text.starts_with("See the plan, docs (https://a.test) and x ("));
+        assert_eq!(inline.messages, [(4..12, "0a-1".to_owned())]);
     }
     #[test]
     fn safe_markdown_renders_structured_content_and_inert_links() {

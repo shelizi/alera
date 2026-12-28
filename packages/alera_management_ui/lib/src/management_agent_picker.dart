@@ -6,10 +6,12 @@ import 'management_agent_options.dart';
 import 'management_localizations.dart';
 import 'management_transcript_line.dart';
 
-/// Opens [builder] above [anchor], aligned with its right edge.
+/// Opens [builder] above [anchor], aligned with its right edge, or [below] it
+/// from its left edge.
 Future<void> showManagementPopover(
   BuildContext anchor, {
   required double width,
+  bool below = false,
   required WidgetBuilder builder,
 }) {
   final box = anchor.findRenderObject()! as RenderBox;
@@ -36,7 +38,9 @@ Future<void> showManagementPopover(
             bottom: MediaQuery.viewInsetsOf(context).bottom,
           ),
           child: CustomSingleChildLayout(
-            delegate: _AboveAnchor(target, width),
+            delegate: below
+                ? _BelowAnchor(target, width)
+                : _AboveAnchor(target, width),
             child: Builder(builder: builder),
           ),
         ),
@@ -74,6 +78,35 @@ class _AboveAnchor extends SingleChildLayoutDelegate {
 
   @override
   bool shouldRelayout(_AboveAnchor oldDelegate) =>
+      target != oldDelegate.target || width != oldDelegate.width;
+}
+
+class _BelowAnchor extends SingleChildLayoutDelegate {
+  const _BelowAnchor(this.target, this.width);
+  final Rect target;
+  final double width;
+
+  @override
+  BoxConstraints getConstraintsForChild(BoxConstraints constraints) {
+    final widest = math.min(width, constraints.maxWidth - 16);
+    final room = constraints.maxHeight - target.bottom - 12;
+    // Above a keyboard it may cover the anchor, but never less than a few rows.
+    final least = math.min(240.0, constraints.maxHeight - 16);
+    return BoxConstraints(
+      minWidth: widest,
+      maxWidth: widest,
+      maxHeight: math.max(least, math.min(room, 420)),
+    );
+  }
+
+  @override
+  Offset getPositionForChild(Size size, Size child) => Offset(
+    target.left.clamp(8, math.max(8, size.width - child.width - 8)),
+    math.max(8, math.min(target.bottom + 4, size.height - child.height - 8)),
+  );
+
+  @override
+  bool shouldRelayout(_BelowAnchor oldDelegate) =>
       target != oldDelegate.target || width != oldDelegate.width;
 }
 

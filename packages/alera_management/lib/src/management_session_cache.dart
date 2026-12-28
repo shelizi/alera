@@ -891,6 +891,7 @@ class _Conversations {
   List<ManagementAttachment> roomAttachments = const [];
   final roomChoices = <String, ManagementRoomChoices>{};
   final roomOutgoing = <ManagementRoomOutgoing>[];
+  String? wantedMessage;
 }
 
 /// View-local data is retained while the panel is collapsed, but belongs
@@ -923,6 +924,15 @@ class ManagementSessionMemory {
 
   /// The group on screen instead of a chat. Empty for all groups.
   String? selectedRoom;
+
+  /// A message a link of a chat leads to. The group chat goes to it when it is
+  /// shown next.
+  void wantMessage(String id) => _conversations.wantedMessage = id;
+  String? takeWantedMessage() {
+    final id = _conversations.wantedMessage;
+    _conversations.wantedMessage = null;
+    return id;
+  }
 
   /// Where someone read further up in the group chat, by what was shown: the
   /// uppermost message and how far below the upper edge it ended. Whoever was

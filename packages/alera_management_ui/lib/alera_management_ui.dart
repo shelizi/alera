@@ -24,6 +24,7 @@ import 'src/management_chat_platform.dart';
 import 'src/management_file_access.dart';
 import 'src/management_empty_chat.dart';
 import 'src/management_localizations.dart';
+import 'src/management_message_links.dart';
 import 'src/management_message_rows.dart';
 import 'src/management_next_message.dart';
 import 'src/management_permission_card.dart';
@@ -4257,6 +4258,7 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
     titled: titled,
     controller: _rooms!,
     memory: _memory,
+    request: widget.groupRequest,
     canControl: _canControl,
     canDecide: !_mobile,
     touch: _touch,
@@ -4270,7 +4272,27 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
     composerBuilder: widget.composerBuilder,
   );
 
-  Widget _conversation({bool inlineSessionSelector = false}) {
+  /// How a link leads from a chat to a message of the group chat. Null where
+  /// there is no group chat to go to.
+  ValueChanged<String>? get _openRoomMessage {
+    final elsewhere = widget.platform.openRoomMessage;
+    if (elsewhere != null) return elsewhere;
+    if (_rooms?.supported != true || _single && widget.onChoose == null) {
+      return null;
+    }
+    return (id) {
+      _memory.wantMessage(id);
+      _openRoom('');
+    };
+  }
+
+  Widget _conversation({bool inlineSessionSelector = false}) =>
+      ManagementMessageLinks(
+        onOpen: _openRoomMessage,
+        child: _chat(inlineSessionSelector: inlineSessionSelector),
+      );
+
+  Widget _chat({required bool inlineSessionSelector}) {
     final id = _sessionId;
     final record = _record;
     final scope = _scope;

@@ -216,7 +216,10 @@ class _RuntimeWorkspacesScreenState
           groupRequest: _chat,
           onAvailable: _chatAvailable,
         ),
-        MobileHostSection.workspaces => _WorkspaceOverview(host: host),
+        MobileHostSection.workspaces => _WorkspaceOverview(
+          host: host,
+          onShowChat: () => _selectChat(host),
+        ),
         MobileHostSection.agents => MobileAgentDashboardScreen(hostId: host.id),
         MobileHostSection.quotas => AgentQuotasScreen(host: host),
       };
@@ -334,8 +337,10 @@ class _RetainedHostSectionState extends State<_RetainedHostSection> {
 }
 
 /// The original workspace list, now one of the four Host sections.
-class const _WorkspaceOverview({required final PairedHostProfile host})
-    extends ConsumerStatefulWidget {
+class const _WorkspaceOverview({
+  required final PairedHostProfile host,
+  required final VoidCallback onShowChat,
+}) extends ConsumerStatefulWidget {
   @override
   ConsumerState<_WorkspaceOverview> createState() => _WorkspaceOverviewState();
 }
@@ -344,14 +349,22 @@ class _WorkspaceOverviewState extends ConsumerState<_WorkspaceOverview> {
   PairedHostProfile get host => widget.host;
 
   void _openBots() {
-    final memory = ref
+    final memories = ref
         .read(mobileManagementMemoriesProvider)
-        .of(host.id, mobileManagementIdentity(host))
-        .bots;
+        .of(host.id, mobileManagementIdentity(host));
+    final navigator = Navigator.of(context);
     unawaited(
-      Navigator.of(context).push<void>(
+      navigator.push<void>(
         MaterialPageRoute(
-          builder: (_) => MobileBotsScreen(host: host, memory: memory),
+          builder: (_) => MobileBotsScreen(
+            host: host,
+            memory: memories.bots,
+            onRoomMessage: (id) {
+              memories.agent.wantMessage(id);
+              navigator.pop();
+              if (mounted) widget.onShowChat();
+            },
+          ),
         ),
       ),
     );

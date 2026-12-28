@@ -1,6 +1,6 @@
 //! What the dock knows about the group chat, and what it asks the Host.
 use super::{
-    center_tabs::BotChatEvent, rooms_outgoing::RoomOutgoing, rooms_relations::RoomRelations, chat_list::{adjacent, at_end, keep_place}, chat_completion::CompletionChoice, rooms_kept::{ask_page, ask_rooms}, rooms_lead::LeadForm,
+    center_tabs::BotChatEvent, rooms_outgoing::RoomOutgoing, rooms_relations::{show_row, RoomRelations, RoomSeek}, chat_list::{adjacent, at_end, keep_place}, chat_completion::CompletionChoice, rooms_kept::{ask_page, ask_rooms}, rooms_lead::LeadForm,
     rooms_board::{RoomBoard, RoomPanel}, rooms_work::RoomClosing,
     rooms_lead_model::LeadOptions, prompt_queue::PromptRecall, *,
 };
@@ -82,13 +82,16 @@ pub(super) struct NativeRooms {
     pub live: Vec<(RoomLive, Vec<MarkdownBlock>)>,
     /// What belongs to a message, in place of the messages.
     pub relations: Option<RoomRelations>,
-    /// A message that is being looked for, and how often that was tried.
-    pub seek: Option<(String, u8)>,
+    /// A message that is being looked for.
+    pub seek: Option<RoomSeek>,
+    /// The message someone was led to, until they scroll themselves.
+    pub(super) stays: Rc<std::cell::RefCell<Option<String>>>,
     /// Whether the list of everyone who works is open.
     pub working_open: bool,
     pub(super) panel: RoomPanel,
     pub(super) board: RoomBoard,
     pub(super) search: rooms_search::RoomSearch,
+    pub(super) projects: rooms_projects::ProjectMenu,
     pub(super) pins_open: bool,
     pub(super) diffs: rooms_changes::RoomDiffs,
     /// Waits for the user before it closes an Agent.
@@ -169,10 +172,12 @@ impl Default for NativeRooms {
             live: Vec::new(),
             relations: None,
             seek: None,
+            stays: Default::default(),
             working_open: false,
             panel: RoomPanel::default(),
             board: RoomBoard::default(),
             search: Default::default(),
+            projects: Default::default(),
             pins_open: false,
             diffs: Default::default(),
             closing: None,
@@ -495,6 +500,7 @@ impl NativeManagementPanel {
         rooms.board = RoomBoard::default();
         rooms.closing = None;
         rooms.seek = None;
+        rooms.stays.take();
         rooms.looked = None;
         self.bring_back_room();
         cx.notify();
@@ -729,11 +735,20 @@ impl NativeManagementPanel {
             }
         }
         let rows = &self.rooms.rows;
-        if !rows.is_following_tail() && !self.rooms.reading.arriving && at_end(rows) {
+        let stays = self.rooms.stays.borrow().clone();
+        if !rows.is_following_tail()
+            && !self.rooms.reading.arriving
+            && stays.is_none()
+            && at_end(rows)
+        {
             rows.set_follow_mode(gpui::FollowMode::Tail);
         }
         for changed in adjacent(keep_place(rows, &self.rooms.shown, &next)) {
             rows.remeasure_items(changed);
+        }
+        // What is written meanwhile must not push it away.
+        if let Some(at) = stays.and_then(|id| next.iter().position(|row| row.key == id)) {
+            show_row(rows, at);
         }
         let known = &mut self.rooms.markdown;
         known.retain(|id, _| page.message(id).is_some());
@@ -757,7 +772,8 @@ impl NativeManagementPanel {
         let first = first.sequence;
         let near_top = self.rooms.rows.logical_scroll_top().item_ix < 5
             && !self.rooms.rows.is_following_tail();
-        let wanted = near_top || self.rooms.seek.is_some() || self.rooms.reading.reaches();
+        let seeks = self.rooms.seek.as_ref().is_some_and(RoomSeek::can_be_reached);
+        let wanted = near_top || seeks || self.rooms.reading.reaches();
         if !self.rooms.page.has_more || !wanted || self.rooms.polling {
             return;
         }
@@ -774,13 +790,19 @@ impl NativeManagementPanel {
                 .await;
             let _ = owner.update(cx, |panel, cx| {
                 panel.rooms.polling = false;
-                if let (Ok(page), true) = (page, panel.rooms.epoch == epoch) {
-                    let mut next = panel.rooms.page.clone();
-                    next.add_older(page);
-                    panel.show_page(next);
-                    panel.find_room_place(cx);
-                    panel.seek_message(cx);
-                    cx.notify();
+                if panel.rooms.epoch != epoch {
+                    return;
+                }
+                match page {
+                    Ok(page) => {
+                        let mut next = panel.rooms.page.clone();
+                        next.add_older(page);
+                        panel.show_page(next);
+                        panel.find_room_place(cx);
+                        panel.seek_message(cx);
+                        cx.notify();
+                    }
+                    Err(_) => panel.seek_failed(cx),
                 }
             });
         })

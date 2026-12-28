@@ -244,30 +244,42 @@ class ManagementRoomPanelHeader extends StatelessWidget {
     super.key,
     required this.title,
     required this.onClose,
+    this.leads = false,
   });
   final String title;
   final VoidCallback onClose;
 
+  /// Whether the way back is an arrow at the start, large enough for a finger.
+  final bool leads;
+
   @override
   Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.fromLTRB(12, 4, 6, 0),
+    padding: leads
+        ? const EdgeInsets.only(right: 12)
+        : const EdgeInsets.fromLTRB(12, 4, 6, 0),
     child: Row(
       children: [
+        if (leads) _back(context),
         Expanded(
           child: ManagementText(
             title,
             style: Theme.of(context).textTheme.titleSmall,
           ),
         ),
-        IconButton(
-          key: const Key('management-room-panel-close'),
-          tooltip: managementText(context, 'Back to Messages'),
-          visualDensity: VisualDensity.compact,
-          iconSize: 16,
-          onPressed: onClose,
-          icon: const Icon(Icons.close),
-        ),
+        if (!leads) _back(context),
       ],
     ),
+  );
+
+  Widget _back(BuildContext context) => IconButton(
+    key: const Key('management-room-panel-close'),
+    tooltip: managementText(context, 'Back to Messages'),
+    visualDensity: leads ? null : VisualDensity.compact,
+    iconSize: leads ? 20 : 16,
+    constraints: leads
+        ? const BoxConstraints.tightFor(width: 48, height: 48)
+        : null,
+    onPressed: onClose,
+    icon: Icon(leads ? Icons.arrow_back : Icons.close),
   );
 }

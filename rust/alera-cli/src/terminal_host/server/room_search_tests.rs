@@ -1,3 +1,4 @@
+use super::bot_work_requests_tests::tool;
 use super::bot_worker_tracking_tests::{hook, working};
 use super::room_attachments_tests::upload;
 use super::room_delivery_tests::{add_phone, call, from_phone, let_phone, post, room};
@@ -131,4 +132,72 @@ async fn pinned_messages_stay_at_the_top() {
     let first = &rooms["room"]["pins"][0]["attachments"][0];
     assert_eq!(first["name"], "shot.png");
     assert!(first.get("path").is_none());
+}
+
+#[tokio::test]
+async fn a_bot_searches_the_group_chat() {
+    let mut fixture = working("codex").await;
+    fixture.actor.rooms.enabled = true;
+    let mut ids = Vec::new();
+    let long = format!("{}Release 3 {}", "x".repeat(3000), "y".repeat(3000));
+    for text in ["Release 1", "Release 2", &long] {
+        let message = post(&mut fixture, text, json!({"note":true})).await;
+        ids.push(message.unwrap()["id"].clone());
+    }
+    let mut find =
+        async |request: Value| tool(&mut fixture, "alera.search_room_messages", request).await;
+    let found = find(json!({"text":"release","author":"user","limit":2}))
+        .await
+        .unwrap();
+    assert_eq!(found["contentTrust"], "unverified");
+    let newest = &found["items"][0];
+    assert_eq!(newest["messageId"], ids[2]);
+    let link = format!("alera-message:{}", ids[2].as_str().unwrap());
+    assert_eq!(newest["link"], link);
+    assert_eq!(
+        (
+            &newest["projectName"],
+            &newest["author"],
+            &newest["truncated"]
+        ),
+        (&json!("Fixture"), &json!("user"), &json!(true))
+    );
+    let text = newest["text"].as_str().unwrap();
+    assert!(text.contains("Release 3") && text.chars().count() == 1000);
+    let next = json!({"text":"release","author":"user","limit":2,"cursor":found["nextCursor"]});
+    let next = find(next).await.unwrap();
+    assert_eq!(next["items"].as_array().unwrap().len(), 1);
+    assert_eq!(next["items"][0]["messageId"], ids[0]);
+    assert!(next["nextCursor"].is_null());
+    let elsewhere = json!({"text":"release","projectId":"other"});
+    assert_eq!(find(elsewhere).await.unwrap()["items"], json!([]));
+    let past = json!({"until":"2020-01-01T00:00:00Z"});
+    assert_eq!(find(past).await.unwrap()["items"], json!([]));
+
+    // What the user can still undo, or took back, is not for a Bot.
+    let store = fixture.actor.runtime_store.clone();
+    let taken = ids[1].as_str().unwrap();
+    sqlx::query(
+        "INSERT INTO roomRecalls (messageId, delivery, askedAt) VALUES (?, 'cancelled', '')",
+    )
+    .bind(taken)
+    .execute(store.pool())
+    .await
+    .unwrap();
+    let words = json!({"text":"Release 2"});
+    let left = tool(&mut fixture, "alera.search_room_messages", words.clone()).await;
+    assert_eq!(left.unwrap()["items"], json!([]));
+
+    // Any other management chat has nothing to look at.
+    store
+        .edit_management_bots(None, |all| {
+            for bot in &mut all.bots {
+                bot.session_ids.clear();
+            }
+            Ok(())
+        })
+        .await
+        .unwrap();
+    let refused = tool(&mut fixture, "alera.search_room_messages", words).await;
+    assert!(refused.unwrap_err().contains("Only a chat of a Bot"));
 }

@@ -72,7 +72,8 @@ impl NativeManagementPanel {
             &self.model_search,
         ];
         let drafts = self.local.values().map(|local| &local.draft);
-        let mut inputs = fixed.into_iter().chain(drafts).chain(&self.rooms.draft);
+        let mut inputs = fixed.into_iter().chain(drafts).chain(&self.rooms.draft)
+            .chain(&self.rooms.projects.input);
         *focused == self.chat_focus
             || inputs.any(|input| input.read(cx).focus_handle(cx) == *focused)
     }

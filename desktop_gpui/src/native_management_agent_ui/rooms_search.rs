@@ -1,12 +1,12 @@
 //! Earlier messages by their words, author, project and time, in place of the
 //! messages.
-use super::{rooms_board::RoomPanel, *};
+use super::{rooms_board::RoomPanel, rooms_projects::ProjectList, *};
 use alera_gpui_desktop::{
     management_bot_schedules::local_time,
     management_room_search::{RoomQuery, SearchAuthor, SearchTime},
     management_rooms::{RoomAuthor, RoomMessage, RoomPage},
 };
-use gpui_kit::component::{input::Escape, menu::DropdownMenu as _};
+use gpui_kit::component::{button::Button, input::Escape, menu::DropdownMenu as _};
 
 const TYPING: Duration = Duration::from_millis(250);
 
@@ -20,10 +20,23 @@ pub(super) struct RoomSearch {
     /// Oldest first, or none while nothing was asked for.
     pub found: Option<Vec<RoomMessage>>,
     pub more: bool,
+    /// Where one was among them.
+    scroll: gpui::ScrollHandle,
     failed: bool,
     loading: bool,
     /// Only the answer to the last question counts.
     asked: u64,
+}
+
+fn filter_button(id: &'static str, kind: UiIcon, label: String) -> Button {
+    Button::new(id).ghost().xsmall().child(
+        div()
+            .flex()
+            .items_center()
+            .gap_1()
+            .child(icon(kind, 12., MUTED).flex_shrink_0())
+            .child(div().max_w(px(140.)).truncate().child(label)),
+    )
 }
 
 impl NativeManagementPanel {
@@ -39,13 +52,22 @@ impl NativeManagementPanel {
             let search = &mut self.rooms.search;
             (search.text, search.from, search.until) = fields;
         }
+        let before = self.rooms.search.query.clone();
         if self.rooms.search.query.text.is_empty() {
             // What is shown is where one looks first.
             let shown = self.rooms.open.clone().filter(|project| !project.is_empty());
             self.rooms.search.query.project = shown;
         }
         self.show_room_panel(RoomPanel::Search, cx);
-        self.search_room(false, cx);
+        // Whoever comes back from a result goes on with the others.
+        let search = &self.rooms.search;
+        if search.found.is_none() || search.failed || before != search.query {
+            self.search_room(false, cx);
+        }
+        self.focus_room_search(window, cx);
+    }
+
+    pub(super) fn focus_room_search(&self, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(text) = &self.rooms.search.text {
             let focus = text.read(cx).focus_handle(cx);
             window.defer(cx, move |window, cx| window.focus(&focus, cx));
@@ -117,6 +139,9 @@ impl NativeManagementPanel {
         let search = &mut self.rooms.search;
         search.loading = false;
         search.failed = page.is_none();
+        if !older {
+            search.scroll.set_offset(Default::default());
+        }
         match page {
             Some(page) => {
                 search.more = page.has_more;
@@ -125,14 +150,6 @@ impl NativeManagementPanel {
             }
             None if !older => search.found = None,
             None => {}
-        }
-    }
-
-    fn open_found(&mut self, id: String, cx: &mut Context<Self>) {
-        if self.shows_relations() {
-            self.show_relations(id, cx);
-        } else {
-            self.go_to_message(id, cx);
         }
     }
 
@@ -147,17 +164,7 @@ impl NativeManagementPanel {
     ) -> impl gpui::IntoElement {
         let owner = cx.entity().downgrade();
         let label = choices.get(chosen).cloned().unwrap_or_default();
-        gpui_kit::component::button::Button::new(id)
-            .ghost()
-            .xsmall()
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap_1()
-                    .child(icon(kind, 12., MUTED).flex_shrink_0())
-                    .child(div().max_w(px(140.)).truncate().child(label)),
-            )
+        filter_button(id, kind, label)
             .dropdown_menu(move |menu, _, _| {
                 choices.iter().enumerate().fold(menu, |menu, (index, label)| {
                     let (owner, choose) = (owner.clone(), choose.clone());
@@ -215,19 +222,10 @@ impl NativeManagementPanel {
             move |panel, index| panel.rooms.search.query.author = values[index].clone(),
             cx,
         );
-        let rooms = self.rooms.list.iter();
-        let rooms = rooms.map(|room| (room.name.clone(), Some(room.project_id.clone())));
-        let projects = std::iter::once((self.t("All Projects"), None)).chain(rooms);
-        let (names, values): (Vec<_>, Vec<_>) = projects.unzip();
-        let at = values.iter().position(|project| *project == query.project);
-        let project = self.search_filter(
-            "management-room-search-project",
-            UiIcon::Folder,
-            names,
-            at.unwrap_or(0),
-            move |panel, index| panel.rooms.search.query.project = values[index].clone(),
-            cx,
-        );
+        let name = query.project.as_deref().and_then(|id| self.room_name(id));
+        let name = name.unwrap_or_else(|| self.t("All Projects"));
+        let trigger = filter_button("management-room-search-project", UiIcon::Folder, name);
+        let project = self.project_filter(ProjectList::Search, trigger, cx);
         let at = SearchTime::ALL.iter().position(|time| *time == query.time);
         let time = self.search_filter(
             "management-room-search-time",
@@ -269,9 +267,9 @@ impl NativeManagementPanel {
             // The newest comes first.
             let lines = found.iter().rev().enumerate().map(|(index, message)| {
                 let line = self.message_line(("room-found", index), message, 3);
-                let id = message.id.clone();
+                let message = message.clone();
                 line.on_click(cx.listener(move |panel, _, _, cx| {
-                    panel.open_found(id.clone(), cx);
+                    panel.open_message(&message, cx);
                 }))
             });
             let lines = lines.collect::<Vec<_>>();
@@ -286,6 +284,10 @@ impl NativeManagementPanel {
         div()
             .id("management-room-search-panel")
             .capture_action(cx.listener(|panel, _: &Escape, _, cx| {
+                // The list of projects closes first, by itself.
+                if panel.rooms.projects.open.is_some() {
+                    return;
+                }
                 panel.show_room_panel(RoomPanel::Messages, cx);
                 cx.stop_propagation();
             }))
@@ -314,6 +316,7 @@ impl NativeManagementPanel {
                     .flex_1()
                     .min_h_0()
                     .overflow_y_scroll()
+                    .track_scroll(&search.scroll)
                     .child(body),
             )
             .into_any_element()
