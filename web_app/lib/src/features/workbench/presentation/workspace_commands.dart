@@ -294,14 +294,27 @@ class const WorkspaceCommands({
     if (restored && context.mounted) onOpen(workspace.id);
   }
 
+  /// The Host itself refuses to remove a workspace with uncommitted changes.
+  static const _keepsUncommittedWork = 'workspaceRemovalRequiresCleanV1';
+
+  /// Deletes the folder of [workspace] and keeps its branch.
   Future<void> remove(WorkspaceSummary workspace) async {
-    final deleteBranch = !workspace.reusesExistingBranch;
-    Future<void> remove() => _change(
-      () => client.removeManagedWorkspace(
-        workspace.id,
-        deleteBranch: deleteBranch,
-      ),
-    );
+    Future<void> remove() => _change(() async {
+      if (!client.runtimeCapabilities.contains(_keepsUncommittedWork)) {
+        // An older Host deletes them, and does not look into archived ones.
+        if (workspace.isArchived) {
+          throw StateError(
+            'This Host cannot check an archived workspace for uncommitted changes. Restore it before removing it.',
+          );
+        }
+        if (!(await client.loadWorkspaceGitSyncState(workspace.id)).clean) {
+          throw StateError(
+            'This workspace has uncommitted changes, so it was not removed. Commit or discard them first.',
+          );
+        }
+      }
+      await client.removeManagedWorkspace(workspace.id, deleteBranch: false);
+    });
     if (catalog.snapshot?.confirmWorkspaceRemoval == false) return remove();
     var children = 0;
     try {
@@ -315,15 +328,11 @@ class const WorkspaceCommands({
       title: context.tr('Remove {workspace}?', {'workspace': workspace.name}),
       message: [
         context.tr(
-          'Its folder is deleted from the Host, with all files that are not committed.',
+          'Its folder and the files that Git ignores are permanently deleted from the Host.',
         ),
         if (workspace.branch case final branch?)
-          deleteBranch
-              ? context.tr(
-                  'The branch {branch}, which Alera created, is deleted too.',
-                  {'branch': branch},
-                )
-              : context.tr('The branch {branch} is kept.', {'branch': branch}),
+          context.tr('The branch {branch} is kept.', {'branch': branch}),
+        context.tr('It cannot be removed while it has uncommitted changes.'),
         if (children > 0)
           context.tr('Its child workspaces are kept, but no longer nested.'),
       ].join('\n'),

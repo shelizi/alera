@@ -150,11 +150,28 @@ const workbenchStrings = <String, List<String>>{
     '它的子工作区会保留，但不再嵌套。',
     '子ワークスペースは残りますが、入れ子ではなくなります。',
   ],
-  'Its folder is deleted from the Host, with all files that are not committed.':
+  'Its folder and the files that Git ignores are permanently deleted from the Host.':
       [
-        '它的資料夾會從主機刪除，包括所有未提交的檔案。',
-        '它的文件夹会从主机删除，包括所有未提交的文件。',
-        'フォルダーは、コミットしていないすべてのファイルとともにホストから削除されます。',
+        '它的資料夾和被 Git 忽略的檔案會從主機永久刪除。',
+        '它的文件夹和被 Git 忽略的文件会从主机永久删除。',
+        'フォルダーと Git が無視しているファイルは、ホストから完全に削除されます。',
+      ],
+  'It cannot be removed while it has uncommitted changes.': [
+    '有未提交的變更時無法移除。',
+    '有未提交的更改时无法移除。',
+    'コミットしていない変更がある間は削除できません。',
+  ],
+  'This Host cannot check an archived workspace for uncommitted changes. Restore it before removing it.':
+      [
+        '這部主機無法檢查已封存的工作區是否有未提交的變更。請先還原再移除。',
+        '此主机无法检查已归档的工作区是否有未提交的更改。请先恢复再移除。',
+        'このホストは、アーカイブ済みワークスペースの未コミットの変更を確認できません。復元してから削除してください。',
+      ],
+  'This workspace has uncommitted changes, so it was not removed. Commit or discard them first.':
+      [
+        '這個工作區有未提交的變更，因此沒有移除。請先提交或捨棄變更。',
+        '此工作区有未提交的更改，因此没有移除。请先提交或放弃更改。',
+        'このワークスペースにはコミットしていない変更があるため、削除しませんでした。先にコミットするか破棄してください。',
       ],
   'Its workspaces will be preserved and moved to Others.': [
     '其中的工作區會保留並移到「其他」。',
@@ -427,11 +444,6 @@ const workbenchStrings = <String, List<String>>{
     '分支 {branch} 會保留。',
     '分支 {branch} 会保留。',
     'ブランチ {branch} は残ります。',
-  ],
-  'The branch {branch}, which Alera created, is deleted too.': [
-    '由 Alera 建立的分支 {branch} 也會刪除。',
-    '由 Alera 创建的分支 {branch} 也会删除。',
-    'Alera が作成したブランチ {branch} も削除されます。',
   ],
   'The Host did not save this change.': [
     '主機沒有儲存這項變更。',

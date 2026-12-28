@@ -64,7 +64,7 @@ The private cloud's own proxy can serve `build/web` over HTTPS from the same ori
 - Search earlier Claude and Codex sessions from All Agents and go on with one in a new terminal.
 - See what is left of the Agent quotas in the status bar, and pin the accounts you want there.
 - Use it in English, Traditional Chinese, Simplified Chinese or Japanese. It follows the browser until you choose a language in Settings.
-- Add projects, by a folder on the Host or by cloning, and create, rename, archive, remove and restore workspaces.
+- Add projects, by a folder on the Host or by cloning, and create, rename, archive, remove and restore workspaces. Removing one keeps its branch and is refused while it has uncommitted changes.
 - Changes made on the Host appear on their own.
 
 ## Managing devices
