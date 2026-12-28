@@ -1667,8 +1667,8 @@ impl RuntimeCliBridge {
         Ok(path)
     }
 
-    /// Sleep an inactive Classic workspace, closing Host-managed tabs/sessions
-    /// without deleting its branch, worktree or files. UI must confirm first.
+    /// Sleep a Classic workspace, closing Host-managed tabs/sessions without
+    /// deleting its branch, worktree or files. UI must confirm first.
     pub fn sleep_registered_workspace(&self, workspace_id: &str) -> io::Result<()> {
         validate_catalog_identifier(workspace_id)?;
         let mut command = windowless_command(&self.executable);
@@ -1682,10 +1682,18 @@ impl RuntimeCliBridge {
             .arg(workspace_id)
             .stdin(Stdio::null())
             .stdout(Stdio::null())
-            .stderr(Stdio::null());
+            .stderr(Stdio::piped());
         let mut child = command.spawn()?;
         if !wait_with_timeout(&mut child, Duration::from_secs(60))?.success() {
-            return Err(io::Error::other("Classic Host workspace sleep refused"));
+            let mut reason = Vec::new();
+            if let Some(stderr) = child.stderr.take() {
+                stderr.take(4096).read_to_end(&mut reason)?;
+            }
+            let reason = String::from_utf8_lossy(&reason);
+            return Err(io::Error::other(match reason.trim() {
+                "" => "Classic Host workspace sleep refused".to_owned(),
+                reason => reason.chars().take(1024).collect(),
+            }));
         }
         Ok(())
     }

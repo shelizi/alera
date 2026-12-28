@@ -74,6 +74,7 @@ mod native_workbench_search_render;
 mod native_workbench_window_setup;
 mod native_project_sidebar_ui;
 mod native_project_sidebar_modal_ui;
+mod native_sidebar_sleep_ui;
 mod native_sidebar_agent_icons;
 mod native_spinner;
 mod native_sidebar_tab_order_ui;

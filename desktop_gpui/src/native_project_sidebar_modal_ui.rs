@@ -135,6 +135,7 @@ enum SidebarModalAction {
     SelectParent(String, String),
     ChangeParent(String, String, bool),
     PinWorkspaceTree(String, bool),
+    Sleep(String),
     Workspace(SidebarWorkspaceAction),
 }
 
@@ -282,71 +283,6 @@ impl Workbench {
         self.forget_sidebar_project(id, root, None, cx);
     }
 
-    pub(super) fn open_sidebar_project_sleep(
-        &mut self,
-        project_id: String,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        if self.worktree_busy || self.editor_dirty(cx) {
-            self.model
-                .set_status("Save editor changes and finish the current worktree operation first");
-            cx.notify();
-            return;
-        }
-        let Some(bridge) = self.runtime_bridge.clone() else {
-            return;
-        };
-        let workspaces: Vec<_> = self
-            .runtime_catalog
-            .iter()
-            .flat_map(|catalog| &catalog.workspaces)
-            .filter(|workspace| workspace.project_id == project_id && !workspace.is_archived)
-            .map(|workspace| workspace.id.clone())
-            .collect();
-        if workspaces.is_empty() {
-            return;
-        }
-        let owner = cx.entity().downgrade();
-        window.open_alert_dialog(cx, move |dialog, _, _| {
-            let owner = owner.clone();
-            let (bridge, workspaces) = (bridge.clone(), workspaces.clone());
-            dialog.title("Sleep Project?").width(px(460.0)).confirm()
-                .description(div().text_sm().child(format!(
-                    "This closes Host tabs and terminal sessions for {} workspaces. Git branches and files are kept.",
-                    workspaces.len(),
-                )))
-                .on_ok(move |_, _, cx| {
-                    let (bridge, workspaces) = (bridge.clone(), workspaces.clone());
-                    owner.update(cx, |view, cx| {
-                        if view.worktree_busy || view.editor_dirty(cx) {
-                            return false;
-                        }
-                        view.worktree_busy = true;
-                        cx.spawn(async move |view, cx| {
-                            let result = cx.background_spawn(async move {
-                                workspaces.iter()
-                                    .filter(|id| bridge.sleep_registered_workspace(id).is_err())
-                                    .count()
-                            }).await;
-                            let _ = view.update(cx, |view, cx| {
-                                view.worktree_busy = false;
-                                view.model.set_status(if result == 0 {
-                                    "Project workspaces slept".to_owned()
-                                } else {
-                                    format!("Could not sleep {result} project workspaces")
-                                });
-                                view.refresh_terminals(cx);
-                                cx.notify();
-                            });
-                        }).detach();
-                        cx.notify();
-                        true
-                    }).unwrap_or(false)
-                })
-        });
-    }
-
     fn cancel_sidebar_options_dialog(&mut self, cx: &mut Context<Self>) {
         self.sidebar_options_modal_open = false;
         self.sidebar_rename_target = None;
@@ -427,6 +363,11 @@ impl Workbench {
             }
             SidebarModalAction::PinWorkspaceTree(id, pinned) => {
                 self.pin_sidebar_workspace_tree(id, pinned, cx)
+            }
+            SidebarModalAction::Sleep(id) => {
+                self.cancel_sidebar_options_dialog(cx);
+                window.close_dialog(cx);
+                self.open_sidebar_workspace_sleep(&id, window, cx);
             }
             SidebarModalAction::Workspace(action) => {
                 self.begin_sidebar_workspace_action(action, cx)
@@ -738,21 +679,17 @@ impl Workbench {
                 );
             }
         }
-        if path != self.model.root() {
-            let key = format!("sleep:{id}");
-            let confirmed = self.sidebar_pending_action.as_deref() == Some(key.as_str());
+        if !workspace.is_archived {
             rows.push(
                 SidebarModalRow::new(
                     "Danger zone",
-                    if confirmed {
-                        "Confirm Sleep Workspace"
-                    } else {
-                        "Sleep Workspace (confirm)"
-                    },
-                    SidebarModalAction::Workspace(SidebarWorkspaceAction::Sleep { id: id.clone() }),
+                    "Sleep Workspace…",
+                    SidebarModalAction::Sleep(id.clone()),
                 )
                 .destructive(),
             );
+        }
+        if path != self.model.root() {
             if path != project_root {
                 let key = native_project_sidebar_ui::remove_confirmation_key(&id, path);
                 let confirmed = self.sidebar_pending_action.as_deref() == Some(key.as_str());

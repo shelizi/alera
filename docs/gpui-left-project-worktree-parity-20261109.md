@@ -9,7 +9,7 @@
 - New mainline Native left project tree loads Classic catalog asynchronously with local fallback, displays registered project/workspace names, sections, tags, archive status and parent indentation; supports GPUI Kit project/workspace context menus.
 - Existing global Classic/GPUI Settings stays owned by the main integration; this port does not introduce a duplicate Settings screen.
 - Project context menu supports open/pin/unpin/open folder/copy path and New Worktree from a selected repository. Creation of a Classic registered Worktree uses existing Host lifecycle; local-only Git repositories can create fresh/checkout-existing branches.
-- Workspace context menu offers open, folder/copy, pin/unpin, archive/restore, existing-tag and section assignment, guarded two-step Sleep and clean Host-managed remove. Additional full Classic commands already exist in RuntimeBridge; remaining UI parity is tracked as follow-up.
+- Workspace context menu offers open, folder/copy, pin/unpin, archive/restore, existing-tag and section assignment, confirmed Sleep and clean Host-managed remove. Additional full Classic commands already exist in RuntimeBridge; remaining UI parity is tracked as follow-up.
 - Keep the old source worktree uncommitted/untouched; the mainline integration branch must receive only validated, scoped commits after checks.
 - This is **code integration**, not a claim of Windows visual testing or full feature parity.
 
@@ -94,7 +94,7 @@ Verified the active integration branch `integrate/gpui-p0p1p2-20261108` at commi
 - Classic `workspace archive/restore` uses a new atomic `RuntimeStore::set_workspace_archived` and Host `workspace.setArchived` request to preserve pin, tags, branch, and workspace relations while changing archive status. Added CLI lifecycle commands plus section-list/create/set/remove.
 - Added Classic project settings read/save through `project config-show/config-set`, using the original `ProjectConfig` schema and Host `projectConfig.upsert`. The Native editor currently offers a lightweight single-line JSON input, **not** a fully field-structured settings panel. Leave configuration unchanged on invalid JSON.
 - Project removal uses existing authenticated Host `project.remove.preview` with workspace, tab, live-session and config counts, then a second explicit confirmation. It fails closed for active project, any active Host sessions, still-linked Git Worktrees or changes between impact previews; it removes metadata and native recent/pin hints but never deletes source or Git branches.
-- Workspace Sleep now exposes the existing Host `workspace.sleep` action with two-stage confirmation, limited to **inactive** workspace rows in Native. It closes Host tabs/sessions, not Git worktrees or project files.
+- Workspace and Project Sleep use the existing Host `workspace.sleep` action. Like Classic, one click opens a confirmation, which lists the Agents that end and the number of tabs that close, and the current workspace can sleep too. A refusal shows the reason of the Host. It closes Host tabs/sessions, not Git worktrees, project files or files open in the editor.
 - Shared tag creation delegates to Host `workspaceTag.create` to enforce case-insensitive name uniqueness, then assigns to the selected Workspace; global tag deletion requires an additional explicit confirmation and clears Classic assignments.
 - Section deletion also requires two-step confirmation and returns its members to Others. Other native context actions use validated IDs and existing Classic CLI contracts.
 - Compilation and test results must be refreshed after final latest changes; no GUI visual acceptance or actual destructive operation test has been claimed.
@@ -111,7 +111,7 @@ Verified the active integration branch `integrate/gpui-p0p1p2-20261108` at commi
 
 ### Unfinished UX / acceptance
 - Classic's highly structured project settings modal is represented by JSON input only. It still needs dedicated GPUI Kit form controls, multiline editing and field-level schema UX.
-- Native currently does not expose Classic's full project-level bulk Sleep or descendant batch-pin workflows. Workspace-level Sleep and pin are available; bulk actions need a more complete Host-aware preflight.
+- Native currently does not expose Classic's full descendant batch-pin workflow. Workspace and Project Sleep and workspace-level pin are available; other bulk actions need a more complete Host-aware preflight.
 - Manual section drag reorder, additional external editor/browser integrations, and full visual polish/localization are not yet equivalent to Classic.
 - Verify on a Windows GUI with multiple projects, parent/child Worktrees, invalid/corrupt RuntimeStore records, one dirty active workspace, an offline Host and a restarting Host. In particular, verify menu positioning, keyboard accessibility, sleep and removal confirmations and display/theme contrast.
 - New CLI subcommands require a matching rebuilt Alera CLI binary; otherwise the Native UI must show refusal, not silently mutate any Git-only fallback.

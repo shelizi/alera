@@ -105,9 +105,6 @@ pub(super) enum SidebarWorkspaceAction {
     DeleteSection {
         id: String,
     },
-    Sleep {
-        id: String,
-    },
     Remove {
         id: String,
         root: PathBuf,
@@ -413,7 +410,6 @@ impl Workbench {
             return;
         }
         let key = match &action {
-            SidebarWorkspaceAction::Sleep { id } => Some(format!("sleep:{id}")),
             SidebarWorkspaceAction::Remove { id, target, .. } => {
                 Some(remove_confirmation_key(id, target))
             }
@@ -424,9 +420,7 @@ impl Workbench {
         if let Some(key) = &key {
             if self.sidebar_pending_action.as_deref() != Some(key) {
                 self.sidebar_pending_action = Some(key.clone());
-                self.model.set_status(if key.starts_with("sleep:") {
-                    "Sleep closes Host sessions and tabs. Right-click and confirm Sleep again."
-                } else if key.starts_with("tag:") {
+                self.model.set_status(if key.starts_with("tag:") {
                     "Deleting this shared tag affects all assigned Workspaces. Right-click to confirm."
                 } else if key.starts_with("section:") {
                     "Deleting this section moves its members to Others. Right-click to confirm."
@@ -470,9 +464,6 @@ impl Workbench {
                         SidebarWorkspaceAction::DeleteTag { id } => bridge.remove_global_tag(&id),
                         SidebarWorkspaceAction::DeleteSection { id } => {
                             bridge.remove_workspace_section(&id)
-                        }
-                        SidebarWorkspaceAction::Sleep { id } => {
-                            bridge.sleep_registered_workspace(&id)
                         }
                         SidebarWorkspaceAction::Remove { .. } => Err(std::io::Error::other(
                             "Worktree removal must use its checkout-specific operation",
@@ -1304,12 +1295,11 @@ impl Workbench {
             if let Some(workspace) = &metadata {
                 let id = &workspace.id;
                 menu = menu.separator();
-                if !workspace.is_archived && !is_active {
-                    let armed = confirmation.as_deref() == Some(&format!("sleep:{id}"));
-                    menu = menu.item(action_item(
-                        if armed { "Confirm Sleep" } else { "Sleep…" },
-                        SidebarWorkspaceAction::Sleep { id: id.clone() },
-                    ));
+                if !workspace.is_archived {
+                    let sleep_id = id.clone();
+                    menu = menu.item(sidebar_menu_item("Sleep…", &owner, move |view, window, cx| {
+                        view.open_sidebar_workspace_sleep(&sleep_id, window, cx);
+                    }));
                 }
                 if workspace.is_archived || !is_primary {
                     menu = menu.item(action_item(
