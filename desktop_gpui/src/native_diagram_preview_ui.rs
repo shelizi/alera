@@ -144,7 +144,7 @@ impl MarkdownPreview {
             let label = if preview.error.is_some() { "Diagram cannot be rendered" } else { "Loading preview..." };
             div().size_full().flex().flex_col().items_center().justify_center().gap_2().p_4().text_sm().text_color(rgb(MUTED))
                 .child(tr(locale, label))
-                .children(preview.error.as_ref().map(|error| div().text_xs().child(error.to_string())))
+                .children(preview.error.as_ref().map(|error| div().text_xs().child(tr_message(locale, &error.to_string()))))
         };
         let drawn = preview.drawn.is_some();
         let button = |id: &'static str, label: String, enabled| crate::native_components::compact_action(id, label, enabled);

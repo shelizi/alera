@@ -58,6 +58,7 @@ mod compact_history_filter_tests {
 }
 
 pub(super) fn history_panel(view: &Workbench, cx: &mut Context<Workbench>) -> gpui::AnyElement {
+    let locale = crate::native_ui_language::ui_locale(cx);
     let busy = view.global_agent_history_busy;
     let consented = view.global_agent_history_consent;
     let (filter_count, filter_label) = history_filter_badge(
@@ -119,10 +120,10 @@ pub(super) fn history_panel(view: &Workbench, cx: &mut Context<Workbench>) -> gp
         .child(
             div().w_full().flex().items_center().gap_3()
                 .child(div().font_weight(gpui::FontWeight::SEMIBOLD)
-                    .text_sm().child("History"))
+                    .text_sm().child(tr(locale, "History")))
                 .child(div().flex_1())
                 .child(
-                    native_components::compact_action("global-history-return-to-live", "← Agents", true)
+                    native_components::compact_action("global-history-return-to-live", tr(locale, "← Agents"), true)
                         .on_click(cx.listener(|view, _, _, cx| {
                             view.agent_navigation.cancel();
                             view.global_agent_history_open = false;
@@ -140,7 +141,7 @@ pub(super) fn history_panel(view: &Workbench, cx: &mut Context<Workbench>) -> gp
             div().w_full().flex().items_center().gap_2()
                 .child(div().flex_1().min_w_0().child(view.global_agent_history_input.clone()))
                 .child(
-                    native_components::action_button("global-history-search", "Search", true, false)
+                    native_components::action_button("global-history-search", tr(locale, "Search"), true, false)
                         .loading(busy)
                         .disabled(busy || !consented)
                         .on_click(cx.listener(|view, _, _, cx| {
@@ -149,7 +150,7 @@ pub(super) fn history_panel(view: &Workbench, cx: &mut Context<Workbench>) -> gp
                 )
                 .child(
                     native_components::choice_button(
-                        "global-history-advanced-toggle", filter_label,
+                        "global-history-advanced-toggle", tr_message(view.settings_menu_locale, &filter_label),
                         view.global_agent_history_filters_expanded || filter_count > 0, true,
                     ).flex_shrink_0()
                         .on_click(cx.listener(|view, _, window, cx| {
@@ -173,7 +174,7 @@ pub(super) fn history_panel(view: &Workbench, cx: &mut Context<Workbench>) -> gp
                         div().w_full().flex().items_center().gap_2()
                             .child(chips)
                             .child(
-                                native_components::compact_action("global-history-reset-filters", "Reset Filters", !busy)
+                                native_components::compact_action("global-history-reset-filters", tr(locale, "Reset Filters"), !busy)
                                     .flex_shrink_0()
                                     .on_click(cx.listener(|view, _, _, cx| {
                                         if view.global_agent_history_busy {
@@ -206,9 +207,9 @@ pub(super) fn history_panel(view: &Workbench, cx: &mut Context<Workbench>) -> gp
         .child(
             Checkbox::new("global-history-consent")
                 .label(if consented {
-                    "Local index on · private SQLite, not encrypted"
+                    tr(locale, "Local index on · private SQLite, not encrypted")
                 } else {
-                    "Enable local index · private SQLite, not encrypted"
+                    tr(locale, "Enable local index · private SQLite, not encrypted")
                 })
                 .checked(consented)
                 .disabled(busy)
@@ -224,12 +225,12 @@ pub(super) fn history_panel(view: &Workbench, cx: &mut Context<Workbench>) -> gp
         .child(
             div().w_full().flex().items_center().gap_3()
                 .child(div().text_xs().font_weight(gpui::FontWeight::SEMIBOLD)
-                    .child(format!("{} results", view.global_agent_history_results.len())))
+                    .child(tr_message(locale, &format!("{} results", view.global_agent_history_results.len()))))
                 .child(div().flex_1())
                 .child(
                     native_components::action_button(
                         "global-history-clear",
-                        if view.global_agent_history_clear_armed { "Confirm clear · originals kept" } else { "Clear cache…" },
+                        if view.global_agent_history_clear_armed { tr(locale, "Confirm clear · originals kept") } else { tr(locale, "Clear cache…") },
                         false, view.global_agent_history_clear_armed,
                     ).disabled(busy)
                         .on_click(cx.listener(|view, _, _, cx| {
@@ -253,7 +254,7 @@ pub(super) fn history_panel(view: &Workbench, cx: &mut Context<Workbench>) -> gp
                     .truncate()
                     .text_xs()
                     .text_color(rgb(MUTED))
-                    .child(view.global_agent_history_status.clone()),
+                    .child(tr_message(locale, &view.global_agent_history_status)),
             )
         });
     let revision = view.global_agent_history_results_revision;
@@ -272,6 +273,7 @@ pub(super) fn history_panel(view: &Workbench, cx: &mut Context<Workbench>) -> gp
 fn render_history_result_card(
     view: &Workbench, revision: u64, index: usize, cx: &mut Context<Workbench>,
 ) -> gpui::AnyElement {
+    let locale = crate::native_ui_language::ui_locale(cx);
     let Some(hit) = view.global_agent_history_results.get(index) else {
         return div().into_any_element();
     };
@@ -298,10 +300,10 @@ fn render_history_result_card(
             "{} · {} · {}",
             hit.provider, hit.account, hit.native_id
         )))
-        .child(div().text_xs().text_color(rgb(MUTED)).child(format!(
+        .child(div().text_xs().text_color(rgb(MUTED)).child(tr_message(locale, &format!(
             "Project {} / Worktree {}",
             hit.project, hit.workspace
-        )))
+        ))))
         .child(div().text_xs().child(hit.goal.clone()))
         .child(
             div()
@@ -313,16 +315,16 @@ fn render_history_result_card(
             div()
                 .text_xs()
                 .text_color(rgb(MUTED))
-                .child(format!("Matched: {} · preview only", hit.match_field)),
+                .child(tr_message(locale, &format!("Matched: {} · preview only", hit.match_field))),
         )
         .child(
             div()
                 .text_xs()
                 .text_color(rgb(MUTED))
                 .child(if hit.account.is_empty() {
-                    "Preview only · source account unavailable"
+                    tr(locale, "Preview only · source account unavailable")
                 } else {
-                    "Exact Resume available · Host verifies source account, UUID and Worktree"
+                    tr(locale, "Exact Resume available · Host verifies source account, UUID and Worktree")
                 }),
         );
     if !hit.account.is_empty() {
@@ -330,7 +332,7 @@ fn render_history_result_card(
         card = card.child(
             native_components::compact_action(
                 ("global-history-locate-existing", index),
-                "Find existing verified Tab (read only)", !busy && consented,
+                tr(locale, "Find existing verified Tab (read only)"), !busy && consented,
             )
                 .on_click(cx.listener(move |view, _, _, cx| {
                     if view.history_result_is_current(&locate_target) {
@@ -343,7 +345,7 @@ fn render_history_result_card(
             card = card.child(
                 native_components::compact_action(
                     ("global-history-open-verified", index),
-                    "Open verified running Tab", !busy && consented,
+                    tr(locale, "Open verified running Tab"), !busy && consented,
                 )
                     .on_click(cx.listener(move |view, _, _, cx| {
                         if view.history_result_is_current(&open_target) {
@@ -354,7 +356,7 @@ fn render_history_result_card(
         }
         let resume_target = target.clone();
         card = card.child(native_components::compact_action(
-            ("global-history-resume-toggle", index), "Resume Session…", !busy && consented,
+            ("global-history-resume-toggle", index), tr(locale, "Resume Session…"), !busy && consented,
         ).on_click(cx.listener(move |view, _, window, cx| {
             view.open_history_resume_dialog(resume_target.clone(), window, cx);
         })));

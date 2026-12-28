@@ -406,11 +406,6 @@ _version: 2
   zh-TW: "無法移除使用中的 Worktree；請先切換工作區"
   zh-CN: "无法移除使用中的 Worktree；请先切换工作区"
   ja: "使用中の Worktree は削除できません。先にワークスペースを切り替えてください"
-"Clean managed Worktree removed (Git branch kept)":
-  en: "Clean managed Worktree removed (Git branch kept)"
-  zh-TW: "已移除 Worktree（保留 Git 分支）"
-  zh-CN: "已移除 Worktree（保留 Git 分支）"
-  ja: "Worktree を削除しました (Git ブランチは保持)"
 "This Worktree is being removed":
   en: "This Worktree is being removed"
   zh-TW: "正在移除此 Worktree"

@@ -182,7 +182,7 @@ impl Workbench {
             let detail = if state.status.is_empty() {
                 String::new()
             } else {
-                tr(locale, &state.status)
+                tr_message(locale, &state.status)
             };
             return setting_button_row(
                 format!("mobile-refresh-{title}"),

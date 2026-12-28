@@ -351,10 +351,12 @@ void _registerAleraShellSidebarStateTests() {
     await tester.pumpAndSettle();
 
     expect(
-      find.textContaining('This removes the worktree for "Feature login".'),
+      find.textContaining(
+        'This permanently deletes the worktree folder of "Feature login"',
+      ),
       findsOneWidget,
     );
-    expect(find.textContaining('deletes branch'), findsNothing);
+    expect(find.textContaining('and its commits are kept'), findsNothing);
   });
 
   testWidgets('workspace branch metadata omits base branch labels', (

@@ -143,14 +143,7 @@ pub(super) fn setting_status(
     locale: alera_gpui_desktop::native_i18n::UiLocale,
     message: &str,
 ) -> String {
-    let translated = tr(locale, message);
-    if translated != message {
-        return translated;
-    }
-    match message.split_once(": ") {
-        Some((fixed, detail)) => format!("{}: {detail}", tr(locale, fixed)),
-        None => translated,
-    }
+    tr_message(locale, message)
 }
 
 pub(super) fn setting_switch_row(

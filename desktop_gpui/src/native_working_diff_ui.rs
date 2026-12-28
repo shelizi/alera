@@ -577,7 +577,7 @@ impl Workbench {
                     .child(native_components::compact_action("next-hunk", tr(locale, "Next hunk"), can_next_hunk)
                         .on_click(cx.listener(move |view, _, _, cx| view.go_to_working_diff_hunk(instance, true, cx)))))
                 .when_some(notice, |panel, notice| panel.child(
-                    div().px_3().py_2().text_sm().text_color(rgb(MUTED)).child(notice)))
+                    div().px_3().py_2().text_sm().text_color(rgb(MUTED)).child(tr_message(locale, &notice))))
                 .child(gpui::uniform_list(
                     "working-git-diff-rows", count,
                     cx.processor(move |_, range: std::ops::Range<usize>, _, _| {

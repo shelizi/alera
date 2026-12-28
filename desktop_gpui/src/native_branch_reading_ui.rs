@@ -906,7 +906,7 @@ impl Workbench {
                 } else {
                     TEXT
                 }))
-                .child(message),
+                .child(tr_message(locale, &message)),
         );
 
         let body = state

@@ -13,6 +13,7 @@ use gpui_kit::component::{
 use alera_gpui_desktop::editor::{
     byte_to_utf16, edge_scroll_offset, utf16_to_byte, EditorDocument, EditorLineIndex, KitLineEnding,
 };
+use alera_gpui_desktop::native_i18n::{tr, tr_message};
 use alera_gpui_desktop::editor_occurrences::selected_occurrences;
 use alera_gpui_desktop::editor_session::{OpenEffect, RECOVERY_PLAINTEXT_NOTICE};
 use alera_gpui_desktop::editor_syntax_theme::palette_for_name;
@@ -1257,7 +1258,7 @@ impl NativeEditor {
                 let owner = owner.clone();
                 let guard = guard.clone();
                 let label = owner.upgrade().map_or_else(|| label.to_owned(), |editor| {
-                    alera_gpui_desktop::native_i18n::tr(editor.read(cx).locale, label)
+                    tr(editor.read(cx).locale, label)
                 });
                 menu = menu.item(PopupMenuItem::new(label)
                     .disabled(guard.is_none())
@@ -1576,7 +1577,7 @@ impl NativeEditor {
             files: true,
             directories: false,
             multiple: false,
-            prompt: Some("Save As".into()),
+            prompt: Some(tr(self.locale, "Save As").into()),
         });
         cx.spawn(async move |editor, cx| {
             let response = selection.await;
@@ -2111,9 +2112,9 @@ impl Render for NativeEditor {
                 .key_context("AleraGpuiEditor")
                 .track_focus(&self.focus)
                 .on_action(cx.listener(Self::new_untitled_action))
-                .child(self.status.clone())
+                .child(tr_message(self.locale, &self.status))
                 .child(
-                    native_components::action_button("editor-empty-new-file", alera_gpui_desktop::native_i18n::tr(self.locale, "New File"), true, false)
+                    native_components::action_button("editor-empty-new-file", tr(self.locale, "New File"), true, false)
                         .mt_3()
                         .on_click(cx.listener(|this, _, window, cx| {
                             this.new_untitled_tab(window, cx);
@@ -2142,24 +2143,26 @@ impl Render for NativeEditor {
         let (undo_count, redo_count) = self.doc().history_depth();
         let dirty = self.doc().is_dirty();
         let composing = self.doc().marked().is_some() || self.kit_composing();
+        let locale = self.locale;
         let recovery =
             if self.tabs.has_draft_store() && !self.status.contains(RECOVERY_PLAINTEXT_NOTICE) {
-                format!(" · {RECOVERY_PLAINTEXT_NOTICE}")
+                format!(" · {}", tr(locale, RECOVERY_PLAINTEXT_NOTICE))
             } else {
                 String::new()
             };
         let local_tab_snapshot = self.editor_local_tab_snapshot();
         let status = format!(
-            "{} · Ln {} / {} Col {} · {} · Undo {} / Redo {} · {}{}{}",
-            self.status,
-            line_index + 1,
-            line_count,
-            column_index + 1,
-            language,
-            undo_count,
-            redo_count,
-            if dirty { "Modified" } else { "Saved" },
-            if composing { " · composing" } else { "" },
+            "{} · {} · {language} · {} · {}{}{}",
+            tr_message(locale, &self.status),
+            tr(locale, "Ln {line} / {lines} Col {column}")
+                .replace("{line}", &(line_index + 1).to_string())
+                .replace("{lines}", &line_count.to_string())
+                .replace("{column}", &(column_index + 1).to_string()),
+            tr(locale, "Undo {undo} / Redo {redo}")
+                .replace("{undo}", &undo_count.to_string())
+                .replace("{redo}", &redo_count.to_string()),
+            tr(locale, if dirty { "Modified" } else { "Saved" }),
+            if composing { tr(locale, " · composing") } else { String::new() },
             recovery
         );
         // Classic's bar shows the path only. Recovery notices and failures
@@ -2167,7 +2170,7 @@ impl Render for NativeEditor {
         let lower = self.status.to_ascii_lowercase();
         let attention = (self.status.starts_with("Recovered")
             || ["failed", "blocked", "refused", "error", "could not", "cannot"].iter().any(|word| lower.contains(word)))
-            .then(|| self.status.clone());
+            .then(|| tr_message(locale, &self.status));
         let find_toolbar = self.render_find_toolbar(window, cx);
         let go_to_line = self.render_go_to_line(line_count, window, cx);
         self.prepare_outline(cx);

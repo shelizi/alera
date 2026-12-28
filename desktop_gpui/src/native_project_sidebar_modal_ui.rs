@@ -135,6 +135,7 @@ enum SidebarModalAction {
     SelectParent(String, String),
     ChangeParent(String, String, bool),
     PinWorkspaceTree(String, bool),
+    Sleep(String),
     Workspace(SidebarWorkspaceAction),
 }
 
@@ -193,6 +194,7 @@ impl Workbench {
         self.sidebar_options_modal_open = true;
         let generation = self.workspace_generation;
         let owner = cx.entity().downgrade();
+        let locale = self.settings_menu_locale;
         let first_focus = std::cell::Cell::new(true);
         window.open_dialog(cx, move |dialog, window, cx| {
             if first_focus.replace(false) {
@@ -218,7 +220,7 @@ impl Workbench {
                 .unwrap_or_else(|| div().into_any_element());
             let cancel_owner = owner.clone();
             dialog
-                .title(target.title())
+                .title(tr(locale, target.title()))
                 .w(px(580.0))
                 .centered()
                 .close_button(matches!(target, SidebarOptionsTarget::NewWorkspace(_)))
@@ -280,71 +282,6 @@ impl Workbench {
             cx,
         );
         self.forget_sidebar_project(id, root, None, cx);
-    }
-
-    pub(super) fn open_sidebar_project_sleep(
-        &mut self,
-        project_id: String,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        if self.worktree_busy || self.editor_dirty(cx) {
-            self.model
-                .set_status("Save editor changes and finish the current worktree operation first");
-            cx.notify();
-            return;
-        }
-        let Some(bridge) = self.runtime_bridge.clone() else {
-            return;
-        };
-        let workspaces: Vec<_> = self
-            .runtime_catalog
-            .iter()
-            .flat_map(|catalog| &catalog.workspaces)
-            .filter(|workspace| workspace.project_id == project_id && !workspace.is_archived)
-            .map(|workspace| workspace.id.clone())
-            .collect();
-        if workspaces.is_empty() {
-            return;
-        }
-        let owner = cx.entity().downgrade();
-        window.open_alert_dialog(cx, move |dialog, _, _| {
-            let owner = owner.clone();
-            let (bridge, workspaces) = (bridge.clone(), workspaces.clone());
-            dialog.title("Sleep Project?").width(px(460.0)).confirm()
-                .description(div().text_sm().child(format!(
-                    "This closes Host tabs and terminal sessions for {} workspaces. Git branches and files are kept.",
-                    workspaces.len(),
-                )))
-                .on_ok(move |_, _, cx| {
-                    let (bridge, workspaces) = (bridge.clone(), workspaces.clone());
-                    owner.update(cx, |view, cx| {
-                        if view.worktree_busy || view.editor_dirty(cx) {
-                            return false;
-                        }
-                        view.worktree_busy = true;
-                        cx.spawn(async move |view, cx| {
-                            let result = cx.background_spawn(async move {
-                                workspaces.iter()
-                                    .filter(|id| bridge.sleep_registered_workspace(id).is_err())
-                                    .count()
-                            }).await;
-                            let _ = view.update(cx, |view, cx| {
-                                view.worktree_busy = false;
-                                view.model.set_status(if result == 0 {
-                                    "Project workspaces slept".to_owned()
-                                } else {
-                                    format!("Could not sleep {result} project workspaces")
-                                });
-                                view.refresh_terminals(cx);
-                                cx.notify();
-                            });
-                        }).detach();
-                        cx.notify();
-                        true
-                    }).unwrap_or(false)
-                })
-        });
     }
 
     fn cancel_sidebar_options_dialog(&mut self, cx: &mut Context<Self>) {
@@ -428,8 +365,17 @@ impl Workbench {
             SidebarModalAction::PinWorkspaceTree(id, pinned) => {
                 self.pin_sidebar_workspace_tree(id, pinned, cx)
             }
+            SidebarModalAction::Sleep(id) => {
+                self.cancel_sidebar_options_dialog(cx);
+                window.close_dialog(cx);
+                self.open_sidebar_workspace_sleep(&id, window, cx);
+            }
             SidebarModalAction::Workspace(action) => {
-                self.begin_sidebar_workspace_action(action, cx)
+                if matches!(action, SidebarWorkspaceAction::Remove { .. }) {
+                    self.cancel_sidebar_options_dialog(cx);
+                    window.close_dialog(cx);
+                }
+                self.begin_sidebar_workspace_action(action, window, cx)
             }
         }
         cx.notify();
@@ -738,32 +684,22 @@ impl Workbench {
                 );
             }
         }
-        if path != self.model.root() {
-            let key = format!("sleep:{id}");
-            let confirmed = self.sidebar_pending_action.as_deref() == Some(key.as_str());
+        if !workspace.is_archived {
             rows.push(
                 SidebarModalRow::new(
                     "Danger zone",
-                    if confirmed {
-                        "Confirm Sleep Workspace"
-                    } else {
-                        "Sleep Workspace (confirm)"
-                    },
-                    SidebarModalAction::Workspace(SidebarWorkspaceAction::Sleep { id: id.clone() }),
+                    "Sleep Workspace…",
+                    SidebarModalAction::Sleep(id.clone()),
                 )
                 .destructive(),
             );
+        }
+        if path != self.model.root() {
             if path != project_root {
-                let key = native_project_sidebar_ui::remove_confirmation_key(&id, path);
-                let confirmed = self.sidebar_pending_action.as_deref() == Some(key.as_str());
                 rows.push(
                     SidebarModalRow::new(
                         "Danger zone",
-                        if confirmed {
-                            "Confirm Close Sessions & Remove"
-                        } else {
-                            "Remove Worktree (confirm)"
-                        },
+                        "Remove Worktree…",
                         SidebarModalAction::Workspace(SidebarWorkspaceAction::Remove {
                             id,
                             root: project_root.to_path_buf(),
@@ -782,13 +718,14 @@ impl Workbench {
         generation: u64,
         cx: &mut Context<Self>,
     ) -> gpui::AnyElement {
+        let locale = self.settings_menu_locale;
         let new_workspace_only = matches!(target, SidebarOptionsTarget::NewWorkspace(_));
         if self.workspace_generation != generation {
             return div()
                 .p_3()
                 .text_sm()
                 .text_color(rgb(MUTED))
-                .child("Workspace changed. Close this dialog and reopen options.")
+                .child(tr(locale, "Workspace changed. Close this dialog and reopen options."))
                 .into_any_element();
         }
         let mut body = div()
@@ -821,14 +758,14 @@ impl Workbench {
             let root = root.clone();
             let id = id.clone();
             return body
-                .child(div().text_sm().child(message))
+                .child(div().text_sm().child(tr_message(locale, &message)))
                 .child(
                     div()
                         .flex()
                         .justify_end()
                         .gap_2()
                         .child(
-                            action_button("sidebar-project-remove-cancel", "Cancel", false, false)
+                            action_button("sidebar-project-remove-cancel", tr(locale, "Cancel"), false, false)
                                 .on_click(cx.listener(|view, _, window, cx| {
                                     view.cancel_sidebar_options_dialog(cx);
                                     window.close_dialog(cx);
@@ -837,7 +774,7 @@ impl Workbench {
                         .child(
                             action_button(
                                 "sidebar-project-remove-confirm",
-                                "Remove Project",
+                                tr(locale, "Remove Project"),
                                 false,
                                 true,
                             )
@@ -867,16 +804,16 @@ impl Workbench {
                         .text_sm()
                         .font_weight(gpui::FontWeight::SEMIBOLD)
                         .child(if kind == "project" {
-                            "Rename project"
+                            tr(locale, "Rename project")
                         } else {
-                            "Rename Workspace"
+                            tr(locale, "Rename Workspace")
                         }),
                 )
                 .child(
                     div()
                         .text_xs()
                         .text_color(rgb(MUTED))
-                        .child("Display name only: Git branch and directory stay unchanged."),
+                        .child(tr(locale, "Display name only: Git branch and directory stay unchanged.")),
                 )
                 .child(input)
                 .child(
@@ -885,7 +822,7 @@ impl Workbench {
                         .justify_end()
                         .gap_2()
                         .child(
-                            action_button("sidebar-modal-rename-cancel", "Cancel", false, false)
+                            action_button("sidebar-modal-rename-cancel", tr(locale, "Cancel"), false, false)
                                 .on_click(cx.listener(|view, _, _, cx| {
                                     view.sidebar_rename_target = None;
                                     view.sidebar_rename_input = None;
@@ -895,7 +832,7 @@ impl Workbench {
                         .child(
                             action_button(
                                 "sidebar-modal-rename-save",
-                                "Save display name",
+                                tr(locale, "Save display name"),
                                 true,
                                 false,
                             )
@@ -914,9 +851,9 @@ impl Workbench {
                         .text_sm()
                         .font_weight(gpui::FontWeight::SEMIBOLD)
                         .child(if kind == "tag" {
-                            "New shared tag"
+                            tr(locale, "New shared tag")
                         } else {
-                            "New workspace section"
+                            tr(locale, "New workspace section")
                         }),
                 )
                 .child(input)
@@ -926,7 +863,7 @@ impl Workbench {
                         .justify_end()
                         .gap_2()
                         .child(
-                            action_button("sidebar-modal-create-cancel", "Cancel", false, false)
+                            action_button("sidebar-modal-create-cancel", tr(locale, "Cancel"), false, false)
                                 .on_click(cx.listener(|view, _, _, cx| {
                                     view.sidebar_create_target = None;
                                     view.sidebar_create_input = None;
@@ -934,7 +871,7 @@ impl Workbench {
                                 })),
                         )
                         .child(
-                            action_button("sidebar-modal-create-save", "Create", true, false)
+                            action_button("sidebar-modal-create-save", tr(locale, "Create"), true, false)
                                 .on_click(
                                     cx.listener(|view, _, _, cx| view.submit_sidebar_create(cx)),
                                 ),
@@ -948,26 +885,26 @@ impl Workbench {
                     div()
                         .text_sm()
                         .font_weight(gpui::FontWeight::SEMIBOLD)
-                        .child("Branch"),
+                        .child(tr(locale, "Branch")),
                 )
-                .child(div().text_xs().text_color(rgb(MUTED)).child(format!(
+                .child(div().text_xs().text_color(rgb(MUTED)).child(tr_message(locale, &format!(
                         "Project: {}",
                         self.worktree_create_root
                             .as_deref()
                             .unwrap_or(target.path())
                             .display()
-                    )))
+                    ))))
                 .child(input)
                 .children(
                     self.worktree_error
                         .as_ref()
-                        .map(|error| div().text_sm().text_color(rgb(MUTED)).child(error.clone())),
+                        .map(|error| div().text_sm().text_color(rgb(MUTED)).child(tr_message(locale, &error))),
                 )
                 .when(new_workspace_only, |body| {
                     body.child(
                         action_button(
                             "sidebar-modal-new-workspace-project",
-                            "Change Project",
+                            tr(locale, "Change Project"),
                             false,
                             false,
                         )
@@ -983,9 +920,9 @@ impl Workbench {
                     gpui_kit::component::button::ButtonGroup::new("sidebar-modal-branch-mode")
                         .outline()
                         .disabled(self.worktree_busy || self.mcp_workspace_create_busy)
-                        .child(Button::new("sidebar-modal-new-branch").label("Create new branch")
+                        .child(Button::new("sidebar-modal-new-branch").label(tr(locale, "Create new branch"))
                             .selected(!self.worktree_create_from_existing))
-                        .child(Button::new("sidebar-modal-existing-branch").label("Use existing branch")
+                        .child(Button::new("sidebar-modal-existing-branch").label(tr(locale, "Use existing branch"))
                             .selected(self.worktree_create_from_existing))
                         .on_click(cx.listener(|view, selected: &Vec<usize>, _, cx| {
                             if view.worktree_busy || view.mcp_workspace_create_busy {
@@ -1005,7 +942,7 @@ impl Workbench {
                         .justify_end()
                         .gap_2()
                         .child(
-                            action_button("sidebar-modal-worktree-cancel", "Cancel", false, false)
+                            action_button("sidebar-modal-worktree-cancel", tr(locale, "Cancel"), false, false)
                                 .disabled(self.worktree_busy || self.mcp_workspace_create_busy)
                                 .on_click(cx.listener(move |view, _, window, cx| {
                                     if new_workspace_only {
@@ -1022,9 +959,9 @@ impl Workbench {
                             action_button(
                                 "sidebar-modal-worktree-create",
                                 if self.worktree_busy {
-                                    "Creating..."
+                                    tr(locale, "Creating...")
                                 } else {
-                                    "Create Workspace"
+                                    tr(locale, "Create Workspace")
                                 },
                                 true,
                                 false,
@@ -1060,14 +997,14 @@ impl Workbench {
                         .text_xs()
                         .font_weight(gpui::FontWeight::SEMIBOLD)
                         .text_color(rgb(MUTED))
-                        .child(row.group),
+                        .child(tr(locale, row.group)),
                 );
             }
             let action = row.action;
             body = body.child(
                 menu_item(
                     ("sidebar-modal-option", index),
-                    row.label,
+                    tr_message(locale, &row.label),
                     row.selected,
                     row.destructive,
                 )

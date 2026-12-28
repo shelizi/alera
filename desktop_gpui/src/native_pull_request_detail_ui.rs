@@ -237,7 +237,7 @@ impl Workbench {
                                 .flex()
                                 .flex_col()
                                 .gap_2()
-                                .child(div().text_xs().text_color(rgb(MUTED)).child(message))
+                                .child(div().text_xs().text_color(rgb(MUTED)).child(tr_message(locale, &message)))
                                 .when_some(open_url, |box_div, url| {
                                     box_div.child(
                                         native_components::action_button(
@@ -947,7 +947,7 @@ impl Workbench {
                 )
             })
             .when_some(action_error, |col, message| {
-                col.child(div().text_xs().text_color(rgb(0xe66b6b)).child(message))
+                col.child(div().text_xs().text_color(rgb(0xe66b6b)).child(tr_message(locale, &message)))
             })
             .when_some(details.compare_hint, |col, hint| {
                 col.child(div().text_xs().text_color(rgb(MUTED)).child(tr(locale, hint)))

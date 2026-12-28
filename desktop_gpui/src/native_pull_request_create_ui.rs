@@ -331,7 +331,7 @@ impl Workbench {
                             ),
                     )
                     .when_some(action_error, |col, message| {
-                        col.child(div().text_xs().text_color(rgb(0xe66b6b)).child(message))
+                        col.child(div().text_xs().text_color(rgb(0xe66b6b)).child(tr_message(locale, &message)))
                     })
                     .child(
                         div()

@@ -14,7 +14,7 @@ use alera_gpui_desktop::git_merge_resolution::{
     resolve_conflict_side, resolve_conflict_text, start_merge_allowing_conflicts,
     MergeConflictDocument, MergeConflictHunk, MergeHunkChoice, MergeStartOutcome,
 };
-use alera_gpui_desktop::native_i18n::{tr, UiLocale};
+use alera_gpui_desktop::native_i18n::{tr, tr_message, UiLocale};
 use alera_gpui_desktop::visual_tokens::{
     AGENT_BLOCKED, AGENT_DONE, AGENT_WAITING, AGENT_WORKING, BORDER, BORDER_ACTIVE, ELEVATED,
     FAINT, MUTED, PANEL, TEXT, TOOLBAR,
@@ -809,9 +809,9 @@ impl Workbench {
                 }));
 
             let detail_pane = if !valid_workspace {
-                div().p_4().text_sm().text_color(rgb(MUTED)).child("Workspace changed. Close and reopen the resolver.")
+                div().p_4().text_sm().text_color(rgb(MUTED)).child(tr(locale, "Workspace changed. Close and reopen the resolver."))
             } else if loading_state {
-                div().p_4().text_sm().text_color(rgb(MUTED)).child("Loading merge conflict state...")
+                div().p_4().text_sm().text_color(rgb(MUTED)).child(tr(locale, "Loading merge conflict state..."))
             } else if !in_progress {
                 div().p_4().flex().flex_col().gap_2()
                     .child(div().text_sm().text_color(rgb(AGENT_DONE)).child(tr(locale, "No merge conflicts remain.")))
@@ -851,7 +851,7 @@ impl Workbench {
                             ),
                     )
             } else if loading_preview {
-                div().p_4().text_sm().text_color(rgb(MUTED)).child("Loading file preview...")
+                div().p_4().text_sm().text_color(rgb(MUTED)).child(tr(locale, "Loading file preview..."))
             } else if let (Some(file_path), Some(preview)) = (selected_file.clone(), preview) {
                 render_file_pane(
                     file_path,
@@ -921,7 +921,7 @@ impl Workbench {
                                                 if conflicted_paths.is_empty() && in_progress {
                                                     tr(locale, "No unresolved conflicts")
                                                 } else {
-                                                    format!("{} conflict(s)", conflicted_paths.len())
+                                                    tr_message(locale, &format!("{} conflict(s)", conflicted_paths.len()))
                                                 },
                                             ),
                                         ),
@@ -945,7 +945,7 @@ impl Workbench {
                                     .bg(rgb(ELEVATED))
                                     .text_xs()
                                     .text_color(rgb(AGENT_BLOCKED))
-                                    .child(message),
+                                    .child(tr_message(locale, &message)),
                             )
                         })
                         .when_some(status, |col, message| {
@@ -959,7 +959,7 @@ impl Workbench {
                                     .bg(rgb(ELEVATED))
                                     .text_xs()
                                     .text_color(rgb(TEXT))
-                                    .child(message),
+                                    .child(tr_message(locale, &message)),
                             )
                         })
                         .child(
@@ -1266,7 +1266,7 @@ fn render_file_pane(
             .flex()
             .flex_col()
             .gap_3()
-            .child(div().text_sm().text_color(rgb(AGENT_WAITING)).child(status_line))
+            .child(div().text_sm().text_color(rgb(AGENT_WAITING)).child(tr_message(locale, &status_line)))
             .child(div().text_xs().text_color(rgb(MUTED)).child(tr(locale, "Choose a side to keep or delete this file.")))
             .child(code_box("merge-deleted-preview", &surviving_text, Some(220.)))
             .child(
@@ -1552,7 +1552,7 @@ fn render_hunk_card(
                 .items_center()
                 .justify_between()
                 .gap_2()
-                .child(div().text_xs().font_weight(gpui::FontWeight::SEMIBOLD).text_color(rgb(TEXT)).child(format!("Conflict #{}", idx + 1)))
+                .child(div().text_xs().font_weight(gpui::FontWeight::SEMIBOLD).text_color(rgb(TEXT)).child(tr_message(locale, &format!("Conflict #{}", idx + 1))))
                 .child(
                     div()
                         .flex()

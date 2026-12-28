@@ -40,8 +40,6 @@ const fn default_explorer_show_hidden() -> bool {
     !cfg!(windows)
 }
 
-// Existing GPUI installs always left the Host running when quitting.
-const fn legacy_keep_runtime_open() -> bool { true }
 const fn default_show_pr_status() -> bool { true }
 
 const fn default_terminal_scrollback_lines() -> u64 {
@@ -165,8 +163,12 @@ pub struct NativeSettings {
     /// Used for external terminals when Windows Terminal is unavailable.
     #[serde(default)]
     pub git_bash_executable_path: Option<String>,
-    #[serde(default = "legacy_keep_runtime_open")]
+    #[serde(default)]
     pub keep_runtime_open_on_quit: bool,
+    /// Older builds stored "keep open" for everybody who never chose it, which
+    /// silenced the question on quit. Only a choice made in Settings counts.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub keep_runtime_open_chosen: bool,
     #[serde(default)]
     pub diagnostics_log_level: DiagnosticsLogLevel,
     #[serde(default = "default_show_pr_status")]
@@ -227,6 +229,7 @@ impl Default for NativeSettings {
             keep_awake_while_agents_work: false,
             git_bash_executable_path: None,
             keep_runtime_open_on_quit: false,
+            keep_runtime_open_chosen: false,
             diagnostics_log_level: DiagnosticsLogLevel::Info,
             show_pull_request_status: true,
             pull_request_failure_notifications: false,
@@ -596,8 +599,9 @@ impl NativeSettingsStore {
                 "Native settings file is too large",
             ));
         }
-        let settings: NativeSettings = serde_json::from_str(&text)
+        let mut settings: NativeSettings = serde_json::from_str(&text)
             .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?;
+        settings.keep_runtime_open_on_quit &= settings.keep_runtime_open_chosen;
         settings.validate()?;
         Ok(settings)
     }
@@ -680,6 +684,7 @@ impl NativeSettingsStore {
             return Err(io::Error::new(io::ErrorKind::AlreadyExists, "Runtime quit preference changed in another window"));
         }
         settings.keep_runtime_open_on_quit = next;
+        settings.keep_runtime_open_chosen = next;
         self.persist(&settings)?;
         if self.read()?.keep_runtime_open_on_quit != next {
             return Err(io::Error::other("Runtime quit setting readback mismatch"));
@@ -1773,6 +1778,26 @@ mod tests {
             agent_executable_form_value(false, "  C:\\Agents\\codex.exe  "),
             Ok(Some("C:\\Agents\\codex.exe".into()))
         );
+    }
+
+    #[test]
+    fn keeping_the_runtime_open_on_quit_needs_a_choice_in_settings() {
+        let temp = tempfile::tempdir().unwrap();
+        let store = NativeSettingsStore::new(temp.path());
+        let mut value = serde_json::to_value(NativeSettings::default()).unwrap();
+        for stored in [None, Some(true)] {
+            let settings = value.as_object_mut().unwrap();
+            settings.remove("keep_runtime_open_on_quit");
+            if let Some(stored) = stored {
+                settings.insert("keep_runtime_open_on_quit".into(), json!(stored));
+            }
+            std::fs::write(&store.path, serde_json::to_vec(&value).unwrap()).unwrap();
+            assert!(!store.read().unwrap().keep_runtime_open_on_quit);
+        }
+        store.compare_and_set_keep_runtime_open(false, true).unwrap();
+        assert!(store.read().unwrap().keep_runtime_open_on_quit);
+        store.compare_and_set_keep_runtime_open(true, false).unwrap();
+        assert!(!store.read().unwrap().keep_runtime_open_on_quit);
     }
 
     #[test]

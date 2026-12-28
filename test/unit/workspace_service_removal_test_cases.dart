@@ -23,7 +23,6 @@ void _registerWorkspaceServiceRemovalTests() {
       await service.removeWorkspace(
         project: project,
         workspace: linkedWorkspace,
-        deleteBranch: true,
       );
 
       expect(
@@ -40,16 +39,12 @@ void _registerWorkspaceServiceRemovalTests() {
     final mainWorkspace = await service.ensureMainWorkspace(project);
 
     await expectLater(
-      service.removeWorkspace(
-        project: project,
-        workspace: mainWorkspace,
-        deleteBranch: true,
-      ),
+      service.removeWorkspace(project: project, workspace: mainWorkspace),
       throwsA(isA<WorkspaceException>()),
     );
   });
 
-  test('removeWorkspace keeps the branch when deleteBranch is false', () async {
+  test('removeWorkspace keeps the branch', () async {
     gitBackend.sourceBranches = <String>['main'];
     final linkedWorkspace = (await service.createLinkedWorkspace(
       project: project,
@@ -57,11 +52,7 @@ void _registerWorkspaceServiceRemovalTests() {
       newBranchName: 'feature/keep-branch',
     )).workspace;
 
-    await service.removeWorkspace(
-      project: project,
-      workspace: linkedWorkspace,
-      deleteBranch: false,
-    );
+    await service.removeWorkspace(project: project, workspace: linkedWorkspace);
 
     expect(
       gitBackend.calls.any((call) => call.method == 'deleteBranch'),
@@ -75,61 +66,29 @@ void _registerWorkspaceServiceRemovalTests() {
     );
   });
 
-  test('removeWorkspace keeps reused existing branches by default', () async {
-    gitBackend.sourceBranches = <String>['main', 'feature/reused'];
+  test('removeWorkspace is delegated to the runtime', () async {
+    gitBackend.sourceBranches = <String>['main', 'feature/runtime-reused'];
     final linkedWorkspace = (await service.createLinkedWorkspace(
       project: project,
-      sourceBranch: 'feature/reused',
-      newBranchName: 'feature/reused',
+      sourceBranch: 'feature/runtime-reused',
+      newBranchName: 'feature/runtime-reused',
       reuseExistingBranch: true,
     )).workspace;
+    final managedRuntime = _FakeManagedWorkspaceRuntime();
+    final managedService = WorkspaceService(
+      repository: repository,
+      projectService: ProjectService(gitBackend),
+      gitBackend: gitBackend,
+      managedRuntime: managedRuntime,
+    );
 
-    await service.removeWorkspace(
+    await managedService.removeWorkspace(
       project: project,
       workspace: linkedWorkspace,
-      deleteBranch: true,
     );
 
-    expect(
-      gitBackend.calls.any((call) => call.method == 'deleteBranch'),
-      isFalse,
-    );
-    expect(
-      repository.workspaces.any(
-        (workspace) => workspace.id == linkedWorkspace.id,
-      ),
-      isFalse,
-    );
+    expect(managedRuntime.removedWorkspace, linkedWorkspace);
   });
-
-  test(
-    'removeWorkspace preserves reused branches when delegated to runtime',
-    () async {
-      gitBackend.sourceBranches = <String>['main', 'feature/runtime-reused'];
-      final linkedWorkspace = (await service.createLinkedWorkspace(
-        project: project,
-        sourceBranch: 'feature/runtime-reused',
-        newBranchName: 'feature/runtime-reused',
-        reuseExistingBranch: true,
-      )).workspace;
-      final managedRuntime = _FakeManagedWorkspaceRuntime();
-      final managedService = WorkspaceService(
-        repository: repository,
-        projectService: ProjectService(gitBackend),
-        gitBackend: gitBackend,
-        managedRuntime: managedRuntime,
-      );
-
-      await managedService.removeWorkspace(
-        project: project,
-        workspace: linkedWorkspace,
-        deleteBranch: true,
-      );
-
-      expect(managedRuntime.removedWorkspace, linkedWorkspace);
-      expect(managedRuntime.deleteBranch, isFalse);
-    },
-  );
 
   test('removeWorkspace surfaces git worktree removal failures', () async {
     gitBackend.sourceBranches = <String>['main'];
@@ -141,42 +100,37 @@ void _registerWorkspaceServiceRemovalTests() {
     gitBackend.failingWorktreeRemovePaths.add(linkedWorkspace.path);
 
     await expectLater(
-      service.removeWorkspace(
-        project: project,
-        workspace: linkedWorkspace,
-        deleteBranch: true,
-      ),
+      service.removeWorkspace(project: project, workspace: linkedWorkspace),
       throwsA(isA<WorkspaceException>()),
     );
   });
 
-  test('removeWorkspace removes stale metadata when worktree and branch are missing', () async {
-    gitBackend.sourceBranches = <String>['main'];
-    final linkedWorkspace = (await service.createLinkedWorkspace(
-      project: project,
-      sourceBranch: 'main',
-      newBranchName: 'feature/stale',
-    )).workspace;
-    gitBackend.removeWorktreeError = WorktreeNotFoundException(
-      linkedWorkspace.path,
-    );
-    gitBackend.deleteBranchError = const BranchNotFoundException(
-      'feature/stale',
-    );
+  test(
+    'removeWorkspace removes stale metadata when the worktree is missing',
+    () async {
+      gitBackend.sourceBranches = <String>['main'];
+      final linkedWorkspace = (await service.createLinkedWorkspace(
+        project: project,
+        sourceBranch: 'main',
+        newBranchName: 'feature/stale',
+      )).workspace;
+      gitBackend.removeWorktreeError = WorktreeNotFoundException(
+        linkedWorkspace.path,
+      );
 
-    await service.removeWorkspace(
-      project: project,
-      workspace: linkedWorkspace,
-      deleteBranch: true,
-    );
+      await service.removeWorkspace(
+        project: project,
+        workspace: linkedWorkspace,
+      );
 
-    expect(
-      repository.workspaces.any(
-        (workspace) => workspace.id == linkedWorkspace.id,
-      ),
-      isFalse,
-    );
-  });
+      expect(
+        repository.workspaces.any(
+          (workspace) => workspace.id == linkedWorkspace.id,
+        ),
+        isFalse,
+      );
+    },
+  );
 
   test('removeWorkspace preserves an unregistered filesystem entry', () async {
     gitBackend.sourceBranches = <String>['main'];
@@ -193,11 +147,7 @@ void _registerWorkspaceServiceRemovalTests() {
     );
 
     await expectLater(
-      service.removeWorkspace(
-        project: project,
-        workspace: linkedWorkspace,
-        deleteBranch: true,
-      ),
+      service.removeWorkspace(project: project, workspace: linkedWorkspace),
       throwsA(isA<WorkspaceException>()),
     );
 
@@ -214,70 +164,33 @@ void _registerWorkspaceServiceRemovalTests() {
     );
   });
 
-  test('removeWorkspace accepts an already deleted branch', () async {
+  test('removeWorkspace refuses a worktree with uncommitted files', () async {
     gitBackend.sourceBranches = <String>['main'];
     final linkedWorkspace = (await service.createLinkedWorkspace(
       project: project,
       sourceBranch: 'main',
-      newBranchName: 'feature/missing-branch',
+      newBranchName: 'feature/unsaved',
     )).workspace;
-    gitBackend.deleteBranchError = const BranchNotFoundException(
-      'feature/missing-branch',
+    Directory(linkedWorkspace.path).createSync(recursive: true);
+    gitBackend.gitStatusResult = const GitStatusResult(
+      entries: <GitChangeEntry>[
+        GitChangeEntry(path: 'new.txt', area: .untracked, status: .untracked),
+      ],
     );
 
-    await service.removeWorkspace(
-      project: project,
-      workspace: linkedWorkspace,
-      deleteBranch: true,
+    await expectLater(
+      service.removeWorkspace(project: project, workspace: linkedWorkspace),
+      throwsA(
+        isA<WorkspaceException>().having(
+          (error) => error.message,
+          'message',
+          contains('uncommitted or untracked files (1)'),
+        ),
+      ),
     );
-
     expect(
-      repository.workspaces.any(
-        (workspace) => workspace.id == linkedWorkspace.id,
-      ),
+      gitBackend.calls.any((call) => call.method == 'removeWorktree'),
       isFalse,
-    );
-  });
-
-  test('removeWorkspace surfaces git branch deletion failures', () async {
-    gitBackend.sourceBranches = <String>['main'];
-    final linkedWorkspace = (await service.createLinkedWorkspace(
-      project: project,
-      sourceBranch: 'main',
-      newBranchName: 'feature/branch-failure',
-    )).workspace;
-    gitBackend.failingBranchDeletes.add('feature/branch-failure');
-
-    await expectLater(
-      service.removeWorkspace(
-        project: project,
-        workspace: linkedWorkspace,
-        deleteBranch: true,
-      ),
-      throwsA(isA<WorkspaceException>()),
-    );
-  });
-
-  test('removeWorkspace requires a branch when deleting it', () async {
-    final branchlessWorkspace = Workspace(
-      id: 'workspace-branchless',
-      projectId: project.id,
-      name: 'Detached',
-      branch: '',
-      path: p.join(tempDir.path, 'detached'),
-      createdAt: .utc(2026, 5, 20),
-      updatedAt: .utc(2026, 5, 20),
-      kind: .linked,
-      status: .active,
-    );
-
-    await expectLater(
-      service.removeWorkspace(
-        project: project,
-        workspace: branchlessWorkspace,
-        deleteBranch: true,
-      ),
-      throwsA(isA<WorkspaceException>()),
     );
   });
 

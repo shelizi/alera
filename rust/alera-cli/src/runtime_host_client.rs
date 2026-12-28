@@ -41,6 +41,7 @@ pub(crate) struct RuntimeHostRpcClient {
     writer: OwnedWriteHalf,
     next_request_id: i64,
     pending_ui_events: VecDeque<Value>,
+    removal_progress: Option<fn(&str)>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -54,11 +55,15 @@ struct RuntimeHostControl {
 }
 
 #[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
 struct RuntimeHostFrame {
     id: Option<i64>,
     ok: Option<bool>,
     payload: Option<Value>,
     error: Option<String>,
+    error_code: Option<String>,
+    #[serde(default)]
+    error_details: Value,
     event: Option<String>,
 }
 
@@ -405,6 +410,7 @@ impl RuntimeHostRpcClient {
             writer: write_half,
             next_request_id: 1,
             pending_ui_events: VecDeque::new(),
+            removal_progress: None,
         };
         let mut hello = control_hello_payload(control);
         if native_ui_app {
@@ -485,6 +491,11 @@ impl RuntimeHostRpcClient {
         }
     }
 
+    /// Told each step the Host reports while it removes a workspace.
+    pub(crate) fn on_removal_progress(&mut self, report: fn(&str)) {
+        self.removal_progress = Some(report);
+    }
+
     pub(crate) async fn request_value<P>(
         &mut self,
         request_type: &str,
@@ -516,6 +527,16 @@ impl RuntimeHostRpcClient {
                 }
                 continue;
             }
+            if frame.event.as_deref() == Some("workspaceRemovalProgress") {
+                let step = frame
+                    .payload
+                    .as_ref()
+                    .and_then(|payload| payload["step"].as_str());
+                if let (Some(report), Some(step)) = (self.removal_progress, step) {
+                    report(step);
+                }
+                continue;
+            }
             if frame.event.is_some() {
                 continue;
             }
@@ -525,11 +546,15 @@ impl RuntimeHostRpcClient {
             if frame.ok == Some(true) {
                 return Ok(frame.payload.unwrap_or(Value::Null));
             }
-            return Err(HostRefusal(
-                frame
+            let details = frame.error_details;
+            return Err(HostRefusal {
+                reason: frame
                     .error
                     .unwrap_or_else(|| "runtime host request failed".to_string()),
-            )
+                conflict: frame
+                    .error_code
+                    .map(|code| json!({ "code": code, "details": details })),
+            }
             .into());
         }
     }
@@ -555,11 +580,15 @@ impl RuntimeHostRpcClient {
 /// The Host answered, and said no. Every other error means that nobody knows
 /// what became of the request.
 #[derive(Debug)]
-pub(crate) struct HostRefusal(pub(crate) String);
+pub(crate) struct HostRefusal {
+    pub(crate) reason: String,
+    /// The code and details of a refusal that the client can act on.
+    pub(crate) conflict: Option<Value>,
+}
 
 impl std::fmt::Display for HostRefusal {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(&self.0)
+        f.write_str(&self.reason)
     }
 }
 

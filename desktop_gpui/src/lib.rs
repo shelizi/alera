@@ -168,6 +168,7 @@ pub mod workspace_warm_cache;
 pub mod worktree_content_search;
 pub mod workbench_toast;
 pub mod worktree_manager;
+pub mod worktree_progress;
 
 #[cfg(test)]
 mod editor_safety;

@@ -635,18 +635,18 @@ mod gpui_dashboard_parity_tests {
         ];
         let mut board = DashboardLaneBoard::new();
         let filters = (String::new(), false, false);
-        board.reconcile(&sessions.iter().collect::<Vec<_>>(), filters.clone(), None);
+        board.reconcile(UiLocale::English, &sessions.iter().collect::<Vec<_>>(), filters.clone(), None);
         let lane = &board.lanes[5];
         assert_eq!(lane.rows.len(), 3);
         let original = lane.rows.clone();
         lane.list.scroll_to(gpui::ListOffset { item_ix: 1, offset_in_item: px(9.) });
         // Same displayed content does not invalidate heights or copy sessions.
         sessions[0].agent_updated_at = Some("2026-11-23T06:01:00Z".into());
-        board.reconcile(&sessions.iter().collect::<Vec<_>>(), filters.clone(), None);
+        board.reconcile(UiLocale::English, &sessions.iter().collect::<Vec<_>>(), filters.clone(), None);
         assert!(std::rc::Rc::ptr_eq(&board.lanes[5].rows, &original));
         // Move preceding Agent to another status; exact anchor remains b.
         sessions[0].agent_state = Some(alera_gpui_desktop::terminal::AgentActivityState::Working);
-        board.reconcile(&sessions.iter().collect::<Vec<_>>(), filters.clone(), None);
+        board.reconcile(UiLocale::English, &sessions.iter().collect::<Vec<_>>(), filters.clone(), None);
         assert_eq!(board.lanes[2].rows[0].key.handle, "a");
         let lane = &board.lanes[5];
         assert_eq!(lane.rows[lane.list.logical_scroll_top().item_ix].key.handle, "b");
@@ -655,12 +655,12 @@ mod gpui_dashboard_parity_tests {
         let old_b = lane.rows[0].key.clone();
         sessions[1].agent_type = Some("codex".into());
         assert!(!old_b.matches_session(&sessions[1]));
-        board.reconcile(&sessions.iter().collect::<Vec<_>>(), filters.clone(), None);
+        board.reconcile(UiLocale::English, &sessions.iter().collect::<Vec<_>>(), filters.clone(), None);
         assert_ne!(board.lanes[5].rows[0].key, old_b);
         assert_eq!(board.lanes[5].list.logical_scroll_top().offset_in_item, px(0.));
         // Filter changes reset position, even when the row set is unchanged.
         board.lanes[5].list.scroll_to(gpui::ListOffset { item_ix: 1, offset_in_item: px(3.) });
-        board.reconcile(&sessions.iter().collect::<Vec<_>>(), ("query".into(), false, false), None);
+        board.reconcile(UiLocale::English, &sessions.iter().collect::<Vec<_>>(), ("query".into(), false, false), None);
         assert_eq!(board.lanes[5].list.logical_scroll_top().item_ix, 0);
     }
 
@@ -1191,6 +1191,7 @@ impl Workbench {
     fn open_history_resume_dialog(
         &mut self, target: HistoryResultTarget, window: &mut Window, cx: &mut Context<Self>,
     ) {
+        let locale = self.settings_menu_locale;
         if !self.history_result_is_current(&target)
             || self.global_agent_history_busy
             || window.has_active_dialog(cx)
@@ -1216,7 +1217,7 @@ impl Workbench {
             let cancel_owner = owner.clone();
             let close_owner = owner.clone();
             dialog
-                .title("Resume exact Session")
+                .title(tr(locale, "Resume exact Session"))
                 .w(px(520.0))
                 .centered()
                 .close_button(true)
@@ -1247,6 +1248,7 @@ impl Workbench {
     fn render_history_resume_dialog(
         &self, target: &HistoryResultTarget, ticket: u64, cx: &mut Context<Self>,
     ) -> gpui::AnyElement {
+        let locale = self.settings_menu_locale;
         let current = self.history_resume_dialog_is_current(target, ticket);
         let mut content = div().flex().flex_col().gap_2().min_w_0();
         if current {
@@ -1260,16 +1262,16 @@ impl Workbench {
                 .child(div().text_xs().text_color(rgb(MUTED)).child(format!(
                     "{} · {} · {}", hit.provider, hit.account, hit.native_id
                 )))
-                .child(div().text_xs().text_color(rgb(MUTED)).child(format!(
+                .child(div().text_xs().text_color(rgb(MUTED)).child(tr_message(locale, &format!(
                     "Project {} / Worktree {}", hit.project, hit.workspace
-                )))
+                ))))
                 .child(div().text_xs().text_color(rgb(MUTED)).child(
-                    "Official CLI Profile ID from Settings · verify account/Worktree · confirm twice to resume",
+                    tr(locale, "Official CLI Profile ID from Settings · verify account/Worktree · confirm twice to resume"),
                 ))
                 .child(self.global_agent_history_resume_profile_input.clone())
                 .child(native_components::action_button(
                     "global-history-exact-resume",
-                    if armed { "Confirm exact Resume of this Session" } else { "Resume exact Session…" },
+                    if armed { tr(locale, "Confirm exact Resume of this Session") } else { tr(locale, "Resume exact Session…") },
                     !armed, armed,
                 ).disabled(self.global_agent_history_busy).loading(self.global_agent_history_busy)
                     .on_click(cx.listener(move |view, _, window, cx| {
@@ -1277,11 +1279,11 @@ impl Workbench {
                             view.resume_global_agent_history(resume_target.index, window, cx);
                         }
                     })))
-                .child(div().text_xs().text_color(rgb(MUTED)).child(self.global_agent_history_status.clone()));
+                .child(div().text_xs().text_color(rgb(MUTED)).child(tr_message(locale, &self.global_agent_history_status)));
         } else {
-            content = content.child(div().text_sm().child("History result changed. Close this dialog and select a current result."));
+            content = content.child(div().text_sm().child(tr(locale, "History result changed. Close this dialog and select a current result.")));
         }
-        content.child(native_components::compact_action("global-history-resume-close", "Close", true)
+        content.child(native_components::compact_action("global-history-resume-close", tr(locale, "Close"), true)
             .on_click(cx.listener(move |view, _, window, cx| {
                 if view.global_agent_history_resume_dialog_ticket == ticket {
                     view.dismiss_history_resume_dialog(ticket, cx);
@@ -2099,6 +2101,7 @@ impl Workbench {
     fn open_original_conversation_dialog(
         &mut self, target: GlobalAgentPromptTarget, window: &mut Window, cx: &mut Context<Self>,
     ) {
+        let locale = self.settings_menu_locale;
         if window.has_active_dialog(cx)
             || self.global_agent_history_open
             || self.terminals.session_list_is_stale()
@@ -2123,7 +2126,7 @@ impl Workbench {
             }).unwrap_or_else(|| div().into_any_element());
             let cancel_owner = owner.clone();
             let close_owner = owner.clone();
-            dialog.title("Original provider conversation · read only")
+            dialog.title(tr(locale, "Original provider conversation · read only"))
                 .w(px(width))
                 .centered()
                 .close_button(true)
@@ -2144,6 +2147,7 @@ impl Workbench {
     fn render_original_conversation_dialog(
         &self, target: &GlobalAgentPromptTarget, ticket: u64, height: f32, cx: &mut Context<Self>,
     ) -> gpui::AnyElement {
+        let locale = self.settings_menu_locale;
         let current = self.original_conversation_dialog_is_current(target, ticket);
         let mut content = div().w_full().min_w_0().h(px(height)).min_h_0().flex().flex_col().gap_2();
         if current {
@@ -2156,16 +2160,16 @@ impl Workbench {
             let older_target = target.clone();
             let latest_target = target.clone();
             content = content
-                .child(div().text_xs().text_color(rgb(MUTED)).child(format!(
+                .child(div().text_xs().text_color(rgb(MUTED)).child(tr_message(locale, &format!(
                     "{} · Worktree {} · Tab {}", target.agent_type, target.workspace_id, target.tab_id
-                )))
-                .child(div().text_xs().text_color(rgb(MUTED)).child(self.global_agent_transcript_status.clone()))
+                ))))
+                .child(div().text_xs().text_color(rgb(MUTED)).child(tr_message(locale, &self.global_agent_transcript_status)))
                 .when(!live, |body| body.child(div().text_xs().text_color(rgb(MUTED)).child(
-                    "Live Agent identity is no longer confirmed. Existing read-only messages are retained; reload is disabled."
+                    tr(locale, "Live Agent identity is no longer confirmed. Existing read-only messages are retained; reload is disabled.")
                 )))
                 .child(div().w_full().flex().items_center().gap_2()
                     .child(native_components::compact_action(
-                        "global-agent-original-older", "Load older native messages",
+                        "global-agent-original-older", tr(locale, "Load older native messages"),
                         ready && self.global_agent_transcript_before.is_some(),
                     ).on_click(cx.listener(move |view, _, _, cx| {
                         if view.original_conversation_dialog_is_current(&older_target, ticket) {
@@ -2173,18 +2177,18 @@ impl Workbench {
                         }
                     })))
                     .child(native_components::compact_action(
-                        "global-agent-original-latest", "Latest page", ready,
+                        "global-agent-original-latest", tr(locale, "Latest page"), ready,
                     ).on_click(cx.listener(move |view, _, _, cx| {
                         if view.original_conversation_dialog_is_current(&latest_target, ticket) {
                             view.load_original_conversation(latest_target.clone(), false, cx);
                         }
                     })))
                     .child(div().flex_1())
-                    .child(div().text_xs().text_color(rgb(MUTED)).child(format!("{count} messages")))
+                    .child(div().text_xs().text_color(rgb(MUTED)).child(tr_message(locale, &format!("{count} messages"))))
                 )
                 .child(if count == 0 {
                     div().flex_1().min_h_0().flex().items_center().justify_center().text_sm().text_color(rgb(MUTED))
-                        .child(if self.global_agent_transcript_busy { "Loading…" } else { "No original user/assistant messages in this page" })
+                        .child(if self.global_agent_transcript_busy { tr(locale, "Loading…") } else { tr(locale, "No original user/assistant messages in this page") })
                         .into_any_element()
                 } else {
                     gpui::list(self.global_agent_transcript_list.clone(),
@@ -2198,14 +2202,14 @@ impl Workbench {
                             let Some(message) = view.global_agent_transcript_messages.get(index) else {
                                 return div().into_any_element();
                             };
-                            let role = if message.role == "user" { "You" } else { "Agent" };
+                            let role = if message.role == "user" { tr(locale, "You") } else { tr(locale, "Agent") };
                             let stable_index = origin.saturating_add(index as i64);
                             div().id(format!("global-agent-original-message:{ticket}:{stable_index}"))
                                 .w_full().min_w_0().pb_2()
                                 .child(div().w_full().min_w_0().px_2().py_2().rounded_md().bg(rgb(PANEL))
                                     .flex().flex_col().gap_1()
                                     .child(div().text_xs().text_color(rgb(MUTED)).child(
-                                        message.timestamp.as_deref().map_or_else(|| role.to_owned(), |time| format!("{role} · {time}"))
+                                        message.timestamp.as_deref().map_or_else(|| role.clone(), |time| format!("{role} · {time}"))
                                     ))
                                     .child(div().w_full().min_w_0().text_sm().child(message.text.clone())))
                                 .into_any_element()
@@ -2213,9 +2217,9 @@ impl Workbench {
                     ).flex_1().min_h_0().w_full().into_any_element()
                 });
         } else {
-            content = content.child(div().flex_1().text_sm().child("Original conversation changed or was closed. Select an Agent again."));
+            content = content.child(div().flex_1().text_sm().child(tr(locale, "Original conversation changed or was closed. Select an Agent again.")));
         }
-        content.child(native_components::compact_action("global-agent-original-close", "Close", true)
+        content.child(native_components::compact_action("global-agent-original-close", tr(locale, "Close"), true)
             .on_click(cx.listener(move |view, _, window, cx| {
                 if view.global_agent_transcript_dialog_ticket == ticket {
                     view.dismiss_original_conversation_dialog(ticket, cx);
@@ -2351,6 +2355,7 @@ impl Workbench {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        let locale = self.settings_menu_locale;
         if window.has_active_dialog(cx) || !self.global_agent_maximized || self.global_agent_history_open {
             return;
         }
@@ -2372,9 +2377,9 @@ impl Workbench {
             let close_owner = owner.clone();
             let close_target = target.clone();
             dialog.confirm()
-                .title(title)
-                .description(description)
-                .ok_text(if terminate { "Terminate session" } else { "Interrupt turn" })
+                .title(tr(locale, title))
+                .description(tr(locale, description))
+                .ok_text(if terminate { tr(locale, "Terminate session") } else { tr(locale, "Interrupt turn") })
                 .ok_variant(gpui_kit::component::button::ButtonVariant::Danger)
                 .on_ok(move |_, _, cx| {
                     let _ = confirm_owner.update(cx, |view, cx| {
@@ -2402,6 +2407,7 @@ impl Workbench {
         target: GlobalAgentPromptTarget,
     ) -> impl Fn(gpui_kit::component::menu::PopupMenu, &mut Window, &mut Context<gpui_kit::component::menu::PopupMenu>) -> gpui_kit::component::menu::PopupMenu + 'static {
         move |mut menu, _, cx| {
+            let locale = ui_locale(cx);
             let Some(entity) = owner.upgrade() else { return menu; };
             let view = entity.read(cx);
             let key = (target.handle.clone(), target.workspace_id.clone(), target.tab_id.clone());
@@ -2416,7 +2422,7 @@ impl Workbench {
                 let receipt_owner = owner.clone();
                 let receipt_target = target.clone();
                 let receipt_key = key.clone();
-                menu = menu.item(PopupMenuItem::new(if unread { "Mark as read" } else { "Mark as unread" })
+                menu = menu.item(PopupMenuItem::new(if unread { tr(locale, "Mark as read") } else { tr(locale, "Mark as unread") })
                     .disabled(!live)
                     .on_click(move |_, _, cx| {
                         let _ = receipt_owner.update(cx, |view, cx| {
@@ -2441,7 +2447,7 @@ impl Workbench {
             if matches!(target.agent_type.as_str(), "claude" | "codex") {
                 let original_owner = owner.clone();
                 let original_target = target.clone();
-                menu = menu.item(PopupMenuItem::new("Original conversation · read only")
+                menu = menu.item(PopupMenuItem::new(tr(locale, "Original conversation · read only"))
                     .disabled(!live || view.global_agent_transcript_busy)
                     .on_click(move |_, window, cx| {
                         let owner = original_owner.clone();
@@ -2456,7 +2462,7 @@ impl Workbench {
             }
             let hide_owner = owner.clone();
             let hide_target = target.clone();
-            menu = menu.item(PopupMenuItem::new(if hidden { "Show" } else { "Hide" })
+            menu = menu.item(PopupMenuItem::new(if hidden { tr(locale, "Show") } else { tr(locale, "Hide") })
                 .disabled(!live)
                 .on_click(move |_, _, cx| {
                     let _ = hide_owner.update(cx, |view, cx| {
@@ -2485,7 +2491,7 @@ impl Workbench {
             for (terminate, label) in [(false, "Interrupt turn…"), (true, "Terminate session…")] {
                 let action_owner = owner.clone();
                 let action_target = target.clone();
-                menu = menu.item(PopupMenuItem::new(label)
+                menu = menu.item(PopupMenuItem::new(tr(locale, label))
                     .disabled(!live || busy)
                     .on_click(move |_, window, cx| {
                         let owner = action_owner.clone();
@@ -2977,16 +2983,16 @@ struct DashboardCardLayout {
 }
 
 impl DashboardCardLayout {
-    fn from_session(session: &TerminalSession, expanded: bool) -> Self {
+    fn from_session(locale: UiLocale, session: &TerminalSession, expanded: bool) -> Self {
         let context = session.agent_context.as_ref();
         let goal = context.map(|c| c.goal.trim()).filter(|s| !s.is_empty())
-            .unwrap_or("No overall goal reported");
+            .map_or_else(|| tr(locale, "No overall goal reported"), str::to_owned);
         let progress = context.map(|c| c.progress.trim()).filter(|s| !s.is_empty())
-            .unwrap_or("No progress report");
+            .map_or_else(|| tr(locale, "No progress report"), str::to_owned);
         let timeline = context.map(|c| c.timeline.as_slice()).unwrap_or_default();
         Self {
-            goal: dashboard_card_preview(goal, 360, 6),
-            progress: dashboard_card_preview(progress, 520, 8),
+            goal: dashboard_card_preview(&goal, 360, 6),
+            progress: dashboard_card_preview(&progress, 520, 8),
             has_timeline: !timeline.is_empty(),
             expanded_timeline: (expanded && !timeline.is_empty()).then(|| {
                 timeline.iter().take(16).map(|event| (
@@ -3007,7 +3013,7 @@ impl DashboardLaneBoard {
         Self { lanes: std::array::from_fn(|_| MeasuredLane::new()), filters: None }
     }
 
-    fn reconcile(&mut self, sessions: &[&TerminalSession], filters: (String, bool, bool),
+    fn reconcile(&mut self, locale: UiLocale, sessions: &[&TerminalSession], filters: (String, bool, bool),
         expanded: Option<&GlobalAgentPromptTarget>) {
         let reset = self.filters.as_ref() != Some(&filters);
         self.filters = Some(filters);
@@ -3017,7 +3023,7 @@ impl DashboardLaneBoard {
                 session.agent_state, session.interrupted,
             ).0;
             let key = GlobalAgentPromptTarget::from_session(session);
-            let layout = DashboardCardLayout::from_session(session, expanded == Some(&key));
+            let layout = DashboardCardLayout::from_session(locale, session, expanded == Some(&key));
             rows[usize::from(rank)].push(LaneRow { key, layout });
         }
         for (lane, next) in self.lanes.iter_mut().zip(rows) {

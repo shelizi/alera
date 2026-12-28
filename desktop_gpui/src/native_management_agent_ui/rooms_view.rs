@@ -667,7 +667,7 @@ impl NativeManagementPanel {
                     .child(
                         round_button(
                             "management-room-send",
-                            self.t(if stops { "Stop Agent" } else { "Send" }),
+                            chat_text(self.locale, if stops { "Stop Agent" } else { "Send" }),
                             stops,
                             enabled,
                         )

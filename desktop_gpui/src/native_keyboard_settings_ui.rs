@@ -613,7 +613,7 @@ impl Workbench {
         }
         if self.keyboard_recording.is_none() {
             if let Some(error) = self.keyboard_recording_error.as_ref() {
-                page = page.child(setting_note(error.clone()).text_color(rgb(AGENT_BLOCKED)));
+                page = page.child(setting_note(tr_message(locale, &error)).text_color(rgb(AGENT_BLOCKED)));
             }
         }
         if rows.is_empty() && native.is_empty() {

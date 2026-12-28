@@ -105,7 +105,7 @@ impl Workbench {
         )
             .child(native_settings_row::setting_note(tr(locale, "The number of days can be changed in Alera Classic.")))
             .when(!self.archive_sweep_ui.status.is_empty(), |row| row.child(
-                native_settings_row::setting_note(tr(locale, &self.archive_sweep_ui.status))))
+                native_settings_row::setting_note(tr_message(locale, &self.archive_sweep_ui.status))))
             .into_any_element()
     }
 }

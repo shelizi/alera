@@ -26,6 +26,7 @@ import 'package:alera/src/features/workbench/application/workspace_activity_cont
 import 'package:alera/src/features/workbench/application/workspace_activity_repository.dart';
 import 'package:alera/src/features/workbench/application/workspace_file_service.dart';
 import 'package:alera/src/features/workbench/application/workspace_graph_repository.dart';
+import 'package:alera/src/features/workbench/application/workspace_operation_progress_controller.dart';
 import 'package:alera/src/features/workbench/application/workspace_search_service.dart';
 import 'package:alera/src/features/workbench/application/workspace_service.dart';
 import 'package:alera/src/features/workbench/application/workspace_tab_service.dart';
@@ -163,6 +164,15 @@ List<WorkbenchSidebarRow> workbenchSidebarRows(Ref ref) {
     acknowledgedCompletions: ref.watch(
       workbenchTabCompletionAcknowledgementsControllerProvider,
     ),
+    leavingWorkspaceIds: ref
+        .watch(
+          // A joined text compares by value, so a new step rebuilds no rows.
+          workspaceOperationProgressControllerProvider.select(
+            (progress) => (progress.keys.toList()..sort()).join('\n'),
+          ),
+        )
+        .split('\n')
+        .toSet(),
   );
 }
 

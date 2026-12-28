@@ -11,6 +11,7 @@ impl Workbench {
         active_sidebar_session: Option<(String, String, String)>,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
+        let locale = self.settings_menu_locale;
         let agent_ui_locale = self.settings_menu_locale;
         let show_recent_workspaces = self.show_recent_workspaces;
         let sidebar_search_input = self.sidebar_search_input.clone();
@@ -141,7 +142,6 @@ impl Workbench {
         let worktree_create_input = self.worktree_create_input.clone();
         let worktree_create_root = self.worktree_create_root.clone();
         let worktree_create_from_existing = self.worktree_create_from_existing;
-        let worktree_delete_pending = self.worktree_delete_pending.clone();
 
         let show_agent_tab_titles = self.settings_extra_values
             .get("agents.showTabTitlesInSidebar")
@@ -229,21 +229,21 @@ impl Workbench {
                     .child(div().font_weight(gpui::FontWeight::SEMIBOLD).text_sm().child(tr(self.settings_menu_locale, "Projects")))
                     .child(div().flex_1())
                     .child(icon_button("projects-go-back", UiIcon::ChevronLeft,
-                        "Go Back", false)
+                        tr(locale, "Go Back"), false)
                         .disabled(self.sidebar_back.is_empty())
                         .on_click(cx.listener(|view, _, _, cx| view.navigate_sidebar_history(false, cx))))
                     .child(icon_button("projects-go-forward", UiIcon::ChevronRight,
-                        "Go Forward", false)
+                        tr(locale, "Go Forward"), false)
                         .disabled(self.sidebar_forward.is_empty())
                         .on_click(cx.listener(|view, _, _, cx| view.navigate_sidebar_history(true, cx))))
                     .child(icon_button("projects-view-options", UiIcon::Sliders,
-                        "View Options", sidebar_filtered || sidebar_sort_active)
+                        tr(locale, "View Options"), sidebar_filtered || sidebar_sort_active)
                         .on_click(cx.listener(|view, _, window, cx| {
                             view.open_sidebar_view_options(window, cx);
                         })))
                     .child(icon_button("projects-collapse-all",
                         if sidebar_all_projects_collapsed { UiIcon::ExpandAll } else { UiIcon::CollapseAll },
-                        if sidebar_all_projects_collapsed { "Expand All" } else { "Collapse All" }, false)
+                        if sidebar_all_projects_collapsed { tr(locale, "Expand All") } else { tr(locale, "Collapse All") }, false)
                         .on_click(cx.listener(move |view, _, _, cx| {
                             // Searching auto-expands without mutating the user's
                             // manual collapse state, matching Classic.
@@ -260,7 +260,7 @@ impl Workbench {
                             cx.notify();
                         })))
                     .child(icon_button("projects-new-workspace", UiIcon::Add,
-                        if sidebar_has_git_projects { "New Workspace" } else { "Add a Git Project First" }, false)
+                        if sidebar_has_git_projects { tr(locale, "New Workspace") } else { tr(locale, "Add a Git Project First") }, false)
                         .disabled(!sidebar_has_git_projects || self.worktree_busy)
                         .on_click(cx.listener(move |view, _, window, cx| {
                             view.open_new_sidebar_workspace(sidebar_git_project.clone(), window, cx);
@@ -284,7 +284,7 @@ impl Workbench {
                                 div()
                                     .text_xs()
                                     .text_color(rgb(MUTED))
-                                    .child("Classic unavailable"),
+                                    .child(tr(locale, "Classic unavailable")),
                             )
                             .child(
                                 div()
@@ -292,7 +292,7 @@ impl Workbench {
                                     .items_center()
                                     .gap_2()
                                     .child(
-                                        native_components::compact_action("project-catalog-details", "Details", true)
+                                        native_components::compact_action("project-catalog-details", tr(locale, "Details"), true)
                                             .on_click(cx.listener(move |this, _, _, cx| {
                                                 this.model.set_status(format!(
                                                     "Classic catalog query failed: {error}"
@@ -304,7 +304,7 @@ impl Workbench {
                                         icon_button(
                                             "project-catalog-inline-retry",
                                             UiIcon::Refresh,
-                                            "Retry Classic catalog synchronization",
+                                            tr(locale, "Retry Classic catalog synchronization"),
                                             project_tree_loading,
                                         )
                                         .on_click(cx.listener(|this, _, _, cx| {
@@ -318,13 +318,13 @@ impl Workbench {
                     })
                     .child(if let Some(input) = sidebar_rename_input {
                         div().flex().flex_col().gap_1().p_2()
-                            .child(div().text_xs().text_color(rgb(MUTED)).child("Rename Classic project / Workspace"))
+                            .child(div().text_xs().text_color(rgb(MUTED)).child(tr(locale, "Rename Classic project / Workspace")))
                             .child(input)
                             .child(div().flex().gap_3()
-                                .child(native_components::action_button("sidebar-rename-confirm", "Save display name", true, false)
+                                .child(native_components::action_button("sidebar-rename-confirm", tr(locale, "Save display name"), true, false)
                                     .disabled(worktree_busy).loading(worktree_busy)
                                     .on_click(cx.listener(|this, _, _, cx| this.submit_sidebar_rename(cx))))
-                                .child(native_components::compact_action("sidebar-rename-cancel", "Cancel", !worktree_busy)
+                                .child(native_components::compact_action("sidebar-rename-cancel", tr(locale, "Cancel"), !worktree_busy)
                                     .on_click(cx.listener(|this, _, _, cx| {
                                         this.sidebar_rename_target = None;
                                         this.sidebar_rename_input = None;
@@ -336,13 +336,13 @@ impl Workbench {
                     })
                     .child(if let Some(input) = sidebar_create_input {
                         div().flex().flex_col().gap_1().p_2()
-                            .child(div().text_xs().text_color(rgb(MUTED)).child("New Classic tag / workspace section"))
+                            .child(div().text_xs().text_color(rgb(MUTED)).child(tr(locale, "New Classic tag / workspace section")))
                             .child(input)
                             .child(div().flex().gap_3()
-                                .child(native_components::action_button("sidebar-create-confirm", "Create", true, false)
+                                .child(native_components::action_button("sidebar-create-confirm", tr(locale, "Create"), true, false)
                                     .disabled(worktree_busy).loading(worktree_busy)
                                     .on_click(cx.listener(|this, _, _, cx| this.submit_sidebar_create(cx))))
-                                .child(native_components::compact_action("sidebar-create-cancel", "Cancel", !worktree_busy)
+                                .child(native_components::compact_action("sidebar-create-cancel", tr(locale, "Cancel"), !worktree_busy)
                                     .on_click(cx.listener(|this, _, _, cx| {
                                         this.sidebar_create_target = None;
                                         this.sidebar_create_input = None;
@@ -359,7 +359,7 @@ impl Workbench {
                             .py_3()
                             .text_sm()
                             .text_color(rgb(MUTED))
-                            .child("No matching projects or worktrees")
+                            .child(tr(locale, "No matching projects or worktrees"))
                             .into_any_element()
                     } else {
                         div().h(px(0.0)).into_any_element()
@@ -398,7 +398,10 @@ impl Workbench {
                                             || self.expanded_sidebar_folds.contains(&(group.root.clone(), fold)),
                                         |row| {
                                             let registered = sidebar_catalog_index.workspaces_at(&row.entry.path);
-                                            if registered.first().is_some_and(|workspace| workspace.is_archived) {
+                                            // Its progress or failure must stay in sight.
+                                            if self.worktree_progress.contains_key(&row.entry.path) {
+                                                SidebarRowState::Active
+                                            } else if registered.first().is_some_and(|workspace| workspace.is_archived) {
                                                 SidebarRowState::Archived
                                             } else if !sidebar_terminals_known
                                                 || row.entry.is_primary
@@ -559,7 +562,7 @@ impl Workbench {
                                                     cx.notify();
                                                 }))
                                                 .when(git_project, |row| row.child(icon_button(("project-create-worktree", index), UiIcon::Add,
-                                                    "New Workspace in This Project", false)
+                                                    tr(locale, "New Workspace in This Project"), false)
                                                     .on_click(cx.listener(move |view, _, window, cx| {
                                                         cx.stop_propagation();
                                                         view.open_new_sidebar_workspace(Some(project_create_root.clone()), window, cx);
@@ -604,7 +607,6 @@ impl Workbench {
                                                 let children_collapsed = !sidebar_search_active
                                                     && this.collapsed_worktree_paths.contains(&target);
                                                 let menu_catalog = sidebar_menu_catalog.clone();
-                                                let menu_confirmation = sidebar_pending_action.clone();
                                                 let metadata = workspace_metadata_by_path.get(&target);
                                                 let workspace_drop_id = metadata.map(|workspace| workspace.id.clone());
                                                 let workspace_drag_id = workspace_drop_id.clone().unwrap_or_default();
@@ -613,10 +615,11 @@ impl Workbench {
                                                 let workspace_drop_visible = visible_worktree_ids.clone();
                                                 let workspace_pinned = metadata.is_some_and(|workspace| workspace.is_pinned);
                                                 let workspace_archived = metadata.is_some_and(|workspace| workspace.is_archived);
-                                                let pr_badge = (!workspace_archived).then(|| this.render_workspace_pull_request_badge(&target, entry.branch.as_deref())).flatten();
+                                                let progress = this.render_worktree_progress(&target, agent_ui_locale);
+                                                let pr_badge = (!workspace_archived && progress.is_none()).then(|| this.render_workspace_pull_request_badge(&target, entry.branch.as_deref())).flatten();
                                                 let label = metadata.map(|workspace| workspace.name.clone())
                                                     .unwrap_or_else(|| entry.branch.unwrap_or_else(|| {
-                                                        if entry.detached { "Detached HEAD".into() } else { "Unnamed".into() }
+                                                        if entry.detached { "Detached HEAD".into() } else { tr(agent_ui_locale, "Unnamed") }
                                                     }));
                                                 let workspace_drag_caption = label.clone();
                                                 let workspace_hold_key = format!("workspace:{workspace_drag_id}");
@@ -673,6 +676,7 @@ impl Workbench {
                                                             )
                                                             .child(label))
                                                         .children(pr_badge)
+                                                        .children(progress)
                                                         .when(workspace_pinned, |row| row.child(icon(UiIcon::Pin, 12.0, MUTED)))
                                                         .child(icon(if is_primary_workspace { UiIcon::Folder } else { UiIcon::Branch }, 12.0, MUTED)),
                                                 )
@@ -688,7 +692,7 @@ impl Workbench {
                                                 .when(*has_children && !sidebar_search_active, |row| row.child(
                                                     icon_button(("workspace-toggle-children", index * 128 + child_index),
                                                         if children_collapsed { UiIcon::ChevronRight } else { UiIcon::ChevronDown },
-                                                        "Expand or Collapse Child Worktrees", false)
+                                                        tr(locale, "Expand or Collapse Child Worktrees"), false)
                                                         .on_click(cx.listener(move |view, _, _, cx| {
                                                             if !view.collapsed_worktree_paths.remove(&fold_path) {
                                                                 view.collapsed_worktree_paths.insert(fold_path.clone());
@@ -734,7 +738,7 @@ impl Workbench {
                                                 ))
                                                 .context_menu(Self::sidebar_workspace_context_menu(
                                                     cx.entity().downgrade(), menu_root, menu_path,
-                                                    metadata.cloned(), menu_catalog, menu_confirmation,
+                                                    metadata.cloned(), menu_catalog,
                                                     is_primary_workspace, active,
                                                 )).into_any_element()
                                             }
@@ -772,7 +776,7 @@ impl Workbench {
                                                 let agent_tooltip = if done_unread {
                                                     format!("{} · {}", provider_name, tr(agent_ui_locale, "Done (Unread)"))
                                                 } else { visual_state.map(|state| state.tooltip(&agent_type, agent_ui_locale))
-                                                    .unwrap_or_else(|| format!("Open {provider_name}")) };
+                                                    .unwrap_or_else(|| tr_message(agent_ui_locale, &format!("Open {provider_name}"))) };
                                                 let mut agent_tooltip = task.tooltip(&agent_tooltip, agent_ui_locale);
                                                 if let Some(status) = host_title.and_then(|snapshot| snapshot.title_generation.as_ref()).and_then(|generation| generation.status_label()) {
                                                     agent_tooltip.push_str(&format!("\n{}", tr(agent_ui_locale, status)));
@@ -852,7 +856,7 @@ impl Workbench {
                                                 let error = format!("Git unavailable: {}", groups[group].1.error.as_deref().unwrap_or_default());
                                                 div().id(("project-tree-error", group)).w_full().min_w_0().h(px(height))
                                                     .px_2().flex().items_center().text_xs().text_color(rgb(MUTED))
-                                                    .child(div().min_w_0().truncate().child(error.clone()))
+                                                    .child(div().min_w_0().truncate().child(tr_message(locale, &error)))
                                                     .tooltip(move |window, cx| {
                                                         native_agent_context_ui::build_agent_tooltip(error.clone(), window, cx)
                                                     }).into_any_element()
@@ -880,17 +884,17 @@ impl Workbench {
                         div()
                             .font_weight(gpui::FontWeight::BOLD)
                             .text_sm()
-                            .child("Saved projects"),
+                            .child(tr(locale, "Saved projects")),
                     )
                     .child(div().flex().items_center().gap_1()
                         .child(icon_button("project-management-recent", UiIcon::History,
-                            "Show recent workspaces", show_recent_workspaces)
+                            tr(locale, "Show recent workspaces"), show_recent_workspaces)
                             .on_click(cx.listener(|view, _, _, cx| {
                                 view.show_recent_workspaces = !view.show_recent_workspaces;
                                 cx.notify();
                             })))
                         .child(icon_button("project-pin-current", UiIcon::Check,
-                            "Save / pin the current project", false)
+                            tr(locale, "Save / pin the current project"), false)
                             .on_click(cx.listener(|view, _, _, cx| {
                                 view.pin_current_project(cx);
                             })))),
@@ -924,7 +928,7 @@ impl Workbench {
                                     })),
                             )
                             .child(
-                                sidebar_icon_button(("saved-project-unpin", index), UiIcon::Close, "Unpin project", false)
+                                sidebar_icon_button(("saved-project-unpin", index), UiIcon::Close, tr(locale, "Unpin project"), false)
                                     .on_click(cx.listener(move |this, _, _, cx| {
                                         this.unpin_project(&unpin_path, cx);
                                     })),
@@ -962,20 +966,20 @@ impl Workbench {
                     .flex()
                     .justify_between()
                     .items_center()
-                    .child(div().font_weight(gpui::FontWeight::BOLD).text_sm().child("Git Worktrees"))
+                    .child(div().font_weight(gpui::FontWeight::BOLD).text_sm().child(tr(locale, "Git Worktrees")))
                     .child(
                         div()
                             .flex()
                             .gap_2()
                             .child(
-                                sidebar_icon_button("worktree-refresh", UiIcon::Refresh, "Refresh worktrees", false)
+                                sidebar_icon_button("worktree-refresh", UiIcon::Refresh, tr(locale, "Refresh worktrees"), false)
                                     .disabled(worktree_loading || worktree_busy).loading(worktree_loading)
                                     .on_click(cx.listener(|this, _, _, cx| {
                                         this.refresh_worktrees(cx);
                                     })),
                             )
                             .child(
-                                native_components::choice_button("worktree-add-toggle", "+ New", worktree_create_input.is_some(),
+                                native_components::choice_button("worktree-add-toggle", tr(locale, "+ New"), worktree_create_input.is_some(),
                                     !worktree_busy && !self.mcp_workspace_create_busy)
                                     .on_click(cx.listener(|this, _, _, cx| {
                                         this.toggle_worktree_creator(cx);
@@ -990,14 +994,14 @@ impl Workbench {
                     .flex_col()
                     .gap_1()
                     .child(div().text_xs().text_color(rgb(MUTED))
-                        .child(format!("Project: {}", worktree_create_root.as_deref()
-                            .unwrap_or(workspace_root.as_path()).display())))
+                        .child(tr_message(locale, &format!("Project: {}", worktree_create_root.as_deref()
+                            .unwrap_or(workspace_root.as_path()).display()))))
                     .child(input)
                     .child(
                         ButtonGroup::new("worktree-create-branch-mode").small().outline()
                             .disabled(worktree_busy || self.mcp_workspace_create_busy)
-                            .child(Button::new("worktree-new-branch").label("New branch").selected(!worktree_create_from_existing))
-                            .child(Button::new("worktree-existing-branch").label("Existing branch").selected(worktree_create_from_existing))
+                            .child(Button::new("worktree-new-branch").label(tr(locale, "New branch")).selected(!worktree_create_from_existing))
+                            .child(Button::new("worktree-existing-branch").label(tr(locale, "Existing branch")).selected(worktree_create_from_existing))
                             .on_click(cx.listener(|this, selected: &Vec<usize>, _, cx| {
                                 if this.worktree_busy || this.mcp_workspace_create_busy { return; }
                                 match selected.as_slice() {
@@ -1011,7 +1015,7 @@ impl Workbench {
                     .child(
                         native_components::action_button(
                             "worktree-create-confirm",
-                            if worktree_create_from_existing { "Checkout existing branch into Worktree" } else { "Create branch + Worktree" },
+                            if worktree_create_from_existing { tr(locale, "Checkout existing branch into Worktree") } else { tr(locale, "Create branch + Worktree") },
                             true, false,
                         ).loading(worktree_busy).disabled(worktree_busy || self.mcp_workspace_create_busy)
                             .on_click(cx.listener(|this, _, _, cx| {
@@ -1032,9 +1036,9 @@ impl Workbench {
                         let open_path = target.clone();
                         let remove_path = target.clone();
                         let is_active = workspace_root == target;
-                        let removing = self.worktree_removals.contains(&target);
+                        let removing = self.worktree_operation_running(&target);
+                        let progress = self.render_worktree_progress(&target, locale);
                         let removable = !entry.is_primary && !entry.locked && !entry.prunable && !is_active;
-                        let is_confirm = worktree_delete_pending.as_deref() == Some(target.as_path());
                         let label = entry.branch.unwrap_or_else(|| {
                             if entry.detached { "Detached HEAD".into() } else { "(unnamed)".into() }
                         });
@@ -1062,19 +1066,20 @@ impl Workbench {
                                     .child(if removable {
                                         native_components::action_button(
                                             ("worktree-remove", index),
-                                            if removing { "Removing..." } else if is_confirm { "Confirm" } else { "Remove" },
-                                            false, is_confirm,
-                                        ).disabled(removing || worktree_busy || self.mcp_workspace_create_busy)
-                                            .on_click(cx.listener(move |this, _, _, cx| {
-                                                this.remove_worktree(remove_path.clone(), cx);
+                                            if removing { tr(locale, "Removing...") } else { tr(locale, "Remove") },
+                                            false, false,
+                                        ).loading(removing).disabled(removing || worktree_busy || self.mcp_workspace_create_busy)
+                                            .on_click(cx.listener(move |this, _, window, cx| {
+                                                this.remove_worktree(remove_path.clone(), window, cx);
                                             }))
                                             .into_any_element()
                                     } else {
                                         div().text_xs().text_color(rgb(MUTED))
-                                            .child(if entry.is_primary { "Main" } else if is_active { "Active" } else { "Locked" })
+                                            .child(if entry.is_primary { tr(locale, "Main") } else if is_active { tr(locale, "Active") } else { tr(locale, "Locked") })
                                             .into_any_element()
                                     }),
                             )
+                            .children(progress)
                             .child(div().text_xs().text_color(rgb(MUTED)).child(target.display().to_string()))
                     })),
             )
@@ -1082,7 +1087,7 @@ impl Workbench {
                 div()
                     .text_xs()
                     .text_color(rgb(MUTED))
-                    .child(format!("Worktrees: {error}"))
+                    .child(tr_message(locale, &format!("Worktrees: {error}")))
                     .into_any_element()
             } else {
                 div().h(px(0.0)).into_any_element()

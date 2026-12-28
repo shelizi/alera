@@ -1,6 +1,7 @@
 import 'package:alera/src/features/projects/domain/project.dart';
 import 'package:alera/src/features/workbench/application/workspace_service.dart';
 import 'package:alera/src/features/workbench/domain/workspace.dart';
+import 'package:alera/src/features/workbench/domain/workspace_branch_removal.dart';
 import 'package:alera/src/features/workbench/domain/workspace_creation_result.dart';
 import 'package:alera/src/features/workbench/domain/workspace_storage_impact.dart';
 import 'package:alera/src/platform/runtime_host/protocol/terminal_host_protocol.dart';
@@ -12,7 +13,19 @@ const Duration _managedWorkspaceSwitchBranchTimeout = Duration(minutes: 2);
 class RuntimeManagedWorkspaceClient(
   final RuntimeHostClient _client, {
   final Future<void> Function()? beforeAccess,
-}) implements ManagedWorkspaceRuntime, WorkspaceStorageRuntime {
+}) implements
+    ManagedWorkspaceRuntime,
+    WorkspaceStorageRuntime,
+    WorkspaceBranchRemovalRuntime {
+  @override
+  Future<bool> supportsBranchRemoval() async {
+    await _ensureReady();
+    final status = _asMap(await _client.runtimeRequest('status.get'));
+    final capabilities = status['runtimeCapabilities'];
+    return capabilities is List &&
+        capabilities.contains(workspaceRemovalBranchChoiceCapability);
+  }
+
   @override
   Future<WorkspaceStorageImpact> storageImpact({
     required String workspaceId,
@@ -91,27 +104,40 @@ class RuntimeManagedWorkspaceClient(
   @override
   Future<void> removeWorkspace({
     required Workspace workspace,
-    bool? deleteBranch,
     String? activeWorkspaceId,
     bool allowExternalWorktreeRemoval = false,
+    WorkspaceBranchRemoval? branchRemoval,
   }) async {
     await _ensureReady();
     final request = <String, Object?>{
       'id': workspace.id,
       'closeSessions': true,
+      // The runtime host enforces both rules by itself. A host from before that
+      // still needs to be asked, and knows no clean check for external paths.
+      'deleteBranch': false,
+      if (!allowExternalWorktreeRemoval) 'expectedCleanPath': workspace.path,
       if (allowExternalWorktreeRemoval) 'allowExternalWorktreeRemoval': true,
+      if (branchRemoval != null) ...<String, Object?>{
+        'removeBranch': true,
+        'confirmedUnmergedTip': branchRemoval.confirmedUnmergedTip,
+      },
     };
     if (activeWorkspaceId != null) {
       request['activeWorkspaceId'] = activeWorkspaceId;
     }
-    if (deleteBranch != null) {
-      request['deleteBranch'] = deleteBranch;
+    try {
+      await _client.runtimeRequest(
+        'workspace.removeManaged',
+        request,
+        _managedWorkspaceRemoveTimeout,
+      );
+    } on TerminalHostConflictException catch (error) {
+      throw WorkspaceBranchNotMergedException.fromConflict(
+            error.code,
+            error.details,
+          ) ??
+          error;
     }
-    await _client.runtimeRequest(
-      'workspace.removeManaged',
-      request,
-      _managedWorkspaceRemoveTimeout,
-    );
   }
 
   Future<void> _ensureReady() async {

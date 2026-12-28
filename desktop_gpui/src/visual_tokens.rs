@@ -653,7 +653,7 @@ mod tests {
             "view.submit_sidebar_rename(cx)",
             "view.create_worktree_in_window(window, cx)",
             "SidebarWorkspaceAction::Remove",
-            "SidebarWorkspaceAction::Sleep",
+            "SidebarModalAction::Sleep",
             "SidebarWorkspaceAction::DeleteTag",
             "SidebarWorkspaceAction::DeleteSection",
         ] {

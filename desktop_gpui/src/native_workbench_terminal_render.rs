@@ -281,7 +281,7 @@ impl Workbench {
                 .child(nav("transcript-newer", tr(locale, "Next page"), TranscriptPageMove::Newer, page.end < page.retained_bytes))
                 .child(nav("transcript-latest", tr(locale, "Latest output"), TranscriptPageMove::Latest, !page.following_latest))
                 .child(div().min_w_0().child(details))
-                .when(dropped > 0, |row| row.child(div().min_w_0().child(format!("{}: {:.0} KiB", tr(locale, "Earlier output discarded"), dropped as f64 / 1024.)))))
+                .when(dropped > 0, |row| row.child(div().min_w_0().child(tr_message(locale, &format!("{}: {:.0} KiB", tr(locale, "Earlier output discarded"), dropped as f64 / 1024.))))))
             .child(div().id(("transcript-page-scroll", if page.following_latest { u64::MAX } else { page.discarded_bytes + page.start as u64 }))
                 .flex_1().min_h_0().min_w_0().overflow_x_scroll().overflow_y_scroll()
                 .child(if page.text.is_empty() {

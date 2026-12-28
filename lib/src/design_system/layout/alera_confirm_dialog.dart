@@ -17,6 +17,9 @@ class const AleraConfirmDialog({
   final String cancelLabel = 'Cancel',
   final bool destructive = false,
   final bool confirmEnabled = true,
+
+  /// A choice between the message and the actions, such as a checkbox.
+  final Widget? option,
 }) extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
@@ -37,12 +40,21 @@ class const AleraConfirmDialog({
           children: <Widget>[
             Text(context.tr(title), style: theme.textTheme.titleMedium),
             const SizedBox(height: AleraTokens.space12),
-            Text(
-              context.tr(message),
-              style: theme.textTheme.bodyMedium?.copyWith(
-                color: AleraTokens.foregroundMuted,
+            // A long explanation scrolls; the actions stay reachable.
+            Flexible(
+              child: SingleChildScrollView(
+                child: Text(
+                  context.tr(message),
+                  style: theme.textTheme.bodyMedium?.copyWith(
+                    color: AleraTokens.foregroundMuted,
+                  ),
+                ),
               ),
             ),
+            if (option case final option?) ...<Widget>[
+              const SizedBox(height: AleraTokens.space12),
+              option,
+            ],
             const SizedBox(height: AleraTokens.space20),
             Row(
               children: <Widget>[

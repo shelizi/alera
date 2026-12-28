@@ -110,10 +110,14 @@ fn translate_status(locale: alera_gpui_desktop::native_i18n::UiLocale, message: 
             });
         }
     }
-    match message.split_once(": ") {
-        Some((prefix, detail)) => format!("{}: {}", tr(locale, prefix), tr(locale, detail)),
-        None => translated,
+    // A result can be followed by a note about what came after it.
+    for (at, _) in message.match_indices("; ") {
+        let note = tr_message(locale, &message[at..]);
+        if note != message[at..] {
+            return translate_status(locale, &message[..at]) + &note;
+        }
     }
+    tr_message(locale, message)
 }
 
 /// Branch action results carry names in the middle of the sentence. Names
@@ -225,7 +229,9 @@ mod tests {
         let message = "Renamed local branch feat/a to feat/b; upstream and remote branches unchanged";
         let translated = translate_status(UiLocale::TraditionalChinese, message);
         assert!(translated.contains("feat/a") && translated.contains("feat/b") && !translated.contains("Renamed"));
+        let followed = translate_status(UiLocale::TraditionalChinese, &format!("{message}; shared favorite renamed"));
+        assert!(followed.starts_with(&translated) && !followed.contains("favorite"), "{followed}");
         assert_eq!(translate_status(UiLocale::English, message), message);
-        assert_eq!(translate_status(UiLocale::TraditionalChinese, "Switched to branch a b"), "Switched to branch a b");
+        assert_eq!(translate_status(UiLocale::TraditionalChinese, "Switched to branch a b"), "已切換到分支 a b");
     }
 }

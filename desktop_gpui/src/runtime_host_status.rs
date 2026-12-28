@@ -98,9 +98,10 @@ pub enum HostStartup {
 
 impl HostStartup {
     /// True when the Host has to be started now. An unclear status, such as a
-    /// slow answer, is no proof that there is none.
-    pub fn take(&mut self, snapshot: &RuntimeHostSnapshot) -> bool {
-        if snapshot.error.is_some() && !snapshot.running {
+    /// slow answer, is no proof that there is none. While the user quits, none
+    /// is started either, because the quit may be what stopped it.
+    pub fn take(&mut self, snapshot: &RuntimeHostSnapshot, quitting: bool) -> bool {
+        if quitting || (snapshot.error.is_some() && !snapshot.running) {
             return false;
         }
         std::mem::take(self) == Self::Wanted && !snapshot.running
@@ -419,14 +420,16 @@ mod tests {
         let stopped = RuntimeHostSnapshot::default();
         let unclear = RuntimeHostSnapshot { error: Some("x".into()), ..Default::default() };
         let mut startup = HostStartup::Wanted;
-        assert!(!startup.take(&unclear));
-        assert!(startup.take(&stopped));
-        assert!(!startup.take(&stopped));
+        assert!(!startup.take(&unclear, false));
+        // The user quits before it was started, then stays after all.
+        assert!(!startup.take(&stopped, true));
+        assert!(startup.take(&stopped, false));
+        assert!(!startup.take(&stopped, false));
         let mut startup = HostStartup::Wanted;
-        assert!(!startup.take(&running("0.91.2", "0.91.2")));
+        assert!(!startup.take(&running("0.91.2", "0.91.2"), false));
         // The user stopped it, or it ended by itself.
-        assert!(!startup.take(&stopped));
-        assert!(!HostStartup::default().take(&stopped));
+        assert!(!startup.take(&stopped, false));
+        assert!(!HostStartup::default().take(&stopped, false));
     }
 
     #[test]

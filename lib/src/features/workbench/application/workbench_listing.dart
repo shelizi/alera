@@ -31,6 +31,10 @@ List<WorkbenchSidebarRow> buildSidebarRows(
   Map<String, TerminalAgentIdentity> agentIdentities = const {},
   Map<String, DateTime> lastActivityByWorkspaceId = const <String, DateTime>{},
   Map<String, DateTime> acknowledgedCompletions = const <String, DateTime>{},
+
+  /// Being removed or put to sleep, or stopped with a failure. They stay out
+  /// of Not Active, so their progress stays in sight.
+  Set<String> leavingWorkspaceIds = const <String>{},
   DateTime? now,
   WorkspaceAgentRunProjectionCache? agentRunCache,
 }) {
@@ -41,6 +45,7 @@ List<WorkbenchSidebarRow> buildSidebarRows(
     agentIdentities: agentIdentities,
     lastActivityByWorkspaceId: lastActivityByWorkspaceId,
     acknowledgedCompletions: acknowledgedCompletions,
+    leavingWorkspaceIds: leavingWorkspaceIds,
     now: now ?? DateTime.now().toUtc(),
     agentRunCache: agentRunCache,
   ).build();

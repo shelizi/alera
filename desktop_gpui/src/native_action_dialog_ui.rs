@@ -135,6 +135,7 @@ impl Workbench {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        let locale = self.settings_menu_locale;
         let Some(input) = self.quick_open.clone() else {
             return;
         };
@@ -157,7 +158,7 @@ impl Workbench {
                 .unwrap_or_else(|| div().into_any_element());
             let for_cancel = owner.clone();
             dialog
-                .title("Open file")
+                .title(tr(locale, "Open file"))
                 .w(px(730.))
                 .centered()
                 .close_button(false)

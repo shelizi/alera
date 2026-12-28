@@ -29,7 +29,7 @@ impl Workbench {
                 .pb_4()
                 .text_xs()
                 .text_color(rgb(AGENT_WAITING))
-                .child(error)
+                .child(tr_message(locale, &error))
         });
         let detail = match &ui.editor {
             Some(editor) => self.render_agent_profile_editor(editor, cx),

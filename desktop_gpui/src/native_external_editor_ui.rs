@@ -143,7 +143,7 @@ impl CodeOpenSource {
                 && view.workspace_replace.is_none() && view.settings_section.is_none()
                 && view.quick_open.is_none() && !window.has_active_dialog(cx)
                 && view.content_matches.iter().any(|item| item == hit)
-                && !view.worktree_removals.iter().any(|target| hit.root.starts_with(target))
+                && view.worktree_leaving(&hit.root).is_none()
                 && hit.checked_path().is_ok_and(|checked| checked == path),
         }
     }
@@ -481,7 +481,7 @@ impl Workbench {
         let eligible = prefs.code_open_target == CodeOpenTarget::External
             && default_external_code_path(path)
             && path.strip_prefix(&launch_root).is_ok()
-            && !self.worktree_removals.iter().any(|target| launch_root.starts_with(target))
+            && self.worktree_leaving(&launch_root).is_none()
             && self.editor_instance_for_path(path, cx).is_none()
             && self.detached_editor_for_path(path, cx).is_none()
             && !self.settings_shared_busy

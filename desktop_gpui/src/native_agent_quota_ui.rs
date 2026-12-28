@@ -7,7 +7,7 @@ use alera_gpui_desktop::agent_quota::{
     ClaudeExtraUsageProgress, QuotaReading, QuotaSnapshot,
 };
 use alera_gpui_desktop::agent_status_visual::AgentVisualState;
-use alera_gpui_desktop::native_i18n::tr;
+use alera_gpui_desktop::native_i18n::{tr, tr_message, UiLocale};
 use alera_gpui_desktop::usage_profiles::{parse_usage_profiles, UsageProfilePanelState, UsageProfileStatus};
 use alera_gpui_desktop::visual_tokens::{AGENT_WORKING, FAINT};
 use gpui_kit::component::IconName as LucideIcon;
@@ -315,6 +315,7 @@ mod quota_ui_tests {
         quota_pin_tooltip, quota_reading_color, quota_remaining_bar_fraction, toggle_unpinned_keys,
         QuotaReading, QuotaSnapshot, UiIcon,
     };
+    use alera_gpui_desktop::native_i18n::UiLocale;
     use alera_gpui_desktop::visual_tokens::{
         AGENT_BLOCKED, AGENT_DONE, AGENT_WAITING, ELEVATED, FAINT, TEXT,
     };
@@ -554,10 +555,10 @@ mod quota_ui_tests {
             detail: None,
             order: 0,
         };
-        assert_eq!(quota_hover_value_label(&reading), "72% Left");
+        assert_eq!(quota_hover_value_label(UiLocale::English, &reading), "72% Left");
         reading.remaining_percent = None;
         reading.value = "US$1.00 left".into();
-        assert_eq!(quota_hover_value_label(&reading), "US$1.00 left");
+        assert_eq!(quota_hover_value_label(UiLocale::English, &reading), "US$1.00 left");
     }
 
     #[test]
@@ -690,10 +691,10 @@ fn quota_remaining_bar_fraction(remaining_percent: f64) -> Option<f32> {
         .then_some((remaining_percent / 100.0) as f32)
 }
 
-fn quota_hover_value_label(reading: &QuotaReading) -> String {
+fn quota_hover_value_label(locale: UiLocale, reading: &QuotaReading) -> String {
     match reading.remaining_percent {
-        Some(percent) if percent.is_finite() => format!("{}% Left", percent.round() as u32),
-        _ => reading.value.clone(),
+        Some(percent) if percent.is_finite() => tr_message(locale, &format!("{}% Left", percent.round() as u32)),
+        _ => tr_message(locale, &reading.value),
     }
 }
 
@@ -707,7 +708,7 @@ fn quota_usage_bar(id: impl Into<gpui::ElementId>, label: String, fraction: f32,
 }
 
 /// Status bar uses 8px labels. The all-accounts overview uses 9px. Neither draws a bar.
-fn quota_inline_reading(status: &str, reading: &QuotaReading, label_size: f32) -> gpui::AnyElement {
+fn quota_inline_reading(locale: UiLocale, status: &str, reading: &QuotaReading, label_size: f32) -> gpui::AnyElement {
     let color = quota_reading_color(status, reading);
     div()
         .flex()
@@ -718,18 +719,18 @@ fn quota_inline_reading(status: &str, reading: &QuotaReading, label_size: f32) -
             label_size,
             gpui::FontWeight::MEDIUM,
             FAINT,
-            reading.label.clone(),
+            tr_message(locale, &reading.label),
         ))
         .child(quota_mono_label(
             10.0,
             gpui::FontWeight::SEMIBOLD,
             color,
-            reading.value.clone(),
+            tr_message(locale, &reading.value),
         ))
         .into_any_element()
 }
 
-fn quota_hover_reading(index: usize, status: &str, reading: &QuotaReading) -> gpui::AnyElement {
+fn quota_hover_reading(locale: UiLocale, index: usize, status: &str, reading: &QuotaReading) -> gpui::AnyElement {
     let color = quota_reading_color(status, reading);
     let fraction = reading
         .remaining_percent
@@ -737,7 +738,7 @@ fn quota_hover_reading(index: usize, status: &str, reading: &QuotaReading) -> gp
     let reset = reading
         .reset
         .clone()
-        .unwrap_or_else(|| "Reset time unavailable".to_owned());
+        .map_or_else(|| tr(locale, "Reset time unavailable"), |reset| tr_message(locale, &reset));
     div()
         .w_full()
         .flex()
@@ -758,19 +759,19 @@ fn quota_hover_reading(index: usize, status: &str, reading: &QuotaReading) -> gp
                         .font_weight(gpui::FontWeight::MEDIUM)
                         .text_color(rgb(MUTED))
                         .whitespace_nowrap()
-                        .child(reading.full_label.clone()),
+                        .child(tr_message(locale, &reading.full_label)),
                 )
                 .child(quota_mono_label(
                     11.0,
                     gpui::FontWeight::SEMIBOLD,
                     color,
-                    quota_hover_value_label(reading),
+                    quota_hover_value_label(locale, reading),
                 )),
         )
         .when_some(fraction, |column, fraction| {
             column.child(quota_usage_bar(
                 ("quota-remaining-progress", index),
-                format!("{} remaining", reading.full_label),
+                tr_message(locale, &format!("{} remaining", reading.full_label)),
                 fraction, color,
             ))
         })
@@ -786,6 +787,7 @@ fn quota_hover_reading(index: usize, status: &str, reading: &QuotaReading) -> gp
 /// The fill tracks actual extra spend (not remaining), like Classic.
 /// Unknown or invalid spending/cap does not render this element at all.
 fn claude_extra_usage_progress_element(
+    locale: UiLocale,
     status: &str,
     progress: &ClaudeExtraUsageProgress,
     reset: Option<&str>,
@@ -803,7 +805,7 @@ fn claude_extra_usage_progress_element(
                 .text_xs()
                 .font_weight(gpui::FontWeight::SEMIBOLD)
                 .text_color(rgb(TEXT))
-                .child("Extra Usage"),
+                .child(tr(locale, "Extra Usage")),
         )
         .child(
             div()
@@ -815,16 +817,16 @@ fn claude_extra_usage_progress_element(
                 .child(
                     div()
                         .text_color(rgb(MUTED))
-                        .child(format!("Used {}", progress.spent_text())),
+                        .child(tr_message(locale, &format!("Used {}", progress.spent_text()))),
                 )
                 .child(
                     div()
                         .text_color(rgb(MUTED))
-                        .child(format!("Monthly limit {}", progress.limit_text())),
+                        .child(tr_message(locale, &format!("Monthly limit {}", progress.limit_text()))),
                 ),
         )
         .child(quota_usage_bar(
-            "quota-extra-spend-progress", "Monthly extra usage spent".into(),
+            "quota-extra-spend-progress", tr(locale, "Monthly extra usage spent"),
             progress.used_fraction, color,
         ))
         .child(
@@ -837,12 +839,12 @@ fn claude_extra_usage_progress_element(
                 .child(
                     div()
                         .text_color(rgb(MUTED))
-                        .child(format!("{used_percentage:.2}% used")),
+                        .child(tr_message(locale, &format!("{used_percentage:.2}% used"))),
                 )
                 .child(
                     div()
                         .text_color(rgb(color))
-                        .child(format!("{} remaining", progress.remaining_text())),
+                        .child(tr_message(locale, &format!("{} remaining", progress.remaining_text()))),
                 ),
         )
         .when_some(reset, |column, reset| {
@@ -922,7 +924,7 @@ impl Workbench {
         settings_row: bool,
         owner: gpui::WeakEntity<Self>,
     ) -> gpui::AnyElement {
-        let tooltip = quota_pin_tooltip(pinned, settings_row);
+        let tooltip = tr(self.settings_menu_locale, quota_pin_tooltip(pinned, settings_row));
         Button::new(id)
             .ghost()
             .compact()
@@ -1138,6 +1140,7 @@ impl Workbench {
     pub(super) fn render_native_quota_status(
         &self, window: &Window, cx: &mut Context<Self>,
     ) -> gpui::AnyElement {
+        let locale = self.settings_menu_locale;
         let density = QuotaBarDensity::for_width(f32::from(window.viewport_size().width));
         let has_data = !self.quota_snapshots.is_empty();
         let empty_status = if self.quota_loading {
@@ -1167,7 +1170,7 @@ impl Workbench {
                     quota_remaining_color(&snapshot.status, None), "-".into(),
                 ).into_any_element()]
             } else {
-                readings.iter().map(|reading| quota_inline_reading(&snapshot.status, reading, density.label))
+                readings.iter().map(|reading| quota_inline_reading(locale, &snapshot.status, reading, density.label))
                     .collect::<Vec<_>>()
             };
             let trigger = Button::new(format!("native-quota-status-provider-{account_key}"))
@@ -1215,14 +1218,14 @@ impl Workbench {
         let overview_trigger = Button::new("native-quota-overview")
             .ghost().compact().rounded(px(0.0))
             .h(px(STATUS_BAR_HEIGHT)).px(px(6.0)).py_0()
-            .accessibility_label("Agent quota overview")
+            .accessibility_label(tr(locale, "Agent quota overview"))
             .map(|button| if density.collapsed {
                 button.child(div().flex().items_center().gap(px(6.0))
                     .child(icon(UiIcon::Bot, 13.0, MUTED))
                     .child(quota_mono_label(10.0, gpui::FontWeight::NORMAL, MUTED, if self.quota_loading {
-                        "Refreshing quotas".into()
+                        tr(locale, "Refreshing quotas").into()
                     } else {
-                        format!("{enabled_count} agent quotas - Local")
+                        tr_message(locale, &format!("{enabled_count} agent quotas - Local"))
                     })))
             } else {
                 button.border_r_1().border_color(rgb(BORDER)).child(quota_gauge_icon())
@@ -1268,9 +1271,9 @@ impl Workbench {
             .w(px(32.0)).h(px(STATUS_BAR_HEIGHT)).flex_shrink_0().p_0()
             .disabled(self.quota_loading)
             .tooltip(if self.quota_loading {
-                "Refreshing Quotas"
+                tr(locale, "Refreshing Quotas")
             } else {
-                "Refresh Quotas - Automatically Refreshes Every 5 Minutes"
+                tr(locale, "Refresh Quotas - Automatically Refreshes Every 5 Minutes")
             })
             .child(if self.quota_loading {
                 // Classic spins the refresh glyph itself.
@@ -1303,7 +1306,7 @@ impl Workbench {
                     .border_r_1()
                     .border_color(rgb(BORDER))
                     .child(icon(UiIcon::Server, 13.0, FAINT))
-                    .child(quota_mono_label(10.0, gpui::FontWeight::NORMAL, MUTED, "Local".into())),
+                    .child(quota_mono_label(10.0, gpui::FontWeight::NORMAL, MUTED, tr(locale, "Local").into())),
             )
             .child(overview)
             .child(
@@ -1312,7 +1315,7 @@ impl Workbench {
                     .overflow_x_scroll().flex().items_center()
                     .children(chips)
                     .when(!has_data, |row| row.child(
-                        quota_mono_label(10.0, gpui::FontWeight::NORMAL, MUTED, empty_status.into()).px(px(8.0))
+                        quota_mono_label(10.0, gpui::FontWeight::NORMAL, MUTED, tr(locale, empty_status)).px(px(8.0))
                     ))
                     .child(refresh),
             )
@@ -1420,9 +1423,9 @@ impl Workbench {
                                         .child(quota_provider_icon(row.provider.id(), 16.0))
                                         .child(format!("{} · {}", row.provider.label(), row.family.label(locale))))
                                     .child(div().text_xs().text_color(rgb(MUTED)).child(format!("{} {}", tr(locale, "Usage Tokens"), row.tokens)))
-                                    .child(div().text_xs().text_color(rgb(MUTED)).child(format!("{} USD {:.2} · {} {}",
+                                    .child(div().text_xs().text_color(rgb(MUTED)).child(tr_message(locale, &format!("{} USD {:.2} · {} {}",
                                         tr(locale, "Known Estimated Cost"), row.known_cost_usd,
-                                        tr(locale, "Unpriced Records"), row.unpriced_records)))
+                                        tr(locale, "Unpriced Records"), row.unpriced_records))))
                             }))
                     })
             })
@@ -1491,7 +1494,7 @@ impl Workbench {
                             })),
                     )
                     .child(
-                        native_components::compact_action("native-usage-close", "×", true).tooltip("Close")
+                        native_components::compact_action("native-usage-close", "×", true).tooltip(tr(locale, "Close"))
                             .on_click(cx.listener(|view, _, _, cx| {
                                 view.quota_usage_open = false;
                                 view.quota_usage_profiles.close();
@@ -1555,7 +1558,7 @@ impl Workbench {
                         div()
                             .text_xs()
                             .text_color(rgb(AGENT_BLOCKED))
-                            .child(message)
+                            .child(tr_message(locale, &message))
                     }))
                     .when(empty, |list| {
                         list.child(
@@ -1597,10 +1600,10 @@ impl Workbench {
                                             .text_sm()
                                             .font_weight(gpui::FontWeight::SEMIBOLD)
                                             .text_color(rgb(TEXT))
-                                            .child(format!(
+                                            .child(tr_message(locale, &format!(
                                                 "{} tokens · USD {:.2}",
                                                 usage.total_tokens, usage.cost_usd
-                                            )),
+                                            ))),
                                     )
                                     .child(
                                         div()
@@ -1624,15 +1627,15 @@ impl Workbench {
                                                 div()
                                                     .text_xs()
                                                     .text_color(rgb(AGENT_WAITING))
-                                                    .child(format!(
+                                                    .child(tr_message(locale, &format!(
                                                         "{} unpriced records{}",
                                                         usage.unpriced_records,
                                                         if usage.incomplete_sources {
-                                                            " · some sources unavailable"
+                                                            tr(locale, " · some sources unavailable")
                                                         } else {
-                                                            ""
+                                                            String::new()
                                                         },
-                                                    )),
+                                                    ))),
                                             )
                                         },
                                     ),
@@ -1663,10 +1666,10 @@ impl Workbench {
                                             .child(quota_provider_icon(&row.provider, 16.0))
                                             .child(row.provider),
                                     )
-                                    .child(div().text_xs().text_color(rgb(TEXT)).child(format!(
+                                    .child(div().text_xs().text_color(rgb(TEXT)).child(tr_message(locale, &format!(
                                         "{} tokens · USD {:.2}",
                                         row.tokens, row.cost_usd
-                                    )))
+                                    ))))
                             }))
                             .child(
                                 div()
@@ -1686,10 +1689,10 @@ impl Workbench {
                                     .px_2()
                                     .py_1()
                                     .child(div().text_xs().text_color(rgb(MUTED)).child(day.day))
-                                    .child(div().text_xs().text_color(rgb(TEXT)).child(format!(
+                                    .child(div().text_xs().text_color(rgb(TEXT)).child(tr_message(locale, &format!(
                                         "{} tokens · USD {:.2}",
                                         day.tokens, day.cost_usd
-                                    )))
+                                    ))))
                             }))
                     })),
             )
@@ -1738,7 +1741,7 @@ impl Workbench {
             .h(px(22.0))
             .p_0()
             .disabled(loading)
-            .tooltip(tooltip)
+            .tooltip(tr(self.settings_menu_locale, tooltip))
             .child(icon(
                 UiIcon::Refresh,
                 13.0,
@@ -1757,6 +1760,7 @@ impl Workbench {
 
     /// Gauge hover: one text row per account, pin, and Open Usage. No bars.
     fn render_native_quota_overview(&self, cx: &mut Context<Self>) -> gpui::AnyElement {
+        let locale = self.settings_menu_locale;
         let mut entries = self.sorted_quota_entries();
         if let Some(account) = self.quota_popover_account.as_ref() {
             entries.retain(|row| &row.key() == account);
@@ -1797,7 +1801,7 @@ impl Workbench {
                     .p(px(12.0))
                     .text_size(px(12.0))
                     .text_color(rgb(MUTED))
-                    .child(message)
+                    .child(tr_message(locale, &message))
             }))
             .children(rows)
             .child(div().h(px(1.0)).w_full().bg(rgb(BORDER)))
@@ -1829,7 +1833,7 @@ impl Workbench {
     ) -> gpui::AnyElement {
         let profile = status_bar_account_label(snapshot, all);
         let name = quota_overview_name(snapshot.provider_label(), profile.as_deref());
-        let tip = quota_row_tooltip(snapshot, &name);
+        let tip = quota_row_tooltip(self.settings_menu_locale, snapshot, &name);
         let readings = snapshot.readings();
         let reading_chips = if readings.is_empty() {
             vec![quota_mono_label(
@@ -1842,7 +1846,7 @@ impl Workbench {
         } else {
             readings
                 .iter()
-                .map(|reading| quota_inline_reading(&snapshot.status, reading, 9.0))
+                .map(|reading| quota_inline_reading(self.settings_menu_locale, &snapshot.status, reading, 9.0))
                 .collect::<Vec<_>>()
         };
         let pin_key = snapshot.pin_key();
@@ -1916,12 +1920,13 @@ impl Workbench {
         entries: Vec<QuotaSnapshot>,
         cx: &mut Context<Self>,
     ) -> gpui::AnyElement {
+        let locale = self.settings_menu_locale;
         if entries.is_empty() {
             return div()
                 .p(px(12.0))
                 .text_size(px(12.0))
                 .text_color(rgb(MUTED))
-                .child("Quota data unavailable")
+                .child(tr(locale, "Quota data unavailable"))
                 .into_any_element();
         }
         let loading = self.quota_loading;
@@ -2002,7 +2007,7 @@ impl Workbench {
                                     })),
                             )
                             .child(
-                                native_components::status_tag(status_label, quota_badge_fill(status_color), status_color),
+                                native_components::status_tag(tr(locale, status_label), quota_badge_fill(status_color), status_color),
                             )
                             .child(self.quota_snapshot_refresh_button(
                                 ("native-quota-refresh-account", index),
@@ -2017,7 +2022,7 @@ impl Workbench {
                             div()
                                 .text_size(px(12.0))
                                 .text_color(rgb(MUTED))
-                                .child(empty_message),
+                                .child(tr_message(locale, &empty_message)),
                         )
                     })
                     .when(!empty, |section| {
@@ -2028,11 +2033,12 @@ impl Workbench {
                                 .gap(px(12.0))
                                 .children(
                                     visible_readings.iter().enumerate().map(|(index, reading)| {
-                                        quota_hover_reading(index, &snapshot.status, reading)
+                                        quota_hover_reading(locale, index, &snapshot.status, reading)
                                     }),
                                 )
                                 .children(extra_progress.iter().map(|progress| {
                                     claude_extra_usage_progress_element(
+                                        locale,
                                         &snapshot.status,
                                         progress,
                                         reset.as_deref(),
@@ -2045,7 +2051,7 @@ impl Workbench {
     }
 }
 
-fn quota_row_tooltip(snapshot: &QuotaSnapshot, name: &str) -> String {
+fn quota_row_tooltip(locale: UiLocale, snapshot: &QuotaSnapshot, name: &str) -> String {
     let mut lines = vec![name.to_owned()];
     let readings = snapshot.readings();
     for reading in &readings {
@@ -2069,5 +2075,5 @@ fn quota_row_tooltip(snapshot: &QuotaSnapshot, name: &str) -> String {
     } else if readings.is_empty() {
         lines.push("Quota data unavailable".to_owned());
     }
-    lines.join("\n")
+    lines.iter().map(|line| tr_message(locale, line)).collect::<Vec<_>>().join("\n")
 }

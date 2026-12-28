@@ -3,6 +3,7 @@
 use super::{activity_feed, history_view::history_panel, *};
 
 pub(crate) fn panel(view: &Workbench, cx: &mut Context<Workbench>) -> gpui::AnyElement {
+    let locale = crate::native_ui_language::ui_locale(cx);
     if view.global_agent_history_open {
         return history_panel(view, cx);
     }
@@ -96,7 +97,7 @@ pub(crate) fn panel(view: &Workbench, cx: &mut Context<Workbench>) -> gpui::AnyE
             .child(
                 native_components::compact_action(
                     "global-agent-refresh-launch-choices",
-                    "Refresh choices",
+                    tr(locale, "Refresh choices"),
                     !view.global_agent_create_busy
                         && !view.mcp_host_workspaces_loading
                         && !view.installed_agent_clis_loading
@@ -141,7 +142,7 @@ pub(crate) fn panel(view: &Workbench, cx: &mut Context<Workbench>) -> gpui::AnyE
             .map(|workspace| (workspace.id.clone(), workspace.name.clone()))
             .collect();
         let agents = dashboard_installed_choices(&view.installed_agent_clis);
-        let mut profiles = vec![(String::new(), "Default (same as New Tab)".to_owned())];
+        let mut profiles = vec![(String::new(), tr(view.settings_menu_locale, "Default (same as New Tab)"))];
         profiles.extend(
             view.agent_profiles
                 .iter()
@@ -186,8 +187,8 @@ pub(crate) fn panel(view: &Workbench, cx: &mut Context<Workbench>) -> gpui::AnyE
                 ("global-create-select", stage),
                 format!(
                     "{}: {}",
-                    labels[stage],
-                    current.map(|(_, name)| name.as_str()).unwrap_or("Select")
+                    tr(locale, labels[stage]),
+                    current.map(|(_, name)| name.as_str()).unwrap_or(&tr(locale, "Select"))
                 ),
                 open,
             ).disabled(!enabled);
@@ -296,7 +297,7 @@ pub(crate) fn panel(view: &Workbench, cx: &mut Context<Workbench>) -> gpui::AnyE
                 }
                 if count == 0 {
                     options = options.child(
-                        div().text_xs().text_color(rgb(MUTED)).child("No matching choices"),
+                        div().text_xs().text_color(rgb(MUTED)).child(tr(locale, "No matching choices")),
                     );
                 }
                 picker = picker.child(
@@ -311,9 +312,9 @@ pub(crate) fn panel(view: &Workbench, cx: &mut Context<Workbench>) -> gpui::AnyE
         if view.installed_agent_clis_loading || agents.is_empty() {
             form = form.child(div().text_xs().text_color(rgb(MUTED)).child(
                 if view.installed_agent_clis_loading {
-                    "Detecting installed Agents…"
+                    tr(locale, "Detecting installed Agents…")
                 } else {
-                    "No installed Agents detected. Check Settings or refresh choices."
+                    tr(locale, "No installed Agents detected. Check Settings or refresh choices.")
                 },
             ));
         }
@@ -323,14 +324,14 @@ pub(crate) fn panel(view: &Workbench, cx: &mut Context<Workbench>) -> gpui::AnyE
                     div()
                         .text_xs()
                         .text_color(rgb(MUTED))
-                        .child("Initial task (Profile's Host credentials and settings apply)"),
+                        .child(tr(locale, "Initial task (Profile's Host credentials and settings apply)")),
                 )
                 .child(view.global_agent_create_prompt_input.clone());
         }
         form = form
             .child(
                 native_components::action_button(
-                    "global-agent-create-submit", "Launch in selected Worktree", true, false,
+                    "global-agent-create-submit", tr(locale, "Launch in selected Worktree"), true, false,
                 )
                     .loading(view.global_agent_create_busy)
                     .disabled(locked || view.agent_launch_busy
@@ -348,14 +349,14 @@ pub(crate) fn panel(view: &Workbench, cx: &mut Context<Workbench>) -> gpui::AnyE
                     .id("global-agent-create-status")
                     .text_xs()
                     .text_color(rgb(MUTED))
-                    .child(view.global_agent_create_status.clone()),
+                    .child(tr_message(locale, &view.global_agent_create_status)),
             );
         if view.global_agent_create_journal.is_some() {
             form = form
                 .child(
                     native_components::compact_action(
                         "global-agent-create-recheck",
-                        "Recheck existing Host sessions (no duplicate launch)",
+                        tr(locale, "Recheck existing Host sessions (no duplicate launch)"),
                         !view.terminal_list_loading && !view.global_agent_create_busy,
                     ).loading(view.terminal_list_loading)
                         .on_click(cx.listener(|view, _, _, cx| {
@@ -367,9 +368,9 @@ pub(crate) fn panel(view: &Workbench, cx: &mut Context<Workbench>) -> gpui::AnyE
                     native_components::action_button(
                         "global-agent-create-acknowledge",
                         if view.global_agent_create_ack_armed {
-                            "Confirm acknowledge (does NOT stop PTY)"
+                            tr(locale, "Confirm acknowledge (does NOT stop PTY)")
                         } else {
-                            "Acknowledge uncertain launch after inspection"
+                            tr(locale, "Acknowledge uncertain launch after inspection")
                         },
                         false, view.global_agent_create_ack_armed,
                     ).disabled(view.global_agent_create_busy)
@@ -380,7 +381,7 @@ pub(crate) fn panel(view: &Workbench, cx: &mut Context<Workbench>) -> gpui::AnyE
         }
         form = form.child(
             native_components::compact_action(
-                "global-agent-create-close", "Hide creator (keeps pending Host operation)", true,
+                "global-agent-create-close", tr(locale, "Hide creator (keeps pending Host operation)"), true,
             )
                 .on_click(cx.listener(|view, _, _, cx| {
                     view.global_agent_create_picker = None;
@@ -431,7 +432,7 @@ pub(crate) fn panel(view: &Workbench, cx: &mut Context<Workbench>) -> gpui::AnyE
                         .child(if list_shown {
                             tr(view.settings_menu_locale, "Agents")
                         } else {
-                            format!("Agents · {}", sessions.len())
+                            tr_message(locale, &format!("Agents · {}", sessions.len()))
                         }),
                 )
                 .child(
@@ -450,7 +451,7 @@ pub(crate) fn panel(view: &Workbench, cx: &mut Context<Workbench>) -> gpui::AnyE
                         .gap_2()
                         .overflow_x_scroll()
                         .child(
-                            icon_button("global-agent-refresh", UiIcon::Refresh, "Refresh Agents", false)
+                            icon_button("global-agent-refresh", UiIcon::Refresh, tr(locale, "Refresh Agents"), false)
                                 .disabled(view.terminal_list_loading)
                                 .on_click(cx.listener(|view, _, _, cx| {
                                     view.refresh_terminals(cx);
@@ -461,7 +462,7 @@ pub(crate) fn panel(view: &Workbench, cx: &mut Context<Workbench>) -> gpui::AnyE
                         .when(!list_shown, |actions| actions.child(
                             native_components::choice_button(
                                 "global-agent-needs-review-toggle",
-                                if view.global_agent_needs_review_only { "All".to_owned() } else { format!("Needs you · {needs_review_count}") },
+                                if view.global_agent_needs_review_only { tr(locale, "All") } else { tr_message(locale, &format!("Needs you · {needs_review_count}")) },
                                 view.global_agent_needs_review_only, true,
                             )
                                 .on_click(cx.listener(|view, _, _, cx| {
@@ -478,7 +479,7 @@ pub(crate) fn panel(view: &Workbench, cx: &mut Context<Workbench>) -> gpui::AnyE
                             actions.child(
                                 native_components::choice_button(
                                     "global-agent-show-hidden",
-                                    if view.global_agent_show_hidden { "Visible".to_owned() } else { format!("Hidden · {}", view.global_agent_hidden.len()) },
+                                    if view.global_agent_show_hidden { tr(locale, "Visible") } else { tr_message(locale, &format!("Hidden · {}", view.global_agent_hidden.len())) },
                                     view.global_agent_show_hidden, true,
                                 )
                                     .on_click(cx.listener(|view, _, _, cx| {
@@ -489,7 +490,7 @@ pub(crate) fn panel(view: &Workbench, cx: &mut Context<Workbench>) -> gpui::AnyE
                             )
                         })
                         .child(
-                            native_components::compact_action("global-agent-open-history", "History", true)
+                            native_components::compact_action("global-agent-open-history", tr(locale, "History"), true)
                                 .on_click(cx.listener(|view, _, _, cx| {
                                     view.clear_dashboard_popup_state();
                                     view.global_agent_history_open = true;
@@ -498,7 +499,7 @@ pub(crate) fn panel(view: &Workbench, cx: &mut Context<Workbench>) -> gpui::AnyE
                                 })),
                         )
                         .child(
-                            native_components::action_button("global-agent-launch-current-workspace", "+ Agent", true, false)
+                            native_components::action_button("global-agent-launch-current-workspace", tr(locale, "+ Agent"), true, false)
                                 .on_click(cx.listener(|view, _, _, cx| {
                                     view.open_global_agent_create(cx);
                                 })),
@@ -517,7 +518,7 @@ pub(crate) fn panel(view: &Workbench, cx: &mut Context<Workbench>) -> gpui::AnyE
                     } else {
                         TEXT
                     }))
-                    .child(view.global_agent_pin_feedback.clone().unwrap_or_default()),
+                    .child(tr_message(locale, view.global_agent_pin_feedback.as_deref().unwrap_or_default())),
             )
         })
         .child(create_form)
@@ -528,7 +529,7 @@ pub(crate) fn panel(view: &Workbench, cx: &mut Context<Workbench>) -> gpui::AnyE
                     .truncate()
                     .text_xs()
                     .text_color(rgb(MUTED))
-                    .child(view.global_agent_control_status.clone()),
+                    .child(tr_message(locale, &view.global_agent_control_status)),
             )
         });
 
@@ -538,7 +539,7 @@ pub(crate) fn panel(view: &Workbench, cx: &mut Context<Workbench>) -> gpui::AnyE
                 div()
                     .text_sm()
                     .text_color(rgb(MUTED))
-                    .child("Host inventory is stale. Refresh before focusing an Agent."),
+                    .child(tr(locale, "Host inventory is stale. Refresh before focusing an Agent.")),
             )
             .into_any_element();
     }
@@ -550,7 +551,7 @@ pub(crate) fn panel(view: &Workbench, cx: &mut Context<Workbench>) -> gpui::AnyE
     // Keep each status lane stable, even when it has no cards. Logical rows
     // are lightweight identities/layout data; build only the measured viewport.
     let mut lanes = view.global_agent_dashboard_lanes.borrow_mut();
-    lanes.reconcile(&sessions,
+    lanes.reconcile(view.settings_menu_locale, &sessions,
         (search, view.global_agent_show_hidden, view.global_agent_needs_review_only),
         view.global_agent_expanded_timeline.as_ref());
     let sections = alera_gpui_desktop::agent_status_visual::DASHBOARD_STATUS_GROUPS
@@ -644,6 +645,7 @@ fn render_dashboard_agent_card(
     layout: &DashboardCardLayout,
     cx: &mut Context<Workbench>,
 ) -> gpui::AnyElement {
+    let locale = crate::native_ui_language::ui_locale(cx);
     let agent = session.agent_type.clone().unwrap_or_default();
 
     let session_id = session.handle.clone();
@@ -711,7 +713,7 @@ fn render_dashboard_agent_card(
         timeline_panel = timeline_panel.child(
             native_components::compact_action(
                 "global-agent-timeline-toggle",
-                format!("Timeline ({})", timeline_events.len()),
+                tr_message(locale, &format!("Timeline ({})", timeline_events.len())),
                 true,
             )
                 .child(icon(if timeline_expanded { UiIcon::ChevronUp } else { UiIcon::ChevronDown }, 12.0, MUTED))
@@ -741,7 +743,7 @@ fn render_dashboard_agent_card(
                             .id(("global-agent-timeline-item", event_index))
                             .rounded_md().bg(rgb(PANEL)).px_2().py_2()
                             .flex().flex_col().gap_1()
-                            .child(div().text_xs().text_color(rgb(MUTED)).child(format!("{label} · {}", event.at)))
+                            .child(div().text_xs().text_color(rgb(MUTED)).child(format!("{} · {}", tr(locale, label), event.at)))
                             .child(div().min_w_0().text_xs().child(event.text.clone()))
                     }),
                 ),
@@ -783,7 +785,7 @@ fn render_dashboard_agent_card(
                     .child(
                         icon_button("global-agent-pin-card",
                             if is_pinned { UiIcon::PinOff } else { UiIcon::Pin },
-                            if is_pinned { "Unpin Agent" } else { "Pin Agent" },
+                            if is_pinned { tr(locale, "Unpin Agent") } else { tr(locale, "Pin Agent") },
                             is_pinned,
                         ).disabled(pin_pending).loading(pin_pending)
                             .on_click(cx.listener(move |view, _, _, cx| {
@@ -801,11 +803,11 @@ fn render_dashboard_agent_card(
                         workspace_label,
                         agent,
                         if done_unread {
-                            " · ● Unread"
+                            tr(locale, " · ● Unread")
                         } else if done_generation.is_some() {
-                            " · Read"
+                            tr(locale, " · Read")
                         } else {
-                            ""
+                            String::new()
                         }
                     )),
             )
@@ -837,7 +839,7 @@ fn render_dashboard_agent_card(
                     .items_center()
                     .gap_3()
                     .child(
-                        native_components::compact_action("global-agent-inspect", "Inspect", true)
+                        native_components::compact_action("global-agent-inspect", tr(locale, "Inspect"), true)
                             .on_click(cx.listener(move |view, _, window, cx| {
                                 view.open_global_agent_inspector(
                                     inspect_target.clone(),
@@ -847,7 +849,7 @@ fn render_dashboard_agent_card(
                             })),
                     )
                     .child(
-                        native_components::compact_action("global-agent-open", "Open Agent", true)
+                        native_components::compact_action("global-agent-open", tr(locale, "Open Agent"), true)
                             .on_click(cx.listener(move |view, _, _, cx| {
                                 // Read fresh Host state again; never navigate from a stale
                                 // copied row or a recycled handle.
@@ -890,7 +892,7 @@ fn render_dashboard_agent_card(
                     )
                     .child(div().flex_1())
                     .child(
-                        native_components::compact_action("global-agent-more", "⋯ More", true)
+                        native_components::compact_action("global-agent-more", tr(locale, "⋯ More"), true)
                             .dropdown_menu(Workbench::dashboard_more_menu(cx.entity().downgrade(), more_target)),
                     ),
             )

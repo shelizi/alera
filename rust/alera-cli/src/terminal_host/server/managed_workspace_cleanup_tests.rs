@@ -168,6 +168,7 @@ async fn managed_workspace_git_failure_retires_stopped_tabs_and_notifies_clients
             "workspace.removeManaged",
             json!({
                 "id": "workspace", "closeSessions": true,
+                "deleteBranch": true, "forceDeleteBranch": true,
             }),
         )
         .await;
@@ -313,15 +314,28 @@ async fn managed_workspace_cleanup_rejects_main_before_stopping_sessions() {
     assert!(fixture.actor.sessions["terminal"].running());
 }
 
+/// The steps reported before the next command that is not a progress report.
+async fn next_command_after_progress(fixture: &mut Fixture) -> (Vec<&'static str>, ServerCommand) {
+    let mut steps = Vec::new();
+    loop {
+        let command = tokio::time::timeout(Duration::from_secs(5), fixture.commands.recv())
+            .await
+            .unwrap()
+            .unwrap();
+        match command {
+            ServerCommand::WorkspaceRemovalProgress { step, .. } => steps.push(step),
+            other => return (steps, other),
+        }
+    }
+}
+
 #[tokio::test]
 async fn managed_workspace_cleanup_holds_barrier_until_terminal_shutdown_and_deletion_finish() {
     let mut fixture = Fixture::new().await;
     fixture.actor.handle_line(1, json!({"id": 1, "type": "workspace.removeManaged", "payload": {"id": "workspace", "closeSessions": true}}).to_string()).await;
     assert!(fixture.actor.mutation_queue.has_runtime_mutations());
-    let prepare = tokio::time::timeout(Duration::from_secs(5), fixture.commands.recv())
-        .await
-        .unwrap()
-        .unwrap();
+    let (steps, prepare) = next_command_after_progress(&mut fixture).await;
+    assert_eq!(steps, ["checking", "closingSessions"]);
     assert!(matches!(
         prepare,
         ServerCommand::PrepareRuntimeMutation { .. }
@@ -329,10 +343,8 @@ async fn managed_workspace_cleanup_holds_barrier_until_terminal_shutdown_and_del
     fixture.actor.handle(prepare).await;
     assert!(!fixture.actor.sessions.contains_key("terminal"));
     assert!(fixture.actor.mutation_queue.has_runtime_mutations());
-    let completion = tokio::time::timeout(Duration::from_secs(5), fixture.commands.recv())
-        .await
-        .unwrap()
-        .unwrap();
+    let (steps, completion) = next_command_after_progress(&mut fixture).await;
+    assert_eq!(steps, ["removingFolder", "updatingList"]);
     assert!(matches!(
         completion,
         ServerCommand::RuntimeMutationFinished(_)

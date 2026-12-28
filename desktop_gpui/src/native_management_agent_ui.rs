@@ -2135,7 +2135,7 @@ impl Workbench {
         let total = pending.saturating_add(unread as u64);
         let label = management_tr(self.settings_menu_locale, "Management Agent");
         let tooltip = if total > 0 {
-            format!("{label} · {pending} pending · {unread} unread")
+            tr_message(self.settings_menu_locale, &format!("{label} · {pending} pending · {unread} unread"))
         } else {
             label.clone()
         };

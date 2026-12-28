@@ -30,7 +30,7 @@ impl NativeManagementPanel {
     pub(super) fn open_room_search(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.rooms.search.text.is_none() {
             let mut field = |label: &str| {
-                let label = self.t(label);
+                let label = chat_text(self.locale, label);
                 let input = cx.new(|cx| QuickOpenInput::automation_input(label, false, cx));
                 cx.observe(&input, |panel, _, cx| panel.search_typed(cx)).detach();
                 Some(input)

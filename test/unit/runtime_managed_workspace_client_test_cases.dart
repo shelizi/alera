@@ -57,7 +57,6 @@ void _registerRuntimeManagedWorkspaceClientTests() {
       );
       await repository.removeWorkspace(
         workspace: _workspace(id: 'workspace-1', projectId: 'project-1'),
-        deleteBranch: true,
         activeWorkspaceId: 'workspace-2',
       );
 
@@ -72,12 +71,51 @@ void _registerRuntimeManagedWorkspaceClientTests() {
         <String, Object?>{
           'id': 'workspace-1',
           'activeWorkspaceId': 'workspace-2',
-          'deleteBranch': true,
           'closeSessions': true,
+          'deleteBranch': false,
+          'expectedCleanPath': _workspace(
+            id: 'workspace-1',
+            projectId: 'project-1',
+          ).path,
         },
       );
     },
   );
+
+  test('a branch is deleted only by a host that offers it', () async {
+    final client = _FakeRuntimeHostClient();
+    final repository = RuntimeManagedWorkspaceClient(client);
+    client.responses['status.get'] = <String, Object?>{
+      'runtimeCapabilities': <String>['workspaceRemovalRequiresCleanV1'],
+    };
+    expect(await repository.supportsBranchRemoval(), isFalse);
+    client.responses['status.get'] = <String, Object?>{
+      'runtimeCapabilities': <String>['workspaceRemovalBranchChoiceV1'],
+    };
+    expect(await repository.supportsBranchRemoval(), isTrue);
+
+    await repository.removeWorkspace(
+      workspace: _workspace(id: 'workspace-1', projectId: 'project-1'),
+      branchRemoval: const WorkspaceBranchRemoval(confirmedUnmergedTip: 'a1'),
+    );
+    final payload = client.payloads['workspace.removeManaged']!.single;
+    expect(payload['removeBranch'], isTrue);
+    expect(payload['confirmedUnmergedTip'], 'a1');
+    expect(payload['deleteBranch'], isFalse);
+  });
+
+  test('only the refusal about the branch becomes a question', () {
+    final asked = WorkspaceBranchNotMergedException.fromConflict(
+      'workspaceBranchNotMerged',
+      const <String, Object?>{'branch': 'x', 'tip': 'a1', 'commits': null},
+    );
+    expect(asked?.tip, 'a1');
+    expect(asked?.commits, isNull);
+    expect(
+      WorkspaceBranchNotMergedException.fromConflict('other', const {}),
+      isNull,
+    );
+  });
 
   test(
     'RuntimeManagedWorkspaceClient defers the worktree setup to a terminal',

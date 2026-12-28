@@ -869,7 +869,8 @@ impl GitActions {
         if head.name().ok() != plan.head_ref.as_deref() || head.target() != Some(final_oid) || index_tree != expected_tree {
             return Err(format!("Unexpected rewrite state; inspect Git status. Backup: {backup}"));
         }
-        Ok(format!("{} completed on {} at {}; {} later commits replayed. Recovery: {backup}", plan.operation.label(), reset.current_branch, &final_oid.to_string()[..8], plan.replay.len()))
+        let operation = plan.operation.label();
+        Ok(format!("{operation} completed on {} at {}; {} later commits replayed. Recovery: {backup}", reset.current_branch, &final_oid.to_string()[..8], plan.replay.len()))
     }
 
     fn apply_graph_merge(&self, plan: &GitGraphCommitPlan, source: &GitGraphArchiveSource, previous: Oid, selected: Oid) -> Result<String,String> {
@@ -2442,9 +2443,9 @@ impl GitActions {
                 &[&current],
             )
             .map_err(|e| format!("Commit creation failed; changes remain staged: {e}"))?;
+        let operation = preview.kind.label();
         Ok(format!(
-            "{} succeeded on {} as {} ({} file(s))",
-            preview.kind.label(),
+            "{operation} succeeded on {} as {} ({} file(s))",
             preview.current_branch,
             &id.to_string()[..8],
             preview.changed_paths.len()
@@ -2496,9 +2497,9 @@ impl GitActions {
                     .map_err(|error| format!("Cannot create lightweight tag: {error}"))?;
             }
         }
+        let kind = kind.label();
         Ok(format!(
-            "Created {} '{name}' at {} without checkout",
-            kind.label(),
+            "Created {kind} '{name}' at {} without checkout",
             &commit_sha[..8]
         ))
     }

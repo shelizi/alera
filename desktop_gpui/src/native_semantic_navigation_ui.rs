@@ -452,6 +452,7 @@ impl Workbench {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        let locale = self.settings_menu_locale;
         let state = &mut self.semantic_navigation;
         state.loading = false;
         match result {
@@ -479,7 +480,7 @@ impl Workbench {
                 if unmonitored {
                     state
                         .status
-                        .push_str(" · filesystem watching unavailable; new session per query");
+                        .push_str(&tr(locale, " · filesystem watching unavailable; new session per query"));
                 }
                 state.results = Arc::new(found.locations);
                 // A single definition/implementation follows Classic's jump
@@ -633,6 +634,7 @@ impl Workbench {
     }
 
     pub(super) fn render_semantic_navigation(&self, cx: &mut Context<Self>) -> gpui::AnyElement {
+        let locale = self.settings_menu_locale;
         let state = &self.semantic_navigation;
         let rows = state.results.clone();
         let generation = self.workspace_generation;
@@ -661,12 +663,12 @@ impl Workbench {
                             .truncate()
                             .text_xs()
                             .font_weight(gpui::FontWeight::SEMIBOLD)
-                            .child(title(state.kind)),
+                            .child(tr(locale, title(state.kind))),
                     )
                     .child(
                         native_components::compact_action(
                             "semantic-text-fallback",
-                            "Text search",
+                            tr(locale, "Text search"),
                             true,
                         )
                         .on_click(cx.listener(|view, _, _, cx| view.find_text_references(cx))),
@@ -675,7 +677,7 @@ impl Workbench {
                         icon_button(
                             "semantic-clear",
                             UiIcon::Close,
-                            "Cancel / Clear semantic navigation",
+                            tr(locale, "Cancel / Clear semantic navigation"),
                             false,
                         )
                         .on_click(cx.listener(|view, _, _, cx| {
@@ -690,7 +692,7 @@ impl Workbench {
                     .py_2()
                     .text_xs()
                     .text_color(rgb(MUTED))
-                    .child(state.status.clone()),
+                    .child(tr_message(locale, &state.status)),
             )
             .child(
                 gpui::uniform_list(
@@ -1191,7 +1193,7 @@ impl Workbench {
                                                 div()
                                                     .text_xs()
                                                     .text_color(rgb(MUTED))
-                                                    .child(disposition.label()),
+                                                    .child(tr(locale, disposition.label())),
                                             ),
                                     )
                                     .when(disposition == ImportDisposition::Review, |row| {
@@ -1253,7 +1255,7 @@ impl Workbench {
                             .items_center()
                             .gap_2()
                             .child(div().flex_1().text_sm().font_weight(gpui::FontWeight::MEDIUM).child(language_title(id)))
-                            .child(div().text_xs().text_color(rgb(MUTED)).child(status))
+                            .child(div().text_xs().text_color(rgb(MUTED)).child(tr_message(locale, &status)))
                             .child({
                                 let button = native_components::compact_action(
                                     format!("language-server-configure-{id}"),
@@ -1287,7 +1289,7 @@ impl Workbench {
                                 div()
                                     .text_xs()
                                     .text_color(rgb(MUTED))
-                                    .child(format!("Node package entry: {entry}")),
+                                    .child(tr_message(locale, &format!("Node package entry: {entry}"))),
                             )
                         },
                     )
@@ -1387,7 +1389,7 @@ impl Workbench {
                                 let label = candidate
                                     .server
                                     .provider(language_id)
-                                    .map_or("Language server", |provider| provider.program);
+                                    .map_or_else(|| tr(locale, "Language server"), |provider| provider.program.to_owned());
                                 div()
                                     .id(("detected-language-server", index))
                                     .p_2()
@@ -1405,7 +1407,7 @@ impl Workbench {
                                             .flex_col()
                                             .child(div().text_sm().child(format!(
                                                 "{label} · {}",
-                                                candidate.source.label()
+                                                tr(locale, candidate.source.label())
                                             )))
                                             .child(
                                                 div()
@@ -1414,7 +1416,7 @@ impl Workbench {
                                                     .truncate()
                                                     .child(candidate.server.executable.clone()),
                                             )
-                                            .when_some(candidate.server.node_entrypoint.clone(),|row,entry|row.child(div().text_xs().text_color(rgb(MUTED)).child(format!("Script: {entry}")))),
+                                            .when_some(candidate.server.node_entrypoint.clone(),|row,entry|row.child(div().text_xs().text_color(rgb(MUTED)).child(tr_message(locale, &format!("Script: {entry}"))))),
                                     )
                                     .child({
                                         let button = native_components::compact_action(
@@ -1445,9 +1447,9 @@ impl Workbench {
                     )
                     .when_some(draft.node_entrypoint.clone(),|form,entry|form.child(
                         div().p_2().rounded_md().border_1().border_color(rgb(BORDER)).flex().flex_col().gap_1()
-                            .child(div().text_sm().child("Direct Node launcher"))
-                            .child(div().text_xs().text_color(rgb(MUTED)).child(format!("Reviewed package script: {entry}")))
-                            .child(native_components::compact_action("lsp-clear-node-entry","Use direct executable instead",ready)
+                            .child(div().text_sm().child(tr(locale, "Direct Node launcher")))
+                            .child(div().text_xs().text_color(rgb(MUTED)).child(tr_message(locale, &format!("Reviewed package script: {entry}"))))
+                            .child(native_components::compact_action("lsp-clear-node-entry",tr(locale, "Use direct executable instead"),ready)
                                 .on_click(cx.listener(|view,_,window,cx|{
                                     let state=&mut view.semantic_navigation;
                                     if !state.setting_busy && state.setting_input.update(cx,|input,cx|input.form_action_ready(window,cx)&&input.set_query("",cx)){

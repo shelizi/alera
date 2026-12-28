@@ -59,6 +59,11 @@ pub(super) fn chat_text(locale: UiLocale, source: &str) -> String {
         "Available when the Agent is done" => ["Agent 完成後可用", "Agent 完成后可用", "Agent の完了後に使えます"],
         "The chat is busy. Try again in a moment." => ["聊天忙碌中，請稍後再試。", "聊天正忙，请稍后再试。", "チャットが処理中です。少し待ってからお試しください。"],
         "This removes this message and everything after it from the chat. Files that were changed stay as they are." => ["這會從聊天中移除這則訊息和之後的所有內容。已變更的檔案會維持現狀。", "这会从聊天中移除这条消息和之后的所有内容。已更改的文件会保持现状。", "このメッセージとそれ以降の内容をチャットから削除します。変更済みのファイルはそのまま残ります。"],
+        "Bot" => ["機器人", "机器人", "ボット"],
+        "From (YYYY-MM-DD)" => ["開始日期 (YYYY-MM-DD)", "开始日期 (YYYY-MM-DD)", "開始日 (YYYY-MM-DD)"],
+        "Until (YYYY-MM-DD)" => ["結束日期 (YYYY-MM-DD)", "结束日期 (YYYY-MM-DD)", "終了日 (YYYY-MM-DD)"],
+        "Raw result reported; content not retained." => ["已回報原始結果，但未保留內容。", "已报告原始结果，但未保留内容。", "元の結果は報告されましたが、内容は保存されていません。"],
+        "Raw input and output are not retained in chat history." => ["對話紀錄不保留原始輸入與輸出。", "对话记录不保留原始输入与输出。", "元の入力と出力はチャット履歴に保存されません。"],
         _ => return management_tr(locale, source),
     };
     translations[index].to_owned()

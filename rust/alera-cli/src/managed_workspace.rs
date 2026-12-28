@@ -18,6 +18,8 @@ use uuid::Uuid;
 
 use crate::worktree_setup::{prepare_deferred_worktree_setup, run_worktree_setup};
 
+#[path = "managed_workspace_branch_removal.rs"]
+mod managed_workspace_branch_removal;
 #[path = "managed_workspace_removal.rs"]
 mod managed_workspace_removal;
 #[cfg(test)]
@@ -26,6 +28,7 @@ pub(crate) mod managed_workspace_removal_test_gate;
 #[path = "managed_workspace_storage.rs"]
 mod managed_workspace_storage;
 
+pub use managed_workspace_branch_removal::UnmergedBranch;
 pub use managed_workspace_removal::{
     remove_managed_workspace, validate_managed_workspace_removal,
     workspace_has_active_automation_owner,
@@ -101,6 +104,18 @@ pub struct ManagedWorkspaceRemoveRequest {
     /// The user explicitly confirmed deletion of a registered external worktree.
     #[serde(default)]
     pub allow_external_worktree_removal: bool,
+    /// Removes the worktree despite uncommitted changes, and its branch when
+    /// `delete_branch` asks for it. Only the explicit `--delete-branch` of the
+    /// CLI and the cleanup after an automation may set this.
+    #[serde(default)]
+    pub force_delete_branch: bool,
+    /// The user also wants the local branch gone. Apps from before this field
+    /// send `delete_branch`, which no longer deletes anything by itself.
+    #[serde(default)]
+    pub remove_branch: bool,
+    /// The tip of [`UnmergedBranch`], after the user confirmed once more.
+    #[serde(default)]
+    pub confirmed_unmerged_tip: Option<String>,
 }
 
 #[derive(Debug, Clone, Deserialize)]

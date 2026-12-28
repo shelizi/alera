@@ -8008,15 +8008,92 @@ const mobileStrings = <String, List<String>>{
         '此工作区有 {count} 个已关联的下层工作区，将解除关联并保留。',
         'このワークスペースには関連付けられた子孫が {count} 件あります。関連付けを解除し、削除はしません。',
       ],
-  'The Alera-created branch will also be deleted.': [
-    'Alera 建立的分支也會刪除。',
-    'Alera 创建的分支也会删除。',
-    'Alera が作成したブランチも削除されます。',
+  'The worktree folder is deleted, including files ignored by Git. The branch and its commits are kept. A worktree with uncommitted or untracked files is not deleted.':
+      [
+        'Worktree 資料夾會刪除，包含被 Git 忽略的檔案。分支與其中的提交會保留。若有未提交或未追蹤的檔案則不會刪除。',
+        'Worktree 文件夹会删除，包含被 Git 忽略的文件。分支与其中的提交会保留。若有未提交或未跟踪的文件则不会删除。',
+        'Worktree フォルダーを、Git が無視するファイルも含めて削除します。ブランチとそのコミットは残ります。未コミットまたは未追跡のファイルがある場合は削除されません。',
+      ],
+  'Worktree has uncommitted or untracked files ({count}). Commit or discard them, then remove it again.':
+      [
+        'Worktree 有 {count} 個未提交或未追蹤的檔案。請先提交或捨棄，再重新刪除。',
+        'Worktree 有 {count} 个未提交或未跟踪的文件。请先提交或放弃，再重新删除。',
+        'Worktree に未コミットまたは未追跡のファイルが {count} 個あります。コミットするか破棄してから、もう一度削除してください。',
+      ],
+  'Also Delete Local Branch': [
+    '同時刪除本機分支',
+    '同时删除本地分支',
+    'ローカルブランチも削除',
   ],
-  'The existing branch will be preserved.': [
-    '現有分支會保留。',
-    '现有分支会保留。',
-    '既存ブランチは保持されます。',
+  'Remove with Branch': [
+    '連同分支移除',
+    '连同分支移除',
+    'ブランチごと削除',
+  ],
+  'Delete Unmerged Branch?': [
+    '要刪除尚未合併的分支嗎？',
+    '要删除尚未合并的分支吗？',
+    '未マージのブランチを削除しますか？',
+  ],
+  'The local branch "{branch}" is deleted too. Branches on a remote stay.': [
+    '本機分支「{branch}」也會刪除，遠端的分支會保留。',
+    '本地分支“{branch}”也会删除，远端的分支会保留。',
+    'ローカルブランチ「{branch}」も削除されます。リモートのブランチは残ります。',
+  ],
+  'This branch was not created together with the worktree.': [
+    '這個分支不是隨 Worktree 一起建立的。',
+    '这个分支不是随 Worktree 一起创建的。',
+    'このブランチは Worktree と一緒に作成されたものではありません。',
+  ],
+  'Commits of branch "{branch}" that are neither in the default branch nor pushed: {count}. They are lost when it is deleted.': [
+    '分支「{branch}」有 {count} 個 commit 尚未合併到預設分支，也沒有推送。刪除分支後會遺失這些內容。',
+    '分支“{branch}”有 {count} 个 commit 尚未合并到默认分支，也没有推送。删除分支后会丢失这些内容。',
+    'ブランチ「{branch}」には、デフォルトブランチに未マージで、プッシュもされていないコミットが {count} 件あります。削除すると失われます。',
+  ],
+  'Alera cannot tell whether branch "{branch}" is merged. Commits that exist only there are lost when it is deleted.': [
+    'Alera 無法判斷分支「{branch}」是否已合併。只存在於這個分支的 commit 會在刪除後遺失。',
+    'Alera 无法判断分支“{branch}”是否已合并。只存在于这个分支的 commit 会在删除后丢失。',
+    'ブランチ「{branch}」がマージ済みか判断できません。このブランチにしかないコミットは、削除すると失われます。',
+  ],
+  'Nothing has been closed or deleted yet. Cancel keeps everything as it is.': [
+    '目前還沒有關閉或刪除任何內容。選「取消」會維持原狀。',
+    '目前还没有关闭或删除任何内容。选择“取消”会保持原状。',
+    'まだ何も閉じたり削除したりしていません。キャンセルすると現状のままです。',
+  ],
+  'This worktree has no branch to delete': [
+    '此 Worktree 沒有可刪除的分支',
+    '此 Worktree 没有可删除的分支',
+    'この Worktree には削除できるブランチがありません',
+  ],
+  'Branch "{branch}" is the default branch of the project and cannot be deleted. Keep it, then remove the worktree again.': [
+    '分支「{branch}」是專案的預設分支，不能刪除。請取消刪除分支，再重新移除 Worktree。',
+    '分支“{branch}”是项目的默认分支，不能删除。请取消删除分支，再重新移除 Worktree。',
+    'ブランチ「{branch}」はプロジェクトのデフォルトブランチのため削除できません。ブランチを残して、Worktree をもう一度削除してください。',
+  ],
+  'Branch "{branch}" is also used by another worktree ({path}). Keep it, then remove the worktree again.': [
+    '分支「{branch}」也由另一個 Worktree 使用（{path}）。請取消刪除分支，再重新移除 Worktree。',
+    '分支“{branch}”也由另一个 Worktree 使用（{path}）。请取消删除分支，再重新移除 Worktree。',
+    'ブランチ「{branch}」は別の Worktree（{path}）でも使用中です。ブランチを残して、Worktree をもう一度削除してください。',
+  ],
+  'The worktree folder is removed, but branch "{branch}" has changed and was kept. Remove the worktree again.': [
+    'Worktree 資料夾已移除，但分支「{branch}」有新的變更，因此保留。請再移除一次 Worktree。',
+    'Worktree 文件夹已移除，但分支“{branch}”有新的更改，因此保留。请再移除一次 Worktree。',
+    'Worktree フォルダーは削除しましたが、ブランチ「{branch}」が変更されたため残しました。Worktree をもう一度削除してください。',
+  ],
+  'The worktree folder is removed, but branch "{branch}" could not be deleted. Remove the worktree again': [
+    'Worktree 資料夾已移除，但無法刪除分支「{branch}」。請再移除一次 Worktree',
+    'Worktree 文件夹已移除，但无法删除分支“{branch}”。请再移除一次 Worktree',
+    'Worktree フォルダーは削除しましたが、ブランチ「{branch}」を削除できませんでした。Worktree をもう一度削除してください',
+  ],
+  'The worktree folder is deleted, including files ignored by Git. A worktree with uncommitted or untracked files is not deleted.': [
+    'Worktree 資料夾會刪除，包含被 Git 忽略的檔案。若有未提交或未追蹤的檔案則不會刪除。',
+    'Worktree 文件夹会删除，包含被 Git 忽略的文件。若有未提交或未跟踪的文件则不会删除。',
+    'Worktree フォルダーを、Git が無視するファイルも含めて削除します。未コミットまたは未追跡のファイルがある場合は削除されません。',
+  ],
+  'Worktree is locked by Git': [
+    'Worktree 已被 Git 鎖定',
+    'Worktree 已被 Git 锁定',
+    'Worktree は Git によってロックされています',
   ],
   'Order not confirmed. Reopen the editor to load the latest Host order.': [
     '尚未確認排序結果，請重新開啟排序介面以載入主機最新順序。',

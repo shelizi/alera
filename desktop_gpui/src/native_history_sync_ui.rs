@@ -348,6 +348,7 @@ impl Workbench {
     }
 
     fn render_agy_account_registrations(&self, cx: &mut Context<Self>) -> gpui::AnyElement {
+        let locale = self.settings_menu_locale;
         let mut content = div()
             .flex()
             .flex_col()
@@ -360,10 +361,10 @@ impl Workbench {
                     .flex()
                     .items_center()
                     .justify_between()
-                    .child(div().text_sm().child("Google / Antigravity accounts"))
+                    .child(div().text_sm().child(tr(locale, "Google / Antigravity accounts")))
                     .child(
                         native_components::action_button(
-                            "native-agy-add-account", "Add Google Account", false, false,
+                            "native-agy-add-account", tr(locale, "Add Google Account"), false, false,
                         )
                         .on_click(cx.listener(|view, _, window, cx| {
                             view.begin_agy_account_edit(None, window, cx);
@@ -374,12 +375,12 @@ impl Workbench {
                 div()
                     .text_xs()
                     .text_color(rgb(MUTED))
-                    .child("AGY login is scoped to the Windows OS user. An unpaired label cannot launch. Pair a separate Windows user's localhost SSH Target with 'alera runtime agy-accounts bind'; quota and new Terminal routing then verify the remote user before use. Google login remains under that user's control."),
+                    .child(tr(locale, "AGY login is scoped to the Windows OS user. An unpaired label cannot launch. Pair a separate Windows user's localhost SSH Target with 'alera runtime agy-accounts bind'; quota and new Terminal routing then verify the remote user before use. Google login remains under that user's control.")),
             );
         let Some(snapshot) = self.agy_accounts_snapshot.as_ref() else {
             return content
                 .child(div().text_xs().text_color(rgb(MUTED)).child(
-                    "Account editing requires a compatible, connected Runtime Host. Click Refresh.",
+                    tr(locale, "Account editing requires a compatible, connected Runtime Host. Click Refresh."),
                 ))
                 .into_any_element();
         };
@@ -397,14 +398,14 @@ impl Workbench {
             div()
                 .text_xs()
                 .text_color(rgb(MUTED))
-                .child(os_user_diagnostic),
+                .child(tr_message(locale, &os_user_diagnostic)),
         );
         if snapshot.agy_accounts.is_empty() {
             content = content.child(
                 div()
                     .text_xs()
                     .text_color(rgb(MUTED))
-                    .child("No additional Google accounts registered on this Host."),
+                    .child(tr(locale, "No additional Google accounts registered on this Host.")),
             );
         }
         content = content.children(snapshot.agy_accounts.iter().cloned().enumerate().map(
@@ -417,7 +418,7 @@ impl Workbench {
                 let mut actions = div().flex().items_center().gap_2().child(
                     native_components::action_button(
                         ("native-agy-edit", index),
-                        "Edit",
+                        tr(locale, "Edit"),
                         false,
                         false,
                     )
@@ -430,7 +431,7 @@ impl Workbench {
                         .child(
                             native_components::action_button(
                                 ("native-agy-confirm-remove", index),
-                                "Confirm remove",
+                                tr(locale, "Confirm remove"),
                                 false,
                                 false,
                             )
@@ -448,7 +449,7 @@ impl Workbench {
                         .child(
                             native_components::action_button(
                                 ("native-agy-cancel-remove", index),
-                                "Cancel",
+                                tr(locale, "Cancel"),
                                 false,
                                 false,
                             )
@@ -461,7 +462,7 @@ impl Workbench {
                     actions = actions.child(
                         native_components::action_button(
                             ("native-agy-remove", index),
-                            "Remove",
+                            tr(locale, "Remove"),
                             false,
                             false,
                         )
@@ -491,8 +492,8 @@ impl Workbench {
                                         account.account_id,
                                         account.ssh_target_id
                                             .as_ref()
-                                            .map(|target| format!("SSH paired: {target}"))
-                                            .unwrap_or_else(|| "Login unverified".to_string())
+                                            .map(|target| tr_message(locale, &format!("SSH paired: {target}")))
+                                            .unwrap_or_else(|| tr(locale, "Login unverified"))
                                     ))),
                     )
                     .child(actions)
@@ -508,10 +509,10 @@ impl Workbench {
                         .p_3()
                         .rounded_md()
                         .bg(rgb(ACTIVE))
-                        .child(div().text_sm().child("Account name"))
+                        .child(div().text_sm().child(tr(locale, "Account name")))
                         .child(self.agy_account_name_input.clone())
                         .child(div().text_sm().child(
-                            "Local ID (1-64 letters, digits, _ or -; immutable after creation)",
+                            tr(locale, "Local ID (1-64 letters, digits, _ or -; immutable after creation)"),
                         ))
                         .child(self.agy_account_id_input.clone())
                         .child(
@@ -522,7 +523,7 @@ impl Workbench {
                                 .child(
                                     native_components::action_button(
                                         "native-agy-save-account",
-                                        "Save registration",
+                                        tr(locale, "Save registration"),
                                         false,
                                         false,
                                     )
@@ -535,7 +536,7 @@ impl Workbench {
                                 .child(
                                     native_components::action_button(
                                         "native-agy-cancel-account",
-                                        "Cancel",
+                                        tr(locale, "Cancel"),
                                         false,
                                         false,
                                     )
@@ -553,6 +554,7 @@ impl Workbench {
     }
 
     pub(super) fn render_history_sync_settings(&self, cx: &mut Context<Self>) -> gpui::AnyElement {
+        let locale = self.settings_menu_locale;
         let mut content = div()
             .flex()
             .flex_col()
@@ -562,10 +564,10 @@ impl Workbench {
                     .flex()
                     .items_center()
                     .justify_between()
-                    .child(div().text_sm().child("Shared Agent History (Runtime Host)"))
+                    .child(div().text_sm().child(tr(locale, "Shared Agent History (Runtime Host)")))
                     .child(
                         native_components::action_button(
-                            "native-history-sync-refresh", "Refresh", false, false,
+                            "native-history-sync-refresh", tr(locale, "Refresh"), false, false,
                         )
                         .on_click(cx.listener(|view, _, _, cx| {
                             view.refresh_shared_history_sync(cx);
@@ -573,21 +575,21 @@ impl Workbench {
                     ),
             )
             .child(div().text_xs().text_color(rgb(MUTED)).child(
-                "This setting is shared with Classic. Account authentication and Native UI preferences stay separate.",
+                tr(locale, "This setting is shared with Classic. Account authentication and Native UI preferences stay separate."),
             ))
             .child(div().text_xs().text_color(rgb(MUTED)).child(
                 if self.history_sync_busy {
-                    "Saving to Host…"
+                    tr(locale, "Saving to Host…")
                 } else if self.history_sync_loading {
-                    "Loading from Host…"
+                    tr(locale, "Loading from Host…")
                 } else {
-                    self.history_sync_status.as_str()
-                }.to_owned()
+                    tr_message(locale, &self.history_sync_status)
+                }
             ));
         let Some(snapshot) = self.history_sync_snapshot.as_ref() else {
             return content
                 .child(div().p_3().bg(rgb(PANEL)).text_sm()
-                    .child("Connect an existing Runtime Host and click Refresh. No local fallback will be written."))
+                    .child(tr(locale, "Connect an existing Runtime Host and click Refresh. No local fallback will be written.")))
                 .into_any_element();
         };
         let pending_google_accounts = snapshot
@@ -596,21 +598,21 @@ impl Workbench {
             .filter(|account| account.provider == "agy" && account.account_id != "default")
             .count();
         if pending_google_accounts > 0 {
-            content = content.child(div().text_xs().text_color(rgb(MUTED)).child(format!(
+            content = content.child(div().text_xs().text_color(rgb(MUTED)).child(tr_message(locale, &format!(
                 "{pending_google_accounts} additional Google account registration(s) are pending a verified isolated login. Quota refresh, AGY history mirroring and account switching remain disabled."
-            )));
+            ))));
         }
         if let Some(archive) = &snapshot.archive_summary {
-            content = content.child(div().text_xs().text_color(rgb(MUTED)).child(format!(
+            content = content.child(div().text_xs().text_color(rgb(MUTED)).child(tr_message(locale, &format!(
                 "Host-private updated history snapshots: {} sessions, {} versions{}",
                 archive.sessions,
                 archive.versions,
                 if archive.truncated {
-                    " (limited scan)"
+                    tr(locale, " (limited scan)")
                 } else {
-                    ""
+                    String::new()
                 }
-            )));
+            ))));
         }
         content = content.child(self.render_agy_account_registrations(cx));
         let modes = [
@@ -633,15 +635,15 @@ impl Workbench {
         let selected_mode = modes.iter().position(|(mode, _, _)| snapshot.history_sync.mode == *mode);
         let choices = modes.map(|(mode, _, _)| mode);
         content = content
-            .child(div().text_sm().child("Sharing mode"))
+            .child(div().text_sm().child(tr(locale, "Sharing mode")))
             .child(
                 RadioGroup::vertical("native-history-sync-mode")
                     .selected_index(selected_mode)
                     .children(modes.into_iter().enumerate().map(|(index, (_, title, description))| {
                         Radio::new(("history-sync-mode-choice", index))
-                            .label(title)
-                            .tooltip(description)
-                            .child(div().text_xs().text_color(rgb(MUTED)).child(description))
+                            .label(tr(locale, title))
+                            .tooltip(tr(locale, description))
+                            .child(div().text_xs().text_color(rgb(MUTED)).child(tr(locale, description)))
                     }))
                     .on_change(cx.listener(move |view, index: &usize, _, cx| {
                         if let Some(mode) = choices.get(*index).copied() {
@@ -653,9 +655,9 @@ impl Workbench {
             );
         if snapshot.history_sync.mode == HistorySyncMode::Groups {
             content = content
-                .child(div().text_sm().child("Account groups"))
+                .child(div().text_sm().child(tr(locale, "Account groups")))
                 .child(div().text_xs().text_color(rgb(MUTED)).child(
-                    "Assign the same group name to accounts of the same Agent. Empty means independent.",
+                    tr(locale, "Assign the same group name to accounts of the same Agent. Empty means independent."),
                 ));
             content = content.children(snapshot.accounts.iter().cloned().enumerate().map(
                 |(index, account)| {
@@ -686,27 +688,27 @@ impl Workbench {
                                         .flex_col()
                                         .child(div().text_sm().child(account.label))
                                         .child(div().text_xs().text_color(rgb(MUTED)).child(
-                                            format!(
+                                            tr_message(locale, &format!(
                                                 "Group: {}",
                                                 if group.is_empty() {
-                                                    "Independent"
+                                                    tr(locale, "Independent")
                                                 } else {
-                                                    &group
+                                                    group.clone()
                                                 }
-                                            ),
+                                            )),
                                         ))
                                         .child(div().text_xs().text_color(rgb(MUTED)).child(
                                             if can_mirror {
-                                                "Native transcript mirroring available"
+                                                tr(locale, "Native transcript mirroring available")
                                             } else {
-                                                "Native AGY history mirroring disabled; group labels are metadata only"
+                                                tr(locale, "Native AGY history mirroring disabled; group labels are metadata only")
                                             }
                                         )),
                                 )
                                 .child(
                                     native_components::action_button(
                                         ("native-history-sync-edit", index),
-                                        "Edit group",
+                                        tr(locale, "Edit group"),
                                         false,
                                         false,
                                     )
@@ -730,7 +732,7 @@ impl Workbench {
                                 .child(
                                     native_components::action_button(
                                         ("native-history-sync-save", index),
-                                        "Save",
+                                        tr(locale, "Save"),
                                         false,
                                         false,
                                     )
@@ -743,7 +745,7 @@ impl Workbench {
                                 .child(
                                     native_components::action_button(
                                         ("native-history-sync-cancel", index),
-                                        "Cancel",
+                                        tr(locale, "Cancel"),
                                         false,
                                         false,
                                     )
@@ -762,7 +764,7 @@ impl Workbench {
         }
         content
             .child(div().text_xs().text_color(rgb(MUTED)).child(
-                "Codex/Claude share quiet native transcripts. Continued conversations are archived as private Alera snapshots without overwriting native files; snapshots may contain sensitive chat text. AGY mirroring and cross-account Resume need verification.",
+                tr(locale, "Codex/Claude share quiet native transcripts. Continued conversations are archived as private Alera snapshots without overwriting native files; snapshots may contain sensitive chat text. AGY mirroring and cross-account Resume need verification."),
             ))
             .into_any_element()
     }

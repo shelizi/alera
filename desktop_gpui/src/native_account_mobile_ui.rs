@@ -103,7 +103,7 @@ impl Workbench {
 
     /// The page shows the message only while no snapshot is loaded.
     fn show_mobile_error(&mut self,cx:&mut Context<Self>) {
-        let message=tr(self.settings_menu_locale,&self.account_mobile_ui.status);
+        let message=tr_message(self.settings_menu_locale, &self.account_mobile_ui.status);
         self.show_toast(ToastTone::Error,message,cx);
     }
 
@@ -132,7 +132,7 @@ impl Workbench {
                 setting_button_row("account-local-refresh",tr(locale,"Alera Account"),detail,tr(locale,"Refresh"),!state.busy,
                     cx.listener(|view,_,_,cx|view.refresh_account_mobile(true,cx)))
                     .child(setting_note(tr(locale,"Official Alera sign-in is disabled here. Connect a private server under Private Cloud Server.")))
-                    .when(!state.status.is_empty(),|row|row.child(setting_note(tr(locale,&state.status))))
+                    .when(!state.status.is_empty(),|row|row.child(setting_note(tr_message(locale, &state.status))))
                     .into_any_element()
             }
             "Mobile Push"=>{

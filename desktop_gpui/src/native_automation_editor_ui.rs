@@ -43,7 +43,7 @@ fn field_label(key:&str)->&'static str{
 }
 
 /// Every form value of a saved definition, or Classic's defaults for a new one.
-fn form_values(document:Option<&Value>)->Values{
+fn form_values(locale:UiLocale,document:Option<&Value>)->Values{
     let empty=json!({});
     let doc=document.unwrap_or(&empty);
     let text=|value:&Value|match value{Value::String(s)=>s.clone(),Value::Number(n)=>n.to_string(),_=>String::new()};
@@ -55,12 +55,12 @@ fn form_values(document:Option<&Value>)->Values{
     let target=&doc["target"][target_kind];
     let new=document.is_none();
     let mut values=Values::from([
-        ("name",if new{"Daily Automation".into()}else{text(&doc["name"])}),
+        ("name",if new{tr(locale,"Daily Automation")}else{text(&doc["name"])}),
         ("slug",if new{"daily-automation".into()}else{text(&doc["slug"])}),
         ("description",text(&doc["description"])),
         ("projectId",text(&doc["projectId"])),
         ("tagIds",doc["tagIds"].as_array().into_iter().flatten().filter_map(Value::as_str).collect::<Vec<_>>().join(", ")),
-        ("promptTemplate",if new{"Review the current workspace and report the result.".into()}else{text(&doc["promptTemplate"])}),
+        ("promptTemplate",if new{tr(locale,"Review the current workspace and report the result.")}else{text(&doc["promptTemplate"])}),
         ("schedule",schedule_kind.into()),
         ("cron",or(&schedule["cron"],"0 9 * * 1-5")),
         ("at",text(&schedule["at"])),
@@ -153,7 +153,7 @@ pub(super) struct AutomationEditor{
 }
 impl AutomationEditor{
     fn new(review:Option<Value>,document:Option<Value>,cx:&mut Context<Workbench>)->Option<Self>{
-        let mut choices=form_values(document.as_ref());
+        let mut choices=form_values(ui_locale(cx),document.as_ref());
         if choices["at"].is_empty(){choices.insert("at",chrono::Utc::now().format("%Y-%m-%dT%H:%M:%SZ").to_string());}
         let mut inputs=BTreeMap::new();
         for (key,_,multiline) in TEXT_FIELDS{
@@ -295,7 +295,7 @@ impl Workbench{
                 |view,checked,cx|{if let Some(editor)=view.automations_ui.editor.as_mut(){editor.notify=checked;cx.notify();}},cx));
         div().flex().flex_col().gap(px(12.0))
             .child(div().h(px(height)).child(div().size_full().overflow_y_scrollbar().child(form)))
-            .when(!editor.error.is_empty(),|body|body.child(div().text_sm().text_color(rgb(AGENT_BLOCKED)).child(editor.error.clone())))
+            .when(!editor.error.is_empty(),|body|body.child(div().text_sm().text_color(rgb(AGENT_BLOCKED)).child(tr_message(locale, &editor.error))))
             .child(div().flex().justify_end().gap_2()
                 .child(native_components::compact_action("automation-editor-cancel",tr(locale,"Cancel"),!state.busy)
                     .on_click(cx.listener(|view,_,window,cx|{
@@ -329,13 +329,13 @@ mod tests{
             (json!({"oneTime":{"at":"2027-01-01T00:00:00Z","timezone":"UTC"}}),json!({"freshTab":{"workspace_id":"w","agent_profile_id":"a"}})),
         ]{
             let document=saved(schedule,target);
-            assert_eq!(build_document(UiLocale::English,&form_values(Some(&document)),true,Some(&document)).unwrap(),document);
+            assert_eq!(build_document(UiLocale::English,&form_values(UiLocale::English,Some(&document)),true,Some(&document)).unwrap(),document);
         }
     }
 
     #[test]
     fn a_new_automation_needs_only_its_target(){
-        let mut values=form_values(None);
+        let mut values=form_values(UiLocale::English,None);
         assert_eq!(build_document(UiLocale::English,&values,false,None).unwrap_err(),"The selected target requires its ids.");
         values.insert("workspace_id","w".into());
         values.insert("agent_profile_id","a".into());
@@ -347,7 +347,7 @@ mod tests{
 
     #[test]
     fn numbers_stay_in_range_and_typing_mistakes_are_named(){
-        let mut values=form_values(None);
+        let mut values=form_values(UiLocale::English,None);
         values.insert("workspace_id","w".into());
         values.insert("agent_profile_id","a".into());
         values.insert("queueCap","50".into());

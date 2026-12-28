@@ -42,6 +42,8 @@ import 'package:alera/src/features/external_editor/presentation/external_editor_
 import 'package:alera/src/features/workbench/application/terminal_agent_identity_sync.dart';
 import 'package:alera/src/features/workbench/application/workbench_archive_sweep.dart';
 import 'package:alera/src/features/workbench/application/workbench_listing.dart';
+import 'package:alera/src/features/workbench/application/workspace_service.dart'
+    show WorkspaceBranchRemovalRuntime;
 import 'package:alera/src/features/workbench/application/workbench_sidebar_view.dart';
 import 'package:alera/src/features/workbench/application/workbench_sidebar_terminal_selection_coordinator.dart';
 import 'package:alera/src/features/workbench/application/workbench_terminal_tab_transfer_coordinator.dart';
@@ -60,7 +62,11 @@ import 'package:alera/src/shared/infra/runtime/runtime_host_providers.dart';
 import 'package:alera/src/features/workbench/domain/workspace_tab_record.dart';
 import 'package:alera/src/features/workbench/domain/workspace.dart';
 import 'package:alera/src/features/workbench/domain/workspace_relative_path.dart';
+import 'package:alera/src/features/workbench/application/workspace_operation_progress_controller.dart';
+import 'package:alera/src/features/workbench/domain/workspace_operation_progress.dart';
+import 'package:alera/src/features/workbench/domain/workspace_branch_removal.dart';
 import 'package:alera/src/features/workbench/domain/workspace_storage_impact.dart';
+import 'package:alera/src/features/workbench/presentation/workspace_removal_dialog.dart';
 import 'package:alera/src/features/resource_manager/presentation/resource_value_format.dart';
 import 'package:alera/src/features/workbench/presentation/widgets/agent_run_state_indicator.dart';
 import 'package:alera/src/features/workbench/presentation/widgets/workspace_agent_group_glyph.dart';

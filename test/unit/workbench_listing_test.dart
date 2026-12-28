@@ -147,6 +147,22 @@ Map<String, AgentStatusEntry> _agentStatuses(
 
 void main() {
   group('buildSidebarRows · group by project', () {
+    test('a workspace that is leaving stays out of Not Active', () {
+      final state = _fixtureState();
+      final folded = buildSidebarRows(state)
+          .whereType<WorkbenchInactiveHeaderRow>();
+      expect(folded, isNotEmpty);
+      final rows = buildSidebarRows(
+        state,
+        leavingWorkspaceIds: <String>{
+          for (final project in state.projects)
+            for (final workspace in state.workspacesFor(project.id))
+              workspace.id,
+        },
+      );
+      expect(rows.whereType<WorkbenchInactiveHeaderRow>(), isEmpty);
+    });
+
     test('emits project headers and workspace rows', () {
       final state = _fixtureState();
       final rows = buildSidebarRows(

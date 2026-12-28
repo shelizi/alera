@@ -290,6 +290,12 @@ pub enum ServerCommand {
         result: HostResult<()>,
     },
     RuntimeMutationFinished(runtime_mutations::RuntimeMutationFinished),
+    /// A step of a managed workspace removal, told to the client that asked.
+    WorkspaceRemovalProgress {
+        client_id: u64,
+        workspace_id: String,
+        step: &'static str,
+    },
     PrepareRuntimeMutation {
         client_id: u64,
         request: runtime_mutations::RuntimeMutationRequest,

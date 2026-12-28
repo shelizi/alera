@@ -111,6 +111,7 @@ impl Workbench {
 
     #[cfg_attr(not(all(feature = "workbench-graph-smoke", debug_assertions)), allow(dead_code))]
     pub(super) fn open_graph_working_review(&mut self,operation:GitGraphWorkingOperation,window:&mut Window,cx:&mut Context<Self>){
+        let locale = self.settings_menu_locale;
         if window.has_active_dialog(cx) || self.git_action_busy || self.editor_dirty(cx) {
             self.git_action_status="Save unsaved editor buffers and finish the current Git operation first".into();cx.notify();return;
         }
@@ -168,24 +169,24 @@ impl Workbench {
             let cancel_armed=armed.clone();
             let footer_cancel=armed.clone();
             let width=(f32::from(window.viewport_size().width)-48.).clamp(280.,560.);
-            dialog.title(operation.label()).w(px(width)).centered().close_button(true).overlay_closable(true)
+            dialog.title(tr(locale, operation.label())).w(px(width)).centered().close_button(true).overlay_closable(true)
                 .on_ok(|_,_,_|false)
                 .on_cancel(move |_,window,cx|{
                     if cancel_input.as_ref().is_some_and(|input|!input.update(cx,|input,cx|input.form_action_ready(window,cx))){return false;}
                     cancel_armed.set(false);true
                 }).on_close(move |_,_,_|close_armed.set(false))
                 .child(div().flex().flex_col().gap_3().p_2()
-                    .child(div().text_sm().child(detail))
+                    .child(div().text_sm().child(tr_message(locale, &detail)))
                     .when(!paths.is_empty(),|body|body.child(div().id("graph-working-review-files").max_h(px(148.)).overflow_y_scroll().flex().flex_col().gap_1()
                         .children(paths.into_iter().enumerate().map(|(index,path)|div().id(("graph-working-review-file",index)).text_xs().text_color(rgb(MUTED)).child(path)))))
-                    .child(div().text_sm().child(warning))
-                    .when_some(input.clone(),|body,input|body.child(div().flex().flex_col().gap_1().child(div().text_xs().text_color(rgb(MUTED)).child("Commit message")).child(input)))
+                    .child(div().text_sm().child(tr(locale, warning)))
+                    .when_some(input.clone(),|body,input|body.child(div().flex().flex_col().gap_1().child(div().text_xs().text_color(rgb(MUTED)).child(tr(locale, "Commit message"))).child(input)))
                     .child(div().flex().justify_end().gap_2()
-                        .child(native_components::graph_review_action("working-cancel",true,native_components::action_button("graph-working-cancel","Cancel",false,false).on_click(move |_,window,cx|{
+                        .child(native_components::graph_review_action("working-cancel",true,native_components::action_button("graph-working-cancel",tr(locale, "Cancel"),false,false).on_click(move |_,window,cx|{
                             if footer_input.as_ref().is_some_and(|input|!input.update(cx,|input,cx|input.form_action_ready(window,cx))){return;}
                             footer_cancel.set(false);window.close_dialog(cx);
                         })))
-                        .child(native_components::graph_review_action("working-confirm",ready && valid_message,native_components::action_button("graph-working-confirm",operation.label(),operation!=GitGraphWorkingOperation::DiscardUnstaged,operation==GitGraphWorkingOperation::DiscardUnstaged)
+                        .child(native_components::graph_review_action("working-confirm",ready && valid_message,native_components::action_button("graph-working-confirm",tr(locale, operation.label()),operation!=GitGraphWorkingOperation::DiscardUnstaged,operation==GitGraphWorkingOperation::DiscardUnstaged)
                             .on_click(move |_,window,cx|{
                                 if !ready || !valid_message || !submit_armed.get() {return;}
                                 if submit_input.as_ref().is_some_and(|input|!input.update(cx,|input,cx|input.form_action_ready(window,cx)) || input.read(cx).query()!=message){return;}

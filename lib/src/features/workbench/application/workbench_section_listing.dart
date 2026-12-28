@@ -7,9 +7,11 @@ extension _LiveWorkspaceGroups on _WorkbenchSidebarRowBuilder {
     return partitionSidebarWorkspacesByActivity(
       workspaces,
       selectedWorkspaceId: state.activeWorkspaceId,
-      hasTerminal: (workspaceId) => state
-          .tabsFor(workspaceId)
-          .any((tab) => tab.kind == WorkspaceTabKind.terminal),
+      hasTerminal: (workspaceId) =>
+          leavingWorkspaceIds.contains(workspaceId) ||
+          state
+              .tabsFor(workspaceId)
+              .any((tab) => tab.kind == WorkspaceTabKind.terminal),
     );
   }
 

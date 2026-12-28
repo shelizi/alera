@@ -285,7 +285,49 @@ mixin _WorkspaceSidebarActions on ConsumerState<ProjectWorkbenchSidebar> {
     }
   }
 
+  /// A removal or sleep of this workspace is already running.
+  bool _workspaceIsLeaving(Workspace workspace) {
+    final running = ref
+        .read(workspaceOperationProgressControllerProvider.notifier)
+        .isRunning(workspace.id);
+    if (running) {
+      AleraToast.show(
+        context,
+        message: context.tr('Another Worktree operation is already running'),
+      );
+    }
+    return running;
+  }
+
+  /// Sleeps [workspace] and shows it on its row until it is done.
+  Future<void> _sleepWithProgress(
+    Workspace workspace, {
+    (int, int)? place,
+  }) async {
+    final progress = ref.read(
+      workspaceOperationProgressControllerProvider.notifier,
+    );
+    progress.begin(
+      workspace.id,
+      WorkspaceOperationProgress(
+        operation: .sleep,
+        step: .closingSessions,
+        place: place,
+      ),
+    );
+    try {
+      await ref
+          .read(workbenchControllerProvider.notifier)
+          .sleepWorkspace(workspace);
+      progress.finish(workspace.id);
+    } catch (error) {
+      progress.fail(workspace.id, error.toString());
+      rethrow;
+    }
+  }
+
   Future<void> sleepWorkspace(Workspace workspace) async {
+    if (_workspaceIsLeaving(workspace)) return;
     final state = ref.read(workbenchControllerProvider);
     final tabs = state.tabsFor(workspace.id);
     final editorRegistry = ref.read(editorSessionRegistryProvider);
@@ -313,9 +355,7 @@ mixin _WorkspaceSidebarActions on ConsumerState<ProjectWorkbenchSidebar> {
     }
 
     try {
-      await ref
-          .read(workbenchControllerProvider.notifier)
-          .sleepWorkspace(workspace);
+      await _sleepWithProgress(workspace);
       if (!mounted) {
         return;
       }
@@ -335,7 +375,7 @@ mixin _WorkspaceSidebarActions on ConsumerState<ProjectWorkbenchSidebar> {
   Future<void> sleepProject(Project project) async {
     final state = ref.read(workbenchControllerProvider);
     final workspaces = state.workspacesFor(project.id);
-    if (workspaces.isEmpty) {
+    if (workspaces.isEmpty || workspaces.any(_workspaceIsLeaving)) {
       return;
     }
 
@@ -361,14 +401,28 @@ mixin _WorkspaceSidebarActions on ConsumerState<ProjectWorkbenchSidebar> {
         destructive: true,
       ),
     );
-    if (confirmed != true || !mounted) {
+    if (confirmed != true || !mounted || workspaces.any(_workspaceIsLeaving)) {
       return;
     }
 
+    final progress = ref.read(
+      workspaceOperationProgressControllerProvider.notifier,
+    );
     try {
-      final controller = ref.read(workbenchControllerProvider.notifier);
-      for (final workspace in workspaces) {
-        await controller.sleepWorkspace(workspace);
+      (int, int)? place(int index) =>
+          workspaces.length > 1 ? (index + 1, workspaces.length) : null;
+      for (final (index, workspace) in workspaces.indexed) {
+        progress.begin(
+          workspace.id,
+          WorkspaceOperationProgress(
+            operation: .sleep,
+            step: .waiting,
+            place: place(index),
+          ),
+        );
+      }
+      for (final (index, workspace) in workspaces.indexed) {
+        await _sleepWithProgress(workspace, place: place(index));
       }
       if (!mounted) {
         return;
@@ -379,6 +433,10 @@ mixin _WorkspaceSidebarActions on ConsumerState<ProjectWorkbenchSidebar> {
         tone: .success,
       );
     } catch (error) {
+      // The ones after the failure were never asked for.
+      for (final workspace in workspaces) {
+        if (progress.isRunning(workspace.id)) progress.finish(workspace.id);
+      }
       if (!mounted) {
         return;
       }

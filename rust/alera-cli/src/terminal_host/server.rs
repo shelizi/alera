@@ -818,6 +818,17 @@ impl ServerActor {
             ServerCommand::RuntimeMutationFinished(finished) => {
                 self.handle_runtime_mutation_finished(finished).await
             }
+            ServerCommand::WorkspaceRemovalProgress {
+                client_id,
+                workspace_id,
+                step,
+            } => self.client_write(
+                client_id,
+                crate::terminal_host::protocol::event(
+                    "workspaceRemovalProgress",
+                    serde_json::json!({ "workspaceId": workspace_id, "step": step }),
+                ),
+            ),
             ServerCommand::PrepareRuntimeMutation {
                 client_id,
                 request,
