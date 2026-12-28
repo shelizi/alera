@@ -58,6 +58,9 @@ pub(super) struct NativeRooms {
     /// A missing lead is set up once by itself.
     pub lead_ensured: bool,
     pub lead_missing: bool,
+    /// When a Host that sets up the lead by itself is asked again, and how
+    /// often it was.
+    pub(super) lead_asked: (Option<Instant>, u32),
     /// What is chosen in the open questions, by message.
     pub choices: HashMap<String, Vec<BTreeSet<usize>>>,
     pub lead_options: LeadOptions,
@@ -142,6 +145,7 @@ impl Default for NativeRooms {
             lead_menu: false,
             lead_ensured: false,
             lead_missing: false,
+            lead_asked: (None, 0),
             choices: HashMap::new(),
             lead_options: LeadOptions::default(),
             lead_agents: None,
@@ -603,6 +607,7 @@ impl NativeManagementPanel {
                 cx.emit(notice);
             }
         }
+        self.ask_for_lead(cx);
         // Nothing else is asked for before somebody looks.
         if !self.open {
             return;

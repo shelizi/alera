@@ -2,7 +2,7 @@
 use super::{
     choices::{Choices, Model},
     codex_approvals::{self, Approval},
-    codex_items as items, initialized, line, parts, Outbox, Part, Translator,
+    codex_items as items, initialized, line, parts, Outbox, Part, Translator, SIGNED_OUT,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -16,6 +16,8 @@ const MAX_CALLS: usize = 512;
 enum Asked {
     Initialize { id: Value },
     Account { id: Value },
+    /// Of the conversation that opens. Only then its models mean something.
+    Owner { id: Value, open: Box<Value> },
     Models { id: Value, open: Box<Value> },
     Open { id: Value, resumed: Option<String> },
     Turn,
@@ -58,6 +60,8 @@ pub(super) struct Codex {
     approvals: BTreeMap<String, Approval>,
     /// Two messages in a row would otherwise run into each other.
     speaking: Option<String>,
+    #[serde(default)]
+    signed_out: bool,
 }
 
 impl Codex {
@@ -77,6 +81,7 @@ impl Codex {
             streamed: BTreeSet::new(),
             approvals: BTreeMap::new(),
             speaking: None,
+            signed_out: false,
         }
     }
 
@@ -215,7 +220,10 @@ impl Codex {
             waiting.told
                 && match item["clientId"].as_str() {
                     Some(key) => key == waiting.key,
-                    None => item["content"][0]["text"] == waiting.input[0]["text"],
+                    None => {
+                        let said = &item["content"][0]["text"];
+                        said.is_string() && *said == waiting.input[0]["text"]
+                    }
                 }
         });
         if let Some(waiting) = found.and_then(|at| self.waiting.remove(at)) {
@@ -328,6 +336,10 @@ impl Codex {
                 };
                 out.reply(&id, initialized(sign_in));
             }
+            Asked::Owner { id, open } => {
+                self.signed_out = result["requiresOpenaiAuth"] == true && result["account"].is_null();
+                self.ask(out, "model/list", json!({}), Asked::Models { id, open });
+            }
             // A picker without models is better than no conversation.
             Asked::Models { id, open } => {
                 self.choices.models = models(result);
@@ -350,7 +362,8 @@ impl Codex {
                     .unwrap_or_default();
                 out.reply(
                     &id,
-                    json!({"sessionId":thread,"configOptions":self.choices.options()}),
+                    json!({"sessionId":thread,"configOptions":self.choices.options(),
+                        "_meta":{SIGNED_OUT:self.signed_out}}),
                 );
                 let request = json!({"cwds":[self.cwd]});
                 self.ask(out, "skills/list", request, Asked::Skills);
@@ -504,7 +517,7 @@ impl Translator for Codex {
             }
             Some("session/new" | "session/load") => {
                 let open = Box::new(params.clone());
-                self.ask(out, "model/list", json!({}), Asked::Models { id, open });
+                self.ask(out, "account/read", json!({}), Asked::Owner { id, open });
             }
             Some("session/set_config_option") => {
                 let text = |key: &str| params[key].as_str().unwrap_or_default().to_owned();
@@ -544,6 +557,7 @@ impl Translator for Codex {
         for (_, asked) in std::mem::take(&mut self.asked) {
             if let Asked::Initialize { id }
             | Asked::Account { id }
+            | Asked::Owner { id, .. }
             | Asked::Models { id, .. }
             | Asked::Open { id, .. } = asked
             {

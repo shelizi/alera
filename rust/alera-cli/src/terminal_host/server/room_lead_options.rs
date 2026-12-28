@@ -41,6 +41,11 @@ impl ServerActor {
         live[key].as_str().map(str::to_owned)
     }
 
+    pub(super) fn lead_signed_out(&self, chat: &str) -> bool {
+        let live = self.management_agent.named_status(chat);
+        live.is_some_and(|live| live["signedOut"] == true)
+    }
+
     /// What it uses now, or would use when it starts.
     pub(super) async fn lead_choices(
         &self,
@@ -89,8 +94,13 @@ impl ServerActor {
             );
         };
         let current = own == provider;
-        if request.load && current && self.lead_choices(&chat, provider, true).await.is_empty() {
-            self.open_lead(&chat).await?;
+        if request.load && current {
+            if self.lead_signed_out(&chat) {
+                self.rooms.lead.look_for_account_now();
+                self.look_at_lead_in(std::time::Duration::ZERO);
+            } else if self.lead_choices(&chat, provider, true).await.is_empty() {
+                self.open_lead(&chat).await?;
+            }
         }
         Ok(self.lead_options_view(&chat, provider, current).await)
     }
@@ -104,9 +114,13 @@ impl ServerActor {
         let options = self.lead_choices(chat, provider, current).await;
         let live = self.management_agent.named_status(chat).unwrap_or_default();
         let live = if current { live } else { Value::Null };
+        // What it lists without an account is not what the user will get.
+        let signed_out = live["signedOut"] == true;
+        let options = if signed_out { Vec::new() } else { options };
         json!({"provider":provider,"current":current,"phase":live["phase"],
             "loading":options.is_empty() && live["phase"] == "starting",
-            "changePending":live["configChangePending"] == true,"configOptions":options})
+            "changePending":live["configChangePending"] == true,"signedOut":signed_out,
+            "configOptions":options})
     }
 
     /// Starts the Agent of the lead if it does not run. Nothing is sent to it.

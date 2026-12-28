@@ -79,6 +79,7 @@ pub(super) fn mobile_fields(method: &str) -> Option<(&'static [&'static str], bo
         "setBotWakesADay" => (&["limit"], false, false),
         "setRoomKeepWarm" => (&["enabled", "idleHours", "silentMinutes", "agents"], false, false),
         "setRoomLead" => (&["projectId", "botId"], false, false),
+        "ensureRoomLead" => (&["name", "instructions"], false, false),
         "saveRoomLead" => (
             &["name", "instructions", "provider", "asksFirst", "model"],
             false,
@@ -237,7 +238,7 @@ fn permitted(mode: ManagementMobileAccess, method: &str) -> bool {
         | "rewindSession" | "forkBotSession" | "uploadAttachment" | "postRoomMessage"
         | "answerRoomQuestion" | "pinRoomMessage"
         | "startRoomWorker" | "sendRoomMessageNow" | "cancelRoomMessage" | "retryRoomMessage"
-        | "markRoomRead" | "setRoomLiveReplies" | "setRoomUndo" | "setBotWakesADay" | "setRoomKeepWarm" | "recallRoomMessage" | "setRoomLead" | "saveRoomLead" | "roomLeadOptions"
+        | "markRoomRead" | "setRoomLiveReplies" | "setRoomUndo" | "setBotWakesADay" | "setRoomKeepWarm" | "recallRoomMessage" | "setRoomLead" | "ensureRoomLead" | "saveRoomLead" | "roomLeadOptions"
         | "setRoomLeadOption" => matches!(mode, Control | Review),
         _ => false,
     }

@@ -181,6 +181,7 @@ class Rooms {
   bool choosesModel = true;
   bool refuseOptions = false;
   bool loading = false;
+  bool signedOut = false;
   final asked = <ManagementJson>[];
   final chosen = <ManagementJson>[];
 
@@ -196,6 +197,7 @@ class Rooms {
       'phase': current ? (loading ? 'starting' : 'stopped') : null,
       'loading': current && loading && known.isEmpty,
       'changePending': false,
+      if (signedOut) 'signedOut': true,
       'configOptions': known,
     };
   }

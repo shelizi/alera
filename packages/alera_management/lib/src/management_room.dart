@@ -438,6 +438,7 @@ class ManagementRoomLead {
     this.choosesModel = false,
     this.modelName,
     this.effortName,
+    this.signedOut = false,
     this.phase,
     this.suggestion,
     this.usage,
@@ -463,6 +464,7 @@ class ManagementRoomLead {
       choosesModel: json['choosesModel'] == true,
       modelName: json['modelName'] as String?,
       effortName: json['effortName'] as String?,
+      signedOut: json['signedOut'] == true,
       phase: json['phase'] as String?,
       suggestion: json['suggestion'] as String?,
       usage: json['usage'] is Map ? managementJson(json['usage']) : null,
@@ -475,6 +477,9 @@ class ManagementRoomLead {
   final String name;
   final String instructions;
   final String? provider;
+
+  /// Its Agent runs without an account, so its models are not known.
+  final bool signedOut;
 
   /// Whether it is told to ask before it starts a worker.
   final bool asksFirst;
@@ -515,6 +520,7 @@ class ManagementRoomLeadOptions {
     this.phase,
     this.loading = false,
     this.changePending = false,
+    this.signedOut = false,
     this.configOptions = const [],
   });
 
@@ -524,6 +530,7 @@ class ManagementRoomLeadOptions {
         phase: json['phase'] as String?,
         loading: json['loading'] == true,
         changePending: json['changePending'] == true,
+        signedOut: json['signedOut'] == true,
         configOptions: managementItems(json['configOptions']),
       );
 
@@ -532,6 +539,9 @@ class ManagementRoomLeadOptions {
   final String? phase;
   final bool loading;
   final bool changePending;
+
+  /// Its Agent runs without an account. The Host looks again by itself.
+  final bool signedOut;
 
   /// As the Agent last reported them, or empty when it never did.
   final List<ManagementJson> configOptions;
@@ -811,6 +821,22 @@ extension ManagementRoomRequests on ManagementAgentClient {
     'asksFirst': asksFirst,
     'model': ?model,
   }, const Duration(seconds: 60));
+
+  /// Makes a lead when there is none, with Claude Code if it is there. Null
+  /// while no Agent can be used.
+  Future<ManagementRoomLead?> ensureRoomLead({
+    required String name,
+    required String instructions,
+  }) async {
+    final answer = await request('ensureRoomLead', {
+      'name': name,
+      'instructions': instructions,
+    }, const Duration(seconds: 60));
+    final lead = answer['lead'];
+    return lead is Map
+        ? ManagementRoomLead.fromJson(managementJson(lead))
+        : null;
+  }
 
   /// Without [provider], for the Agent of the lead. [load] starts that Agent
   /// without a message, so it reports what can be chosen.

@@ -111,6 +111,7 @@ class ManagementRoomsController extends ChangeNotifier {
   String? _leadGoesTo;
   final _sent = <String>[];
   bool _leadOffered = false;
+  Timer? _leadAgain;
 
   /// In the order in which they were sent.
   List<ManagementRoomOutgoing> _outgoing = [];
@@ -185,11 +186,12 @@ class ManagementRoomsController extends ChangeNotifier {
   /// The Agent that is taking over the lead right now.
   String? get leadGoesTo => _leadGoesTo;
 
-  /// The group chat has a lead from the start. Asked for only once, so a
-  /// failure is not repeated with every change.
+  /// The group chat has a lead from the start. A failure is not repeated with
+  /// every change, only a while later.
   Future<void> offerLead(ManagementLeadDefaults defaults) async {
     if (_leadOffered || !canSaveLead || lead != null) return;
     _leadOffered = true;
+    if (offers('ensureLead')) return _ensureLead(defaults);
     final agents = await leadAgents();
     // Another app may have been faster.
     if (_disposed || lead != null) return;
@@ -198,9 +200,36 @@ class ManagementRoomsController extends ChangeNotifier {
       'codex',
     ].where(agents.contains).followedBy(agents).firstOrNull;
     if (provider != null) return switchLead(provider, defaults);
-    _error = 'No Agent is ready to use. Install and sign in to one first.';
+    _error = _noAgent;
     _notify();
   }
+
+  /// The Host chooses the Agent, so two apps never make two leads.
+  Future<void> _ensureLead(ManagementLeadDefaults defaults) async {
+    ManagementRoomLead? made;
+    try {
+      made = await client.ensureRoomLead(
+        name: defaults.name,
+        instructions: defaults.instructions,
+      );
+    } catch (_) {
+      // Tried again below, like without an Agent.
+    }
+    if (_disposed) return;
+    if (made != null || lead != null) {
+      if (_error == _noAgent) _error = null;
+      return _loadRooms();
+    }
+    _error = _noAgent;
+    _leadAgain = Timer(const Duration(seconds: 30), () {
+      _leadOffered = false;
+      _notify();
+    });
+    _notify();
+  }
+
+  static const _noAgent =
+      'No Agent is ready to use. Install and sign in to one first.';
 
   /// Leaves everything but the Agent as it is. Without a lead it creates one,
   /// and an archived lead comes back.

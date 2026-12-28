@@ -14,6 +14,24 @@ use serde_json::{json, Value};
 /// What a Bot may hold as its purpose.
 const MAX_INSTRUCTIONS: usize = 500;
 
+/// An app calls the lead and what it is told by the words of its language.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(super) struct EnsureLead {
+    name: String,
+    instructions: String,
+}
+
+/// Claude Code may be found a moment later than the others.
+const WAIT_FOR_CLAUDE: std::time::Duration = std::time::Duration::from_secs(20);
+
+/// The first of these that is installed.
+fn first_lead(installed: &[ManagementProvider]) -> Option<ManagementProvider> {
+    let known = [ManagementProvider::Claude, ManagementProvider::Codex];
+    let mut known = known.iter().chain(installed);
+    known.find(|agent| installed.contains(agent)).copied()
+}
+
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(super) struct SaveLead {
@@ -74,6 +92,9 @@ impl ServerActor {
             let folder = conversation_folder(&self.runtime_dir, &chat);
             let session = chat.clone();
             let options = self.lead_choices(&chat, provider, true).await;
+            let signed_out = self.lead_signed_out(&chat);
+            let options = if signed_out { Vec::new() } else { options };
+            lead["signedOut"] = json!(signed_out);
             let models =
                 tokio::task::spawn_blocking(move || known_models(&folder, &session, provider))
                     .await
@@ -102,6 +123,42 @@ impl ServerActor {
             lead["models"] = json!(models);
         }
         Ok(lead)
+    }
+
+    /// Every app asks for this when it starts. The requests come one after the
+    /// other, so there is never a second lead, and a known one stays as it is.
+    pub(super) async fn ensure_room_lead(&mut self, request: EnsureLead) -> HostResult<Value> {
+        let lead = self.room_lead().await?;
+        if !lead.is_null() {
+            return Ok(json!({"lead":lead}));
+        }
+        let stored = self.runtime_store.management_preferences().await;
+        let stored = stored.map_err(super::room_requests::stored)?;
+        let installed = self
+            .installed_providers(stored.revision, &stored.preferences)
+            .await;
+        let agent = first_lead(&installed);
+        let early = agent != Some(ManagementProvider::Claude) && {
+            let since = self.rooms.lead.without_claude;
+            let since = since.unwrap_or_else(tokio::time::Instant::now);
+            self.rooms.lead.without_claude = Some(since);
+            since.elapsed() < WAIT_FOR_CLAUDE
+        };
+        let Some(provider) = agent.filter(|_| !early) else {
+            // It is looked for again with the next request.
+            self.management_agent.installed = None;
+            return Ok(json!({"lead":null}));
+        };
+        let lead = self
+            .save_room_lead(SaveLead {
+                name: request.name,
+                instructions: request.instructions,
+                provider,
+                asks_first: false,
+                model: None,
+            })
+            .await?;
+        Ok(json!({"lead":lead}))
     }
 
     /// Sets the lead up, or changes it. Another Agent takes over first, because
@@ -167,16 +224,8 @@ impl ServerActor {
             self.choose_lead_model(&chat, request.provider, model)
                 .await?;
         }
-        for session in saved.bot(&id).into_iter().flat_map(|bot| &bot.session_ids) {
-            let record = store.management_session(session).await;
-            if !matches!(record, Ok(Some(record)) if !record.archived) {
-                continue;
-            }
-            let Some(bot) = saved.bot(&id) else { continue };
-            // One unavailable chat must not undo a saved edit.
-            if let Err(error) = self.instruct(bot, session).await {
-                tracing::warn!("the lead was not told about a change: {error}");
-            }
+        if let Some(bot) = saved.bot(&id) {
+            self.instruct_chats(bot).await;
         }
         if let Some(previous) = changed {
             let text = format!(

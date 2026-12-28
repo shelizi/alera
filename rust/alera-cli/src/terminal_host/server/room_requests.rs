@@ -35,6 +35,7 @@ pub(super) fn is_room_request(method: &str) -> bool {
             | "managementAgent.markRoomRead"
             | "managementAgent.setRoomLiveReplies"
             | "managementAgent.setRoomLead"
+            | "managementAgent.ensureRoomLead"
             | "managementAgent.saveRoomLead"
             | "managementAgent.roomLeadOptions"
             | "managementAgent.setRoomLeadOption"
@@ -297,6 +298,7 @@ impl ServerActor {
                 self.notice_room(None);
                 Ok(json!({"saved":true}))
             }
+            "managementAgent.ensureRoomLead" => self.ensure_room_lead(parse(payload)?).await,
             "managementAgent.saveRoomLead" => self.save_room_lead(parse(payload)?).await,
             "managementAgent.roomLeadOptions" => self.room_lead_options(parse(payload)?).await,
             "managementAgent.setRoomLeadOption" => {

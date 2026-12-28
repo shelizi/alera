@@ -51,6 +51,7 @@ export 'src/management_composer_editor.dart'
         ManagementRoomPlace;
 export 'src/management_empty_chat.dart' show ManagementChatIdentity;
 export 'src/management_picture_paste.dart' show managementPicture;
+export 'src/management_lead_starter.dart';
 export 'src/management_room_view.dart';
 export 'src/management_rooms_controller.dart';
 export 'src/management_suggestions.dart' show ManagementSuggestion;

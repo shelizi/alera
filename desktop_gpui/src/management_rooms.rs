@@ -125,6 +125,8 @@ pub struct RoomLead {
     pub models: HashMap<String, String>,
     /// An older Host does not know its models.
     pub chooses_model: bool,
+    /// Its Agent runs without an account, so its models say nothing.
+    pub signed_out: bool,
     /// What it uses now, or from its next start on.
     pub model_name: Option<String>,
     pub effort_name: Option<String>,
@@ -154,6 +156,7 @@ impl RoomLead {
                 .filter_map(|(agent, model)| Some((agent.clone(), model.as_str()?.to_owned())))
                 .collect(),
             chooses_model: value["choosesModel"] == true,
+            signed_out: value["signedOut"] == true,
             model_name: known(value, "modelName"),
             effort_name: known(value, "effortName"),
             works: matches!(value["phase"].as_str(), Some("running" | "queued")),

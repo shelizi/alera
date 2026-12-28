@@ -152,3 +152,49 @@ async fn every_app_hears_of_a_change_that_was_confirmed_later() {
         json!({"used":50_000,"size":200_000})
     );
 }
+
+#[tokio::test]
+async fn a_lead_without_an_account_shows_no_model_and_looks_again() {
+    let mut fixture = led().await;
+    connect(&mut fixture);
+    let chat = fixture.chat.clone();
+    let options = json!([{"id":"model","name":"Model","category":"model","currentValue":"m1",
+        "options":[{"value":"m1","name":"First"}]}]);
+    let options = serde_json::from_value(options).unwrap();
+    let agent = &fixture.actor.management_agent;
+    agent.offer_for_test(&chat, options, false);
+    agent.sign_out_for_test(&chat);
+    fixture.actor.keep_lead_online().await;
+    let rooms = call(&mut fixture, "rooms", json!({})).await.unwrap();
+    let lead = &rooms["room"]["lead"];
+    assert_eq!(lead["signedOut"], true);
+    assert!(lead["modelName"].is_null());
+    let provider = lead["provider"].clone();
+    let ask = json!({"provider":provider});
+    let offered = call(&mut fixture, "roomLeadOptions", ask).await.unwrap();
+    assert_eq!(offered["signedOut"], true);
+    assert_eq!(offered["configOptions"], json!([]));
+
+    // Too early for another look, which would start the Agent again.
+    let lead = &fixture.actor.rooms.lead;
+    assert!(lead.look_for_account.is_some() && lead.account_looks == 0);
+    assert_eq!(fixture.actor.management_agent.active_count(), 1);
+    fixture.actor.rooms.lead.look_for_account = Some(Instant::now());
+    let idle = fixture.actor.management_agent.named_status(&chat).unwrap();
+    assert!(is_idle(&idle));
+    fixture.actor.keep_lead_online().await;
+    assert_eq!(fixture.actor.rooms.lead.account_looks, 1);
+}
+
+#[test]
+fn an_account_is_looked_for_less_and_less() {
+    let waits: Vec<u64> = (0..5).map(|n| next_account_look(n).as_secs() / 60).collect();
+    assert_eq!(waits, [1, 2, 5, 10, 10]);
+    let mut lead = LeadPresence::default();
+    lead.look_for_account_now();
+    assert!(lead.look_for_account.is_some());
+    lead.look_for_account = None;
+    lead.started(Instant::now());
+    lead.look_for_account_now();
+    assert!(lead.look_for_account.is_none());
+}
