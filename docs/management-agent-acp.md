@@ -219,6 +219,8 @@ ACP tool events without parsing terminal output.
 
 ## Management MCP
 
+A tool that fails says why (`management_mcp_errors.rs`): the sentence the Host refused with, that Alera could not be reached and nothing was asked, or that it did not answer and the request may have been carried out. Errors of the database, of files and of other programs are not passed on, and known secrets are masked.
+
 The Host injects a separate stdio MCP server using its own binary and a
 generation-bound, ephemeral capability. Only a local CLI connection presenting
 the live capability can discover or call its catalog. The capability is never

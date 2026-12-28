@@ -2,6 +2,7 @@
 //! tools use an independently verified management generation, not a PTY.
 use crate::{
     cli::RuntimeDirArgs,
+    management_mcp_errors,
     mcp::rpc_error,
     runtime_host_client::RuntimeHostRpcClient,
 };
@@ -797,13 +798,7 @@ pub(crate) async fn dispatch(
         Some("tools/list") => {
             match call_host(runtime, auth, client, "managementMcp.catalog", None, None).await {
                 Ok(result) => client_catalog(result, compat),
-                Err(_) => {
-                    return Some(rpc_error(
-                        id,
-                        -32001,
-                        "Management capability missing, expired or Host unavailable",
-                    ))
-                }
+                Err(error) => return Some(rpc_error(id, -32001, &management_mcp_errors::explain(&error))),
             }
         }
         Some("tools/call") => {
@@ -850,11 +845,8 @@ pub(crate) async fn dispatch(
                 Ok(value) => {
                     json!({"content":[{"type":"text","text":value.to_string()}],"structuredContent":value,"isError":false})
                 }
-                Err(error) if error.to_string() == crate::mcp::HOST_LEFT => {
-                    json!({"content":[{"type":"text","text":crate::mcp::HOST_LEFT}],"isError":true})
-                }
-                Err(_) => {
-                    json!({"content":[{"type":"text","text":"Management request rejected or Host unavailable. Refresh the exact management state before retrying; never assume a proposed action was applied."}],"isError":true})
+                Err(error) => {
+                    json!({"content":[{"type":"text","text":management_mcp_errors::explain(&error)}],"isError":true})
                 }
             }
         }
@@ -905,7 +897,7 @@ async fn call_host(
 ) -> anyhow::Result<Value> {
     wait_for_host(runtime, client).await;
     if client.is_none() {
-        anyhow::bail!("Alera is not running");
+        anyhow::bail!(management_mcp_errors::NOT_RUNNING);
     }
     let answer = call_host_once(runtime, auth, client, method, tool, args).await;
     if answer.is_ok() {
