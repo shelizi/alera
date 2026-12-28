@@ -217,6 +217,9 @@ impl ServerActor {
                     .collect();
                 Ok(Some(names.join(", ")))
             }
+            BotWakeCause::Unaccepted => {
+                Ok(Some(super::bot_unaccepted_work::reported_ago(item, now)))
+            }
             BotWakeCause::Answered => {
                 let answer = match &wake.message_id {
                     Some(id) => store.room_message(id).await?,

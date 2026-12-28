@@ -138,6 +138,13 @@ async fn a_bot_reads_and_accepts_only_its_own_work() {
             .is_err()
     );
     assert_eq!(state(&fixture, &foreign).await, State::Reported);
+    let keep = |id: &str| json!({"assignmentId":id,"reason":"The user pushes first"});
+    let stolen = tool(&mut fixture, "alera.keep_assignment_open", keep(&foreign)).await;
+    assert!(stolen.is_err());
+    tool(&mut fixture, "alera.keep_assignment_open", keep(&own)).await.unwrap();
+    let item = tool(&mut fixture, "alera.get_assignment", read(&own)).await.unwrap();
+    assert_eq!(item["assignment"]["openReason"], "The user pushes first");
+    assert_eq!(state(&fixture, &own).await, State::Reported);
     tool(
         &mut fixture,
         "alera.accept_assignment",

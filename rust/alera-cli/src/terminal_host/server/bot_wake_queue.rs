@@ -1,6 +1,7 @@
 //! Tells a Bot when its workers report. Notices about one chat are collected
 //! for a moment and sent as one message once that chat is free.
 use super::bot_chat_delivery::{waits_for_user, ChatDelivery, DeliveryProgress};
+use super::bot_unaccepted_work::also_unaccepted;
 use super::bot_wake_message::{compose, Update};
 use super::management_bot_requests::can_continue;
 use super::{ServerActor, ServerCommand};
@@ -94,6 +95,7 @@ impl ServerActor {
         let warm = self.keep_warm(now).await;
         let silent = self.notice_stalled_workers(now).await;
         let held = self.report_held_workers(now).await;
+        let open = self.remind_of_unaccepted_work(now).await;
         let next = match self.send_bot_wakes(now).await {
             Ok(next) => next,
             Err(error) => {
@@ -101,7 +103,7 @@ impl ServerActor {
                 Some(now + Duration::minutes(1))
             }
         };
-        let next = next.into_iter().chain(silent).chain(held).chain(warm).min();
+        let next = next.into_iter().chain(silent).chain(held).chain(open).chain(warm).min();
         let working = self.runtime_store.has_bot_work_under_way().await;
         self.bot_wakes.keeps_host = self.bot_wakes.sendable || working.unwrap_or(false);
         self.schedule_shutdown_if_idle();
@@ -313,7 +315,9 @@ impl ServerActor {
                 if live.as_ref().is_some_and(waits_for_user) {
                     opening.free_since = None;
                 } else if now - *opening.free_since.get_or_insert(now) >= SETTLE_FOR {
-                    let (text, used) = compose(&updates);
+                    let mut open = self.runtime_store.unaccepted_bot_work(Some(&bot.id)).await?;
+                    open.retain(|item| !updates.iter().any(|told| told.assignment.id == item.id));
+                    let (text, used) = compose(&updates, &also_unaccepted(&open, now));
                     let batch = uuid::Uuid::new_v4().to_string();
                     self.runtime_store
                         .claim_bot_wakes(&current[..used], &batch, now)

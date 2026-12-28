@@ -93,6 +93,8 @@ impl ServerActor {
                 self.read_own_assignment(generation, &assignment_id).await?,
             ExtraRequest::AcceptAssignment { assignment_id, evidence } =>
                 self.accept_own_assignment(generation, &assignment_id, evidence).await?,
+            ExtraRequest::KeepAssignmentOpen { assignment_id, reason } =>
+                self.keep_own_assignment_open(generation, &assignment_id, &reason).await?,
             ExtraRequest::Work(request) => self.handle_bot_work_tool(generation, request).await?,
             ExtraRequest::SearchAgentSessions(_) => {
                 return Err(HostError::state(

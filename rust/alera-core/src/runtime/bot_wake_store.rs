@@ -52,6 +52,8 @@ pub enum BotWakeCause {
     /// It answered a message of the Bot while its work in the background still
     /// runs. The report comes later.
     Answered,
+    /// Its report waits for long and nobody said why.
+    Unaccepted,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -214,6 +216,10 @@ impl BotWake {
         }
         if self.cause == BotWakeCause::Interrupted {
             return assignment.state == BotAssignmentState::Stopped;
+        }
+        if self.cause == BotWakeCause::Unaccepted {
+            return assignment.state == BotAssignmentState::Reported
+                && assignment.turn_sequence == self.turn_sequence;
         }
         BotWakeCause::after(assignment.state) == Some(self.cause)
             && assignment.turn_sequence == self.turn_sequence

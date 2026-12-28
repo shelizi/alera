@@ -53,7 +53,7 @@ fn parse<T: serde::de::DeserializeOwned>(payload: &Value) -> HostResult<T> {
     serde_json::from_value(payload.clone())
         .map_err(|_| HostError::format("Invalid Bot work request field."))
 }
-fn stored(error: anyhow::Error) -> HostError {
+pub(super) fn stored(error: anyhow::Error) -> HostError {
     HostError::state(error.to_string())
 }
 
@@ -132,11 +132,13 @@ impl ServerActor {
             .bot_progress(&bot)
             .await
             .map_err(stored)?;
+        let reasons = self.runtime_store.open_reasons(&bot).await.map_err(stored)?;
         let items: Vec<_> = all
             .iter()
             .take(MAX_LISTED)
             .map(|item| {
                 let mut value = for_bot(item, false);
+                value["openReason"] = json!(reasons.get(&item.id));
                 value["progress"] = json!(progress.get(&item.id));
                 self.show_neighbours(&mut value, item);
                 value
@@ -157,6 +159,8 @@ impl ServerActor {
             .await
             .map_err(stored)?;
         let mut value = for_bot(&item, true);
+        let reasons = self.runtime_store.open_reasons(&item.bot_id).await;
+        value["openReason"] = json!(reasons.map_err(stored)?.get(id));
         let all = self
             .runtime_store
             .bot_requirements(id)

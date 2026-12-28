@@ -255,6 +255,7 @@ mod bot_takeover_tests;
 mod bot_worker_dispatch;
 mod bot_worker_tracking;
 mod agent_waiting_prompts;
+mod bot_unaccepted_work;
 mod bot_worker_background;
 #[cfg(test)]
 mod bot_worker_background_tests;

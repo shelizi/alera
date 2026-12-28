@@ -236,6 +236,10 @@ pub(crate) enum ExtraRequest {
         assignment_id: String,
         evidence: String,
     },
+    KeepAssignmentOpen {
+        assignment_id: String,
+        reason: String,
+    },
     Work(crate::management_work_mcp::WorkRequest),
 }
 
@@ -309,6 +313,9 @@ fn extra_catalog() -> Vec<Value> {
         schema("alera.accept_assignment","Close a reported assignment after you checked its result yourself. evidence says what you checked and what you saw. Never accept because the worker says it is done.",
             json!({"assignmentId":{"type":"string","format":"uuid"},"evidence":{"type":"string","minLength":1,"maxLength":2000}}),
             &["assignmentId","evidence"],false),
+        schema("alera.keep_assignment_open","Say why a reported assignment cannot be accepted yet, for example because the user has to push first. Alera then stops reminding you of this report and starts again with the next one. It accepts nothing. Use alera.message_worker instead when the worker has to do more. alera.list_assignments shows the reason as openReason.",
+            json!({"assignmentId":{"type":"string","format":"uuid"},"reason":{"type":"string","minLength":1,"maxLength":500}}),
+            &["assignmentId","reason"],false),
     ]
 }
 
@@ -352,6 +359,7 @@ impl ExtraRequest {
             "alera.list_assignments" => &[],
             "alera.get_assignment" => &["assignmentId"],
             "alera.accept_assignment" => &["assignmentId", "evidence"],
+            "alera.keep_assignment_open" => &["assignmentId", "reason"],
             _ => crate::management_work_mcp::argument_names(name).ok_or("Unknown management tool")?,
         };
         if args.keys().any(|key| !keys.contains(&key.as_str())) {
@@ -583,6 +591,17 @@ impl ExtraRequest {
             "alera.list_assignments" => Self::ListAssignments,
             "alera.get_assignment" => Self::GetAssignment {
                 assignment_id: uuid("assignmentId")?,
+            },
+            "alera.keep_assignment_open" => Self::KeepAssignmentOpen {
+                assignment_id: uuid("assignmentId")?,
+                reason: args
+                    .get("reason")
+                    .and_then(Value::as_str)
+                    .map(str::trim)
+                    .filter(|text| !text.is_empty())
+                    .filter(|text| text.chars().count() <= alera_core::runtime::MAX_OPEN_REASON_CHARS)
+                    .ok_or("Expected 1-500 characters of reason")?
+                    .to_owned(),
             },
             "alera.accept_assignment" => Self::AcceptAssignment {
                 assignment_id: uuid("assignmentId")?,
@@ -1125,13 +1144,14 @@ mod tests {
     fn catalog_has_only_inventory_and_reviewed_actions() {
         let tools = catalog();
         let tools = tools["tools"].as_array().unwrap();
-        assert_eq!(tools.len(), 52);
+        assert_eq!(tools.len(), 53);
         for tool in tools {
             let name = tool["name"].as_str().unwrap();
             if name.starts_with("alera.propose_")
                 || matches!(
                     name,
                     "alera.accept_assignment"
+                        | "alera.keep_assignment_open"
                         | "alera.follow_agent"
                         | "alera.unfollow_agent"
                         | "alera.message_worker"
