@@ -13,8 +13,16 @@ final class DirectRuntimeGateway {
   static Future<DirectRuntimeGateway> start({
     required DirectGatewayResponse response,
     int port = 0,
+    SecurityContext? context,
+    bool Function(Map<String, Object?> request)? refuse,
   }) async {
-    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, port);
+    final server = context == null
+        ? await HttpServer.bind(InternetAddress.loopbackIPv4, port)
+        : await HttpServer.bindSecure(
+            InternetAddress.loopbackIPv4,
+            port,
+            context,
+          );
     late final DirectRuntimeGateway gateway;
     final subscription = server.listen((request) async {
       final socket = await WebSocketTransformer.upgrade(request);
@@ -25,6 +33,17 @@ final class DirectRuntimeGateway {
         (raw) async {
           final message = jsonDecode(raw as String) as Map<String, Object?>;
           gateway.requests.add(message);
+          if (refuse?.call(message) ?? false) {
+            _reply(
+              socket,
+              jsonEncode(<String, Object?>{
+                'id': message['id'],
+                'ok': false,
+                'error': 'The runtime host is busy. Retry the request.',
+              }),
+            );
+            return;
+          }
           final payload = await gateway._response(message, connectionNumber);
           if (payload == null || socket.readyState != WebSocket.open) return;
           _reply(
@@ -41,7 +60,8 @@ final class DirectRuntimeGateway {
           if (!closed.isCompleted) closed.complete();
         },
       );
-    });
+      // A connection cut during its handshake is not a failure of the server.
+    }, onError: (Object _) {});
     gateway = DirectRuntimeGateway._(server, subscription, response);
     return gateway;
   }
@@ -52,6 +72,8 @@ final class DirectRuntimeGateway {
   final List<WebSocket> _sockets = <WebSocket>[];
   final List<Completer<void>> _socketClosed = <Completer<void>>[];
   final List<Map<String, Object?>> requests = <Map<String, Object?>>[];
+
+  int get port => _server.port;
 
   String get endpoint => 'ws://${_server.address.address}:${_server.port}';
 

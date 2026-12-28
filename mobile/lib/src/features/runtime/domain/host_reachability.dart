@@ -33,10 +33,17 @@ bool isHostReachabilityFailure(Object error) {
   return error is HostUnreachableException || error is RuntimeConnectionLost;
 }
 
+/// The address answered with a certificate that is not the one of the Host.
+bool isHostCertificateFailure(Object error) => switch (error) {
+  WebSocketChannelException(:final inner?) => isHostCertificateFailure(inner),
+  _ => error is TlsException,
+};
+
 /// Maps an unavailable runtime transport to [HostUnreachableException].
 ///
-/// Call this only at the WebSocket boundary. Authentication, TLS, protocol,
-/// and programming errors retain their original types so they stay visible.
+/// Call this only at the WebSocket boundary. Authentication, certificate,
+/// protocol, and programming errors retain their original types so they stay
+/// visible.
 Object normalizeHostConnectionError(Object error) {
   if (isHostReachabilityFailure(error)) {
     return error;
@@ -54,10 +61,19 @@ bool _isTransportReachabilityFailure(Object error) {
   if (error is HttpException) {
     return _looksLikeReachabilityMessage(error.message.toLowerCase());
   }
-  if (error is HandshakeException ||
-      error is TlsException ||
-      error is CertificateException) {
-    return false;
+  if (error is TlsException) {
+    // dart:io reports a connection that broke during the handshake with the
+    // same type as a certificate it refused.
+    final text = '${error.message} ${error.osError?.message ?? ''}'
+        .toLowerCase();
+    return !text.contains('certificate') && _looksLikeReachabilityMessage(text);
+  }
+  if (error is WebSocketException) {
+    // Something in front of the Host answered while the Host was away.
+    return RegExp(
+      r'http status code:\s*5\d\d',
+      caseSensitive: false,
+    ).hasMatch(error.message);
   }
   if (error is! WebSocketChannelException) {
     return false;
@@ -69,6 +85,10 @@ bool _isTransportReachabilityFailure(Object error) {
   return _looksLikeReachabilityMessage(error.toString().toLowerCase());
 }
 
+/// Whether the message of a transport error describes a broken path.
+bool looksLikeTransportLoss(String message) =>
+    _looksLikeReachabilityMessage(message.toLowerCase());
+
 bool _looksLikeReachabilityMessage(String text) {
   const markers = <String>[
     'no route to host',
@@ -78,7 +98,8 @@ bool _looksLikeReachabilityMessage(String text) {
     'connection timed out',
     'connection time out',
     'connection reset',
-    'connection closed before full header was received',
+    'connection closed',
+    'connection terminated during handshake',
     'connection abort',
     'software caused connection abort',
     'broken pipe',

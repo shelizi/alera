@@ -6,12 +6,18 @@ import 'package:alera_mobile/src/features/hosts/application/paired_hosts_control
 import 'package:alera_mobile/src/features/hosts/domain/paired_host_profile.dart';
 import 'package:alera_mobile/src/features/runtime/application/remote_runtime_connection_controller.dart';
 import 'package:alera_mobile/src/features/runtime/domain/connection_attempt.dart';
+import 'package:alera_mobile/src/features/runtime/domain/host_retry_policy.dart';
 import 'package:alera_mobile/src/features/runtime/infra/mobile_runtime_client.dart';
+import 'package:logging/logging.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
 class HostConnectionClientFactory({
   required final Ref ref,
   required final String hostId,
+
+  /// Three round trips have to fit. Short at first, so the relay is not kept
+  /// waiting, and too short for a slow path that is the only one.
+  final Duration directTimeout = const Duration(seconds: 3),
 }) {
   Future<MobileRuntimeClient> openWithin(ConnectionAttempt attempt) async {
     final hosts = await ref.read(pairedHostsControllerProvider.future);
@@ -29,7 +35,18 @@ class HostConnectionClientFactory({
         if (accountId == null) {
           Error.throwWithStackTrace(error, stackTrace);
         }
-        return connectRuntimeThroughRelay(ref, accountId, hostId);
+        try {
+          return await connectRuntimeThroughRelay(ref, accountId, hostId);
+        } on Object catch (relayError, relayStackTrace) {
+          if (isRetryableHostFailure(relayError)) rethrow;
+          // The detour is closed, but the direct path only failed for now.
+          Logger('HostConnectionClientFactory').warning(
+            'relay refused host $hostId; waiting for the direct path',
+            relayError,
+            relayStackTrace,
+          );
+          Error.throwWithStackTrace(error, stackTrace);
+        }
       }
     }
     final accountId = await _findRemoteAccountId();
@@ -41,7 +58,11 @@ class HostConnectionClientFactory({
   }
 
   Future<String?> _findRemoteAccountId() async {
-    final hosts = await ref.read(availableHostsProvider.future);
+    // A Host unknown at the start would otherwise stay unknown until the app
+    // comes back from the background.
+    final hosts = await ref
+        .read(availableHostsProvider.notifier)
+        .completeDiscovery();
     return hosts
         .where((host) => host.runtimeId == hostId)
         .firstOrNull
@@ -63,7 +84,7 @@ class HostConnectionClientFactory({
     attempt?.check();
     final client = await MobileRuntimeClient.connect(
       host.endpoint,
-      connectTimeout: const Duration(seconds: 3),
+      connectTimeout: directTimeout,
       endpointNetwork: host.endpointNetwork,
       serverCertificateSha256: host.serverCertificateSha256,
     );

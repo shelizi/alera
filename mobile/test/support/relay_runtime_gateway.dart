@@ -219,6 +219,7 @@ final class RelayCloudFixture
     this.initialGrantSeconds = 120,
     this.subsequentGrantSeconds,
     this.grantFailure,
+    this.discoveryFailure,
   });
 
   final RelayRuntimeGateway gateway;
@@ -226,6 +227,7 @@ final class RelayCloudFixture
   final int initialGrantSeconds;
   final int? subsequentGrantSeconds;
   final Object? Function(int attempt)? grantFailure;
+  final Object? Function()? discoveryFailure;
   int discoveryCalls = 0;
   int registrationCalls = 0;
   int grantCalls = 0;
@@ -242,6 +244,7 @@ final class RelayCloudFixture
     CloudAccountSession session,
   ) async {
     discoveryCalls += 1;
+    if (discoveryFailure?.call() case final failure?) throw failure;
     return <CloudRuntimeProfile>[
       CloudRuntimeProfile(
         id: gateway.runtimeId,

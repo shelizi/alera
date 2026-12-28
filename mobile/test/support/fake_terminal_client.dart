@@ -59,6 +59,7 @@ class FakeTerminalClient
   final List<Object> writeErrors = <Object>[];
   final List<Object> resizeErrors = <Object>[];
   Future<void>? attachCompletion;
+  final List<Object> attachErrors = <Object>[];
   Future<void>? removeTabCompletion;
   Future<void>? terminateCompletion;
   List<int> attachmentSnapshot = const <int>[];
@@ -257,6 +258,7 @@ class FakeTerminalClient
     calls.add('attach $tabId');
     attachments.add((tabId: tabId, cols: cols, rows: rows));
     await attachCompletion;
+    if (attachErrors.isNotEmpty) throw attachErrors.removeAt(0);
     final tab = tabs.firstWhere((tab) => tab.id == tabId);
     return MobileTerminalSession(
       tab: tab,

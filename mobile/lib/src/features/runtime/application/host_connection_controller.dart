@@ -55,6 +55,10 @@ class HostConnectionController extends _$HostConnectionController {
   Timer? _retryTimer;
   final _retryWindow = HostRetryWindow();
   final _recovery = HostRecoveryTracker();
+
+  /// Why the last attempt needs a review. Shown while it is repeated, so the
+  /// reason does not disappear every time.
+  String? _refusal;
   HostConnectionHealth _lastHealth = const HostConnectionHealth();
   Stopwatch? _healthyFor;
   Timer? _probeTimer;
@@ -114,7 +118,7 @@ class HostConnectionController extends _$HostConnectionController {
       return client;
     }
     // A dependent screen is not an explicit Retry action. Join recovery
-    // without resetting its backoff or retrying a blocked configuration.
+    // without resetting its backoff.
     if (_connectionAttempt != null) {
       await _connectionAttempt;
     } else if (_retryWindow.error == null && !state.hasError) {
@@ -181,10 +185,18 @@ class HostConnectionController extends _$HostConnectionController {
   Future<MobileRuntimeClient> _openClient() async {
     _recovery.attempting();
     _recovery.clearLatency();
-    _health(const HostConnectionHealth());
+    _health(
+      _refusal == null
+          ? const HostConnectionHealth()
+          : HostConnectionHealth(phase: 'blocked', error: _refusal),
+    );
     final attempt = ConnectionAttempt();
     _openingAttempt = attempt;
-    final factory = HostConnectionClientFactory(ref: ref, hostId: hostId);
+    final factory = HostConnectionClientFactory(
+      ref: ref,
+      hostId: hostId,
+      directTimeout: Duration(seconds: _retryWindow.struggling ? 8 : 3),
+    );
     try {
       return await attempt.run(() => factory.openWithin(attempt));
     } finally {
@@ -221,6 +233,7 @@ class HostConnectionController extends _$HostConnectionController {
       throw const RuntimeConnectionLost();
     }
     _client = client;
+    _refusal = null;
     _recovery.connected();
     _health(
       HostConnectionHealth(
@@ -266,8 +279,15 @@ class HostConnectionController extends _$HostConnectionController {
     // A replacement relay must not authenticate while its predecessor is
     // still closing, or the edge may evict one of the two connections.
     _retireClient(client, closeSub);
-    _scheduleRetry(error, immediate: true);
-    state = AsyncError(error, stackTrace);
+    // This Host had accepted the phone, so why the connection ended says
+    // nothing about the next one. A real refusal shows when it is opened.
+    // Only a newer connection of this phone must not be fought over.
+    final failure =
+        isRetryableHostFailure(error) || error is RuntimeConnectionReplaced
+        ? error
+        : const RuntimeConnectionLost();
+    _scheduleRetry(failure, immediate: true);
+    state = AsyncError(failure, stackTrace);
     _logger.warning(
       'connection to host $hostId ended; scheduling recovery',
       error,
@@ -309,9 +329,8 @@ class HostConnectionController extends _$HostConnectionController {
     }
     final client = _client;
     if (client == null) {
-      if (!state.hasError || isRetryableHostFailure(state.error!)) {
-        await _runReconnect();
-      }
+      _retryWindow.accelerateForResume();
+      await _runReconnect();
       return;
     }
     _healthyFor = Stopwatch()..start();
@@ -360,7 +379,7 @@ class HostConnectionController extends _$HostConnectionController {
       await _probe(client);
       return;
     }
-    // Never bypass auth/protocol blocks or a cloud Retry-After. Do not reset
+    // A refusal keeps its slow schedule and a cloud its Retry-After. Do not reset
     // the existing retry index even when a transport retry can run sooner.
     if (state.isLoading || !_retryWindow.accelerateForPath()) {
       return;
@@ -413,6 +432,7 @@ class HostConnectionController extends _$HostConnectionController {
 
   Future<void> _probeAndConfirm(MobileRuntimeClient client, int epoch) async {
     _cancelProbeTimer();
+    final activityBefore = client.lastActivityAt;
     try {
       var probeElapsed = Stopwatch()..start();
       try {
@@ -444,6 +464,14 @@ class HostConnectionController extends _$HostConnectionController {
       _recovery.clearLatency();
       _health(_lastHealth);
       _healthyFor = null;
+      // Replies wait behind terminal output on a slow path. As long as
+      // anything arrives the path works, and a new connection would only
+      // have to send all of it again. The next check decides.
+      if (error is TimeoutException &&
+          client.isConnectionUsable &&
+          client.lastActivityAt != activityBefore) {
+        return;
+      }
       // A rejected RPC is not proof of transport loss. Real socket failures
       // also flow through connectionFailures and retire the client there.
       if (!isHostReachabilityFailure(normalizeHostConnectionError(error))) {
@@ -475,12 +503,7 @@ class HostConnectionController extends _$HostConnectionController {
     _retryWindow.failed(error, immediate: immediate);
     _retryTimer?.cancel();
     _retryTimer = null;
-    if (!isRetryableHostFailure(error)) {
-      _health(
-        HostConnectionHealth(phase: 'blocked', error: hostFailureCause(error)),
-      );
-      return;
-    }
+    _refusal = isRetryableHostFailure(error) ? null : hostFailureCause(error);
     _armRetryTimer();
   }
 
@@ -489,12 +512,12 @@ class HostConnectionController extends _$HostConnectionController {
       return;
     }
     final error = _retryWindow.error;
-    if (error == null || !isRetryableHostFailure(error)) return;
+    if (error == null) return;
     _retryTimer?.cancel();
     final delay = _retryWindow.remaining;
     _health(
       HostConnectionHealth(
-        phase: 'retrying',
+        phase: _refusal == null ? 'retrying' : 'blocked',
         error: hostFailureCause(error),
         nextRetryAt: DateTime.now().toUtc().add(delay),
       ),

@@ -15,6 +15,9 @@ final class HostRetryWindow {
   Duration? _lastPathAcceleration;
   Object? error;
 
+  /// More than one attempt failed since the last healthy connection.
+  bool get struggling => _index > 1;
+
   Duration get remaining {
     final now = _elapsed();
     final local = (_retryAt ?? now) - now;
@@ -25,10 +28,6 @@ final class HostRetryWindow {
 
   void failed(Object failure, {bool immediate = false}) {
     error = failure;
-    if (!isRetryableHostFailure(failure)) {
-      _retryAt = null;
-      return;
-    }
     final now = _elapsed();
     _retryAt = now + hostRetryDelay(_index, failure, immediate: immediate);
     if (_index < 5) _index++;
@@ -49,13 +48,21 @@ final class HostRetryWindow {
     _retryAt = null;
   }
 
-  /// Flapping paths cannot continuously reset exponential backoff.
+  /// A new path helps where the path was at fault. That includes a refused
+  /// certificate, because another network can use the address of the Host.
   bool accelerateForPath() {
     final failure = error;
     if (failure == null ||
-        !isHostReachabilityFailure(normalizeHostConnectionError(failure))) {
+        !(isHostCertificateFailure(failure) ||
+            isHostReachabilityFailure(normalizeHostConnectionError(failure)))) {
       return false;
     }
+    return accelerateForResume();
+  }
+
+  /// Someone looks at the app again, so nothing waits for the backoff.
+  /// Flapping cannot continuously reset it.
+  bool accelerateForResume() {
     final now = _elapsed();
     final previous = _lastPathAcceleration;
     if (previous != null && now - previous < const Duration(seconds: 3)) {
