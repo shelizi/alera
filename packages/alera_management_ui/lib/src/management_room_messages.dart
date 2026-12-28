@@ -154,7 +154,9 @@ class ManagementRoomMessagesState extends State<ManagementRoomMessages> {
     if (_rooms.project != _project || _rooms.worktree != _worktree) {
       _project = _rooms.project;
       _worktree = _rooms.worktree;
-      _place.stopShowing();
+      _place
+        ..stopShowing()
+        ..stays = false;
       _arrived();
       _arriving = _blank = _follows = true;
       _held = false;
@@ -251,7 +253,7 @@ class ManagementRoomMessagesState extends State<ManagementRoomMessages> {
 
   void _arrived() {
     _arrival++;
-    _arriving = _placing = _blank = false;
+    _arriving = _placing = _blank = _held = false;
   }
 
   /// Remembers what is on screen after the next frame.
@@ -311,18 +313,53 @@ class ManagementRoomMessagesState extends State<ManagementRoomMessages> {
   /// Goes to a message that is loaded.
   void show(String id, {bool mark = true}) {
     setState(_arrived);
-    _place.show(
-      () => mounted ? _place.rowKeys.indexOf(id) : -1,
+    _place
+      ..stays = false
+      ..show(
+        () => mounted ? _place.rowKeys.indexOf(id) : -1,
+        onThere: () {
+          if (_place.atEnd) _place.setFollowing(true);
+          if (mark) _mark(id);
+        },
+      );
+  }
+
+  /// Goes to a message that is loaded, however far away, and stays there while
+  /// others are written.
+  void stayAt(String id) {
+    setState(_arrived);
+    _place.stays = true;
+    if (_place.knows(id)) {
+      return _place.show(
+        () => mounted ? _place.rowKeys.indexOf(id) : -1,
+        onThere: () => _mark(id),
+      );
+    }
+    // Scrolling there would build every message on the way.
+    setState(() {
+      _follows = false;
+      _left = id;
+      _known = _rooms.messages.lastOrNull?.id;
+    });
+    final arrival = _arrival;
+    _place.placeAt(
+      id,
+      null,
+      still: () => mounted && arrival == _arrival,
       onThere: () {
-        if (_place.atEnd) _place.setFollowing(true);
-        if (!mark) return;
-        setState(() => _marked = id);
-        _markTimer?.cancel();
-        _markTimer = Timer(const Duration(seconds: 2), () {
-          if (mounted) setState(() => _marked = null);
-        });
+        _place.updateJump();
+        _mark(id);
+        _look();
       },
     );
+  }
+
+  void _mark(String id) {
+    setState(() => _marked = id);
+    _markTimer?.cancel();
+    _markTimer = Timer(const Duration(seconds: 2), () {
+      if (mounted) setState(() => _marked = null);
+    });
   }
 
   static bool _mine(ManagementRoomMessage message) =>

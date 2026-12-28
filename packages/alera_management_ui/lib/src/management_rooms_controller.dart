@@ -94,7 +94,7 @@ class ManagementRoomsController extends ChangeNotifier {
   /// What was shown of other projects and worktrees.
   final _kept = <(String, String?), _KeptRoom>{};
   bool _hasMore = false;
-  bool _loadingOlder = false;
+  Future<void>? _older;
   bool _loaded = false;
   bool _supported = true;
   bool _disposed = false;
@@ -105,6 +105,7 @@ class ManagementRoomsController extends ChangeNotifier {
   bool _readingRooms = false;
   bool _roomsAgain = false;
   bool _readingMessages = false;
+  Future<void>? _reading;
   bool _messagesAgain = false;
   String? _error;
   static const _notLoaded = 'The group chat could not be loaded. Try again.';
@@ -484,7 +485,8 @@ class ManagementRoomsController extends ChangeNotifier {
     _finished = const [];
     _finishedAgain?.cancel();
     _hasMore = kept?.hasMore ?? false;
-    _loaded = _loadingOlder = false;
+    _loaded = false;
+    _older = null;
     _error = null;
     _notify();
     if (_project != null) unawaited(_loadMessages());
@@ -565,11 +567,16 @@ class ManagementRoomsController extends ChangeNotifier {
     copies: before == null ? _copies : null,
   );
 
+  /// Whoever asks meanwhile waits for the same reading, which looks again.
   Future<void> _loadMessages() async {
     if (_readingMessages) {
       _messagesAgain = true;
-      return;
+      return _reading;
     }
+    await (_reading = _readMessages());
+  }
+
+  Future<void> _readMessages() async {
     _readingMessages = true;
     try {
       do {
@@ -742,13 +749,80 @@ class ManagementRoomsController extends ChangeNotifier {
     return message(id) != null;
   }
 
+  /// The most messages between here and one that is looked for among all
+  /// projects. Beyond that its own project, of which the Host keeps fewer, is
+  /// read instead.
+  static const _farAway = 2400;
+
+  /// Shows [found] wherever it is: it leaves a filter that hides it and reads
+  /// back until it is there. False when that failed, null when it was given up
+  /// because [still] is false or something else was chosen to be shown.
+  Future<bool?> find(
+    ManagementRoomMessage found, {
+    required bool Function() still,
+  }) async {
+    if (message(found.id) != null) return true;
+    if (!showsAll && found.projectId != _project) {
+      open('');
+    } else if (_worktree != null && found.workspaceId != _worktree) {
+      filter(null);
+    }
+    var epoch = _epoch;
+    bool current() => still() && !_disposed && epoch == _epoch;
+    await _untilLoaded(current);
+    if (!current()) return null;
+    // Kept from the last visit, or not told yet that there is a new one.
+    if ((_messages.lastOrNull?.sequence ?? 0) < found.sequence) {
+      await _loadMessages();
+      if (!current()) return null;
+    }
+    final newest = _messages.firstOrNull?.sequence ?? 0;
+    if (showsAll &&
+        newest - found.sequence > _farAway &&
+        ofProject(found.projectId) != null) {
+      open(found.projectId);
+      epoch = _epoch;
+      await _untilLoaded(current);
+    }
+    while (current()) {
+      if (message(found.id) != null) return true;
+      final first = _messages.firstOrNull?.sequence;
+      if (!_hasMore || first == null || first <= found.sequence) return false;
+      await loadOlder();
+      if (current() && _messages.firstOrNull?.sequence == first) return false;
+    }
+    return null;
+  }
+
+  /// Until the messages were read once, or could not be.
+  Future<void> _untilLoaded(bool Function() still) async {
+    final done = Completer<void>();
+    void look() {
+      if (!done.isCompleted && (_loaded || _error == _notLoaded || !still())) {
+        done.complete();
+      }
+    }
+
+    addListener(look);
+    look();
+    await done.future;
+    if (!_disposed) removeListener(look);
+  }
+
   Future<void> loadOlder() async {
     final first = _messages.firstOrNull;
-    if (!_hasMore || _loadingOlder || first == null) return;
-    _loadingOlder = true;
+    if (!_hasMore || first == null) return;
+    // Whoever asks meanwhile waits for the same messages.
+    if (_older case final reading?) return reading;
+    final reading = _older = _readOlder(first.sequence);
+    await reading;
+    if (identical(_older, reading)) _older = null;
+  }
+
+  Future<void> _readOlder(int before) async {
     final epoch = _epoch;
     try {
-      final page = await _read(first.sequence);
+      final page = await _read(before);
       if (_disposed || epoch != _epoch) return;
       _messages = [...page.messages, ..._messages];
       _hasMore = page.hasMore;
@@ -759,8 +833,6 @@ class ManagementRoomsController extends ChangeNotifier {
       };
     } catch (_) {
       // Asked again with the next scroll.
-    } finally {
-      if (epoch == _epoch) _loadingOlder = false;
     }
     _notify();
   }

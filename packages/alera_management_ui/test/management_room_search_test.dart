@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:alera_management/alera_management.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
@@ -62,13 +64,16 @@ Future<void> _open(
   WidgetTester tester,
   Rooms rooms, {
   double width = 760,
+  double height = 560,
   bool phone = false,
 }) async {
   await tester.pumpWidget(rooms.panel(phone: phone));
   await settle(tester);
   await tester.tap(find.byKey(entrance));
   await settle(tester);
-  await tester.pumpWidget(rooms.panel(width: width, phone: phone));
+  await tester.pumpWidget(
+    rooms.panel(width: width, height: height, phone: phone),
+  );
   await settle(tester);
 }
 
@@ -154,12 +159,20 @@ void main() {
     await close(tester);
   });
 
-  testWidgets('a result opens with what it belongs to', (tester) async {
-    for (final width in [760.0, 320.0]) {
+  testWidgets('a result leads to its message, and the search is kept', (
+    tester,
+  ) async {
+    for (final phone in [false, true]) {
       final rooms = _Searched()
         ..say('Plan the release')
         ..say('Lunch');
-      await _open(tester, rooms, width: width);
+      await _open(
+        tester,
+        rooms,
+        width: phone ? 320 : 760,
+        height: phone ? 600 : 560,
+        phone: phone,
+      );
       await tester.tap(_button);
       await settle(tester);
       await tester.enterText(_field, 'Plan');
@@ -167,17 +180,160 @@ void main() {
       await settle(tester);
       await tester.tap(_found(1));
       await tester.pumpAndSettle();
-      expect(find.text('Related Messages'), findsOneWidget);
-      await tester.tap(
-        find.byKey(const ValueKey('management-related-message-1')),
-      );
-      await tester.pumpAndSettle();
-      // Choosing it there goes to it in the chat.
+      expect(find.text('Related Messages'), findsNothing);
       expect(_field, findsNothing);
-      expect(find.text('Plan the release'), findsOneWidget);
+      expect(find.text('Plan the release').hitTestable(), findsOneWidget);
       await tester.pump(const Duration(seconds: 3));
+
+      final before = rooms.searched.length;
+      await tester.tap(_button);
+      await tester.pumpAndSettle();
+      expect(tester.widget<TextField>(_field).controller!.text, 'Plan');
+      expect(_found(1), findsOneWidget);
+      expect(rooms.searched, hasLength(before));
       await close(tester);
     }
+  });
+
+  testWidgets('a very old message behind a filter is found, and it stays', (
+    tester,
+  ) async {
+    final rooms = _Searched()..page = 20;
+    rooms.say('Plan the garden', project: 'site');
+    for (var i = 0; i < 300; i++) {
+      rooms.say('Something else $i');
+    }
+    rooms.unread = 0;
+    final read = rooms.host.answers['roomMessages']!;
+    rooms.host.answers['roomMessages'] = (request) async {
+      if (request['beforeSequence'] != null) {
+        await Future<void>.delayed(const Duration(milliseconds: 5));
+      }
+      return read(request);
+    };
+    await _open(tester, rooms);
+    await show(tester, 'APP');
+    await tester.tap(_button);
+    await settle(tester);
+    await _choose(tester, 'project', 'All Projects');
+    await tester.enterText(_field, 'garden');
+    await tester.pump(const Duration(milliseconds: 300));
+    await settle(tester);
+    await tester.tap(_found(1));
+    await tester.pump();
+    expect(find.byKey(const Key('management-room-seeking')), findsOneWidget);
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('management-room-seeking')), findsNothing);
+    final there = find.text('Plan the garden');
+    expect(there.hitTestable(), findsOneWidget);
+    // The filter that hid it is gone.
+    expect(find.text('All Projects'), findsOneWidget);
+    final at = tester.getTopLeft(there);
+    rooms
+      ..say('Something new')
+      ..changes.add(null);
+    await tester.pumpAndSettle();
+    expect(tester.getTopLeft(there), at);
+    await tester.pump(const Duration(seconds: 3));
+    await close(tester);
+  });
+
+  testWidgets('a result at the end stays while others are written', (
+    tester,
+  ) async {
+    final rooms = _Searched();
+    for (var i = 0; i < 30; i++) {
+      rooms.say('Something else $i');
+    }
+    rooms
+      ..say('Plan the garden')
+      ..unread = 0;
+    await _open(tester, rooms);
+    await tester.tap(_button);
+    await settle(tester);
+    await tester.enterText(_field, 'garden');
+    await tester.pump(const Duration(milliseconds: 300));
+    await settle(tester);
+    await tester.tap(_found(31));
+    await tester.pumpAndSettle();
+    final there = find.text('Plan the garden');
+    final at = tester.getTopLeft(there);
+    for (var i = 0; i < 3; i++) {
+      rooms
+        ..say('New $i\n\nwith\n\nmany\n\nlines')
+        ..changes.add(null);
+      await tester.pumpAndSettle();
+    }
+    expect(tester.getTopLeft(there), at);
+    await tester.pump(const Duration(seconds: 3));
+    await close(tester);
+  });
+
+  testWidgets('a result that is newer than the messages here is read', (
+    tester,
+  ) async {
+    final rooms = _Searched()..say('Lunch');
+    await _open(tester, rooms);
+    // Nothing told that it was written.
+    rooms.say('Plan the garden');
+    await tester.tap(_button);
+    await settle(tester);
+    await tester.enterText(_field, 'garden');
+    await tester.pump(const Duration(milliseconds: 300));
+    await settle(tester);
+    await tester.tap(_found(2));
+    await tester.pumpAndSettle();
+    expect(find.text('Plan the garden').hitTestable(), findsOneWidget);
+    await tester.pump(const Duration(seconds: 3));
+    await close(tester);
+  });
+
+  testWidgets('looking for a message can be given up and can fail', (
+    tester,
+  ) async {
+    final rooms = _Searched()..page = 5;
+    rooms.say('Plan the garden');
+    for (var i = 0; i < 30; i++) {
+      rooms.say('Something else $i');
+    }
+    rooms.unread = 0;
+    await _open(tester, rooms);
+    final read = rooms.host.answers['roomMessages']!;
+    final wait = Completer<void>();
+    var slow = false;
+    rooms.host.answers['roomMessages'] = (request) {
+      if (request['beforeSequence'] == null) return read(request);
+      if (slow) return wait.future.then((_) => read({'beforeSequence': 27}));
+      throw StateError('gone');
+    };
+    Future<void> look() async {
+      await tester.tap(_button);
+      await settle(tester);
+      await tester.enterText(_field, 'garden');
+      await tester.pump(const Duration(milliseconds: 300));
+      await settle(tester);
+      await tester.tap(_found(1));
+      await settle(tester);
+    }
+
+    await look();
+    expect(
+      find.text('The message could not be shown. Try again.'),
+      findsOneWidget,
+    );
+    slow = true;
+    await look();
+    expect(
+      find.text('The message could not be shown. Try again.'),
+      findsNothing,
+    );
+    await tester.tap(find.text('Cancel'));
+    await settle(tester);
+    expect(find.byKey(const Key('management-room-seeking')), findsNothing);
+    wait.complete();
+    await settle(tester);
+    expect(find.text('Plan the garden'), findsNothing);
+    await close(tester);
   });
 
   testWidgets('messages behind the search stay unread', (tester) async {

@@ -14,6 +14,7 @@ class ManagementRoomMessageLine extends StatelessWidget {
     this.maxLines = 6,
     this.projectName,
     this.trailing,
+    this.body,
   });
   final ManagementRoomMessage message;
   final VoidCallback onTap;
@@ -21,6 +22,9 @@ class ManagementRoomMessageLine extends StatelessWidget {
   final int maxLines;
   final String? projectName;
   final Widget? trailing;
+
+  /// Shows the text in full instead.
+  final Widget? body;
 
   @override
   Widget build(BuildContext context) {
@@ -69,12 +73,13 @@ class ManagementRoomMessageLine extends StatelessWidget {
                       ].join(' · '),
                       style: muted,
                     ),
-                    Text(
-                      message.text.trim(),
-                      maxLines: maxLines,
-                      overflow: TextOverflow.ellipsis,
-                      style: theme.textTheme.bodyMedium,
-                    ),
+                    body ??
+                        Text(
+                          message.text.trim(),
+                          maxLines: maxLines,
+                          overflow: TextOverflow.ellipsis,
+                          style: theme.textTheme.bodyMedium,
+                        ),
                   ],
                 ),
               ),

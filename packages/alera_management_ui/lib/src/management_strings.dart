@@ -2230,4 +2230,10 @@ const managementStrings = <String, List<String>>{
     '发送前请确认你的答案。',
     '送信する前に回答を確認してください。',
   ],
+  'Looking for the message…': ['正在尋找訊息…', '正在查找消息…', 'メッセージを探しています…'],
+  'The message could not be shown. Try again.': [
+    '無法顯示這則訊息，請再試一次。',
+    '无法显示这条消息，请重试。',
+    'メッセージを表示できませんでした。もう一度お試しください。',
+  ],
 };

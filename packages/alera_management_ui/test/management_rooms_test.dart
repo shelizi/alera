@@ -249,11 +249,12 @@ class Rooms {
     Future<List<ManagementAttachment>> Function()? pastedFiles,
     Future<bool> Function()? hasPastedFiles,
     double? width,
+    double height = 560,
   }) => MaterialApp(
     home: Scaffold(
       body: SizedBox(
         width: width ?? (expanded ? 760 : 400),
-        height: 560,
+        height: height,
         child: ManagementAgentPanel(
           client: host.client,
           memory: host.memory,
