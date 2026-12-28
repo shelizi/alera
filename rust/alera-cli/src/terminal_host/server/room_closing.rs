@@ -1,6 +1,7 @@
 //! Closes an Agent together with its tab, and opens it again later. Only what
-//! the user named is closed, and work that is under way or not committed is
-//! only left behind after the user agreed to it.
+//! the user named is closed, and work that is under way only ends after the user
+//! agreed to it. What is not committed stays in the worktree, so that is only
+//! told afterwards.
 use super::management_action_requests::action_error;
 use super::room_requests::{check_text, stored};
 use super::runtime_mutations::RuntimeMutationEffect;
@@ -143,6 +144,18 @@ fn question(
                 description: "Nothing changes.".into(),
             },
         ],
+    }
+}
+
+/// What the lead tells the user after it closed an Agent.
+fn left_behind(changes: Option<usize>) -> String {
+    match changes {
+        Some(0) => String::new(),
+        Some(1) => " 1 file in its worktree is not committed and stays as it is. Tell the user.".into(),
+        Some(n) => {
+            format!(" {n} files in its worktree are not committed and stay as they are. Tell the user.")
+        }
+        None => " Git could not tell whether its worktree has uncommitted changes. Tell the user.".into(),
     }
 }
 
@@ -375,11 +388,12 @@ impl ServerActor {
         let session = item.session_id.as_deref().filter(|_| there);
         let working =
             session.is_some_and(|session| self.working_on(session, Some(item.state)).is_some());
-        if there && (working || changes != Some(0)) {
-            return Ok(json!({"closed":false,"working":working,"changes":changes.unwrap_or(0)}));
+        if working {
+            return Ok(json!({"closed":false,"working":true,"changes":changes.unwrap_or(0)}));
         }
         self.close_worker(&item).await?;
-        Ok(json!({"closed":true}))
+        // Not known is different from none.
+        Ok(json!({"closed":true,"changes":changes}))
     }
 
     /// The user already agreed to leave open changes and running work behind.
@@ -428,10 +442,11 @@ impl ServerActor {
             .map_err(stored)?
             .preferences
             .mcp_auto_approve;
-        if agent.working_on.is_none() && changes == Some(0) && !reviews {
+        if agent.working_on.is_none() && !reviews {
             self.close_agent_tab(&agent).await?;
+            let note = "The Agent has ended and its tab is closed. Its conversation stays.";
             return Ok(json!({"kind":"agentClosed","tabId":agent.tab_id,
-                "note":"The Agent has ended and its tab is closed. Its conversation stays."}));
+                "uncommittedFiles":changes,"note":format!("{note}{}", left_behind(changes))}));
         }
         let title = work.map(|item| item.title.clone());
         let title = title.unwrap_or_else(|| tab.as_ref().map_or_else(String::new, |tab| tab.title.clone()));
@@ -463,7 +478,7 @@ impl ServerActor {
         }
         self.notice_room(None);
         Ok(json!({"kind":"closeQuestionAsked","questionId":id,
-            "note":"The Agent works or its worktree has open changes, so Alera asked the user in the group chat whether to close it. Only the user can answer, and Alera then closes it itself. End your turn without repeating the question."}))
+            "note":"The Agent still works, waits for the user, or every action needs an approval, so Alera asked the user in the group chat whether to close it. Only the user can answer, and Alera then closes it itself. End your turn without repeating the question."}))
     }
 
     /// None when the session has no tab left.

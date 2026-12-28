@@ -99,12 +99,9 @@ async fn a_report_nobody_checked_is_closed_too() {
     let mut fixture = led("claude").await;
     hook(&mut fixture, "claude", NATIVE, "Stop", "Done").await;
     assert_eq!(item(&fixture).await.state, State::Reported);
-    let open = fixture.actor.close_for_user(WORKER, Some(3)).await.unwrap();
-    assert_eq!(open, json!({"closed":false,"working":false,"changes":3}));
-    assert_eq!(
-        close(&mut fixture, false).await.unwrap(),
-        json!({"closed":true})
-    );
+    // What is not committed stays, so nobody is asked about it.
+    let closed = fixture.actor.close_for_user(WORKER, Some(3)).await.unwrap();
+    assert_eq!(closed, json!({"closed":true,"changes":3}));
     assert_eq!(item(&fixture).await.state, State::Stopped);
     assert!(no_tab_left(&fixture).await);
     let store = &fixture.actor.runtime_store;
@@ -116,9 +113,8 @@ async fn a_report_whose_terminal_is_gone_leaves_without_touching_other_tabs() {
     let mut fixture = led("claude").await;
     hook(&mut fixture, "claude", NATIVE, "Stop", "Done").await;
     fixture.actor.sessions.clear();
-    // Open changes do not matter, because nothing is ended.
     let closed = fixture.actor.close_for_user(WORKER, None).await.unwrap();
-    assert_eq!(closed, json!({"closed":true}));
+    assert_eq!(closed, json!({"closed":true,"changes":null}));
     assert_eq!(item(&fixture).await.state, State::Stopped);
     let store = &fixture.actor.runtime_store;
     let tabs = store.list_workspace_tabs("workspace").await.unwrap();
@@ -171,9 +167,34 @@ async fn the_lead_closes_an_idle_agent_and_asks_about_a_busy_one() {
     assert!(choose(&mut fixture, &asked["questionId"], 0).await.is_err());
 
     hook(&mut fixture, "claude", NATIVE, "Stop", "Done").await;
-    let closed = lead_closes(&mut fixture, Some(0)).await.unwrap();
+    let closed = lead_closes(&mut fixture, Some(2)).await.unwrap();
     assert_eq!(closed["kind"], "agentClosed");
+    assert_eq!(closed["uncommittedFiles"], 2);
+    assert!(closed["note"].as_str().unwrap().contains("2 files in its worktree are not committed"));
     assert!(no_tab_left(&fixture).await);
+}
+
+#[tokio::test]
+async fn an_agent_is_closed_also_when_git_says_nothing() {
+    let mut fixture = led("claude").await;
+    hook(&mut fixture, "claude", NATIVE, "Stop", "Done").await;
+    let closed = lead_closes(&mut fixture, None).await.unwrap();
+    assert_eq!(closed["kind"], "agentClosed");
+    assert!(closed["uncommittedFiles"].is_null());
+    assert!(closed["note"].as_str().unwrap().contains("Git could not tell"));
+    assert!(no_tab_left(&fixture).await);
+}
+
+#[tokio::test]
+async fn an_agent_that_waits_for_the_user_is_asked_about() {
+    let mut fixture = led("claude").await;
+    hook(&mut fixture, "claude", NATIVE, "PermissionRequest", "").await;
+    let asked = lead_closes(&mut fixture, Some(0)).await.unwrap();
+    assert_eq!(asked["kind"], "closeQuestionAsked");
+    let messages = page(&mut fixture).await["messages"].clone();
+    let question = &messages.as_array().unwrap().last().unwrap()["question"];
+    let text = question["items"][0]["question"].as_str().unwrap();
+    assert!(text.contains("waits for an answer in its Terminal"), "{text}");
 }
 
 #[tokio::test]
@@ -212,6 +233,14 @@ async fn a_phone_with_control_answers_the_question() {
 #[tokio::test]
 async fn a_late_yes_does_no_harm() {
     let mut fixture = led("claude").await;
+    // With approvals the user is asked about an idle Agent too.
+    let store = fixture.actor.runtime_store.clone();
+    let mut prefs = store.management_preferences().await.unwrap();
+    prefs.preferences.mcp_auto_approve = false;
+    store
+        .compare_and_set_management_preferences(prefs.revision, prefs.preferences)
+        .await
+        .unwrap();
     hook(&mut fixture, "claude", NATIVE, "Stop", "Done").await;
     let asked = lead_closes(&mut fixture, Some(1)).await.unwrap();
     hook(&mut fixture, "claude", NATIVE, "UserPromptSubmit", "").await;

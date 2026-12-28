@@ -1064,18 +1064,32 @@ class ManagementRoomsController extends ChangeNotifier {
     return done;
   }
 
+  /// The last closed Agent, when it left something uncommitted behind.
+  ({String name, ManagementRoomClosing closing})? get leftBehind => _leftBehind;
+  ({String name, ManagementRoomClosing closing})? _leftBehind;
+
+  void forgetLeftBehind() {
+    if (_leftBehind == null) return;
+    _leftBehind = null;
+    _notify();
+  }
+
   /// Null when it failed. Not closed means that the user has to confirm.
   Future<ManagementRoomClosing?> close(
     ManagementAssignment item, {
     bool confirmed = false,
   }) async {
     ManagementRoomClosing? answer;
-    await _change(
-      item,
-      () async =>
-          answer = await client.closeRoomWorker(item.id, confirmed: confirmed),
-      'The Agent could not be closed. Open its Terminal to check it.',
-    );
+    _leftBehind = null;
+    await _change(item, () async {
+      final closing = answer = await client.closeRoomWorker(
+        item.id,
+        confirmed: confirmed,
+      );
+      if (closing.closed && (closing.changes > 0 || closing.unsure)) {
+        _leftBehind = (name: item.profileName, closing: closing);
+      }
+    }, 'The Agent could not be closed. Open its Terminal to check it.');
     return answer;
   }
 

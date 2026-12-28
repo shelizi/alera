@@ -170,6 +170,39 @@ void main() {
     await close(tester);
   });
 
+  for (final (changes, says) in [
+    (3, 'worktree: 3.'),
+    (null, 'Git could not tell'),
+    (0, null),
+  ]) {
+    testWidgets('a closed Agent tells what it left behind: $changes', (
+      tester,
+    ) async {
+      final rooms = Board(closes: {'closed': true, 'changes': changes});
+      await _enter(tester, rooms);
+      await tester.tap(_line);
+      await settle(tester);
+      await tester.tap(_in(_list, 'Close').last);
+      await animate(tester);
+      expect(find.byType(AlertDialog), findsNothing);
+      const note = Key('management-room-left-behind');
+      if (says == null) {
+        expect(find.byKey(note), findsNothing);
+      } else {
+        expect(find.textContaining(says), findsOneWidget);
+        await tester.tap(
+          find.descendant(
+            of: find.byKey(note),
+            matching: find.byType(IconButton),
+          ),
+        );
+        await settle(tester);
+        expect(find.byKey(note), findsNothing);
+      }
+      await close(tester);
+    });
+  }
+
   testWidgets('each work names its project and worktree', (tester) async {
     final rooms = Board();
     await _enter(tester, rooms);

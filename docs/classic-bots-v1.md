@@ -20,6 +20,9 @@ A Bot is a persistent assistant with its own name, picture, purpose, Agent and c
 
 **Group Chat** in the icon bar at the far left opens the group chat in the main work area. The same entry is above the session list of Management Agent. It is one chat for all projects: you write, hand out work and get reports in the same place. Choose a project at the top to show only the messages about it. **Open in a Tab** moves the chat to the main work area. What a Bot tells an Agent is folded into one line with the Agent, the start of the message, its state and the way to its session. A click shows all of it. Paired phones show the same chat when the desktop gives them access to Management Agent.
 
+* The list of conversations beside it names the Home Chat of each Bot after the Bot. A conversation can be renamed and pinned there.
+* A picture or file whose path a Bot or a worker wrote opens like an attachment.
+* Closing an Agent asks first only while it works. Afterwards Alera says how many files are not committed. They stay as they are.
 * `@` lists the Bots, the workers that can go on, and the Agent profiles, in every project. A profile starts a new Agent with the message as its task. If several worktrees are free, one has to be chosen first.
 * `#` lists the projects and says which one a message is about, whatever the filter shows. It also narrows where a new Agent starts. A worker always stays in the project of its work.
 * **Reply** writes to the author of a message. A message that names nobody goes to the **Lead**, or stays a note when there is none.

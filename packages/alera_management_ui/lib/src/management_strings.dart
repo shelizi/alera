@@ -2111,4 +2111,106 @@ const managementStrings = <String, List<String>>{
     'Host 版本较旧，只能在电脑上关闭 Agent。',
     'Host が古いため、Agent はパソコンでのみ閉じられます。',
   ],
+  'Not Signed In': ['尚未登入', '尚未登录', '未ログイン'],
+  'The models could not be loaded. Alera tries again by itself.': [
+    '無法取得模型，Alera 會自動再試。',
+    '无法获取模型，Alera 会自动重试。',
+    'モデルを取得できませんでした。Alera が自動で再試行します。',
+  ],
+  '{agent} is not signed in on the computer. Its models appear here after you sign in.':
+      [
+        '電腦上的 {agent} 尚未登入，登入後這裡會顯示它的模型。',
+        '电脑上的 {agent} 尚未登录，登录后这里会显示它的模型。',
+        'パソコンの {agent} にログインしていません。ログインするとモデルがここに表示されます。',
+      ],
+  '{name} in Group Chat': ['{name}（群組聊天室）', '{name}（群聊）', '{name}（グループチャット）'],
+  'Pinned': ['已釘選', '已置顶', 'ピン留め済み'],
+  'Reported': ['已回報', '已回报', '報告済み'],
+  'Accepting…': ['驗收中…', '验收中…', '承認中…'],
+  'Not Accepted Yet': ['尚未驗收', '尚未验收', '未承認'],
+  '{count} Not Accepted Yet': [
+    '{count} 項尚未驗收',
+    '{count} 项尚未验收',
+    '{count} 件未承認',
+  ],
+  'Show in Chat': ['在聊天室顯示', '在聊天室显示', 'チャットで表示'],
+  'The Agent works on this again. Accept it after its next report.': [
+    'Agent 又在處理這件事了，請等它下一次回報後再驗收。',
+    'Agent 又在处理这件事了，请等它下一次回报后再验收。',
+    'エージェントが再び作業中です。次の報告の後に承認してください。',
+  ],
+  'This work was stopped, so there is nothing to accept.': [
+    '這件工作已停止，沒有可以驗收的結果。',
+    '这件工作已停止，没有可以验收的结果。',
+    'この作業は停止されたため、承認する結果がありません。',
+  ],
+  'This work ended without a result that can be accepted.': [
+    '這件工作沒有留下可以驗收的結果就結束了。',
+    '这件工作没有留下可以验收的结果就结束了。',
+    'この作業は承認できる結果がないまま終了しました。',
+  ],
+  'Given to the Agent, Not Read Yet': [
+    '已交給 Agent，等它讀取',
+    '已交给 Agent，等它读取',
+    'エージェントに渡し済み、未読',
+  ],
+  'A command runs on its own, so it is sent when the turn is done.': [
+    '指令要單獨執行，這一輪結束後就會送出。',
+    '指令要单独执行，这一轮结束后就会发送。',
+    'コマンドは単独で実行されるため、このターンの終了後に送信されます。',
+  ],
+  'This Agent takes no message while it works. It is sent when the turn is done.':
+      [
+        '這個 Agent 工作中不能收訊息，這一輪結束後就會送出。',
+        '这个 Agent 工作中不能接收消息，这一轮结束后就会发送。',
+        'このエージェントは作業中にメッセージを受け取れません。ターンの終了後に送信されます。',
+      ],
+  'The Agent runs a command. The message is sent when that is done.': [
+    'Agent 正在執行指令，結束後就會送出這則訊息。',
+    'Agent 正在执行指令，结束后就会发送这条消息。',
+    'エージェントがコマンドを実行中です。終了後に送信されます。',
+  ],
+  'The Agent has not read the messages before this one yet.': [
+    'Agent 還沒讀完前面的訊息，讀了就會送出這一則。',
+    'Agent 还没读完前面的消息，读了就会发送这一条。',
+    'エージェントは前のメッセージをまだ読んでいません。',
+  ],
+  '{agent} was not found on this computer.': [
+    '這台電腦上找不到 {agent}。',
+    '这台电脑上找不到 {agent}。',
+    'このコンピューターに {agent} が見つかりません。',
+  ],
+  '{agent} {found} is too old. Version {needed} or newer is needed.': [
+    '{agent} {found} 版本太舊，需要 {needed} 以上。',
+    '{agent} {found} 版本太旧，需要 {needed} 或更高版本。',
+    '{agent} {found} は古すぎます。{needed} 以降が必要です。',
+  ],
+  '{agent} did not say its version in time. Alera asks it again by itself.': [
+    '{agent} 沒有及時回報版本，Alera 會自動再試。',
+    '{agent} 没有及时报告版本，Alera 会自动重试。',
+    '{agent} がバージョンを時間内に返しませんでした。Alera が自動で再試行します。',
+  ],
+  'Update it with: {command}': [
+    '更新指令：{command}',
+    '更新命令：{command}',
+    '更新コマンド：{command}',
+  ],
+  'Install it with: {command}': [
+    '安裝指令：{command}',
+    '安装命令：{command}',
+    'インストールコマンド：{command}',
+  ],
+  'not ready': ['尚未就緒', '尚未就绪', '準備ができていません'],
+  '{name} was closed. Files with uncommitted changes in its worktree: {count}. They stay as they are.':
+      [
+        '已關閉 {name}。worktree 有 {count} 個檔案尚未提交，內容都保持原樣。',
+        '已关闭 {name}。worktree 有 {count} 个文件尚未提交，内容都保持原样。',
+        '{name} を閉じました。worktree に未コミットのファイルが {count} 件あります。内容はそのままです。',
+      ],
+  '{name} was closed. Git could not tell whether its worktree has uncommitted changes.':
+      [
+        '已關閉 {name}。無法確認它的 worktree 有沒有未提交的變更。',
+        '已关闭 {name}。无法确认它的 worktree 有没有未提交的更改。',
+        '{name} を閉じました。worktree に未コミットの変更があるかどうかは確認できませんでした。',
+      ],
 };

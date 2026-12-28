@@ -849,6 +849,29 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
                 ? () => _show(_Panel.board)
                 : null,
           ),
+        if (_rooms.leftBehind case (:final name, :final closing))
+          Padding(
+            key: const Key('management-room-left-behind'),
+            padding: const EdgeInsets.only(left: 12),
+            child: Row(
+              children: [
+                Expanded(
+                  child: ManagementText(
+                    closing.unsure
+                        ? '{name} was closed. Git could not tell whether its worktree has uncommitted changes.'
+                        : '{name} was closed. Files with uncommitted changes in its worktree: {count}. They stay as they are.',
+                    values: {'name': name, 'count': closing.changes},
+                    style: theme.textTheme.bodySmall,
+                  ),
+                ),
+                IconButton(
+                  onPressed: _rooms.forgetLeftBehind,
+                  tooltip: managementText(context, 'Dismiss warning'),
+                  icon: const Icon(Icons.close, size: 16),
+                ),
+              ],
+            ),
+          ),
         if (problem != null)
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),

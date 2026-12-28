@@ -84,6 +84,9 @@ pub(super) struct NativeRooms {
     pub(super) diffs: rooms_changes::RoomDiffs,
     /// Waits for the user before it closes an Agent.
     pub(super) closing: Option<RoomClosing>,
+    /// Who was closed last, and how many files it left uncommitted. None when
+    /// Git could not tell.
+    pub(super) left_behind: Option<(String, Option<u64>)>,
     /// The request on screen, and since when.
     pub(super) asked: Option<(String, Instant)>,
     notices: RoomNotices,
@@ -157,6 +160,7 @@ impl Default for NativeRooms {
             pins_open: false,
             diffs: Default::default(),
             closing: None,
+            left_behind: None,
             asked: None,
             notices: RoomNotices::default(),
             marked: None,
