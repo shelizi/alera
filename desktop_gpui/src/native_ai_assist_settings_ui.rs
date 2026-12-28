@@ -552,6 +552,7 @@ impl Workbench {
     }
 
     fn render_ai_assist_model_discovery(&self, cx:&mut Context<Self>) -> gpui::AnyElement {
+        let locale = self.settings_menu_locale;
         let state=&self.ai_assist_settings;
         let discovery=&state.model_discovery;
         let agent=state.draft.as_ref().zip(state.snapshot.as_ref())
@@ -569,7 +570,7 @@ impl Workbench {
             panel=panel.child(div().text_xs().text_color(rgb(MUTED)).child(tr(self.settings_menu_locale,"This agent has no model list command. Enter an exact model ID or use its default.")));
         }
         if !discovery.status().is_empty() {
-            panel=panel.child(div().text_xs().text_color(rgb(MUTED)).child(discovery.status().to_owned()));
+            panel=panel.child(div().text_xs().text_color(rgb(MUTED)).child(tr_message(locale, &discovery.status())));
         }
         if discovery.count()>0 {
             let mut choices=div().flex().flex_wrap().gap_1();

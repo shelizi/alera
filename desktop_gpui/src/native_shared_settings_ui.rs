@@ -167,19 +167,11 @@ impl Workbench {
         .detach();
     }
 
-    /// Inputs exist before the language is known, so their hints follow it.
-    pub(super) fn localize_input_placeholders(&mut self, cx: &mut Context<Self>) {
+    /// Inputs and shared rows exist before the language is known. They read it
+    /// when they are drawn.
+    pub(super) fn install_ui_language(&mut self, cx: &mut Context<Self>) {
         let locale = self.settings_menu_locale;
-        for (input, placeholder) in [
-            (&self.git_commit_input, "Message"),
-            (&self.git_filter_input, "Filter files..."),
-            (&self.explorer_filter_input, "Filter files..."),
-            (&self.git_graph_search_input, "Search Commits"),
-            (&self.sidebar_search_input, "Search workspaces"),
-            (&self.git_branch_picker_input, "Search Branches..."),
-        ] {
-            input.update(cx, |input, cx| input.set_placeholder(tr(locale, placeholder), cx));
-        }
+        crate::native_ui_language::set_ui_locale(locale, cx);
         #[cfg(windows)]
         crate::native_tray::set_locale(locale);
     }
@@ -254,7 +246,7 @@ impl Workbench {
             self.settings_font_family_last_synced = font_family.to_owned();
         }
         self.settings_menu_locale = UiLocale::from_preference(&self.settings_menu_language);
-        self.localize_input_placeholders(cx);
+        self.install_ui_language(cx);
         let locale = self.settings_menu_locale;
         self.settings_font_family_input.update(cx, |input, cx| {
             input.set_placeholder(

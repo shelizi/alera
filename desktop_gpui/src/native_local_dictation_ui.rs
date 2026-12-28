@@ -408,6 +408,7 @@ impl Workbench{
         }).detach();
     }
     fn render_processing_review(&self,job:&Job,cx:&mut Context<Self>)->gpui::AnyElement{
+        let locale = self.settings_menu_locale;
         let generation=job.generation;let owner=job.owner;
         let mut row=div().flex().flex_col().gap_1();
         if let Some(note)=job.processing_note.as_ref(){
@@ -417,9 +418,9 @@ impl Workbench{
             let showing_processed=job.transcript.as_ref()==Some(processed);
             let caption=if showing_processed{"Use original"}else{"Use processed"};
             row=row.child(div().flex().items_center().gap_2()
-                .child(div().text_xs().text_color(rgb(MUTED)).child(if showing_processed{"Processed"}else{"Original"}))
+                .child(div().text_xs().text_color(rgb(MUTED)).child(if showing_processed{tr(locale, "Processed")}else{tr(locale, "Original")}))
                 .child(native_components::graph_review_action("dictation-toggle-processed",true,
-                    native_components::compact_action("dictation-toggle-processed",caption,true)
+                    native_components::compact_action("dictation-toggle-processed",tr(locale, caption),true)
                     .on_click(cx.listener(move|view,_,_,cx|{
                         if !view.dictation_job_matches(generation,owner,cx){return;}
                         if let Some(job)=view.local_dictation.job.as_mut().filter(|j|j.stage==DictationStage::Review){
@@ -467,7 +468,7 @@ impl Workbench{
             .child(div().text_sm().font_weight(gpui::FontWeight::SEMIBOLD).child(tr(locale,"Review recording destinations")));
         if let Some(remote)=plan.remote.as_ref(){
             let cleartext=remote.config.base_url.as_deref().is_some_and(|url|url.starts_with("http://"))&&remote.engine=="openAiCompatible";
-            panel=panel.child(div().text_xs().child(format!("Audio: {} · {}",remote.provider_label(),remote.model_label())))
+            panel=panel.child(div().text_xs().child(tr_message(locale, &format!("Audio: {} · {}",remote.provider_label(),remote.model_label()))))
                 .child(div().text_xs().text_color(rgb(MUTED)).child(tr(locale,"Stopping sends audio to this service, which may retain it.")))
                 .when(cleartext,|row|row.child(div().text_xs().child(tr(locale,"HTTP endpoint: audio transport is not encrypted."))));
         }else if plan.system{
@@ -477,8 +478,8 @@ impl Workbench{
             panel=panel.child(div().text_xs().child(tr(locale,"Audio: local Whisper only")));
         }
         if let Some(speech)=job.speech.as_ref(){
-            panel=panel.child(div().text_xs().child(format!("{} text: {} · {}",speech.mode_label(),speech.agent,
-                if speech.model.is_empty(){"CLI default"}else{&speech.model})))
+            panel=panel.child(div().text_xs().child(tr_message(locale, &format!("{} text: {} · {}",speech.mode_label(),speech.agent,
+                if speech.model.is_empty(){tr(locale, "CLI default")}else{speech.model.clone()}))))
                 .child(div().text_xs().text_color(rgb(MUTED)).child(tr(locale,"Only the transcript is sent to AI Assist; subscription usage and provider retention may apply.")));
         }
         panel=panel.child(native_components::graph_review_action("dictation-allow-remote",true,
@@ -511,7 +512,7 @@ impl Workbench{
         let mut row=div().h(px(36.0)).flex_shrink_0().px_3().rounded_md()
             .bg(rgb(TOOLBAR)).flex().items_center().gap_2()
             .child(icon(UiIcon::Mic,14.0,alera_gpui_desktop::visual_tokens::ACCENT))
-            .child(div().flex_1().min_w_0().text_xs().truncate().child(status));
+            .child(div().flex_1().min_w_0().text_xs().truncate().child(tr_message(locale, &status)));
         if job.stage==DictationStage::Recording&&job.capture.started(){
             row=row.child(native_components::graph_review_action("dictation-test-stop",true,
                 native_components::compact_action("dictation-test-stop",tr(locale,"Stop"),true)
@@ -553,15 +554,15 @@ impl Workbench{
         if let Some(job)=job{
             if let Some(plan)=job.plan.as_ref(){
                 let model=plan.label();
-                panel=panel.child(div().text_xs().text_color(rgb(MUTED)).child(format!(
-                    "{} · {} · {}s timeout",model,plan.language.as_deref().unwrap_or("Auto language"),plan.timeout)));
+                panel=panel.child(div().text_xs().text_color(rgb(MUTED)).child(tr_message(locale, &format!(
+                    "{} · {} · {}s timeout",model,plan.language.as_deref().unwrap_or(&tr(locale, "Auto language")),plan.timeout))));
             }
             if let Some(consent)=self.render_remote_recording_consent(job,cx){panel=panel.child(consent);}
             if job.stage==DictationStage::Review{
                 let generation=job.generation;
-                panel=panel.child(div().text_xs().text_color(rgb(MUTED)).child(format!(
+                panel=panel.child(div().text_xs().text_color(rgb(MUTED)).child(tr_message(locale, &format!(
                     "Test completed · {:.2}s audio · {:.2}s transcription",
-                    job.audio_ms as f64/1000.0,job.inference_ms as f64/1000.0)));
+                    job.audio_ms as f64/1000.0,job.inference_ms as f64/1000.0))));
                 panel=panel.child(self.render_processing_review(job,cx));
                 if let Some(transcript)=job.transcript.as_ref(){
                     panel=panel.child(div().id("dictation-test-transcript").max_h(px(110.0)).overflow_y_scroll()
@@ -634,19 +635,19 @@ impl Workbench{
                 DictationStage::Improving=>"Processing transcript with AI Assist…".to_owned(),
                 DictationStage::Review=>"Review transcript".to_owned(),
             };
-            controls=controls.child(div().flex_1().text_xs().text_color(rgb(MUTED)).child(status));
+            controls=controls.child(div().flex_1().text_xs().text_color(rgb(MUTED)).child(tr_message(locale, &status)));
             if job.stage==DictationStage::Recording&&job.capture.started(){
                 controls=controls.child(native_components::graph_review_action("dictation-stop",true,
-                    native_components::compact_action("dictation-stop","Stop",true)
+                    native_components::compact_action("dictation-stop",tr(locale, "Stop"),true)
                         .on_click(cx.listener(move|view,_,_,cx|view.stop_dictation_for(owner,cx)))));
             }
             if job.stage==DictationStage::Review{
                 controls=controls.child(native_components::graph_review_action("dictation-insert",true,
-                    native_components::compact_action("dictation-insert","Append to draft",true)
+                    native_components::compact_action("dictation-insert",tr(locale, "Append to draft"),true)
                         .on_click(cx.listener(move|view,_,window,cx|view.insert_local_dictation(owner,window,cx)))));
             }
             controls=controls.child(native_components::graph_review_action("dictation-cancel",true,
-                native_components::compact_action("dictation-cancel","Cancel",true)
+                native_components::compact_action("dictation-cancel",tr(locale, "Cancel"),true)
                     .on_click(cx.listener(move|view,_,_,cx|{
                         if view.local_dictation.job.as_ref().is_some_and(|j|j.owner==owner){view.cancel_local_dictation(cx);}
                     }))));
@@ -664,7 +665,7 @@ impl Workbench{
                         .on_click(cx.listener(move|view,_,window,cx|view.start_local_dictation(owner,window,cx)))))
                 .child(div().text_xs().text_color(rgb(MUTED)).child(tr(locale,if owner==DictationOwner::CommitMessage{"Review before committing"}else{"Review before send"}))));
         }
-        if let Some(message)=message{panel=panel.child(div().text_xs().child(message));}
+        if let Some(message)=message{panel=panel.child(div().text_xs().child(tr_message(locale, &message)));}
         Some(panel.into_any_element())
     }
 }

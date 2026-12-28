@@ -99,7 +99,7 @@ impl Workbench {
             div()
                 .px_4()
                 .pb_4()
-                .child(setting_note(tr(self.settings_menu_locale, &state.status)))
+                .child(setting_note(tr_message(self.settings_menu_locale, &state.status)))
         });
         let detail = match &state.draft {
             Some(draft) => self.render_text_action_editor(draft, cx),

@@ -136,7 +136,7 @@ impl NativeEditor {
                         ),
                 )
                 .child(
-                    native_components::compact_action("editor-tab-new-file", "+ New File", true)
+                    native_components::compact_action("editor-tab-new-file", tr(locale, "+ New File"), true)
                         .on_click(cx.listener(|this, _, window, cx| {
                             this.new_untitled_tab(window, cx);
                         })),
@@ -150,7 +150,7 @@ impl NativeEditor {
                 .text_color(rgb(MUTED_TEXT))
                 .when(!show_local_tab_strip, |row| row.hidden())
                 .child(
-                    native_components::compact_action("editor-tab-previous", "◀ Tab", tab_count > 1).tab_stop(false)
+                    native_components::compact_action("editor-tab-previous", tr(locale, "◀ Tab"), tab_count > 1).tab_stop(false)
                         .on_click(cx.listener(|this, _, _, cx| {
                             if !this.kit_has_pending_input(cx) && this.tabs.activate_previous() {
                                 this.on_tab_navigation(cx);
@@ -158,7 +158,7 @@ impl NativeEditor {
                         })),
                 )
                 .child(
-                    native_components::compact_action("editor-tab-next", "Tab ▶", tab_count > 1).tab_stop(false)
+                    native_components::compact_action("editor-tab-next", tr(locale, "Tab ▶"), tab_count > 1).tab_stop(false)
                         .on_click(cx.listener(|this, _, _, cx| {
                             if !this.kit_has_pending_input(cx) && this.tabs.activate_next() {
                                 this.on_tab_navigation(cx);
@@ -166,7 +166,7 @@ impl NativeEditor {
                         })),
                 )
                 .child(
-                    native_components::compact_action("editor-tab-move-left", "Move ←", active_tab.is_some_and(|index| index > 0)).tab_stop(false)
+                    native_components::compact_action("editor-tab-move-left", tr(locale, "Move ←"), active_tab.is_some_and(|index| index > 0)).tab_stop(false)
                         .on_click(cx.listener(|this, _, _, cx| {
                             if let Some(index) = this.tabs.active_index() {
                                 if index > 0 && this.tabs.move_tab(index, index - 1) {
@@ -177,7 +177,7 @@ impl NativeEditor {
                         })),
                 )
                 .child(
-                    native_components::compact_action("editor-tab-move-right", "Move →", active_tab.is_some_and(|index| index + 1 < tab_count)).tab_stop(false)
+                    native_components::compact_action("editor-tab-move-right", tr(locale, "Move →"), active_tab.is_some_and(|index| index + 1 < tab_count)).tab_stop(false)
                         .on_click(cx.listener(|this, _, _, cx| {
                             if let Some(index) = this.tabs.active_index() {
                                 if this.tabs.move_tab(index, index + 1) {
@@ -188,13 +188,13 @@ impl NativeEditor {
                         })),
                 )
                 .child(
-                    native_components::compact_action("editor-tab-close-others", "Close others", tab_count > 1).tab_stop(false)
+                    native_components::compact_action("editor-tab-close-others", tr(locale, "Close others"), tab_count > 1).tab_stop(false)
                         .on_click(cx.listener(|this, _, _, cx| {
                             this.close_other_clean_tabs(cx);
                         })),
                 )
                 .child(
-                    native_components::compact_action("editor-tab-close-right", "Close right", active_tab.is_some_and(|index| index + 1 < tab_count)).tab_stop(false)
+                    native_components::compact_action("editor-tab-close-right", tr(locale, "Close right"), active_tab.is_some_and(|index| index + 1 < tab_count)).tab_stop(false)
                         .on_click(cx.listener(|this, _, _, cx| {
                             this.close_clean_tabs_to_right(cx);
                         })),

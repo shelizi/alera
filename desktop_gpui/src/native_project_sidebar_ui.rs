@@ -425,7 +425,7 @@ impl Workbench {
                 } else if key.starts_with("section:") {
                     "Deleting this section moves its members to Others. Right-click to confirm."
                 } else {
-                    "Remove Worktree closes only its sessions, keeps the branch and removes its clean checkout. Confirm again."
+                    "Removing this Worktree closes its terminals and Agents and permanently deletes its folder, including files ignored by Git. The branch and its commits are kept. A folder with uncommitted changes is not deleted. Choose Remove again to confirm."
                 });
                 cx.notify();
                 return;
@@ -945,14 +945,15 @@ impl Workbench {
         can_remove: bool,
         git_project: bool,
     ) -> impl Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu + 'static {
-        move |mut menu, _, _| {
+        move |mut menu, _, cx| {
+            let locale = ui_locale(cx);
             if let Some(id) = &project_id {
                 let settings_id = id.clone();
                 let rename_id = id.clone();
                 let rename_root = root.clone();
                 menu = menu
                     .item(sidebar_menu_item(
-                        "Open Project Settings",
+                        tr(locale, "Open Project Settings"),
                         &owner,
                         move |view, _, cx| {
                             if view.show_native_settings_section("projects", cx).is_ok() {
@@ -961,7 +962,7 @@ impl Workbench {
                         },
                     ))
                     .item(sidebar_menu_item(
-                        "Rename",
+                        tr(locale, "Rename"),
                         &owner,
                         move |view, window, cx| {
                             view.open_sidebar_options_dialog(
@@ -978,7 +979,7 @@ impl Workbench {
             if project_id.is_none() {
                 let path = root.clone();
                 menu = menu.item(sidebar_menu_item(
-                    "Open Project",
+                    tr(locale, "Open Project"),
                     &owner,
                     move |view, _, cx| {
                         view.switch_workspace(path.clone(), cx);
@@ -987,14 +988,14 @@ impl Workbench {
             }
             let project = root.clone();
             menu = menu.item(
-                sidebar_menu_item("New Workspace", &owner, move |view, window, cx| {
+                sidebar_menu_item(tr(locale, "New Workspace"), &owner, move |view, window, cx| {
                     view.open_new_sidebar_workspace(Some(project.clone()), window, cx);
                 })
                 .disabled(!git_project),
             );
             if git_project {
                 menu = menu.item(sidebar_menu_item(
-                    "Refresh Worktrees",
+                    tr(locale, "Refresh Worktrees"),
                     &owner,
                     |view, _, cx| {
                         view.refresh_project_tree(cx);
@@ -1005,7 +1006,7 @@ impl Workbench {
             if let Some(id) = &project_id {
                 let sleep_id = id.clone();
                 menu = menu.item(sidebar_menu_item(
-                    "Sleep Project…",
+                    tr(locale, "Sleep Project…"),
                     &owner,
                     move |view, window, cx| {
                         view.open_sidebar_project_sleep(sleep_id.clone(), window, cx);
@@ -1014,7 +1015,7 @@ impl Workbench {
                 let id = id.clone();
                 let root = root.clone();
                 menu = menu.separator().item(
-                    sidebar_menu_item("Remove Project…", &owner, move |view, window, cx| {
+                    sidebar_menu_item(tr(locale, "Remove Project…"), &owner, move |view, window, cx| {
                         view.open_sidebar_project_removal(id.clone(), root.clone(), window, cx)
                     })
                     .disabled(!can_remove),
@@ -1035,8 +1036,9 @@ impl Workbench {
         is_active: bool,
     ) -> impl Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu + 'static {
         move |mut menu, window, cx| {
+            let locale = ui_locale(cx);
             let action_item = |label: &str, action| {
-                sidebar_workspace_action_item(label.to_owned(), &owner, action)
+                sidebar_workspace_action_item(tr(locale, label), &owner, action)
             };
             if let Some(workspace) = &metadata {
                 let id = &workspace.id;
@@ -1048,7 +1050,7 @@ impl Workbench {
                 let rename_target = workspace_target.clone();
                 menu = menu
                     .item(sidebar_menu_item(
-                        "Rename",
+                        tr(locale, "Rename"),
                         &owner,
                         move |view, window, cx| {
                             view.open_sidebar_options_dialog(rename_target.clone(), window, cx);
@@ -1077,9 +1079,9 @@ impl Workbench {
                             let id = id.clone();
                             menu = menu.item(sidebar_menu_item(
                                 if pinned {
-                                    "Pin Workspace Tree"
+                                    tr(locale, "Pin Workspace Tree")
                                 } else {
-                                    "Unpin Workspace Tree"
+                                    tr(locale, "Unpin Workspace Tree")
                                 },
                                 &owner,
                                 move |view, _, cx| {
@@ -1112,7 +1114,7 @@ impl Workbench {
                     let tag_owner = owner.clone();
                     let tag_id = id.clone();
                     let tag_target = workspace_target.clone();
-                    menu = menu.submenu("Manage Tags", window, cx, move |menu, _, _| {
+                    menu = menu.submenu(tr(locale, "Manage Tags"), window, cx, move |menu, _, _| {
                         let id = tag_id.clone();
                         let target = tag_target.clone();
                         let menu = tag_items
@@ -1122,7 +1124,7 @@ impl Workbench {
                                 menu.item(sidebar_workspace_action_item(label, &tag_owner, action))
                             });
                         menu.item(sidebar_menu_item(
-                            "New Tag…",
+                            tr(locale, "New Tag…"),
                             &tag_owner,
                             move |view, window, cx| {
                                 view.open_sidebar_options_dialog(target.clone(), window, cx);
@@ -1150,7 +1152,7 @@ impl Workbench {
                         let parent_owner = owner.clone();
                         let child = id.clone();
                         menu =
-                            menu.submenu("Set Parent Workspace", window, cx, move |menu, _, _| {
+                            menu.submenu(tr(locale, "Set Parent Workspace"), window, cx, move |menu, _, _| {
                                 parents
                                     .iter()
                                     .fold(menu, |menu, parent| {
@@ -1177,7 +1179,7 @@ impl Workbench {
                         let parent = parent.clone();
                         let child = id.clone();
                         menu = menu.item(sidebar_menu_item(
-                            "Clear Parent Workspace",
+                            tr(locale, "Clear Parent Workspace"),
                             &owner,
                             move |view, _, cx| {
                                 view.change_sidebar_parent(
@@ -1207,7 +1209,7 @@ impl Workbench {
                     let section_owner = owner.clone();
                     let section_id = id.clone();
                     let section_target = workspace_target.clone();
-                    menu = menu.submenu("Set Section", window, cx, move |menu, _, _| {
+                    menu = menu.submenu(tr(locale, "Set Section"), window, cx, move |menu, _, _| {
                         let id = section_id.clone();
                         let target = section_target.clone();
                         let menu =
@@ -1222,7 +1224,7 @@ impl Workbench {
                                     ))
                                 });
                         menu.item(sidebar_menu_item(
-                            "New Section…",
+                            tr(locale, "New Section…"),
                             &section_owner,
                             move |view, window, cx| {
                                 view.open_sidebar_options_dialog(target.clone(), window, cx);
@@ -1248,18 +1250,18 @@ impl Workbench {
             }
 
             let folder_label = if cfg!(windows) {
-                "Open in File Explorer"
+                tr(locale, "Open in File Explorer")
             } else if cfg!(target_os = "macos") {
-                "Open in Finder"
+                tr(locale, "Open in Finder")
             } else {
-                "Open in File Manager"
+                tr(locale, "Open in File Manager")
             };
             let browser_root = target.clone();
             let folder_root = target.clone();
             let copy_root = target.clone();
             menu = menu
                 .item(sidebar_menu_item(
-                    "Open in Browser",
+                    tr(locale, "Open in Browser"),
                     &owner,
                     move |view, _, cx| {
                         view.open_sidebar_repository(browser_root.clone(), cx);
@@ -1275,7 +1277,7 @@ impl Workbench {
             if let Some(workspace) = &metadata {
                 let project_id = workspace.project_id.clone();
                 menu = menu.item(sidebar_menu_item(
-                    "Open in Project Settings",
+                    tr(locale, "Open in Project Settings"),
                     &owner,
                     move |view, _, cx| {
                         if view.show_native_settings_section("projects", cx).is_ok() {
@@ -1285,7 +1287,7 @@ impl Workbench {
                 ));
             }
             menu = menu.item(sidebar_menu_item(
-                "Copy Path",
+                tr(locale, "Copy Path"),
                 &owner,
                 move |view, _, cx| {
                     view.sidebar_copy_path(&copy_root, cx);
@@ -1297,7 +1299,7 @@ impl Workbench {
                 menu = menu.separator();
                 if !workspace.is_archived {
                     let sleep_id = id.clone();
-                    menu = menu.item(sidebar_menu_item("Sleep…", &owner, move |view, window, cx| {
+                    menu = menu.item(sidebar_menu_item(tr(locale, "Sleep…"), &owner, move |view, window, cx| {
                         view.open_sidebar_workspace_sleep(&sleep_id, window, cx);
                     }));
                 }

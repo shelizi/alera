@@ -195,7 +195,7 @@ impl Workbench {
                 .ok_variant(ButtonVariant::Danger)
                 .cancel_text(tr(locale, "Cancel"))
                 .description(div().min_w_0().flex().flex_col().gap_2()
-                    .child(div().text_sm().child(reason.clone()))
+                    .child(div().text_sm().child(tr_message(locale, &reason)))
                     .child(div().text_sm().text_color(rgb(AGENT_BLOCKED))
                         .child(tr(locale, "Force stop terminates them."))))
                 .on_ok(move |_, window, cx| {
@@ -211,7 +211,7 @@ impl Workbench {
     pub(super) fn render_runtime_host_chip(&self, cx: &mut Context<Self>) -> gpui::AnyElement {
         let ui = &self.runtime_host_ui;
         let snapshot = ui.snapshot.as_ref();
-        let label = chip_label(snapshot);
+        let label = tr(self.settings_menu_locale, &chip_label(snapshot));
         let color = tone_color(chip_tone(snapshot));
         let trigger = Button::new("runtime-host-chip")
             .ghost().compact().rounded(px(0.0))
@@ -298,7 +298,7 @@ impl Workbench {
             .child(row("Sessions", status.active_sessions.to_string(), MUTED))
             .child(row("Agents", status.active_agents.to_string(), MUTED))
             .children(error.map(|error| {
-                div().pt(px(4.0)).text_xs().text_color(rgb(AGENT_BLOCKED)).child(error)
+                div().pt(px(4.0)).text_xs().text_color(rgb(AGENT_BLOCKED)).child(tr_message(locale, &error))
             }))
             .child(
                 div().pt(px(8.0)).flex().flex_wrap().justify_end().gap(px(8.0))

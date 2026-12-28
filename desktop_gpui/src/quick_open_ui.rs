@@ -2,7 +2,9 @@
 //! Only the invisible Terminal IME sink keeps the bespoke native capture.
 //! The adapter preserves Alera's existing query, focus and Host submit contracts.
 use alera_gpui_desktop::editor::{byte_to_utf16, utf16_to_byte};
+use alera_gpui_desktop::native_i18n::{tr, UiLocale};
 use alera_gpui_desktop::terminal::TerminalTextCommitGate;
+use crate::native_ui_language::ui_locale;
 use gpui::{
     div, prelude::*, px, relative, App, Bounds, Context, Element, ElementId,
     ElementInputHandler, Entity, EntityInputHandler, FocusHandle, Focusable, GlobalElementId,
@@ -290,6 +292,8 @@ pub struct QuickOpenInput {
     native_subscriptions: Vec<Subscription>,
     native_value_dirty: bool,
     native_placeholder_dirty: bool,
+    /// Language the native form was given its hint in.
+    hint_locale: UiLocale,
     /// Typing replaces the initial value, like in Classic's rename dialogs.
     select_initial: bool,
     native_composing: bool,
@@ -319,6 +323,7 @@ impl QuickOpenInput {
             native_subscriptions: Vec::new(),
             native_value_dirty: false,
             native_placeholder_dirty: false,
+            hint_locale: UiLocale::default(),
             select_initial: false,
             native_composing: false,
         }
@@ -715,7 +720,8 @@ impl QuickOpenInput {
         }
         if self.native_form.is_none() {
             let initial = self.text.clone();
-            let placeholder = self.placeholder.clone();
+            self.hint_locale = ui_locale(cx);
+            let placeholder = tr(self.hint_locale, &self.placeholder);
             let limit = self.max_input_bytes;
             let submit_on_enter = self.composer_mode;
             let frameless = self.frameless;
@@ -790,7 +796,9 @@ impl QuickOpenInput {
     fn render_native_form(&mut self, window: &mut Window, cx: &mut Context<Self>) -> gpui::AnyElement {
         self.ensure_native_form(window, cx);
         let value_dirty = std::mem::take(&mut self.native_value_dirty);
-        let placeholder_dirty = std::mem::take(&mut self.native_placeholder_dirty);
+        let locale = ui_locale(cx);
+        let placeholder_dirty = std::mem::take(&mut self.native_placeholder_dirty) | (self.hint_locale != locale);
+        self.hint_locale = locale;
         let form = self.native_form.as_ref().expect("native form initialized");
         let element = match form {
             NativeFormInput::Single(state) => {
@@ -800,7 +808,7 @@ impl QuickOpenInput {
                             state.set_value(self.text.clone(), window, cx);
                         }
                         if placeholder_dirty {
-                            state.set_placeholder(self.placeholder.clone(), window, cx);
+                            state.set_placeholder(tr(locale, &self.placeholder), window, cx);
                         }
                     });
                 }
@@ -818,7 +826,7 @@ impl QuickOpenInput {
                             }
                         }
                         if placeholder_dirty {
-                            state.set_placeholder(self.placeholder.clone(), window, cx);
+                            state.set_placeholder(tr(locale, &self.placeholder), window, cx);
                         }
                     });
                 }

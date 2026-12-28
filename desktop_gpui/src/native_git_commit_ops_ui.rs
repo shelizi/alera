@@ -136,15 +136,15 @@ impl Workbench {
                         plan.head_ref.as_deref().and_then(|reference| reference.strip_prefix("refs/heads/")).unwrap_or("Detached HEAD"),
                         &plan.head_oid[..8], &plan.target_oid[..8], plan.target_subject);
                     if let Some(reset) = &plan.reset_guard {
-                        info.push_str(&format!("\n{} commit(s) in rewrite range", reset.removed_commits));
+                        info.push_str(&tr_message(locale, &format!("\n{} commit(s) in rewrite range", reset.removed_commits)));
                     }
-                    if operation == GitGraphCommitOperation::Merge { info.push_str(if plan.fast_forward { "\nFast-forward (no merge commit)." } else { "\nTwo-parent merge commit (conflict-free preview)." }); }
+                    if operation == GitGraphCommitOperation::Merge { info.push_str(&tr(locale, if plan.fast_forward { "\nFast-forward (no merge commit)." } else { "\nTwo-parent merge commit (conflict-free preview)." })); }
                     if matches!(operation,GitGraphCommitOperation::Drop | GitGraphCommitOperation::Rebase) {
-                        info.push_str(&format!("\n{} commit(s) will be replayed (oldest first).", plan.replay.len()));
+                        info.push_str(&tr_message(locale, &format!("\n{} commit(s) will be replayed (oldest first).", plan.replay.len())));
                     }
                     if let Some(apply) = &plan.commit_apply {
-                        info.push_str(&format!("\n{} file(s) changed", apply.changed_paths.len()));
-                        if apply.mainline != 0 {info.push_str(&format!(" · Merge mainline parent {}",apply.mainline));}
+                        info.push_str(&tr_message(locale, &format!("\n{} file(s) changed", apply.changed_paths.len())));
+                        if apply.mainline != 0 {info.push_str(&tr_message(locale, &format!(" · Merge mainline parent {}",apply.mainline)));}
                     }
                     (info,true)
                 }
@@ -163,7 +163,7 @@ impl Workbench {
                 GitGraphCommitOperation::Apply { kind: GitCommitApplyKind::CherryPick, .. } => "Apply the selected commit's reviewed changes to the current branch as a new commit. Original author retained; conflicts are refused before writes.",
                 GitGraphCommitOperation::Apply { kind: GitCommitApplyKind::Revert, .. } => "Create a new commit that reverses the selected commit's reviewed changes. Existing history stays intact; conflicts are refused before writes.",
             };
-            let reviewed_oid=reviewed.as_ref().and_then(|result|result.as_ref().ok()).map(|(_,source)|source.commit_oid.clone()).unwrap_or_else(||if target.source.commit_oid.is_empty(){"Resolving local branch...".into()}else{target.source.commit_oid.clone()});
+            let reviewed_oid=reviewed.as_ref().and_then(|result|result.as_ref().ok()).map(|(_,source)|source.commit_oid.clone()).unwrap_or_else(||if target.source.commit_oid.is_empty(){tr(locale, "Resolving local branch...")}else{target.source.commit_oid.clone()});
             let reviewed_rows = reviewed.as_ref().and_then(|result|result.as_ref().ok()).map(|(plan,_)| {
                 if let Some(apply) = &plan.commit_apply { apply.changed_paths.clone() }
                 else { plan.replay.iter().zip(&plan.replay_subjects).map(|(oid,subject)|format!("{} · {subject}",&oid[..8])).collect::<Vec<_>>() }
@@ -183,24 +183,24 @@ impl Workbench {
             let close_armed = armed.clone();
             let footer_cancel = armed.clone();
             let width = (f32::from(window.viewport_size().width)-48.).clamp(280.,560.);
-            dialog.title(title).w(px(width)).centered().close_button(true).overlay_closable(true)
+            dialog.title(tr(locale, title)).w(px(width)).centered().close_button(true).overlay_closable(true)
                 .on_ok(|_,_,_|false)
                 .on_cancel(move |_,_,_|{cancel_armed.set(false);true})
                 .on_close(move |_,_,_|close_armed.set(false))
                 .child(div().flex().flex_col().gap_3().p_2()
-                    .child(div().text_xs().text_color(rgb(MUTED)).child(format!("Repository: {}",repository.as_deref().unwrap_or("Workspace root"))))
+                    .child(div().text_xs().text_color(rgb(MUTED)).child(tr_message(locale, &format!("Repository: {}",repository.as_deref().unwrap_or(&tr(locale, "Workspace root"))))))
                     .child(div().text_sm().font_weight(gpui::FontWeight::SEMIBOLD).child(target.subject.clone()))
                     .child(div().text_xs().text_color(rgb(MUTED)).child(reviewed_oid))
-                    .child(div().text_sm().child(detail))
+                    .child(div().text_sm().child(tr_message(locale, &detail)))
                     .when(!reviewed_rows.is_empty(),|body|body.child(div().id("graph-reviewed-items").max_h(px(160.)).overflow_y_scroll().flex().flex_col().gap_1()
                         .children(reviewed_rows.into_iter().enumerate().map(|(index,row)|div().id(("graph-reviewed-item",index)).text_xs().text_color(rgb(MUTED)).child(row)))))
                     .child(div().text_sm().child(if is_merge_conflict {
                         alera_gpui_desktop::native_i18n::tr(locale, "Click to start the merge and automatically open the conflict resolver.")
                     } else {
-                        warning.to_owned()
+                        tr(locale, warning)
                     }))
                     .child(div().flex().items_center().justify_end().gap_2()
-                        .child(native_components::graph_review_action("commit-cancel",true,native_components::action_button("graph-commit-review-cancel","Cancel",false,false)
+                        .child(native_components::graph_review_action("commit-cancel",true,native_components::action_button("graph-commit-review-cancel",tr(locale, "Cancel"),false,false)
                             .on_click(move |_,window,cx|{footer_cancel.set(false);window.close_dialog(cx);})))
                         .when(is_merge_conflict, |actions| {
                             actions.child(native_components::graph_review_action(
@@ -308,6 +308,7 @@ impl Workbench {
     /// when opening the modal; no abandoned draft remains in Source Control.
     #[cfg_attr(not(all(feature = "workbench-graph-smoke", debug_assertions)), allow(dead_code))]
     pub(super) fn open_graph_named_dialog(&mut self, target: GraphCommitTarget, operation: GitGraphNamedOperation, window: &mut Window, cx: &mut Context<Self>) {
+        let locale = self.settings_menu_locale;
         if window.has_active_dialog(cx) || self.git_action_busy || !target.current_in(self) { return; }
         let Some(repository) = self.git_history.as_ref().and_then(|history| history.repository_relative_root.clone()) else {
             self.model.set_status("Cannot verify Graph repository; refresh history");
@@ -316,7 +317,7 @@ impl Workbench {
         };
         if (target.scope.is_some() || repository.is_some()) && !operation.allows_scoped_creation() { return; }
         let title = operation.label();
-        let repository_label = repository.as_deref().unwrap_or("Workspace root").to_owned();
+        let repository_label = repository.as_deref().map_or_else(|| tr(locale, "Workspace root"), str::to_owned);
         let original = if matches!(operation,GitGraphNamedOperation::Rename { .. }) {
             target.source.reference.as_ref().and_then(|(reference,_)|reference.strip_prefix("refs/heads/")).map(str::to_owned)
         } else { None };
@@ -396,7 +397,7 @@ impl Workbench {
             let footer_name=name.clone();
             let footer_message=message.clone();
             let width = (f32::from(window.viewport_size().width)-48.).clamp(280.,540.);
-            dialog.title(title).w(px(width)).centered().close_button(true).overlay_closable(true)
+            dialog.title(tr(locale, title)).w(px(width)).centered().close_button(true).overlay_closable(true)
                 .on_ok(|_,_,_|false)
                 .on_cancel(move |_,window,cx|{
                     if !cancel_name.update(cx,|input,cx|input.form_action_ready(window,cx)) ||
@@ -407,17 +408,17 @@ impl Workbench {
                 .child(div().id("graph-named-dialog").flex().flex_col().gap_3().p_2()
                     .child(div().text_sm().font_weight(gpui::FontWeight::SEMIBOLD).child(target.subject.clone()))
                     .child(div().text_xs().text_color(rgb(MUTED)).child(target.source.commit_oid.clone()))
-                    .child(div().text_xs().text_color(rgb(MUTED)).child(format!("Repository: {repository_label}")))
-                    .child(div().text_sm().child(detail))
+                    .child(div().text_xs().text_color(rgb(MUTED)).child(tr_message(locale, &format!("Repository: {repository_label}"))))
+                    .child(div().text_sm().child(tr_message(locale, &detail)))
                     .child(div().flex().flex_col().gap_1()
-                        .child(div().text_xs().text_color(rgb(MUTED)).child("Name"))
+                        .child(div().text_xs().text_color(rgb(MUTED)).child(tr(locale, "Name")))
                         .child(input))
                     .when_some(message.clone(),|body,message|body.child(div().flex().flex_col().gap_1()
-                        .child(div().text_xs().text_color(rgb(MUTED)).child("Tag annotation (up to 4096 bytes)"))
+                        .child(div().text_xs().text_color(rgb(MUTED)).child(tr(locale, "Tag annotation (up to 4096 bytes)")))
                         .child(message)))
-                    .child(div().text_xs().text_color(rgb(MUTED)).child(validation))
+                    .child(div().text_xs().text_color(rgb(MUTED)).child(tr(locale, validation)))
                     .child(div().flex().justify_end().gap_2()
-                        .child(native_components::graph_review_action("named-cancel",true,native_components::action_button("graph-named-cancel","Cancel",false,false)
+                        .child(native_components::graph_review_action("named-cancel",true,native_components::action_button("graph-named-cancel",tr(locale, "Cancel"),false,false)
                             .on_click(move |_,window,cx|{
                                 if !footer_name.update(cx,|input,cx|input.form_action_ready(window,cx)) ||
                                     footer_message.as_ref().is_some_and(|input|!input.update(cx,|input,cx|input.form_action_ready(window,cx))){return;}

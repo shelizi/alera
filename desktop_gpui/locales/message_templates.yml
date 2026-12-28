@@ -1,0 +1,1878 @@
+_version: 2
+# editor_ui.rs
+"Local recovery save failed: {error}":
+  en: "Local recovery save failed: {error}"
+  zh-TW: "無法儲存本機復原資料：{error}"
+  zh-CN: "无法保存本地恢复数据：{error}"
+  ja: "ローカルの復元データを保存できません：{error}"
+"Edit rejected: {error}":
+  en: "Edit rejected: {error}"
+  zh-TW: "編輯遭拒：{error}"
+  zh-CN: "编辑被拒绝：{error}"
+  ja: "編集できません：{error}"
+"Editor could not follow a moved file: {error}":
+  en: "Editor could not follow a moved file: {error}"
+  zh-TW: "編輯器無法跟隨已移動的檔案：{error}"
+  zh-CN: "编辑器无法跟随已移动的文件：{error}"
+  ja: "エディターが移動したファイルを追跡できません：{error}"
+"Navigated to content search result {line}:{column}":
+  en: "Navigated to content search result {line}:{column}"
+  zh-TW: "已前往內容搜尋結果 {line}:{column}"
+  zh-CN: "已前往内容搜索结果 {line}:{column}"
+  ja: "内容の検索結果 {line}:{column} に移動しました"
+"Cannot create new file: {error}":
+  en: "Cannot create new file: {error}"
+  zh-TW: "無法建立新檔案：{error}"
+  zh-CN: "无法创建新文件：{error}"
+  ja: "新しいファイルを作成できません：{error}"
+"Closed {0} other tab(s); {1} unsaved tab(s) kept":
+  en: "Closed {0} other tab(s); {1} unsaved tab(s) kept"
+  zh-TW: "已關閉 {0} 個其他分頁，保留 {1} 個未儲存的分頁"
+  zh-CN: "已关闭 {0} 个其他标签页，保留 {1} 个未保存的标签页"
+  ja: "他のタブを {0} 個閉じ、未保存のタブを {1} 個残しました"
+"Closed {0} tab(s) to right; {1} unsaved tab(s) kept":
+  en: "Closed {0} tab(s) to right; {1} unsaved tab(s) kept"
+  zh-TW: "已關閉右側 {0} 個分頁，保留 {1} 個未儲存的分頁"
+  zh-CN: "已关闭右侧 {0} 个标签页，保留 {1} 个未保存的标签页"
+  ja: "右側のタブを {0} 個閉じ、未保存のタブを {1} 個残しました"
+"Closed {0} {scope} tab(s); {1} unsaved tab(s) kept":
+  en: "Closed {0} {scope} tab(s); {1} unsaved tab(s) kept"
+  zh-TW: "已關閉 {0} 個{scope}分頁，保留 {1} 個未儲存的分頁"
+  zh-CN: "已关闭 {0} 个{scope}标签页，保留 {1} 个未保存的标签页"
+  ja: "{scope}タブを {0} 個閉じ、未保存のタブを {1} 個残しました"
+"Pointer input blocked: {error}":
+  en: "Pointer input blocked: {error}"
+  zh-TW: "指標輸入遭封鎖：{error}"
+  zh-CN: "指针输入遭封锁：{error}"
+  ja: "ポインター入力がブロックされました：{error}"
+"Save As failed: {error}":
+  en: "Save As failed: {error}"
+  zh-TW: "另存新檔失敗：{error}"
+  zh-CN: "另存为失败：{error}"
+  ja: "名前を付けて保存できませんでした：{error}"
+"Save As canceled: {error}":
+  en: "Save As canceled: {error}"
+  zh-TW: "已取消另存新檔：{error}"
+  zh-CN: "已取消另存为：{error}"
+  ja: "名前を付けて保存を中止しました：{error}"
+"Selection rejected: {error}":
+  en: "Selection rejected: {error}"
+  zh-TW: "選取遭拒：{error}"
+  zh-CN: "选择被拒绝：{error}"
+  ja: "選択できません：{error}"
+# main.rs
+"Selected {0} Explorer item(s)":
+  en: "Selected {0} Explorer item(s)"
+  zh-TW: "已選取 {0} 個檔案總管項目"
+  zh-CN: "已选择 {0} 个资源管理器项目"
+  ja: "エクスプローラーの項目を {0} 件選択しました"
+"Default application refused: {error}":
+  en: "Default application refused: {error}"
+  zh-TW: "無法使用預設應用程式開啟：{error}"
+  zh-CN: "无法使用默认应用程序打开：{error}"
+  ja: "既定のアプリで開けません：{error}"
+"Cannot edit {0}: {error}. Recovery draft kept for investigation when one exists.":
+  en: "Cannot edit {0}: {error}. Recovery draft kept for investigation when one exists."
+  zh-TW: "無法編輯 {0}：{error}。若有復原草稿，會保留供檢查。"
+  zh-CN: "无法编辑 {0}：{error}。若有恢复草稿，会保留供检查。"
+  ja: "{0} を編集できません：{error}。復元用の下書きがある場合は確認用に残します。"
+"Opened worktree file {0}":
+  en: "Opened worktree file {0}"
+  zh-TW: "已開啟 Worktree 檔案 {0}"
+  zh-CN: "已打开 Worktree 文件 {0}"
+  ja: "Worktree のファイル {0} を開きました"
+"External application refused: {error}":
+  en: "External application refused: {error}"
+  zh-TW: "無法使用外部應用程式開啟：{error}"
+  zh-CN: "无法使用外部应用程序打开：{error}"
+  ja: "外部アプリで開けません：{error}"
+"{error}; manual Refresh remains available":
+  en: "{error}; manual Refresh remains available"
+  zh-TW: "{error}；仍可手動重新整理"
+  zh-CN: "{error}；仍可手动刷新"
+  ja: "{error}。手動での更新は引き続き可能です"
+"Git history unavailable: {error}":
+  en: "Git history unavailable: {error}"
+  zh-TW: "無法取得 Git 歷史記錄：{error}"
+  zh-CN: "无法取得 Git 历史记录：{error}"
+  ja: "Git の履歴を取得できません：{error}"
+"Git file history refused: {error}":
+  en: "Git file history refused: {error}"
+  zh-TW: "無法讀取檔案的 Git 歷史記錄：{error}"
+  zh-CN: "无法读取文件的 Git 历史记录：{error}"
+  ja: "ファイルの Git 履歴を読み取れません：{error}"
+"Comparing HEAD and {selected} (read-only); see {0}":
+  en: "Comparing HEAD and {selected} (read-only); see {0}"
+  zh-TW: "正在比較 HEAD 與 {selected}（唯讀），請見{0}"
+  zh-CN: "正在比较 HEAD 与 {selected}（只读），请见{0}"
+  ja: "HEAD と {selected} を比較しています（読み取り専用）。{0}を確認してください"
+"Compared HEAD with {selected}: {0} file(s) - {1}":
+  en: "Compared HEAD with {selected}: {0} file(s) - {1}"
+  zh-TW: "已比較 HEAD 與 {selected}：{0} 個檔案 - {1}"
+  zh-CN: "已比较 HEAD 与 {selected}：{0} 个文件 - {1}"
+  ja: "HEAD と {selected} を比較しました：{0} ファイル - {1}"
+"{label} refused: {error}":
+  en: "{label} refused: {error}"
+  zh-TW: "{label}失敗：{error}"
+  zh-CN: "{label}失败：{error}"
+  ja: "{label}できません：{error}"
+"Cannot open compared original: {error}":
+  en: "Cannot open compared original: {error}"
+  zh-TW: "無法開啟比較的原始版本：{error}"
+  zh-CN: "无法打开比较的原始版本：{error}"
+  ja: "比較元の内容を開けません：{error}"
+"Git comparison file preview refused: {error}":
+  en: "Git comparison file preview refused: {error}"
+  zh-TW: "無法預覽 Git 比較的檔案：{error}"
+  zh-CN: "无法预览 Git 比较的文件：{error}"
+  ja: "Git 比較のファイルをプレビューできません：{error}"
+"Committed {id}":
+  en: "Committed {id}"
+  zh-TW: "已提交 {id}"
+  zh-CN: "已提交 {id}"
+  ja: "{id} をコミットしました"
+"Committed {id} and pushed":
+  en: "Committed {id} and pushed"
+  zh-TW: "已提交 {id} 並推送"
+  zh-CN: "已提交 {id} 并推送"
+  ja: "{id} をコミットしてプッシュしました"
+"Committed {id} and synced":
+  en: "Committed {id} and synced"
+  zh-TW: "已提交 {id} 並同步"
+  zh-CN: "已提交 {id} 并同步"
+  ja: "{id} をコミットして同期しました"
+"Switched to branch {branch}":
+  en: "Switched to branch {branch}"
+  zh-TW: "已切換到分支 {branch}"
+  zh-CN: "已切换到分支 {branch}"
+  ja: "ブランチ {branch} に切り替えました"
+"; branch renamed, but favorite synchronization failed: {error}. Refresh favorites and update the star if needed.":
+  en: "; branch renamed, but favorite synchronization failed: {error}. Refresh favorites and update the star if needed."
+  zh-TW: "；分支已重新命名，但最愛同步失敗：{error}。如有需要，請重新整理最愛並更新星號。"
+  zh-CN: "；分支已重命名，但收藏同步失败：{error}。如有需要，请刷新收藏并更新星号。"
+  ja: "。ブランチ名は変更しましたが、お気に入りを同期できませんでした：{error}。必要に応じてお気に入りを更新し、星を付け直してください。"
+"Git operation refused: {error}":
+  en: "Git operation refused: {error}"
+  zh-TW: "無法執行 Git 操作：{error}"
+  zh-CN: "无法运行 Git 操作：{error}"
+  ja: "Git の操作を実行できません：{error}"
+"AI Commit suggestion generated by {agent_label} using Classic settings. Review before committing.":
+  en: "AI Commit suggestion generated by {agent_label} using Classic settings. Review before committing."
+  zh-TW: "{agent_label} 已依 Classic 設定產生 AI 提交訊息，請檢查後再提交。"
+  zh-CN: "{agent_label} 已依 Classic 设置生成 AI 提交消息，请检查后再提交。"
+  ja: "{agent_label} が Classic の設定で AI コミットメッセージを生成しました。コミット前に確認してください。"
+"AI Commit generation unavailable: {error}":
+  en: "AI Commit generation unavailable: {error}"
+  zh-TW: "無法產生 AI 提交訊息：{error}"
+  zh-CN: "无法生成 AI 提交消息：{error}"
+  ja: "AI コミットメッセージを生成できません：{error}"
+"AI prompt prepared from {0} staged file(s).":
+  en: "AI prompt prepared from {0} staged file(s)."
+  zh-TW: "已依 {0} 個暫存的檔案準備 AI 提示。"
+  zh-CN: "已依 {0} 个暂存的文件准备 AI 提示。"
+  ja: "ステージ済みの {0} ファイルから AI プロンプトを準備しました。"
+"AI prompt preview unavailable: {error}":
+  en: "AI prompt preview unavailable: {error}"
+  zh-TW: "無法預覽 AI 提示：{error}"
+  zh-CN: "无法预览 AI 提示：{error}"
+  ja: "AI プロンプトをプレビューできません：{error}"
+"Cannot open Git original: {error}":
+  en: "Cannot open Git original: {error}"
+  zh-TW: "無法開啟 Git 原始版本：{error}"
+  zh-CN: "无法打开 Git 原始版本：{error}"
+  ja: "Git の元の内容を開けません：{error}"
+"Cannot copy Git revision into scratch: {error}":
+  en: "Cannot copy Git revision into scratch: {error}"
+  zh-TW: "無法將 Git 版本複製到草稿：{error}"
+  zh-CN: "无法将 Git 版本复制到草稿：{error}"
+  ja: "Git のリビジョンを下書きにコピーできません：{error}"
+"Cannot open Explorer item: {error}":
+  en: "Cannot open Explorer item: {error}"
+  zh-TW: "無法開啟檔案總管項目：{error}"
+  zh-CN: "无法打开资源管理器项目：{error}"
+  ja: "エクスプローラーの項目を開けません：{error}"
+"Cannot preview Explorer item: {error}":
+  en: "Cannot preview Explorer item: {error}"
+  zh-TW: "無法預覽檔案總管項目：{error}"
+  zh-CN: "无法预览资源管理器项目：{error}"
+  ja: "エクスプローラーの項目をプレビューできません：{error}"
+"Selected {count} of {0} visible Explorer item(s)":
+  en: "Selected {count} of {0} visible Explorer item(s)"
+  zh-TW: "已選取 {count} 個檔案總管項目，共顯示 {0} 個"
+  zh-CN: "已选择 {count} 个资源管理器项目，共显示 {0} 个"
+  ja: "表示中の {0} 件のうち {count} 件のエクスプローラー項目を選択しました"
+"Quick Open scan failed: {error}":
+  en: "Quick Open scan failed: {error}"
+  zh-TW: "快速開啟掃描失敗：{error}"
+  zh-CN: "快速打开扫描失败：{error}"
+  ja: "クイックオープンのスキャンに失敗しました：{error}"
+"Cannot inspect Git remote: {error}":
+  en: "Cannot inspect Git remote: {error}"
+  zh-TW: "無法檢查 Git 遠端：{error}"
+  zh-CN: "无法检查 Git 远程：{error}"
+  ja: "Git リモートを確認できません：{error}"
+"Cannot open Pull Requests: {error}":
+  en: "Cannot open Pull Requests: {error}"
+  zh-TW: "無法開啟 Pull Request：{error}"
+  zh-CN: "无法打开 Pull Request：{error}"
+  ja: "Pull Request を開けません：{error}"
+"Text reference scan failed: {error}":
+  en: "Text reference scan failed: {error}"
+  zh-TW: "文字參考掃描失敗：{error}"
+  zh-CN: "文本参考扫描失败：{error}"
+  ja: "テキスト参照のスキャンに失敗しました：{error}"
+"Content search failed: {error}":
+  en: "Content search failed: {error}"
+  zh-TW: "內容搜尋失敗：{error}"
+  zh-CN: "内容搜索失败：{error}"
+  ja: "内容の検索に失敗しました：{error}"
+"Search result is unavailable: {error}; rerun search":
+  en: "Search result is unavailable: {error}; rerun search"
+  zh-TW: "無法使用搜尋結果：{error}；請重新搜尋"
+  zh-CN: "无法使用搜索结果：{error}；请重新搜索"
+  ja: "検索結果を利用できません：{error}。もう一度検索してください"
+"Cannot navigate to search result {line}:{column}: {error}; rerun search":
+  en: "Cannot navigate to search result {line}:{column}: {error}; rerun search"
+  zh-TW: "無法前往搜尋結果 {line}:{column}：{error}；請重新搜尋"
+  zh-CN: "无法前往搜索结果 {line}:{column}：{error}；请重新搜索"
+  ja: "検索結果 {line}:{column} に移動できません：{error}。もう一度検索してください"
+"Recovered {count} unsaved scratch tab(s) from local state; review before saving":
+  en: "Recovered {count} unsaved scratch tab(s) from local state; review before saving"
+  zh-TW: "已從本機狀態復原 {count} 個未儲存的草稿分頁，請先檢查再儲存"
+  zh-CN: "已从本地状态恢复 {count} 个未保存的草稿标签页，请先检查再保存"
+  ja: "ローカルの状態から未保存の下書きタブを {count} 個復元しました。保存前に確認してください"
+"Scratch recovery blocked: {error}. Local recovery files were kept.":
+  en: "Scratch recovery blocked: {error}. Local recovery files were kept."
+  zh-TW: "無法復原草稿：{error}。本機復原檔案已保留。"
+  zh-CN: "无法恢复草稿：{error}。本地恢复文件已保留。"
+  ja: "下書きを復元できません：{error}。ローカルの復元ファイルは残しました。"
+"{0}; opening Save As for first untitled file":
+  en: "{0}; opening Save As for first untitled file"
+  zh-TW: "{0}；正在為第一個未命名檔案開啟另存新檔"
+  zh-CN: "{0}；正在为第一个未命名文件打开另存为"
+  ja: "{0}。最初の無題ファイルの「名前を付けて保存」を開いています"
+"Cannot create an editor: {error}":
+  en: "Cannot create an editor: {error}"
+  zh-TW: "無法建立編輯器：{error}"
+  zh-CN: "无法创建编辑器：{error}"
+  ja: "エディターを作成できません：{error}"
+"Preview state not saved: {error}":
+  en: "Preview state not saved: {error}"
+  zh-TW: "無法儲存預覽狀態：{error}"
+  zh-CN: "无法保存预览状态：{error}"
+  ja: "プレビューの状態を保存できません：{error}"
+"Cannot save project: {error}":
+  en: "Cannot save project: {error}"
+  zh-TW: "無法儲存專案：{error}"
+  zh-CN: "无法保存项目：{error}"
+  ja: "プロジェクトを保存できません：{error}"
+"Cannot unpin project: {error}":
+  en: "Cannot unpin project: {error}"
+  zh-TW: "無法取消釘選專案：{error}"
+  zh-CN: "无法取消固定项目：{error}"
+  ja: "プロジェクトのピン留めを解除できません：{error}"
+"Cannot inspect Worktree: {error}":
+  en: "Cannot inspect Worktree: {error}"
+  zh-TW: "無法檢查 Worktree：{error}"
+  zh-CN: "无法检查 Worktree：{error}"
+  ja: "Worktree を確認できません：{error}"
+"Cannot start Worktree removal: {error}":
+  en: "Cannot start Worktree removal: {error}"
+  zh-TW: "無法開始移除 Worktree：{error}"
+  zh-CN: "无法开始移除 Worktree：{error}"
+  ja: "Worktree の削除を開始できません：{error}"
+"Worktree removal refused: {error}":
+  en: "Worktree removal refused: {error}"
+  zh-TW: "無法移除 Worktree：{error}"
+  zh-CN: "无法移除 Worktree：{error}"
+  ja: "Worktree を削除できません：{error}"
+"Cannot open workspace {0}: {error}":
+  en: "Cannot open workspace {0}: {error}"
+  zh-TW: "無法開啟工作區 {0}：{error}"
+  zh-CN: "无法打开工作区 {0}：{error}"
+  ja: "ワークスペース {0} を開けません：{error}"
+"Workspace switch failed: {error}":
+  en: "Workspace switch failed: {error}"
+  zh-TW: "切換工作區失敗：{error}"
+  zh-CN: "切换工作区失败：{error}"
+  ja: "ワークスペースの切り替えに失敗しました：{error}"
+"Native Git favorites cannot be loaded: {error}":
+  en: "Native Git favorites cannot be loaded: {error}"
+  zh-TW: "無法載入 Git 最愛：{error}"
+  zh-CN: "无法加载 Git 收藏：{error}"
+  ja: "Git のお気に入りを読み込めません：{error}"
+"Recent workspace list: {error}":
+  en: "Recent workspace list: {error}"
+  zh-TW: "最近使用的工作區清單：{error}"
+  zh-CN: "最近使用的工作区列表：{error}"
+  ja: "最近使ったワークスペースの一覧：{error}"
+"Workspace picker failed: {error}":
+  en: "Workspace picker failed: {error}"
+  zh-TW: "無法開啟工作區選擇器：{error}"
+  zh-CN: "无法打开工作区选择器：{error}"
+  ja: "ワークスペースの選択画面を開けません：{error}"
+"Workspace picker canceled: {error}":
+  en: "Workspace picker canceled: {error}"
+  zh-TW: "已取消選擇工作區：{error}"
+  zh-CN: "已取消选择工作区：{error}"
+  ja: "ワークスペースの選択を中止しました：{error}"
+"MCP: {error}":
+  en: "MCP: {error}"
+  zh-TW: "MCP：{error}"
+  zh-CN: "MCP：{error}"
+  ja: "MCP：{error}"
+"Native sidebar settings not saved: {error}; restart to reload another window's state":
+  en: "Native sidebar settings not saved: {error}; restart to reload another window's state"
+  zh-TW: "無法儲存側邊欄設定：{error}；請重新啟動以載入其他視窗的狀態"
+  zh-CN: "无法保存侧边栏设置：{error}；请重新启动以加载其他窗口的状态"
+  ja: "サイドバーの設定を保存できません：{error}。再起動すると別のウィンドウの状態を読み込みます"
+"Explorer could not apply Rust Host preferences: {error}":
+  en: "Explorer could not apply Rust Host preferences: {error}"
+  zh-TW: "檔案總管無法套用 Host 偏好設定：{error}"
+  zh-CN: "资源管理器无法应用 Host 偏好设置：{error}"
+  ja: "エクスプローラーに Host の設定を適用できません：{error}"
+"Native Settings · {section}":
+  en: "Native Settings · {section}"
+  zh-TW: "設定 · {section}"
+  zh-CN: "设置 · {section}"
+  ja: "設定 · {section}"
+"MCP: opened {0} in {1}":
+  en: "MCP: opened {0} in {1}"
+  zh-TW: "MCP：已在{1}開啟 {0}"
+  zh-CN: "MCP：已在{1}打开 {0}"
+  ja: "MCP：{0} を {1} で開きました"
+"MCP external editor unavailable: {error}":
+  en: "MCP external editor unavailable: {error}"
+  zh-TW: "MCP 無法使用外部編輯器：{error}"
+  zh-CN: "MCP 无法使用外部编辑器：{error}"
+  ja: "MCP で外部エディターを利用できません：{error}"
+"MCP Workspace creation not confirmed: {error}; check Host workspaces before retrying":
+  en: "MCP Workspace creation not confirmed: {error}; check Host workspaces before retrying"
+  zh-TW: "無法確認 MCP 工作區是否建立：{error}；重試前請先檢查 Host 工作區"
+  zh-CN: "无法确认 MCP 工作区是否创建：{error}；重试前请先检查 Host 工作区"
+  ja: "MCP ワークスペースの作成を確認できません：{error}。再試行の前に Host のワークスペースを確認してください"
+"Terminal tab layout not saved: {error}":
+  en: "Terminal tab layout not saved: {error}"
+  zh-TW: "無法儲存終端機分頁配置：{error}"
+  zh-CN: "无法保存终端标签页配置：{error}"
+  ja: "ターミナルのタブ配置を保存できません：{error}"
+"Unable to restore saved Host tabs: {error}":
+  en: "Unable to restore saved Host tabs: {error}"
+  zh-TW: "無法還原已儲存的 Host 分頁：{error}"
+  zh-CN: "无法还原已保存的 Host 标签页：{error}"
+  ja: "保存した Host のタブを復元できません：{error}"
+"{0} Agent Profile(s) available":
+  en: "{0} Agent Profile(s) available"
+  zh-TW: "{0} 個 Agent 設定檔可用"
+  zh-CN: "{0} 个 Agent 配置文件可用"
+  ja: "{0} 件の Agent プロファイルを利用できます"
+"Agent Profiles unavailable: {error}":
+  en: "Agent Profiles unavailable: {error}"
+  zh-TW: "無法取得 Agent 設定檔：{error}"
+  zh-CN: "无法取得 Agent 配置文件：{error}"
+  ja: "Agent プロファイルを取得できません：{error}"
+"Agent launch not confirmed: {guidance} Check the registered Workspace or the New Tab recovery menu before retrying; the Host might have created the tab.":
+  en: "Agent launch not confirmed: {guidance} Check the registered Workspace or the New Tab recovery menu before retrying; the Host might have created the tab."
+  zh-TW: "無法確認 Agent 是否啟動：{guidance} 重試前請先檢查已登錄的工作區或新增分頁的復原選單，Host 可能已建立分頁。"
+  zh-CN: "无法确认 Agent 是否启动：{guidance} 重试前请先检查已注册的工作区或新建标签页的恢复菜单，Host 可能已创建标签页。"
+  ja: "Agent の起動を確認できません：{guidance} 再試行の前に、登録済みのワークスペースまたは新規タブの復元メニューを確認してください。Host がタブを作成済みの可能性があります。"
+"Host create recovery record unavailable: {error}. Do not retry; preserve the file":
+  en: "Host create recovery record unavailable: {error}. Do not retry; preserve the file"
+  zh-TW: "無法讀取 Host 建立的復原記錄：{error}。請勿重試，並保留該檔案"
+  zh-CN: "无法读取 Host 创建的恢复记录：{error}。请勿重试，并保留该文件"
+  ja: "Host の作成の復元記録を利用できません：{error}。再試行せず、ファイルを残してください"
+"Host create recovery marker could not be cleared: {error}":
+  en: "Host create recovery marker could not be cleared: {error}"
+  zh-TW: "無法清除 Host 建立的復原標記：{error}"
+  zh-CN: "无法清除 Host 创建的恢复标记：{error}"
+  ja: "Host の作成の復元マーカーを消去できません：{error}"
+"Host create blocked by recovery journal: {error}. Check the registered Workspace or the New Tab recovery menu; no new PTY issued":
+  en: "Host create blocked by recovery journal: {error}. Check the registered Workspace or the New Tab recovery menu; no new PTY issued"
+  zh-TW: "復原記錄阻止了 Host 建立：{error}。請檢查已登錄的工作區或新增分頁的復原選單，未新增 PTY"
+  zh-CN: "恢复记录阻止了 Host 创建：{error}。请检查已注册的工作区或新建标签页的恢复菜单，未添加 PTY"
+  ja: "復元記録により Host での作成を止めました：{error}。登録済みのワークスペースまたは新規タブの復元メニューを確認してください。PTY は追加していません"
+"Host preflight failed: {error}; recovery marker could not be retired":
+  en: "Host preflight failed: {error}; recovery marker could not be retired"
+  zh-TW: "Host 事前檢查失敗：{error}；無法清除復原標記"
+  zh-CN: "Host 事前检查失败：{error}；无法清除恢复标记"
+  ja: "Host の事前確認に失敗しました：{error}。復元マーカーを消去できません"
+"Host preflight failed: {error}; no PTY created, safe to retry":
+  en: "Host preflight failed: {error}; no PTY created, safe to retry"
+  zh-TW: "Host 事前檢查失敗：{error}；未建立 PTY，可以重試"
+  zh-CN: "Host 事前检查失败：{error}；未创建 PTY，可以重试"
+  ja: "Host の事前確認に失敗しました：{error}。PTY は作成していないため、再試行できます"
+"Host reply unverified: {error}. Inspect the registered Workspace or the New Tab recovery menu, then dismiss the pending request before another New Terminal.":
+  en: "Host reply unverified: {error}. Inspect the registered Workspace or the New Tab recovery menu, then dismiss the pending request before another New Terminal."
+  zh-TW: "無法驗證 Host 回應：{error}。請檢查已登錄的工作區或新增分頁的復原選單，再關閉待處理要求，然後才新增終端機。"
+  zh-CN: "无法验证 Host 响应：{error}。请检查已注册的工作区或新建标签页的恢复菜单，再关闭待处理请求，然后才添加终端。"
+  ja: "Host の応答を確認できません：{error}。登録済みのワークスペースまたは新規タブの復元メニューを確認し、保留中のリクエストを閉じてから新しいターミナルを開いてください。"
+"Host create outcome unknown: {error}. Inspect existing sessions, then dismiss the pending request before another PTY.":
+  en: "Host create outcome unknown: {error}. Inspect existing sessions, then dismiss the pending request before another PTY."
+  zh-TW: "不確定 Host 是否已建立：{error}。請檢查現有工作階段，再關閉待處理要求，然後才新增 PTY。"
+  zh-CN: "不确定 Host 是否已创建：{error}。请检查现有会话，再关闭待处理请求，然后才添加 PTY。"
+  ja: "Host での作成結果が不明です：{error}。既存のセッションを確認し、保留中のリクエストを閉じてから PTY を追加してください。"
+"Cannot clear recovery record: {error}; no new PTY allowed":
+  en: "Cannot clear recovery record: {error}; no new PTY allowed"
+  zh-TW: "無法清除復原記錄：{error}；不允許新增 PTY"
+  zh-CN: "无法清除恢复记录：{error}；不允许添加 PTY"
+  ja: "復元記録を消去できません：{error}。PTY は追加できません"
+"Session refresh failed: {error}":
+  en: "Session refresh failed: {error}"
+  zh-TW: "重新整理工作階段失敗：{error}"
+  zh-CN: "刷新会话失败：{error}"
+  ja: "セッションの更新に失敗しました：{error}"
+"Attached Host session in {0} pane":
+  en: "Attached Host session in {0} pane"
+  zh-TW: "已在{0}窗格附加 Host 工作階段"
+  zh-CN: "已在{0}窗格附加 Host 会话"
+  ja: "{0}ペインで Host のセッションに接続しました"
+"Host close not confirmed: {error}. Refresh before retrying.":
+  en: "Host close not confirmed: {error}. Refresh before retrying."
+  zh-TW: "無法確認 Host 是否已關閉：{error}。重試前請先重新整理。"
+  zh-CN: "无法确认 Host 是否已关闭：{error}。重试前请先刷新。"
+  ja: "Host のセッションの終了を確認できません：{error}。再試行の前に更新してください。"
+"Requesting Host viewport {cols}×{rows}…":
+  en: "Requesting Host viewport {cols}×{rows}…"
+  zh-TW: "正在要求終端機大小 {cols}×{rows}…"
+  zh-CN: "正在请求终端大小 {cols}×{rows}…"
+  ja: "表示サイズ {cols}×{rows} をリクエストしています…"
+"Host viewport applied: {cols}×{rows}":
+  en: "Host viewport applied: {cols}×{rows}"
+  zh-TW: "已套用終端機大小：{cols}×{rows}"
+  zh-CN: "已应用终端大小：{cols}×{rows}"
+  ja: "表示サイズを適用しました：{cols}×{rows}"
+"Host viewport {cols}×{rows} deferred: mobile client controls PTY":
+  en: "Host viewport {cols}×{rows} deferred: mobile client controls PTY"
+  zh-TW: "暫緩套用終端機大小 {cols}×{rows}：目前由行動裝置控制"
+  zh-CN: "暂缓应用终端大小 {cols}×{rows}：当前由移动设备控制"
+  ja: "表示サイズ {cols}×{rows} は保留中：モバイル端末が操作しています"
+"Requested {cols}×{rows}; legacy Host did not confirm PTY resize":
+  en: "Requested {cols}×{rows}; legacy Host did not confirm PTY resize"
+  zh-TW: "已要求 {cols}×{rows}，舊版 Host 未確認是否調整"
+  zh-CN: "已请求 {cols}×{rows}，旧版 Host 未确认是否调整"
+  ja: "{cols}×{rows} をリクエストしましたが、旧バージョンの Host はサイズ変更を確認しませんでした"
+"Host Resize refused: {error}":
+  en: "Host Resize refused: {error}"
+  zh-TW: "Host 拒絕調整大小：{error}"
+  zh-CN: "Host 拒绝调整大小：{error}"
+  ja: "Host がサイズ変更を拒否しました：{error}"
+"Host deferred {cols}×{rows}: mobile client controls this Terminal":
+  en: "Host deferred {cols}×{rows}: mobile client controls this Terminal"
+  zh-TW: "Host 暫緩套用 {cols}×{rows}：目前由行動裝置控制此終端機"
+  zh-CN: "Host 暂缓应用 {cols}×{rows}：当前由移动设备控制此终端"
+  ja: "Host が {cols}×{rows} を保留しました：モバイル端末がこのターミナルを操作しています"
+"Auto Resize {cols}×{rows} refused (no repeated retries until size changes): {error}":
+  en: "Auto Resize {cols}×{rows} refused (no repeated retries until size changes): {error}"
+  zh-TW: "自動調整為 {cols}×{rows} 遭拒（大小變更前不會重試）：{error}"
+  zh-CN: "自动调整为 {cols}×{rows} 被拒绝（大小更改前不会重试）：{error}"
+  ja: "{cols}×{rows} への自動サイズ変更は拒否されました（サイズが変わるまで再試行しません）：{error}"
+"Copied {bytes} bytes of plain terminal text":
+  en: "Copied {bytes} bytes of plain terminal text"
+  zh-TW: "已複製 {bytes} 位元組的終端機純文字"
+  zh-CN: "已复制 {bytes} 字节的终端纯文本"
+  ja: "ターミナルのプレーンテキストを {bytes} バイトコピーしました"
+"Terminal viewing history: {offset} lines above live output":
+  en: "Terminal viewing history: {offset} lines above live output"
+  zh-TW: "正在檢視終端機歷史記錄：距離最新輸出 {offset} 行"
+  zh-CN: "正在查看终端历史记录：距离最新输出 {offset} 行"
+  ja: "ターミナルの履歴を表示中：最新の出力より {offset} 行上"
+"Raw terminal key send failed: {error}":
+  en: "Raw terminal key send failed: {error}"
+  zh-TW: "傳送終端機按鍵失敗：{error}"
+  zh-CN: "发送终端按键失败：{error}"
+  ja: "ターミナルのキーの送信に失敗しました：{error}"
+"Terminal read failed: {error}":
+  en: "Terminal read failed: {error}"
+  zh-TW: "讀取終端機失敗：{error}"
+  zh-CN: "读取终端失败：{error}"
+  ja: "ターミナルの読み取りに失敗しました：{error}"
+"Previous preview session unavailable: {error}":
+  en: "Previous preview session unavailable: {error}"
+  zh-TW: "無法使用先前的預覽工作階段：{error}"
+  zh-CN: "无法使用先前的预览会话：{error}"
+  ja: "前回のプレビューセッションを利用できません：{error}"
+"Restored {restored} editable file tab(s) into GPUI panes":
+  en: "Restored {restored} editable file tab(s) into GPUI panes"
+  zh-TW: "已將 {restored} 個可編輯的檔案分頁還原到窗格"
+  zh-CN: "已将 {restored} 个可编辑的文件标签页还原到窗格"
+  ja: "編集可能なファイルタブを {restored} 個ペインに復元しました"
+"Running processes: {0}":
+  en: "Running processes: {0}"
+  zh-TW: "執行中的程序：{0}"
+  zh-CN: "运行中的进程：{0}"
+  ja: "実行中のプロセス：{0}"
+"Closing {0} selected tab(s) will terminate their terminal sessions. Stop and close?":
+  en: "Closing {0} selected tab(s) will terminate their terminal sessions. Stop and close?"
+  zh-TW: "關閉 {0} 個選取的分頁會結束它們的終端機工作階段。要停止並關閉嗎？"
+  zh-CN: "关闭 {0} 个选择的标签页会结束它们的终端会话。要停止并关闭吗？"
+  ja: "選択した {0} 個のタブを閉じると、そのターミナルセッションが終了します。停止して閉じますか？"
+"{0} more busy or unverified terminal(s)":
+  en: "{0} more busy or unverified terminal(s)"
+  zh-TW: "另有 {0} 個忙碌或無法確認的終端機"
+  zh-CN: "另有 {0} 个忙碌或无法确认的终端"
+  ja: "ほかに処理中または未確認のターミナルが {0} 件あります"
+"Saving {agent} Hook through Runtime Host…":
+  en: "Saving {agent} Hook through Runtime Host…"
+  zh-TW: "正在透過 Runtime Host 儲存 {agent} Hook…"
+  zh-CN: "正在通过 Runtime Host 保存 {agent} Hook…"
+  ja: "Runtime Host で {agent} の Hook を保存しています…"
+"Runtime Host confirmed {agent} Hook setting":
+  en: "Runtime Host confirmed {agent} Hook setting"
+  zh-TW: "Runtime Host 已確認 {agent} Hook 設定"
+  zh-CN: "Runtime Host 已确认 {agent} Hook 设置"
+  ja: "Runtime Host が {agent} の Hook 設定を確認しました"
+"Windows Agent notice unavailable: {error}":
+  en: "Windows Agent notice unavailable: {error}"
+  zh-TW: "無法顯示 Windows Agent 通知：{error}"
+  zh-CN: "无法显示 Windows Agent 通知：{error}"
+  ja: "Windows の Agent 通知を利用できません：{error}"
+"Windows Agent notice failed: {error}":
+  en: "Windows Agent notice failed: {error}"
+  zh-TW: "Windows Agent 通知失敗：{error}"
+  zh-CN: "Windows Agent 通知失败：{error}"
+  ja: "Windows の Agent 通知に失敗しました：{error}"
+"Cannot navigate to registered Agent workspace: {error}":
+  en: "Cannot navigate to registered Agent workspace: {error}"
+  zh-TW: "無法前往已登錄的 Agent 工作區：{error}"
+  zh-CN: "无法前往已注册的 Agent 工作区：{error}"
+  ja: "登録済みの Agent ワークスペースに移動できません：{error}"
+"Terminal stream: {reason}; switching to CLI read fallback":
+  en: "Terminal stream: {reason}; switching to CLI read fallback"
+  zh-TW: "終端機串流：{reason}；改用 CLI 讀取"
+  zh-CN: "终端流：{reason}；改用 CLI 读取"
+  ja: "ターミナルのストリーム：{reason}。CLI での読み取りに切り替えます"
+"{reference_count} text match(es){0}":
+  en: "{reference_count} text match(es){0}"
+  zh-TW: "{reference_count} 筆文字相符{0}"
+  zh-CN: "{reference_count} 笔文本匹配{0}"
+  ja: "{reference_count} 件のテキスト一致{0}"
+"TEXT REFERENCES · {symbol}":
+  en: "TEXT REFERENCES · {symbol}"
+  zh-TW: "文字參考 · {symbol}"
+  zh-CN: "文本参考 · {symbol}"
+  ja: "テキスト参照 · {symbol}"
+"Read-only Git original · {0}":
+  en: "Read-only Git original · {0}"
+  zh-TW: "唯讀 Git 原始版本 · {0}"
+  zh-CN: "只读 Git 原始版本 · {0}"
+  ja: "読み取り専用の Git の元の内容 · {0}"
+# native_action_dialog_ui.rs
+"{total} files scanned · {count} matches (Quick Open exclusions applied)":
+  en: "{total} files scanned · {count} matches (Quick Open exclusions applied)"
+  zh-TW: "已掃描 {total} 個檔案 · {count} 筆相符（已套用快速開啟排除項目）"
+  zh-CN: "已扫描 {total} 个文件 · {count} 笔匹配（已应用快速打开排除项目）"
+  ja: "{total} ファイルをスキャン · {count} 件一致（クイックオープンの除外を適用）"
+# native_agent_context_ui.rs
+"Could not queue summary: {error}":
+  en: "Could not queue summary: {error}"
+  zh-TW: "無法將摘要排入佇列：{error}"
+  zh-CN: "无法将摘要排入队列：{error}"
+  ja: "要約をキューに追加できません：{error}"
+# native_agent_quota_ui.rs
+"{0}% Left":
+  en: "{0}% Left"
+  zh-TW: "剩餘 {0}%"
+  zh-CN: "剩余 {0}%"
+  ja: "残り {0}%"
+"{0} remaining":
+  en: "{0} remaining"
+  zh-TW: "剩餘 {0}"
+  zh-CN: "剩余 {0}"
+  ja: "残り {0}"
+"Used {0}":
+  en: "Used {0}"
+  zh-TW: "已使用 {0}"
+  zh-CN: "已使用 {0}"
+  ja: "使用済み {0}"
+"Monthly limit {0}":
+  en: "Monthly limit {0}"
+  zh-TW: "每月上限 {0}"
+  zh-CN: "每月上限 {0}"
+  ja: "月間上限 {0}"
+"{used_percentage}% used":
+  en: "{used_percentage}% used"
+  zh-TW: "已使用 {used_percentage}%"
+  zh-CN: "已使用 {used_percentage}%"
+  ja: "{used_percentage}% 使用済み"
+"{enabled_count} agent quotas - Local":
+  en: "{enabled_count} agent quotas - Local"
+  zh-TW: "{enabled_count} 個 Agent 配額 - 本機"
+  zh-CN: "{enabled_count} 个 Agent 配额 - 本地"
+  ja: "{enabled_count} 件の Agent の使用枠 - ローカル"
+"{0} unpriced records{1}":
+  en: "{0} unpriced records{1}"
+  zh-TW: "{0} 筆未定價的記錄{1}"
+  zh-CN: "{0} 笔未定价的记录{1}"
+  ja: "{0} 件の価格未設定の記録{1}"
+"{0}: {1}% Left - {2}":
+  en: "{0}: {1}% Left - {2}"
+  zh-TW: "{0}：剩餘 {1}% - {2}"
+  zh-CN: "{0}：剩余 {1}% - {2}"
+  ja: "{0}：残り {1}% - {2}"
+"Error: {error}":
+  en: "Error: {error}"
+  zh-TW: "錯誤：{error}"
+  zh-CN: "错误：{error}"
+  ja: "エラー：{error}"
+# native_ai_assist_settings_ui.rs
+"AI Assist settings unavailable: {error}":
+  en: "AI Assist settings unavailable: {error}"
+  zh-TW: "無法取得 AI 輔助設定：{error}"
+  zh-CN: "无法取得 AI 辅助设置：{error}"
+  ja: "AI アシストの設定を利用できません：{error}"
+"Save not confirmed: {error}. Cancel draft and refresh before retrying.":
+  en: "Save not confirmed: {error}. Cancel draft and refresh before retrying."
+  zh-TW: "無法確認是否已儲存：{error}。重試前請先取消草稿並重新整理。"
+  zh-CN: "无法确认是否已保存：{error}。重试前请先取消草稿并刷新。"
+  ja: "保存を確認できません：{error}。再試行の前に下書きを取り消して更新してください。"
+# native_archive_sweep_ui.rs
+"Archived {count} inactive workspace(s). Worktrees and tabs preserved.":
+  en: "Archived {count} inactive workspace(s). Worktrees and tabs preserved."
+  zh-TW: "已封存 {count} 個不活躍的工作區，Worktree 與分頁皆已保留。"
+  zh-CN: "已归档 {count} 个不活跃的工作区，Worktree 与标签页皆已保留。"
+  ja: "非アクティブなワークスペースを {count} 件アーカイブしました。Worktree とタブは残しています。"
+# native_branch_picker_ui.rs
+"{0} folder {key}":
+  en: "{0} folder {key}"
+  zh-TW: "{0}資料夾 {key}"
+  zh-CN: "{0}文件夹 {key}"
+  ja: "フォルダー {key} を{0}"
+# native_branch_range_ui.rs
+"Remote: {name}":
+  en: "Remote: {name}"
+  zh-TW: "遠端：{name}"
+  zh-CN: "远程：{name}"
+  ja: "リモート：{name}"
+"Cannot open comparison original: {error}":
+  en: "Cannot open comparison original: {error}"
+  zh-TW: "無法開啟比較的原始版本：{error}"
+  zh-CN: "无法打开比较的原始版本：{error}"
+  ja: "比較元の内容を開けません：{error}"
+# native_compared_file_ui.rs
+"{status} · {path} · line counts unavailable":
+  en: "{status} · {path} · line counts unavailable"
+  zh-TW: "{status} · {path} · 無法取得行數"
+  zh-CN: "{status} · {path} · 无法取得行数"
+  ja: "{status} · {path} · 行数を取得できません"
+# native_detached_editor_ui.rs
+"Cannot navigate to detached editor: {error}":
+  en: "Cannot navigate to detached editor: {error}"
+  zh-TW: "無法前往獨立視窗的編輯器：{error}"
+  zh-CN: "无法前往独立窗口的编辑器：{error}"
+  ja: "別ウィンドウのエディターに移動できません：{error}"
+"Could not protect editor draft before moving: {error}":
+  en: "Could not protect editor draft before moving: {error}"
+  zh-TW: "移動前無法保護編輯器草稿：{error}"
+  zh-CN: "移动前无法保护编辑器草稿：{error}"
+  ja: "移動する前にエディターの下書きを保護できませんでした：{error}"
+"Could not protect editor draft before returning: {error}":
+  en: "Could not protect editor draft before returning: {error}"
+  zh-TW: "返回前無法保護編輯器草稿：{error}"
+  zh-CN: "返回前无法保护编辑器草稿：{error}"
+  ja: "戻す前にエディターの下書きを保護できませんでした：{error}"
+# native_diagnostics_ui.rs
+"Diagnostics exported: {0}":
+  en: "Diagnostics exported: {0}"
+  zh-TW: "已匯出診斷資料：{0}"
+  zh-CN: "已导出诊断数据：{0}"
+  ja: "診断情報をエクスポートしました：{0}"
+# native_document_preview_ui.rs
+"{0}/{1} · {2} matches":
+  en: "{0}/{1} · {2} matches"
+  zh-TW: "{0}/{1} · {2} 筆相符"
+  zh-CN: "{0}/{1} · {2} 笔匹配"
+  ja: "{0}/{1} · {2} 件一致"
+"Read-only cell context · {0}{1}":
+  en: "Read-only cell context · {0}{1}"
+  zh-TW: "唯讀儲存格內容 · {0}{1}"
+  zh-CN: "只读单元格内容 · {0}{1}"
+  ja: "読み取り専用のセルの内容 · {0}{1}"
+"Selected cell: {address}":
+  en: "Selected cell: {address}"
+  zh-TW: "選取的儲存格：{address}"
+  zh-CN: "选择的单元格：{address}"
+  ja: "選択中のセル：{address}"
+# native_external_editor_ui.rs
+"Opened {0} file(s) in {1}":
+  en: "Opened {0} file(s) in {1}"
+  zh-TW: "已在 {1} 開啟 {0} 個檔案"
+  zh-CN: "已在 {1} 打开 {0} 个文件"
+  ja: "{1} で {0} ファイルを開きました"
+"Opened folder in {0}":
+  en: "Opened folder in {0}"
+  zh-TW: "已在 {0} 開啟資料夾"
+  zh-CN: "已在 {0} 打开文件夹"
+  ja: "{0} でフォルダーを開きました"
+"External editor setting not saved: {error}":
+  en: "External editor setting not saved: {error}"
+  zh-TW: "無法儲存外部編輯器設定：{error}"
+  zh-CN: "无法保存外部编辑器设置：{error}"
+  ja: "外部エディターの設定を保存できません：{error}"
+"Opened in {0}":
+  en: "Opened in {0}"
+  zh-TW: "已在 {0} 開啟"
+  zh-CN: "已在 {0} 打开"
+  ja: "{0} で開きました"
+"External editor unavailable: {error}. Opened in Alera instead.":
+  en: "External editor unavailable: {error}. Opened in Alera instead."
+  zh-TW: "無法使用外部編輯器：{error}。已改在 Alera 開啟。"
+  zh-CN: "无法使用外部编辑器：{error}。已改在 Alera 打开。"
+  ja: "外部エディターを利用できません：{error}。代わりに Alera で開きました。"
+"Checking {kind} --version…":
+  en: "Checking {kind} --version…"
+  zh-TW: "正在檢查 {kind} --version…"
+  zh-CN: "正在检查 {kind} --version…"
+  ja: "{kind} --version を確認しています…"
+"External editor unavailable: {error}":
+  en: "External editor unavailable: {error}"
+  zh-TW: "無法使用外部編輯器：{error}"
+  zh-CN: "无法使用外部编辑器：{error}"
+  ja: "外部エディターを利用できません：{error}"
+# native_git_changes_ui.rs
+"Add to .gitignore refused: {error}":
+  en: "Add to .gitignore refused: {error}"
+  zh-TW: "無法加入 .gitignore：{error}"
+  zh-CN: "无法加入 .gitignore：{error}"
+  ja: ".gitignore に追加できません：{error}"
+# native_git_commit_ops_ui.rs
+"Current: {0} · {1}\nTarget: {2} · {3}":
+  en: "Current: {0} · {1}\nTarget: {2} · {3}"
+  zh-TW: "目前：{0} · {1}\n目標：{2} · {3}"
+  zh-CN: "当前：{0} · {1}\n目标：{2} · {3}"
+  ja: "現在：{0} · {1}\n対象：{2} · {3}"
+"\n{0} commit(s) in rewrite range":
+  en: "\n{0} commit(s) in rewrite range"
+  zh-TW: "\n改寫範圍內有 {0} 個提交"
+  zh-CN: "\n改写范围内有 {0} 个提交"
+  ja: "\n書き換え範囲に {0} 件のコミット"
+"\n{0} commit(s) will be replayed (oldest first).":
+  en: "\n{0} commit(s) will be replayed (oldest first)."
+  zh-TW: "\n將重新套用 {0} 個提交（由舊到新）。"
+  zh-CN: "\n将重新应用 {0} 个提交（由旧到新）。"
+  ja: "\n{0} 件のコミットを再適用します（古い順）。"
+"\n{0} file(s) changed":
+  en: "\n{0} file(s) changed"
+  zh-TW: "\n{0} 個檔案變更"
+  zh-CN: "\n{0} 个文件更改"
+  ja: "\n{0} ファイルを変更"
+" · Merge mainline parent {0}":
+  en: " · Merge mainline parent {0}"
+  zh-TW: " · 合併主線父提交 {0}"
+  zh-CN: " · 合并主线父提交 {0}"
+  ja: " · マージのメインライン親 {0}"
+"Repository: {0}":
+  en: "Repository: {0}"
+  zh-TW: "儲存庫：{0}"
+  zh-CN: "仓库：{0}"
+  ja: "リポジトリ：{0}"
+"Archive refused: {error}":
+  en: "Archive refused: {error}"
+  zh-TW: "無法建立封存檔：{error}"
+  zh-CN: "无法创建归档：{error}"
+  ja: "アーカイブを作成できません：{error}"
+"Archive picker failed: {error}":
+  en: "Archive picker failed: {error}"
+  zh-TW: "無法開啟封存檔儲存對話框：{error}"
+  zh-CN: "无法打开归档保存对话框：{error}"
+  ja: "アーカイブの保存ダイアログを開けません：{error}"
+"Archive picker cancelled: {error}":
+  en: "Archive picker cancelled: {error}"
+  zh-TW: "已取消儲存封存檔：{error}"
+  zh-CN: "已取消保存归档：{error}"
+  ja: "アーカイブの保存を中止しました：{error}"
+"Repository: {repository_label}":
+  en: "Repository: {repository_label}"
+  zh-TW: "儲存庫：{repository_label}"
+  zh-CN: "仓库：{repository_label}"
+  ja: "リポジトリ：{repository_label}"
+# native_git_conflict_ui.rs
+"{name} · 3-way":
+  en: "{name} · 3-way"
+  zh-TW: "{name} · 三方比較"
+  zh-CN: "{name} · 三方比较"
+  ja: "{name} · 3 方向比較"
+# native_git_favorites_ui.rs
+"Scoped Git favorites unavailable: {error}":
+  en: "Scoped Git favorites unavailable: {error}"
+  zh-TW: "無法使用此範圍的 Git 最愛：{error}"
+  zh-CN: "无法使用此范围的 Git 收藏：{error}"
+  ja: "この範囲の Git のお気に入りを利用できません：{error}"
+"Git favorites not synchronized: {error}":
+  en: "Git favorites not synchronized: {error}"
+  zh-TW: "Git 最愛未同步：{error}"
+  zh-CN: "Git 收藏未同步：{error}"
+  ja: "Git のお気に入りを同期できません：{error}"
+"Git favorites conflict or Host offline; refreshing: {error}":
+  en: "Git favorites conflict or Host offline; refreshing: {error}"
+  zh-TW: "Git 最愛有衝突或 Host 離線，正在重新整理：{error}"
+  zh-CN: "Git 收藏有冲突或 Host 离线，正在刷新：{error}"
+  ja: "Git のお気に入りが競合したか、Host がオフラインです。更新しています：{error}"
+# native_git_file_compare_ui.rs
+"{0} · {1} @ {2} → worktree · +{3} / -{4} · {5} · read-only{6}":
+  en: "{0} · {1} @ {2} → worktree · +{3} / -{4} · {5} · read-only{6}"
+  zh-TW: "{0} · {1} @ {2} → 工作目錄 · +{3} / -{4} · {5} · 唯讀{6}"
+  zh-CN: "{0} · {1} @ {2} → 工作目录 · +{3} / -{4} · {5} · 只读{6}"
+  ja: "{0} · {1} @ {2} → 作業ツリー · +{3} / -{4} · {5} · 読み取り専用{6}"
+"Full file unavailable: {0} · showing bounded diff only":
+  en: "Full file unavailable: {0} · showing bounded diff only"
+  zh-TW: "無法顯示完整檔案：{0} · 僅顯示部分差異"
+  zh-CN: "无法显示完整文件：{0} · 仅显示部分差异"
+  ja: "ファイル全体を表示できません：{0} · 差分の一部のみを表示"
+"{0}  ·  {1} @ {2}  →  worktree  ·  +{3} / -{4}{5}":
+  en: "{0}  ·  {1} @ {2}  →  worktree  ·  +{3} / -{4}{5}"
+  zh-TW: "{0}  ·  {1} @ {2}  →  工作目錄  ·  +{3} / -{4}{5}"
+  zh-CN: "{0}  ·  {1} @ {2}  →  工作目录  ·  +{3} / -{4}{5}"
+  ja: "{0}  ·  {1} @ {2}  →  作業ツリー  ·  +{3} / -{4}{5}"
+"{requested_path} · {requested_ref} → worktree · read-only":
+  en: "{requested_path} · {requested_ref} → worktree · read-only"
+  zh-TW: "{requested_path} · {requested_ref} → 工作目錄 · 唯讀"
+  zh-CN: "{requested_path} · {requested_ref} → 工作目录 · 只读"
+  ja: "{requested_path} · {requested_ref} → 作業ツリー · 読み取り専用"
+"{detail} · {0} · no Git writes":
+  en: "{detail} · {0} · no Git writes"
+  zh-TW: "{detail} · {0} · 不寫入 Git"
+  zh-CN: "{detail} · {0} · 不写入 Git"
+  ja: "{detail} · {0} · Git への書き込みなし"
+"Full file unavailable: {0}. Differences preview remains available.":
+  en: "Full file unavailable: {0}. Differences preview remains available."
+  zh-TW: "無法顯示完整檔案：{0}。仍可預覽差異。"
+  zh-CN: "无法显示完整文件：{0}。仍可预览差异。"
+  ja: "ファイル全体を表示できません：{0}。差分のプレビューは利用できます。"
+"Comparing {0} with {label} (read-only)…":
+  en: "Comparing {0} with {label} (read-only)…"
+  zh-TW: "正在比較 {0} 與 {label}（唯讀）…"
+  zh-CN: "正在比较 {0} 与 {label}（只读）…"
+  ja: "{0} と {label} を比較しています（読み取り専用）…"
+"Compared {0} with {1} without editing files":
+  en: "Compared {0} with {1} without editing files"
+  zh-TW: "已比較 {0} 與 {1}，未編輯檔案"
+  zh-CN: "已比较 {0} 与 {1}，未编辑文件"
+  ja: "{0} と {1} を比較しました。ファイルは編集していません"
+"File revision comparison refused: {error}":
+  en: "File revision comparison refused: {error}"
+  zh-TW: "無法比較檔案版本：{error}"
+  zh-CN: "无法比较文件版本：{error}"
+  ja: "ファイルのリビジョンを比較できません：{error}"
+"Branch search refused: {error}":
+  en: "Branch search refused: {error}"
+  zh-TW: "無法搜尋分支：{error}"
+  zh-CN: "无法搜索分支：{error}"
+  ja: "ブランチを検索できません：{error}"
+"{matching} matching local branch(es); showing up to 60":
+  en: "{matching} matching local branch(es); showing up to 60"
+  zh-TW: "{matching} 個相符的本機分支，最多顯示 60 個"
+  zh-CN: "{matching} 个匹配的本地分支，最多显示 60 个"
+  ja: "一致するローカルブランチ {matching} 件（最大 60 件を表示）"
+# native_git_graph_operations_ui.rs
+"Could not create the worktree: {error}":
+  en: "Could not create the worktree: {error}"
+  zh-TW: "無法建立 Worktree：{error}"
+  zh-CN: "无法创建 Worktree：{error}"
+  ja: "Worktree を作成できません：{error}"
+# native_git_ref_menu_ui.rs
+"Push only this reviewed tag object to remote {remote}. No force or other tags will be pushed.":
+  en: "Push only this reviewed tag object to remote {remote}. No force or other tags will be pushed."
+  zh-TW: "只將這個已確認的標籤推送到遠端 {remote}，不強制推送，也不推送其他標籤。"
+  zh-CN: "只将这个已确认的标签推送到远程 {remote}，不强制推送，也不推送其他标签。"
+  ja: "確認済みのこのタグだけをリモート {remote} にプッシュします。強制プッシュや他のタグのプッシュは行いません。"
+"Switch from {current_branch} to a new local branch at this exact reviewed commit and configure its upstream. Existing local branches are never overwritten. Save, commit, or stash any changes first.":
+  en: "Switch from {current_branch} to a new local branch at this exact reviewed commit and configure its upstream. Existing local branches are never overwritten. Save, commit, or stash any changes first."
+  zh-TW: "從 {current_branch} 切換到位於此提交的新本機分支，並設定上游。不會覆寫現有的本機分支。請先儲存、提交或暫藏變更。"
+  zh-CN: "从 {current_branch} 切换到位于此提交的新本地分支，并设置上游。不会覆盖现有的本地分支。请先保存、提交或储藏更改。"
+  ja: "{current_branch} から、このコミットの新しいローカルブランチに切り替えて上流を設定します。既存のローカルブランチは上書きしません。先に変更を保存、コミット、またはスタッシュしてください。"
+"Fetch this exact branch and fast-forward {current_branch} only if both reviewed tips are unchanged. No merge commit or rebase. A clean worktree is required.":
+  en: "Fetch this exact branch and fast-forward {current_branch} only if both reviewed tips are unchanged. No merge commit or rebase. A clean worktree is required."
+  zh-TW: "擷取此分支，且僅在兩個已確認的位置都未變更時快轉 {current_branch}。不會建立合併提交或 Rebase，且工作目錄必須沒有變更。"
+  zh-CN: "获取此分支，且仅在两个已确认的位置都未更改时快进 {current_branch}。不会创建合并提交或 Rebase，且工作目录必须没有更改。"
+  ja: "このブランチを取得し、確認済みの両方の先端が変わっていない場合だけ {current_branch} を早送りします。マージコミットや Rebase は行わず、作業ツリーに変更がないことが必要です。"
+"Delete this branch on the configured remote only if its reviewed tip is still present and merged into {current_branch}. Protected/default branches and live worktree upstreams cannot be deleted. Local branches and files are unchanged.":
+  en: "Delete this branch on the configured remote only if its reviewed tip is still present and merged into {current_branch}. Protected/default branches and live worktree upstreams cannot be deleted. Local branches and files are unchanged."
+  zh-TW: "只有當已確認的提交仍存在且已合併到 {current_branch} 時，才會在遠端刪除此分支。受保護、預設或 Worktree 使用中的上游分支無法刪除。本機分支與檔案不變。"
+  zh-CN: "只有当已确认的提交仍存在且已合并到 {current_branch} 时，才会在远程删除此分支。受保护、默认或 Worktree 使用中的上游分支无法删除。本地分支与文件不变。"
+  ja: "確認済みの先端が残っていて {current_branch} にマージ済みの場合だけ、リモートのこのブランチを削除します。保護対象、既定、または Worktree が使う上流のブランチは削除できません。ローカルブランチとファイルは変わりません。"
+"Object: {0}":
+  en: "Object: {0}"
+  zh-TW: "物件：{0}"
+  zh-CN: "对象：{0}"
+  ja: "オブジェクト：{0}"
+# native_git_repository_ui.rs
+"Cannot restore Source Control root: {error}":
+  en: "Cannot restore Source Control root: {error}"
+  zh-TW: "無法還原原始碼控制的根目錄：{error}"
+  zh-CN: "无法还原源代码控制的根目录：{error}"
+  ja: "ソース管理のルートを復元できません：{error}"
+"Cannot save Source Control root: {error}":
+  en: "Cannot save Source Control root: {error}"
+  zh-TW: "無法儲存原始碼控制的根目錄：{error}"
+  zh-CN: "无法保存源代码控制的根目录：{error}"
+  ja: "ソース管理のルートを保存できません：{error}"
+# native_git_stash_ui.rs
+"{0} · {1} stash(es){2}":
+  en: "{0} · {1} stash(es){2}"
+  zh-TW: "{0} · {1} 個暫藏{2}"
+  zh-CN: "{0} · {1} 个储藏{2}"
+  ja: "{0} · スタッシュ {1} 件{2}"
+# native_git_working_boundary_ui.rs
+"{0} · {1} · {2} reviewed file(s)":
+  en: "{0} · {1} · {2} reviewed file(s)"
+  zh-TW: "{0} · {1} · {2} 個已確認的檔案"
+  zh-CN: "{0} · {1} · {2} 个已确认的文件"
+  ja: "{0} · {1} · 確認済み {2} ファイル"
+# native_global_agents_ui.rs
+"Agent pin rejected: {detail}":
+  en: "Agent pin rejected: {detail}"
+  zh-TW: "無法釘選 Agent：{detail}"
+  zh-CN: "无法固定 Agent：{detail}"
+  ja: "Agent をピン留めできません：{detail}"
+"{0} preview-only matches{1}":
+  en: "{0} preview-only matches{1}"
+  zh-TW: "{0} 筆僅供預覽的相符結果{1}"
+  zh-CN: "{0} 笔仅供预览的匹配结果{1}"
+  ja: "プレビューのみの一致 {0} 件{1}"
+"Project {0} / Worktree {1}":
+  en: "Project {0} / Worktree {1}"
+  zh-TW: "專案 {0} / Worktree {1}"
+  zh-CN: "项目 {0} / Worktree {1}"
+  ja: "プロジェクト {0} / Worktree {1}"
+"Existing Tab {tab_id} verified. Choose Open verified running Tab to navigate; no Agent started":
+  en: "Existing Tab {tab_id} verified. Choose Open verified running Tab to navigate; no Agent started"
+  zh-TW: "已驗證現有分頁 {tab_id}。請選擇「開啟已驗證的執行中分頁」前往，未啟動 Agent"
+  zh-CN: "已验证现有标签页 {tab_id}。请选择“打开已验证的运行中标签页”前往，未启动 Agent"
+  ja: "既存のタブ {tab_id} を確認しました。「確認済みの実行中のタブを開く」で移動できます。Agent は起動していません"
+"Alera will select the configured {0} account '{1}', and revalidate its native history. Confirm exact Resume on the SAME result; the provider may reject incompatible credentials":
+  en: "Alera will select the configured {0} account '{1}', and revalidate its native history. Confirm exact Resume on the SAME result; the provider may reject incompatible credentials"
+  zh-TW: "Alera 會選用設定的 {0} 帳號「{1}」，並重新驗證其歷史記錄。請對「同一筆」結果確認續接；若憑證不相容，供應商可能會拒絕"
+  zh-CN: "Alera 会选用设置的 {0} 账号“{1}”，并重新验证其历史记录。请对“同一笔”结果确认继续；若凭证不兼容，提供商可能会拒绝"
+  ja: "Alera は設定された {0} アカウント「{1}」を選択し、その履歴を再確認します。「同じ」結果で再開を確認してください。認証情報に互換性がない場合、プロバイダーが拒否することがあります"
+"Host rejected Agent input: {error}":
+  en: "Host rejected Agent input: {error}"
+  zh-TW: "Host 拒絕了 Agent 輸入：{error}"
+  zh-CN: "Host 拒绝了 Agent 输入：{error}"
+  ja: "Host が Agent への入力を拒否しました：{error}"
+"{0} · Worktree {1} · Tab {2}":
+  en: "{0} · Worktree {1} · Tab {2}"
+  zh-TW: "{0} · Worktree {1} · 分頁 {2}"
+  zh-CN: "{0} · Worktree {1} · 标签页 {2}"
+  ja: "{0} · Worktree {1} · タブ {2}"
+"{count} messages":
+  en: "{count} messages"
+  zh-TW: "{count} 則訊息"
+  zh-CN: "{count} 则消息"
+  ja: "{count} 件のメッセージ"
+"Original provider-native dialogue · read only · retained {ORIGINAL_CONVERSATION_LIMIT} messages; {dropped} newer messages removed from this view (Latest page restores recent history)":
+  en: "Original provider-native dialogue · read only · retained {ORIGINAL_CONVERSATION_LIMIT} messages; {dropped} newer messages removed from this view (Latest page restores recent history)"
+  zh-TW: "供應商的原始對話 · 唯讀 · 保留 {ORIGINAL_CONVERSATION_LIMIT} 則訊息；已從此檢視移除 {dropped} 則較新的訊息（按「最新一頁」可還原近期記錄）"
+  zh-CN: "提供商的原始对话 · 只读 · 保留 {ORIGINAL_CONVERSATION_LIMIT} 则消息；已从此查看移除 {dropped} 则较新的消息（按“最新一页”可还原近期记录）"
+  ja: "プロバイダーの元の会話 · 読み取り専用 · {ORIGINAL_CONVERSATION_LIMIT} 件を保持。新しいメッセージ {dropped} 件をこの表示から外しました（「最新のページ」で最近の履歴に戻ります）"
+# native_global_agents_ui/dashboard_view.rs
+"Agents · {0}":
+  en: "Agents · {0}"
+  zh-TW: "Agent · {0}"
+  zh-CN: "Agent · {0}"
+  ja: "Agent · {0}"
+"Needs you · {needs_review_count}":
+  en: "Needs you · {needs_review_count}"
+  zh-TW: "需要你處理 · {needs_review_count}"
+  zh-CN: "需要你处理 · {needs_review_count}"
+  ja: "対応が必要 · {needs_review_count}"
+"Hidden · {0}":
+  en: "Hidden · {0}"
+  zh-TW: "已隱藏 · {0}"
+  zh-CN: "已隐藏 · {0}"
+  ja: "非表示 · {0}"
+"Timeline ({0})":
+  en: "Timeline ({0})"
+  zh-TW: "時間軸（{0}）"
+  zh-CN: "时间轴（{0}）"
+  ja: "タイムライン（{0}）"
+# native_global_agents_ui/history_view.rs
+"Filters {arrow}":
+  en: "Filters {arrow}"
+  zh-TW: "篩選 {arrow}"
+  zh-CN: "筛选 {arrow}"
+  ja: "フィルター {arrow}"
+"Filters ({count}) {arrow}":
+  en: "Filters ({count}) {arrow}"
+  zh-TW: "篩選（{count}）{arrow}"
+  zh-CN: "筛选（{count}）{arrow}"
+  ja: "フィルター（{count}）{arrow}"
+"{0} results":
+  en: "{0} results"
+  zh-TW: "{0} 筆結果"
+  zh-CN: "{0} 笔结果"
+  ja: "{0} 件の結果"
+"Matched: {0} · preview only":
+  en: "Matched: {0} · preview only"
+  zh-TW: "相符：{0} · 僅供預覽"
+  zh-CN: "匹配：{0} · 仅供预览"
+  ja: "一致：{0} · プレビューのみ"
+# native_global_agents_ui/inspector_view.rs
+"Progress timeline ({0})":
+  en: "Progress timeline ({0})"
+  zh-TW: "進度時間軸（{0}）"
+  zh-CN: "进度时间轴（{0}）"
+  ja: "進捗のタイムライン（{0}）"
+"Live Agent Terminal · {target_label}":
+  en: "Live Agent Terminal · {target_label}"
+  zh-TW: "Agent 即時終端機 · {target_label}"
+  zh-CN: "Agent 实时终端 · {target_label}"
+  ja: "Agent のライブターミナル · {target_label}"
+# native_history_sync_ui.rs
+"History settings unavailable: {error}":
+  en: "History settings unavailable: {error}"
+  zh-TW: "無法取得歷史設定：{error}"
+  zh-CN: "无法取得历史设置：{error}"
+  ja: "履歴設定を利用できません：{error}"
+"Not saved: {error}. Refresh and retry.":
+  en: "Not saved: {error}. Refresh and retry."
+  zh-TW: "未儲存：{error}。請重新整理後重試。"
+  zh-CN: "未保存：{error}。请刷新后重试。"
+  ja: "保存していません：{error}。更新して再試行してください。"
+"Runtime Host OS user: {0} / {1}… (token-derived fingerprint; does not prove a Google login)":
+  en: "Runtime Host OS user: {0} / {1}… (token-derived fingerprint; does not prove a Google login)"
+  zh-TW: "Runtime Host 作業系統使用者：{0} / {1}…（由權杖產生的指紋，不代表已登入 Google）"
+  zh-CN: "Runtime Host 操作系统用户：{0} / {1}…（由令牌生成的指纹，不代表已登录 Google）"
+  ja: "Runtime Host の OS ユーザー：{0} / {1}…（トークンから得た指紋であり、Google へのログインを示すものではありません）"
+"SSH paired: {target}":
+  en: "SSH paired: {target}"
+  zh-TW: "已配對 SSH：{target}"
+  zh-CN: "已配对 SSH：{target}"
+  ja: "SSH ペアリング済み：{target}"
+"{pending_google_accounts} additional Google account registration(s) are pending a verified isolated login. Quota refresh, AGY history mirroring and account switching remain disabled.":
+  en: "{pending_google_accounts} additional Google account registration(s) are pending a verified isolated login. Quota refresh, AGY history mirroring and account switching remain disabled."
+  zh-TW: "另有 {pending_google_accounts} 個 Google 帳號登錄等待驗證獨立登入。配額重新整理、AGY 歷史同步與帳號切換仍停用。"
+  zh-CN: "另有 {pending_google_accounts} 个 Google 账号注册等待验证独立登录。配额刷新、AGY 历史同步与账号切换仍停用。"
+  ja: "{pending_google_accounts} 件の追加の Google アカウントが、独立したログインの確認待ちです。使用枠の更新、AGY の履歴の同期、アカウントの切り替えは無効のままです。"
+"Host-private updated history snapshots: {0} sessions, {1} versions{2}":
+  en: "Host-private updated history snapshots: {0} sessions, {1} versions{2}"
+  zh-TW: "Host 私有的歷史快照：{0} 個工作階段、{1} 個版本{2}"
+  zh-CN: "Host 私有的历史快照：{0} 个会话、{1} 个版本{2}"
+  ja: "Host のプライベートな履歴スナップショット：セッション {0} 件、バージョン {1} 件{2}"
+"Group: {0}":
+  en: "Group: {0}"
+  zh-TW: "群組：{0}"
+  zh-CN: "群组：{0}"
+  ja: "グループ：{0}"
+# native_host_pins_ui.rs
+"Host pin sharing unavailable ({error}); compatible Host/CLI required":
+  en: "Host pin sharing unavailable ({error}); compatible Host/CLI required"
+  zh-TW: "無法共用 Host 釘選（{error}），需要相容的 Host/CLI"
+  zh-CN: "无法共用 Host 固定（{error}），需要兼容的 Host/CLI"
+  ja: "Host のピン留めを共有できません（{error}）。互換性のある Host/CLI が必要です"
+"Host pin rejected: {error}. Refreshed current Tab state":
+  en: "Host pin rejected: {error}. Refreshed current Tab state"
+  zh-TW: "Host 無法釘選：{error}。已重新整理目前的分頁狀態"
+  zh-CN: "Host 无法固定：{error}。已刷新当前的标签页状态"
+  ja: "Host がピン留めを拒否しました：{error}。現在のタブの状態を更新しました"
+# native_keep_alive_ui.rs
+"Keep-awake not applied: {error}":
+  en: "Keep-awake not applied: {error}"
+  zh-TW: "未套用保持喚醒：{error}"
+  zh-CN: "未应用保持唤醒：{error}"
+  ja: "スリープ防止を適用できません：{error}"
+# native_local_dictation_ui.rs
+"Audio: {0} · {1}":
+  en: "Audio: {0} · {1}"
+  zh-TW: "音訊：{0} · {1}"
+  zh-CN: "音频：{0} · {1}"
+  ja: "音声：{0} · {1}"
+"{0} text: {1} · {2}":
+  en: "{0} text: {1} · {2}"
+  zh-TW: "{0}文字：{1} · {2}"
+  zh-CN: "{0}文本：{1} · {2}"
+  ja: "{0}テキスト：{1} · {2}"
+"{0} · {1} · {2}s timeout":
+  en: "{0} · {1} · {2}s timeout"
+  zh-TW: "{0} · {1} · 逾時 {2} 秒"
+  zh-CN: "{0} · {1} · 超时 {2} 秒"
+  ja: "{0} · {1} · タイムアウト {2} 秒"
+"Test completed · {0}s audio · {1}s transcription":
+  en: "Test completed · {0}s audio · {1}s transcription"
+  zh-TW: "測試完成 · 音訊 {0} 秒 · 轉錄 {1} 秒"
+  zh-CN: "测试完成 · 音频 {0} 秒 · 转写 {1} 秒"
+  ja: "テスト完了 · 音声 {0} 秒 · 文字起こし {1} 秒"
+"Recording · {0}s / 120s":
+  en: "Recording · {0}s / 120s"
+  zh-TW: "錄音中 · {0} 秒 / 120 秒"
+  zh-CN: "录音中 · {0} 秒 / 120 秒"
+  ja: "録音中 · {0} 秒 / 120 秒"
+# native_mcp_editor_ui.rs
+"File: {0}\n{1}":
+  en: "File: {0}\n{1}"
+  zh-TW: "檔案：{0}\n{1}"
+  zh-CN: "文件：{0}\n{1}"
+  ja: "ファイル：{0}\n{1}"
+# native_merge_resolution_ui.rs
+"Merge into {0}":
+  en: "Merge into {0}"
+  zh-TW: "合併到 {0}"
+  zh-CN: "合并到 {0}"
+  ja: "{0} にマージ"
+"Merging {source_label}...":
+  en: "Merging {source_label}..."
+  zh-TW: "正在合併 {source_label}…"
+  zh-CN: "正在合并 {source_label}…"
+  ja: "{source_label} をマージしています…"
+"Merged {source_label}{suffix}":
+  en: "Merged {source_label}{suffix}"
+  zh-TW: "已合併 {source_label}{suffix}"
+  zh-CN: "已合并 {source_label}{suffix}"
+  ja: "{source_label} をマージしました{suffix}"
+"Merge refused: {error}":
+  en: "Merge refused: {error}"
+  zh-TW: "無法合併：{error}"
+  zh-CN: "无法合并：{error}"
+  ja: "マージできません：{error}"
+"Abort failed: {error}":
+  en: "Abort failed: {error}"
+  zh-TW: "中止失敗：{error}"
+  zh-CN: "中止失败：{error}"
+  ja: "中止に失敗しました：{error}"
+"{0} conflict(s)":
+  en: "{0} conflict(s)"
+  zh-TW: "{0} 個衝突"
+  zh-CN: "{0} 个冲突"
+  ja: "競合 {0} 件"
+"Conflict #{0}":
+  en: "Conflict #{0}"
+  zh-TW: "衝突 #{0}"
+  zh-CN: "冲突 #{0}"
+  ja: "競合 #{0}"
+# native_popup_ui.rs
+"Selected {branch}. Use Compare or Switch to proceed.":
+  en: "Selected {branch}. Use Compare or Switch to proceed."
+  zh-TW: "已選取 {branch}，請使用比較或切換繼續。"
+  zh-CN: "已选择 {branch}，请使用比较或切换继续。"
+  ja: "{branch} を選択しました。「比較」または「切り替え」で続行してください。"
+"Cannot reveal item in Explorer: {error}":
+  en: "Cannot reveal item in Explorer: {error}"
+  zh-TW: "無法在檔案總管中顯示項目：{error}"
+  zh-CN: "无法在资源管理器中显示项目：{error}"
+  ja: "エクスプローラーに項目を表示できません：{error}"
+# native_powershell_ui.rs
+"PowerShell setting not saved: {error}":
+  en: "PowerShell setting not saved: {error}"
+  zh-TW: "無法儲存 PowerShell 設定：{error}"
+  zh-CN: "无法保存 PowerShell 设置：{error}"
+  ja: "PowerShell の設定を保存できません：{error}"
+"Detection failed: {error}":
+  en: "Detection failed: {error}"
+  zh-TW: "偵測失敗：{error}"
+  zh-CN: "检测失败：{error}"
+  ja: "検出に失敗しました：{error}"
+# native_project_sidebar_modal_ui.rs
+"Confirm forget project ({0} workspaces; {1} live sessions)":
+  en: "Confirm forget project ({0} workspaces; {1} live sessions)"
+  zh-TW: "確認移除專案登錄（{0} 個工作區、{1} 個執行中的工作階段）"
+  zh-CN: "确认移除项目注册（{0} 个工作区、{1} 个运行中的会话）"
+  ja: "プロジェクトの登録解除を確認（ワークスペース {0} 件、実行中のセッション {1} 件）"
+"Section: {0}":
+  en: "Section: {0}"
+  zh-TW: "區段：{0}"
+  zh-CN: "区段：{0}"
+  ja: "セクション：{0}"
+"This removes the project and its registrations for {0} workspaces, {1} tabs, and {2} live sessions. Git files and branches are kept.":
+  en: "This removes the project and its registrations for {0} workspaces, {1} tabs, and {2} live sessions. Git files and branches are kept."
+  zh-TW: "這會移除專案，以及 {0} 個工作區、{1} 個分頁與 {2} 個執行中工作階段的登錄。Git 檔案與分支會保留。"
+  zh-CN: "这会移除项目，以及 {0} 个工作区、{1} 个标签页与 {2} 个运行中会话的注册。Git 文件与分支会保留。"
+  ja: "プロジェクトと、ワークスペース {0} 件、タブ {1} 件、実行中のセッション {2} 件の登録を削除します。Git のファイルとブランチは残ります。"
+"Project: {0}":
+  en: "Project: {0}"
+  zh-TW: "專案：{0}"
+  zh-CN: "项目：{0}"
+  ja: "プロジェクト：{0}"
+# native_project_sidebar_ui.rs
+"Sidebar order not saved: {error}":
+  en: "Sidebar order not saved: {error}"
+  zh-TW: "無法儲存側邊欄順序：{error}"
+  zh-CN: "无法保存侧边栏顺序：{error}"
+  ja: "サイドバーの順序を保存できません：{error}"
+"Classic workspace change refused: {error}":
+  en: "Classic workspace change refused: {error}"
+  zh-TW: "無法變更工作區：{error}"
+  zh-CN: "无法更改工作区：{error}"
+  ja: "ワークスペースを変更できません：{error}"
+"Classic catalog creation refused: {error}":
+  en: "Classic catalog creation refused: {error}"
+  zh-TW: "無法建立項目：{error}"
+  zh-CN: "无法创建项目：{error}"
+  ja: "項目を作成できません：{error}"
+"Classic rename refused: {error}":
+  en: "Classic rename refused: {error}"
+  zh-TW: "無法重新命名：{error}"
+  zh-CN: "无法重命名：{error}"
+  ja: "名前を変更できません：{error}"
+"Parent relationship rejected: {error}":
+  en: "Parent relationship rejected: {error}"
+  zh-TW: "無法設定父工作區關係：{error}"
+  zh-CN: "无法设置父工作区关系：{error}"
+  ja: "親子関係を設定できません：{error}"
+"Workspace tree {0}: {updated} updated":
+  en: "Workspace tree {0}: {updated} updated"
+  zh-TW: "工作區樹 {0}：已更新 {updated} 個"
+  zh-CN: "工作区树 {0}：已更新 {updated} 个"
+  ja: "ワークスペースツリー {0}：{updated} 件を更新"
+"Workspace tree partially updated ({updated} saved): {error}":
+  en: "Workspace tree partially updated ({updated} saved): {error}"
+  zh-TW: "工作區樹只更新了一部分（已儲存 {updated} 個）：{error}"
+  zh-CN: "工作区树只更新了一部分（已保存 {updated} 个）：{error}"
+  ja: "ワークスペースツリーは一部のみ更新しました（{updated} 件を保存）：{error}"
+"Project removal impact: {0} workspaces, {1} tabs, {2} live sessions. Config override {3}.":
+  en: "Project removal impact: {0} workspaces, {1} tabs, {2} live sessions. Config override {3}."
+  zh-TW: "移除專案的影響：{0} 個工作區、{1} 個分頁、{2} 個執行中的工作階段。設定覆寫{3}。"
+  zh-CN: "移除项目的影响：{0} 个工作区、{1} 个标签页、{2} 个运行中的会话。设置覆盖{3}。"
+  ja: "プロジェクトの削除による影響：ワークスペース {0} 件、タブ {1} 件、実行中のセッション {2} 件。設定の上書き{3}。"
+"Project removal refused: {error}":
+  en: "Project removal refused: {error}"
+  zh-TW: "無法移除專案：{error}"
+  zh-CN: "无法移除项目：{error}"
+  ja: "プロジェクトを削除できません：{error}"
+"Cannot pin project: {error}":
+  en: "Cannot pin project: {error}"
+  zh-TW: "無法釘選專案：{error}"
+  zh-CN: "无法固定项目：{error}"
+  ja: "プロジェクトをピン留めできません：{error}"
+# native_projects_sidebar_chrome.rs
+"Native settings unavailable: {code}":
+  en: "Native settings unavailable: {code}"
+  zh-TW: "無法使用設定：{code}"
+  zh-CN: "无法使用设置：{code}"
+  ja: "設定を利用できません：{code}"
+# native_projects_sidebar_render.rs
+"Classic catalog query failed: {error}":
+  en: "Classic catalog query failed: {error}"
+  zh-TW: "無法查詢清單：{error}"
+  zh-CN: "无法查找列表：{error}"
+  ja: "一覧を取得できません：{error}"
+"Open {provider_name}":
+  en: "Open {provider_name}"
+  zh-TW: "開啟 {provider_name}"
+  zh-CN: "打开 {provider_name}"
+  ja: "{provider_name} を開く"
+"Git unavailable: {0}":
+  en: "Git unavailable: {0}"
+  zh-TW: "無法使用 Git：{0}"
+  zh-CN: "无法使用 Git：{0}"
+  ja: "Git を利用できません：{0}"
+"Worktrees: {error}":
+  en: "Worktrees: {error}"
+  zh-TW: "Worktree：{error}"
+  zh-CN: "Worktree：{error}"
+  ja: "Worktree：{error}"
+# native_pull_request_ui.rs
+"Checked {0} GitHub repositories.":
+  en: "Checked {0} GitHub repositories."
+  zh-TW: "已檢查 {0} 個 GitHub 儲存庫。"
+  zh-CN: "已检查 {0} 个 GitHub 仓库。"
+  ja: "{0} 件の GitHub リポジトリを確認しました。"
+# native_runtime_quit_ui.rs
+"Not saved: {error}":
+  en: "Not saved: {error}"
+  zh-TW: "未儲存：{error}"
+  zh-CN: "未保存：{error}"
+  ja: "保存していません：{error}"
+"Runtime still has work: {agents} agent(s), {sessions} terminal session(s), {jobs} background job(s), {push} push subscription(s). Force stop ends active work.":
+  en: "Runtime still has work: {agents} agent(s), {sessions} terminal session(s), {jobs} background job(s), {push} push subscription(s). Force stop ends active work."
+  zh-TW: "執行環境仍有工作進行中：{agents} 個 Agent、{sessions} 個終端機工作階段、{jobs} 個背景工作、{push} 個推播訂閱。強制停止會終止這些工作。"
+  zh-CN: "运行时仍有工作进行中：{agents} 个 Agent、{sessions} 个终端会话、{jobs} 个后台工作、{push} 个推送订阅。强制停止会终止这些工作。"
+  ja: "Runtime で実行中の作業があります：Agent {agents} 件、ターミナルセッション {sessions} 件、バックグラウンドジョブ {jobs} 件、プッシュ購読 {push} 件。強制停止すると、これらの作業は終了します。"
+# native_semantic_navigation_ui.rs
+"Requesting {0} from {1}…":
+  en: "Requesting {0} from {1}…"
+  zh-TW: "正在向 {1} 查詢{0}…"
+  zh-CN: "正在向 {1} 查找{0}…"
+  ja: "{1} に{0}を問い合わせています…"
+"Language navigation unavailable: {error}":
+  en: "Language navigation unavailable: {error}"
+  zh-TW: "無法使用語言導覽：{error}"
+  zh-CN: "无法使用语言导览：{error}"
+  ja: "言語ナビゲーションを利用できません：{error}"
+"{0} location(s){1}{2}":
+  en: "{0} location(s){1}{2}"
+  zh-TW: "{0} 個位置{1}{2}"
+  zh-CN: "{0} 个位置{1}{2}"
+  ja: "{0} 件の位置{1}{2}"
+" · {0} invalid/outside locations omitted":
+  en: " · {0} invalid/outside locations omitted"
+  zh-TW: " · 已略過 {0} 個無效或工作區外的位置"
+  zh-CN: " · 已跳过 {0} 个无效或工作区外的位置"
+  ja: " · 無効またはワークスペース外の {0} 件を除外"
+"{0} failed: {error}":
+  en: "{0} failed: {error}"
+  zh-TW: "{0}失敗：{error}"
+  zh-CN: "{0}失败：{error}"
+  ja: "{0}に失敗しました：{error}"
+"Cannot navigate to target: {error}":
+  en: "Cannot navigate to target: {error}"
+  zh-TW: "無法前往目標：{error}"
+  zh-CN: "无法前往目标：{error}"
+  ja: "対象に移動できません：{error}"
+"Classic preview unavailable: {error}":
+  en: "Classic preview unavailable: {error}"
+  zh-TW: "無法預覽 Classic 資料：{error}"
+  zh-CN: "无法预览 Classic 数据：{error}"
+  ja: "Classic のプレビューを利用できません：{error}"
+"Could not confirm setting: {error}":
+  en: "Could not confirm setting: {error}"
+  zh-TW: "無法確認設定：{error}"
+  zh-CN: "无法确认设置：{error}"
+  ja: "設定を確認できません：{error}"
+"Node package entry: {entry}":
+  en: "Node package entry: {entry}"
+  zh-TW: "Node 套件進入點：{entry}"
+  zh-CN: "Node 包入口点：{entry}"
+  ja: "Node パッケージのエントリ：{entry}"
+"Script: {entry}":
+  en: "Script: {entry}"
+  zh-TW: "指令碼：{entry}"
+  zh-CN: "脚本：{entry}"
+  ja: "スクリプト：{entry}"
+"Reviewed package script: {entry}":
+  en: "Reviewed package script: {entry}"
+  zh-TW: "已確認的套件指令碼：{entry}"
+  zh-CN: "已确认的包脚本：{entry}"
+  ja: "確認済みのパッケージスクリプト：{entry}"
+# native_settings_ui.rs
+"Scrollback save refused: {error}; reopen Settings to retry":
+  en: "Scrollback save refused: {error}; reopen Settings to retry"
+  zh-TW: "無法儲存捲動緩衝區設定：{error}；請重新開啟設定後重試"
+  zh-CN: "无法保存滚动缓冲区设置：{error}；请重新打开设置后重试"
+  ja: "スクロールバックを保存できません：{error}。設定を開き直して再試行してください"
+"Host reload finished: {0} PATH entries, {1} variables. Failed probes retain previous values.":
+  en: "Host reload finished: {0} PATH entries, {1} variables. Failed probes retain previous values."
+  zh-TW: "Host 重新載入完成：{0} 個 PATH 項目、{1} 個變數。偵測失敗的項目保留先前的值。"
+  zh-CN: "Host 重新加载完成：{0} 个 PATH 项目、{1} 个变量。检测失败的项目保留先前的值。"
+  ja: "Host の再読み込みが完了しました：PATH {0} 件、変数 {1} 件。取得に失敗した項目は以前の値を保持します。"
+"Save refused: {error}; reopen Settings to retry":
+  en: "Save refused: {error}; reopen Settings to retry"
+  zh-TW: "無法儲存：{error}；請重新開啟設定後重試"
+  zh-CN: "无法保存：{error}；请重新打开设置后重试"
+  ja: "保存できません：{error}。設定を開き直して再試行してください"
+"Disabled for this window: {error}. Reopen Settings to review.":
+  en: "Disabled for this window: {error}. Reopen Settings to review."
+  zh-TW: "此視窗已停用：{error}。請重新開啟設定檢查。"
+  zh-CN: "此窗口已停用：{error}。请重新打开设置检查。"
+  ja: "このウィンドウでは無効です：{error}。設定を開き直して確認してください。"
+# native_shared_settings_ui.rs
+"MCP: shared settings rejected ({code})":
+  en: "MCP: shared settings rejected ({code})"
+  zh-TW: "MCP：共用設定遭拒（{code}）"
+  zh-CN: "MCP：共用设置被拒绝（{code}）"
+  ja: "MCP：共有設定が拒否されました（{code}）"
+"MCP: Native {0} shared readback confirmed":
+  en: "MCP: Native {0} shared readback confirmed"
+  zh-TW: "MCP：已確認共用設定 {0}"
+  zh-CN: "MCP：已确认共用设置 {0}"
+  ja: "MCP：共有設定 {0} の読み戻しを確認しました"
+"Cannot safely migrate old Native preferences: {error}":
+  en: "Cannot safely migrate old Native preferences: {error}"
+  zh-TW: "無法安全移轉舊的偏好設定：{error}"
+  zh-CN: "无法安全移转旧的偏好设置：{error}"
+  ja: "以前の設定を安全に移行できません：{error}"
+"Shared settings Host unavailable: {error}":
+  en: "Shared settings Host unavailable: {error}"
+  zh-TW: "無法使用共用設定 Host：{error}"
+  zh-CN: "无法使用共用设置 Host：{error}"
+  ja: "共有設定の Host を利用できません：{error}"
+# native_sidebar_view_options.rs
+"Sidebar sort not saved: {error}":
+  en: "Sidebar sort not saved: {error}"
+  zh-TW: "無法儲存側邊欄排序：{error}"
+  zh-CN: "无法保存侧边栏排序：{error}"
+  ja: "サイドバーの並び順を保存できません：{error}"
+# native_tab_file_actions.rs
+"Reload refused: {error}":
+  en: "Reload refused: {error}"
+  zh-TW: "無法重新載入：{error}"
+  zh-CN: "无法重新加载：{error}"
+  ja: "再読み込みできません：{error}"
+# native_terminal_paste_ui.rs
+"Pasted image could not be saved: {error}":
+  en: "Pasted image could not be saved: {error}"
+  zh-TW: "無法儲存貼上的圖片：{error}"
+  zh-CN: "无法保存粘贴的图片：{error}"
+  ja: "貼り付けた画像を保存できません：{error}"
+# native_tray.rs
+"{n} agents need attention":
+  en: "{n} agents need attention"
+  zh-TW: "{n} 個 Agent 需要你處理"
+  zh-CN: "{n} 个 Agent 需要你处理"
+  ja: "{n} 件の Agent が対応を待っています"
+# native_whisper_models_ui.rs
+"Verifying {0} with SHA-256…":
+  en: "Verifying {0} with SHA-256…"
+  zh-TW: "正在以 SHA-256 驗證 {0}…"
+  zh-CN: "正在以 SHA-256 验证 {0}…"
+  ja: "{0} を SHA-256 で検証しています…"
+"{0} verified and selected.":
+  en: "{0} verified and selected."
+  zh-TW: "已驗證並選用 {0}。"
+  zh-CN: "已验证并选用 {0}。"
+  ja: "{0} を検証して選択しました。"
+"Downloading {0}. Partial data is retained on pause.":
+  en: "Downloading {0}. Partial data is retained on pause."
+  zh-TW: "正在下載 {0}。暫停時會保留已下載的部分。"
+  zh-CN: "正在下载 {0}。暂停时会保留已下载的部分。"
+  ja: "{0} をダウンロードしています。一時停止しても途中のデータは残ります。"
+"{0} downloaded and SHA-256 verified. Choose Use Model to select it.":
+  en: "{0} downloaded and SHA-256 verified. Choose Use Model to select it."
+  zh-TW: "{0} 已下載並通過 SHA-256 驗證。請按「使用模型」來選用。"
+  zh-CN: "{0} 已下载并通过 SHA-256 验证。请按“使用模型”来选用。"
+  ja: "{0} をダウンロードし、SHA-256 で検証しました。「モデルを使用」で選択してください。"
+"Checking whether {0} can be safely removed…":
+  en: "Checking whether {0} can be safely removed…"
+  zh-TW: "正在檢查是否可以安全移除 {0}…"
+  zh-CN: "正在检查是否可以安全移除 {0}…"
+  ja: "{0} を安全に削除できるか確認しています…"
+"{0} removed.":
+  en: "{0} removed."
+  zh-TW: "已移除 {0}。"
+  zh-CN: "已移除 {0}。"
+  ja: "{0} を削除しました。"
+# native_workbench_search_render.rs
+"{0} match(es) · {1} worktree(s){2}{3}":
+  en: "{0} match(es) · {1} worktree(s){2}{3}"
+  zh-TW: "{0} 筆相符 · {1} 個 Worktree{2}{3}"
+  zh-CN: "{0} 笔匹配 · {1} 个 Worktree{2}{3}"
+  ja: "{0} 件一致 · Worktree {1} 件{2}{3}"
+# native_workbench_shortcuts.rs
+"Workspace created, but not selected: {status}. Reopen it from Projects.":
+  en: "Workspace created, but not selected: {status}. Reopen it from Projects."
+  zh-TW: "工作區已建立但未選取：{status}。請從專案清單重新開啟。"
+  zh-CN: "工作区已创建但未选择：{status}。请从项目列表重新打开。"
+  ja: "ワークスペースを作成しましたが選択していません：{status}。プロジェクトから開き直してください。"
+"{name} is referenced by {0} automation(s), {1} tab(s), {2} execution policy run(s). Remove these references before deleting.":
+  en: "{name} is referenced by {0} automation(s), {1} tab(s), {2} execution policy run(s). Remove these references before deleting."
+  zh-TW: "{name} 正被 {0} 個自動化、{1} 個分頁和 {2} 個執行政策使用。請先移除這些引用再刪除。"
+  zh-CN: "{name} 正被 {0} 个自动化、{1} 个标签页和 {2} 个执行策略使用。请先移除这些引用再删除。"
+  ja: "{name} は {0} 件の自動化、{1} 個のタブ、{2} 件の実行ポリシーで使用されています。削除する前にこれらの参照を解除してください。"
+"{name} has no blocking references. Deletion cannot be undone.{default_note}{policy_note}":
+  en: "{name} has no blocking references. Deletion cannot be undone.{default_note}{policy_note}"
+  zh-TW: "{name} 沒有阻擋刪除的引用。刪除後無法復原。{default_note}{policy_note}"
+  zh-CN: "{name} 没有阻止删除的引用。删除后无法恢复。{default_note}{policy_note}"
+  ja: "{name} の削除を妨げる参照はありません。削除は元に戻せません。{default_note}{policy_note}"
+"Resets in {0}":
+  en: "Resets in {0}"
+  zh-TW: "{0} 後重設"
+  zh-CN: "{0} 后重置"
+  ja: "{0} 後にリセット"
+"{0} left":
+  en: "{0} left"
+  zh-TW: "剩餘 {0}"
+  zh-CN: "剩余 {0}"
+  ja: "残り {0}"
+"{0} credits":
+  en: "{0} credits"
+  zh-TW: "{0} 點數"
+  zh-CN: "{0} 点数"
+  ja: "{0} クレジット"
+"Extra Usage: {0} / {1} used":
+  en: "Extra Usage: {0} / {1} used"
+  zh-TW: "額外用量：已使用 {0} / {1}"
+  zh-CN: "额外用量：已使用 {0} / {1}"
+  ja: "追加使用量: {0} / {1} 使用済み"
+"{0} agents need attention":
+  en: "{0} agents need attention"
+  zh-TW: "{0} 個 Agent 需要你處理"
+  zh-CN: "{0} 个 Agent 需要你处理"
+  ja: "{0} 個のエージェントが対応を待っています"
+"{waiting} waiting, {blocked} blocked, {done} finished":
+  en: "{waiting} waiting, {blocked} blocked, {done} finished"
+  zh-TW: "{waiting} 個等待中、{blocked} 個受阻、{done} 個已完成"
+  zh-CN: "{waiting} 个等待中、{blocked} 个受阻、{done} 个已完成"
+  ja: "待機中 {waiting}、ブロック {blocked}、完了 {done}"
+"{0} is waiting for you":
+  en: "{0} is waiting for you"
+  zh-TW: "{0} 正在等你回覆"
+  zh-CN: "{0} 正在等你回复"
+  ja: "{0} があなたの返答を待っています"
+"{0} needs approval or is blocked":
+  en: "{0} needs approval or is blocked"
+  zh-TW: "{0} 需要核准或已受阻"
+  zh-CN: "{0} 需要核准或已受阻"
+  ja: "{0} は承認が必要か、ブロックされています"
+"{0} has finished":
+  en: "{0} has finished"
+  zh-TW: "{0} 已完成"
+  zh-CN: "{0} 已完成"
+  ja: "{0} が完了しました"
+"{0} locally detected model(s) · choose one or enter an exact ID":
+  en: "{0} locally detected model(s) · choose one or enter an exact ID"
+  zh-TW: "在本機偵測到 {0} 個模型 · 請選擇一個或輸入完整 ID"
+  zh-CN: "在本地检测到 {0} 个模型 · 请选择一个或输入完整 ID"
+  ja: "ローカルで {0} 個のモデルを検出しました · 選択するか正確な ID を入力してください"
+"Model discovery unavailable: {error}. Enter an exact ID or keep the default.":
+  en: "Model discovery unavailable: {error}. Enter an exact ID or keep the default."
+  zh-TW: "無法探索模型：{error}。請輸入完整 ID 或保留預設值。"
+  zh-CN: "无法探索模型：{error}。请输入完整 ID 或保留默认值。"
+  ja: "モデルを検出できません: {error}。正確な ID を入力するか既定値を使用してください。"
+"Find rejected: {error}":
+  en: "Find rejected: {error}"
+  zh-TW: "無法尋找：{error}"
+  zh-CN: "无法查找：{error}"
+  ja: "検索できません: {error}"
+"Replaced {count} match(es)":
+  en: "Replaced {count} match(es)"
+  zh-TW: "已取代 {count} 個相符項目"
+  zh-CN: "已替换 {count} 个匹配项目"
+  ja: "{count} 件を置換しました"
+"Go to Line: {line}":
+  en: "Go to Line: {line}"
+  zh-TW: "前往行：{line}"
+  zh-CN: "前往行：{line}"
+  ja: "行へ移動: {line}"
+"Outline: {0} (line {1})":
+  en: "Outline: {0} (line {1})"
+  zh-TW: "大綱：{0}（第 {1} 行）"
+  zh-CN: "大纲：{0}（第 {1} 行）"
+  ja: "アウトライン: {0} ({1} 行)"
+"Recovered unsaved editor changes; disk file was not changed. {RECOVERY_PLAINTEXT_NOTICE}":
+  en: "Recovered unsaved editor changes; disk file was not changed. {RECOVERY_PLAINTEXT_NOTICE}"
+  zh-TW: "已復原未儲存的編輯器變更，磁碟上的檔案沒有變更。{RECOVERY_PLAINTEXT_NOTICE}"
+  zh-CN: "已恢复未保存的编辑器更改，磁盘上的文件没有更改。{RECOVERY_PLAINTEXT_NOTICE}"
+  ja: "未保存の変更を復元しました。ディスク上のファイルは変更されていません。{RECOVERY_PLAINTEXT_NOTICE}"
+"Cannot clear local draft: {error}":
+  en: "Cannot clear local draft: {error}"
+  zh-TW: "無法清除本機草稿：{error}"
+  zh-CN: "无法清除本地草稿：{error}"
+  ja: "ローカルの下書きを消去できません: {error}"
+"File saved; draft cleanup failed: {error}. {RECOVERY_PLAINTEXT_NOTICE}":
+  en: "File saved; draft cleanup failed: {error}. {RECOVERY_PLAINTEXT_NOTICE}"
+  zh-TW: "檔案已儲存，但清理草稿失敗：{error}。{RECOVERY_PLAINTEXT_NOTICE}"
+  zh-CN: "文件已保存，但清理草稿失败：{error}。{RECOVERY_PLAINTEXT_NOTICE}"
+  ja: "ファイルは保存しましたが、下書きの消去に失敗しました: {error}。{RECOVERY_PLAINTEXT_NOTICE}"
+"Save blocked: {error}. {RECOVERY_PLAINTEXT_NOTICE}":
+  en: "Save blocked: {error}. {RECOVERY_PLAINTEXT_NOTICE}"
+  zh-TW: "無法儲存：{error}。{RECOVERY_PLAINTEXT_NOTICE}"
+  zh-CN: "无法保存：{error}。{RECOVERY_PLAINTEXT_NOTICE}"
+  ja: "保存できません: {error}。{RECOVERY_PLAINTEXT_NOTICE}"
+"Saved {0} editor file(s)":
+  en: "Saved {0} editor file(s)"
+  zh-TW: "已儲存 {0} 個編輯器檔案"
+  zh-CN: "已保存 {0} 个编辑器文件"
+  ja: "{0} 個のファイルを保存しました"
+"{0} untitled file(s) need Save As":
+  en: "{0} untitled file(s) need Save As"
+  zh-TW: "{0} 個未命名檔案需要另存新檔"
+  zh-CN: "{0} 个未命名文件需要另存为"
+  ja: "無題のファイル {0} 個は名前を付けて保存が必要です"
+"{0} active IME composition(s) skipped":
+  en: "{0} active IME composition(s) skipped"
+  zh-TW: "略過 {0} 個輸入法選字中的檔案"
+  zh-CN: "跳过 {0} 个输入法组字中的文件"
+  ja: "IME 変換中のファイル {0} 個をスキップしました"
+"{0} save error(s): {1}":
+  en: "{0} save error(s): {1}"
+  zh-TW: "{0} 個儲存錯誤：{1}"
+  zh-CN: "{0} 个保存错误：{1}"
+  ja: "保存エラー {0} 件: {1}"
+"Text Actions unavailable: {error}":
+  en: "Text Actions unavailable: {error}"
+  zh-TW: "無法使用文字動作：{error}"
+  zh-CN: "无法使用文本动作：{error}"
+  ja: "テキストアクションを利用できません: {error}"
+"Running {0}…":
+  en: "Running {0}…"
+  zh-TW: "正在執行 {0}…"
+  zh-CN: "正在运行 {0}…"
+  ja: "{0} を実行中…"
+"Text Action failed: {error}":
+  en: "Text Action failed: {error}"
+  zh-TW: "文字動作失敗：{error}"
+  zh-CN: "文本动作失败：{error}"
+  ja: "テキストアクションに失敗しました: {error}"
+"Deleted local tag {name}; remote tags and working files unchanged":
+  en: "Deleted local tag {name}; remote tags and working files unchanged"
+  zh-TW: "已刪除本機標籤 {name}；遠端標籤和工作檔案沒有變更"
+  zh-CN: "已删除本地标签 {name}；远程标签和工作文件没有更改"
+  ja: "ローカルタグ {name} を削除しました。リモートタグと作業ファイルは変更されていません"
+"Pushed exact tag {name} to {remote}; no force or other tags pushed":
+  en: "Pushed exact tag {name} to {remote}; no force or other tags pushed"
+  zh-TW: "已將標籤 {name} 推送到 {remote}；沒有強制推送，也沒有推送其他標籤"
+  zh-CN: "已将标签 {name} 推送到 {remote}；没有强制推送，也没有推送其他标签"
+  ja: "タグ {name} を {remote} にプッシュしました。強制プッシュや他のタグのプッシュはしていません"
+"Checked out {branch} at reviewed {remote}; upstream configured":
+  en: "Checked out {branch} at reviewed {remote}; upstream configured"
+  zh-TW: "已在確認過的 {remote} 簽出 {branch}，並設定上游"
+  zh-CN: "已在确认过的 {remote} 检出 {branch}，并设置上游"
+  ja: "確認済みの {remote} で {branch} をチェックアウトし、上流を設定しました"
+"Pulled reviewed {remote} into {current_branch} (fast-forward only)":
+  en: "Pulled reviewed {remote} into {current_branch} (fast-forward only)"
+  zh-TW: "已將確認過的 {remote} 拉取到 {current_branch}（僅快轉）"
+  zh-CN: "已将确认过的 {remote} 拉取到 {current_branch}（仅快进）"
+  ja: "確認済みの {remote} を {current_branch} にプルしました (早送りのみ)"
+"Deleted merged remote branch {remote} at the reviewed tip; local branches unchanged":
+  en: "Deleted merged remote branch {remote} at the reviewed tip; local branches unchanged"
+  zh-TW: "已刪除已合併的遠端分支 {remote}；本機分支沒有變更"
+  zh-CN: "已删除已合并的远程分支 {remote}；本地分支没有更改"
+  ja: "マージ済みのリモートブランチ {remote} を削除しました。ローカルブランチは変更されていません"
+"Checked out {0} (detached HEAD); original tip retained at {backup}":
+  en: "Checked out {0} (detached HEAD); original tip retained at {backup}"
+  zh-TW: "已簽出 {0}（分離的 HEAD）；原本的位置保留在 {backup}"
+  zh-CN: "已检出 {0}（分离的 HEAD）；原本的位置保留在 {backup}"
+  ja: "{0} をチェックアウトしました (分離 HEAD)。元の位置は {backup} に保持されています"
+"{message}; recovery: {backup}":
+  en: "{message}; recovery: {backup}"
+  zh-TW: "{message}；復原參照：{backup}"
+  zh-CN: "{message}；恢复引用：{backup}"
+  ja: "{message}。復旧用: {backup}"
+"{operation} completed on {0} at {1}; {2} later commits replayed. Recovery: {backup}":
+  en: "{operation} completed on {0} at {1}; {2} later commits replayed. Recovery: {backup}"
+  zh-TW: "已在 {0} 完成{operation}，目前位於 {1}；重新套用了 {2} 個之後的提交。復原參照：{backup}"
+  zh-CN: "已在 {0} 完成{operation}，当前位于 {1}；重新应用了 {2} 个之后的提交。恢复引用：{backup}"
+  ja: "{0} で{operation}が完了しました ({1})。後続のコミット {2} 件を再適用しました。復旧用: {backup}"
+"Created annotated tag {name} at {0} without checkout":
+  en: "Created annotated tag {name} at {0} without checkout"
+  zh-TW: "已在 {0} 建立附註標籤 {name}，沒有簽出"
+  zh-CN: "已在 {0} 创建附注标签 {name}，没有检出"
+  ja: "{0} に注釈付きタグ {name} を作成しました (チェックアウトなし)"
+"Created Worktree {0} at {1}; select it in Projects":
+  en: "Created Worktree {0} at {1}; select it in Projects"
+  zh-TW: "已在 {1} 建立 Worktree {0}；請在專案清單中選取"
+  zh-CN: "已在 {1} 创建 Worktree {0}；请在项目列表中选择"
+  ja: "{1} に Worktree {0} を作成しました。プロジェクトで選択してください"
+"Restored {count} reviewed unstaged tracked file(s); index and untracked files kept":
+  en: "Restored {count} reviewed unstaged tracked file(s); index and untracked files kept"
+  zh-TW: "已還原 {count} 個確認過的未暫存檔案；索引和未追蹤檔案保留不變"
+  zh-CN: "已还原 {count} 个确认过的未暂存文件；索引和未跟踪文件保留不变"
+  ja: "確認済みの未ステージファイル {count} 個を復元しました。インデックスと未追跡ファイルは保持されています"
+"Committed {0} reviewed staged files as {1}":
+  en: "Committed {0} reviewed staged files as {1}"
+  zh-TW: "已將 {0} 個確認過的暫存檔案提交為 {1}"
+  zh-CN: "已将 {0} 个确认过的暂存文件提交为 {1}"
+  ja: "確認済みのステージファイル {0} 個を {1} としてコミットしました"
+"Created archive {0} from commit {1}":
+  en: "Created archive {0} from commit {1}"
+  zh-TW: "已從提交 {1} 建立封存檔 {0}"
+  zh-CN: "已从提交 {1} 创建归档 {0}"
+  ja: "コミット {1} からアーカイブ {0} を作成しました"
+"Merged {0} into {1} with {2} chosen file side(s) ({3})":
+  en: "Merged {0} into {1} with {2} chosen file side(s) ({3})"
+  zh-TW: "已將 {0} 合併到 {1}，採用 {2} 個檔案的選擇（{3}）"
+  zh-CN: "已将 {0} 合并到 {1}，采用 {2} 个文件的选择（{3}）"
+  ja: "{0} を {1} にマージしました。{2} 個のファイルで選択した側を採用 ({3})"
+"Saved tracked changes to stash {0} (untracked files kept)":
+  en: "Saved tracked changes to stash {0} (untracked files kept)"
+  zh-TW: "已將追蹤中的變更存到儲藏 {0}（保留未追蹤檔案）"
+  zh-CN: "已将追踪中的更改存到储藏 {0}（保留未跟踪文件）"
+  ja: "追跡中の変更をスタッシュ {0} に保存しました (未追跡ファイルは保持)"
+"{branch} already up-to-date with {remote}":
+  en: "{branch} already up-to-date with {remote}"
+  zh-TW: "{branch} 已與 {remote} 同步"
+  zh-CN: "{branch} 已与 {remote} 同步"
+  ja: "{branch} はすでに {remote} と同期しています"
+"Amended local HEAD {0} to {1}; upstream unchanged":
+  en: "Amended local HEAD {0} to {1}; upstream unchanged"
+  zh-TW: "已將本機 HEAD {0} 修改為 {1}；上游沒有變更"
+  zh-CN: "已将本地 HEAD {0} 修改为 {1}；上游没有更改"
+  ja: "ローカル HEAD {0} を {1} に修正しました。上流は変更されていません"
+"{operation} succeeded on {0} as {1} ({2} file(s))":
+  en: "{operation} succeeded on {0} as {1} ({2} file(s))"
+  zh-TW: "已在 {0} 完成{operation}，提交為 {1}（{2} 個檔案）"
+  zh-CN: "已在 {0} 完成{operation}，提交为 {1}（{2} 个文件）"
+  ja: "{0} で{operation}が成功しました: {1} ({2} ファイル)"
+"Created {kind} '{name}' at {0} without checkout":
+  en: "Created {kind} '{name}' at {0} without checkout"
+  zh-TW: "已在 {0} 建立{kind}「{name}」，沒有簽出"
+  zh-CN: "已在 {0} 创建{kind}“{name}”，没有检出"
+  ja: "{0} に{kind}「{name}」を作成しました (チェックアウトなし)"
+"Deleted merged inactive local branch {name}; worktrees and remote branches unchanged":
+  en: "Deleted merged inactive local branch {name}; worktrees and remote branches unchanged"
+  zh-TW: "已刪除已合併且未使用的本機分支 {name}；Worktree 和遠端分支沒有變更"
+  zh-CN: "已删除已合并且未使用的本地分支 {name}；Worktree 和远程分支没有更改"
+  ja: "マージ済みで未使用のローカルブランチ {name} を削除しました。Worktree とリモートブランチは変更されていません"
+"Fast-forwarded {name} to {source} ({0})":
+  en: "Fast-forwarded {name} to {source} ({0})"
+  zh-TW: "已將 {name} 快轉到 {source}（{0}）"
+  zh-CN: "已将 {name} 快进到 {source}（{0}）"
+  ja: "{name} を {source} に早送りしました ({0})"
+"{current_name} already contains {source}":
+  en: "{current_name} already contains {source}"
+  zh-TW: "{current_name} 已包含 {source}"
+  zh-CN: "{current_name} 已包含 {source}"
+  ja: "{current_name} にはすでに {source} が含まれています"
+"Merged {source} into {current_name} ({0})":
+  en: "Merged {source} into {current_name} ({0})"
+  zh-TW: "已將 {source} 合併到 {current_name}（{0}）"
+  zh-CN: "已将 {source} 合并到 {current_name}（{0}）"
+  ja: "{source} を {current_name} にマージしました ({0})"
+"{what} was aborted because of conflicts.":
+  en: "{what} was aborted because of conflicts."
+  zh-TW: "因為有衝突，已中止 {what}。"
+  zh-CN: "因为有冲突，已中止 {what}。"
+  ja: "競合が発生したため {what} を中止しました。"
+"Rebased {0} onto {1} ({2} local commit(s)); original tip kept in {3}":
+  en: "Rebased {0} onto {1} ({2} local commit(s)); original tip kept in {3}"
+  zh-TW: "已將 {0} 重定基底到 {1}（{2} 個本機提交）；原本的位置保留在 {3}"
+  zh-CN: "已将 {0} 变基到 {1}（{2} 个本地提交）；原本的位置保留在 {3}"
+  ja: "{0} を {1} にリベースしました (ローカルコミット {2} 件)。元の位置は {3} に保持されています"
+"Soft reset {0} from {1} to {2}; index and worktree untouched (reflog available)":
+  en: "Soft reset {0} from {1} to {2}; index and worktree untouched (reflog available)"
+  zh-TW: "已將 {0} 從 {1} 軟重設到 {2}；索引和工作檔案沒有變更（可用 reflog 復原）"
+  zh-CN: "已将 {0} 从 {1} 软重置到 {2}；索引和工作文件没有更改（可用 reflog 恢复）"
+  ja: "{0} を {1} から {2} へソフトリセットしました。インデックスと作業ツリーは変更されていません (reflog 利用可)"
+"Mixed Reset {0} from {1} to {2}; Index updated and working files preserved. Backup: {3}":
+  en: "Mixed Reset {0} from {1} to {2}; Index updated and working files preserved. Backup: {3}"
+  zh-TW: "已將 {0} 從 {1} 混合重設到 {2}；索引已更新，工作檔案保留不變。備份：{3}"
+  zh-CN: "已将 {0} 从 {1} 混合重置到 {2}；索引已更新，工作文件保留不变。备份：{3}"
+  ja: "{0} を {1} から {2} へミックスリセットしました。インデックスを更新し、作業ファイルは保持されています。バックアップ: {3}"
+"Applied stash {0}; original retained and index restored":
+  en: "Applied stash {0}; original retained and index restored"
+  zh-TW: "已套用儲藏 {0}；保留原本的儲藏並還原索引"
+  zh-CN: "已应用储藏 {0}；保留原本的储藏并还原索引"
+  ja: "スタッシュ {0} を適用しました。元のスタッシュは保持し、インデックスを復元しました"
+"Restored and popped stash {0}":
+  en: "Restored and popped stash {0}"
+  zh-TW: "已還原並移除儲藏 {0}"
+  zh-CN: "已还原并移除储藏 {0}"
+  ja: "スタッシュ {0} を復元して削除しました"
+"Applied stash {0}, but removal could not be confirmed: {error}. Refresh before further actions; do not apply again.":
+  en: "Applied stash {0}, but removal could not be confirmed: {error}. Refresh before further actions; do not apply again."
+  zh-TW: "已套用儲藏 {0}，但無法確認是否已移除：{error}。請先重新整理，不要再次套用。"
+  zh-CN: "已应用储藏 {0}，但无法确认是否已移除：{error}。请先刷新，不要再次应用。"
+  ja: "スタッシュ {0} を適用しましたが、削除を確認できません: {error}。続行する前に更新し、再度適用しないでください。"
+"Cannot refresh Explorer: {error}":
+  en: "Cannot refresh Explorer: {error}"
+  zh-TW: "無法重新整理檔案總管：{error}"
+  zh-CN: "无法刷新资源管理器：{error}"
+  ja: "エクスプローラーを更新できません: {error}"
+"Cannot preview: {error}":
+  en: "Cannot preview: {error}"
+  zh-TW: "無法預覽：{error}"
+  zh-CN: "无法预览：{error}"
+  ja: "プレビューできません: {error}"
+"Cannot preview {title}: {error}":
+  en: "Cannot preview {title}: {error}"
+  zh-TW: "無法預覽 {title}：{error}"
+  zh-CN: "无法预览 {title}：{error}"
+  ja: "{title} をプレビューできません: {error}"
+"Preview limit reached ({MAX_TABS}). Close a tab first":
+  en: "Preview limit reached ({MAX_TABS}). Close a tab first"
+  zh-TW: "已達預覽上限（{MAX_TABS}）。請先關閉一個分頁"
+  zh-CN: "已达预览上限（{MAX_TABS}）。请先关闭一个标签页"
+  ja: "プレビューの上限 ({MAX_TABS}) に達しました。先にタブを閉じてください"
+"Previewing {title} (read-only; double-click to edit)":
+  en: "Previewing {title} (read-only; double-click to edit)"
+  zh-TW: "正在預覽 {title}（唯讀，按兩下即可編輯）"
+  zh-CN: "正在预览 {title}（只读，按两下即可编辑）"
+  ja: "{title} をプレビュー中 (読み取り専用。ダブルクリックで編集)"
+"Unable to open: {error}":
+  en: "Unable to open: {error}"
+  zh-TW: "無法開啟：{error}"
+  zh-CN: "无法打开：{error}"
+  ja: "開けません: {error}"
+"Cannot browse folder: {error}":
+  en: "Cannot browse folder: {error}"
+  zh-TW: "無法瀏覽資料夾：{error}"
+  zh-CN: "无法浏览文件夹：{error}"
+  ja: "フォルダーを参照できません: {error}"
+"Opened {title} (read-only)":
+  en: "Opened {title} (read-only)"
+  zh-TW: "已開啟 {title}（唯讀）"
+  zh-CN: "已打开 {title}（只读）"
+  ja: "{title} を開きました (読み取り専用)"
+"Previewing {title} (read-only)":
+  en: "Previewing {title} (read-only)"
+  zh-TW: "正在預覽 {title}（唯讀）"
+  zh-CN: "正在预览 {title}（只读）"
+  ja: "{title} をプレビュー中 (読み取り専用)"
+"Viewing {0} (read-only)":
+  en: "Viewing {0} (read-only)"
+  zh-TW: "正在檢視 {0}（唯讀）"
+  zh-CN: "正在查看 {0}（只读）"
+  ja: "{0} を表示中 (読み取り専用)"
+"Closed {0}":
+  en: "Closed {0}"
+  zh-TW: "已關閉 {0}"
+  zh-CN: "已关闭 {0}"
+  ja: "{0} を閉じました"
+"Reloaded {0}":
+  en: "Reloaded {0}"
+  zh-TW: "已重新載入 {0}"
+  zh-CN: "已重新加载 {0}"
+  ja: "{0} を再読み込みしました"
+"Cannot reload preview: {error}":
+  en: "Cannot reload preview: {error}"
+  zh-TW: "無法重新載入預覽：{error}"
+  zh-CN: "无法重新加载预览：{error}"
+  ja: "プレビューを再読み込みできません: {error}"
+"GPUI preview {version}":
+  en: "GPUI preview {version}"
+  zh-TW: "GPUI 預覽版 {version}"
+  zh-CN: "GPUI 预览版 {version}"
+  ja: "GPUI プレビュー版 {version}"
+"GPUI final-link build {version}":
+  en: "GPUI final-link build {version}"
+  zh-TW: "GPUI 半編譯版 {version}"
+  zh-CN: "GPUI 半编译版 {version}"
+  ja: "GPUI Final-Link ビルド {version}"
+"GPUI development build ({0})":
+  en: "GPUI development build ({0})"
+  zh-TW: "GPUI 開發版（{0}）"
+  zh-CN: "GPUI 开发版（{0}）"
+  ja: "GPUI 開発ビルド ({0})"
+"Runtime Host: online · {active_sessions} active terminal(s)":
+  en: "Runtime Host: online · {active_sessions} active terminal(s)"
+  zh-TW: "Runtime Host：已連線 · {active_sessions} 個使用中的終端機"
+  zh-CN: "Runtime Host：已连接 · {active_sessions} 个使用中的终端"
+  ja: "Runtime Host: オンライン · アクティブなターミナル {active_sessions} 個"
+"Restored {count} read-only preview tab(s)":
+  en: "Restored {count} read-only preview tab(s)"
+  zh-TW: "已還原 {count} 個唯讀預覽分頁"
+  zh-CN: "已还原 {count} 个只读预览标签页"
+  ja: "読み取り専用プレビュータブ {count} 個を復元しました"
+"Created and switched to local branch {name}":
+  en: "Created and switched to local branch {name}"
+  zh-TW: "已建立並切換到本機分支 {name}"
+  zh-CN: "已创建并切换到本地分支 {name}"
+  ja: "ローカルブランチ {name} を作成して切り替えました"
+"{0} existing terminal(s) · all workspaces":
+  en: "{0} existing terminal(s) · all workspaces"
+  zh-TW: "{0} 個現有終端機 · 所有工作區"
+  zh-CN: "{0} 个现有终端 · 所有工作区"
+  ja: "既存のターミナル {0} 個 · すべてのワークスペース"
+"Terminal preview limit reached ({MAX_OPEN_TABS})":
+  en: "Terminal preview limit reached ({MAX_OPEN_TABS})"
+  zh-TW: "已達終端機預覽上限（{MAX_OPEN_TABS}）"
+  zh-CN: "已达终端预览上限（{MAX_OPEN_TABS}）"
+  ja: "ターミナルプレビューの上限 ({MAX_OPEN_TABS}) に達しました"
+"{state_label} · {0}\nHost session: {1} · Workspace: {2} · Tab: {3}":
+  en: "{state_label} · {0}\nHost session: {1} · Workspace: {2} · Tab: {3}"
+  zh-TW: "{state_label} · {0}\nHost 工作階段：{1} · 工作區：{2} · 分頁：{3}"
+  zh-CN: "{state_label} · {0}\nHost 会话：{1} · 工作区：{2} · 标签页：{3}"
+  ja: "{state_label} · {0}\nHost セッション: {1} · ワークスペース: {2} · タブ: {3}"
+"{0} · {1} · immutable Git blob {2}":
+  en: "{0} · {1} · immutable Git blob {2}"
+  zh-TW: "{0} · {1} · 不可變的 Git blob {2}"
+  zh-CN: "{0} · {1} · 不可变的 Git blob {2}"
+  ja: "{0} · {1} · 不変の Git blob {2}"
+"Sign in with the local account created by your server administrator.\nServer: {origin}":
+  en: "Sign in with the local account created by your server administrator.\nServer: {origin}"
+  zh-TW: "請使用伺服器管理員建立的本機帳號登入。\n伺服器：{origin}"
+  zh-CN: "请使用服务器管理员创建的本地账号登录。\n服务器：{origin}"
+  ja: "サーバー管理者が作成したローカルアカウントでサインインしてください。\nサーバー: {origin}"
+"PR #{0} checks failed":
+  en: "PR #{0} checks failed"
+  zh-TW: "PR #{0} 的檢查失敗"
+  zh-CN: "PR #{0} 的检查失败"
+  ja: "PR #{0} のチェックに失敗しました"
+"{0} from {source}":
+  en: "{0} from {source}"
+  zh-TW: "{0}，來自 {source}"
+  zh-CN: "{0}，来自 {source}"
+  ja: "{source} の {0}"
+"Classic Host refused clean Worktree removal: {reason}":
+  en: "Classic Host refused clean Worktree removal: {reason}"
+  zh-TW: "Host 拒絕移除 Worktree：{reason}"
+  zh-CN: "Host 拒绝移除 Worktree：{reason}"
+  ja: "Host が Worktree の削除を拒否しました: {reason}"
+"Workspace branch does not match registered worktree: expected {expected_branch}, found {0}":
+  en: "Workspace branch does not match registered worktree: expected {expected_branch}, found {0}"
+  zh-TW: "工作區分支與登錄的 Worktree 不符：應為 {expected_branch}，實際為 {0}"
+  zh-CN: "工作区分支与注册的 Worktree 不符：应为 {expected_branch}，实际为 {0}"
+  ja: "ワークスペースのブランチが登録済みの Worktree と一致しません: 想定 {expected_branch}、実際 {0}"
+"Git Worktree cleanup refused: {0}":
+  en: "Git Worktree cleanup refused: {0}"
+  zh-TW: "Git 拒絕清理 Worktree：{0}"
+  zh-CN: "Git 拒绝清理 Worktree：{0}"
+  ja: "Git が Worktree の削除を拒否しました: {0}"

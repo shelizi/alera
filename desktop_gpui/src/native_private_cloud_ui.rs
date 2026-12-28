@@ -130,7 +130,7 @@ impl Workbench {
         let Some(origin) = snapshot["activeOrigin"].as_str().map(str::to_owned) else {
             return;
         };
-        match credentials::prompt(window, &origin) {
+        match credentials::prompt(self.settings_menu_locale, window, &origin) {
             Ok(Some(credentials)) => self.run_private_cloud(
                 CloudAction::SignInLocal {
                     origin,
@@ -548,7 +548,7 @@ impl Workbench {
                 div()
                     .text_xs()
                     .text_color(rgb(MUTED))
-                    .child(tr(locale, &state.message)),
+                    .child(tr_message(locale, &state.message)),
             )
             .into_any_element()
     }
@@ -738,7 +738,7 @@ impl Workbench {
             );
         }
         panel.child(div().text_xs().text_color(rgb(MUTED)).child(tr(locale, "Approve runtime and mobile keys with the private server administrator. Push delivery and public MCP are disabled.")))
-            .child(div().text_xs().text_color(rgb(MUTED)).child(tr(locale, &self.private_cloud_status)))
+            .child(div().text_xs().text_color(rgb(MUTED)).child(tr_message(locale, &self.private_cloud_status)))
             .into_any_element()
     }
 }

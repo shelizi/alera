@@ -117,6 +117,7 @@ mod native_private_cloud_ui;
 mod native_shared_settings_ui;
 #[cfg(windows)]
 mod native_tray;
+mod native_ui_language;
 #[cfg(windows)]
 mod native_document_preview_ui;
 mod native_text_references;
@@ -230,7 +231,8 @@ use alera_gpui_desktop::mcp_ui_bridge::{
 };
 use alera_gpui_desktop::mcp_workspace_creation::HostManagedWorkspaceRequest;
 use alera_gpui_desktop::model::WorkbenchModel;
-use alera_gpui_desktop::native_i18n::{tr, UiLocale};
+use alera_gpui_desktop::native_i18n::{tr, tr_message, UiLocale};
+use native_ui_language::ui_locale;
 use alera_gpui_desktop::native_modal::NativeModalSize;
 use alera_gpui_desktop::native_settings::{
     NativeSettings, NativeSettingsStore, NativeSidebarLayout,
@@ -1764,7 +1766,7 @@ impl Workbench {
                 .ok_text(tr(locale, "Open with Default Application"))
                 .description(div().min_w_0().flex().flex_col().gap_2()
                     .child(div().text_sm().font_weight(gpui::FontWeight::SEMIBOLD).child(name.clone()))
-                    .child(div().text_xs().text_color(rgb(MUTED)).child(reason.clone())))
+                    .child(div().text_xs().text_color(rgb(MUTED)).child(tr_message(locale, &reason))))
                 .on_ok(move |_, _, cx| {
                     let _ = owner.update(cx, |view, cx| {
                         if view.workspace_generation == generation {
@@ -6423,7 +6425,7 @@ impl Workbench {
         if self.worktree_delete_pending.as_deref() != Some(target.as_path()) {
             self.worktree_delete_pending = Some(target);
             self.model.set_status(
-                "Click Remove again to close only this Worktree's sessions and remove its clean checkout. The branch is kept.",
+                "Removing this Worktree closes its terminals and Agents and permanently deletes its folder, including files ignored by Git. The branch and its commits are kept. A folder with uncommitted changes is not deleted. Choose Remove again to confirm.",
             );
             cx.notify();
             return;
@@ -6520,7 +6522,7 @@ impl Workbench {
                     Ok(()) => {
                         view.explorer_warm_cache.forget(&completed_target);
                         if view.workspace_generation == generation {
-                            view.model.set_status("Clean managed Worktree removed (Git branch kept)");
+                            view.model.set_status("Worktree folder removed; its branch is kept");
                         }
                         view.refresh_worktrees(cx);
                         view.refresh_project_tree(cx);
@@ -7021,6 +7023,7 @@ impl Workbench {
     }
 
     fn pick_workspace(&mut self, cx: &mut Context<Self>) {
+        let locale = self.settings_menu_locale;
         if self.picking_workspace {
             return;
         }
@@ -7030,7 +7033,7 @@ impl Workbench {
             files: false,
             directories: true,
             multiple: false,
-            prompt: Some("Open Alera workspace".into()),
+            prompt: Some(tr(locale, "Open Alera workspace").into()),
         });
         cx.spawn(async move |view, cx| {
             let result = selection.await;
@@ -11534,6 +11537,7 @@ impl Workbench {
             || !ids.iter().all(|id|self.mixed_tab_is_current(id,cx)){
             self.terminals.status="Close review expired; retry from the current tabs".into();cx.notify();return;
         }
+        let locale=self.settings_menu_locale;
         let mut warnings=Vec::new();
         for (target,report) in reports{
             let active=self.terminals.sessions.iter().any(|session|session.running
@@ -11548,11 +11552,10 @@ impl Workbench {
                     TerminalCloseInspection::Unknown=>Some("Running processes could not be verified".into()),
                 }
             };
-            if let Some(description)=description{warnings.push(format!("{}: {description}",target.handle));}
+            if let Some(description)=description{warnings.push(format!("{}: {}",target.handle,tr_message(locale,&description)));}
         }
         if warnings.is_empty(){self.close_reviewed_tabs(&ids,&confirmed,cx);return;}
         let owner=cx.entity().downgrade();
-        let locale=self.settings_menu_locale;
         self.terminals.status="Waiting for busy terminal close confirmation".into();
         window.open_alert_dialog(cx,move|dialog,_,_|{
             let owner=owner.clone();
@@ -11561,9 +11564,9 @@ impl Workbench {
             dialog.title(tr(locale,"Close Busy Terminals?")).width(px(480.)).confirm()
                 .ok_text(tr(locale,"Stop And Close"))
                 .description(div().flex().flex_col().gap_2()
-                    .child(format!("Closing {} selected tab(s) will terminate their terminal sessions. Stop and close?",ids.len()))
+                    .child(tr_message(locale, &format!("Closing {} selected tab(s) will terminate their terminal sessions. Stop and close?",ids.len())))
                     .children(warnings.iter().take(12).cloned().map(|warning|div().text_sm().child(warning)))
-                    .children((warnings.len()>12).then(||div().text_sm().child(format!("{} more busy or unverified terminal(s)",warnings.len()-12)))))
+                    .children((warnings.len()>12).then(||div().text_sm().child(tr_message(locale, &format!("{} more busy or unverified terminal(s)",warnings.len()-12))))))
                 .on_ok(move|_,_,cx|{
                     let _=owner.update(cx,|view,cx|view.close_reviewed_tabs(&ids,&confirmed,cx));
                     true
@@ -12284,7 +12287,7 @@ impl Workbench {
             .drain(&enabled_sessions, now_ms, policy);
         if !notices.is_empty() {
             #[cfg(windows)]
-            if let Err(error) = self.agent_windows_toast.show(&notices) {
+            if let Err(error) = self.agent_windows_toast.show(self.settings_menu_locale, &notices) {
                 // Do not report a toast as delivered when Windows rejects
                 // Native AUMID registration/notification permission.
                 self.agent_status = format!("Windows Agent notice unavailable: {error}");
@@ -13108,6 +13111,7 @@ impl Workbench {
 
 impl Render for Workbench {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let locale = crate::native_ui_language::ui_locale(cx);
         #[cfg(all(feature = "workbench-graph-smoke", debug_assertions))]
         let _render_timer = native_render_metrics::timer(native_render_metrics::Cost::WorkbenchRender);
         self.watch_management_windows(window, cx);
@@ -13374,11 +13378,11 @@ impl Render for Workbench {
             .selected_path()
             .and_then(|path| path.file_name())
             .map(|name| name.to_string_lossy().to_string())
-            .unwrap_or_else(|| "Welcome".into());
+            .unwrap_or_else(|| tr(self.settings_menu_locale, "Welcome"));
         let content = if self.model.selected_path().is_some() {
             self.model.content().to_owned()
         } else {
-            "Select a text file from Explorer on the right to preview or edit it.\n\nThis GPUI preview keeps project management on the left, Terminal in the center, and Explorer/Git on the right. Full terminal PTY ownership stays with Alera Runtime Host.".into()
+            tr(self.settings_menu_locale, "Select a text file from Explorer on the right to preview or edit it.\n\nThis GPUI preview keeps project management on the left, Terminal in the center, and Explorer/Git on the right. Full terminal PTY ownership stays with Alera Runtime Host.")
         };
 
         let explorer_filter_query = self
@@ -13985,7 +13989,7 @@ impl Render for Workbench {
                                     // Classic uses compact, tooltip-backed icon tabs,
                                     // not a large segmented Explorer/Git text control.
                                     .child(icon_button(
-                                        "right-sidebar-explorer", UiIcon::Files, "Explorer",
+                                        "right-sidebar-explorer", UiIcon::Files, tr(locale, "Explorer"),
                                         self.right_sidebar_view == RightSidebarView::Explorer,
                                     ).on_click(cx.listener(|view, _, _, cx| {
                                         view.right_sidebar_view = RightSidebarView::Explorer;
@@ -13993,19 +13997,19 @@ impl Render for Workbench {
                                         cx.notify();
                                     })))
                                     .child(icon_button(
-                                        "right-sidebar-search", UiIcon::Search, "Search",
+                                        "right-sidebar-search", UiIcon::Search, tr(locale, "Search"),
                                         self.right_sidebar_view == RightSidebarView::Search,
                                     ).on_click(cx.listener(|view, _, window, cx| {
                                         view.open_content_search_panel(window, cx);
                                     })))
                                     .child(icon_button(
-                                        "right-sidebar-references", UiIcon::List, "References (textual)",
+                                        "right-sidebar-references", UiIcon::List, tr(locale, "References (textual)"),
                                         self.right_sidebar_view == RightSidebarView::References,
                                     ).on_click(cx.listener(|view, _, _, cx| {
                                         view.open_references_panel(cx);
                                     })))
                                     .child(icon_button(
-                                        "right-sidebar-git", UiIcon::Branch, "Source Control",
+                                        "right-sidebar-git", UiIcon::Branch, tr(locale, "Source Control"),
                                         self.right_sidebar_view == RightSidebarView::Git,
                                     ).on_click(cx.listener(|view, _, _, cx| {
                                         view.explorer_context_menu = None;
@@ -14020,14 +14024,14 @@ impl Render for Workbench {
                                         view.open_pull_requests_panel(cx);
                                     })))
                                     .child(icon_button(
-                                        "right-sidebar-agent-context", UiIcon::Bot, "Agent Context",
+                                        "right-sidebar-agent-context", UiIcon::Bot, tr(locale, "Agent Context"),
                                         self.right_sidebar_view == RightSidebarView::AgentContext,
                                     ).on_click(cx.listener(|view, _, _, cx| {
                                         view.open_agent_context_panel(cx);
                                     })))
                                     .child(div().flex_1())
                                     .child(icon_button(
-                                        "right-sidebar-collapse", UiIcon::ChevronsRight, "Collapse panel", false,
+                                        "right-sidebar-collapse", UiIcon::ChevronsRight, tr(locale, "Collapse panel"), false,
                                     ).on_click(cx.listener(|this, _, _, cx| {
                                         this.right_sidebar_visible = false;
                                         this.save_sidebar_layout(cx);
@@ -14084,7 +14088,7 @@ impl Render for Workbench {
                                         .font_weight(gpui::FontWeight::MEDIUM)
                                         .child(workspace_root.file_name()
                                             .map(|name| name.to_string_lossy().to_string())
-                                            .unwrap_or_else(|| "Explorer".to_string())))
+                                            .unwrap_or_else(|| tr(locale, "Explorer"))))
                                     .child(
                                         div()
                                             .flex()
@@ -14302,25 +14306,25 @@ impl Render for Workbench {
                                                 .text_xs()
                                                 .font_weight(gpui::FontWeight::SEMIBOLD)
                                                 .child(match &reference_symbol {
-                                                    Some(symbol) => format!("TEXT REFERENCES · {symbol}"),
-                                                    None => "TEXT REFERENCES".into(),
+                                                    Some(symbol) => tr_message(locale, &format!("TEXT REFERENCES · {symbol}")),
+                                                    None => tr(locale, "TEXT REFERENCES").into(),
                                                 }))
                                             .child(icon_button(
                                                 "references-run", UiIcon::Search,
-                                                "Find References at Editor cursor (Shift+F12)", references_loading,
+                                                tr(locale, "Find References at Editor cursor (Shift+F12)"), references_loading,
                                             ).on_click(cx.listener(|this, _, window, cx| {
                                                 this.run_language_navigation(alera_gpui_desktop::native_language_server::NavigationKind::References, window, cx);
                                             })))
                                             .child(icon_button(
-                                                "references-clear", UiIcon::Close, "Clear References", false,
+                                                "references-clear", UiIcon::Close, tr(locale, "Clear References"), false,
                                             ).on_click(cx.listener(|this, _, _, cx| {
                                                 this.clear_text_references(cx);
                                             }))),
                                     )
                                     .child(div().px_3().py_2().text_xs().text_color(rgb(MUTED))
-                                        .child("Textual word matches, not language-server references. Saved files only."))
+                                        .child(tr(locale, "Textual word matches, not language-server references. Saved files only.")))
                                     .child(div().px_3().py_2().text_xs().text_color(rgb(MUTED))
-                                        .child(reference_status))
+                                        .child(tr_message(locale, &reference_status)))
                                     .child(
                                         {
                                             use alera_gpui_desktop::worktree_content_search::{
@@ -14496,7 +14500,7 @@ impl Render for Workbench {
                             .when(git_branch_compare_loading || git_branch_compare.is_some(), |sidebar| {
                                 sidebar.child(div().id("git-sidebar-explicit-comparison").flex().flex_col().max_h(px(180.)).overflow_y_scroll()
                                     .when(git_branch_compare_loading, |panel| panel.child(
-                                        div().text_xs().text_color(rgb(MUTED)).child("Comparing branch files…")
+                                        div().text_xs().text_color(rgb(MUTED)).child(tr(locale, "Comparing branch files…"))
                                     ))
                                     .when_some(git_branch_compare, |panel, comparison| {
                                         let target = comparison.selected_branch.clone();
@@ -14512,7 +14516,7 @@ impl Render for Workbench {
                                                 .child(div().flex_1().min_w_0().text_xs()
                                                     .text_color(rgb(TEXT)).child(comparison.title()))
                                                 .child(icon_button("git-compare-flip", UiIcon::History,
-                                                    "Reverse comparison direction (merge-base to other branch)", false)
+                                                    tr(locale, "Reverse comparison direction (merge-base to other branch)"), false)
                                                     .on_click(cx.listener(move |this, _, _, cx| {
                                                         if !this.comparison_snapshot_is_current(generation, &reverse_snapshot, false) { return; }
                                                         let next = if reverse {
@@ -14545,22 +14549,22 @@ impl Render for Workbench {
                             .border_l_1()
                             .border_color(rgb(BORDER))
                             .child(div().h(px(8.0)))
-                            .child(icon_button("right-rail-explorer", UiIcon::Files, "Explorer", false)
+                            .child(icon_button("right-rail-explorer", UiIcon::Files, tr(locale, "Explorer"), false)
                                 .on_click(cx.listener(|this, _, _, cx| {
                                     this.right_sidebar_view = RightSidebarView::Explorer;
                                     this.right_sidebar_visible = true;
                                     this.save_sidebar_layout(cx);
                                     cx.notify();
                                 })))
-                            .child(icon_button("right-rail-search", UiIcon::Search, "Search", false)
+                            .child(icon_button("right-rail-search", UiIcon::Search, tr(locale, "Search"), false)
                                 .on_click(cx.listener(|this, _, window, cx| {
                                     this.open_content_search_panel(window, cx);
                                 })))
-                            .child(icon_button("right-rail-references", UiIcon::List, "References", false)
+                            .child(icon_button("right-rail-references", UiIcon::List, tr(locale, "References"), false)
                                 .on_click(cx.listener(|this, _, _, cx| {
                                     this.open_references_panel(cx);
                                 })))
-                            .child(icon_button("right-rail-git", UiIcon::Branch, "Source Control", false)
+                            .child(icon_button("right-rail-git", UiIcon::Branch, tr(locale, "Source Control"), false)
                                 .on_click(cx.listener(|this, _, _, cx| {
                                     this.right_sidebar_view = RightSidebarView::Git;
                                     this.explorer_context_menu = None;
@@ -14572,12 +14576,12 @@ impl Render for Workbench {
                                 .on_click(cx.listener(|this, _, _, cx| {
                                     this.open_pull_requests_panel(cx);
                                 })))
-                            .child(icon_button("right-rail-agents", UiIcon::Bot, "Agent Context", self.right_sidebar_view == RightSidebarView::AgentContext)
+                            .child(icon_button("right-rail-agents", UiIcon::Bot, tr(locale, "Agent Context"), self.right_sidebar_view == RightSidebarView::AgentContext)
                                 .on_click(cx.listener(|this, _, _, cx| {
                                     this.open_agent_context_panel(cx);
                                 })))
                             .child(div().flex_1())
-                            .child(icon_button("right-rail-expand", UiIcon::ChevronsLeft, "Expand panel", false)
+                            .child(icon_button("right-rail-expand", UiIcon::ChevronsLeft, tr(locale, "Expand panel"), false)
                                 .on_click(cx.listener(|this, _, _, cx| {
                                     this.right_sidebar_visible = true;
                                     this.save_sidebar_layout(cx);
@@ -14640,11 +14644,11 @@ impl Render for Workbench {
                                         .border_color(rgb(BORDER))
                                         .children(self.chat_tabs(cx))
                                         .child(icon(UiIcon::List, 14.0, TEXT))
-                                        .child(div().text_sm().font_weight(gpui::FontWeight::SEMIBOLD).child("Dashboard"))
+                                        .child(div().text_sm().font_weight(gpui::FontWeight::SEMIBOLD).child(tr(locale, "Dashboard")))
                                         .child(div().flex_1())
                                         .child(
                                             native_components::compact_action(
-                                                "global-agent-return-workspace", "← Workspace", true,
+                                                "global-agent-return-workspace", tr(locale, "← Workspace"), true,
                                             )
                                                 .on_click(cx.listener(|view, _, _, cx| {
                                                     view.return_from_agent_dashboard(cx);
@@ -15271,9 +15275,9 @@ impl Render for Workbench {
                                         .child(div().px_4().py_2().bg(rgb(PANEL))
                                             .flex().items_center().gap_2()
                                             .child(div().flex_1().min_w_0().text_xs().text_color(rgb(TEXT))
-                                                .child(format!("Read-only Git original · {}", original.description())))
+                                                .child(tr_message(locale, &format!("Read-only Git original · {}", original.description()))))
                                             .child(icon_button("git-original-copy-scratch", UiIcon::NewFile,
-                                                "Copy this Git revision into a new editable scratch tab", false)
+                                                tr(locale, "Copy this Git revision into a new editable scratch tab"), false)
                                                 .on_click(cx.listener(|this, _, _, cx| {
                                                     this.copy_git_original_to_scratch(cx);
                                                 }))))
@@ -16152,7 +16156,7 @@ fn main() {
                         .detach();
                         let git_graph_search_input = cx.new(|cx| {
                             QuickOpenInput::with_placeholder(
-                                "Search Graph · author:, sha:, message:, branch:, tag:",
+                                "Search Commits",
                                 cx,
                             )
                         });
@@ -16166,7 +16170,7 @@ fn main() {
                         })
                         .detach();
                         let git_branch_picker_input = cx.new(|cx| {
-                            QuickOpenInput::with_placeholder("Filter local or remote branches…", cx)
+                            QuickOpenInput::with_placeholder("Search Branches...", cx)
                         });
                         cx.observe(&git_branch_picker_input, |_: &mut Workbench, _, cx| cx.notify())
                             .detach();
@@ -16902,7 +16906,7 @@ fn main() {
                         };
                         workbench.install_content_search_observers(cx);
                         if !graph_smoke {
-                            workbench.localize_input_placeholders(cx);
+                            workbench.install_ui_language(cx);
                             workbench.restore_scratch_tabs(cx);
                             workbench.load_terminal_layout();
                             workbench.load_mixed_pane_layout(cx);

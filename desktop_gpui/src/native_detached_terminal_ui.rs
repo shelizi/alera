@@ -1285,7 +1285,7 @@ impl Render for DetachedTerminalView {
                     .flex_shrink_0()
                     .bg(rgb(TOOLBAR))
                     .child(div().flex_1().min_w_0().truncate().text_sm().child(title))
-                    .child(div().text_xs().text_color(rgb(MUTED)).child(status))
+                    .child(div().text_xs().text_color(rgb(MUTED)).child(tr_message(locale, &status)))
                     .child(
                         native_components::action_button(
                             "detached-copy-screen",

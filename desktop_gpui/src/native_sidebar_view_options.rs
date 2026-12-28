@@ -375,6 +375,7 @@ impl Workbench {
     }
 
     fn render_sidebar_view_options(&self, cx: &mut Context<Self>) -> gpui::AnyElement {
+        let locale = self.settings_menu_locale;
         let prefs = &self.sidebar_view_options;
         let mut body = div()
             .flex()
@@ -441,7 +442,7 @@ impl Workbench {
                     ]
                     .into_iter()
                     .map(|(kind, label)| {
-                        action_button(label, label, prefs.primary_only == kind, false).on_click(
+                        action_button(label, tr(locale, label), prefs.primary_only == kind, false).on_click(
                             cx.listener(move |view, _, _, cx| {
                                 view.sidebar_view_options.primary_only = kind;
                                 cx.notify();
@@ -453,7 +454,7 @@ impl Workbench {
         body = body.child(
             action_button(
                 "sidebar-active-only",
-                "Active Workspaces Only",
+                tr(locale, "Active Workspaces Only"),
                 prefs.active_only,
                 false,
             )
@@ -477,7 +478,7 @@ impl Workbench {
         );
         if let Some(catalog) = &self.runtime_catalog {
             body = body
-                .child("Projects")
+                .child(tr(locale, "Projects"))
                 .children(catalog.projects.iter().enumerate().map(|(index, project)| {
                     let root = project.root.clone();
                     action_button(
@@ -495,7 +496,7 @@ impl Workbench {
                     }))
                 }));
             body = body
-                .child("Tags")
+                .child(tr(locale, "Tags"))
                 .children(catalog.tags.iter().enumerate().map(|(index, tag)| {
                     let id = tag.id.clone();
                     action_button(
@@ -514,7 +515,7 @@ impl Workbench {
                 }));
         }
         body.child(
-            action_button("sidebar-clear-filters", "Clear Filters", false, false).on_click(
+            action_button("sidebar-clear-filters", tr(locale, "Clear Filters"), false, false).on_click(
                 cx.listener(|view, _, _, cx| {
                     view.sidebar_view_options.clear_filters();
                     cx.notify();

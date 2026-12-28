@@ -285,7 +285,7 @@ impl Workbench {
         let text = |key: &str| plan[key].as_str().unwrap_or("?").to_owned();
         let source = plan["artifactSource"].as_str().map_or_else(
             || text("trust"),
-            |source| format!("{} from {source}", text("trust")),
+            |source| tr_message(self.settings_menu_locale, &format!("{} from {source}", text("trust"))),
         );
         let steps = plan["steps"].as_array().into_iter().flatten().filter_map(Value::as_str);
         let body = div()
@@ -322,7 +322,7 @@ impl Workbench {
         }
         let mut panel = div().flex().flex_col().gap_1();
         if !state.status.is_empty() {
-            panel = panel.child(setting_note(tr(locale, &state.status)));
+            panel = panel.child(setting_note(tr_message(locale, &state.status)));
         }
         if let Some(row) = row {
             let status = bootstrap_label(row["bootstrapStatus"].as_str().unwrap_or_default());
@@ -336,7 +336,7 @@ impl Workbench {
                     div()
                         .text_xs()
                         .text_color(rgb(AGENT_WAITING))
-                        .child(error.to_owned()),
+                        .child(tr_message(locale, &error)),
                 );
             }
         }

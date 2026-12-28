@@ -37,3 +37,11 @@ Do not introduce another persistent settings store or wire inert preview rows to
 - Existing Native Settings controls retain their original handlers, identity checks and durable compare-and-set behavior.
 - Newly added preview rows are visual-only; no new Native settings mutation callbacks.
 - No production merge, push or release is implied by integrating this feature into the GPUI development branch.
+
+## Adding a text
+
+- Add the English text with `zh-TW`, `zh-CN` and `ja` to a file in `desktop_gpui/locales/` (not `ui.yml`, which is generated), and draw it with `tr(locale, "...")`. Use the wording that the Classic app already uses.
+- A finished sentence with a name, count or cause in it, such as a status, is drawn with `tr_message(locale, &text)`. Its pattern belongs in `message_templates.yml`, with the placeholders in braces.
+- A view without a locale of its own takes it from `native_ui_language::ui_locale(cx)`.
+- `native_i18n::source_text_check` reads all sources and fails when a text has no translation or is drawn without `tr`. A name, a unit or another text that must stay as it is goes, with its reason, into `src/native_i18n/untranslated_texts.txt`. The check cannot see a translated text that reaches the screen through a variable without `tr`.
+- The group chat and the management Agent keep their own tables and are left out of the check. Causes reported by the system, Git or the Host stay English.

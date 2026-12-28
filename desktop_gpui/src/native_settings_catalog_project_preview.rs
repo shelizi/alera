@@ -170,7 +170,7 @@ impl Workbench {
                 } else if let Some(error) = &self.project_settings_error {
                     tr(locale, error)
                 } else {
-                    tr(locale, &self.project_settings_save_status)
+                    tr_message(locale, &self.project_settings_save_status)
                 };
                 setting_note(status).into_any_element()
             })

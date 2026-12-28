@@ -165,6 +165,7 @@ pub(super) fn switch_row(
     on_change: impl Fn(&mut Workbench, bool, &mut Context<Workbench>) + 'static,
     cx: &mut Context<Workbench>,
 ) -> gpui::Div {
+    let locale = crate::native_ui_language::ui_locale(cx);
     div()
         .w_full()
         .flex()
@@ -177,7 +178,7 @@ pub(super) fn switch_row(
                 .flex()
                 .flex_col()
                 .gap(px(2.0))
-                .child(div().text_sm().text_color(rgb(TEXT)).child(title))
+                .child(div().text_sm().text_color(rgb(TEXT)).child(tr_message(locale, &title)))
                 .children(description.map(|text| div().text_xs().text_color(rgb(MUTED)).child(text))),
         )
         .child(

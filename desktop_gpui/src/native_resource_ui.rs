@@ -862,13 +862,13 @@ impl Workbench {
                                     .font_family("JetBrains Mono")
                                     .text_size(px(10.0))
                                     .text_color(rgb(MUTED))
-                                    .child(format!(
+                                    .child(tr_message(locale, &format!(
                                         "{share} {} · {} CPU · {} / {}",
                                         t("of RAM"),
                                         sys.cpu_core_count,
                                         memory(sys.used_memory_bytes),
                                         memory(sys.total_memory_bytes),
-                                    )),
+                                    ))),
                             ),
                     ),
             )
@@ -1278,12 +1278,12 @@ impl Workbench {
                         indent_px: 12.0,
                         label: name.into(),
                         suffix: None,
-                        subtitle: Some(format!(
+                        subtitle: Some(tr_message(locale, &format!(
                             "PID {} · {} {}",
                             p.pid,
                             p.usage.process_count,
                             t("processes"),
-                        )),
+                        ))),
                         leading: None,
                         bold: false,
                         usage: &p.usage,
@@ -1318,7 +1318,7 @@ impl Workbench {
                             .text_color(rgb(TEXT))
                             .child(t("Terminal tabs in this workspace")),
                     )
-                    .child(div().text_xs().text_color(rgb(MUTED)).child(assessment_summary))
+                    .child(div().text_xs().text_color(rgb(MUTED)).child(tr_message(locale, &assessment_summary)))
                     .child(
                         div()
                             .text_size(px(10.5))
@@ -1348,7 +1348,7 @@ impl Workbench {
                                     .text_color(rgb(TEXT))
                                     .child(t("Saved terminal links (Host)")),
                             )
-                            .child(div().text_xs().text_color(rgb(MUTED)).child(saved_summary))
+                            .child(div().text_xs().text_color(rgb(MUTED)).child(tr_message(locale, &saved_summary)))
                             .child(
                                 div()
                                     .text_size(px(10.5))

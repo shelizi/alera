@@ -50,6 +50,7 @@ impl Workbench{
     }
 
     fn open_remote_credential_input(&mut self,window:&mut Window,cx:&mut Context<Self>){
+        let locale = self.settings_menu_locale;
         if self.settings_section.as_deref()!=Some("aiDictation")||self.local_dictation.stage().is_some(){return;}
         let state=&mut self.remote_dictation;
         let Some(snapshot)=state.snapshot.as_ref()else{return;};
@@ -59,7 +60,7 @@ impl Workbench{
         // Use the Kit password input directly: no plaintext QuickOpen
         // adapter, no undo history shared with ordinary settings, no reveal.
         let input=cx.new(|cx|InputState::new(window,cx).masked(true)
-            .placeholder("Bearer token").validate(|value,_|value.len()<=4096&&!value.chars().any(char::is_control)));
+            .placeholder(tr(locale, "Bearer token")).validate(|value,_|value.len()<=4096&&!value.chars().any(char::is_control)));
         state.credential_input=Some(input.clone());
         window.focus(&input.read(cx).focus_handle(cx),cx);
         cx.notify();
@@ -280,7 +281,7 @@ impl Workbench{
             rows.push(div().p_4().flex().items_center().flex_wrap().gap_2()
                 .child(div().flex_1().min_w_0()
                     .when(stale,|note|note.child(setting_note(tr(locale,"These settings changed elsewhere. Undo your changes before saving."))))
-                    .when(!state.status.is_empty(),|note|note.child(setting_note(tr(locale,&state.status)))))
+                    .when(!state.status.is_empty(),|note|note.child(setting_note(tr_message(locale, &state.status)))))
                 .when(failed,|row|row.child(native_components::graph_review_action("remote-dictation-refresh",!state.busy,
                     native_components::compact_action("remote-dictation-refresh",tr(locale,"Refresh"),!state.busy)
                         .on_click(cx.listener(|view,_,_,cx|view.refresh_remote_dictation(cx))))))

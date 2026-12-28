@@ -98,12 +98,12 @@ impl Workbench {
                 .on_click(cx.listener(|view,_,_,cx|{view.skill_install_ui.pending=None;cx.notify();})));
         }
         if state.last_scope==Some(scope)||confirm{
-            panel=panel.child(div().text_xs().text_color(rgb(MUTED)).child(tr(locale,&state.status)));
+            panel=panel.child(div().text_xs().text_color(rgb(MUTED)).child(tr_message(locale, &state.status)));
             for result in &state.results{
                 let skill=result["skill"].as_str().and_then(skill_install::package).unwrap_or("Skill");
                 let status=tr(locale,if result["succeeded"]==true{"Installed or updated"}else{"Failed"});
                 panel=panel.child(div().flex().justify_between().gap_2()
-                    .child(div().text_sm().child(skill)).child(div().text_xs().text_color(rgb(MUTED)).child(status)));
+                    .child(div().text_sm().child(skill)).child(div().text_xs().text_color(rgb(MUTED)).child(tr_message(locale, &status))));
                 if result["skill"]=="orchestration"&&result["succeeded"]==true{
                     panel=panel.child(div().text_xs().text_color(rgb(MUTED)).child(tr(locale,match result["hookWarningCount"].as_u64(){
                         Some(0)=>"Status hooks were reapplied.",
@@ -121,7 +121,7 @@ impl Workbench {
                         for attempt in result["attempts"].as_array().into_iter().flatten(){
                             let detail=attempt["output"].as_str().unwrap_or("");
                             panel=panel.child(div().p_2().border_1().border_color(rgb(BORDER)).flex().flex_col().gap_1()
-                                .child(div().text_xs().child(format!("{name} · {} · exit {}",attempt["runner"].as_str().unwrap_or("?"),attempt["exitCode"])))
+                                .child(div().text_xs().child(tr_message(locale, &format!("{name} · {} · exit {}",attempt["runner"].as_str().unwrap_or("?"),attempt["exitCode"]))))
                                 .child(div().text_xs().text_color(rgb(MUTED)).child(if detail.is_empty(){tr(locale,"(No output)")}else{detail.to_owned()})));
                         }
                     }

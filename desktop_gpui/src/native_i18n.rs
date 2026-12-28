@@ -6,6 +6,13 @@
 //! when GPUI Kit owns more of the surface, synchronize component-level locale
 //! separately and notify/repaint the owning view.
 
+mod messages;
+#[cfg(test)]
+mod source_literals;
+#[cfg(test)]
+mod source_text_check;
+pub use messages::tr_message;
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum UiLocale {
     #[default]

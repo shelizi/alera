@@ -98,6 +98,7 @@ impl Workbench {
     }
 
     fn export_diagnostics(&mut self, cx: &mut Context<Self>) {
+        let locale = self.settings_menu_locale;
         if self.diagnostics_ui.busy { return; }
         let app = self.diagnostics_app_log_dir();
         let bridge = self.runtime_bridge.clone().or_else(|| RuntimeCliBridge::discover().ok());
@@ -107,7 +108,7 @@ impl Workbench {
         self.diagnostics_ui.status = "Choose a folder for the diagnostics ZIP.".into();
         let selection = cx.prompt_for_paths(PathPromptOptions {
             files: false, directories: true, multiple: false,
-            prompt: Some("Save Alera diagnostics here".into()),
+            prompt: Some(tr(locale, "Save Alera diagnostics here").into()),
         });
         cx.notify();
         cx.spawn(async move |owner, cx| {
@@ -160,7 +161,7 @@ impl Workbench {
             }),
         )
         .when(export && !self.diagnostics_ui.status.is_empty(), |row| {
-            row.child(native_settings_row::setting_note(tr(locale, &self.diagnostics_ui.status)))
+            row.child(native_settings_row::setting_note(tr_message(locale, &self.diagnostics_ui.status)))
         })
         .into_any_element()
     }

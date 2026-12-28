@@ -244,7 +244,7 @@ impl Workbench {
                 div()
                     .text_xs()
                     .text_color(rgb(MUTED))
-                    .child(state.status.clone()),
+                    .child(tr_message(locale, &state.status)),
             )
             .into_any_element()
     }
