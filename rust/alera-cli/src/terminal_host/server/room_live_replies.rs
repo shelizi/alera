@@ -1,6 +1,7 @@
 //! What Agents say while they work, for a group chat that shows it at once.
 //! Without that setting the chat only gets the answer of each turn.
 use super::agent_context_transcript::AgentWords;
+use super::keep_warm_asking::begins_all_well;
 use super::{ServerActor, ServerCommand};
 use crate::agent_status::{hook_event_brings_prompt, AgentHookEvent};
 use crate::terminal_host::host_error::HostResult;
@@ -43,6 +44,8 @@ impl ServerActor {
             .filter(|chat| !self.rooms.warm.is_checking(&chat.chat_id))
             .filter_map(|chat| {
                 let (text, tool) = self.management_agent.live_words(&chat.chat_id)?;
+                // The word for nothing to say is not shown.
+                let text = Some(text).filter(|text| !begins_all_well(text)).unwrap_or_default();
                 let name = &bots.bot(&chat.bot_id)?.name;
                 Some(json!({"botId":chat.bot_id,"name":name,"text":text,"tool":tool}))
             })
