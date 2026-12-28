@@ -4188,5 +4188,55 @@
     "找不到符合的專案。",
     "没有匹配的项目。",
     "一致するプロジェクトがありません。"
+  ],
+  "Default": [
+    "預設",
+    "默认",
+    "既定"
+  ],
+  "Default Model": [
+    "預設模型",
+    "默认模型",
+    "既定のモデル"
+  ],
+  "Model and thinking level for this start only": [
+    "只用於這次啟動的模型和思考程度",
+    "仅用于这次启动的模型和思考程度",
+    "今回の起動だけに使うモデルと思考レベル"
+  ],
+  "This Agent starts with its own model.": [
+    "這個 agent 使用它自己的模型。",
+    "这个 agent 使用它自己的模型。",
+    "このエージェントは自身のモデルで起動します。"
+  ],
+  "The Agent could not start. The worktree may be in use, or the Agent does not take this model or thinking level.": [
+    "無法啟動 agent，worktree 可能正在使用中，或這個 agent 不支援選擇的模型或思考程度。",
+    "无法启动 agent，worktree 可能正在使用中，或这个 agent 不支持选择的模型或思考程度。",
+    "エージェントを起動できませんでした。worktree が使用中か、選択したモデルまたは思考レベルに対応していない可能性があります。"
+  ],
+  "Search or write a model…": [
+    "搜尋或輸入模型…",
+    "搜索或输入模型…",
+    "モデルを検索または入力…"
+  ],
+  "Use {name}": [
+    "使用 {name}",
+    "使用 {name}",
+    "{name} を使用"
+  ],
+  "Start a New Agent from Your Profile": [
+    "用你的 agent profile 啟動新的 agent",
+    "用你的 agent profile 启动新的 agent",
+    "自分のプロファイルで新しいエージェントを起動"
+  ],
+  "Model: {name}": [
+    "模型：{name}",
+    "模型：{name}",
+    "モデル: {name}"
+  ],
+  "Thinking level: {name}": [
+    "思考程度：{name}",
+    "思考程度：{name}",
+    "思考レベル: {name}"
   ]
 }

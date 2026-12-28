@@ -98,6 +98,12 @@ impl ServerActor {
                 .start_lead_closing(client_id, request_id, generation, lease, agent)
                 .await;
         }
+        if let WorkRequest::AgentModels { profile_id, query } = request {
+            let about = (&*profile_id, query);
+            return self
+                .start_model_lookup(client_id, request_id, lease, about)
+                .await;
+        }
         let task = self.management_lookup(generation, request).await?;
         self.deferred_request_scheduler().schedule_typed(
             client_id,

@@ -112,7 +112,10 @@ impl ServerActor {
                 )
             }
             WorkRequest::SearchRoom(lookup) => self.search_room_for_bot(generation, lookup).await,
-            WorkRequest::Changes { .. } | WorkRequest::CloseAgent { .. } | WorkRequest::Health => {
+            WorkRequest::Changes { .. }
+            | WorkRequest::CloseAgent { .. }
+            | WorkRequest::AgentModels { .. }
+            | WorkRequest::Health => {
                 Err(HostError::state(
                     "This tool requires a deferred request with an explicit request ID.",
                 ))

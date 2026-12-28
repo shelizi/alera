@@ -13,6 +13,7 @@ use std::{
 
 const NOT_JOINED: &str = "The Agent could not be added. It may be closed.";
 const NOT_STARTED: &str = "The Agent could not start. The worktree may be in use.";
+const NOT_STARTED_SO: &str = "The Agent could not start. The worktree may be in use, or the Agent does not take this model or thinking level.";
 /// More are not waiting at the same time.
 const MAX_HELD: usize = 20;
 
@@ -143,7 +144,11 @@ impl NativeManagementPanel {
                             target.id = id;
                         }
                     }
-                    let failed = if telling.start_in.is_some() { NOT_STARTED } else { NOT_SENT };
+                    let failed = match telling.start_in {
+                        None => NOT_SENT,
+                        Some(_) if telling.choice == Default::default() => NOT_STARTED,
+                        Some(_) => NOT_STARTED_SO,
+                    };
                     let sent = relay.request(telling.method(), telling.request());
                     sent.map_err(|_| failed)
                 })

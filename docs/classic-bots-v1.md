@@ -23,7 +23,7 @@ A Bot is a persistent assistant with its own name, picture, purpose, Agent and c
 * The list of conversations beside it names the Home Chat of each Bot after the Bot. A conversation can be renamed and pinned there.
 * A picture or file whose path a Bot or a worker wrote opens like an attachment.
 * Closing an Agent asks first only while it works. Afterwards Alera says how many files are not committed. They stay as they are.
-* `@` lists the Bots, the workers that can go on, and the Agent profiles, in every project. A profile starts a new Agent with the message as its task. If several worktrees are free, one has to be chosen first.
+* `@` lists the Bots, the workers that can go on, and the Agent profiles, in every project. A profile starts a new Agent with the message as its task. If several worktrees are free, one has to be chosen first. The button beside it chooses the model and the thinking level for this start only. Installed Agents are listed too, below the profiles.
 * `#` lists the projects and says which one a message is about, whatever the filter shows. It also narrows where a new Agent starts. A worker always stays in the project of its work.
 * **Reply** writes to the author of a message. A message that names nobody goes to the **Lead**, or stays a note when there is none.
 * There is one lead. Alera creates it when it starts, and **Set Up Lead** at the top brings back an archived one, and **Lead: ...** opens its settings: name, instructions, Agent, model and **Ask Before Starting Workers**, which is an instruction and not a lock. Claude Code and Codex are recommended, other Agents are not fully tested in this role.
@@ -112,7 +112,7 @@ Tool calls an Agent makes for itself while it starts, such as its own startup ho
 
 ## Delegating to an Agent
 
-With Alera MCP enabled, a Bot can propose to start an Agent for a task in a Workspace (`alera.propose_worker`). The review card names the Workspace, the Agent profile and the exact task, and nothing starts before it is approved, unless Alera MCP actions are set to apply automatically.
+With Alera MCP enabled, a Bot can propose to start an Agent for a task in a Workspace (`alera.propose_worker`). The review card names the Workspace, the Agent profile, the model and thinking level if the Bot chose them, and the exact task, and nothing starts before it is approved, unless Alera MCP actions are set to apply automatically.
 
 The Host records every worker a Bot starts and follows it through the status Hooks of its Agent. When a worker reports, waits for an answer for a minute, says nothing in the first minute after its start, fails or loses its Terminal, the Host sends its Bot one message, also while no app is open. That message is an ordinary turn and uses the plan of the Bot's Agent. Limits per Bot: two workers at a time, one worker per Workspace, 200 automatic turns a day (10 to 1000, one setting for all Bots), and a pause after three failures in a row. A report is not a success: the Bot or the user accepts it separately. Agents whose status Hooks are off can still be started, but do not report. Claude Code and Codex may first ask whether to trust a new folder or changed Hooks. Only the user answers that, in the Terminal of the worker; until then the worker shows as needing input.
 

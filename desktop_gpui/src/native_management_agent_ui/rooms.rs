@@ -39,6 +39,7 @@ pub(super) struct NativeRooms {
     /// The recipient is an Agent profile that starts with this message.
     pub starts: bool,
     pub start_in: Option<String>,
+    pub(super) worker: rooms_worker_model::WorkerModel,
     /// The recipient is added to the chat with the message.
     pub(super) join: Option<alera_gpui_desktop::management_room_agents::RoomAgent>,
     /// The project chosen after a `#`.
@@ -152,6 +153,7 @@ impl Default for NativeRooms {
             target: None,
             starts: false,
             start_in: None,
+            worker: Default::default(),
             join: None,
             about: None,
             reply: None,
@@ -412,6 +414,7 @@ impl NativeManagementPanel {
             self.rooms.lead_form = None;
             self.close_checks(cx);
             self.rooms.lead_menu = false;
+            self.rooms.worker.menu = false;
         }
         self.mode = Mode::Chat;
         cx.notify();
@@ -886,6 +889,7 @@ impl NativeManagementPanel {
             reply_to: self.rooms.reply.as_ref().map(|(id, ..)| id.clone()),
             target: self.rooms.target.clone(),
             start_in: self.rooms.start_in.clone().filter(|_| self.rooms.starts),
+            choice: self.rooms.worker.choice.clone(),
             join: self.rooms.join.clone(),
             attachments: std::mem::take(&mut self.rooms.files.ready),
             undo: self.undo_setting() == Some(true),

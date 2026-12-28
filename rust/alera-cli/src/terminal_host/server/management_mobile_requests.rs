@@ -68,7 +68,7 @@ pub(super) fn mobile_fields(method: &str) -> Option<(&'static [&'static str], bo
         ),
         "answerRoomQuestion" => (&["messageId", "questionId", "choices", "own"], false, false),
         "startRoomWorker" => (
-            &["messageId", "projectId", "workspaceId", "profileId", "text", "attachments"],
+            &["messageId", "projectId", "workspaceId", "profileId", "text", "attachments", "model", "effort"],
             false,
             false,
         ),
@@ -90,6 +90,7 @@ pub(super) fn mobile_fields(method: &str) -> Option<(&'static [&'static str], bo
             false,
             false,
         ),
+        "roomAgentModels" => (&["profileId"], false, false),
         "roomLeadOptions" => (&["provider", "load"], false, false),
         "setRoomLeadOption" => (&["configId", "value"], false, false),
         "sessions" => (&["includeArchived"], false, false),
@@ -243,7 +244,7 @@ fn permitted(mode: ManagementMobileAccess, method: &str) -> bool {
         | "rewindSession" | "forkBotSession" | "uploadAttachment" | "postRoomMessage"
         | "answerRoomQuestion" | "pinRoomMessage" | "acceptAssignment" | "stopAssignment"
         | "followRoomAgent" | "unfollowRoomAgent"
-        | "startRoomWorker" | "sendRoomMessageNow" | "cancelRoomMessage" | "retryRoomMessage"
+        | "startRoomWorker" | "roomAgentModels" | "sendRoomMessageNow" | "cancelRoomMessage" | "retryRoomMessage"
         | "markRoomRead" | "setRoomLiveReplies" | "setRoomUndo" | "setBotWakesADay" | "setRoomKeepWarm" | "recallRoomMessage" | "setRoomLead" | "ensureRoomLead" | "saveRoomLead" | "roomLeadOptions"
         | "setRoomLeadOption" => matches!(mode, Control | Review),
         _ => false,

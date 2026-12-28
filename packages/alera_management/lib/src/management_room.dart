@@ -29,7 +29,40 @@ enum ManagementRoomTakeBack { requested, delivered, failed }
 typedef ManagementRoomTarget = ({bool bot, String id, String name});
 
 /// An Agent that can start, or a worktree to start it in.
-typedef ManagementRoomStartAgent = ({String id, String name});
+typedef ManagementRoomStartAgent = ({
+  String id,
+  String name,
+  String agentType,
+
+  /// The user made this profile. Otherwise it is the plain Agent.
+  bool saved,
+
+  /// An older Host takes neither a model nor a thinking level.
+  bool choosesModel,
+  List<String> efforts,
+});
+
+/// What a new Agent starts with instead of what its profile says.
+typedef ManagementWorkerChoice = ({String? model, String? effort});
+
+/// [efforts] is null when the Agent does not tell which levels the model takes.
+typedef ManagementAgentModel = ({
+  String id,
+  String name,
+  List<String>? efforts,
+});
+
+/// Without [complete] the Agent may have more models.
+typedef ManagementAgentModels = ({
+  List<ManagementAgentModel> models,
+  bool complete,
+});
+
+List<String> _texts(Object? value) => [
+  if (value is List)
+    for (final item in value)
+      if (item is String) item,
+];
 typedef ManagementRoomStartWorktree = ({
   String id,
   String name,
@@ -342,6 +375,7 @@ class ManagementRoomOutgoing {
     this.replyTo,
     this.quote,
     this.startIn,
+    this.choice = (model: null, effort: null),
     this.join,
     this.attachments = const [],
     required this.sentAt,
@@ -361,6 +395,7 @@ class ManagementRoomOutgoing {
 
   /// Where a new Agent of the profile [target] starts with this message.
   final String? startIn;
+  final ManagementWorkerChoice choice;
   final DateTime sentAt;
 
   /// Those already uploaded are ready, so sending again does not repeat them.
@@ -459,7 +494,14 @@ class ManagementRoomPage {
       agents: [
         if (start is Map)
           for (final item in managementItems(start['agents']))
-            (id: item['id'] as String, name: item['name'] as String? ?? ''),
+            (
+              id: item['id'] as String,
+              name: item['name'] as String? ?? '',
+              agentType: item['agentType'] as String? ?? '',
+              saved: item['saved'] == true,
+              choosesModel: item['choosesModel'] == true,
+              efforts: _texts(item['efforts']),
+            ),
       ],
       worktrees: [
         if (start is Map)
@@ -836,6 +878,7 @@ extension ManagementRoomRequests on ManagementAgentClient {
     required String workspaceId,
     required String profileId,
     required String text,
+    ManagementWorkerChoice choice = (model: null, effort: null),
     List<ManagementAttachment> attachments = const [],
   }) async => _stored(
     await request('startRoomWorker', {
@@ -844,9 +887,30 @@ extension ManagementRoomRequests on ManagementAgentClient {
       'workspaceId': workspaceId,
       'profileId': profileId,
       'text': text,
+      'model': ?choice.model,
+      'effort': ?choice.effort,
       ..._files(attachments),
     }, const Duration(seconds: 60)),
   );
+
+  /// Asks the program of an Agent the first time, which can take seconds.
+  Future<ManagementAgentModels> roomAgentModels(String profileId) async {
+    final answer = await request('roomAgentModels', {
+      'profileId': profileId,
+    }, const Duration(seconds: 60));
+    return (
+      models: [
+        for (final item in managementItems(answer['models']))
+          if (item['id'] case final String id)
+            (
+              id: id,
+              name: item['name'] as String? ?? id,
+              efforts: item['efforts'] is List ? _texts(item['efforts']) : null,
+            ),
+      ],
+      complete: answer['complete'] == true,
+    );
+  }
 
   /// Interrupts the worker that a queued message waits for.
   Future<void> sendRoomMessageNow(String id) =>

@@ -67,6 +67,7 @@ const mobileManagementControls = {
   'stopAssignment',
   'saveRoomLead',
   // It can start the Agent, so reading is not enough.
+  'roomAgentModels',
   'roomLeadOptions',
   'setRoomLeadOption',
 };

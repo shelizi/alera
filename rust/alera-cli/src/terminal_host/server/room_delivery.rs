@@ -67,6 +67,7 @@ pub(super) struct RoomCourier {
     pub(super) begun: super::attachment_content::Begun,
     pub(super) updates: super::room_updates::RoomUpdates,
     pub(super) files: super::named_file_looks::FileLooks,
+    pub(super) models: super::agent_models::AgentModels,
     timer: Option<tokio::task::JoinHandle<()>>,
 }
 
