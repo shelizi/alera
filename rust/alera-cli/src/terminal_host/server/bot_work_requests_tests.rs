@@ -183,8 +183,10 @@ async fn only_the_desktop_app_decides_about_work() {
                 .await;
             assert!(result.is_err(), "{method} {client}");
         }
-        assert!(
-            super::management_mobile_requests::mobile_fields(method).is_none(),
+        // Only the user of a phone that may control accepts a result there.
+        assert_eq!(
+            super::management_mobile_requests::mobile_fields(method).is_some(),
+            method == "acceptAssignment",
             "{method}"
         );
     }

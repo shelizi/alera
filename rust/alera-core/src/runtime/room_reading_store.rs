@@ -89,6 +89,18 @@ impl RuntimeStore {
             .collect()
     }
 
+    /// The message with the last report of each of these workers.
+    pub async fn latest_room_reports(&self, workers: &[&str]) -> Result<HashMap<String, String>> {
+        if workers.is_empty() {
+            return Ok(HashMap::new());
+        }
+        let rows: Vec<(String, String, i64)> = sqlx::query_as("SELECT assignmentId,id,MAX(sequence) FROM roomMessages WHERE event='reported' AND assignmentId IN (SELECT value FROM json_each(?)) GROUP BY assignmentId")
+            .bind(list(workers)?)
+            .fetch_all(self.pool())
+            .await?;
+        Ok(rows.into_iter().map(|(worker, message, _)| (worker, message)).collect())
+    }
+
     pub async fn bot_assignments_named(
         &self,
         ids: &[&str],

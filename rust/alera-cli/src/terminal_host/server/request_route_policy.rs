@@ -432,6 +432,7 @@ pub(super) fn request_route_policy(request_type: &str) -> RequestRoutePolicy {
         | "mobile.management.postRoomMessage"
         | "mobile.management.answerRoomQuestion"
         | "mobile.management.pinRoomMessage"
+        | "mobile.management.acceptAssignment"
         | "mobile.management.cancelRoomMessage"
         | "mobile.management.recallRoomMessage"
         | "mobile.management.startRoomWorker"

@@ -138,6 +138,11 @@ class ManagementAgentClient {
     }),
   );
 
+  /// The same from the group chat, where a phone may do it too. It is not told
+  /// about the other work of the Bot.
+  Future<void> acceptRoomWork(String id, String evidence) =>
+      request('acceptAssignment', {'assignmentId': id, 'evidence': evidence});
+
   /// Interrupts the worker and leaves its Terminal open.
   Future<ManagementBotWork> stopAssignment(String id) async =>
       ManagementBotWork.fromJson(

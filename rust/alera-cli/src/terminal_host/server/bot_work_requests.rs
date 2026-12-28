@@ -57,6 +57,21 @@ fn stored(error: anyhow::Error) -> HostError {
     HostError::state(error.to_string())
 }
 
+/// Why there is nothing to accept, for the card that still offers it.
+fn not_to_accept(state: BotAssignmentState) -> Option<&'static str> {
+    use BotAssignmentState as State;
+    match state {
+        State::Reported | State::Accepted => None,
+        State::Preparing | State::Running | State::NeedsInput => {
+            Some("The Agent works on this again. Accept it after its next report.")
+        }
+        State::Stopped => Some("This work was stopped, so there is nothing to accept."),
+        State::Failed | State::Lost | State::Uncertain => {
+            Some("This work ended without a result that can be accepted.")
+        }
+    }
+}
+
 /// What a Bot reads about its own work.
 fn for_bot(item: &BotAssignment, full: bool) -> Value {
     let mut value = json!({"assignmentId":item.id,"title":item.title,"state":item.state,
@@ -190,6 +205,10 @@ impl ServerActor {
         evidence: String,
     ) -> HostResult<BotAssignment> {
         let store = &self.runtime_store;
+        let known = store.bot_assignment(id).await.map_err(stored)?;
+        if let Some(reason) = known.and_then(|item| not_to_accept(item.state)) {
+            return Err(HostError::state(reason));
+        }
         let (item, _) = store
             .advance_bot_assignment(
                 id,

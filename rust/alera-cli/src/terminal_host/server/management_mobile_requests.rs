@@ -34,6 +34,7 @@ pub(super) fn mobile_fields(method: &str) -> Option<(&'static [&'static str], bo
         "deleteBotSchedule" | "runBotSchedule" => (&["id"], false, false),
         "rooms" => (&["have"], false, false),
         "roomBoard" => (&["projectId"], false, false),
+        "acceptAssignment" => (&["assignmentId", "evidence"], false, false),
         "stopRoomAnswer" => (&["botId"], false, false),
         "searchRoomMessages" => (
             &["text", "author", "projectId", "from", "until", "beforeSequence", "limit"],
@@ -236,7 +237,7 @@ fn permitted(mode: ManagementMobileAccess, method: &str) -> bool {
         | "flushHistory" | "setConfigOption" | "saveBots" | "createBotSession"
         | "saveBotSchedule" | "deleteBotSchedule" | "runBotSchedule" | "switchAgent"
         | "rewindSession" | "forkBotSession" | "uploadAttachment" | "postRoomMessage"
-        | "answerRoomQuestion" | "pinRoomMessage"
+        | "answerRoomQuestion" | "pinRoomMessage" | "acceptAssignment"
         | "startRoomWorker" | "sendRoomMessageNow" | "cancelRoomMessage" | "retryRoomMessage"
         | "markRoomRead" | "setRoomLiveReplies" | "setRoomUndo" | "setBotWakesADay" | "setRoomKeepWarm" | "recallRoomMessage" | "setRoomLead" | "ensureRoomLead" | "saveRoomLead" | "roomLeadOptions"
         | "setRoomLeadOption" => matches!(mode, Control | Review),
@@ -456,6 +457,8 @@ impl ServerActor {
             | "switchAgent" | "rewindSession" | "forkBotSession" => {
                 project_status(&mut result, review)
             }
+            // All work of the Bot, which only the desktop shows.
+            "acceptAssignment" => result = json!({}),
             "rooms" => {
                 // Its own chat shows it to a phone that may answer.
                 if let Some(lead) = result["room"]["lead"].as_object_mut() {

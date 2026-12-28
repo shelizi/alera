@@ -11,7 +11,6 @@ use alera_gpui_desktop::{
 use gpui_kit::component::input::{Escape, IndentInline, MoveDown, MoveRight, MoveUp};
 use gpui_kit::component::menu::DropdownMenu as _;
 
-const NOT_ACCEPTED: &str = "The result could not be accepted. Its state may have changed.";
 const NOT_STOPPED: &str = "The worker could not be stopped. Open its Terminal to check it.";
 /// Below this a heading has no room for a second label.
 const NARROW: f32 = 520.;
@@ -415,6 +414,12 @@ impl NativeManagementPanel {
                     .on_click(cx.listener(|panel, _, _, cx| panel.open_checks(cx))),
             );
         }
+        let reported = message.assignment_id.as_ref();
+        let reported = reported.filter(|_| page.is_last_report(message));
+        let reported = reported.and_then(|id| page.workers.get(id));
+        if let Some(item) = reported.filter(|item| item.state == AssignmentState::Reported) {
+            buttons.insert(0, self.accept_button(message, item, cx));
+        }
         let mut change = |label: &'static str,
                           method: &'static str,
                           payload: Value,
@@ -425,11 +430,6 @@ impl NativeManagementPanel {
             })));
         };
         if let Some(item) = worker {
-            if item.state == AssignmentState::Reported {
-                let payload =
-                    json!({"assignmentId":item.id,"evidence":"Accepted by the user in Alera."});
-                change("Accept", "acceptAssignment", payload, NOT_ACCEPTED, cx);
-            }
             if item.state.is_active() {
                 let payload = json!({"assignmentId":item.id});
                 change("Stop", "stopAssignment", payload, NOT_STOPPED, cx);

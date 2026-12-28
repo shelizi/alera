@@ -1001,10 +1001,57 @@ class ManagementRoomsController extends ChangeNotifier {
     );
   }
 
-  Future<bool> accept(ManagementAssignment item) => _act(
-    () => client.acceptAssignment(item.id, 'Accepted by the user in Alera.'),
-    'The result could not be accepted. Its state may have changed.',
-  );
+  final _accepting = <String>{};
+  final _notAccepted = <String, String>{};
+
+  bool isAccepting(String worker) => _accepting.contains(worker);
+
+  /// Why its result could not be accepted. It belongs to the card, because the
+  /// line above the composer may be far from it.
+  String? notAccepted(String worker) => _notAccepted[worker];
+
+  Future<bool> accept(ManagementAssignment item) async {
+    if (!_accepting.add(item.id)) return false;
+    _notAccepted.remove(item.id);
+    _notify();
+    try {
+      await client.acceptRoomWork(item.id, 'Accepted by the user in Alera.');
+      return true;
+    } catch (error) {
+      _notAccepted[item.id] =
+          managementHostReason(error) ??
+          'The result could not be accepted. Its state may have changed.';
+      return false;
+    } finally {
+      // What the card showed may have been old, also when it worked.
+      if (!_disposed) await _loadMessages();
+      _accepting.remove(item.id);
+      _notify();
+    }
+  }
+
+  /// Work that waits for the user to accept it, the oldest first.
+  List<ManagementAssignment> get reported => [
+    for (final worker in workers)
+      if (worker.state == ManagementAssignmentState.reported &&
+          (_worktree == null || worker.workspaceId == _worktree))
+        worker,
+  ]..sort((a, b) => _reportedAt(a).compareTo(_reportedAt(b)));
+
+  static DateTime _reportedAt(ManagementAssignment item) =>
+      item.reportedAt ?? item.updatedAt ?? DateTime(0);
+
+  /// The card with its last report. An older Host does not name it.
+  String? reportOf(ManagementAssignment item) =>
+      item.reportMessageId ??
+      _messages.reversed
+          .where(
+            (message) =>
+                message.assignmentId == item.id &&
+                message.event == ManagementAssignmentState.reported,
+          )
+          .firstOrNull
+          ?.id;
   Future<bool> stop(ManagementAssignment item) => _act(
     () => client.stopAssignment(item.id),
     'The worker could not be stopped. Open its Terminal to check it.',

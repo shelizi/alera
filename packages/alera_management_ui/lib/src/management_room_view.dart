@@ -606,6 +606,17 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
     ];
   }
 
+  /// Work that waits to be accepted. Each leads to its card.
+  List<ManagementRoomReport> _reports() => [
+    for (final item in _rooms.reported)
+      if (_rooms.reportOf(item) case final message?)
+        (
+          item: item,
+          place: _place(item.projectId, item.workspaceName),
+          open: () => unawaited(_goTo(message)),
+        ),
+  ];
+
   /// A worker with what can be done with it, in the list and on the board.
   ManagementRoomWork _work(ManagementAssignment item) {
     final decide =
@@ -685,6 +696,7 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
   ManagementRoomEntryActions _actions(
     ManagementRoomMessage message,
     bool newest,
+    bool report,
   ) {
     final control = widget.canControl;
     final worker = _rooms.worker(message.assignmentId);
@@ -762,7 +774,11 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
           : null,
       openWorker: open(worker ?? told),
       offersWorker: newest || _mine(message) && told != null,
-      accept: decide && state == ManagementAssignmentState.reported
+      accept:
+          control &&
+              report &&
+              (widget.canDecide || _rooms.offers('accept')) &&
+              state == ManagementAssignmentState.reported
           ? () => unawaited(_rooms.accept(worker!))
           : null,
       stop: decide && (state?.active ?? false)
@@ -783,6 +799,7 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
     final theme = Theme.of(context);
     final messages = _rooms.messages;
     final busy = _busy(messages);
+    final reports = _reports();
     final panel = switch (_covered) {
       _Panel.board => ManagementRoomBoard(
         rooms: _rooms,
@@ -841,9 +858,10 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
             ],
           ),
         ),
-        if (busy.isNotEmpty)
+        if (busy.isNotEmpty || reports.isNotEmpty)
           ManagementRoomWorking(
             busy: busy,
+            reports: reports,
             touch: widget.touch,
             openBoard: _covered != _Panel.board && _rooms.offers('board')
                 ? () => _show(_Panel.board)
@@ -932,7 +950,7 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
   final _opened = <String>{};
 
   Widget _entry(ManagementRoomMessage message, ManagementRoomMessageLook look) {
-    final actions = _actions(message, look.newest);
+    final actions = _actions(message, look.newest, look.report);
     final folds = managementRoomFolds(message);
     // Whoever looks for it wants to read it.
     if (folds && look.marked) _opened.add(message.id);
@@ -964,6 +982,12 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
           folded: folds && !open,
           onFold: folds ? toggle : null,
           worker: _rooms.worker(message.assignmentId),
+          lastReport: look.report,
+          accepting:
+              look.report && _rooms.isAccepting(message.assignmentId ?? ''),
+          notAccepted: look.report
+              ? _rooms.notAccepted(message.assignmentId ?? '')
+              : null,
           answers: _rooms.message(message.replyTo),
           projectName: _rooms.showsAll
               ? _rooms.ofProject(message.projectId)?.name

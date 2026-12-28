@@ -228,8 +228,14 @@ impl RoomMotion {
 
     /// The ground of what is being worked on. While everyone only waits for
     /// the user, nothing moves.
-    pub(super) fn ground(&self, waits: bool) -> gpui::Div {
-        let color = Hsla::from(rgb(if waits { AGENT_WAITING } else { AGENT_WORKING }));
+    /// `done` while nobody works and something is left to accept.
+    pub(super) fn ground(&self, waits: bool, done: bool) -> gpui::Div {
+        let color = match (done, waits) {
+            (true, _) => AGENT_DONE,
+            (_, true) => AGENT_WAITING,
+            _ => AGENT_WORKING,
+        };
+        let color = Hsla::from(rgb(color));
         div()
             .relative()
             .overflow_hidden()

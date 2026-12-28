@@ -87,7 +87,7 @@ A message is marked `sending` before it leaves, and becomes `uncertain` when the
 
 `rooms` returns what there is about each project, and in `room` the lead, the unread count and everyone who can be written to in any project. An empty `projectId` means no project in `postRoomMessage`, and all of them in `markRoomRead`. An app from when each project had its own group still works, and sees one lead everywhere. `join_rooms` in `room_store.rs` rewrites the tables of that time once, and an older Host cannot read messages without a project afterwards.
 
-The other requests are `roomMessages`, `postRoomMessage`, `cancelRoomMessage`, `retryRoomMessage`, `markRoomRead` and `setRoomLead`. `roomsChanged` carries only the project ID. The Host lists `roomsV1`, and `mobileManagementRoomsV1` for phones, which may not accept results or stop workers.
+The other requests are `roomMessages`, `postRoomMessage`, `cancelRoomMessage`, `retryRoomMessage`, `markRoomRead` and `setRoomLead`. `roomsChanged` carries only the project ID. The Host lists `roomsV1`, and `mobileManagementRoomsV1` for phones, which may accept results with full or review access when `accept` is among the features, but not stop workers.
 
 `room.features` in `rooms` names what else this Host offers: `attachments`, `attachmentContent`, `close`, `reopen`, `board`, `commands`, `stopAnswer`, `changes`, `search`, `pins`, `undo`, `recall`, `wakesADay`, `keepWarm`, `ensureLead`, `accept` and `updates`. A phone is not told about `close` and `reopen`, and the Host refuses both from it, but it may answer the question below. `docs/group-chat-tools-spec-20261227.md` holds the contract.
 

@@ -74,6 +74,7 @@ mod permission_view;
 mod next_message;
 mod prompt_queue;
 mod rooms;
+mod rooms_accept;
 mod rooms_approval;
 mod rooms_board;
 mod rooms_changes;

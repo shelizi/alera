@@ -163,7 +163,13 @@ impl ServerActor {
         let ids: Vec<&str> = found.iter().map(|item| item.id.as_str()).collect();
         let closed = self.runtime_store.closed_tabs(&ids).await;
         let closed = closed.map_err(stored)?;
-        let show = |item: &BotAssignment| self.show_assignment(item, closed.get(&item.id));
+        let reports = self.runtime_store.latest_room_reports(&ids).await;
+        let reports = reports.map_err(stored)?;
+        let show = |item: &BotAssignment| {
+            let mut shown = self.show_assignment(item, closed.get(&item.id));
+            shown["reportMessageId"] = json!(reports.get(&item.id));
+            shown
+        };
         Ok(found.iter().map(show).collect())
     }
 

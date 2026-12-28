@@ -33,7 +33,7 @@ A Bot is a persistent assistant with its own name, picture, purpose, Agent and c
 * A Bot or a worker can ask with choices. Choose one or several options and press **Send Answer**, or use **Reply** to answer in your own words. Answering a worker interrupts what it shows in its Terminal and types the answer.
 * The lead knows all Agents, also those you started. Ask it to follow one, and it hears when that Agent finishes, needs an answer or fails, and can give it another instruction.
 * A message to a busy worker waits. **Send Now** interrupts the worker and gives it the message.
-* A worker that reports shows **Accept**, because a report is not yet a checked result.
+* A worker that reports shows **Accept**, because a report is not yet a checked result. The line above the message box lists the work that nobody accepted yet, and each entry leads to its card. Paired phones that may control Management Agent can accept too.
 
 ## Purpose and memory
 

@@ -343,3 +343,30 @@ async fn a_closed_agent_goes_on_in_its_own_conversation() {
         session.terminate(true, &fixture.actor.history, 1024).await;
     }
 }
+
+#[tokio::test]
+async fn a_result_is_accepted_from_its_card_also_on_a_phone() {
+    let mut fixture = led("claude").await;
+    add_phone(&mut fixture).await;
+    let request = json!({"assignmentId":WORKER,"evidence":"Accepted by the user in Alera."});
+    let_phone(&fixture, ManagementMobileAccess::Control).await;
+    let early = from_phone(&mut fixture, "acceptAssignment", request.clone()).await;
+    let early = early.unwrap_err();
+    assert!(early.contains("works on this again"), "{early}");
+    hook(&mut fixture, "claude", NATIVE, "Stop", "All green").await;
+    let rooms = from_phone(&mut fixture, "rooms", json!({})).await.unwrap();
+    let worker = rooms["room"]["workers"][0].clone();
+    let page = from_phone(&mut fixture, "roomMessages", json!({})).await.unwrap();
+    let last = page["messages"].as_array().unwrap().last().unwrap().clone();
+    assert_eq!(worker["state"], "reported");
+    assert_eq!((&last["event"], &worker["reportMessageId"]), (&json!("reported"), &last["id"]));
+    let_phone(&fixture, ManagementMobileAccess::ReadOnly).await;
+    assert!(from_phone(&mut fixture, "acceptAssignment", request.clone()).await.is_err());
+    let_phone(&fixture, ManagementMobileAccess::Control).await;
+    // Not the other work of the Bot.
+    let accepted = from_phone(&mut fixture, "acceptAssignment", request.clone()).await;
+    assert_eq!(accepted.unwrap(), json!({}));
+    assert_eq!(item(&fixture).await.state, State::Accepted);
+    // Somebody else was faster, which is no error.
+    assert!(from_phone(&mut fixture, "acceptAssignment", request).await.is_ok());
+}

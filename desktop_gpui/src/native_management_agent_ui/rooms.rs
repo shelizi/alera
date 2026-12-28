@@ -70,6 +70,9 @@ pub(super) struct NativeRooms {
     /// Why the Host refused what led to the first text, when it said so.
     pub reason: Option<(&'static str, String)>,
     pub busy: bool,
+    /// Workers whose result is being accepted, and why it was not.
+    pub(super) accepting: std::collections::HashSet<String>,
+    pub(super) not_accepted: HashMap<String, String>,
     pub rows: gpui::ListState,
     pub(super) markdown: HashMap<String, Vec<MarkdownBlock>>,
     /// What the Bots are saying, below the messages.
@@ -125,6 +128,8 @@ impl Default for NativeRooms {
         Self {
             list: Vec::new(),
             state: None,
+            accepting: Default::default(),
+            not_accepted: HashMap::new(),
             open: None,
             worktree: None,
             page: RoomPage::default(),
@@ -698,6 +703,8 @@ impl NativeManagementPanel {
                     worker.and_then(|id| page.workers.get(id)),
                     worker.is_some_and(|id| page.reachable.contains(id)),
                     page.is_newest_of_worker(message),
+                    page.happened(message),
+                    self.not_accepted(message),
                     given.contains(message.id.as_str()),
                 ));
                 room_row(message.id.clone(), layout)

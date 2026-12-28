@@ -602,6 +602,47 @@ impl RoomPage {
                 .is_some_and(|newest| newest.id == message.id)
     }
 
+    /// Whether this is what its worker reported last. Only this can be
+    /// accepted, and only this tells whether it was.
+    pub fn is_last_report(&self, message: &RoomMessage) -> bool {
+        let last = message.assignment_id.as_ref().and_then(|id| self.last_report(id));
+        last == Some(message.id.as_str())
+    }
+
+    fn last_report(&self, worker: &str) -> Option<&str> {
+        let mut messages = self.messages.iter().rev();
+        let last = messages.find(|message| {
+            message.assignment_id.as_deref() == Some(worker)
+                && message.event == Some(AssignmentState::Reported)
+        });
+        last.map(|message| message.id.as_str())
+    }
+
+    /// The message with the last report. An older Host does not name it.
+    pub fn report_of(&self, worker: &Assignment) -> Option<String> {
+        let known = worker.report_message.clone();
+        known.or_else(|| self.last_report(&worker.id).map(str::to_owned))
+    }
+
+    /// What became of the work a message is about, and how that looks. The
+    /// message itself never changes.
+    pub fn happened(
+        &self,
+        message: &RoomMessage,
+    ) -> Option<(&'static str, Option<AssignmentState>)> {
+        use AssignmentState as State;
+        let event = message.event?;
+        if event != State::Reported {
+            return Some((message.event_label()?, Some(event)));
+        }
+        let worker = message.assignment_id.as_ref();
+        let worker = worker.filter(|_| self.is_last_report(message));
+        match worker.and_then(|id| self.workers.get(id)).map(|worker| worker.state) {
+            Some(state @ (State::Reported | State::Accepted)) => Some((state.label(), Some(state))),
+            _ => Some(("Reported", None)),
+        }
+    }
+
     /// Worktrees of the workers in the project.
     pub fn worktrees(&self, project: &str) -> Vec<(String, String)> {
         let mut found = self

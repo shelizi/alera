@@ -3552,6 +3552,9 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
                 ? _remember(_openReports, item.id)
                 : _openReports.remove(item.id);
           }),
+          touch: _mobile,
+          accepting: _work!.isAccepting(item.id),
+          notAccepted: _work!.notAccepted(item.id),
           actions: (
             open: widget.platform.openWorker == null || item.tabId == null
                 ? null
