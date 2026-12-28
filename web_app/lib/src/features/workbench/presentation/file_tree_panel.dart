@@ -5,6 +5,7 @@ import 'package:alera_web/src/app/localization/web_localizations.dart';
 import 'package:alera_web/src/app/context_menu.dart';
 import 'package:alera_web/src/app/page_state.dart';
 import 'package:alera_web/src/app/prompt_dialogs.dart';
+import 'package:alera_web/src/app/touch_device.dart';
 import 'package:alera_web/src/features/workbench/application/document_drafts.dart';
 import 'package:alera_web/src/features/workbench/application/host_connection.dart';
 import 'package:alera_web/src/features/workbench/application/terminal_transfer.dart';
@@ -334,52 +335,58 @@ class _FileTreePanelState extends ConsumerState<FileTreePanel>
     for (final entry in entries.value ?? <MobileWorkspaceDirectoryEntry>[]) {
       final path = entry.relativePath;
       final open = _expanded.contains(path);
-      yield GestureDetector(
-        key: ValueKey(path),
-        onSecondaryTapDown: actions == null
-            ? null
-            : (tap) => unawaited(
-                showContextMenu(
-                  context,
-                  tap.globalPosition,
-                  fileMenu(
-                    actions,
-                    entry,
-                    enabled: !_busy,
-                    onSelected: (action) =>
-                        unawaited(_act(actions, entry, action)),
-                  ),
+      final menu = actions == null
+          ? null
+          : (Offset position) => unawaited(
+              showContextMenu(
+                context,
+                position,
+                fileMenu(
+                  actions,
+                  entry,
+                  enabled: !_busy,
+                  onSelected: (action) =>
+                      unawaited(_act(actions, entry, action)),
                 ),
               ),
-        child: PathDraggable(
-          path: path,
-          icon: entry.isDirectory ? LucideIcons.folder : LucideIcons.file,
-          child: ListTile(
-            dense: true,
-            visualDensity: .compact,
-            contentPadding: EdgeInsets.only(left: indent),
-            horizontalTitleGap: AleraTokens.space8,
-            minLeadingWidth: AleraTokens.space16,
-            leading: FileIcon(
-              path: path,
-              isDirectory: entry.isDirectory,
-              isOpen: open,
+            );
+      yield HoldForMenu(
+        key: ValueKey(path),
+        onMenu: menu,
+        child: GestureDetector(
+          onSecondaryTapDown: menu == null
+              ? null
+              : (tap) => menu(tap.globalPosition),
+          child: PathDraggable(
+            path: path,
+            icon: entry.isDirectory ? LucideIcons.folder : LucideIcons.file,
+            child: ListTile(
+              dense: true,
+              visualDensity: .compact,
+              contentPadding: EdgeInsets.only(left: indent),
+              horizontalTitleGap: AleraTokens.space8,
+              minLeadingWidth: AleraTokens.space16,
+              leading: FileIcon(
+                path: path,
+                isDirectory: entry.isDirectory,
+                isOpen: open,
+              ),
+              title: Text(entry.name, overflow: .ellipsis),
+              trailing: actions == null
+                  ? null
+                  : FileMenu(
+                      actions: actions,
+                      entry: entry,
+                      enabled: !_busy,
+                      onSelected: (action) =>
+                          unawaited(_act(actions, entry, action)),
+                    ),
+              onTap: () => entry.isDirectory
+                  ? _expand(
+                      () => open ? _expanded.remove(path) : _expanded.add(path),
+                    )
+                  : widget.onOpen(.new(path: path)),
             ),
-            title: Text(entry.name, overflow: .ellipsis),
-            trailing: actions == null
-                ? null
-                : FileMenu(
-                    actions: actions,
-                    entry: entry,
-                    enabled: !_busy,
-                    onSelected: (action) =>
-                        unawaited(_act(actions, entry, action)),
-                  ),
-            onTap: () => entry.isDirectory
-                ? _expand(
-                    () => open ? _expanded.remove(path) : _expanded.add(path),
-                  )
-                : widget.onOpen(.new(path: path)),
           ),
         ),
       );

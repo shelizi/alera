@@ -162,7 +162,7 @@ When planning is needed, use a spec-driven development flow. Do not jump straigh
 - `Colors.transparent` MAY be used only for explicit transparent states.
 - Visible UI copy MUST use title case for actions, buttons, menus, dropdowns, labels, and other controls. Descriptions, explanations, helper text, status messages, errors, notifications, and other prose MUST use sentence case, preserving proper nouns, product names, acronyms, and technical identifiers.
 - The active app theme strategy SHALL remain dark-mode-only in this version.
-- Typography MUST remain fixed to Inter for general text and JetBrains Mono for monospaced text.
+- Typography MUST remain fixed to Inter for general text and JetBrains Mono for monospaced text. The one exception is a terminal of the web client on a touch device, which uses Iosevka Term because its half-em letters let a Chinese character fill exactly two columns.
 - The canonical design-system reference is `docs/ui-styleguide.md`.
 - Shared, reusable UI components live in `lib/src/design_system/`, grouped by role and prefixed `Alera`. New screens MUST reuse these before introducing ad-hoc widgets; a genuinely new shared component belongs here, with a co-located `*.preview.dart`.
 - Design-system components MUST be presentational: data and callbacks in via parameters, no Riverpod reads and no native (`dart:io`/`dart:ffi`) code, so they stay previewable. Wire providers in a thin feature-level wrapper instead.

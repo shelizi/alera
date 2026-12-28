@@ -5,6 +5,7 @@ import 'package:alera_web/src/app/localization/web_localizations.dart';
 import 'package:alera_web/src/app/context_menu.dart';
 import 'package:alera_web/src/app/prompt_dialogs.dart';
 import 'package:alera_web/src/app/theme/alera_web_tokens.dart';
+import 'package:alera_web/src/app/touch_device.dart';
 import 'package:alera_web/src/features/workbench/application/agent_activity.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -170,94 +171,100 @@ class _AgentsPageState extends ConsumerState<AgentsPage> {
     final text = Theme.of(context).textTheme;
     final muted = text.bodySmall?.copyWith(color: AleraTokens.foregroundMuted);
     final entry = row.entry;
-    return GestureDetector(
-      key: ValueKey(row.tabId),
-      onSecondaryTapDown: entry == null
-          ? null
-          : (tap) => unawaited(
-              showContextMenu(context, tap.globalPosition, [
-                .new(
-                  label: row.unread ? 'Mark as Read' : 'Mark as Unread',
-                  icon: row.unread ? LucideIcons.check : LucideIcons.circleDot,
-                  onSelected: () =>
-                      unawaited(_mark(row.unread ? .read : .unread, [row])),
-                ),
-                if (row.clearable)
-                  .new(
-                    label: 'Clear',
-                    icon: LucideIcons.x,
-                    onSelected: () => unawaited(_mark(.clear, [row])),
-                  ),
-              ]),
-            ),
-      child: InkWell(
-        onTap: () => widget.onOpen(row.workspace.id, tabId: row.tabId),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(
-            horizontal: AleraTokens.space16,
-            vertical: AleraTokens.space8,
-          ),
-          child: Row(
-            crossAxisAlignment: .start,
-            spacing: AleraTokens.space12,
-            children: [
-              AgentIdentityIcon(
-                agentType: row.agentType,
-                size: AleraTokens.space20,
-                assetPackage: 'alera_mobile',
+    final menu = entry == null
+        ? null
+        : (Offset position) => unawaited(
+            showContextMenu(context, position, [
+              .new(
+                label: row.unread ? 'Mark as Read' : 'Mark as Unread',
+                icon: row.unread ? LucideIcons.check : LucideIcons.circleDot,
+                onSelected: () =>
+                    unawaited(_mark(row.unread ? .read : .unread, [row])),
               ),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: .start,
-                  spacing: AleraTokens.space2,
-                  children: [
-                    Row(
-                      spacing: AleraTokens.space6,
-                      children: [
-                        if (row.presence case final presence?)
-                          AgentRunStateIndicator(
-                            status: presence,
-                            size: AleraTokens.iconSm,
-                          ),
-                        if (row.unread) const AleraStatusDot(active: true),
-                        Flexible(
-                          child: Text(
-                            row.title,
-                            overflow: .ellipsis,
-                            style: text.bodyMedium?.copyWith(
-                              fontWeight: row.wantsAttention ? .w600 : null,
+              if (row.clearable)
+                .new(
+                  label: 'Clear',
+                  icon: LucideIcons.x,
+                  onSelected: () => unawaited(_mark(.clear, [row])),
+                ),
+            ]),
+          );
+    return HoldForMenu(
+      key: ValueKey(row.tabId),
+      onMenu: menu,
+      child: GestureDetector(
+        onSecondaryTapDown: menu == null
+            ? null
+            : (tap) => menu(tap.globalPosition),
+        child: InkWell(
+          onTap: () => widget.onOpen(row.workspace.id, tabId: row.tabId),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(
+              horizontal: AleraTokens.space16,
+              vertical: AleraTokens.space8,
+            ),
+            child: Row(
+              crossAxisAlignment: .start,
+              spacing: AleraTokens.space12,
+              children: [
+                AgentIdentityIcon(
+                  agentType: row.agentType,
+                  size: AleraTokens.space20,
+                  assetPackage: 'alera_mobile',
+                ),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: .start,
+                    spacing: AleraTokens.space2,
+                    children: [
+                      Row(
+                        spacing: AleraTokens.space6,
+                        children: [
+                          if (row.presence case final presence?)
+                            AgentRunStateIndicator(
+                              status: presence,
+                              size: AleraTokens.iconSm,
+                            ),
+                          if (row.unread) const AleraStatusDot(active: true),
+                          Flexible(
+                            child: Text(
+                              row.title,
+                              overflow: .ellipsis,
+                              style: text.bodyMedium?.copyWith(
+                                fontWeight: row.wantsAttention ? .w600 : null,
+                              ),
                             ),
                           ),
+                          Flexible(
+                            child: Text(
+                              '${row.projectName} / ${row.workspace.name}',
+                              overflow: .ellipsis,
+                              style: muted,
+                            ),
+                          ),
+                        ],
+                      ),
+                      if (row.text.isNotEmpty)
+                        Text(
+                          row.text,
+                          maxLines: 2,
+                          overflow: .ellipsis,
+                          style: muted,
                         ),
-                        Flexible(
-                          child: Text(
-                            '${row.projectName} / ${row.workspace.name}',
-                            overflow: .ellipsis,
-                            style: muted,
+                      if (row.interrupted)
+                        Tr(
+                          'Interrupted',
+                          style: text.labelSmall?.copyWith(
+                            color: AleraTokens.warning,
                           ),
                         ),
-                      ],
-                    ),
-                    if (row.text.isNotEmpty)
-                      Text(
-                        row.text,
-                        maxLines: 2,
-                        overflow: .ellipsis,
-                        style: muted,
-                      ),
-                    if (row.interrupted)
-                      Tr(
-                        'Interrupted',
-                        style: text.labelSmall?.copyWith(
-                          color: AleraTokens.warning,
-                        ),
-                      ),
-                  ],
+                    ],
+                  ),
                 ),
-              ),
-              if (row.at > 0)
-                Text(ageLabel(row.at, DateTime.now()), style: muted),
-            ],
+                if (row.at > 0)
+                  Text(ageLabel(row.at, DateTime.now()), style: muted),
+              ],
+            ),
           ),
         ),
       ),

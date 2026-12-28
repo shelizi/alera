@@ -15,6 +15,14 @@ abstract final class AleraWebTokens {
   static const double commitsDefaultHeight = 256;
   static const double commitsMaxHeight = 520;
 
+  /// Bars and buttons of the workbench on a phone.
+  static const double phoneHeaderHeight = 48;
+  static const double phoneNavigationHeight = 56;
+  static const double phoneButtonSize = 44;
+  static const double phoneDrawerWidth = 360;
+  static const double phoneDrawerMargin = 40;
+  static const double touchTabTitleWidth = 132;
+
   /// What resizing a side panel leaves for the terminals.
   static const double centerMinWidth = 360;
 

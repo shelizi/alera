@@ -4,6 +4,7 @@ import 'package:alera_mobile/remote_client.dart';
 import 'package:alera_web/src/app/localization/web_localizations.dart';
 import 'package:alera_web/src/app/prompt_dialogs.dart';
 import 'package:alera_web/src/app/theme/alera_web_tokens.dart';
+import 'package:alera_web/src/app/touch_device.dart';
 import 'package:alera_web/src/features/workbench/application/workspace_branches.dart';
 import 'package:alera_web/src/features/workbench/domain/path_tree.dart';
 import 'package:alera_web/src/features/workbench/presentation/branch_commands.dart';
@@ -195,62 +196,69 @@ class _BranchListState extends State<BranchList> {
             ? widget.listing?.catalog?.canMutate ?? false
             : !current);
     final text = Theme.of(context).textTheme.bodySmall;
+    final commands = widget.busy ? null : widget.commands;
+    final menu = commands == null
+        ? null
+        : (Offset position) {
+            widget.onClose();
+            commands.showMenu(branch, position);
+          };
     return Tooltip(
       message: elsewhere
           ? context.tr('Open in {workspace}', {
               'workspace': branch.workspaceName,
             })
           : branch.name,
-      child: InkWell(
-        borderRadius: .circular(AleraTokens.radiusMd),
-        onTap: enabled
-            ? () {
-                widget.onClose();
-                widget.onOpen(branch);
-              }
-            : null,
-        onSecondaryTapUp: widget.busy || widget.commands == null
-            ? null
-            : (click) {
-                widget.onClose();
-                widget.commands!.showMenu(branch, click.globalPosition);
-              },
-        child: Container(
-          height: AleraWebTokens.stripButtonSize,
-          padding: EdgeInsets.only(
-            left: AleraTokens.space8 + AleraTokens.space16 * depth,
-            right: AleraTokens.space8,
-          ),
-          child: Row(
-            spacing: AleraTokens.space8,
-            children: [
-              Icon(
-                current
-                    ? LucideIcons.check
-                    : favorite
-                    ? LucideIcons.star
-                    : elsewhere
-                    ? LucideIcons.layers
-                    : branch.remote
-                    ? LucideIcons.cloud
-                    : LucideIcons.gitBranch,
-                size: AleraWebTokens.iconMd,
-                color: current
-                    ? AleraTokens.accent
-                    : AleraTokens.foregroundMuted,
-              ),
-              Expanded(
-                child: Text(
-                  name ?? branch.name,
-                  overflow: .ellipsis,
-                  style: text?.copyWith(
-                    color: current
-                        ? AleraTokens.accent
-                        : AleraTokens.foreground,
+      child: HoldForMenu(
+        onMenu: menu,
+        child: InkWell(
+          borderRadius: .circular(AleraTokens.radiusMd),
+          onTap: enabled
+              ? () {
+                  widget.onClose();
+                  widget.onOpen(branch);
+                }
+              : null,
+          onSecondaryTapUp: menu == null
+              ? null
+              : (click) => menu(click.globalPosition),
+          child: Container(
+            height: AleraWebTokens.stripButtonSize,
+            padding: EdgeInsets.only(
+              left: AleraTokens.space8 + AleraTokens.space16 * depth,
+              right: AleraTokens.space8,
+            ),
+            child: Row(
+              spacing: AleraTokens.space8,
+              children: [
+                Icon(
+                  current
+                      ? LucideIcons.check
+                      : favorite
+                      ? LucideIcons.star
+                      : elsewhere
+                      ? LucideIcons.layers
+                      : branch.remote
+                      ? LucideIcons.cloud
+                      : LucideIcons.gitBranch,
+                  size: AleraWebTokens.iconMd,
+                  color: current
+                      ? AleraTokens.accent
+                      : AleraTokens.foregroundMuted,
+                ),
+                Expanded(
+                  child: Text(
+                    name ?? branch.name,
+                    overflow: .ellipsis,
+                    style: text?.copyWith(
+                      color: current
+                          ? AleraTokens.accent
+                          : AleraTokens.foreground,
+                    ),
                   ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
       ),

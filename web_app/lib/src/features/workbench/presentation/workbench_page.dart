@@ -1,9 +1,11 @@
 import 'dart:async';
 
 import 'package:alera_mobile/remote_client.dart';
+import 'package:alera_web/src/app/context_menu.dart';
 import 'package:alera_web/src/app/localization/web_localizations.dart';
 import 'package:alera_web/src/app/prompt_dialogs.dart';
 import 'package:alera_web/src/app/theme/alera_web_tokens.dart';
+import 'package:alera_web/src/app/touch_device.dart';
 import 'package:alera_web/src/features/account/application/web_account_controller.dart';
 import 'package:alera_web/src/features/automations/presentation/automations_page.dart';
 import 'package:alera_web/src/features/management/application/open_chats.dart';
@@ -25,6 +27,7 @@ import 'package:alera_web/src/features/workbench/presentation/command_palette.da
 import 'package:alera_web/src/features/workbench/presentation/host_menu.dart';
 import 'package:alera_web/src/features/workbench/presentation/host_settings_dialog.dart';
 import 'package:alera_web/src/features/workbench/presentation/icon_action.dart';
+import 'package:alera_web/src/features/workbench/presentation/phone_workbench.dart';
 import 'package:alera_web/src/features/workbench/presentation/project_commands.dart';
 import 'package:alera_web/src/features/workbench/presentation/resize_handle.dart';
 import 'package:alera_web/src/features/workbench/presentation/terminal_area.dart';
@@ -64,8 +67,9 @@ class _WorkbenchPageState extends ConsumerState<WorkbenchPage> {
       ref.read(workbenchLayoutControllerProvider.notifier);
 
   double get _width => MediaQuery.sizeOf(context).width;
-  bool get _fixedSidebar => _width >= _sidebarBreakpoint;
-  bool get _fixedPanel => _width >= _panelBreakpoint;
+  bool get _phone => isPhoneSized(MediaQuery.sizeOf(context));
+  bool get _fixedSidebar => !_phone && _width >= _sidebarBreakpoint;
+  bool get _fixedPanel => !_phone && _width >= _panelBreakpoint;
 
   WorkspaceSummary? _workspaceOf(HostCatalog? catalog, String? id) {
     final workspace = catalog?.workspace(id);
@@ -328,99 +332,182 @@ class _WorkbenchPageState extends ConsumerState<WorkbenchPage> {
               _scaffold.currentState?.closeEndDrawer();
             },
           );
+    Widget drawer(Widget child) => _phone
+        ? PhoneDrawer(child: child)
+        : Drawer(child: SafeArea(child: child));
     return WorkbenchShortcuts(
       commands: _commands,
       child: WorkbenchShortcutListener(
         child: Scaffold(
           key: _scaffold,
-          drawer: fixedSidebar ? null : Drawer(child: SafeArea(child: sidebar)),
-          endDrawer: fixedPanel || workspace == null
+          drawer: fixedSidebar
               ? null
-              : Drawer(child: SafeArea(child: panel()!)),
-          body: Column(
-            children: [
-              Expanded(
-                child: Row(
-                  crossAxisAlignment: .stretch,
+              : drawer(_phone ? _withStatus(sidebar, workspace) : sidebar),
+          endDrawer: fixedPanel || workspace == null ? null : drawer(panel()!),
+          body: _phone
+              ? _phoneBody(connection, catalog, workspace, view)
+              : Column(
                   children: [
-                    WorkbenchRail(
-                      runtimeId: _host.id,
-                      sidebarOpen: fixedSidebar && !layout.sidebarCollapsed,
-                      onToggleSidebar: _toggleSidebar,
-                      onCommandPalette: _showPalette,
-                      onSettings: _showSettings,
-                      projects: fixedSidebar && !layout.sidebarCollapsed
-                          ? null
-                          : _collapsedProjects(workspace),
-                    ),
-                    if (fixedSidebar && !layout.sidebarCollapsed) ...[
-                      SizedBox(width: widths.sidebar, child: sidebar),
-                      ResizeHandle(
-                        onDrag: (moved) =>
-                            _layout.resizeSidebar(widths.sidebar + moved),
-                        onDone: _layout.saveWidths,
-                      ),
-                    ],
                     Expanded(
-                      child: Column(
+                      child: Row(
+                        crossAxisAlignment: .stretch,
                         children: [
-                          ChatTabStrip(runtimeId: _host.id),
+                          WorkbenchRail(
+                            runtimeId: _host.id,
+                            sidebarOpen:
+                                fixedSidebar && !layout.sidebarCollapsed,
+                            onToggleSidebar: _toggleSidebar,
+                            onCommandPalette: _showPalette,
+                            onSettings: _showSettings,
+                            projects: fixedSidebar && !layout.sidebarCollapsed
+                                ? null
+                                : _collapsedProjects(workspace),
+                          ),
+                          if (fixedSidebar && !layout.sidebarCollapsed) ...[
+                            SizedBox(width: widths.sidebar, child: sidebar),
+                            ResizeHandle(
+                              onDrag: (moved) =>
+                                  _layout.resizeSidebar(widths.sidebar + moved),
+                              onDone: _layout.saveWidths,
+                            ),
+                          ],
                           Expanded(
-                            child: _center(
-                              connection,
-                              catalog,
-                              workspace,
-                              view,
+                            child: Column(
+                              children: [
+                                ChatTabStrip(runtimeId: _host.id),
+                                Expanded(
+                                  child: _center(
+                                    connection,
+                                    catalog,
+                                    workspace,
+                                    view,
+                                  ),
+                                ),
+                              ],
                             ),
                           ),
+                          if (fixedPanel &&
+                              workspace != null &&
+                              view == .workspace)
+                            if (layout.panelCollapsed)
+                              SidePanelRail(
+                                client: connection.value,
+                                onExpand: _layout.togglePanel,
+                                onPanel: _layout.showPanel,
+                              )
+                            else ...[
+                              ResizeHandle(
+                                onDrag: (moved) =>
+                                    _layout.resizePanel(widths.panel - moved),
+                                onDone: _layout.saveWidths,
+                              ),
+                              SizedBox(
+                                width: widths.panel,
+                                child: panel(onCollapse: _layout.togglePanel),
+                              ),
+                            ],
+                          if (!fixedPanel && workspace != null)
+                            Align(
+                              alignment: .topCenter,
+                              child: SizedBox(
+                                height: AleraWebTokens.headerHeight,
+                                child: Center(
+                                  child: IconAction(
+                                    tooltip: 'Changes and Files',
+                                    icon: LucideIcons.panelRight,
+                                    onPressed: () =>
+                                        _scaffold.currentState?.openEndDrawer(),
+                                  ),
+                                ),
+                              ),
+                            ),
                         ],
                       ),
                     ),
-                    if (fixedPanel && workspace != null && view == .workspace)
-                      if (layout.panelCollapsed)
-                        SidePanelRail(
-                          client: connection.value,
-                          onExpand: _layout.togglePanel,
-                          onPanel: _layout.showPanel,
-                        )
-                      else ...[
-                        ResizeHandle(
-                          onDrag: (moved) =>
-                              _layout.resizePanel(widths.panel - moved),
-                          onDone: _layout.saveWidths,
-                        ),
-                        SizedBox(
-                          width: widths.panel,
-                          child: panel(onCollapse: _layout.togglePanel),
-                        ),
-                      ],
-                    if (!fixedPanel && workspace != null)
-                      Align(
-                        alignment: .topCenter,
-                        child: SizedBox(
-                          height: AleraWebTokens.headerHeight,
-                          child: Center(
-                            child: IconAction(
-                              tooltip: 'Changes and Files',
-                              icon: LucideIcons.panelRight,
-                              onPressed: () =>
-                                  _scaffold.currentState?.openEndDrawer(),
-                            ),
-                          ),
-                        ),
-                      ),
+                    WorkbenchStatusBar(
+                      runtimeId: _host.id,
+                      hostName: _host.name,
+                      workspace: workspace,
+                      onOpenWorkspace: _openWorkspace,
+                    ),
                   ],
                 ),
-              ),
-              WorkbenchStatusBar(
-                runtimeId: _host.id,
-                hostName: _host.name,
-                workspace: workspace,
-                onOpenWorkspace: _openWorkspace,
-              ),
-            ],
-          ),
         ),
+      ),
+    );
+  }
+
+  Widget _withStatus(Widget sidebar, WorkspaceSummary? workspace) => Column(
+    children: [
+      Expanded(child: sidebar),
+      PhoneStatus(
+        runtimeId: _host.id,
+        workspace: workspace,
+        onOpenWorkspace: (id) {
+          _openWorkspace(id);
+          _scaffold.currentState?.closeDrawer();
+        },
+      ),
+    ],
+  );
+
+  /// One thing at a time: the projects and the files are drawers, and the pages
+  /// of the rail are along the bottom.
+  Widget _phoneBody(
+    AsyncValue<MobileRuntimeClient> connection,
+    AsyncValue<HostCatalog> catalog,
+    WorkspaceSummary? workspace,
+    WorkbenchView view,
+  ) {
+    final project = catalog.value?.projects
+        .where((project) => project.id == workspace?.projectId)
+        .firstOrNull;
+    final onTabs = view == .workspace && workspace != null;
+    return SafeArea(
+      child: Column(
+        children: [
+          PhoneHeader(
+            // The other pages have a title of their own.
+            title: onTabs ? workspace.name : _host.name,
+            subtitle: onTabs
+                ? [?project?.name, ?workspace.branch].join(' / ')
+                : workspace?.name,
+            onProjects: _toggleSidebar,
+            onFiles: onTabs
+                ? () => _scaffold.currentState?.openEndDrawer()
+                : null,
+            onMore: (button) => unawaited(
+              showMenuBelow(button, [
+                if (workspace != null)
+                  .new(
+                    label: 'Quick Open',
+                    icon: LucideIcons.file,
+                    onSelected: () => _showQuickOpen(workspace.id),
+                  ),
+                .new(
+                  label: 'Command Palette',
+                  icon: LucideIcons.keyboard,
+                  onSelected: _showPalette,
+                ),
+                .new(
+                  label: 'Settings',
+                  icon: LucideIcons.settings,
+                  onSelected: _showSettings,
+                ),
+                .new(
+                  label: 'My Hosts',
+                  icon: LucideIcons.monitor,
+                  onSelected: _showHosts,
+                ),
+              ]),
+            ),
+          ),
+          if (view == .chats) ChatTabStrip(runtimeId: _host.id),
+          Expanded(child: _center(connection, catalog, workspace, view)),
+          // The keyboard needs the room more.
+          if (MediaQuery.viewInsetsOf(context).bottom == 0)
+            PhoneNavigation(runtimeId: _host.id),
+        ],
       ),
     );
   }
@@ -497,6 +584,12 @@ class _WorkbenchPageState extends ConsumerState<WorkbenchPage> {
           : AleraEmptyState(
               icon: LucideIcons.squareTerminal,
               message: context.tr('Select a workspace to open its terminals.'),
+              action: _phone
+                  ? FilledButton(
+                      onPressed: _toggleSidebar,
+                      child: const Tr('Projects'),
+                    )
+                  : null,
             );
     }
     if (_areaOf != (client, workspace.id)) {

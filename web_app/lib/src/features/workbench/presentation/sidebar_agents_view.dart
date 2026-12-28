@@ -3,6 +3,7 @@ import 'package:alera_mobile/remote_client.dart';
 import 'package:alera_web/src/app/context_menu.dart';
 import 'package:alera_web/src/app/hover_builder.dart';
 import 'package:alera_web/src/app/theme/alera_web_tokens.dart';
+import 'package:alera_web/src/app/touch_device.dart';
 import 'package:alera_web/src/features/workbench/application/sidebar_agents.dart';
 import 'package:alera_web/src/features/workbench/presentation/icon_action.dart';
 import 'package:flutter/material.dart';
@@ -146,6 +147,12 @@ class const _AgentIcon({
 }) extends StatelessWidget {
   static const _badge = 10.0;
 
+  void _showMenu(BuildContext context, Offset position) => showContextMenu(
+    context,
+    position,
+    [.new(label: 'Close Terminal', icon: LucideIcons.x, onSelected: onClose)],
+  );
+
   @override
   Widget build(BuildContext context) => Tooltip(
     message: agent.tooltip(context.tr),
@@ -156,48 +163,44 @@ class const _AgentIcon({
       child: Material(
         color: active ? AleraTokens.accentSubtle : Colors.transparent,
         borderRadius: .circular(AleraTokens.radiusSm),
-        child: InkWell(
-          onTap: onTap,
-          onSecondaryTapDown: (tap) =>
-              showContextMenu(context, tap.globalPosition, [
-                .new(
-                  label: 'Close Terminal',
-                  icon: LucideIcons.x,
-                  onSelected: onClose,
-                ),
-              ]),
-          borderRadius: .circular(AleraTokens.radiusSm),
-          child: SizedBox.square(
-            dimension: AleraTokens.space24,
-            child: Stack(
-              alignment: .center,
-              children: [
-                AgentIdentityIcon(
-                  agentType: agent.presence.agentType,
-                  size: AleraWebTokens.iconMd,
-                  color: active
-                      ? AleraTokens.foreground
-                      : AleraTokens.foregroundMuted,
-                  showTooltip: false,
-                  assetPackage: 'alera_mobile',
-                ),
-                // A result that was seen needs nothing, so it has no sign.
-                if (agent.state != .done)
-                  Positioned(
-                    right: 0,
-                    bottom: 0,
-                    child: DecoratedBox(
-                      decoration: const BoxDecoration(
-                        color: AleraTokens.surface,
-                        shape: .circle,
-                      ),
-                      child: SidebarAgentGlyph(
-                        state: agent.state,
-                        size: _badge,
+        child: HoldForMenu(
+          onMenu: (position) => _showMenu(context, position),
+          child: InkWell(
+            onTap: onTap,
+            onSecondaryTapDown: (tap) => _showMenu(context, tap.globalPosition),
+            borderRadius: .circular(AleraTokens.radiusSm),
+            child: SizedBox.square(
+              dimension: AleraTokens.space24,
+              child: Stack(
+                alignment: .center,
+                children: [
+                  AgentIdentityIcon(
+                    agentType: agent.presence.agentType,
+                    size: AleraWebTokens.iconMd,
+                    color: active
+                        ? AleraTokens.foreground
+                        : AleraTokens.foregroundMuted,
+                    showTooltip: false,
+                    assetPackage: 'alera_mobile',
+                  ),
+                  // A result that was seen needs nothing, so it has no sign.
+                  if (agent.state != .done)
+                    Positioned(
+                      right: 0,
+                      bottom: 0,
+                      child: DecoratedBox(
+                        decoration: const BoxDecoration(
+                          color: AleraTokens.surface,
+                          shape: .circle,
+                        ),
+                        child: SidebarAgentGlyph(
+                          state: agent.state,
+                          size: _badge,
+                        ),
                       ),
                     ),
-                  ),
-              ],
+                ],
+              ),
             ),
           ),
         ),

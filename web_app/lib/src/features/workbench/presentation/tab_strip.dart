@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:alera_mobile/remote_client.dart';
 import 'package:alera_web/src/app/theme/alera_web_tokens.dart';
+import 'package:alera_web/src/app/touch_device.dart';
 import 'package:alera_web/src/features/workbench/presentation/icon_action.dart';
 import 'package:alera_web/src/features/workbench/presentation/workbench_tab_chip.dart';
 import 'package:flutter/gestures.dart';
@@ -226,17 +227,23 @@ class _TabStripState extends State<TabStrip> {
               ),
             ),
             if (_overflows) ...[
-              for (final (tooltip, icon, direction, more) in [
-                ('Scroll Tabs Left', LucideIcons.chevronLeft, -1, _moreLeft),
-                ('Scroll Tabs Right', LucideIcons.chevronRight, 1, _moreRight),
-              ])
-                IconAction(
-                  tooltip: tooltip,
-                  icon: icon,
-                  size: AleraTokens.space24,
-                  iconSize: AleraWebTokens.iconMd,
-                  onPressed: more ? () => _page(direction) : null,
-                ),
+              if (!isTouchDevice)
+                for (final (tooltip, icon, direction, more) in [
+                  ('Scroll Tabs Left', LucideIcons.chevronLeft, -1, _moreLeft),
+                  (
+                    'Scroll Tabs Right',
+                    LucideIcons.chevronRight,
+                    1,
+                    _moreRight,
+                  ),
+                ])
+                  IconAction(
+                    tooltip: tooltip,
+                    icon: icon,
+                    size: AleraTokens.space24,
+                    iconSize: AleraWebTokens.iconMd,
+                    onPressed: more ? () => _page(direction) : null,
+                  ),
               widget.newTab,
             ],
             ...widget.actions,

@@ -13,6 +13,9 @@ List<MenuEntry> workbenchTabMenu({
   required List<WorkbenchTab> group,
   required MobileRuntimeClient client,
 
+  /// False where only one pane fits on the screen.
+  bool splits = true,
+
   /// Null when there is no room for another pane.
   required ValueChanged<PaneSide>? onSplit,
   required VoidCallback onKeep,
@@ -33,8 +36,10 @@ List<MenuEntry> workbenchTabMenu({
   final terminal = tab.terminal;
   final document = tab.item.document;
   return [
-    ...splitEntries(const [.up, .down, .left, .right], onSplit),
-    MenuEntry.divider,
+    if (splits) ...[
+      ...splitEntries(const [.up, .down, .left, .right], onSplit),
+      MenuEntry.divider,
+    ],
     if (tab.preview)
       .new(label: 'Keep Open', icon: LucideIcons.pin, onSelected: onKeep),
     if (terminal != null && client.supportsTabPin && terminal.canPin)

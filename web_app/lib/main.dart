@@ -1,4 +1,5 @@
 import 'package:alera_mobile/remote_client.dart';
+import 'package:alera_web/src/app/fonts/web_fonts.dart';
 import 'package:alera_web/src/app/localization/browser_language_store.dart';
 import 'package:alera_web/src/app/localization/web_language.dart';
 import 'package:alera_web/src/app/browser_page_state.dart';
@@ -30,6 +31,7 @@ Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   // The workbench has context menus of its own.
   await BrowserContextMenu.disableContextMenu();
+  final fonts = WebFonts().start();
   final sessions = browserSessionStore();
   final pageState = BrowserPageState();
   final container = ProviderContainer(
@@ -77,6 +79,7 @@ Future<void> main() async {
     ),
     fireImmediately: true,
   );
+  await fonts;
   runApp(
     UncontrolledProviderScope(container: container, child: const _AleraWeb()),
   );

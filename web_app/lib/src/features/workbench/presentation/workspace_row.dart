@@ -2,6 +2,7 @@ import 'package:alera_mobile/remote_client.dart';
 import 'package:alera_web/src/app/localization/web_localizations.dart';
 import 'package:alera_web/src/app/hover_builder.dart';
 import 'package:alera_web/src/app/theme/alera_web_tokens.dart';
+import 'package:alera_web/src/app/touch_device.dart';
 import 'package:alera_web/src/features/workbench/application/sidebar_row.dart';
 import 'package:alera_web/src/features/workbench/presentation/highlighted_text.dart';
 import 'package:alera_web/src/features/workbench/presentation/path_drag.dart';
@@ -35,44 +36,47 @@ class const WorkspaceRow({
         AleraTokens.space2,
       ),
       child: HoverBuilder(
-        builder: (context, hovered) => InkWell(
-          onTap: onOpen,
-          onSecondaryTapDown: (tap) => onContextMenu(tap.globalPosition),
-          borderRadius: radius,
-          child: AnimatedContainer(
-            duration: AleraTokens.durationMid,
-            padding: const EdgeInsets.symmetric(
-              horizontal: AleraTokens.space12,
-              vertical: AleraTokens.space6,
-            ),
-            decoration: BoxDecoration(
-              color: active
-                  ? AleraTokens.surfaceElevated
-                  : hovered
-                  ? AleraTokens.surface
-                  : Colors.transparent,
-              borderRadius: radius,
-            ),
-            // Takes no room, so that selecting a row does not move its text.
-            foregroundDecoration: BoxDecoration(
-              border: active
-                  ? .all(
-                      color: AleraTokens.accent,
-                      width: AleraWebTokens.strokeThin,
-                    )
-                  : null,
-              borderRadius: radius,
-            ),
-            child: Column(
-              crossAxisAlignment: .stretch,
-              children: [
-                _title(context),
-                if (agents case final agents?)
-                  Padding(
-                    padding: const EdgeInsets.only(left: AleraTokens.space20),
-                    child: agents,
-                  ),
-              ],
+        builder: (context, hovered) => HoldForMenu(
+          onMenu: onContextMenu,
+          child: InkWell(
+            onTap: onOpen,
+            onSecondaryTapDown: (tap) => onContextMenu(tap.globalPosition),
+            borderRadius: radius,
+            child: AnimatedContainer(
+              duration: AleraTokens.durationMid,
+              padding: const EdgeInsets.symmetric(
+                horizontal: AleraTokens.space12,
+                vertical: AleraTokens.space6,
+              ),
+              decoration: BoxDecoration(
+                color: active
+                    ? AleraTokens.surfaceElevated
+                    : hovered
+                    ? AleraTokens.surface
+                    : Colors.transparent,
+                borderRadius: radius,
+              ),
+              // Takes no room, so that selecting a row does not move its text.
+              foregroundDecoration: BoxDecoration(
+                border: active
+                    ? .all(
+                        color: AleraTokens.accent,
+                        width: AleraWebTokens.strokeThin,
+                      )
+                    : null,
+                borderRadius: radius,
+              ),
+              child: Column(
+                crossAxisAlignment: .stretch,
+                children: [
+                  _title(context),
+                  if (agents case final agents?)
+                    Padding(
+                      padding: const EdgeInsets.only(left: AleraTokens.space20),
+                      child: agents,
+                    ),
+                ],
+              ),
             ),
           ),
         ),

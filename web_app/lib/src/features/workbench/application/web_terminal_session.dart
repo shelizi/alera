@@ -98,6 +98,9 @@ class WebTerminalSession({
         .catchError(_fail);
   }
 
+  /// Sends the bytes of a key that no keyboard typed.
+  void press(List<int> bytes) => _send(utf8.decode(bytes));
+
   void _resize(int cols, int rows) {
     _resizeTimer?.cancel();
     _resizeTimer = Timer(_resizeDelay, () {
