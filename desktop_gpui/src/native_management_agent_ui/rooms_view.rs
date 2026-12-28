@@ -35,6 +35,14 @@ pub(super) fn event_tint(event: Option<AssignmentState>) -> u32 {
     }
 }
 
+/// What the button to a worker, or to a Terminal, says.
+pub(super) fn link_label(message: &RoomMessage) -> &'static str {
+    match message.terminal {
+        Some(_) => "Open Terminal",
+        None => "Open Agent",
+    }
+}
+
 impl NativeManagementPanel {
     /// Leads to the group chat, above the sessions.
     pub(super) fn room_entrance(
@@ -344,6 +352,9 @@ impl NativeManagementPanel {
     /// Where the worker of this entry runs: the one it is about, or the one
     /// it was written to.
     pub(super) fn worker_link(&self, message: &RoomMessage) -> Option<(String, String)> {
+        if message.terminal.is_some() {
+            return message.terminal.clone();
+        }
         let told = message.target.as_ref().filter(|target| !target.bot);
         let id = message
             .assignment_id
@@ -391,10 +402,10 @@ impl NativeManagementPanel {
         let own = message.author == RoomAuthor::User;
         let tab = self
             .worker_link(message)
-            .filter(|_| worker.is_some() || own);
+            .filter(|_| worker.is_some() || own || message.terminal.is_some());
         if let Some((workspace, tab)) = tab {
             buttons.push(
-                button("Open Agent").on_click(cx.listener(move |_, _, _, cx| {
+                button(link_label(message)).on_click(cx.listener(move |_, _, _, cx| {
                     cx.emit(BotChatEvent::OpenWorker {
                         workspace: workspace.clone(),
                         tab: tab.clone(),

@@ -102,6 +102,8 @@ pub(super) struct NativeRooms {
     pub focus: bool,
     /// Suggested before the last message was sent, so it is out of date.
     pub old_suggestion: Option<String>,
+    /// What was written here, so a Terminal it asks for opens here.
+    pub sent_here: Vec<String>,
     /// Grows with every change, so an answer that started before is dropped.
     epoch: u64,
     polling: bool,
@@ -162,6 +164,7 @@ impl Default for NativeRooms {
             commands: (None, Value::Null),
             focus: false,
             old_suggestion: None,
+            sent_here: Vec::new(),
             epoch: 0,
             polling: false,
             looked: None,
@@ -592,6 +595,7 @@ impl NativeManagementPanel {
                 if self.rooms.error == Some(NOT_LOADED) {
                     self.rooms.error = None;
                 }
+                self.open_asked_terminal(&next, cx);
                 self.show_page(next);
             }
             Some(Err(_)) if !self.rooms.loaded => {
@@ -816,6 +820,7 @@ impl NativeManagementPanel {
             attachments: std::mem::take(&mut self.rooms.files.ready),
             undo: self.undo_setting() == Some(true),
         };
+        self.rooms.sent_here.push(message.id.clone());
         self.rooms.panel = RoomPanel::Messages;
         let lead = self.rooms.state.as_ref().and_then(|room| room.lead.as_ref());
         self.rooms.old_suggestion = lead.and_then(|lead| lead.suggestion.clone());

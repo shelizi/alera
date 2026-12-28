@@ -33,7 +33,7 @@ impl NativeManagementPanel {
             let Some((workspace, tab)) = open.clone() else {
                 return line;
             };
-            let label = self.t("Open Agent");
+            let label = self.t(super::rooms_view::link_label(message));
             line.cursor_pointer()
                 .hover(|style| style.text_color(rgb(TEXT)))
                 .tooltip(move |window, cx| {

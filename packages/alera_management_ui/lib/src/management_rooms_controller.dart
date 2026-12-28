@@ -684,6 +684,9 @@ class ManagementRoomsController extends ChangeNotifier {
       _project ??
       '';
 
+  /// The newest message written on this device.
+  String? lastSent;
+
   /// Shows the message at once and sends it. False when it cannot be sent at
   /// all, so the text stays where it was written. With [startIn], a new Agent
   /// of the profile [target] starts in that worktree and gets the text as its
@@ -719,6 +722,7 @@ class ManagementRoomsController extends ChangeNotifier {
       sentAt: DateTime.now(),
     );
     _outgoing.add(outgoing);
+    lastSent = outgoing.id;
     _send(outgoing);
     return true;
   }

@@ -217,6 +217,9 @@ mod keep_warm_asking;
 mod keep_warm_plan;
 #[cfg(test)]
 mod keep_warm_tests;
+mod room_terminals;
+#[cfg(test)]
+mod room_terminals_tests;
 mod room_undo;
 #[cfg(test)]
 mod room_undo_tests;

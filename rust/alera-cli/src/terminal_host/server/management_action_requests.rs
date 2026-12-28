@@ -85,6 +85,8 @@ impl ServerActor {
                 self.unfollow_agent(generation, &assignment_id).await?,
             ExtraRequest::MessageWorker { assignment_id, text } =>
                 self.message_worker(generation, &assignment_id, &text).await?,
+            ExtraRequest::ShowTerminal { workspace_id, tab_id } =>
+                self.show_terminal(generation, &workspace_id, &tab_id).await?,
             ExtraRequest::AskUser { questions } => self.ask_user(generation, questions).await?,
             ExtraRequest::ListAssignments => self.list_own_assignments(generation).await?,
             ExtraRequest::GetAssignment { assignment_id } =>

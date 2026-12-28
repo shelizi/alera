@@ -128,6 +128,9 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
   /// Suggested before the last message was sent, so it is out of date.
   String? _oldSuggestion;
   bool _workerGone = false;
+
+  /// Written in this view. A Terminal it asks for opens here and nowhere else.
+  final _sentHere = <String>{};
   int _search = 0;
 
   /// The Host announces every change. This only catches up with what was
@@ -345,6 +348,7 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
     _offer();
     setState(() {});
     _offerLead();
+    _openAskedTerminal();
   }
 
   /// A Host may stop offering what is open.
@@ -515,6 +519,7 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
       attachments: _takesFiles ? _files.items : const [],
     );
     if (!sent) return;
+    if (_rooms.lastSent case final id?) _sentHere.add(id);
     _files.clear();
     _dropped = null;
     _recall.reset();
@@ -682,6 +687,28 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
     if (mounted) setState(() => _workerGone = !opened);
   }
 
+  /// Whoever went on to something else keeps the button instead.
+  void _openAskedTerminal() {
+    if (_sentHere.isEmpty || widget.openWorker == null) return;
+    final asked = _rooms.messages.reversed
+        .where(
+          (message) =>
+              message.terminal != null && _sentHere.contains(message.replyTo),
+        )
+        .firstOrNull;
+    if (asked == null) return;
+    _sentHere.remove(asked.replyTo);
+    final state = WidgetsBinding.instance.lifecycleState;
+    if (_draft.text.trim().isEmpty &&
+        _files.items.isEmpty &&
+        _panel == null &&
+        (widget.touch || _focus.hasFocus) &&
+        (state == null || state == AppLifecycleState.resumed) &&
+        (ModalRoute.of(context)?.isCurrent ?? true)) {
+      unawaited(_openWorker(asked.terminal!));
+    }
+  }
+
   ManagementRoomEntryActions _actions(
     ManagementRoomMessage message,
     bool newest,
@@ -760,8 +787,9 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
       openChat: stuck && chat != null && widget.onOpenChat != null
           ? () => widget.onOpenChat!(chat)
           : null,
-      openWorker: open(worker ?? told),
-      offersWorker: newest || _mine(message) && told != null,
+      openWorker: open(worker ?? told ?? message.terminal),
+      offersWorker:
+          newest || message.terminal != null || _mine(message) && told != null,
       accept: decide && state == ManagementAssignmentState.reported
           ? () => unawaited(_rooms.accept(worker!))
           : null,

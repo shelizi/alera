@@ -28,6 +28,8 @@ extension _AleraShellMcpUi on _AleraShellPageBodyState {
           .catchError((Object _, StackTrace _) {})
           .then((_) => _handleMcpUiCommand(event.payload));
     });
+    // The Host opens what an Agent shows in the window used last.
+    _mcpUiFront = AppLifecycleListener(onResume: _registerMcpUiWindow);
     _registerMcpUiWindow();
   }
 
@@ -49,7 +51,12 @@ extension _AleraShellMcpUi on _AleraShellPageBodyState {
         if (!mounted || _mcpUiSubscription == null) return;
         await _mcpRuntimeHostClient.runtimeRequest(
           'uiControl.register',
-          <String, Object?>{'windowId': _mcpWindowId},
+          <String, Object?>{
+            'windowId': _mcpWindowId,
+            'focused':
+                WidgetsBinding.instance.lifecycleState ==
+                AppLifecycleState.resumed,
+          },
         );
         if (_mcpUiRegistrationFailures > 0) {
           Logger('AleraMcpUi').info('MCP UI registration recovered.');
@@ -102,6 +109,8 @@ extension _AleraShellMcpUi on _AleraShellPageBodyState {
   void _stopMcpUiBridge() {
     _mcpUiRegistrationRetry?.cancel();
     _mcpUiRegistrationRetry = null;
+    _mcpUiFront?.dispose();
+    _mcpUiFront = null;
     final subscription = _mcpUiSubscription;
     _mcpUiSubscription = null;
     if (subscription == null) return;

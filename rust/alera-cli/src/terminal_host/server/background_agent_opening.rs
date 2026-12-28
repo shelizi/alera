@@ -59,7 +59,10 @@ impl ServerActor {
 
     /// Whether a Terminal had to be started. A tab that could not go on in its
     /// own conversation is left alone.
-    async fn open_agent_in_background(&mut self, tab: &WorkspaceTabRecord) -> HostResult<bool> {
+    pub(super) async fn open_agent_in_background(
+        &mut self,
+        tab: &WorkspaceTabRecord,
+    ) -> HostResult<bool> {
         let handle = terminal_session_id(tab);
         if self.is_terminal_running(&handle) || !can_open_in_background(tab) {
             return Ok(false);
