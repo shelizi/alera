@@ -15,6 +15,8 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 const VERSION_TIMEOUT: Duration = Duration::from_secs(5);
+/// How long the Host of another app may take until it answers.
+const JOIN_TIMEOUT: Duration = Duration::from_secs(15);
 const STOP_TIMEOUT: Duration = Duration::from_secs(15);
 /// Classic waits the same time for the old Host to disappear.
 const STOP_SETTLE_TIMEOUT: Duration = Duration::from_secs(8);
@@ -295,7 +297,22 @@ impl RuntimeCliBridge {
     }
 
     pub fn start_runtime_host_explicitly(&self) -> io::Result<()> {
-        self.restore_saved_host_tabs_explicitly()
+        let Err(error) = self.restore_saved_host_tabs_explicitly() else {
+            return Ok(());
+        };
+        // Another app may start one at the same moment. It holds the lock
+        // before it answers, and only the first of them gets it.
+        if !error.to_string().contains("ownership lock is held") {
+            return Err(error);
+        }
+        let deadline = Instant::now() + JOIN_TIMEOUT;
+        while Instant::now() < deadline {
+            thread::sleep(Duration::from_millis(200));
+            if self.runtime_host_snapshot(None).running {
+                return Ok(());
+            }
+        }
+        Err(error)
     }
 
     /// The reply may be lost while the Host tears its sessions down, so the
