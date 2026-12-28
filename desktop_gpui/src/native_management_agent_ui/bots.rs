@@ -76,6 +76,19 @@ pub(super) struct NativeBots {
     schedule_editor: Option<schedule_editor::ScheduleEditor>,
 }
 
+impl NativeBots {
+    pub(super) fn shows_agents(&self) -> bool {
+        self.editor.is_some() || self.agent_change.is_some()
+    }
+    /// The Agents every open form offers.
+    pub(super) fn agent_lists(&mut self) -> impl Iterator<Item = &mut Vec<String>> {
+        let editor = self.editor.as_mut().and_then(|form| form.agents.as_mut());
+        let change = self.agent_change.as_mut();
+        let change = change.and_then(|form| form.agents.as_mut());
+        editor.into_iter().chain(change)
+    }
+}
+
 /// What the dialog shows when no form covers it.
 enum BotDetails {
     Templates,
@@ -424,11 +437,9 @@ impl NativeManagementPanel {
             .iter()
             .find(|row| row.id == chat)
             .map(|row| {
-                if row.title == "New session" {
-                    bot_text(self.locale, "New Chat")
-                } else {
-                    row.title.clone()
-                }
+                let mut bots = self.bots.profiles.iter();
+                let bot = bots.find(|bot| bot.session_ids.iter().any(|id| id == chat));
+                self.bot_title(bot.map_or("", |bot| &bot.name), &row.title)
             })
     }
 }

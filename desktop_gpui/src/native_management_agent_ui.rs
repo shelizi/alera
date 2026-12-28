@@ -308,6 +308,8 @@ pub(super) struct NativeManagementPanel {
     copied: Option<String>,
     quick_agent_choices: Option<Vec<String>>,
     missing_adapters: Vec<alera_gpui_desktop::management_bot_chats::MissingAdapter>,
+    /// Which look at the Agents it is from.
+    missing_turn: u64,
     copied_adapter: Option<String>,
     rename: Option<Value>,
     /// A message for a working Agent is on its way to the Host.
@@ -596,6 +598,7 @@ impl NativeManagementPanel {
             copied: None,
             quick_agent_choices: None,
             missing_adapters: Vec::new(),
+            missing_turn: 0,
             copied_adapter: None,
             rename: None,
             handing_over: false,
@@ -1018,15 +1021,16 @@ impl NativeManagementPanel {
         }
     }
     fn refresh_probe(&mut self, cx: &mut Context<Self>) -> bool {
+        let any = |wanted: &dyn Fn(&Value) -> bool| self.providers.iter().any(wanted);
+        let checking = any(&|row| row["probe"]["status"] == "checking");
+        let unanswered = any(&|row| row["nativeProblem"]["problem"] == "unanswered");
+        let pause = Duration::from_secs(if checking { 2 } else { 10 });
         if self.mode != Mode::Settings
             || self.probe_polls >= 30
-            || !self
-                .providers
-                .iter()
-                .any(|p| p["probe"]["status"] == "checking")
+            || !(checking || unanswered)
             || self
                 .last_probe_poll
-                .is_some_and(|at| at.elapsed() < Duration::from_secs(2))
+                .is_some_and(|at| at.elapsed() < pause)
         {
             return false;
         }

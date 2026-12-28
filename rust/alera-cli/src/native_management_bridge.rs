@@ -147,6 +147,7 @@ fn validate(value: &Value) -> Result<(u64, &str, &Value)> {
         "setBotWakesADay" => (&["limit"], false, false),
         "setRoomKeepWarm" => (&["enabled", "idleHours", "silentMinutes", "agents"], false, false),
         "setRoomLead" => (&["projectId", "botId"], false, false),
+        "ensureRoomLead" => (&["name", "instructions"], false, false),
         "saveRoomLead" => (
             &["name", "instructions", "provider", "asksFirst", "model"],
             false,

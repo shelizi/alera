@@ -593,10 +593,10 @@ fn claude_gets_a_refusal_when_nobody_can_answer() {
 
 #[test]
 fn versions_links_and_long_texts() {
-    assert_eq!(parse_version("codex-cli 0.178.0\n"), Some([0, 178, 0]));
-    assert_eq!(parse_version("2.1.358 (Claude Code)"), Some([2, 1, 358]));
-    assert_eq!(parse_version("codex 0.179.0-alpha.1"), Some([0, 179, 0]));
-    assert_eq!(parse_version("unknown"), None);
+    assert_eq!(super::installed::parse_version("codex-cli 0.178.0\n"), Some([0, 178, 0]));
+    assert_eq!(super::installed::parse_version("2.1.358 (Claude Code)"), Some([2, 1, 358]));
+    assert_eq!(super::installed::parse_version("codex 0.179.0-alpha.1"), Some([0, 179, 0]));
+    assert_eq!(super::installed::parse_version("unknown"), None);
     let long = "é".repeat(MAX_TEXT);
     let short = bounded(&long);
     assert!(short.len() <= MAX_TEXT + 8 && short.contains('…'));

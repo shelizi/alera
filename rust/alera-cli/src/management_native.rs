@@ -5,15 +5,9 @@
 //!
 //! The program does its own sign-in and its own requests. Alera neither reads
 //! its credentials nor calls a model by itself.
-use alera_core::management_acp::{ManagementConnection, ManagementProvider};
+use alera_core::management_acp::{ManagementConnection, ManagementProvider, NativeProgram};
 use serde_json::{json, Value};
-use std::{
-    collections::BTreeMap,
-    path::{Path, PathBuf},
-    process::Stdio,
-    sync::Mutex,
-    time::{Duration, Instant, SystemTime},
-};
+use std::path::PathBuf;
 
 mod bridge;
 mod choices;
@@ -22,15 +16,17 @@ mod claude_tools;
 mod codex;
 mod codex_approvals;
 mod codex_items;
+mod installed;
 mod ledger;
 mod plain;
 #[cfg(test)]
 mod tests;
 
 pub(crate) use bridge::{connect, reconnect, Bridge, Connect, Kept};
+pub(crate) use installed::{NativeProblem, Patience};
+use installed::version_of;
 pub(crate) use ledger::{Ledger, Progress};
 
-const VERSION_TIMEOUT: Duration = Duration::from_secs(10);
 /// Where a tested connection reports its kind of sign-in.
 pub(crate) const SIGN_IN: &str = "alera/signIn";
 /// Tells a program, before it starts, that suggestions are shown.
@@ -124,6 +120,9 @@ fn restore(
 }
 
 /// `sign_in` tells who bills the work: "subscription", "usage" or "provider".
+/// In the answer that opens a conversation: the program has no account.
+pub(crate) const SIGNED_OUT: &str = "alera.dev/signedOut";
+
 fn initialized(sign_in: Option<&str>) -> Value {
     json!({"protocolVersion":alera_core::management_acp::ACP_VERSION,
         "_meta":{SIGN_IN:sign_in},
@@ -213,34 +212,66 @@ pub(crate) fn resolve_launch(
     adapter: Option<PathBuf>,
     kept: Option<ManagementConnection>,
 ) -> Option<Launch> {
-    let native = || {
-        installed_program(provider).map(|executable| Launch {
-            connection: ManagementConnection::Native,
-            executable,
-        })
+    find_launch(provider, adapter, kept, Patience::Look).launch
+}
+
+/// How an Agent can be started, and why not by the vendor program itself.
+pub(crate) struct Found {
+    pub launch: Option<Launch>,
+    pub problem: Option<NativeProblem>,
+}
+
+pub(crate) fn find_launch(
+    provider: ManagementProvider,
+    adapter: Option<PathBuf>,
+    kept: Option<ManagementConnection>,
+    patience: Patience,
+) -> Found {
+    let wanted = match kept {
+        Some(kept) => kept == ManagementConnection::Native,
+        None => adapter.is_none(),
     };
-    match kept {
-        Some(ManagementConnection::Native) => return native(),
-        None if adapter.is_none() => {
-            if let Some(launch) = native() {
-                return Some(launch);
+    let mut problem = None;
+    if let Some(program) = provider.native_program().filter(|_| wanted) {
+        match installed_program(program, patience) {
+            Ok(executable) => {
+                let connection = ManagementConnection::Native;
+                return Found {
+                    launch: Some(Launch {
+                        connection,
+                        executable,
+                    }),
+                    problem,
+                };
             }
+            Err(why) => problem = Some(why),
         }
-        _ => {}
     }
-    crate::management_agent::resolve_preset(provider, adapter)
-        .ok()
+    // A conversation never changes its connection.
+    let launch = (kept != Some(ManagementConnection::Native))
+        .then(|| crate::management_agent::resolve_preset(provider, adapter).ok())
+        .flatten()
         .map(|executable| Launch {
             connection: ManagementConnection::Acp,
             executable,
-        })
+        });
+    Found { launch, problem }
 }
 
-fn installed_program(provider: ManagementProvider) -> Option<PathBuf> {
-    let program = provider.native_program()?;
-    let file =
-        crate::management_agent::find_installed_program(program.executable, &search_path()?)?;
-    (version_of(&file)? >= program.minimum).then_some(file)
+fn installed_program(
+    program: NativeProgram,
+    patience: Patience,
+) -> Result<PathBuf, NativeProblem> {
+    let file = search_path()
+        .and_then(|path| {
+            crate::management_agent::find_installed_program(program.executable, &path)
+        })
+        .ok_or(NativeProblem::Missing(program))?;
+    match version_of(&file, program.minimum, patience) {
+        None => Err(NativeProblem::Unanswered(program)),
+        Some(found) if found < program.minimum => Err(NativeProblem::Outdated(program, found)),
+        Some(_) => Ok(file),
+    }
 }
 
 /// A Host started from the desktop does not have the PATH of the person's shell.
@@ -256,67 +287,4 @@ fn search_path() -> Option<std::ffi::OsString> {
         }
     }
     std::env::var_os("PATH")
-}
-
-/// The version of a program, asked once for each installed file.
-/// Only a good answer is kept: an updated program behind an unchanged shim is
-/// then found the next time.
-fn version_of(file: &Path) -> Option<[u64; 3]> {
-    type Known = BTreeMap<PathBuf, (u64, SystemTime, [u64; 3])>;
-    static KNOWN: Mutex<Known> = Mutex::new(BTreeMap::new());
-    let meta = file.metadata().ok()?;
-    let (size, changed) = (meta.len(), meta.modified().ok()?);
-    let mut known = KNOWN.lock().unwrap_or_else(|p| p.into_inner());
-    if let Some((_, _, version)) = known
-        .get(file)
-        .filter(|(s, c, _)| (*s, *c) == (size, changed))
-    {
-        return Some(*version);
-    }
-    let version = ask_version(file)?;
-    known.insert(file.to_owned(), (size, changed, version));
-    Some(version)
-}
-
-fn ask_version(file: &Path) -> Option<[u64; 3]> {
-    use std::io::Read;
-    let mut child = alera_core::child_process::windowless_command(file)
-        .arg("--version")
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .spawn()
-        .ok()?;
-    let deadline = Instant::now() + VERSION_TIMEOUT;
-    loop {
-        match child.try_wait() {
-            Ok(Some(_)) => break,
-            Ok(None) if Instant::now() < deadline => std::thread::sleep(Duration::from_millis(20)),
-            _ => {
-                let _ = child.kill();
-                let _ = child.wait();
-                return None;
-            }
-        }
-    }
-    let mut text = Vec::new();
-    child
-        .stdout
-        .take()?
-        .take(4096)
-        .read_to_end(&mut text)
-        .ok()?;
-    parse_version(&String::from_utf8_lossy(&text))
-}
-
-fn parse_version(text: &str) -> Option<[u64; 3]> {
-    text.split_whitespace().find_map(|word| {
-        let mut parts = word.split('.');
-        let version = [
-            parts.next()?.parse().ok()?,
-            parts.next()?.parse().ok()?,
-            parts.next()?.split(['-', '+']).next()?.parse().ok()?,
-        ];
-        Some(version)
-    })
 }

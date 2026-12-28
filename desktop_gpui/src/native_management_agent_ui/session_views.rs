@@ -522,7 +522,13 @@ impl NativeManagementPanel {
                 for text in connection.into_iter().chain(sign_in) {
                     form = form.child(div().text_xs().child(self.t(text)));
                 }
-                if provider["available"] == false {
+                let lines = self
+                    .native_problem_lines(&field(provider, "provider"), &provider["nativeProblem"]);
+                let explained = !lines.is_empty();
+                for line in lines {
+                    form = form.child(div().text_xs().child(line));
+                }
+                if provider["available"] == false && !explained {
                     let discovery = &provider["discovery"];
                     form = form.child(div().text_xs().child(self.t(match discovery["status"].as_str() {
                         Some("cliOnly") => "CLI found, but its separate ACP adapter is missing.",

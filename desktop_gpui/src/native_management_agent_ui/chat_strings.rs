@@ -14,6 +14,12 @@ pub(super) fn chat_text(locale: UiLocale, source: &str) -> String {
             "需要 ACP 适配器",
             "ACP アダプターが必要",
         ],
+        "Not Ready" => ["尚未就緒", "尚未就绪", "準備ができていません"],
+        "Click to copy the update command." => [
+            "點一下複製更新指令。",
+            "点击复制更新命令。",
+            "クリックで更新コマンドをコピーします。",
+        ],
         "Click to copy the install command." => [
             "點一下複製安裝指令。",
             "点击复制安装命令。",

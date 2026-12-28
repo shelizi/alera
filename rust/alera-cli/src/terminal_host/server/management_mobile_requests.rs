@@ -308,7 +308,7 @@ const INSTALLED_FOR: std::time::Duration = std::time::Duration::from_secs(60);
 
 impl ServerActor {
     /// Offering an Agent that cannot start only leads to an error.
-    async fn installed_providers(
+    pub(super) async fn installed_providers(
         &mut self,
         revision: u64,
         preferences: &ManagementPreferences,

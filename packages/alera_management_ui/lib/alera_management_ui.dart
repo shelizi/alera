@@ -27,6 +27,8 @@ import 'src/management_message_rows.dart';
 import 'src/management_next_message.dart';
 import 'src/management_permission_card.dart';
 import 'src/management_picture_paste.dart';
+import 'src/management_host_reason.dart';
+import 'src/management_native_problem.dart';
 import 'src/management_queue_cards.dart';
 import 'src/management_room_entrance.dart';
 import 'src/management_recall.dart';
@@ -1444,17 +1446,20 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
         p['probe'] is Map && managementJson(p['probe'])['status'] == 'checking',
   );
 
+  bool get _hasUnansweredProgram =>
+      _providers.any(ManagementNativeProblem.passing);
+
   void _scheduleProbePoll() {
     _probeTimer?.cancel();
     if (!mounted ||
         !_settings ||
         _mobile ||
         !_canControl ||
-        !_hasCheckingProbe ||
+        !(_hasCheckingProbe || _hasUnansweredProgram) ||
         _probePolls >= 30)
       return;
     _probeTimer = Timer(
-      const Duration(seconds: 2),
+      Duration(seconds: _hasCheckingProbe ? 2 : 10),
       () => unawaited(_pollProbe()),
     );
   }
@@ -1490,7 +1495,11 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
   }
 
   Future<void> _pollProbe() async {
-    if (!mounted || !_settings || _mobile || !_canControl || !_hasCheckingProbe)
+    if (!mounted ||
+        !_settings ||
+        _mobile ||
+        !_canControl ||
+        !(_hasCheckingProbe || _hasUnansweredProgram))
       return;
     if (_busy || _refreshing || _loadingOlder || _probePolling) {
       _scheduleProbePoll();
@@ -2457,7 +2466,7 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
                 (p) => DropdownMenuItem(
                   value: p['provider'] as String,
                   child: Text(
-                    '${_providerName(p['provider'])}${p['available'] == true ? '' : ' (${managementText(context, 'adapter not found')})'}',
+                    '${_providerName(p['provider'])}${p['available'] == true ? '' : ' (${managementText(context, ManagementNativeProblem.of(p) == null ? 'adapter not found' : 'not ready')})'}',
                   ),
                 ),
               )
@@ -2494,7 +2503,12 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
             }
             case final String signIn)
           ManagementText(signIn),
-        if (provider?['available'] == false) ...[
+        if (ManagementNativeProblem.of(provider) case final problem?)
+          ManagementNativeProblem(
+            problem: problem,
+            agent: _providerName(_prefProvider),
+          )
+        else if (provider?['available'] == false) ...[
           ManagementText(switch (discovery['status']) {
             'cliOnly' => 'CLI found, but its separate ACP adapter is missing.',
             'configuredPathUnavailable' => 'The saved ACP adapter path is unavailable. Correct it or clear it to use PATH.',
@@ -4692,7 +4706,15 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
                         : 'The original session is retained. Try Again retries only that conversation.',
                   ),
                 ),
-              if (_status['error'] is String)
+              if (ManagementNativeProblem.of(_status) case final problem?)
+                Padding(
+                  padding: const EdgeInsets.all(8),
+                  child: ManagementNativeProblem(
+                    problem: problem,
+                    agent: _providerName(_record?['provider']),
+                  ),
+                )
+              else if (_status['error'] is String)
                 Padding(
                   padding: const EdgeInsets.all(8),
                   child: Text(_status['error'] as String),

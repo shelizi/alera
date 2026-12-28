@@ -48,6 +48,8 @@ impl ManagementConnection {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct NativeProgram {
     pub executable: &'static str,
+    /// Of npm, for a computer without the program.
+    pub package: &'static str,
     pub minimum: [u64; 3],
 }
 
@@ -70,13 +72,14 @@ impl ManagementProvider {
     ];
 
     pub fn native_program(self) -> Option<NativeProgram> {
-        let (executable, minimum) = match self {
-            Self::Claude => ("claude", [2, 1, 358]),
-            Self::Codex => ("codex", [0, 178, 0]),
+        let (executable, package, minimum) = match self {
+            Self::Claude => ("claude", "@anthropic-ai/claude-code", [2, 1, 358]),
+            Self::Codex => ("codex", "@openai/codex", [0, 178, 0]),
             _ => return None,
         };
         Some(NativeProgram {
             executable,
+            package,
             minimum,
         })
     }

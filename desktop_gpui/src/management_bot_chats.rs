@@ -20,17 +20,31 @@ pub fn available_agents(request: Request) -> io::Result<Vec<String>> {
     agent_choices(request).map(|(agents, _)| agents)
 }
 
-/// An Agent that is offered but cannot start until its adapter is installed.
-#[derive(Clone, Debug, PartialEq, Eq)]
+/// An Agent that is offered but cannot start yet.
+#[derive(Clone, Debug, PartialEq)]
 pub struct MissingAdapter {
     pub provider: String,
-    package: String,
+    /// What helps, for a terminal.
+    pub command: Option<String>,
+    /// What is wrong with the program of the vendor. Null when only an ACP
+    /// adapter is missing, or on an older Host.
+    pub problem: Value,
 }
 
 impl MissingAdapter {
-    pub fn install_command(&self) -> String {
-        format!("npm install -g {}", self.package)
+    /// The Host asks the program again, so it may be ready in a moment.
+    pub fn passing(&self) -> bool {
+        self.problem["problem"] == "unanswered"
     }
+}
+
+/// The command is pasted into a shell, so nothing but plain words.
+fn plain(text: &str) -> bool {
+    !text.is_empty()
+        && text.len() <= 128
+        && text
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b"@/-_. ".contains(&b))
 }
 
 /// Claude Code and Codex are always listed; another Agent only when its own
@@ -44,22 +58,26 @@ pub fn missing_adapters(providers: &Value) -> Vec<MissingAdapter> {
         .filter_map(|row| {
             let discovery = &row["discovery"];
             let provider = row["provider"].as_str()?;
+            let problem = &row["nativeProblem"];
+            if row["available"] == false && problem.is_object() {
+                let command = problem["command"].as_str().filter(|text| plain(text));
+                return Some(MissingAdapter {
+                    provider: provider.to_owned(),
+                    command: command.map(str::to_owned),
+                    problem: problem.clone(),
+                });
+            }
             let package = discovery["adapterPackage"].as_str()?;
-            // The command is pasted into a shell, so only a plain package name.
-            let plain = !package.is_empty()
-                && package.len() <= 128
-                && package
-                    .bytes()
-                    .all(|b| b.is_ascii_alphanumeric() || b"@/-_.".contains(&b));
             let wanted =
                 matches!(provider, "claude" | "codex") || discovery["cliAvailable"] == true;
             (row["available"] == false
-                && plain
+                && plain(package)
                 && wanted
                 && discovery["status"] != "configuredPathUnavailable")
                 .then(|| MissingAdapter {
                     provider: provider.to_owned(),
-                    package: package.to_owned(),
+                    command: Some(format!("npm install -g {package}")),
+                    problem: Value::Null,
                 })
         })
         .collect()
@@ -213,9 +231,26 @@ mod tests {
             ["claude", "codex"]
         );
         assert_eq!(
-            missing[1].install_command(),
-            "npm install -g @agentclientprotocol/codex-acp"
+            missing[1].command.as_deref(),
+            Some("npm install -g @agentclientprotocol/codex-acp")
         );
+    }
+
+    #[test]
+    fn an_agent_says_what_is_wrong_with_its_program() {
+        let row = |problem: Value| {
+            json!({"provider":"codex","available":false,"nativeProblem":problem,
+                "discovery":{"status":"cliOnly","cliAvailable":true,
+                    "adapterPackage":"@agentclientprotocol/codex-acp"}})
+        };
+        let missing = missing_adapters(&json!({"items":[
+            row(json!({"problem":"outdated","found":"0.170.0","needed":"0.178.0","command":"codex update"})),
+            row(json!({"problem":"unanswered","command":null})),
+            row(json!({"problem":"missing","command":"codex; other"})),
+        ]}));
+        assert_eq!(missing[0].command.as_deref(), Some("codex update"));
+        assert!(missing[1].passing() && missing[1].command.is_none());
+        assert_eq!(missing[2].command, None);
     }
 
     impl Host {

@@ -168,6 +168,7 @@ A new conversation with Claude Code or Codex uses the program itself when it is 
 - The token of the management MCP travels over stdin, never in the arguments or the environment of the program.
 - Both start in the mode the adapters use: Codex in `workspace-write` with automatic review, Claude Code in `auto` unless the person chose a default mode of their own.
 - Codex offers its skills and `/compact` as commands. The other commands of `codex-acp` (`/status`, `/review`, `/plan`, `/goal`, `/mcp`, `/rename`, `/logout`) are not offered. Questions that need a form are declined, and Claude Code asks in the chat, or with `alera.ask_user` in the group chat, instead of using `AskUserQuestion`.
+- When neither the program nor an adapter can be used, `nativeProblem` in `providers` says why (not found, too old, or its version could not be read). The apps show that reason instead of asking for an adapter, and look again by themselves.
 - `managementAgent.providers` and the status of a conversation report `connection` (`native` or `acp`). A connection test reports `signIn` (`subscription`, `usage` or `provider`) for native connections, which Settings shows. All are additive.
 - The version check runs `<program> --version` once for each installed file. This is the only thing that discovery runs.
 

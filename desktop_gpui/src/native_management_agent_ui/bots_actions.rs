@@ -659,9 +659,9 @@ impl NativeManagementPanel {
         });
         self.bots_task(
             |relay| agent_choices(&|method, payload| relay.request(method, payload)),
-            |view, agents, _| {
+            |view, agents, cx| {
                 let (agents, missing) = agents.unwrap_or_default();
-                view.remember_missing(missing);
+                view.remember_missing(missing, cx);
                 if let Some(editor) = view.bots.editor.as_mut() {
                     if editor.id.is_none() && editor.provider.is_none() {
                         editor.provider = agents.first().cloned();
