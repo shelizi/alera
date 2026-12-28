@@ -1567,11 +1567,22 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
       ),
       if (_starts) _worktreeChoice(context),
       if (_startWorktree == null || !_starts) ?_projectChoice(context),
+      if (target != null || _replyTo != null)
+        IconButton(
+          tooltip: managementText(context, 'Remove Recipient'),
+          visualDensity: VisualDensity.compact,
+          icon: const Icon(Icons.close, size: 14),
+          onPressed: () => setState(() {
+            _clearRecipient();
+            _offer();
+          }),
+        ),
     ];
-    final actions = [
+    // These give way, so the send button always stays in reach.
+    final answers = [
       if (_leadAnswers)
-        ConstrainedBox(
-          constraints: BoxConstraints(maxWidth: width * 0.5),
+        Flexible(
+          flex: 3,
           child: ManagementLeadPill(
             rooms: _rooms,
             touch: widget.touch,
@@ -1583,8 +1594,8 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
         ManagementContextRing(usage: _rooms.lead?.usage),
       if (_leadAnswers && _rooms.leadGoesTo == null)
         if (_rooms.lead?.cache case final cache?)
-          ConstrainedBox(
-            constraints: BoxConstraints(maxWidth: width * 0.3),
+          Flexible(
+            flex: 2,
             child: ManagementCacheTime(
               cache: cache,
               // The ring beside it tells the size where it is narrow.
@@ -1594,33 +1605,27 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
                   : null,
             ),
           ),
-      if (target != null || _replyTo != null)
-        IconButton(
-          tooltip: managementText(context, 'Remove Recipient'),
-          visualDensity: VisualDensity.compact,
-          icon: const Icon(Icons.close, size: 14),
-          onPressed: () => setState(() {
-            _clearRecipient();
-            _offer();
-          }),
-        ),
-      Padding(
-        padding: const EdgeInsets.only(left: 4),
-        child: ManagementSendButton(
-          key: const Key('management-room-send'),
-          stops: stop != null,
-          touch: widget.touch,
-          onPressed:
-              stop ??
-              (_empty || _starts && _startWorktree == null ? null : _send),
-        ),
-      ),
     ];
+    final send = Padding(
+      padding: const EdgeInsets.only(left: 4),
+      child: ManagementSendButton(
+        key: const Key('management-room-send'),
+        stops: stop != null,
+        touch: widget.touch,
+        onPressed:
+            stop ??
+            (_empty || _starts && _startWorktree == null ? null : _send),
+      ),
+    );
     if (!twoLines) {
       return Row(
         children: [
           Expanded(child: Row(children: about)),
-          ...actions,
+          ConstrainedBox(
+            constraints: BoxConstraints(maxWidth: width * 0.55),
+            child: Row(mainAxisSize: MainAxisSize.min, children: answers),
+          ),
+          send,
         ],
       );
     }
@@ -1628,7 +1633,18 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
       mainAxisSize: MainAxisSize.min,
       children: [
         Row(children: about),
-        Row(children: [?attach, const Spacer(), ...actions]),
+        Row(
+          children: [
+            ?attach,
+            Expanded(
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.end,
+                children: answers,
+              ),
+            ),
+            send,
+          ],
+        ),
       ],
     );
   }
