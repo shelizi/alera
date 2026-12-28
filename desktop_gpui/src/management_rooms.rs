@@ -213,6 +213,8 @@ pub struct RoomMessage {
     /// Who wrote the message it answers, and how that begins.
     pub quote: Option<(String, String)>,
     pub attachments: Vec<ManagementAttachment>,
+    /// Files the words name, which the Host has found.
+    pub named_files: Vec<ManagementAttachment>,
     /// What the work behind a report did to its worktree.
     pub changes: Option<RoomChanges>,
     /// Waits a moment before it leaves, so it can still be undone.
@@ -259,7 +261,21 @@ impl RoomChanges {
     }
 }
 
+fn files(value: &Value) -> Vec<ManagementAttachment> {
+    let rows = value.as_array().into_iter().flatten();
+    rows.filter_map(ManagementAttachment::from_value).collect()
+}
+
 impl RoomMessage {
+    /// Everything to show below the words, each file once.
+    pub fn files(&self) -> Vec<ManagementAttachment> {
+        let known = |file: &ManagementAttachment| {
+            self.attachments.iter().any(|sent| sent.path.is_some() && sent.path == file.path)
+        };
+        let named = self.named_files.iter().filter(|file| !known(file));
+        self.attachments.iter().chain(named).cloned().collect()
+    }
+
     pub fn confirmed(&self) -> bool {
         self.sequence != UNCONFIRMED
     }
@@ -361,12 +377,8 @@ impl RoomMessage {
                     text,
                 )
             }),
-            attachments: value["attachments"]
-                .as_array()
-                .into_iter()
-                .flatten()
-                .filter_map(ManagementAttachment::from_value)
-                .collect(),
+            attachments: files(&value["attachments"]),
+            named_files: files(&value["namedFiles"]),
             changes: RoomChanges::read(&value["changes"]),
             wakes: wakes(value),
             held: value["heldUntil"].is_string(),
@@ -698,6 +710,7 @@ impl RoomDraft {
             question: None,
             quote: None,
             attachments: self.attachments.clone(),
+            named_files: Vec::new(),
             changes: None,
             held: false,
             taken_back: None,

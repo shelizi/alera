@@ -1,6 +1,8 @@
 use super::bot_worker_dispatch_tests::Fixture;
 use super::room_attachments_tests::upload;
-use super::room_delivery_tests::{add_phone, call, from_phone, let_phone, page, post, room};
+use super::room_delivery_tests::{
+    add_phone, answer, call, from_phone, let_phone, page, post, room,
+};
 use alera_core::runtime::{ManagementMobileAccess, ManagementStoredEvent};
 use base64::Engine as _;
 use serde_json::{json, Value};
@@ -221,4 +223,49 @@ async fn a_file_of_a_single_chat_is_read_from_the_running_and_the_saved_conversa
     assert_eq!(bytes(&part), b"hello");
     let other = json!({"managementSessionId":uuid::Uuid::new_v4().to_string(),"ref":ask["ref"]});
     assert!(read(&fixture, PHONE, other).await.is_err());
+}
+
+#[tokio::test]
+async fn a_phone_reads_files_an_agent_names_but_none_the_user_names() {
+    let mut fixture = room().await;
+    add_phone(&mut fixture).await;
+    let_phone(&fixture, ManagementMobileAccess::ReadOnly).await;
+    // Outside of every folder of a project.
+    let other = tempfile::Builder::new().prefix("shots").tempdir().unwrap();
+    let shot = other.path().join("shot.png");
+    std::fs::write(&shot, b"\x89PNG\r\n\x1a\n0000").unwrap();
+    let notes = other.path().join("notes.txt");
+    std::fs::write(&notes, "hello").unwrap();
+    let words = format!("See {} and {}, not {}.gone", shot.display(), notes.display(), shot.display());
+    let bot = json!({"target":{"kind":"bot","id":fixture.bot}});
+    post(&mut fixture, &words, bot).await.unwrap();
+    answer(&mut fixture, 1, Some("room"), &words).await;
+
+    let shown = page(&mut fixture).await;
+    let all = shown["messages"].as_array().unwrap();
+    for message in all {
+        let names: Vec<_> = message["namedFiles"].as_array().unwrap().iter().collect();
+        assert_eq!(names.len(), 2, "{message}");
+        assert_eq!((&names[0]["name"], &names[0]["image"]), (&json!("shot.png"), &json!(true)));
+        assert_eq!(names[1]["path"], json!(notes));
+    }
+    let seen = from_phone(&mut fixture, "roomMessages", json!({})).await.unwrap();
+    assert_eq!(seen["messages"][0]["namedFiles"], json!([]));
+    let told = seen["messages"].as_array().unwrap().last().unwrap();
+    let files = told["namedFiles"].as_array().unwrap();
+    assert_eq!(files.len(), 1);
+    assert_eq!(files[0]["name"], "shot.png");
+    assert!(files[0].get("path").is_none());
+    let request = |message: &Value, file: &Value| json!({"messageId":message["id"],"ref":file["ref"]});
+    let part = read(&fixture, PHONE, request(told, &files[0])).await.unwrap();
+    assert_eq!(bytes(&part)[1..4], *b"PNG");
+    // Neither what the user wrote nor what was left out can be asked for.
+    let answered = all.last().unwrap();
+    for (message, file) in [(&all[0], 0), (answered, 1)] {
+        let request = request(message, &message["namedFiles"][file]);
+        assert!(read(&fixture, PHONE, request).await.is_err());
+    }
+    // It is looked at again: another file may be in its place by now.
+    std::fs::write(&shot, "hello, not a picture").unwrap();
+    assert!(read(&fixture, PHONE, request(told, &files[0])).await.is_err());
 }

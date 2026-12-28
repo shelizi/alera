@@ -51,7 +51,7 @@ impl NativeManagementPanel {
         let kind = EntryKind::of(message);
         let tint = match message.event {
             None => kind.tint().unwrap_or(MUTED),
-            event => event_tint(event),
+            _ => event_tint(self.rooms.page.happened(message).and_then(|(_, state)| state)),
         };
         let when = local_time(message.created_at.as_deref()).unwrap_or_default();
         let muted = || div().min_w_0().text_xs().text_color(rgb(MUTED));
@@ -80,7 +80,7 @@ impl NativeManagementPanel {
         let progress = kind == EntryKind::Progress;
         let label = match progress {
             true => Some("Progress, Not the Result"),
-            false => message.event_label(),
+            false => self.rooms.page.happened(message).map(|(label, _)| label),
         };
         let label = label.map(|label| {
             let label = muted().text_color(rgb(tint)).child(self.t(label));
@@ -183,7 +183,7 @@ impl NativeManagementPanel {
         // The start only repeats the title above.
         let started = message.event == Some(AssignmentState::Running) && worker.is_some();
         let key = format!("room-{}", message.id);
-        let files = self.sent_files(&self.rooms.files, &key, &message.attachments, cx);
+        let files = self.sent_files(&self.rooms.files, &key, &message.files(), cx);
         // The words of the question are in its card.
         if let Some(asked) = &message.question {
             entry = entry.child(self.room_question(message, asked, cx));
@@ -237,6 +237,10 @@ impl NativeManagementPanel {
                     .children(taken_back)
                     .children(actions),
             );
+        }
+        if let Some(reason) = self.not_accepted(message) {
+            let reason = div().text_xs().text_color(rgb(AGENT_BLOCKED)).child(self.t(reason));
+            entry = entry.child(reason.pl(px(20.)));
         }
         column(self.with_menu(message, entry, cx)).into_any_element()
     }

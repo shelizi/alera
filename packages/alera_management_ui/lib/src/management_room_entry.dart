@@ -434,11 +434,11 @@ class ManagementRoomEntry extends StatelessWidget {
           else if (message.text.isNotEmpty &&
               !(event == ManagementAssignmentState.running && worker != null))
             _mine ? _own(context) : _words(context),
-          if (message.attachments.isNotEmpty)
+          if (message.files case final files when files.isNotEmpty)
             Padding(
               padding: EdgeInsets.only(left: _mine ? 0 : 20, top: 4),
               child: ManagementAttachmentChips(
-                items: message.attachments,
+                items: files,
                 localFiles: localFiles,
               ),
             ),

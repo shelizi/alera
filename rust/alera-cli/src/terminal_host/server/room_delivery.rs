@@ -263,10 +263,20 @@ impl ServerActor {
             }))
     }
 
-    /// The program takes only words while it works.
-    async fn needs_own_turn(&mut self, message: &RoomMessage, chat: &str) -> Result<bool> {
-        Ok(self.meaning_of(message, chat) != Meaning::Words
-            || !self.files_of(&message.id).await?.is_empty())
+    /// Says why a Bot that works does not get the message yet.
+    async fn explain_wait(&mut self, message: &RoomMessage, bot: &str) -> Result<()> {
+        let chats = self.runtime_store.room_chats().await?;
+        let chat = chats.iter().find(|chat| chat.project_id.is_none() && chat.bot_id == bot);
+        let Some(chat) = chat.map(|chat| chat.chat_id.as_str()) else {
+            return Ok(());
+        };
+        let live = self.management_agent.named_status(chat);
+        let why = if live.as_ref().is_some_and(waits_for_user) {
+            NEEDS_YOU
+        } else {
+            self.management_agent.takes_none(chat).unwrap_or_default()
+        };
+        self.explain_room_message(message, why).await
     }
 
     /// Whether an Agent may have said something for the group chat although

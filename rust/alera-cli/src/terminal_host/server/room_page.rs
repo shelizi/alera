@@ -74,7 +74,8 @@ impl ServerActor {
         let named = store.room_attachments(&wordless).await.map_err(stored)?;
         let questions = store.room_questions_of(&ids).await.map_err(stored)?;
         let files = store.room_attachments(&ids).await.map_err(stored)?;
-        let key = match files.is_empty() {
+        let named_files = self.files_named_in(messages).await?;
+        let key = match files.is_empty() && named_files.is_empty() {
             true => String::new(),
             false => store.attachment_reference_key().await.map_err(stored)?,
         };
@@ -99,6 +100,14 @@ impl ServerActor {
             if let Some(files) = files.get(&message.id) {
                 value["attachments"] = json!(files);
                 add_references(&key, &message.id, &mut value["attachments"]);
+            }
+            if let Some((named, readable)) = named_files.get(&message.id) {
+                value["namedFiles"] = json!(named);
+                add_references(&key, &message.id, &mut value["namedFiles"]);
+                for file in value["namedFiles"].as_array_mut().into_iter().flatten() {
+                    let path = file["path"].as_str().unwrap_or_default();
+                    file["remote"] = json!(readable.contains(path));
+                }
             }
             if let Some(changes) = changes.get(&message.id) {
                 value["changes"] = json!(changes);

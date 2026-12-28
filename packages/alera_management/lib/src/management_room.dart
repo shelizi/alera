@@ -141,6 +141,7 @@ class ManagementRoomMessage {
     this.quote,
     this.question,
     this.attachments = const [],
+    this.namedFiles = const [],
     this.changes,
     this.held = false,
     this.takenBack,
@@ -211,6 +212,10 @@ class ManagementRoomMessage {
           json['attachments'],
           messageId: json['id'] as String?,
         ),
+        namedFiles: ManagementAttachment.listFrom(
+          json['namedFiles'],
+          messageId: json['id'] as String?,
+        ),
         changes: ManagementRoomChanges.fromJson(json['changes']),
         held: json['heldUntil'] != null,
         takenBack: json['recall'] == null
@@ -257,7 +262,20 @@ class ManagementRoomMessage {
   final ({String author, String text})? quote;
   final ManagementRoomQuestions? question;
   final List<ManagementAttachment> attachments;
+
+  /// Files the words name and this app may show. The Host has looked for them.
+  final List<ManagementAttachment> namedFiles;
   final ManagementRoomChanges? changes;
+
+  /// Everything to show below the words, each file once.
+  List<ManagementAttachment> get files => [
+    ...attachments,
+    for (final file in namedFiles)
+      if (!attachments.any(
+        (sent) => sent.path != null && sent.path == file.path,
+      ))
+        file,
+  ];
 }
 
 /// What the user sent and the Host has not confirmed yet. It is shown at once,

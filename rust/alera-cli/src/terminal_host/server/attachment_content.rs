@@ -1,6 +1,7 @@
 //! The content of a file that came with a message. A phone gets no place of a
 //! file, so it names one by a reference that says nothing about the place.
 //! Only what a message or a conversation really holds can be read.
+use super::room_mentioned_files::Mentions;
 use super::room_requests::{parse, stored};
 use super::ServerActor;
 use crate::terminal_host::host_error::{HostError, HostResult};
@@ -143,7 +144,13 @@ async fn recorded(
     let (scope, files) = match (&request.message_id, &request.management_session_id) {
         (Some(message), None) => {
             let mut found = store.room_attachments(&[message]).await.map_err(stored)?;
-            (message, found.remove(message.as_str()).unwrap_or_default())
+            let mut files = found.remove(message.as_str()).unwrap_or_default();
+            // Looked at again, because a file may have become another one.
+            let named = store.room_messages_named(&[message]).await;
+            if let Some(named) = named.map_err(stored)?.remove(message.as_str()) {
+                files.extend(Mentions::new(store).await?.readable_in(named).await);
+            }
+            (message, files)
         }
         (None, Some(session)) => {
             let saved = store.management_history_attachments(session).await;
