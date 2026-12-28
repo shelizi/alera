@@ -1900,6 +1900,7 @@ const managementStrings = <String, List<String>>{
   'Show in Folder': ['在資料夾中顯示', '在文件夹中显示', 'フォルダーに表示'],
   'Open With Default App': ['用預設程式開啟', '用默认程序打开', '既定のアプリで開く'],
   'Open in Another App': ['用其他 App 開啟', '用其他应用打开', 'ほかのアプリで開く'],
+  'Download': ['下載', '下载', 'ダウンロード'],
   'Zoom Out': ['縮小', '缩小', '縮小'],
   'Zoom In': ['放大', '放大', '拡大'],
   'Fit to Window': ['符合視窗大小', '适应窗口大小', 'ウィンドウに合わせる'],

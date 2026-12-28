@@ -27,6 +27,7 @@ class ManagementChatPlatform {
     this.revealFile,
     this.viewFile,
     this.exportFile,
+    this.exportLabel,
   });
 
   final Future<List<ManagementAttachment>> Function()? pickFiles;
@@ -92,6 +93,9 @@ class ManagementChatPlatform {
 
   /// Offers content that is not on this device to its other apps.
   final Future<void> Function(String name, Uint8List bytes)? exportFile;
+
+  /// What [exportFile] does here, when it is not opening another app.
+  final String? exportLabel;
 }
 
 /// A file of a message that is open in a tab.
