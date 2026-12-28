@@ -117,6 +117,7 @@ impl NativeManagementPanel {
             .flex_col()
             .children(picker.then(|| self.dock_selector(self.t("Group Chat"), false, None, cx)))
             .child(self.room_header(picker, cx))
+            .children(self.seek_note(cx))
             .children(pins)
             .child(match (&self.rooms.relations, self.room_panel()) {
                 (Some(story), _) => self.room_relations(story, cx),

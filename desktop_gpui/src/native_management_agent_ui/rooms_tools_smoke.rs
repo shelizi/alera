@@ -645,8 +645,52 @@ fn search_step(
         4 => {
             panel.take_found(None, true);
             check(panel.rooms.search.found.is_some(), "a failure drops what was found");
-            panel.go_to_message("m1".into(), cx);
+            // The last message, so that others come in right below it.
+            let last = panel.rooms.page.messages.last().unwrap().clone();
+            panel.open_message(&last, cx);
             check(panel.room_panel() == RoomPanel::Messages, "the message stays covered");
+            check(panel.rooms.relations.is_none(), "a result opens what belongs to it");
+            check(panel.rooms.marked.as_ref() == Some(&last.id), "the message is not marked");
+            check(!panel.rooms.rows.is_following_tail(), "the end is followed");
+        }
+        5 => {
+            let last = panel.rooms.stays.borrow().clone();
+            let last = last.expect("nothing keeps the message in view");
+            let mut page = panel.rooms.page.clone();
+            let mut newer = page.message(&last).unwrap().clone();
+            newer.text = "A new line\n\n".repeat(60);
+            newer.id = "newer".into();
+            newer.sequence += 1;
+            page.messages.push(newer);
+            panel.show_page(page);
+        }
+        6 => {
+            let rows = &panel.rooms.rows;
+            let last = panel.rooms.stays.borrow().clone().unwrap_or_default();
+            let at = panel.rooms.page.messages.iter().position(|message| message.id == last);
+            let there = at.and_then(|at| rows.bounds_for_item(at));
+            check(
+                there.is_some_and(|row| row.top() >= rows.viewport_bounds().top()
+                    && row.top() < rows.viewport_bounds().bottom()),
+                "new messages push the message away",
+            );
+            panel.open_room_search(window, cx);
+            check(
+                panel.rooms.search.found.is_some() && panel.rooms.search.query.text == "log",
+                "the search starts anew",
+            );
+            // It is hidden by the project that is shown, and older than what is loaded.
+            let mut far = panel.rooms.page.messages[0].clone();
+            far.id = "far".into();
+            far.sequence = -1;
+            far.project_id = "q".into();
+            panel.open_room(Some("p".into()), cx);
+            panel.open_message(&far, cx);
+            check(panel.shows_all_projects(), "the project still hides the message");
+            panel.rooms.loaded = true;
+            panel.seek_message(cx);
+            check(panel.seek_note(cx).is_none(), "a missing message is looked for forever");
+            check(panel.rooms.error.is_some(), "nothing says that it is missing");
         }
         _ => {}
     });
@@ -658,7 +702,7 @@ fn search_step(
 #[test]
 #[ignore = "requires Windows GPUI; run alone with kit-interaction-smoke"]
 fn native_room_search_hidden_window() {
-    run_steps("room-search", 5, view("ready"), transcript(), search_step);
+    run_steps("room-search", 7, view("ready"), transcript(), search_step);
 }
 
 fn approval_step(

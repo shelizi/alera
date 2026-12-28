@@ -8,6 +8,11 @@ use alera_gpui_desktop::{
 
 /// Pages that are read back for one message.
 const MAX_PAGES: u8 = 10;
+/// The most messages between here and one that is looked for among all
+/// projects. Beyond that its own project, of which the Host keeps fewer, is
+/// read instead.
+const FAR_AWAY: i64 = 2400;
+const NOT_SHOWN: &str = "The message could not be shown. Try again.";
 const MARK_TIME: Duration = Duration::from_secs(2);
 const NOT_LOADED: &str = "The related messages could not be loaded. Try again.";
 
@@ -16,6 +21,25 @@ pub(super) struct RoomRelations {
     pub about: String,
     /// Oldest first. None while it loads, an error when it cannot.
     pub messages: Option<Result<Vec<RoomMessage>, ()>>,
+}
+
+/// A message that is not on screen yet.
+#[derive(Clone)]
+pub(super) struct RoomSeek {
+    pub id: String,
+    /// How often older messages were read for it.
+    pages: u8,
+    /// Its place and project when the Host has just told of it. It is reached
+    /// however old it is.
+    known: Option<(i64, String)>,
+}
+
+/// Leaves something of the message before it in view.
+pub(super) fn show_row(rows: &gpui::ListState, at: usize) {
+    rows.scroll_to(gpui::ListOffset {
+        item_ix: at.saturating_sub(1),
+        offset_in_item: px(0.),
+    });
 }
 
 /// How many answers lead from the beginning to each message.
@@ -43,13 +67,67 @@ impl NativeManagementPanel {
     pub(super) fn go_to_message(&mut self, id: String, cx: &mut Context<Self>) {
         self.rooms.relations = None;
         self.rooms.panel = rooms_board::RoomPanel::Messages;
-        self.rooms.seek = Some((id, 0));
+        self.rooms.stays.take();
+        self.rooms.seek = Some(RoomSeek {
+            id,
+            pages: 0,
+            known: None,
+        });
         self.seek_message(cx);
         cx.notify();
     }
 
+    /// Goes to a message the Host has just told of, also when it is hidden by
+    /// the filter or very old, and stays there.
+    pub(super) fn open_message(&mut self, message: &RoomMessage, cx: &mut Context<Self>) {
+        self.show_room_panel(rooms_board::RoomPanel::Messages, cx);
+        if self.rooms.page.message(&message.id).is_none() {
+            let open = self.rooms.open.as_deref().unwrap_or_default();
+            if !open.is_empty() && open != message.project_id {
+                self.open_room(Some(String::new()), cx);
+            } else {
+                self.filter_room(None, cx);
+            }
+        }
+        self.rooms.error = None;
+        self.rooms.stays.take();
+        self.rooms.seek = Some(RoomSeek {
+            id: message.id.clone(),
+            pages: 0,
+            known: Some((message.sequence, message.project_id.clone())),
+        });
+        self.seek_message(cx);
+        cx.notify();
+    }
+
+    pub(super) fn seek_failed(&mut self, cx: &mut Context<Self>) {
+        let seek = self.rooms.seek.take_if(|seek| seek.known.is_some());
+        if seek.is_some() {
+            self.rooms.error = Some(NOT_SHOWN);
+            cx.notify();
+        }
+    }
+
+    /// An old message may take many pages.
+    pub(super) fn seek_note(&self, cx: &mut Context<Self>) -> Option<gpui::Div> {
+        self.rooms.seek.as_ref().filter(|seek| seek.known.is_some())?;
+        let stop = localized_action(self.locale, "management-room-seek-stop", "Cancel", true)
+            .xsmall()
+            .on_click(cx.listener(|panel, _, _, cx| {
+                panel.rooms.seek = None;
+                cx.notify();
+            }));
+        let note = div()
+            .flex_1()
+            .min_w_0()
+            .text_xs()
+            .text_color(rgb(MUTED))
+            .child(self.t("Looking for the message…"));
+        Some(div().flex().items_center().gap_2().px_3().py_1().child(note).child(stop))
+    }
+
     pub(super) fn seek_message(&mut self, cx: &mut Context<Self>) {
-        let Some((id, pages)) = self.rooms.seek.clone() else {
+        let Some(RoomSeek { id, pages, known }) = self.rooms.seek.clone() else {
             return;
         };
         let messages = &self.rooms.page.messages;
@@ -59,11 +137,17 @@ impl NativeManagementPanel {
             if self.is_folded(&self.rooms.page.messages[at]) {
                 self.toggle_folded(&id, cx);
             }
-            self.rooms.rows.pause_following_tail();
-            self.rooms.rows.scroll_to(gpui::ListOffset {
-                item_ix: at.saturating_sub(1),
-                offset_in_item: px(0.),
-            });
+            if known.is_some() {
+                self.rooms.rows.set_follow_mode(gpui::FollowMode::Normal);
+                *self.rooms.stays.borrow_mut() = Some(id.clone());
+                let stays = self.rooms.stays.clone();
+                self.rooms.rows.set_scroll_handler(move |_, _, _| {
+                    stays.take();
+                });
+            } else {
+                self.rooms.rows.pause_following_tail();
+            }
+            show_row(&self.rooms.rows, at);
             self.rooms.marked = Some(id.clone());
             cx.spawn(async move |owner, cx| {
                 cx.background_executor().timer(MARK_TIME).await;
@@ -78,13 +162,40 @@ impl NativeManagementPanel {
             cx.notify();
             return;
         }
+        if let Some((sequence, project)) = &known {
+            if !self.rooms.loaded {
+                return;
+            }
+            let mut stored = messages.iter().filter(|message| message.confirmed());
+            let first = stored.next().map(|message| message.sequence);
+            let last = stored.next_back().map(|message| message.sequence).or(first);
+            // Kept from the last visit. The newer ones are on their way.
+            if last.is_some_and(|last| *sequence > last) {
+                return;
+            }
+            let far = first.is_some_and(|first| first - sequence > FAR_AWAY);
+            if far && self.shows_all_projects() && self.room_name(project).is_some() {
+                let seek = self.rooms.seek.take();
+                self.open_room(Some(project.clone()), cx);
+                self.rooms.seek = seek;
+            } else if !self.rooms.page.has_more || first.is_none_or(|first| first <= *sequence) {
+                self.seek_failed(cx);
+            } else {
+                self.load_older(cx);
+            }
+            return;
+        }
         if !self.rooms.page.has_more || pages >= MAX_PAGES {
             self.rooms.seek = None;
             return self.show_relations(id, cx);
         }
         // Another look may be on its way. The next one goes on from here.
         if !self.rooms.polling() {
-            self.rooms.seek = Some((id, pages + 1));
+            self.rooms.seek = Some(RoomSeek {
+                id,
+                pages: pages + 1,
+                known,
+            });
             self.load_older(cx);
         }
     }
@@ -204,6 +315,7 @@ impl NativeManagementPanel {
         let when = local_time(message.created_at.as_deref());
         let about = std::iter::once(author).chain(to).chain(event).chain(when);
         let id = message.id.clone();
+        let found = message.clone();
         // Only the heading leads there: the text can be selected.
         let head = div()
             .id(gpui::SharedString::from(format!("room-related-{id}")))
@@ -213,11 +325,7 @@ impl NativeManagementPanel {
             .hover(|style| style.text_color(rgb(TEXT)))
             .child(about.collect::<Vec<_>>().join(" · "))
             .on_click(cx.listener(move |panel, _, _, cx| {
-                // One that is out of reach would only open this again.
-                let hidden = panel.rooms.page.message(&id).is_none() && !panel.rooms.page.has_more;
-                if !hidden {
-                    panel.go_to_message(id.clone(), cx);
-                }
+                panel.open_message(&found, cx);
             }));
         let entry = div()
             .ml(px(16. * depth.min(4) as f32))

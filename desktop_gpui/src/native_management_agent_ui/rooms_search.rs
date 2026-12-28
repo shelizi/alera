@@ -20,6 +20,8 @@ pub(super) struct RoomSearch {
     /// Oldest first, or none while nothing was asked for.
     pub found: Option<Vec<RoomMessage>>,
     pub more: bool,
+    /// Where one was among them.
+    scroll: gpui::ScrollHandle,
     failed: bool,
     loading: bool,
     /// Only the answer to the last question counts.
@@ -39,13 +41,18 @@ impl NativeManagementPanel {
             let search = &mut self.rooms.search;
             (search.text, search.from, search.until) = fields;
         }
+        let before = self.rooms.search.query.clone();
         if self.rooms.search.query.text.is_empty() {
             // What is shown is where one looks first.
             let shown = self.rooms.open.clone().filter(|project| !project.is_empty());
             self.rooms.search.query.project = shown;
         }
         self.show_room_panel(RoomPanel::Search, cx);
-        self.search_room(false, cx);
+        // Whoever comes back from a result goes on with the others.
+        let search = &self.rooms.search;
+        if search.found.is_none() || search.failed || before != search.query {
+            self.search_room(false, cx);
+        }
         if let Some(text) = &self.rooms.search.text {
             let focus = text.read(cx).focus_handle(cx);
             window.defer(cx, move |window, cx| window.focus(&focus, cx));
@@ -117,6 +124,9 @@ impl NativeManagementPanel {
         let search = &mut self.rooms.search;
         search.loading = false;
         search.failed = page.is_none();
+        if !older {
+            search.scroll.set_offset(Default::default());
+        }
         match page {
             Some(page) => {
                 search.more = page.has_more;
@@ -125,14 +135,6 @@ impl NativeManagementPanel {
             }
             None if !older => search.found = None,
             None => {}
-        }
-    }
-
-    fn open_found(&mut self, id: String, cx: &mut Context<Self>) {
-        if self.shows_relations() {
-            self.show_relations(id, cx);
-        } else {
-            self.go_to_message(id, cx);
         }
     }
 
@@ -269,9 +271,9 @@ impl NativeManagementPanel {
             // The newest comes first.
             let lines = found.iter().rev().enumerate().map(|(index, message)| {
                 let line = self.message_line(("room-found", index), message, 3);
-                let id = message.id.clone();
+                let message = message.clone();
                 line.on_click(cx.listener(move |panel, _, _, cx| {
-                    panel.open_found(id.clone(), cx);
+                    panel.open_message(&message, cx);
                 }))
             });
             let lines = lines.collect::<Vec<_>>();
@@ -314,6 +316,7 @@ impl NativeManagementPanel {
                     .flex_1()
                     .min_h_0()
                     .overflow_y_scroll()
+                    .track_scroll(&search.scroll)
                     .child(body),
             )
             .into_any_element()
