@@ -233,6 +233,49 @@ void main() {
     expect(client.calls, hasLength(2));
   });
 
+  testSidebar(
+    'a branch is deleted when chosen, and asked about when not merged',
+    (tester) async {
+      await pump(tester);
+      client.runtimeCapabilities = const {
+        'workspaceRemovalRequiresCleanV1',
+        'workspaceRemovalBranchChoiceV1',
+      };
+      Future<void> remove() async {
+        await rightClick(tester, find.text('child'));
+        await tester.tap(find.text('Remove'));
+        await settle(tester);
+        await tester.tap(find.byType(Checkbox));
+        await settle(tester);
+        await tester.tap(find.widgetWithText(FilledButton, 'Remove'));
+        await settle(tester);
+      }
+
+      client.unmergedTip = 'tip';
+      await remove();
+      expect(find.textContaining('nor pushed: 2.'), findsOneWidget);
+      await tester.tap(find.text('Cancel'));
+      await settle(tester);
+      expect(client.calls, isEmpty);
+      expect(find.byType(SnackBar), findsNothing);
+
+      // Somebody commits while the question is open.
+      await remove();
+      client.unmergedTip = 'newer';
+      await tester.tap(find.text('Remove with Branch'));
+      await settle(tester);
+      expect(client.calls, isEmpty);
+      await tester.tap(find.text('Remove with Branch'));
+      await settle(tester);
+      expect(client.calls, ['remove child and its branch, confirmed newer']);
+
+      client.refusal = 'Branch "main" is the default branch of the project and cannot be deleted. Keep it, then remove the worktree again.';
+      await remove();
+      expect(find.textContaining('is the default branch'), findsOneWidget);
+      expect(client.calls, hasLength(1));
+    },
+  );
+
   testSidebar('an archived workspace is only removed by a Host that checks', (
     tester,
   ) async {

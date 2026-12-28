@@ -74,18 +74,27 @@ void main() {
       MaterialApp(
         home: Builder(
           builder: (context) => TextButton(
-            onPressed: () async =>
-                confirmed.add(await confirmUnmergedBranch(context, 'topic')),
+            onPressed: () async => confirmed.add(
+              await confirmUnmergedBranch(
+                context,
+                .new(
+                  branch: 'topic',
+                  tip: 'a' * 40,
+                  commits: confirmed.isEmpty ? 3 : null,
+                ),
+              ),
+            ),
             child: const Text('Open'),
           ),
         ),
       ),
     );
     await press(tester, 'Open');
-    expect(find.textContaining('topic has commits'), findsOneWidget);
+    expect(find.textContaining('nor pushed: 3.'), findsOneWidget);
     await press(tester, 'Cancel');
     await press(tester, 'Open');
-    await press(tester, 'Delete Branch');
+    expect(find.textContaining('It is not known'), findsOneWidget);
+    await press(tester, 'Remove with Branch');
     expect(confirmed, [false, true]);
   });
 }
