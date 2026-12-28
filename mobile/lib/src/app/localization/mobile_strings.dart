@@ -1182,7 +1182,6 @@ const mobileStrings = <String, List<String>>{
     '无法保存更改，请重试。',
     '変更を保存できませんでした。もう一度お試しください。',
   ],
-  'Agent Dashboard': ['Agent 儀表板', 'Agent 仪表板', 'Agent ダッシュボード'],
   'Tabs': ['頁籤', '标签页', 'タブ'],
   'Find Existing Tab': ['尋找既有頁籤', '查找现有标签页', '既存のタブを探す'],
   'Quotas': ['額度', '额度', 'クォータ'],
@@ -2841,10 +2840,10 @@ const mobileStrings = <String, List<String>>{
         '启动尚未确认。重试相同请求，或检查主机后放弃请求。',
         '起動は未確認です。同じリクエストを再試行するか、ホストを確認して破棄してください。',
       ],
-  'Search agents, projects, workspaces': [
-    '搜尋 Agent、專案、工作區',
-    '搜索 Agent、项目、工作区',
-    'Agent、プロジェクト、ワークスペースを検索',
+  'Search agents, terminals, projects, workspaces': [
+    '搜尋 Agent、終端機、專案、工作區',
+    '搜索 Agent、终端、项目、工作区',
+    'エージェント、ターミナル、プロジェクト、ワークスペースを検索',
   ],
   'Dashboard unavailable': ['儀表板無法使用', '仪表板不可用', 'ダッシュボードを利用できません'],
   'Unpin Agent': ['取消釘選 Agent', '取消置顶 Agent', 'Agent のピン留めを解除'],
@@ -7899,6 +7898,15 @@ const mobileStrings = <String, List<String>>{
   'Search Worktrees': ['搜尋 Worktree', '搜索 Worktree', 'Worktree を検索'],
   'Agent Type': ['Agent 類型', 'Agent 类型', 'Agent の種類'],
   'Select Agent Type': ['選擇 Agent 類型', '选择 Agent 类型', 'Agent の種類を選択'],
+  'Group Chat': ['群組聊天室', '群组聊天室', 'グループチャット'],
+  'Agents and Terminals': ['Agent 與終端機', 'Agent 与终端', 'エージェントとターミナル'],
+  'Other Terminals': ['其他終端機', '其他终端', 'その他のターミナル'],
+  'Tab Actions': ['頁籤操作', '标签页操作', 'タブの操作'],
+  'Start Agent with Prompt': [
+    '啟動 Agent 並送出指令',
+    '启动 Agent 并发送指令',
+    'プロンプト付きで Agent を開始',
+  ],
   'Open Agent': ['開啟 Agent', '打开 Agent', 'Agent を開く'],
   'Open Agent in This Worktree': [
     '在此 Worktree 開啟 Agent',
@@ -8584,11 +8592,6 @@ const mobileStrings = <String, List<String>>{
     '仅搜索已注册的标签页，不包含私有提供方历史记录。',
     '登録済みのタブのみ検索します。プロバイダーの非公開履歴は含まれません。',
   ],
-  '{count} terminals · {workspaces} workspaces checked': [
-    '{count} 個終端機 · 已檢查 {workspaces} 個工作區',
-    '{count} 个终端 · 已检查 {workspaces} 个工作区',
-    '{count} 件のターミナル · {workspaces} 件のワークスペースを確認',
-  ],
   '{count} workspaces could not be checked. Pull to refresh.': [
     '有 {count} 個工作區無法檢查。下拉即可重新整理。',
     '有 {count} 个工作区无法检查。下拉即可刷新。',
@@ -9100,11 +9103,6 @@ const mobileStrings = <String, List<String>>{
     '正在確認代理… · 唯讀快取清單',
     '正在检查代理… · 只读缓存列表',
     'エージェントを確認中… · 読み取り専用キャッシュ一覧',
-  ],
-  'Checking terminals… · Cached read-only list': [
-    '正在確認終端… · 唯讀快取清單',
-    '正在检查终端… · 只读缓存列表',
-    'ターミナルを確認中… · 読み取り専用キャッシュ一覧',
   ],
 
   '{whole} whole match · {group} group · {named} named group · {dollar} literal dollar':

@@ -1,33 +1,30 @@
 import 'dart:async';
 
-import 'package:alera_management/alera_management.dart';
 import 'package:alera_management_ui/alera_management_ui.dart';
 import 'package:alera_mobile/src/app/theme/alera_tokens.dart';
 import 'package:alera_mobile/src/features/hosts/application/paired_hosts_controller.dart';
 import 'package:alera_mobile/src/features/hosts/domain/paired_host_profile.dart';
 import 'package:alera_mobile/src/features/management_agent/application/mobile_management_memories.dart';
+import 'package:alera_mobile/src/features/management_agent/domain/mobile_management_policy.dart';
 import 'package:alera_mobile/src/features/management_agent/presentation/mobile_management_agent_sheet.dart';
+import 'package:alera_mobile/src/features/management_agent/presentation/mobile_management_connection.dart';
 import 'package:alera_mobile/src/features/management_agent/presentation/mobile_worker_route.dart';
 import 'package:alera_mobile/src/features/runtime/application/host_connection_controller.dart';
 import 'package:alera_mobile/src/features/runtime/infra/mobile_runtime_client.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-/// Leads to the management chat of a Host and counts what waits there.
+/// Opens the management chat of a Host beside a terminal and counts what waits
+/// there. It shows only when the Host offers the chat.
 class MobileManagementEntrance extends ConsumerStatefulWidget {
   const MobileManagementEntrance({
     super.key,
     required this.hostId,
     required this.showWorker,
-    this.host,
     this.bar = false,
     this.onOpenChanged,
   });
   final String hostId;
-
-  /// The list of a Host knows it before it is loaded, and always shows the
-  /// button there. Elsewhere it shows only when the Host offers the chat.
-  final PairedHostProfile? host;
 
   /// Draws a line of its own, for a page without one at the bottom.
   final bool bar;
@@ -55,28 +52,8 @@ class _MobileManagementEntranceState
   PairedHostProfile? _profile(AsyncValue<List<PairedHostProfile>> hosts) =>
       hosts.value?.where((host) => host.id == widget.hostId).firstOrNull;
 
-  /// Null unless it is the connection of exactly [identity].
-  MobileRuntimeClient? _connected(MobileManagementHostIdentity identity) {
-    if (!mounted) return null;
-    final hosts = ref.read(pairedHostsControllerProvider);
-    final current = _profile(hosts);
-    if (hosts.hasError ||
-        current == null ||
-        mobileManagementIdentity(current) != identity) {
-      return null;
-    }
-    return _usable(ref.read(hostConnectionControllerProvider(widget.hostId)));
-  }
-
-  static MobileRuntimeClient? _usable(AsyncValue<MobileRuntimeClient> state) {
-    final client = state.value;
-    return !state.isLoading &&
-            !state.hasError &&
-            client != null &&
-            client.isConnectionUsable
-        ? client
-        : null;
-  }
+  MobileRuntimeClient? _connected(MobileManagementHostIdentity identity) =>
+      mounted ? mobileManagementConnection(ref, widget.hostId, identity) : null;
 
   Future<void> _open(PairedHostProfile host, String? target) async {
     if (ModalRoute.of(context)?.isCurrent != true) return;
@@ -112,40 +89,24 @@ class _MobileManagementEntranceState
 
   @override
   Widget build(BuildContext context) {
-    final host =
-        _profile(ref.watch(pairedHostsControllerProvider)) ?? widget.host;
+    final host = _profile(ref.watch(pairedHostsControllerProvider));
     if (host == null) return _frame(null);
     final identity = mobileManagementIdentity(host);
     final state = ref.watch(hostConnectionControllerProvider(host.id));
-    final client = _usable(state);
+    final client = usableMobileManagementClient(state);
     final offers = client?.runtimeCapabilities;
     if (offers != null) _offered = offers.contains(mobileManagementCapability);
-    if (!_offered && widget.host == null) return _frame(null);
+    if (!_offered) return _frame(null);
     return _frame(
       ManagementAttentionButton(
         key: ValueKey(('mobile-management-agent', identity)),
         connectionIdentity: state.value,
         active:
             offers != null &&
-            offers.contains('mobileManagementAttentionV1') &&
+            offers.contains(mobileManagementAttentionCapability) &&
             ModalRoute.of(context)?.isCurrent == true,
-        load: () async {
-          MobileRuntimeClient same() {
-            final now = _connected(identity);
-            if (now == null || !identical(now, client)) {
-              throw StateError('Management Host changed');
-            }
-            return now;
-          }
-
-          final result = await same().request(
-            'mobile.management.attention',
-            const {},
-            const Duration(seconds: 10),
-          );
-          same();
-          return managementJson(result);
-        },
+        load: () =>
+            mobileManagementAttention(client, () => _connected(identity)),
         onTap: (target) => unawaited(_open(host, target)),
       ),
     );

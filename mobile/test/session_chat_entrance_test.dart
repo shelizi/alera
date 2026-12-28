@@ -7,6 +7,7 @@ import 'package:alera_mobile/src/features/hosts/application/host_providers.dart'
 import 'package:alera_mobile/src/features/hosts/domain/paired_host_profile.dart';
 import 'package:alera_mobile/src/features/management_agent/presentation/mobile_management_gate.dart';
 import 'package:alera_mobile/src/features/management_agent/presentation/mobile_management_agent_sheet.dart';
+import 'package:alera_mobile/src/features/management_agent/presentation/mobile_management_page.dart';
 import 'package:alera_mobile/src/features/push_notifications/domain/push_navigation_intent.dart';
 import 'package:alera_mobile/src/features/push_notifications/presentation/push_intent_router.dart';
 import 'package:alera_mobile/src/features/runtime/application/host_connection_controller.dart';
@@ -53,7 +54,10 @@ WorkspaceSummary workspace(String id) => WorkspaceSummary(
 class ChatHost implements MobileRuntimeClient {
   ChatHost({this.offers = true, this.waiting = 0});
   final bool offers;
-  final int waiting;
+  int waiting;
+  int unread = 0;
+  final changes = StreamController<MobileRuntimeEvent>.broadcast();
+  List<Object?> results = [];
   final asked = <String>[];
   List<WorkspaceTabSummary> tabs = [
     fakeTab(id: 'a', title: 'Codex'),
@@ -72,7 +76,7 @@ class ChatHost implements MobileRuntimeClient {
     },
   };
   @override
-  Stream<MobileRuntimeEvent> get events => const Stream.empty();
+  Stream<MobileRuntimeEvent> get events => changes.stream;
   @override
   Future<List<WorkspaceSummary>> listWorkspaces() async => [
     workspace('workspace-1'),
@@ -127,7 +131,7 @@ class ChatHost implements MobileRuntimeClient {
         'pendingSessions': [
           if (waiting > 0) {'managementSessionId': lead, 'count': waiting},
         ],
-        'results': <Object?>[],
+        'results': results,
       },
       'bots' => {'revision': 1, 'schedules': <Object?>[], 'bots': <Object?>[]},
       'rooms' => {
@@ -135,12 +139,12 @@ class ChatHost implements MobileRuntimeClient {
           {
             'projectId': 'project-1',
             'name': 'Alera',
-            'unread': 0,
+            'unread': unread,
             'readSequence': 0,
           },
         ],
         'room': {
-          'unread': 0,
+          'unread': unread,
           'readSequence': 0,
           'workers': work,
           'start': {'agents': <Object?>[], 'workspaces': <Object?>[]},
@@ -165,9 +169,20 @@ class ChatHost implements MobileRuntimeClient {
         'chats': <Object?>[],
         'assignments': work,
       },
+      'markRoomRead' => _read(),
       _ => {'items': <Object?>[], 'hasMore': false},
     };
   }
+
+  Object _read() {
+    unread = 0;
+    changed();
+    return {'saved': true};
+  }
+
+  void changed() => changes.add(
+    const MobileRuntimeEvent('roomsChanged', {'projectId': null}),
+  );
 
   @override
   Object? noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
@@ -579,7 +594,8 @@ void main() {
     unawaited(routePushIntent(appRef, kept));
     await settle(tester);
     expect(find.byType(WorkspaceTabsScreen), findsNothing);
-    expect(find.byType(MobileManagementAgentSheet), findsOneWidget);
+    expect(find.byType(MobileManagementAgentSheet), findsNothing);
+    expect(find.byType(MobileManagementPage), findsOneWidget);
     expect(find.text('Done a'), findsOneWidget);
     await end(tester);
   });

@@ -97,6 +97,8 @@
 
 RPC：`agentActivity.list`、`agentActivity.markRead`、`agentActivity.markUnread`、`agentActivity.clear`。變更時廣播 `agentActivityChanged`，只帶受影響的 `tabId`，空內容代表全部重讀。能力名稱 `agentActivityV1`，手機為 `mobileAgentActivityV1`。手機可以呼叫全部四個 RPC。全部是附加功能，不改變協定版本。連到舊 Host 時只顯示原本的看板，沒有數量。
 
+手機的 Agents 頁在清單下方另有「其他終端機」，列出一般終端機與沒有回報狀態的 Agent，預設收合，展開或搜尋時才讀取。舊 Host 的看板下方也有同一組。
+
 App 端以現有的 `agentPresenceChanged` 更新執行中狀態，不輪詢。GPUI 是例外：它的事件管道只在有終端機連線時存在，所以清單經由 `native-management-bridge` 讀取，頁面開著時每 3 秒、關著時每 10 秒一次，並在 agent 狀態改變後立即再讀。因此其他裝置上的已讀最多晚這段時間才出現。清單使用虛擬捲動，經過時間共用一個每分鐘的計時器，只在清單開啟時執行。
 
 分頁列和 sidebar 現有的已讀狀態改讀同一份資料，否則同一個 agent 會在兩處顯示不同的未讀狀態。連到舊 Host 時保留目前的本機行為。

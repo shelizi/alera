@@ -1,4 +1,5 @@
 import 'package:alera_management/alera_management.dart';
+import 'package:flutter/foundation.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
 part 'mobile_management_memories.g.dart';
@@ -6,6 +7,16 @@ part 'mobile_management_memories.g.dart';
 /// Unsent text, attachments and queued messages of each paired Host. They
 /// outlive the pages of the Host, so going back does not discard them.
 class MobileManagementMemories {
+  /// Conversations shown in a sheet right now. The page of the Host below it
+  /// shows the same ones, and gives way so that only one of them writes.
+  final inSheets = ValueNotifier<Set<ManagementSessionMemory>>(const {});
+
+  void enterSheet(ManagementSessionMemory memory) =>
+      inSheets.value = {...inSheets.value, memory};
+
+  void leaveSheet(ManagementSessionMemory memory) =>
+      inSheets.value = {...inSheets.value}..remove(memory);
+
   final _hosts = <String, _HostMemory>{};
 
   /// The conversations of one pairing. Pairing the Host again starts empty.

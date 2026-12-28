@@ -1,14 +1,15 @@
 /// Top-level sections inside a paired host route.
 enum MobileHostSection {
+  chat,
   workspaces,
   agents,
-  tabs,
   quotas;
 
   static MobileHostSection decode(Object? raw) => switch (raw) {
+    'chat' => MobileHostSection.chat,
     'workspaces' => MobileHostSection.workspaces,
-    'agents' => MobileHostSection.agents,
-    'tabs' => MobileHostSection.tabs,
+    // The tabs had a section of their own before the Agents listed them.
+    'agents' || 'tabs' => MobileHostSection.agents,
     'quotas' => MobileHostSection.quotas,
     _ => MobileHostSection.workspaces,
   };

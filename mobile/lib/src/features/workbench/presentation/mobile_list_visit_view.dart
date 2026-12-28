@@ -94,8 +94,6 @@ class const MobileCachedListPreview({
                 'Checking projects… · Cached read-only list',
               MobileListKind.agents =>
                 'Checking agents… · Cached read-only list',
-              MobileListKind.terminals =>
-                'Checking terminals… · Cached read-only list',
             }),
             key: const ValueKey('mobile-list-cache-verifying'),
             style: Theme.of(context).textTheme.labelSmall,
