@@ -13,7 +13,7 @@ use super::{ServerActor, ServerCommand};
 use crate::management_actions::Outcome;
 use crate::terminal_host::session::NOT_TYPED;
 use alera_core::runtime::{
-    BotAssignment, BotAssignmentState, ManagementBots, RoomAnswer, RoomChat, RoomDelivery,
+    group_chat_title, BotAssignment, BotAssignmentState, ManagementBots, RoomAnswer, RoomChat, RoomDelivery,
     RoomMessage, RoomTargetKind,
 };
 use anyhow::{Context, Result};
@@ -393,7 +393,7 @@ impl ServerActor {
         }
         let chat = uuid::Uuid::new_v4().to_string();
         // Its name tells it from the group chat itself in the list.
-        self.create_room_chat(bot, &chat, format!("{name} in Group Chat"))
+        self.create_room_chat(bot, &chat, group_chat_title(name))
             .await
             .map_err(|error| anyhow::anyhow!("{error}"))?;
         store.set_room_chat(bot, &chat).await?;

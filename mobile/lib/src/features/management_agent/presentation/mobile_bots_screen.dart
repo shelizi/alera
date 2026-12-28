@@ -261,10 +261,7 @@ class _MobileBotsScreenState extends State<MobileBotsScreen> {
       context,
       entries: [
         for (final action in [
-          if (known != null) ...[
-            if (chat != bot.homeSessionId) _ChatAction.rename,
-            _ChatAction.changeAgent,
-          ],
+          if (known != null) ...[_ChatAction.rename, _ChatAction.changeAgent],
           _ChatAction.remove,
         ])
           AleraActionSheetEntry(

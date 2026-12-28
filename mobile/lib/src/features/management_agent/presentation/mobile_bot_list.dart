@@ -11,7 +11,7 @@ String mobileBotChatLabel(
 ) {
   final title = chat?.title ?? '';
   if (chat?.id == bot.homeSessionId || title.isEmpty) return bot.name;
-  return title == 'New session' ? managementText(context, 'New Chat') : title;
+  return managementBotChatTitle(context, bot.name, title);
 }
 
 /// One Bot and, when it has more than its Home, all of its chats.
@@ -100,14 +100,16 @@ class MobileBotTile extends StatelessWidget {
       leading: Icon(home ? Icons.home_outlined : Icons.chat_bubble_outline),
       title: Text(
         home
-            ? managementText(context, 'Home Chat')
+            ? bot.name
             : chat == null
             ? managementText(context, 'New Chat')
             : mobileBotChatLabel(context, bot, chat),
         overflow: TextOverflow.ellipsis,
       ),
       subtitle: presence == ManagementBotPresence.idle
-          ? null
+          ? home
+                ? const ManagementText('Home Chat')
+                : null
           : _Presence(presence),
       trailing: menu == null
           ? null

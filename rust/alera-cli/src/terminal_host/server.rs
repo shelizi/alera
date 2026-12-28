@@ -160,6 +160,7 @@ mod management_agent_requests;
 mod management_mobile_requests;
 mod management_history_requests;
 mod management_session_requests;
+mod management_session_names;
 mod management_bot_requests;
 mod management_branch_requests;
 mod management_action_requests;

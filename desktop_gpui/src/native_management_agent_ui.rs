@@ -701,11 +701,33 @@ impl NativeManagementPanel {
         self.t(source)
     }
     fn display_title(&self, record: &Value) -> String {
+        let row = self.sessions.iter().find(|row| row["record"]["id"] == record["id"]);
         let title = field(record, "title");
-        if title == "New session" && record["revision"] == 0 {
-            self.t("New session")
+        let bot = row.map(|row| &row["bot"]).filter(|bot| bot["name"].is_string());
+        let Some(bot) = bot else {
+            return if title == "New session" && record["revision"] == 0 {
+                self.t("New session")
+            } else {
+                title
+            };
+        };
+        // Every chat of a Bot tells whose it is, and the main chat goes by the
+        // name of the Bot.
+        let name = field(bot, "name");
+        if bot["home"] == true {
+            return name;
+        }
+        let own = self.bot_title(&name, &title);
+        if title.starts_with(&name) { own } else { format!("{name} · {own}") }
+    }
+    /// Titles the Host gives by itself are shown in the language of the app.
+    fn bot_title(&self, bot: &str, title: &str) -> String {
+        if title.is_empty() || title == "New session" {
+            self.t("New Chat")
+        } else if title.strip_prefix(bot) == Some(" in Group Chat") {
+            self.tf("{name} in Group Chat", &[("name", bot)])
         } else {
-            title
+            title.to_owned()
         }
     }
     fn ensure_local(&mut self, id: &str, cx: &mut Context<Self>) {

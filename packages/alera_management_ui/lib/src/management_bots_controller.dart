@@ -339,6 +339,12 @@ class ManagementBotsController extends ChangeNotifier {
     if (known == null) {
       throw const ManagementBotProblem('This chat was removed.');
     }
+    final bot = _bots.where((bot) => bot.homeSessionId == chat).firstOrNull;
+    if (bot != null) {
+      // The main chat has no name of its own.
+      await _update(bot.id, (bot) => bot.copyWith(name: title.trim()));
+      return _readChats();
+    }
     await _setChat(known, title: title.trim());
   }, 'Could not rename the chat.');
 

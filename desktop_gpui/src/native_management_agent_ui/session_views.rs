@@ -42,6 +42,9 @@ impl NativeManagementPanel {
                 && !self.busy
                 && (archived
                     || matches!(l["phase"].as_str(), Some("stopped" | "failed" | "ready")));
+            let editable = self.fresh && !self.busy;
+            let pin_label = self.t(if r["pinned"] == true { "Unpin" } else { "Pin" });
+            let rename_label = self.t("Rename");
             let archive_label = self.t(if archived {
                 "Restore archived session"
             } else {
@@ -63,9 +66,12 @@ impl NativeManagementPanel {
                     .hover(|s| s.bg(rgb(ELEVATED)))
                     .flex()
                     .flex_col()
-                    .child(div().truncate().child(format!(
-                        "{}{}{}",
-                        if r["pinned"] == true { "★ " } else { "" },
+                    .child(div().min_w_0().flex().items_center().gap_1()
+                        .children((r["pinned"] == true).then(|| {
+                            icon(UiIcon::Pin, 12., MUTED).flex_shrink_0()
+                        }))
+                        .child(div().min_w_0().truncate().child(format!(
+                        "{}{}",
                         title,
                         if pending > 0 {
                             format!(
@@ -75,9 +81,14 @@ impl NativeManagementPanel {
                         } else {
                             String::new()
                         }
-                    )))
+                    ))))
                     .child(div().text_xs().text_color(rgb(MUTED)).child(format!(
-                        "{} · {}{}",
+                        "{}{} · {}{}",
+                        if item["bot"]["home"] == true {
+                            format!("{} · ", self.t("Home Chat"))
+                        } else {
+                            String::new()
+                        },
                         provider_label(&provider),
                         self.t(phase_label(l["phase"].as_str().unwrap_or_default())),
                         if r["archived"] == true {
@@ -97,6 +108,19 @@ impl NativeManagementPanel {
                         let owner = owner.clone();
                         let menu_id = menu_id.clone();
                         let revision = revision.clone();
+                        let change = |label: &String, rename: bool| {
+                            let (owner, id) = (owner.clone(), menu_id.clone());
+                            PopupMenuItem::new(label.clone()).disabled(!editable).on_click(
+                                move |_, _, cx| {
+                                    let _ = owner.update(cx, |panel, cx| {
+                                        panel.change_listed(&id, rename, cx)
+                                    });
+                                },
+                            )
+                        };
+                        let menu = menu
+                            .item(change(&pin_label, false))
+                            .item(change(&rename_label, true));
                         menu.item(
                             PopupMenuItem::new(archive_label.clone())
                                 .disabled(!enabled)
@@ -230,6 +254,34 @@ impl NativeManagementPanel {
             )
             .child(rows)
             .into_any_element()
+    }
+
+    /// Pins or renames a conversation of the list, which need not be open.
+    fn change_listed(&mut self, id: &str, rename: bool, cx: &mut Context<Self>) {
+        if !self.fresh || self.busy {
+            return;
+        }
+        let row = self.sessions.iter().find(|row| row["record"]["id"] == id);
+        let Some(record) = row.map(|row| row["record"].clone()) else {
+            return;
+        };
+        if rename {
+            return self.start_rename(&record, cx);
+        }
+        let (title, pinned) = (field(&record, "title"), record["pinned"] == true);
+        let archived = record["archived"] == true;
+        self.update_record(record, title, !pinned, archived, cx);
+    }
+
+    pub(super) fn start_rename(&mut self, record: &Value, cx: &mut Context<Self>) {
+        self.rename = Some(record.clone());
+        let placeholder = self.t("Session title");
+        self.title.update(cx, |input, cx| {
+            input.set_placeholder(placeholder, cx);
+            input.set_query(record["title"].as_str().unwrap_or_default(), cx);
+        });
+        self.mode = Mode::Rename;
+        cx.notify();
     }
 
     pub(super) fn receipt_archive(&self, cx: &mut Context<Self>) -> gpui::AnyElement {

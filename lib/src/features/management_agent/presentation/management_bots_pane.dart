@@ -10,6 +10,7 @@ import 'package:alera/src/features/management_agent/application/management_agent
 import 'package:alera/src/features/management_agent/application/management_bot_navigation.dart';
 import 'package:alera/src/features/management_agent/application/management_bot_tabs.dart';
 import 'package:alera/src/features/management_agent/application/management_bot_worktree.dart';
+import 'package:alera_management_ui/alera_management_ui.dart' show managementBotChatTitle;
 import 'package:alera_management_ui/management_bots.dart';
 import 'package:alera/src/features/management_agent/presentation/management_bot_avatar.dart';
 import 'package:alera/src/features/management_agent/presentation/management_bot_dialogs.dart';
@@ -194,9 +195,9 @@ class _ManagementBotsSectionState extends State<_ManagementBotsSection>
 
   String _label(ManagementBot bot, String chat) {
     final title = _controller.chats[chat]?.title ?? '';
-    return chat == bot.homeSessionId || title.isEmpty || title == bot.name
-        ? bot.name
-        : '${bot.name} · ${title == 'New session' ? context.tr('New Chat') : title}';
+    if (chat == bot.homeSessionId || title.isEmpty) return bot.name;
+    final own = managementBotChatTitle(context, bot.name, title);
+    return title.startsWith(bot.name) ? own : '${bot.name} · $own';
   }
 
   /// Only a change that really happened closes the open chats.
@@ -379,8 +380,15 @@ class _ManagementBotsSectionState extends State<_ManagementBotsSection>
       case _ChatAction.rename:
         final title = await showDialog<String>(
           context: context,
-          builder: (_) =>
-              _RenameChatDialog(title: _controller.chats[chat]?.title ?? ''),
+          builder: (_) => _RenameChatDialog(
+            title:
+                _controller.bots
+                    .where((bot) => bot.homeSessionId == chat)
+                    .firstOrNull
+                    ?.name ??
+                _controller.chats[chat]?.title ??
+                '',
+          ),
         );
         if (title != null) await _controller.renameChat(chat, title);
       case _ChatAction.changeAgent:
@@ -593,11 +601,10 @@ class _ManagementBotsSectionState extends State<_ManagementBotsSection>
           color: AleraTokens.foregroundMuted,
         ),
         title: home
-            ? context.tr('Home Chat')
-            : title.isEmpty || title == 'New session'
-            ? context.tr('New Chat')
-            : title,
+            ? bot.name
+            : managementBotChatTitle(context, bot.name, title),
         tooltip: [
+          if (home) context.tr('Home Chat'),
           if (chat?.provider case final String provider)
             managementBotProviderName(provider),
           if (place != null) '${place.project.name} / ${place.workspace.name}',
@@ -611,7 +618,7 @@ class _ManagementBotsSectionState extends State<_ManagementBotsSection>
             value: _ChatAction.rename,
             label: 'Rename Chat',
             icon: AleraIcons.edit,
-            enabled: chat != null && !home,
+            enabled: chat != null,
           ),
           (
             value: _ChatAction.changeAgent,

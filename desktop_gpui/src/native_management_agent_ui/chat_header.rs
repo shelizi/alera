@@ -168,15 +168,7 @@ impl NativeManagementPanel {
                 self.refresh(cx);
             }
             _ if !current || !self.fresh => return,
-            SessionOption::Rename => {
-                self.rename = Some(record.clone());
-                let placeholder = self.t("Session title");
-                self.title.update(cx, |input, cx| {
-                    input.set_placeholder(placeholder, cx);
-                    input.set_query(record["title"].as_str().unwrap_or_default(), cx);
-                });
-                self.mode = Mode::Rename;
-            }
+            SessionOption::Rename => self.start_rename(record, cx),
             SessionOption::Pin => self.update_record(
                 record.clone(),
                 field(record, "title"),

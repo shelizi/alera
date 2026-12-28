@@ -131,7 +131,8 @@ pub use automation_templates::*;
 pub use desktop_shared_settings::DesktopSettingChange;
 pub use management_preferences::{ManagementMobileAccess, ManagementPreferences, ManagementPreferencesSnapshot};
 pub use management_bot_store::{
-    BotScheduleResult, ManagementBot, ManagementBotSchedule, ManagementBots, BOTS_REVISION_CONFLICT,
+    group_chat_title, BotScheduleResult, ManagementBot, ManagementBotSchedule, ManagementBots, BOTS_REVISION_CONFLICT,
+    MAX_BOT_NAME,
 };
 pub use bot_assignment_models::*;
 pub use bot_assignment_store::{

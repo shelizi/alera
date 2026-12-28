@@ -17,6 +17,8 @@ import 'src/management_composer_editor.dart';
 import 'src/management_available_agents.dart';
 import 'src/management_changed_files.dart';
 import 'src/management_chat_find.dart';
+import 'src/management_chat_name.dart';
+export 'src/management_chat_name.dart';
 import 'src/management_chat_platform.dart';
 import 'src/management_file_access.dart';
 import 'src/management_empty_chat.dart';
@@ -683,11 +685,15 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
   ManagementScope? get _scope => _sessionId == null || _generation == null
       ? null
       : ManagementScope(_sessionId!, _generation!);
-  ManagementJson? get _record {
-    if (_view['record'] is Map) return managementJson(_view['record']);
+  ManagementJson? get _record => switch (_recordRow) {
+    final row? => managementJson(row['record']),
+    null => null,
+  };
+
+  ManagementJson? get _recordRow {
+    if (_view['record'] is Map) return _view;
     for (final row in _sessions) {
-      final record = managementJson(row['record']);
-      if (record['id'] == _sessionId) return record;
+      if (managementJson(row['record'])['id'] == _sessionId) return row;
     }
     return null;
   }
@@ -1294,10 +1300,7 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
       final row = _sessions
           .where((row) => managementJson(row['record'])['id'] == id)
           .firstOrNull;
-      return choose(
-        id,
-        row == null ? '' : _displayTitle(managementJson(row['record'])),
-      );
+      return choose(id, row == null ? '' : managementChatName(context, row));
     }
     if (_single && id != widget.onlySessionId) return;
     if (id != null && widget.sessionsElsewhere.contains(id)) {
@@ -3043,7 +3046,7 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
         ? managementText(context, 'Group Chat')
         : _record == null
         ? managementText(context, 'Choose session')
-        : _displayTitle(_record!);
+        : managementChatName(context, _recordRow!);
     return Padding(
       padding: EdgeInsets.symmetric(
         horizontal: _mobile ? 8 : 4,
@@ -3115,18 +3118,10 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
     );
   }
 
-  String _displayTitle(ManagementJson record) {
-    final title = record['title']?.toString() ?? '';
-    return title == 'New session' && record['revision'] == 0
-        ? managementText(context, 'New session')
-        : title;
-  }
-
   String _sessionLabel(ManagementJson row) {
-    final record = managementJson(row['record']);
     final live = managementJson(row['live']);
     final pending = live['pendingApprovals'] as int? ?? 0;
-    return "${record['pinned'] == true ? '★ ' : ''}${_displayTitle(record)}${pending > 0 ? ' · ${managementText(context, '{count} pending', {'count': pending})}' : ''}";
+    return "${managementChatName(context, row)}${pending > 0 ? ' · ${managementText(context, '{count} pending', {'count': pending})}' : ''}";
   }
 
   Widget _sessionMenu(ManagementJson? record) {
@@ -3253,6 +3248,14 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
         overlay.size,
       ),
       items: [
+        for (final (value, label) in [
+          ('pin', record['pinned'] == true ? 'Unpin' : 'Pin'),
+          ('rename', 'Rename'),
+        ])
+          PopupMenuItem(
+            value: value,
+            child: Text(managementText(context, label)),
+          ),
         PopupMenuItem(
           value: 'archive',
           enabled: archived || inactive,
@@ -3265,7 +3268,7 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
         ),
       ],
     );
-    if (!mounted || !_fresh || !_canControl || _busy || operation != 'archive')
+    if (!mounted || !_fresh || !_canControl || _busy || operation == null)
       return;
     final latest = _sessions
         .where((row) => managementJson(row['record'])['id'] == id)
@@ -3275,21 +3278,22 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
     if (current['revision'] != record['revision'] ||
         current['archived'] != record['archived'])
       return;
-    if (!archived &&
+    if (operation == 'archive' &&
+        !archived &&
         !const [
           'stopped',
           'failed',
           'ready',
         ].contains(managementJson(latest['live'])['phase']))
       return;
-    await _run(() => _editSession(current, 'archive'));
+    await _run(() => _editSession(current, operation));
   }
 
   Widget _sidebar({bool compact = false}) {
     final query = _search.text.toLowerCase().trim();
     final rows = _sessions.where((row) {
       final record = managementJson(row['record']);
-      return "${_displayTitle(record)} ${record['title']} ${_providerName(record['provider'])} ${record['provider']} ${record['id']}"
+      return "${managementChatName(context, row)} ${record['title']} ${_providerName(record['provider'])} ${record['provider']} ${record['id']}"
           .toLowerCase()
           .contains(query);
     }).toList();
@@ -3402,13 +3406,31 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
                             borderRadius: BorderRadius.circular(8),
                           ),
                           key: ValueKey(id),
-                          title: Text(
-                            _sessionLabel(row),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
+                          title: Row(
+                            children: [
+                              if (record['pinned'] == true)
+                                Padding(
+                                  padding: const EdgeInsets.only(right: 4),
+                                  child: Icon(
+                                    Icons.push_pin,
+                                    size: 13,
+                                    semanticLabel: managementText(
+                                      context,
+                                      'Pinned',
+                                    ),
+                                  ),
+                                ),
+                              Flexible(
+                                child: Text(
+                                  _sessionLabel(row),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ),
+                            ],
                           ),
                           subtitle: Text(
-                            "${_providerName(record['provider'])} · ${managementText(context, _phaseLabel(live['phase']?.toString()))}${record['archived'] == true ? ' · ${managementText(context, 'archived')}' : ''}",
+                            "${managementRowBot(row)['home'] == true ? '${managementText(context, 'Home Chat')} · ' : ''}${_providerName(record['provider'])} · ${managementText(context, _phaseLabel(live['phase']?.toString()))}${record['archived'] == true ? ' · ${managementText(context, 'archived')}' : ''}",
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                           ),
