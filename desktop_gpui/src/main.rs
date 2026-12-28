@@ -17032,6 +17032,10 @@ fn main() {
                     if let Err(error) = native_tray::install(window) {
                         eprintln!("Alera Native: system tray unavailable: {error}");
                     }
+                    #[cfg(windows)]
+                    if let Some(owner) = owner.upgrade() {
+                        native_tray::set_locale(owner.read(cx).settings_menu_locale);
+                    }
                     window.on_window_should_close(cx, move |window, cx| {
                         #[cfg(windows)]
                         let hide = native_tray::request_hide_on_close();

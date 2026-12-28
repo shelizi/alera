@@ -1,0 +1,71 @@
+_version: 2
+"Runtime Still Has Work":
+  en: "Runtime Still Has Work"
+  zh-TW: "執行環境仍有工作進行中"
+  zh-CN: "运行时仍有工作进行中"
+  ja: "Runtime に処理が残っています"
+"Quit And Leave Runtime Open":
+  en: "Quit And Leave Runtime Open"
+  zh-TW: "結束 Alera 並讓執行環境保持運作"
+  zh-CN: "结束 Alera 并让运行时保持运行"
+  ja: "Alera を終了して Runtime は起動したままにする"
+"Force Stop And Quit":
+  en: "Force Stop And Quit"
+  zh-TW: "強制停止並結束 Alera"
+  zh-CN: "强制停止并结束 Alera"
+  ja: "強制停止して Alera を終了"
+"Stop Runtime And Quit":
+  en: "Stop Runtime And Quit"
+  zh-TW: "停止執行環境並結束 Alera"
+  zh-CN: "停止运行时并结束 Alera"
+  ja: "Runtime を停止して Alera を終了"
+"The runtime has {items}. You can quit and leave the runtime running, or force stop it.":
+  en: "The runtime has {items}. You can quit and leave the runtime running, or force stop it."
+  zh-TW: "執行環境目前有 {items}。你可以結束 Alera 並讓執行環境保持運作，或強制停止它。"
+  zh-CN: "运行时当前有 {items}。你可以结束 Alera 并让运行时保持运行，或强制停止它。"
+  ja: "Runtime には現在 {items}があります。Alera を終了して Runtime を起動したままにするか、強制停止できます。"
+"{count} open agent(s)":
+  en: "{count} open agent(s)"
+  zh-TW: "{count} 個開啟中的代理程式"
+  zh-CN: "{count} 个打开中的代理"
+  ja: "{count} 件の実行中の Agent"
+"{count} active terminal session(s)":
+  en: "{count} active terminal session(s)"
+  zh-TW: "{count} 個作用中的終端機工作階段"
+  zh-CN: "{count} 个活动的终端会话"
+  ja: "{count} 件のアクティブなターミナルセッション"
+"{count} active background job(s)":
+  en: "{count} active background job(s)"
+  zh-TW: "{count} 個作用中的背景工作"
+  zh-CN: "{count} 个活动的后台任务"
+  ja: "{count} 件のアクティブなバックグラウンドジョブ"
+"{count} active push subscription(s)":
+  en: "{count} active push subscription(s)"
+  zh-TW: "{count} 個作用中的推播訂閱"
+  zh-CN: "{count} 个活动的推送订阅"
+  ja: "{count} 件のアクティブなプッシュ購読"
+"The setting for keeping the runtime open could not be read. Choose what happens to the runtime.":
+  en: "The setting for keeping the runtime open could not be read. Choose what happens to the runtime."
+  zh-TW: "無法讀取「保持執行環境運作」的設定。請選擇要如何處理執行環境。"
+  zh-CN: "无法读取“保持运行时运行”的设置。请选择如何处理运行时。"
+  ja: "Runtime を起動したままにする設定を読み取れませんでした。Runtime をどうするか選択してください。"
+"Show Alera":
+  en: "Show Alera"
+  zh-TW: "顯示 Alera"
+  zh-CN: "显示 Alera"
+  ja: "Alera を表示"
+"Quit":
+  en: "Quit"
+  zh-TW: "結束"
+  zh-CN: "结束"
+  ja: "終了"
+"1 agent needs attention":
+  en: "1 agent needs attention"
+  zh-TW: "1 個 Agent 需要注意"
+  zh-CN: "1 个 Agent 需要注意"
+  ja: "1 件の Agent が対応を待っています"
+"{count} agents need attention":
+  en: "{count} agents need attention"
+  zh-TW: "{count} 個 Agent 需要注意"
+  zh-CN: "{count} 个 Agent 需要注意"
+  ja: "{count} 件の Agent が対応を待っています"

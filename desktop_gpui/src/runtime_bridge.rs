@@ -704,8 +704,12 @@ impl RuntimeCliBridge {
         Ok(response)
     }
 
+    pub fn has_runtime_control_file(&self) -> bool {
+        ["host.json", "runtime-host.json"].iter().any(|name| self.runtime_dir.join(name).is_file())
+    }
+
     pub fn prepare_runtime_quit(&self, force_instance: Option<&str>) -> io::Result<Value> {
-        if !self.runtime_dir.join("host.json").is_file() && !self.runtime_dir.join("runtime-host.json").is_file() {
+        if !self.has_runtime_control_file() {
             return Ok(serde_json::json!({"status":"notRunning"}));
         }
         let mut args = vec![OsString::from("runtime-quit")];

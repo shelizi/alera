@@ -180,6 +180,8 @@ impl Workbench {
         ] {
             input.update(cx, |input, cx| input.set_placeholder(tr(locale, placeholder), cx));
         }
+        #[cfg(windows)]
+        crate::native_tray::set_locale(locale);
     }
 
     pub(super) fn install_shared_desktop_snapshot(

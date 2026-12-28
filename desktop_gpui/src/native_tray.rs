@@ -1,11 +1,12 @@
 //! Classic-compatible Windows system tray for the main Native workbench.
 //! Runs on the owning GPUI UI thread. The Shell callbacks are delivered by
 //! the existing window message loop; no worker, polling, or duplicate window.
+use alera_gpui_desktop::native_i18n::{tr, UiLocale};
 use gpui::Window;
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use std::{cell::Cell, mem::size_of};
 use windows::{
-    core::{w, IUnknown, PCWSTR},
+    core::{w, HSTRING, IUnknown, PCWSTR},
     Win32::{
         Foundation::{HINSTANCE, HWND, LPARAM, LRESULT, POINT, WPARAM},
         System::{
@@ -35,6 +36,7 @@ const SHOW: i32 = 1;
 const QUIT: i32 = 2;
 const CONTROL_HIDE: usize = 2;
 const CONTROL_PRESENCE: usize = 3;
+const CONTROL_SHOW: usize = 4;
 // NIN_KEYSELECT is NIN_SELECT | NINF_KEY, absent from some SDK bindings.
 const KEY_SELECT: u32 = NIN_SELECT + 1;
 
@@ -52,6 +54,7 @@ struct Tray {
     desired: bool,
     installed: bool,
     quitting: bool,
+    locale: UiLocale,
 }
 
 thread_local! {
@@ -86,15 +89,19 @@ fn notification(state: Tray) -> NOTIFYICONDATAW {
         hIcon: state.icon,
         ..Default::default()
     };
-    let tooltip=attention_tooltip(state.attention_count);
+    let tooltip=attention_tooltip(state.locale, state.attention_count);
     for (slot, ch) in data.szTip.iter_mut().take(127).zip(tooltip.encode_utf16()) {
         *slot = ch;
     }
     data
 }
 
-fn attention_tooltip(count:usize)->String{
-    match count{0=>"Alera".into(),1=>"1 agent needs attention".into(),n=>format!("{n} agents need attention")}
+fn attention_tooltip(locale: UiLocale, count: usize) -> String {
+    match count {
+        0 => "Alera".into(),
+        1 => tr(locale, "1 agent needs attention"),
+        n => tr(locale, "{count} agents need attention").replace("{count}", &n.to_string()),
+    }
 }
 fn badge_label(count:usize)->String{
     match count{0=>String::new(),1..=9=>count.to_string(),_=>"9+".into()}
@@ -134,7 +141,7 @@ fn update_taskbar_overlay(hwnd:HWND,count:usize){
         let result:windows::core::Result<ITaskbarList3>=CoCreateInstance(&TaskbarList,None::<&IUnknown>,CLSCTX_INPROC_SERVER);
         if let Ok(taskbar)=result{
             if taskbar.HrInit().is_ok(){
-                let description=attention_tooltip(count).encode_utf16().chain([0]).collect::<Vec<_>>();
+                let description=attention_tooltip(current().map_or(UiLocale::default(), |state| state.locale), count).encode_utf16().chain([0]).collect::<Vec<_>>();
                 if let Some(pixels)=badge_pixels(count){
                     let mask=[0u8;32];
                     if let Ok(icon)=CreateIcon(None,16,16,1,32,mask.as_ptr(),pixels.as_ptr()){
@@ -159,6 +166,16 @@ fn apply_presence(){
     if state.installed{unsafe{let _=Shell_NotifyIconW(NIM_MODIFY,&notification(state));}}
     update_taskbar_overlay(state.hwnd,state.taskbar_count);
 }
+/// The menu and tooltip follow the language of the window.
+pub(super) fn set_locale(locale: UiLocale) {
+    let Some(mut state) = current().filter(|state| state.locale != locale) else { return };
+    state.locale = locale;
+    set(state);
+    unsafe {
+        let _ = PostMessageW(Some(state.hwnd), state.control, WPARAM(CONTROL_PRESENCE), LPARAM(0));
+    }
+}
+
 /// Update the real Windows tooltip and taskbar overlay, not the persisted
 /// preference. Use the owning message loop to keep callbacks out of GPUI.
 pub(super) fn set_presence(attention_count:usize,show_badge:bool){
@@ -276,6 +293,7 @@ pub(super) fn install(window: &Window) -> Result<(), String> {
             desired: true,
             installed: false,
             quitting: false,
+            locale: UiLocale::default(),
         });
         apply_visibility(true);
     }
@@ -316,6 +334,17 @@ pub(super) fn request_hide_on_close() -> bool {
     })
 }
 
+/// A question about quitting is drawn inside the window, so a hidden or
+/// minimized window has to come back first. Queued for the same reason as
+/// `set_visible`.
+pub(super) fn show_for_question() {
+    if let Some(state) = current() {
+        unsafe {
+            let _ = PostMessageW(Some(state.hwnd), state.control, WPARAM(CONTROL_SHOW), LPARAM(0));
+        }
+    }
+}
+
 pub(super) fn cancel_explicit_quit() {
     if let Some(mut state) = current() {
         state.quitting = false;
@@ -339,9 +368,9 @@ pub(super) fn shutdown() {
 fn menu(state: Tray) {
     unsafe {
         let Ok(menu) = CreatePopupMenu() else { return };
-        let _ = AppendMenuW(menu, MF_STRING, SHOW as usize, w!("Show Alera"));
+        let _ = AppendMenuW(menu, MF_STRING, SHOW as usize, &HSTRING::from(tr(state.locale, "Show Alera")));
         let _ = AppendMenuW(menu, MF_SEPARATOR, 0, PCWSTR::null());
-        let _ = AppendMenuW(menu, MF_STRING, QUIT as usize, w!("Quit"));
+        let _ = AppendMenuW(menu, MF_STRING, QUIT as usize, &HSTRING::from(tr(state.locale, "Quit")));
         let mut point = POINT::default();
         let _ = GetCursorPos(&mut point);
         let _ = SetForegroundWindow(state.hwnd);
@@ -371,7 +400,8 @@ fn menu(state: Tray) {
             QUIT => {
                 latest.quitting = true;
                 set(latest);
-                restore(latest.hwnd);
+                // Like Classic, the window only comes back if there is
+                // something to ask.
                 if PostMessageW(Some(latest.hwnd), WM_CLOSE, WPARAM(0), LPARAM(0)).is_err() {
                     latest.quitting = false;
                     set(latest);
@@ -412,6 +442,9 @@ unsafe extern "system" fn subclass(
                 0 => apply_visibility(false),
                 1 => apply_visibility(true),
                 CONTROL_PRESENCE => apply_presence(),
+                CONTROL_SHOW => {
+                    restore(hwnd);
+                }
                 CONTROL_HIDE if can_hide(state.installed, state.quitting) => {
                     let _ = ShowWindow(hwnd, SW_HIDE);
                 }
@@ -439,13 +472,14 @@ unsafe extern "system" fn subclass(
 
 #[cfg(test)]
 mod tests {
-    use super::{can_hide,attention_tooltip,badge_label,badge_pixels};
+    use super::{UiLocale,can_hide,attention_tooltip,badge_label,badge_pixels};
 
     #[test]
     fn classic_desktop_badge_caps_display_and_preserves_actual_tooltip(){
-        assert_eq!(attention_tooltip(0),"Alera");
-        assert_eq!(attention_tooltip(1),"1 agent needs attention");
-        assert_eq!(attention_tooltip(27),"27 agents need attention");
+        assert_eq!(attention_tooltip(UiLocale::English,0),"Alera");
+        assert_eq!(attention_tooltip(UiLocale::English,1),"1 agent needs attention");
+        assert_eq!(attention_tooltip(UiLocale::English,27),"27 agents need attention");
+        assert!(attention_tooltip(UiLocale::TraditionalChinese,27).starts_with("27 個"));
         assert_eq!(badge_label(9),"9");assert_eq!(badge_label(10),"9+");
         assert!(badge_pixels(0).is_none());
         assert_eq!(badge_pixels(10),badge_pixels(99));
