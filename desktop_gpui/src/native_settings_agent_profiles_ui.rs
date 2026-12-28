@@ -3,6 +3,7 @@
 use super::*;
 use crate::native_settings_resource_layout::{confirm_settings_action, new_field, text_field};
 use alera_core::agent_descriptor::{agent_descriptor, AgentDescriptor, AGENT_DESCRIPTORS};
+use alera_core::managed_agent_launch::listed_model_id;
 use alera_gpui_desktop::agent_profiles::AgentProfileRow;
 use alera_gpui_desktop::managed_agent_profile::{
     managed_options, parse_number, risk_markers, risk_warning, set_option, ManagedConfig,
@@ -154,7 +155,11 @@ impl ProfileEditor {
         self.text.clear();
         for (key, _) in text_options(self.agent) {
             let input = text_field(cx, "");
-            let value = option_as_text(self.config.get(key));
+            let mut value = option_as_text(self.config.get(key));
+            if key == MODEL {
+                // It was once saved with its name behind a tab.
+                value = listed_model_id(&value).to_owned();
+            }
             fits &= value.is_empty() || input.update(cx, |input, cx| input.set_query(&value, cx));
             self.text.insert(key, input);
         }
@@ -216,6 +221,10 @@ impl ProfileEditor {
                 old.custom_prompt = old.custom_prompt.trim().to_owned();
                 if !old.managed {
                     old.managed_config.clear();
+                } else if let Some(serde_json::Value::String(model)) =
+                    old.managed_config.get_mut(MODEL)
+                {
+                    *model = listed_model_id(model).to_owned();
                 }
                 old != draft
             }

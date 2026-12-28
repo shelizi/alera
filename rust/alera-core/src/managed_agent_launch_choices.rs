@@ -40,6 +40,12 @@ pub fn launch_efforts(agent_type: &str) -> &'static [&'static str] {
         .map_or(&[], |(_, allowed)| allowed)
 }
 
+/// The ID in a line of `agy models`, which is the ID, a tab and a name. Such a
+/// line was also saved as the model in profiles and settings.
+pub fn listed_model_id(line: &str) -> &str {
+    line.split('\t').next().unwrap_or_default().trim()
+}
+
 /// A model reaches a command line, so it may only look like the name of one.
 pub fn valid_launch_model(model: &str) -> bool {
     model.len() <= MAX_MODEL_BYTES

@@ -91,6 +91,13 @@ fn agy_uses_only_registered_workspace_and_the_exact_selected_portable_or_explici
     let candidate =
         prepare_exact_local_hook_resume(&tab, "agy", launch.clone(), &cwd, &env).unwrap();
     assert_eq!(&candidate.launch.arguments[3..], ["--conversation", A]);
+
+    let mut with_name = launch.clone();
+    let model = ["--model", "gemini-4-neon-high\tGemini Neon (High)"];
+    with_name.arguments.extend(model.map(str::to_owned));
+    let resumed = prepare_exact_local_hook_resume(&tab, "agy", with_name, &cwd, &env).unwrap();
+    let id = "gemini-4-neon-high".to_owned();
+    assert!(resumed.launch.arguments.contains(&id));
     assert!(prepare_exact_local_hook_resume(&tab, "agy", launch.clone(), &other, &env).is_err());
 
     let mut changed_root = launch.clone();

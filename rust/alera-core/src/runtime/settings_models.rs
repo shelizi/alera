@@ -2,6 +2,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
 use super::agent_quota_settings_models::RuntimeAgentQuotaSettings;
+use crate::managed_agent_launch::listed_model_id;
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
@@ -225,6 +226,9 @@ impl RuntimeAiAssistSettings {
         self.agent = self.agent.trim().to_ascii_lowercase();
         self.custom_command = self.custom_command.trim().to_string();
         self.selected_model_by_agent = normalized_string_map(self.selected_model_by_agent);
+        for model in self.selected_model_by_agent.values_mut() {
+            *model = listed_model_id(model).to_string();
+        }
         self.selected_thinking_by_model = normalized_string_map(self.selected_thinking_by_model);
         self.selected_thinking_by_operation = self
             .selected_thinking_by_operation
@@ -247,7 +251,7 @@ impl RuntimeAiAssistSettings {
                     .filter(|value| !value.is_empty());
                 let model = settings
                     .model
-                    .map(|value| value.trim().to_string())
+                    .map(|value| listed_model_id(&value).to_string())
                     .filter(|value| !value.is_empty());
                 (!operation.is_empty() && (agent.is_some() || model.is_some()))
                     .then_some((operation, RuntimeAiAssistPromptSettings { agent, model }))

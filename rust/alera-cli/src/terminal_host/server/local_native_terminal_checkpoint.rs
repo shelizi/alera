@@ -2,6 +2,7 @@ use std::collections::BTreeMap;
 use std::io::Read;
 use std::path::{Path, PathBuf};
 
+use alera_core::managed_agent_launch::listed_model_id;
 use alera_core::runtime::WorkspaceTabRecord;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
@@ -210,7 +211,10 @@ fn preserved_options<'a>(
             .map_or((arg, None), |(f, v)| (f, Some(v)));
         match flag {
             "--model" | "-m" | "--effort" | "--agent" => {
-                let value = joined.or_else(|| args.next())?;
+                let mut value = joined.or_else(|| args.next())?;
+                if flag == "--model" {
+                    value = listed_model_id(value);
+                }
                 if value.starts_with('-')
                     || value.is_empty()
                     || value.contains(['%', '!', '"', '\r', '\n'])
