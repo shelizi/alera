@@ -183,10 +183,10 @@ async fn only_the_desktop_app_decides_about_work() {
                 .await;
             assert!(result.is_err(), "{method} {client}");
         }
-        // Only the user of a phone that may control accepts a result there.
+        // A phone that may control accepts a result and interrupts a worker.
         assert_eq!(
             super::management_mobile_requests::mobile_fields(method).is_some(),
-            method == "acceptAssignment",
+            matches!(method, "acceptAssignment" | "stopAssignment"),
             "{method}"
         );
     }

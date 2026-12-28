@@ -375,10 +375,13 @@ async fn a_result_is_accepted_from_its_card_also_on_a_phone() {
 async fn a_phone_interrupts_a_worker_whose_terminal_stays() {
     let mut fixture = led("claude").await;
     add_phone(&mut fixture).await;
+    let session = fixture.actor.sessions.get_mut("recipient").unwrap();
+    let mut typed = session.capture_test_input();
     let request = json!({"assignmentId":WORKER});
     let_phone(&fixture, ManagementMobileAccess::ReadOnly).await;
     assert!(from_phone(&mut fixture, "stopAssignment", request.clone()).await.is_err());
     assert_eq!(item(&fixture).await.state, State::Running);
+    assert!(typed().is_none());
     let_phone(&fixture, ManagementMobileAccess::Control).await;
     let rooms = from_phone(&mut fixture, "rooms", json!({})).await.unwrap();
     let features = rooms["room"]["features"].as_array().unwrap();
@@ -387,6 +390,9 @@ async fn a_phone_interrupts_a_worker_whose_terminal_stays() {
     let stopped = from_phone(&mut fixture, "stopAssignment", request).await;
     assert_eq!(stopped.unwrap(), json!({}));
     assert_eq!(item(&fixture).await.state, State::Stopped);
+    // One key for what it does now, and no end of its Terminal.
+    assert!(typed().is_some_and(|(key, _)| key.len() == 1));
+    assert!(typed().is_none());
     assert!(fixture.actor.sessions["recipient"].running());
     for (_, mut session) in fixture.actor.sessions.drain() {
         session.terminate(true, &fixture.actor.history, 1024).await;
