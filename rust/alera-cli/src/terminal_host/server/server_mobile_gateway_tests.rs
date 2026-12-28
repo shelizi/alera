@@ -9,6 +9,88 @@ use tokio::net::TcpListener;
 
 #[tokio::test]
 async fn mobile_gateway_rebinds_same_port_after_releasing_old_listener() {
+    // Another spelling of the same address, so the port is free only once the
+    // old listener is gone.
+    rebinds_on("localhost", "LOCALHOST").await;
+}
+
+#[tokio::test]
+#[ignore = "listens for other computers, so Windows asks about the firewall; run it by hand with ALERA_TEST_LISTEN_OUTSIDE=1"]
+async fn mobile_gateway_rebinds_same_port_on_every_address() {
+    rebinds_on("127.0.0.1", "0.0.0.0").await;
+}
+
+#[tokio::test]
+async fn a_test_never_listens_for_other_computers() {
+    let dir = tempfile::tempdir().unwrap();
+    let actor = actor_test_harness::test_actor(&dir, HashMap::new(), HashMap::new()).await;
+    for host in ["0.0.0.0", "::", "192.0.2.1"] {
+        let settings = MobileAccessSettings {
+            enabled: true,
+            bind_host: host.to_string(),
+            port: 1,
+            ..MobileAccessSettings::default()
+        };
+        let refused = actor.prepare_mobile_gateway_replacement(&settings).await;
+        let error = refused.err().expect("refused").to_string();
+        assert!(error.contains("only on this computer"), "{host}: {error}");
+    }
+}
+
+/// Every other place that opens a port names this computer in the same line.
+#[test]
+fn sources_listen_only_on_this_computer() {
+    // What the user configures, and what is no listener of the network.
+    const KNOWN: [&str; 3] = [
+        "alera-cli/src/terminal_host/server/mobile_gateway_replacement.rs",
+        "alera-cli/src/mobile_access/lan_tls.rs",
+        "alera-cli/src/agent_status/fx_herdr_receiver.rs",
+    ];
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+    let mut folders: Vec<_> = [
+        "alera-cli/src",
+        "alera-cli/tests",
+        "alera-core/src",
+        "alera-core/tests",
+        "src",
+        "../desktop_gpui/src",
+        "../desktop_gpui/tests",
+    ]
+    .map(|folder| root.join(folder))
+    .into();
+    let opens = ["Listener::bind(", "Socket::bind("];
+    let (mut found, mut outside) = (0, Vec::new());
+    while let Some(folder) = folders.pop() {
+        let Ok(entries) = std::fs::read_dir(&folder) else {
+            continue;
+        };
+        for entry in entries {
+            let path = entry.unwrap().path();
+            if path.is_dir() {
+                folders.push(path);
+                continue;
+            }
+            let name = path.to_string_lossy().replace('\\', "/");
+            if !name.ends_with(".rs") || KNOWN.iter().any(|known| name.ends_with(known)) {
+                continue;
+            }
+            for line in std::fs::read_to_string(&path).unwrap().lines() {
+                if !opens.iter().any(|open| line.contains(open)) || line.contains("let opens =") {
+                    continue;
+                }
+                found += 1;
+                let here = ["LOCALHOST", "127.0.0.1", "[::1]"];
+                if !here.iter().any(|here| line.contains(here)) {
+                    outside.push(format!("{name}: {}", line.trim()));
+                }
+            }
+        }
+    }
+    assert!(found > 20, "the sources were not found");
+    assert!(outside.is_empty(), "{outside:#?}");
+}
+
+async fn rebinds_on(host: &str, next_host: &str) {
     let port_probe = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await.unwrap();
     let port = port_probe.local_addr().unwrap().port();
     drop(port_probe);
@@ -20,13 +102,13 @@ async fn mobile_gateway_rebinds_same_port_after_releasing_old_listener() {
     let (inbox, _rx) = mpsc::unbounded_channel();
     let current = MobileAccessSettings {
         enabled: true,
-        bind_host: "127.0.0.1".to_string(),
+        bind_host: host.to_string(),
         port: i64::from(port),
         ..MobileAccessSettings::default()
     };
     let next = MobileAccessSettings {
         enabled: true,
-        bind_host: "0.0.0.0".to_string(),
+        bind_host: next_host.to_string(),
         port: i64::from(port),
         ..MobileAccessSettings::default()
     };
@@ -93,7 +175,7 @@ async fn mobile_gateway_rebinds_same_port_after_releasing_old_listener() {
         .await
         .unwrap();
 
-    assert_eq!(saved.bind_host, "0.0.0.0");
+    assert_eq!(saved.bind_host, next_host);
     assert!(actor.mobile_gateway.is_some());
     actor.dispose().await;
 }
