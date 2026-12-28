@@ -565,11 +565,22 @@ impl ServerActor {
                 super::terminal_startup_commands::terminal_session_id(tab) == handle)
             .ok_or_else(|| HostError::state("Exact registered Terminal tab unavailable."))?;
         let session = self.sessions.get(handle).ok_or_else(|| HostError::state("Terminal unavailable."))?;
-        if session.workspace_id != workspace.workspace_id || session.tab_id != tab_id ||
-            (for_input && (!session.running() || !session.moved_workspace_fence.is_empty() ||
-                session.portable_prepare.is_some() ||
-                matches!(&session.driver, crate::terminal_host::session::SessionDriver::Mobile { .. }))) {
-            return Err(HostError::state("Terminal identity or input ownership changed."));
+        if session.workspace_id != workspace.workspace_id || session.tab_id != tab_id {
+            return Err(HostError::state("This Terminal now belongs to another tab or workspace."));
+        }
+        if for_input {
+            let refused = if !session.running() {
+                Some("This Terminal has ended. Nothing was sent.")
+            } else if !session.moved_workspace_fence.is_empty() || session.portable_prepare.is_some() {
+                Some("This Terminal is being moved to another worktree or device. Nothing was sent.")
+            } else if matches!(&session.driver, crate::terminal_host::session::SessionDriver::Mobile { .. }) {
+                Some("A phone or a browser is using this Terminal, so nothing else types into it. Nothing was sent.")
+            } else {
+                None
+            };
+            if let Some(reason) = refused {
+                return Err(HostError::state(reason));
+            }
         }
         let presence = self.agent_presence.get(handle);
         let declared = super::terminal_startup_commands::tab_agent_type(&tab);

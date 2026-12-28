@@ -150,7 +150,11 @@ impl ServerActor {
             move |instance_id,event| forward_pty_event(&inbox, &reader_id, instance_id,event),
         )
         .await?;
+        let mut restored = restored;
+        restored.agent_identity.unheard = true;
         self.sessions.insert(session_id.to_owned(), restored);
+        // Its Agent may be idle, and then reports nothing by itself.
+        self.look_for_resumed_agent();
         Ok(())
     }
 

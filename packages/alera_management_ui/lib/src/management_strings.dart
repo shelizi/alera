@@ -1577,6 +1577,33 @@ const managementStrings = <String, List<String>>{
         '尚未发送：手机正在使用这个终端，里面有还没发送的文字。发送那段文字，或手机离开这个终端后，就会发送这条消息。',
         'まだ送信していません：スマートフォンがこのターミナルを使用中で、未送信の文字があります。その文字を送信するか、スマートフォンがターミナルを離れると送信されます。',
       ],
+  'Waits until the change of the worktree is done.': [
+    '等待 worktree 變更完成。',
+    '等待 worktree 变更完成。',
+    'worktree の変更が終わるまで待機します。',
+  ],
+  'Not sent yet: no Agent has reported from this Terminal since Alera connected to it, so Alera cannot tell whether it takes a message. It is sent as soon as the Agent reports.':
+      [
+        '尚未送出：Alera 接上這個終端機後，還沒有 agent 回報狀態，無法確認能不能接收訊息。agent 回報後就會送出。',
+        '尚未发送：Alera 连接这个终端后，还没有 agent 回报状态，无法确认能否接收消息。agent 回报后就会发送。',
+        '未送信: Alera がこのターミナルに接続してからエージェントの報告がなく、メッセージを受け取れるか確認できません。報告があり次第送信します。',
+      ],
+  'Not sent yet: the Agent was interrupted, and its input may still hold text. The message is sent after the next turn in its Terminal.':
+      [
+        '尚未送出：agent 被中斷，輸入欄可能還留有文字。在它的終端機完成下一輪後就會送出。',
+        '尚未发送：agent 被中断，输入栏可能还留有文字。在它的终端完成下一轮后就会发送。',
+        '未送信: エージェントが中断され、入力欄に文字が残っている可能性があります。ターミナルで次のターンが終わると送信します。',
+      ],
+  'Waits until another message to this Agent is typed.': [
+    '等待另一則給這個 agent 的訊息輸入完成。',
+    '等待另一条给这个 agent 的消息输入完成。',
+    'このエージェントへの別のメッセージの入力が終わるまで待機します。',
+  ],
+  'Not sent yet: this Terminal is being moved to another worktree or device.': [
+    '尚未送出：這個終端機正在移到另一個 worktree 或裝置。',
+    '尚未发送：这个终端正在移到另一个 worktree 或设备。',
+    '未送信: このターミナルは別の worktree またはデバイスへ移動中です。',
+  ],
   'Waits until the worker is free.': [
     '等待 worker 空閒。',
     '等待 worker 空闲。',

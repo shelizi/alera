@@ -47,6 +47,10 @@ pub struct AgentActivity {
     pub cleared_at: i64,
     /// Given out by a Bot or from the group chat.
     pub assigned: bool,
+    /// Whether another turn began since. None when a Host from before this was
+    /// recorded saw it. Only a new Host asks, so apps do not get it.
+    #[serde(skip)]
+    pub turn_open: Option<bool>,
     /// Where it is, for an app that does not hold every tab.
     pub workspace_id: String,
     pub title: String,
@@ -64,13 +68,13 @@ impl RuntimeStore {
     /// Bot gave out are no news, so they start as read.
     pub async fn record_finished_agent_turn(&self, turn: &FinishedAgentTurn) -> Result<bool> {
         let changed = sqlx::query(
-            "INSERT INTO agentActivity(tabId,sessionId,agentType,finishedAt,interrupted,preview,readAt)
+            "INSERT INTO agentActivity(tabId,sessionId,agentType,finishedAt,interrupted,preview,readAt,turnOpen)
              SELECT ?1,?2,?3,?4,?5,?6,CASE WHEN ?5 OR COALESCE((SELECT botId<>'user' FROM botAssignments
-                 WHERE tabId=?1 AND sessionId=?2 ORDER BY createdAt DESC LIMIT 1),0) THEN ?4 ELSE 0 END
+                 WHERE tabId=?1 AND sessionId=?2 ORDER BY createdAt DESC LIMIT 1),0) THEN ?4 ELSE 0 END,0
              WHERE EXISTS(SELECT 1 FROM workspaceTabs WHERE id=?1)
              ON CONFLICT(tabId) DO UPDATE SET sessionId=excluded.sessionId,agentType=excluded.agentType,
                  finishedAt=excluded.finishedAt,interrupted=excluded.interrupted,preview=excluded.preview,
-                 readAt=MAX(readAt,excluded.readAt)
+                 readAt=MAX(readAt,excluded.readAt),turnOpen=0
              WHERE excluded.finishedAt>finishedAt OR (excluded.finishedAt=finishedAt
                  AND (excluded.preview<>preview OR excluded.interrupted<>interrupted))",
         )
@@ -83,6 +87,19 @@ impl RuntimeStore {
         .execute(self.pool())
         .await?;
         Ok(changed.rows_affected() > 0)
+    }
+
+    /// Says that the finished turn is no longer the last one, or that it is.
+    /// What the Agent does is not stored, because that would stay after it
+    /// changed while no Host was there.
+    pub async fn mark_agent_turn_open(&self, tab: &str, session: &str, open: bool) -> Result<()> {
+        sqlx::query("UPDATE agentActivity SET turnOpen=?3 WHERE tabId=?1 AND sessionId=?2")
+            .bind(tab)
+            .bind(session)
+            .bind(open)
+            .execute(self.pool())
+            .await?;
+        Ok(())
     }
 
     pub async fn agent_activity(&self) -> Result<Vec<AgentActivity>> {
@@ -105,6 +122,7 @@ impl RuntimeStore {
                 read_at: row.try_get("readAt")?,
                 cleared_at: row.try_get("clearedAt")?,
                 assigned: row.try_get("assigned")?,
+                turn_open: row.try_get("turnOpen")?,
                 workspace_id: row.try_get("workspaceId")?,
                 title: row.try_get("title")?,
             })

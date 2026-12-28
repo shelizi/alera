@@ -149,6 +149,11 @@ pub(crate) struct SessionAgentIdentity {
     pub(crate) declared: Option<String>,
     /// The Agent process last observed below this session's shell.
     pub(crate) detected: Option<&'static str>,
+    /// This Host took over a running Terminal. Without a report from its Agent,
+    /// only the shell may be left there.
+    pub(crate) unheard: bool,
+    /// Whether it was already looked for what that Agent does.
+    pub(crate) examined: bool,
     /// The Agent the Host relaunched into its saved conversation here.
     pub(crate) resumed: Option<&'static str>,
 }

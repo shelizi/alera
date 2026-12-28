@@ -29,6 +29,11 @@ const THREAD: usize = 6;
 const NEEDS_YOU: &str = "The Bot waits for your answer in its chat.";
 const OWN_TURN: &str = "A command runs on its own, so it is sent when the turn is done.";
 const BUSY_WORKER: &str = "Waits until the worker is free.";
+const CHANGING_WORKTREE: &str = "Waits until the change of the worktree is done.";
+pub(super) const UNHEARD_WORKER: &str = "Not sent yet: no Agent has reported from this Terminal since Alera connected to it, so Alera cannot tell whether it takes a message. It is sent as soon as the Agent reports.";
+const INTERRUPTED_WORKER: &str = "Not sent yet: the Agent was interrupted, and its input may still hold text. The message is sent after the next turn in its Terminal.";
+const TYPING_WORKER: &str = "Waits until another message to this Agent is typed.";
+const MOVING_WORKER: &str = "Not sent yet: this Terminal is being moved to another worktree or device.";
 pub(super) const OPENING_WORKER: &str = "Waits until the reopened Agent says that it is ready.";
 pub(super) const PHONE_WRITES: &str = "Not sent yet: a phone uses this Terminal and has text there that was not sent. The message goes out when that text is sent or the phone leaves the Terminal.";
 const ASKING_WORKER: &str = "Not sent yet: the worker shows a question or an approval in its Terminal. It is sent after you answered there.";
@@ -668,7 +673,10 @@ impl ServerActor {
             .permits_workspace_execution(&store, &item.workspace_id, None)
             .await;
         if !free {
-            return self.explain_room_message(message, BUSY_WORKER).await;
+            return self.explain_room_message(message, CHANGING_WORKTREE).await;
+        }
+        if self.may_be_a_plain_shell(session) {
+            return self.explain_room_message(message, UNHEARD_WORKER).await;
         }
         // Not every Agent reports that it was stopped.
         if item.state == BotAssignmentState::Stopped {
@@ -689,13 +697,7 @@ impl ServerActor {
         // works. One that asks something must not get it as the answer.
         let files = self.files_of(&message.id).await?;
         let Ok(target) = self.capture_management_agent_input(workspace, tab, session) else {
-            let why = if self.agent_presence.asks_the_user(session) {
-                ASKING_WORKER
-            } else if self.phone_is_writing(session) {
-                PHONE_WRITES
-            } else {
-                BUSY_WORKER
-            };
+            let why = self.why_worker_waits(session);
             return self.explain_room_message(message, why).await;
         };
         if !store
@@ -710,13 +712,37 @@ impl ServerActor {
             &target,
             &with_files(&message.text, &files),
         );
-        if !matches!(sent, Outcome::Queued(_)) {
+        if let Outcome::Failed(refused) = &sent {
+            let why = refused["message"].as_str().unwrap_or(BUSY_WORKER);
             return self
-                .settle_room_message(message, Sending, Queued, BUSY_WORKER)
+                .settle_room_message(message, Sending, Queued, why)
                 .await;
         }
         self.notice_room(message.project_id.as_deref());
         Ok(())
+    }
+
+    /// In the order in which `capture_management_agent_input` refuses.
+    pub(super) fn why_worker_waits(&self, session: &str) -> &'static str {
+        let presence = self.agent_presence.get(session);
+        let moving = self.sessions.get(session).is_some_and(|live| {
+            !live.moved_workspace_fence.is_empty() || live.portable_prepare.is_some()
+        });
+        if presence.is_none() {
+            UNHEARD_WORKER
+        } else if moving {
+            MOVING_WORKER
+        } else if self.phone_is_writing(session) {
+            PHONE_WRITES
+        } else if self.agent_presence.asks_the_user(session) {
+            ASKING_WORKER
+        } else if self.is_being_typed_into(session) {
+            TYPING_WORKER
+        } else if presence.is_some_and(|seen| seen.interrupted == Some(true)) {
+            INTERRUPTED_WORKER
+        } else {
+            BUSY_WORKER
+        }
     }
 
     /// The Terminal took the message, or refused it before it was typed.

@@ -310,6 +310,9 @@ impl ServerActor {
         if !self.is_ready_again(session) {
             return Err(HostError::state(super::room_delivery::OPENING_WORKER));
         }
+        if self.may_be_a_plain_shell(session) {
+            return Err(HostError::state(super::room_delivery::UNHEARD_WORKER));
+        }
         self.verify_global_agent_control_target(
             session,
             &json!({"expectedWorkspaceId":item.workspace_id,"expectedTabId":tab}),
