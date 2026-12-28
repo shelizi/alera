@@ -358,6 +358,10 @@ void main() {
   _testPage('files are put into the message by dropping them', (tester) async {
     await _pump(tester, _Client('control'), chat);
     expect(_transfer.isCurrent!(), isTrue);
+    // The chat takes the keyboard when it opens.
+    expect(_transfer.acceptsPaste!(), isTrue);
+    FocusManager.instance.primaryFocus!.unfocus();
+    await tester.pump();
     expect(_transfer.acceptsPaste!(), isFalse);
     _transfer.onHover!(true);
     await tester.pump();
