@@ -8,6 +8,10 @@ const MAX_QUOTE_BYTES: usize = 4096;
 /// How `bot_wake_message` names a worker.
 pub(super) const ABOUT: &str = "Assignment: ";
 
+/// Posted for a Bot that was told about its workers and did not say that
+/// there is nothing to say.
+const NO_ANSWER: &str = "This turn ended without an answer.";
+
 pub(super) const ONLY_FILES: &str = "(Only files, without words.)";
 
 pub(super) fn quoted(text: &str) -> String {
@@ -145,7 +149,8 @@ impl TurnReader {
     /// The Agent goes on after these words. They only answer the turn when it
     /// says nothing more.
     fn step(&mut self, until: i64, said: String) {
-        if self.origin.is_some() && !self.check {
+        let quiet = self.origin.as_deref() == Some("wake") && is_all_well(&said);
+        if self.origin.is_some() && !self.check && !quiet {
             self.steps.push(Step {
                 until,
                 text: said.trim().to_owned(),
@@ -275,7 +280,16 @@ impl TurnReader {
                 } else {
                     (turn.current, None)
                 };
-                let silent = turn.check && turn.joined.is_empty() && is_all_well(&text);
+                // Only Alera began it, and nobody wrote in between.
+                let by_alera = origin.as_deref() == Some("wake");
+                let silent = by_alera && is_all_well(&text);
+                // The user ends a turn on purpose, which needs no words.
+                let stopped = event["stopReason"] == "cancelled";
+                let text = if by_alera && !turn.check && !stopped && text.trim().is_empty() {
+                    NO_ANSWER.to_owned()
+                } else {
+                    text
+                };
                 Some(FinishedTurn {
                     until: sequence,
                     origin: origin.filter(|_| !silent),
@@ -444,6 +458,36 @@ mod tests {
             (&*turn.text, turn.origin.as_deref()),
             ("Yes.", Some("room"))
         );
+    }
+
+    #[test]
+    fn a_turn_alera_began_may_say_that_there_is_nothing_to_say() {
+        let end = || json!({"kind":"promptFinished","stopReason":"end_turn"});
+        let wake = || json!({"kind":"userPrompt","text":"[Alera] Work update.","origin":"wake"});
+        let room = json!({"kind":"userPrompt","text":"Well?","origin":"room","message":"a"});
+        let joined = json!({"kind":"userPrompt","joined":true,"origin":"room","message":"b"});
+        let tool = json!({"kind":"update","update":{"sessionUpdate":"tool_call"}});
+        let read = |events: Vec<Value>| {
+            let mut reader = TurnReader::default();
+            let turn = events.iter().find_map(|event| reader.read(9, event)).unwrap();
+            let posted = turn.origin.is_some() && !turn.text.is_empty();
+            (posted.then_some(turn.text), reader.take_steps().len())
+        };
+        let ok = || said("ALERA_OK");
+        assert_eq!(read(vec![wake(), ok(), end()]), (None, 0));
+        assert_eq!(read(vec![wake(), ok(), tool.clone(), end()]), (None, 0));
+        // Silence that was not meant is told, unless the user ended the turn.
+        for lost in [end(), json!({"kind":"promptRejected"}), json!({"kind":"turnInterrupted"})] {
+            assert_eq!(read(vec![wake(), lost]).0.as_deref(), Some(NO_ANSWER));
+        }
+        let stop = json!({"kind":"promptFinished","stopReason":"cancelled"});
+        assert_eq!(read(vec![wake(), stop]).0, None);
+        // The user always gets the answer, whatever it is.
+        for asked in [vec![room, ok(), end()], vec![wake(), joined, ok(), end()]] {
+            assert_eq!(read(asked).0.as_deref(), Some("ALERA_OK"));
+        }
+        let more = said("ALERA_OK, and the build is red.");
+        assert!(read(vec![wake(), more, end()]).0.is_some());
     }
 
     #[test]

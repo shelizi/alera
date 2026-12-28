@@ -551,7 +551,7 @@ impl ServerActor {
                 .map_err(stored)?;
         }
         store
-            .consume_bot_assignment_wakes(&item.id)
+            .consume_ended_bot_wakes(&item.id)
             .await
             .map_err(stored)?;
         self.hide_worker_question(item, Utc::now())

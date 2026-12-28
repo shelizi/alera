@@ -132,6 +132,17 @@ pub struct NewBotAssignment {
     pub agent_type: String,
 }
 
+/// Something that still ran when its Agent ended a turn.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BackgroundTask {
+    /// As the Agent names it.
+    pub id: String,
+    pub kind: String,
+    /// When it was first seen, which is at the end of a turn.
+    pub since: DateTime<Utc>,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct BotAssignment {
@@ -164,6 +175,14 @@ pub struct BotAssignment {
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
     pub ended_at: Option<DateTime<Utc>>,
+    /// What still ran at the end of the last turn that said so.
+    pub background: Vec<BackgroundTask>,
+    /// Set while its Agent waits for that, and until when its last words are
+    /// only a step.
+    pub background_until: Option<DateTime<Utc>>,
+    /// Whether nobody was woken by the last words yet.
+    #[serde(skip)]
+    pub untold: bool,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]

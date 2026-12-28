@@ -1,8 +1,8 @@
 use serde_json::json;
 
 use crate::agent_status::{
-    asked_questions, hook_event_awaits_input, hook_event_closes_session, hook_event_resets_session,
-    normalize_hook_event, resolve_agent_status_identity, AgentHookEvent, NormalizedAgentStatus,
+    asked_questions, hook_event_awaits_input, hook_event_background_work,
+    hook_event_closes_session, hook_event_resets_session, normalize_hook_event, resolve_agent_status_identity, AgentHookEvent, NormalizedAgentStatus,
     AGENT_STATUS_IDENTITY_STALE_THRESHOLD,
 };
 use crate::terminal_host::orchestration::agent_presence::AgentPresenceState;
@@ -199,10 +199,17 @@ impl ServerActor {
                 .or_else(|| event.payload["hookEventName"].as_str())
                 .is_some_and(|name| name.eq_ignore_ascii_case("Stop"))
         {
-            if let Some(report) =
-                super::agent_context_transcript::completed_hook_report(&self.runtime_store, &event)
-                    .await
-            {
+            // An end that is told again belongs to the turn that just ended.
+            let store = &self.runtime_store;
+            let busy = previous.is_some_and(|entry| entry.state != AgentPresenceState::Done);
+            let after = if busy {
+                store.last_turn_end(&event.tab_id).await.unwrap_or_default()
+            } else {
+                None
+            };
+            let report =
+                super::agent_context_transcript::completed_hook_report(store, &event, after);
+            if let Some(report) = report.await {
                 normalized.last_assistant_message = Some(report.clone());
                 fresh_report = Some(report);
                 tracing::debug!(provider = %event.agent_type, "Agent Hook report recovered from verified native transcript");
@@ -282,6 +289,14 @@ impl ServerActor {
                     was_busy: was_busy || (taken_up && mid_turn),
                     report,
                     questions: asked_questions(&event),
+                    background: hook_event_background_work(&event),
+                    failed: event
+                        .event_name
+                        .as_deref()
+                        .or_else(|| event.payload["hook_event_name"].as_str())
+                        .is_some_and(|name| name.eq_ignore_ascii_case("StopFailure")),
+                    // Claude Code names the subagent a Hook comes from.
+                    beside: event.payload["agent_id"].is_string(),
                 },
                 now,
             )

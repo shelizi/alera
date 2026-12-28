@@ -2,12 +2,13 @@
 //! A further turn becomes an assignment of its own, so it is told, checked and
 //! instructed like any other.
 use super::{
+    background_work_store::HeldTurn,
     bot_assignment_models::{
         BotAssignment, BotAssignmentState, NewBotAssignment, USER_ASSIGNMENTS,
     },
     bot_assignment_store::{excerpt, find, insert},
     bot_wake_store::{enqueue, to_column, BotWakeCause},
-    room_store::post_assignment_event,
+    room_store::{post_assignment_event, post_progress},
     store::format_timestamp,
     RuntimeStore,
 };
@@ -25,11 +26,13 @@ impl RuntimeStore {
     /// Records the first turn that ended after `previous` was accepted,
     /// together with the wake and the message that tell of it. None when it is
     /// not accepted any more or went on already, so no turn is told twice.
+    /// With `held` its work still goes on, so the turn is only a step of it.
     pub async fn continue_accepted_assignment(
         &self,
         previous: &str,
         asked: Option<&str>,
         report: Option<&str>,
+        held: Option<HeldTurn<'_>>,
         now: DateTime<Utc>,
     ) -> Result<Option<BotAssignment>> {
         let mut tx = self.pool().begin_with("BEGIN IMMEDIATE").await?;
@@ -68,13 +71,18 @@ impl RuntimeStore {
             agent_type: old.agent_type.clone(),
         };
         insert(&mut tx, &new, now).await?;
-        let (report, truncated) = excerpt(report.unwrap_or_default());
+        let words = report.unwrap_or_default();
+        let (report, truncated) = excerpt(words);
         let at = format_timestamp(now);
-        sqlx::query("UPDATE botAssignments SET tabId=?,sessionId=?,sessionInstance=?,conversationId=?,state=?,turnSequence=1,report=?,reportTruncated=?,reportedAt=? WHERE id=?")
+        sqlx::query("UPDATE botAssignments SET tabId=?,sessionId=?,sessionInstance=?,conversationId=?,state=?,turnSequence=?,report=?,reportTruncated=?,reportedAt=?,background=?,backgroundUntil=?,untold=? WHERE id=?")
             .bind(&old.tab_id).bind(&old.session_id)
             .bind(old.session_instance.map(|value| value as i64)).bind(&old.conversation_id)
-            .bind(to_column(BotAssignmentState::Reported)?)
-            .bind(Some(report).filter(|text| !text.is_empty())).bind(truncated).bind(&at).bind(&id)
+            .bind(to_column(if held.is_some() { BotAssignmentState::Running } else { BotAssignmentState::Reported })?)
+            .bind(i64::from(held.is_none()))
+            .bind(Some(report).filter(|text| !text.is_empty())).bind(truncated)
+            .bind(held.is_none().then_some(&at))
+            .bind(held.map(|held| serde_json::to_string(held.tasks)).transpose()?)
+            .bind(held.map(|held| format_timestamp(held.until))).bind(held.is_some()).bind(&id)
             .execute(&mut *tx).await?;
         for statement in [
             "INSERT INTO assignmentContinuations(assignmentId,previousId) VALUES(?1,?2)",
@@ -84,10 +92,14 @@ impl RuntimeStore {
             sqlx::query(statement).bind(&id).bind(previous).execute(&mut *tx).await?;
         }
         let item = find(&mut tx, &id).await?.context("Assignment not found")?;
-        if item.bot_id != USER_ASSIGNMENTS {
-            enqueue(&mut tx, &item, BotWakeCause::Reported, now).await?;
+        if held.is_some() {
+            post_progress(&mut tx, &item, words, now).await?;
+        } else {
+            if item.bot_id != USER_ASSIGNMENTS {
+                enqueue(&mut tx, &item, BotWakeCause::Reported, now).await?;
+            }
+            post_assignment_event(&mut tx, &item, BotAssignmentState::Running, now).await?;
         }
-        post_assignment_event(&mut tx, &item, BotAssignmentState::Running, now).await?;
         tx.commit().await?;
         Ok(Some(item))
     }

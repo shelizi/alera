@@ -4,6 +4,7 @@ use super::attachment_content::add_references;
 use super::room_requests::{can_be_told, stored};
 use super::ServerActor;
 use crate::terminal_host::host_error::HostResult;
+use crate::terminal_host::orchestration::agent_presence::AgentPresenceState;
 use alera_core::runtime::{BotAssignment, RoomMessage, RoomTargetKind, WorkspaceTabRecord};
 use chrono::Utc;
 use serde_json::{json, Value};
@@ -240,9 +241,14 @@ impl ServerActor {
             .as_deref()
             .filter(|_| self.can_reach(item))
             .and_then(|session| self.agent_presence.get(session));
-        seen.map_or(
-            Value::Null,
-            |seen| json!({"state":seen.state.as_str(),"since":seen.state_started_at}),
-        )
+        // An app knows only these states, and its work is not done.
+        let goes_on = |state| state == AgentPresenceState::Done && item.background_until.is_some();
+        seen.map_or(Value::Null, |seen| {
+            let state = match goes_on(seen.state) {
+                true => AgentPresenceState::Working,
+                false => seen.state,
+            };
+            json!({"state":state.as_str(),"since":seen.state_started_at})
+        })
     }
 }

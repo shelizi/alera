@@ -1,5 +1,6 @@
 //! Bounded read-only restored Claude/Codex conversation reader.
 //! The Host chooses a verified provider file; never merge this text into PTY.
+use chrono::{DateTime, Utc};
 use serde::Serialize;
 use serde_json::Value;
 use std::fs::File;
@@ -18,6 +19,14 @@ pub(super) struct Message {
     pub role: &'static str,
     pub text: String,
     pub timestamp: Option<String>,
+}
+
+impl Message {
+    /// When it was said, if the Agent wrote that down.
+    pub(super) fn said_at(&self) -> Option<DateTime<Utc>> {
+        let time = DateTime::parse_from_rfc3339(self.timestamp.as_deref()?).ok()?;
+        Some(time.with_timezone(&Utc))
+    }
 }
 
 #[derive(Debug, Serialize)]

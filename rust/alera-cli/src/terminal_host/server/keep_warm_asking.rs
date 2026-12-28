@@ -33,6 +33,12 @@ pub(super) fn is_all_well(text: &str) -> bool {
         .eq_ignore_ascii_case(ALL_WELL)
 }
 
+/// The same while it is still being written.
+pub(super) fn begins_all_well(text: &str) -> bool {
+    let text = text.trim();
+    !text.is_empty() && ALL_WELL.starts_with(text)
+}
+
 enum Heard {
     /// Nobody else needs to hear of it.
     Quiet,
@@ -212,6 +218,7 @@ impl ServerActor {
                     super::agent_context_transcript::completed_hook_report(
                         &self.runtime_store,
                         event,
+                        None,
                     )
                     .await
                 }

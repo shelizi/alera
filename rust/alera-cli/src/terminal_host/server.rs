@@ -188,6 +188,8 @@ mod room_lead_presence;
 mod room_lead_tests;
 mod room_live_replies;
 #[cfg(test)]
+mod room_live_replies_tests;
+#[cfg(test)]
 mod room_approval_tests;
 mod attachment_content;
 #[cfg(test)]
@@ -255,6 +257,9 @@ mod bot_takeover;
 mod bot_takeover_tests;
 mod bot_worker_dispatch;
 mod bot_worker_tracking;
+mod bot_worker_background;
+#[cfg(test)]
+mod bot_worker_background_tests;
 mod bot_worker_watch;
 #[cfg(test)]
 mod bot_worker_watch_tests;
@@ -566,8 +571,13 @@ impl ServerActor {
             ServerCommand::CachesRead(read) => {
                 self.handle_caches_read(read, chrono::Utc::now()).await
             }
-            ServerCommand::RoomWorkerStep { assignment, text } => {
-                self.handle_room_worker_step(&assignment, &text).await
+            ServerCommand::RoomWorkerStep {
+                assignment,
+                text,
+                said_at,
+            } => {
+                self.handle_room_worker_step(&assignment, &text, said_at)
+                    .await
             }
             ServerCommand::BotWorkerStillWaiting(id) => {
                 self.handle_bot_worker_still_waiting(&id, chrono::Utc::now()).await
