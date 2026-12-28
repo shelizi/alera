@@ -1,5 +1,6 @@
 //! Tools a Bot steers its workers with: what it sent, what is done, what
-//! changed, and how Alera itself is.
+//! changed, what was said, and how Alera itself is.
+use crate::management_room_mcp::{self as room, RoomLookup};
 use alera_core::runtime::BotRequirementState;
 use serde_json::{json, Map, Value};
 
@@ -36,6 +37,7 @@ pub(crate) enum WorkRequest {
         handle: String,
     },
     Health,
+    SearchRoom(RoomLookup),
 }
 
 /// These read files, so they are answered away from the server actor.
@@ -68,6 +70,7 @@ pub(crate) fn catalog() -> Vec<Value> {
             json!({"workspaceId":name(),"tabId":name(),"handle":name()}),&["workspaceId","tabId","handle"],false),
         tool(HEALTH,"Show how Alera itself is: versions, uptime, relay, connected apps and phones, Terminals and Agents, and recent warnings and errors of the Host without private data.",
             json!({}),&[],true),
+        room::definition(),
     ]
 }
 
@@ -80,6 +83,7 @@ pub(crate) fn argument_names(name: &str) -> Option<&'static [&'static str]> {
         CHANGES => &["assignmentId"],
         CLOSE => &["workspaceId", "tabId", "handle"],
         HEALTH => &[],
+        room::SEARCH => room::NAMES,
         _ => return None,
     })
 }
@@ -167,6 +171,7 @@ impl WorkRequest {
                 assignment_id: assignment_id()?,
             },
             HEALTH => Self::Health,
+            room::SEARCH => Self::SearchRoom(RoomLookup::parse(args)?),
             _ => return Err("Unknown management tool"),
         })
     }
@@ -192,6 +197,18 @@ mod tests {
         assert!(ok("alera.list_sent_messages", json!({})));
         assert!(ok(HEALTH, json!({})));
         assert!(ok(CHANGES, json!({"assignmentId":ID})));
+        assert!(!ok(room::SEARCH, json!({})));
+        assert!(!ok(room::SEARCH, json!({"limit":5})));
+        assert!(!ok(room::SEARCH, json!({"text":"a","limit":51})));
+        assert!(!ok(room::SEARCH, json!({"from":"yesterday"})));
+        assert!(!ok(
+            room::SEARCH,
+            json!({"author":"user","agentType":"codex"})
+        ));
+        assert!(ok(
+            room::SEARCH,
+            json!({"author":"worker","agentType":"codex","from":"2026-01-31T00:00:00+08:00"})
+        ));
         assert!(!ok(CHANGES, json!({"assignmentId":"x"})));
         assert!(ok("alera.cancel_sent_message", json!({"messageId":ID})));
         let order = |ids: Value| json!({"assignmentId":ID,"messageIds":ids});

@@ -48,9 +48,17 @@ enum _ChatAction {
 /// Bots of a paired Host: the list, one chat, or the schedules of one Bot.
 /// They share one page, so access is verified once for all of them.
 class MobileBotsScreen extends StatefulWidget {
-  const MobileBotsScreen({super.key, required this.host, required this.memory});
+  const MobileBotsScreen({
+    super.key,
+    required this.host,
+    required this.memory,
+    this.onRoomMessage,
+  });
   final PairedHostProfile host;
   final ManagementSessionMemory memory;
+
+  /// Leads to a message of the group chat, which is on another page.
+  final ValueChanged<String>? onRoomMessage;
   @override
   State<MobileBotsScreen> createState() => _MobileBotsScreenState();
 }
@@ -426,6 +434,7 @@ class _MobileBotsScreenState extends State<MobileBotsScreen> {
                         ? hasMobileClipboardPicture
                         : null,
                     openChat: (id, _) => unawaited(_showFork(bot, id)),
+                    openRoomMessage: widget.onRoomMessage,
                     removeChat: canControl
                         ? () => unawaited(_removeChat(bot, chat))
                         : null,

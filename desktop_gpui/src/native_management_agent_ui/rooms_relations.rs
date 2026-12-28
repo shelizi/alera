@@ -1,5 +1,5 @@
 //! Finding the message another one is about, and everything that belongs to it.
-use super::{markdown_view::markdown_blocks, transcript_view::column, *};
+use super::{center_tabs::BotChatEvent, markdown_view::markdown_blocks, transcript_view::column, *};
 use alera_gpui_desktop::{
     management_markdown::parse,
     management_bot_schedules::local_time,
@@ -32,6 +32,14 @@ pub(super) struct RoomSeek {
     /// Its place and project when the Host has just told of it. It is reached
     /// however old it is.
     known: Option<(i64, String)>,
+    /// Only its ID is known, and the Host is being asked for the rest.
+    unplaced: bool,
+}
+
+impl RoomSeek {
+    pub(super) fn can_be_reached(&self) -> bool {
+        !self.unplaced
+    }
 }
 
 /// Leaves something of the message before it in view.
@@ -72,6 +80,7 @@ impl NativeManagementPanel {
             id,
             pages: 0,
             known: None,
+            unplaced: false,
         });
         self.seek_message(cx);
         cx.notify();
@@ -95,9 +104,56 @@ impl NativeManagementPanel {
             id: message.id.clone(),
             pages: 0,
             known: Some((message.sequence, message.project_id.clone())),
+            unplaced: false,
         });
         self.seek_message(cx);
         cx.notify();
+    }
+
+    /// Where a link in an answer leads. A chat in the main work area leaves it
+    /// to the page of the group chat.
+    pub(super) fn open_message_link(&mut self, id: &str, cx: &mut Context<Self>) {
+        if self.center {
+            cx.emit(BotChatEvent::OpenMessage(id.to_owned()));
+            return;
+        }
+        if !self.in_room() {
+            self.open_room(Some(String::new()), cx);
+        }
+        self.show_room_panel(rooms_board::RoomPanel::Messages, cx);
+        if let Some(message) = self.rooms.page.message(id).cloned() {
+            return self.open_message(&message, cx);
+        }
+        self.rooms.error = None;
+        self.rooms.seek = Some(RoomSeek {
+            id: id.to_owned(),
+            pages: 0,
+            known: Some((0, String::new())),
+            unplaced: true,
+        });
+        cx.notify();
+        let (relay, id) = (self.relay.clone(), id.to_owned());
+        cx.spawn(async move |owner, cx| {
+            let (request, wanted) = (json!({"messageId":id}), id.clone());
+            let found = cx
+                .background_spawn(async move {
+                    let answer = relay.request("roomRelations", request).ok()?;
+                    RoomPage::read(&answer)?.message(&wanted).cloned()
+                })
+                .await;
+            let _ = owner.update(cx, |panel, cx| {
+                // Given up, or something else is looked for by now.
+                let seek = panel.rooms.seek.as_ref();
+                if !seek.is_some_and(|seek| seek.unplaced && seek.id == id) {
+                    return;
+                }
+                match found {
+                    Some(message) => panel.open_message(&message, cx),
+                    None => panel.seek_failed(cx),
+                }
+            });
+        })
+        .detach();
     }
 
     pub(super) fn seek_failed(&mut self, cx: &mut Context<Self>) {
@@ -127,7 +183,8 @@ impl NativeManagementPanel {
     }
 
     pub(super) fn seek_message(&mut self, cx: &mut Context<Self>) {
-        let Some(RoomSeek { id, pages, known }) = self.rooms.seek.clone() else {
+        let seek = self.rooms.seek.clone().filter(RoomSeek::can_be_reached);
+        let Some(RoomSeek { id, pages, known, .. }) = seek else {
             return;
         };
         let messages = &self.rooms.page.messages;
@@ -195,6 +252,7 @@ impl NativeManagementPanel {
                 id,
                 pages: pages + 1,
                 known,
+                unplaced: false,
             });
             self.load_older(cx);
         }

@@ -46,6 +46,7 @@ mod management_actions;
 mod management_settings;
 mod management_mcp;
 mod management_mcp_errors;
+mod management_room_mcp;
 mod management_work_mcp;
 #[cfg(test)]
 mod managed_workspace_removal_tests;

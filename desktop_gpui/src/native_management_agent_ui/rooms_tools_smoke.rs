@@ -691,6 +691,14 @@ fn search_step(
             panel.seek_message(cx);
             check(panel.seek_note(cx).is_none(), "a missing message is looked for forever");
             check(panel.rooms.error.is_some(), "nothing says that it is missing");
+            // A link in an answer, to a message that is shown and to another.
+            let shown = panel.rooms.page.messages.first().map(|message| message.id.clone());
+            if let Some(id) = shown {
+                panel.open_message_link(&id, cx);
+                check(panel.rooms.marked.as_ref() == Some(&id), "a link leads nowhere");
+            }
+            panel.open_message_link("elsewhere", cx);
+            check(panel.seek_note(cx).is_some(), "a link to an old message does nothing");
         }
         _ => {}
     });

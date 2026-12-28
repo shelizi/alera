@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:markdown/markdown.dart' as md;
@@ -7,11 +8,13 @@ import 'package:markdown/markdown.dart' as md;
 import 'management_colors.dart';
 import 'management_localizations.dart';
 import 'management_code_highlight.dart';
+import 'management_message_links.dart';
 import 'management_selection.dart';
 import 'management_transcript_line.dart';
 
 /// Renders Agent-provided Markdown as local text and widgets only.
 /// No HTML execution, remote images, URL navigation or automatic commands.
+/// Only a link to a message of the group chat can be opened.
 class ManagementMarkdown extends StatefulWidget {
   const ManagementMarkdown({
     super.key,
@@ -37,6 +40,27 @@ class _ManagementMarkdownState extends State<ManagementMarkdown> {
   Widget? _built;
   int _codeBlocks = 0;
   int _codeUnits = 0;
+
+  final _links = <String, TapGestureRecognizer>{};
+
+  /// Null where nothing can open it.
+  TapGestureRecognizer? _opens(String id) =>
+      ManagementMessageLinks.offeredTo(context)
+      ? _links.putIfAbsent(
+          id,
+          () =>
+              TapGestureRecognizer()
+                ..onTap = () => ManagementMessageLinks.open(context, id),
+        )
+      : null;
+
+  @override
+  void dispose() {
+    for (final link in _links.values) {
+      link.dispose();
+    }
+    super.dispose();
+  }
 
   void _parse() {
     if (widget.source.length > 65536) {
@@ -80,6 +104,21 @@ class _ManagementMarkdownState extends State<ManagementMarkdown> {
       return TextSpan(text: node.textContent, style: style);
     }
     final colors = Theme.of(context).colorScheme;
+    final href = node.tag == 'a' ? node.attributes['href'] ?? '' : '';
+    if (managementLinkedMessage(href) case final id?) {
+      final opens = _opens(id);
+      return TextSpan(
+        text: node.textContent,
+        style: opens == null
+            ? style
+            : style.copyWith(
+                color: ManagementColors.link,
+                decoration: TextDecoration.underline,
+              ),
+        recognizer: opens,
+        mouseCursor: opens == null ? null : SystemMouseCursors.click,
+      );
+    }
     final next = switch (node.tag) {
       'strong' => style.copyWith(fontWeight: FontWeight.w600),
       'em' => style.copyWith(fontStyle: FontStyle.italic),
@@ -113,9 +152,9 @@ class _ManagementMarkdownState extends State<ManagementMarkdown> {
       children: [
         for (final child in node.children ?? const <md.Node>[])
           _inline(child, next, depth + 1),
-        if (node.tag == 'a' && (node.attributes['href'] ?? '').isNotEmpty)
+        if (href.isNotEmpty)
           TextSpan(
-            text: ' (${node.attributes['href']})',
+            text: ' ($href)',
             style: style.copyWith(color: colors.onSurfaceVariant),
           ),
       ],

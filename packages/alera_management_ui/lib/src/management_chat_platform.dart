@@ -20,6 +20,7 @@ class ManagementChatPlatform {
     this.workChanges,
     this.roomChanges,
     this.openRoom,
+    this.openRoomMessage,
     this.openWorker,
     this.openWorkspaceFile,
     this.showFile,
@@ -70,6 +71,10 @@ class ManagementChatPlatform {
 
   /// Shows the group chat on a page of its own.
   final VoidCallback? openRoom;
+
+  /// Shows a message of the group chat, for a chat that cannot switch to it
+  /// itself.
+  final ValueChanged<String>? openRoomMessage;
 
   /// Shows the Terminal of a worker. False when it is gone.
   final Future<bool> Function(ManagementAssignment worker)? openWorker;

@@ -16,6 +16,7 @@ import 'management_next_message.dart';
 import 'management_picture_paste.dart';
 import 'management_recall.dart';
 import 'management_room_sent.dart';
+import 'management_message_links.dart';
 import 'management_project_filter.dart';
 import 'management_room_approval.dart';
 import 'management_room_board.dart';
@@ -51,6 +52,7 @@ class ManagementRoomView extends StatefulWidget {
     super.key,
     required this.controller,
     required this.memory,
+    this.request,
     this.canControl = true,
     this.canDecide = true,
     this.touch = false,
@@ -68,6 +70,10 @@ class ManagementRoomView extends StatefulWidget {
 
   /// Keeps the unsent text while the view is closed.
   final ManagementSessionMemory memory;
+
+  /// Another one says that someone was led here, maybe to a message that
+  /// [memory] knows.
+  final Object? request;
   final bool canControl;
 
   /// Whether this is the computer. A phone decides only what the Host offers.
@@ -169,6 +175,15 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
     });
     _lifecycle = AppLifecycleListener(onShow: _rooms.refresh);
     _enter();
+    _openWanted();
+  }
+
+  void _openWanted() {
+    final id = widget.memory.takeWantedMessage();
+    if (id == null) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) unawaited(_openLink(id));
+    });
   }
 
   @override
@@ -180,6 +195,7 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
   @override
   void didUpdateWidget(ManagementRoomView old) {
     super.didUpdateWidget(old);
+    if (old.request != widget.request) _openWanted();
     if (old.canControl != widget.canControl ||
         old.canDecide != widget.canDecide ||
         old.touch != widget.touch ||
@@ -571,6 +587,31 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
       _unreached = there == false;
     });
     if (there ?? false) _messages.currentState?.stayAt(message.id);
+  }
+
+  /// Goes to a message of which only the ID is known.
+  Future<void> _openLink(String id) async {
+    var found = _rooms.message(id);
+    if (found == null) {
+      _show(null);
+      final search = _search;
+      setState(() => _seeking = true);
+      try {
+        final related = await _rooms.relations(id);
+        found = related.where((message) => message.id == id).firstOrNull;
+      } catch (_) {
+        // It says below that the message could not be shown.
+      }
+      if (!mounted || search != _search) return;
+      if (found == null) {
+        setState(() {
+          _seeking = false;
+          _unreached = true;
+        });
+        return;
+      }
+    }
+    await _find(found);
   }
 
   /// Goes to a message, or shows it beside what belongs to it when it is not
@@ -993,7 +1034,11 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
           ),
       ],
     );
-    if (!widget.touch) return view;
+    final linked = ManagementMessageLinks(
+      onOpen: (id) => unawaited(_openLink(id)),
+      child: view,
+    );
+    if (!widget.touch) return linked;
     final onScreen =
         Visibility.of(context) && TickerMode.valuesOf(context).enabled;
     // The way back of the phone leads to the messages first.
@@ -1002,7 +1047,7 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
       onPopInvokedWithResult: (popped, _) {
         if (!popped && _covered != null) _show(null);
       },
-      child: view,
+      child: linked,
     );
   }
 

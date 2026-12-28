@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:alera_management/alera_management.dart';
+import 'package:alera_management_ui/src/management_message_links.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -234,6 +235,57 @@ void main() {
       ..changes.add(null);
     await tester.pumpAndSettle();
     expect(tester.getTopLeft(there), at);
+    await tester.pump(const Duration(seconds: 3));
+    await close(tester);
+  });
+
+  testWidgets('a link in an answer leads to its message', (tester) async {
+    final rooms = _Searched()..page = 20;
+    rooms.say('Plan the garden', project: 'site');
+    for (var i = 0; i < 100; i++) {
+      rooms.say('Something else $i');
+    }
+    rooms.say(
+      'It was [your plan](alera-message:message-1), not '
+      '[that](alera-message:gone).',
+      more: {'author': 'bot', 'authorId': bot, 'authorName': 'Scout'},
+    );
+    rooms.unread = 0;
+    final there = find.text('Plan the garden');
+    // From a chat of a Bot.
+    await tester.pumpWidget(rooms.panel());
+    await settle(tester);
+    ManagementMessageLinks.open(
+      tester.element(
+        find
+            .descendant(
+              of: find.byType(ManagementMessageLinks),
+              matching: find.byType(Column),
+            )
+            .first,
+      ),
+      'message-1',
+    );
+    await tester.pumpAndSettle();
+    expect(there.hitTestable(), findsOneWidget);
+
+    // From the group chat itself.
+    await tester.tap(find.byTooltip('Jump to latest message'));
+    await tester.pumpAndSettle();
+    expect(there.hitTestable(), findsNothing);
+    await tester.tapOnText(find.textRange.ofSubstring('that'));
+    await tester.pumpAndSettle();
+    expect(
+      find.text('The message could not be shown. Try again.'),
+      findsOneWidget,
+    );
+    await tester.tapOnText(find.textRange.ofSubstring('your plan'));
+    await tester.pumpAndSettle();
+    expect(there.hitTestable(), findsOneWidget);
+    expect(
+      find.text('The message could not be shown. Try again.'),
+      findsNothing,
+    );
     await tester.pump(const Duration(seconds: 3));
     await close(tester);
   });

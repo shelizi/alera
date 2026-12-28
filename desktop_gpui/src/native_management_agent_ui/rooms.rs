@@ -772,7 +772,8 @@ impl NativeManagementPanel {
         let first = first.sequence;
         let near_top = self.rooms.rows.logical_scroll_top().item_ix < 5
             && !self.rooms.rows.is_following_tail();
-        let wanted = near_top || self.rooms.seek.is_some() || self.rooms.reading.reaches();
+        let seeks = self.rooms.seek.as_ref().is_some_and(RoomSeek::can_be_reached);
+        let wanted = near_top || seeks || self.rooms.reading.reaches();
         if !self.rooms.page.has_more || !wanted || self.rooms.polling {
             return;
         }
