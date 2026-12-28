@@ -183,6 +183,8 @@ impl NativeManagementPanel {
         );
         div()
             .id("management-room-messages")
+            // Ctrl+C copies what is marked here, not in the composer.
+            .track_focus(&self.chat_focus)
             .relative()
             .flex_1()
             .min_h_0()
