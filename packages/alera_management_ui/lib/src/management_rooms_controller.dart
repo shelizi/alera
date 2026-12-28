@@ -20,13 +20,19 @@ typedef ManagementRoomAsked = ({
   int count,
 });
 
+typedef _KeptRoom = ({
+  List<ManagementRoomMessage> messages,
+  ManagementRoomPage page,
+  bool hasMore,
+});
+
 /// Follows the group chat. The Host announces every change, so nothing is
 /// polled.
 class ManagementRoomsController extends ChangeNotifier {
   /// [changes] names the project a changed message is about, or null when any
   /// may have changed. [agents] is needed where [client] cannot list them.
   ManagementRoomsController(
-    this.client,
+    this._client,
     Stream<String?> changes, {
     Future<List<String>> Function()? agents,
   }) : _agents = agents {
@@ -48,7 +54,14 @@ class ManagementRoomsController extends ChangeNotifier {
   int _revision = 0;
 
   /// A phone gets a new one with every connection.
-  ManagementAgentClient client;
+  ManagementAgentClient get client => _client;
+  ManagementAgentClient _client;
+  set client(ManagementAgentClient value) {
+    if (identical(value, _client)) return;
+    _client = value;
+    _copies.forget();
+  }
+
   final Future<List<String>> Function()? _agents;
   late final StreamSubscription<String?> _changes;
   List<ManagementRoom> _rooms = const [];
@@ -65,9 +78,21 @@ class ManagementRoomsController extends ChangeNotifier {
   /// What was last read of the messages shown.
   ManagementRoomPage? _page;
 
-  /// Bots that finished while their message was not read yet. Their words stay
-  /// until then, so they never vanish for a moment.
+  /// Words of Bots whose message was not read yet. They stay until then, so
+  /// they never vanish for a moment.
   List<ManagementRoomLiveReply> _finished = const [];
+
+  /// Words that never become a message, as of a stopped answer, go away after
+  /// this many more looks.
+  static const _maxLooks = 8;
+  int _looks = 0;
+  Timer? _finishedAgain;
+
+  /// Only what changed is read again.
+  final _copies = ManagementRoomCopies();
+
+  /// What was shown of other projects and worktrees.
+  final _kept = <(String, String?), _KeptRoom>{};
   bool _hasMore = false;
   bool _loadingOlder = false;
   bool _loaded = false;
@@ -390,6 +415,7 @@ class ManagementRoomsController extends ChangeNotifier {
 
   void open(String? project) {
     if (project == _project) return;
+    _keep();
     _project = project;
     _worktree = null;
     _restart();
@@ -397,22 +423,39 @@ class ManagementRoomsController extends ChangeNotifier {
 
   void filter(String? worktree) {
     if (worktree == _worktree) return;
+    _keep();
     _worktree = worktree;
     _restart();
   }
 
+  /// Coming back starts with what was there, not with nothing.
+  void _keep() {
+    final (project, page) = (_project, _page);
+    if (project == null || page == null) return;
+    final key = (project, _worktree);
+    _kept.remove(key);
+    _kept[key] = (messages: _messages, page: page, hasMore: _hasMore);
+    if (_kept.length > 4) _kept.remove(_kept.keys.first);
+  }
+
   void _restart() {
     _epoch++;
-    _messages = const [];
+    final kept = _kept.remove((_project ?? '', _worktree));
+    _messages = kept?.messages ?? const [];
     _workers = {
       for (final worker in _state?.people.workers ?? const [])
         worker.id: worker,
     };
+    for (final worker in kept?.page.workers ?? const <ManagementAssignment>[]) {
+      _workers.putIfAbsent(worker.id, () => worker);
+    }
     _reachable = _state?.people.reachable ?? const {};
-    _chats = const {};
+    _chats = kept?.page.chats ?? const {};
     _page = null;
     _finished = const [];
-    _hasMore = _loaded = _loadingOlder = false;
+    _finishedAgain?.cancel();
+    _hasMore = kept?.hasMore ?? false;
+    _loaded = _loadingOlder = false;
     _error = null;
     _notify();
     if (_project != null) unawaited(_loadMessages());
@@ -429,7 +472,7 @@ class ManagementRoomsController extends ChangeNotifier {
       do {
         _roomsAgain = false;
         final ((rooms, state), bots) = await (
-          client.rooms(),
+          client.rooms(_copies),
           client.bots(),
         ).wait;
         if (state != null &&
@@ -444,11 +487,17 @@ class ManagementRoomsController extends ChangeNotifier {
           final finished = [
             for (final reply in _state?.live ?? const [])
               if (reply.text.trim().isNotEmpty &&
-                  state?.live.any((now) => now.botId == reply.botId) != true)
+                  state?.live.any(
+                        (now) =>
+                            now.botId == reply.botId &&
+                            now.text.startsWith(reply.text),
+                      ) !=
+                      true)
                 reply,
           ];
           if (finished.isNotEmpty) {
             _finished = [..._finished, ...finished];
+            _looks = 0;
             unawaited(_loadMessages());
           }
         }
@@ -484,6 +533,7 @@ class ManagementRoomsController extends ChangeNotifier {
     projectId: showsAll ? null : _project,
     workspaceId: _worktree,
     before: before,
+    copies: before == null ? _copies : null,
   );
 
   Future<void> _loadMessages() async {
@@ -545,8 +595,19 @@ class ManagementRoomsController extends ChangeNotifier {
         }
         _finished = [
           for (final reply in _finished)
-            if (!finished.contains(reply)) reply,
+            if (!_said(reply) &&
+                (_looks < _maxLooks || !finished.contains(reply)))
+              reply,
         ];
+        _finishedAgain?.cancel();
+        if (_finished.isNotEmpty) {
+          _looks++;
+          // The Host tells when it is stored, but that may be missed.
+          _finishedAgain = Timer(
+            const Duration(seconds: 1),
+            () => unawaited(_loadMessages()),
+          );
+        }
         _notify();
       } while (_messagesAgain && !_disposed);
     } finally {
@@ -556,10 +617,26 @@ class ManagementRoomsController extends ChangeNotifier {
 
   /// Null for an older Host, which only shows answers.
   bool? get showsLive => _state?.showsLive;
-  List<ManagementRoomLiveReply> get live => [
-    for (final reply in [..._finished, ...?_state?.live])
-      if (!_said(reply)) reply,
-  ];
+
+  /// One for each Bot: what it said before, then what it says now.
+  List<ManagementRoomLiveReply> get live {
+    final shown = <String, ManagementRoomLiveReply>{};
+    for (final reply in [..._finished, ...?_state?.live]) {
+      if (_said(reply)) continue;
+      final before = shown[reply.botId];
+      shown[reply.botId] = before == null
+          ? reply
+          : (
+              botId: reply.botId,
+              name: reply.name,
+              text: reply.text.trim().isEmpty
+                  ? before.text
+                  : '${before.text}\n\n${reply.text}',
+              tool: reply.tool,
+            );
+    }
+    return [...shown.values];
+  }
 
   /// Whether its message is there already.
   bool _said(ManagementRoomLiveReply reply) {
@@ -1063,6 +1140,8 @@ class ManagementRoomsController extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
+    _leadAgain?.cancel();
+    _finishedAgain?.cancel();
     unawaited(_changes.cancel());
     super.dispose();
   }

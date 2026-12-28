@@ -109,7 +109,10 @@ impl ServerActor {
             return self.handle_bot_work_request(request_type, payload).await;
         }
         if super::room_requests::is_room_request(request_type) {
-            return self.handle_room_request(request_type, payload).await;
+            let method = request_type.trim_start_matches("managementAgent.");
+            let (payload, have) = super::room_updates::take_have(method, payload);
+            let answer = self.handle_room_request(request_type, &payload).await?;
+            return Ok(self.rooms.updates.since(have, answer));
         }
         if super::management_bot_requests::is_bot_request(request_type) {
             return self

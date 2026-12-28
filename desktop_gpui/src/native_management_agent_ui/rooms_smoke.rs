@@ -497,7 +497,7 @@ fn check_step(
             let look = RoomLook {
                 rooms: panel.rooms.list.clone(),
                 state: RoomState::read(&room),
-                page: Some(Ok(told(json!({"state":"working"})))),
+                page: Some(Ok((Some(told(json!({"state":"working"}))), None))),
                 board: None,
                 ended: Vec::new(),
             };

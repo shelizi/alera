@@ -199,6 +199,8 @@ mod room_closing_tests;
 mod room_notices;
 #[cfg(test)]
 mod room_notices_tests;
+mod room_mentioned_files;
+mod room_updates;
 mod room_page;
 #[cfg(test)]
 mod room_page_tests;

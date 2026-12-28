@@ -122,6 +122,7 @@ pub mod management_bot_schedules;
 pub mod management_bot_work;
 pub mod management_room_notices;
 pub mod management_room_search;
+pub mod management_room_updates;
 pub mod management_rooms;
 pub mod management_bots;
 pub mod management_floating;

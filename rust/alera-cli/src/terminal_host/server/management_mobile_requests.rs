@@ -32,7 +32,7 @@ pub(super) fn mobile_fields(method: &str) -> Option<(&'static [&'static str], bo
             false,
         ),
         "deleteBotSchedule" | "runBotSchedule" => (&["id"], false, false),
-        "rooms" => (&[], false, false),
+        "rooms" => (&["have"], false, false),
         "roomBoard" => (&["projectId"], false, false),
         "stopRoomAnswer" => (&["botId"], false, false),
         "searchRoomMessages" => (
@@ -45,7 +45,7 @@ pub(super) fn mobile_fields(method: &str) -> Option<(&'static [&'static str], bo
         "roomCommands" => (&["botId"], false, false),
         "roomRelations" => (&["messageId"], false, false),
         "roomMessages" => (
-            &["projectId", "workspaceId", "beforeSequence", "limit"],
+            &["projectId", "workspaceId", "beforeSequence", "limit", "have"],
             false,
             false,
         ),
@@ -437,6 +437,9 @@ impl ServerActor {
                 .dispatch_management_action_decision(client_id, payload)
                 .await;
         }
+        // What it has is compared with what a phone may see.
+        let (payload, have) = super::room_updates::take_have(method, payload);
+        let payload = &payload;
         let mut result = self
             .dispatch_management_agent(&format!("managementAgent.{method}"), payload)
             .await?;
@@ -483,7 +486,7 @@ impl ServerActor {
             }
             _ => {}
         }
-        Ok(result)
+        Ok(self.rooms.updates.since(have, result))
     }
 }
 #[cfg(test)]

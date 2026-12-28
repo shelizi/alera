@@ -58,6 +58,7 @@ pub(super) struct RoomCourier {
     pub(super) lead: super::room_lead_presence::LeadPresence,
     pub(super) live: super::room_live_replies::LiveReplies,
     pub(super) begun: super::attachment_content::Begun,
+    pub(super) updates: super::room_updates::RoomUpdates,
     timer: Option<tokio::task::JoinHandle<()>>,
 }
 

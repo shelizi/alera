@@ -84,6 +84,7 @@ mod rooms_folded;
 mod rooms_kinds;
 mod rooms_pins;
 mod rooms_search;
+mod rooms_kept;
 mod rooms_lead;
 mod rooms_lead_model;
 #[cfg(all(test, windows, feature = "kit-interaction-smoke"))]
@@ -107,6 +108,10 @@ mod rooms_smoke;
 mod dock_place_smoke;
 #[cfg(all(test, windows, feature = "kit-interaction-smoke"))]
 mod rooms_scroll_smoke;
+#[cfg(all(test, windows, feature = "kit-interaction-smoke"))]
+mod rooms_steady_smoke;
+#[cfg(all(test, windows, feature = "kit-interaction-smoke"))]
+mod rooms_select_smoke;
 #[cfg(all(test, windows, feature = "kit-interaction-smoke"))]
 mod rooms_sent_smoke;
 #[cfg(all(test, windows, feature = "kit-interaction-smoke"))]

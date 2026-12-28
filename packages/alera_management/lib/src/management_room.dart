@@ -2,6 +2,7 @@ import 'management_agent_client.dart';
 import 'management_assignment.dart';
 import 'management_cache.dart';
 import 'management_lead_approval.dart';
+import 'management_room_updates.dart';
 
 enum ManagementRoomAuthor { user, bot, worker }
 
@@ -665,9 +666,12 @@ bool managementSameJson(Object? a, Object? b) => switch ((a, b)) {
 
 extension ManagementRoomRequests on ManagementAgentClient {
   /// The projects to filter by, and the chat itself. An older Host, which has
-  /// a group for each project instead, does not send the latter.
-  Future<(List<ManagementRoom>, ManagementRoomState?)> rooms() async {
-    final json = await request('rooms');
+  /// a group for each project instead, does not send the latter. With [copies]
+  /// only what changed is sent.
+  Future<(List<ManagementRoom>, ManagementRoomState?)> rooms([
+    ManagementRoomCopies? copies,
+  ]) async {
+    final json = await (copies?.read(this, 'rooms') ?? request('rooms'));
     return (
       [
         for (final room in managementItems(json['rooms']))
@@ -687,13 +691,18 @@ extension ManagementRoomRequests on ManagementAgentClient {
     String? projectId,
     String? workspaceId,
     int? before,
-  }) async => ManagementRoomPage.fromJson(
-    await request('roomMessages', {
+    ManagementRoomCopies? copies,
+  }) async {
+    final payload = {
       'projectId': ?projectId,
       'workspaceId': ?workspaceId,
       'beforeSequence': ?before,
-    }),
-  );
+    };
+    return ManagementRoomPage.fromJson(
+      await (copies?.read(this, 'roomMessages', payload) ??
+          request('roomMessages', payload)),
+    );
+  }
 
   /// What led to a message and what came of it, oldest first.
   Future<ManagementRoomPage> roomRelations(String id) async =>
