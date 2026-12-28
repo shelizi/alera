@@ -1,7 +1,6 @@
 //! Workers of a Bot as cards in its chat, updated in place while they run.
 use super::{
-    center_tabs::BotChatEvent, rooms_accept::{accept_request, main_button, NOT_ACCEPTED},
-    transcript_line::TranscriptLine, *,
+    center_tabs::BotChatEvent, transcript_line::TranscriptLine, *,
 };
 use alera_gpui_desktop::management_bot_work::{Assignment, AssignmentState};
 
@@ -54,7 +53,7 @@ impl LocalSession {
             .into_iter()
             .map(|item| {
                 let open = self.chat.open_reports.contains(&item.id);
-                (item, work.waiting_reason(&item.id), open, self.chat.not_accepted.get(&item.id))
+                (item, work.waiting_reason(&item.id), open)
             })
             .collect::<Vec<_>>();
         history_hash(&cards)
@@ -119,6 +118,8 @@ impl NativeManagementPanel {
         cx: &mut Context<Self>,
     ) -> gpui::Div {
         let (glyph, tint) = look(item.state);
+        // Only what waits for the user stands out.
+        let tint = if item.is_checked_by_bot() { MUTED } else { tint };
         let open = local.chat.open_reports.contains(&item.id);
         let place = [&item.profile_name, &item.workspace_name]
             .into_iter()
@@ -197,10 +198,8 @@ impl NativeManagementPanel {
                     .chain(waiting)
                     .map(|note| below().child(note)),
             )
+            .children(self.evidence_line(item).map(|line| line.pl(px(20.))))
             .child(self.worker_buttons(item, cx))
-            .children(local.chat.not_accepted.get(&item.id).map(|reason| {
-                below().text_color(rgb(AGENT_BLOCKED)).child(self.t(reason))
-            }))
     }
 
     fn worker_buttons(&self, item: &Assignment, cx: &mut Context<Self>) -> gpui::Div {
@@ -228,14 +227,6 @@ impl NativeManagementPanel {
                 button("Reply", true)
                     .on_click(cx.listener(move |panel, _, _, cx| panel.reply_about(&title, cx))),
             );
-        }
-        if item.state == AssignmentState::Reported {
-            let id = item.id.clone();
-            let name = gpui::SharedString::from(format!("worker-Accept-{id}"));
-            let accept = main_button(name, self.t("Accept"), UiIcon::Check, AGENT_DONE, enabled, cx);
-            row = row.items_center().child(accept.on_click(
-                cx.listener(move |panel, _, _, cx| panel.accept_work(id.clone(), cx)),
-            ));
         }
         if item.state.is_active() {
             let id = item.id.clone();
@@ -350,33 +341,6 @@ impl NativeManagementPanel {
         });
         self.focus_new_draft = self.selected.clone();
         cx.notify();
-    }
-
-    /// Its card tells why it was not accepted.
-    fn accept_work(&mut self, id: String, cx: &mut Context<Self>) {
-        let chat = self.selected.clone().unwrap_or_default();
-        if let Some(local) = self.local.get_mut(&chat) {
-            local.chat.not_accepted.remove(&id);
-        }
-        self.request(
-            "acceptAssignment",
-            accept_request(&id),
-            move |panel, result, cx| match result {
-                Ok(answer) => {
-                    if let Some(work) = BotWork::read(&answer) {
-                        cx.emit(BotChatEvent::WorkChanged(work));
-                    }
-                }
-                Err(error) => {
-                    let reason = host_reason(&error).unwrap_or(NOT_ACCEPTED).to_owned();
-                    if let Some(local) = panel.local.get_mut(&chat) {
-                        panel.error = None;
-                        local.chat.not_accepted.insert(id, reason);
-                    }
-                }
-            },
-            cx,
-        );
     }
 
     fn change_work(

@@ -132,6 +132,7 @@ async fn an_agent_that_never_goes_on_is_reported_in_time() {
         continues: None,
         from_user: Vec::new(),
         project: "Project".into(),
+        link: None,
     }]);
     assert!(text.contains("in the background: 1 (shell)"), "{text}");
     assert!(text.contains("ALERA_OK"));

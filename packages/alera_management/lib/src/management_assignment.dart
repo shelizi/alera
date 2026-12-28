@@ -35,6 +35,10 @@ enum ManagementWorkerActivity {
   unknown,
 }
 
+/// The evidence of work the user ends, which tells it from what was accepted
+/// before the button had this name.
+const managementMarkedDone = 'Marked as done by the user in Alera.';
+
 /// Work a Bot handed to an Agent in a Terminal.
 class ManagementAssignment {
   const ManagementAssignment({
@@ -51,7 +55,9 @@ class ManagementAssignment {
     this.tabId,
     this.report,
     this.reportTruncated = false,
+    this.botId = '',
     this.acceptedByUser = false,
+    this.acceptedByBot = false,
     this.acceptedEvidence,
     this.error,
     this.createdAt,
@@ -95,7 +101,9 @@ class ManagementAssignment {
       tabId: json['tabId'] as String?,
       report: json['report'] as String?,
       reportTruncated: json['reportTruncated'] == true,
+      botId: text('botId'),
       acceptedByUser: json['acceptedBy'] == 'user',
+      acceptedByBot: json['acceptedBy'] == 'bot',
       acceptedEvidence: json['acceptedEvidence'] as String?,
       error: json['lastError'] as String?,
       createdAt: time('createdAt'),
@@ -168,6 +176,16 @@ class ManagementAssignment {
   final String? report;
   final bool reportTruncated;
   final bool acceptedByUser;
+  final bool acceptedByBot;
+
+  /// The Bot that is responsible for it, and checks the result.
+  final String botId;
+
+  /// Whether the user started or added it without a Bot, so nobody else ends
+  /// it.
+  bool get ofUser => botId == 'user';
+
+  /// What was checked.
   final String? acceptedEvidence;
   final String? error;
   final DateTime? createdAt;

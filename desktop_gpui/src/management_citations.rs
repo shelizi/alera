@@ -8,8 +8,10 @@ use std::ops::Range;
 pub enum CitationState {
     /// A question without an answer.
     Asks,
-    /// Work that nobody accepted yet.
+    /// Finished work of the user that is not marked as done.
     Reported,
+    /// Finished work that its Bot checks. The user has nothing to do.
+    Checking,
     /// It is not stored any more.
     Gone,
 }
@@ -18,7 +20,8 @@ impl CitationState {
     pub fn label(self) -> &'static str {
         match self {
             Self::Asks => "Waiting for Your Answer",
-            Self::Reported => "Waiting to Be Accepted",
+            Self::Reported => "Waiting for You to Mark as Done",
+            Self::Checking => "Waiting for the Lead to Check",
             Self::Gone => "No Longer There",
         }
     }

@@ -23,6 +23,9 @@ Future<void> showManagementRoomPeek(
 
   /// Leads to the message itself.
   required ValueChanged<String> onJump,
+
+  /// Starts an answer. Null for a message nobody can answer here.
+  VoidCallback? Function(ManagementRoomMessage message)? reply,
   ValueChanged<ManagementAssignment>? openWorker,
 }) {
   final locale = managementLocale(context);
@@ -49,6 +52,7 @@ Future<void> showManagementRoomPeek(
             localFiles: localFiles,
             openWorker: openWorker,
             onJump: onJump,
+            reply: reply,
           ),
         ),
       ),
@@ -67,6 +71,7 @@ class ManagementRoomPeek extends StatefulWidget {
     required this.touch,
     required this.localFiles,
     required this.onJump,
+    this.reply,
     this.openWorker,
   });
   final ManagementRoomsController rooms;
@@ -77,6 +82,7 @@ class ManagementRoomPeek extends StatefulWidget {
   final bool touch;
   final bool localFiles;
   final ValueChanged<String> onJump;
+  final VoidCallback? Function(ManagementRoomMessage message)? reply;
   final ValueChanged<ManagementAssignment>? openWorker;
 
   @override
@@ -199,13 +205,16 @@ class _ManagementRoomPeekState extends State<ManagementRoomPeek> {
         worker != null &&
         message.event == ManagementAssignmentState.reported &&
         _rooms.reportOf(worker) == message.id;
+    final reply = message == null ? null : widget.reply?.call(message);
     final state = managementCitationState(
       message == null
           ? null
           : message.question?.open ?? false
           ? ManagementRoomCitationState.asks
           : report && worker.state == ManagementAssignmentState.reported
-          ? ManagementRoomCitationState.reported
+          ? worker.ofUser
+                ? ManagementRoomCitationState.reported
+                : ManagementRoomCitationState.checking
           : null,
     );
     return Column(
@@ -276,17 +285,28 @@ class _ManagementRoomPeekState extends State<ManagementRoomPeek> {
         if (message != null || _failed)
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
-            child: Align(
-              alignment: Alignment.centerRight,
-              child: OutlinedButton.icon(
-                key: const Key('management-peek-jump'),
-                onPressed: () {
-                  final id = _id;
-                  _leave(() => widget.onJump(id));
-                },
-                icon: const Icon(Icons.arrow_forward, size: 16),
-                label: const ManagementText('Jump to This Message'),
-              ),
+            child: Wrap(
+              alignment: WrapAlignment.end,
+              spacing: 8,
+              runSpacing: 4,
+              children: [
+                if (reply case final reply?)
+                  TextButton.icon(
+                    key: const Key('management-peek-reply'),
+                    onPressed: () => _leave(reply),
+                    icon: const Icon(Icons.reply, size: 16),
+                    label: const ManagementText('Reply'),
+                  ),
+                OutlinedButton.icon(
+                  key: const Key('management-peek-jump'),
+                  onPressed: () {
+                    final id = _id;
+                    _leave(() => widget.onJump(id));
+                  },
+                  icon: const Icon(Icons.arrow_forward, size: 16),
+                  label: const ManagementText('Jump to This Message'),
+                ),
+              ],
             ),
           ),
       ],
@@ -374,8 +394,9 @@ class _ManagementRoomPeekState extends State<ManagementRoomPeek> {
         accept:
             widget.canControl &&
                 report &&
+                worker!.ofUser &&
                 (widget.canDecide || _rooms.offers('accept')) &&
-                worker!.state == ManagementAssignmentState.reported
+                worker.state == ManagementAssignmentState.reported
             ? () => unawaited(_accept(worker))
             : null,
         stop: null,

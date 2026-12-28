@@ -24,8 +24,12 @@ String? managementLinkedMessage(String? link) {
         ManagementColors.waiting,
       ),
       ManagementRoomCitationState.reported => (
-        'Waiting to Be Accepted',
+        'Waiting for You to Mark as Done',
         ManagementColors.waiting,
+      ),
+      ManagementRoomCitationState.checking => (
+        'Waiting for the Lead to Check',
+        null,
       ),
       ManagementRoomCitationState.gone => ('No Longer There', null),
     };

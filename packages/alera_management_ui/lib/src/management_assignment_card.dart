@@ -3,14 +3,12 @@ import 'package:flutter/material.dart';
 
 import 'management_colors.dart';
 import 'management_localizations.dart';
-import 'management_main_button.dart';
 import 'management_transcript_line.dart';
 
 /// What a person can do with a worker. Anything left out is hidden.
 typedef ManagementAssignmentActions = ({
   VoidCallback? open,
   VoidCallback? reply,
-  VoidCallback? accept,
   VoidCallback? stop,
 });
 
@@ -24,7 +22,7 @@ typedef ManagementAssignmentActions = ({
     Icons.help_outline,
   ),
   ManagementAssignmentState.reported => (
-    'Reported, Not Checked',
+    'Reported',
     Icons.mark_chat_unread_outlined,
   ),
   ManagementAssignmentState.accepted => (
@@ -38,6 +36,54 @@ typedef ManagementAssignmentActions = ({
   ManagementAssignmentState.unknown => ('State Unknown', Icons.warning_amber),
 };
 
+/// What to say about [item], which also depends on who checks its result.
+String managementWorkLabel(ManagementAssignment item) => switch (item.state) {
+  ManagementAssignmentState.reported when item.ofUser =>
+    item.continues == null
+        ? 'Not Marked as Done'
+        : 'New Progress After Acceptance',
+  ManagementAssignmentState.reported =>
+    item.continues == null
+        ? 'Waiting for the Lead to Check'
+        : 'New Progress, Waiting for the Lead to Check',
+  ManagementAssignmentState.accepted when item.acceptedByBot =>
+    'Accepted by the Lead',
+  ManagementAssignmentState.accepted
+      when item.acceptedEvidence == managementMarkedDone =>
+    'Marked as Done',
+  final state => managementAssignmentLook(state).$1,
+};
+
+/// The color of that. Only what waits for the user stands out.
+Color managementWorkTint(ColorScheme colors, ManagementAssignment item) =>
+    item.state == ManagementAssignmentState.reported && !item.ofUser
+    ? colors.onSurfaceVariant
+    : managementAssignmentTint(colors, item.state);
+
+/// What the lead checked before it accepted [item].
+class ManagementWorkEvidence extends StatelessWidget {
+  const ManagementWorkEvidence(this.item, {super.key});
+  final ManagementAssignment item;
+
+  static bool of(ManagementAssignment? item) =>
+      item != null &&
+      item.state == ManagementAssignmentState.accepted &&
+      item.acceptedByBot &&
+      (item.acceptedEvidence?.trim().isNotEmpty ?? false);
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.only(left: 20, top: 4),
+    child: Text(
+      managementText(context, 'What was checked: {evidence}', {
+        'evidence': item.acceptedEvidence!.trim(),
+      }),
+      style: Theme.of(context).textTheme.bodySmall
+          ?.copyWith(color: ManagementColors.done),
+    ),
+  );
+}
+
 /// One worker, updated in place while it runs.
 class ManagementAssignmentCard extends StatelessWidget {
   const ManagementAssignmentCard({
@@ -47,9 +93,6 @@ class ManagementAssignmentCard extends StatelessWidget {
     required this.expanded,
     required this.onExpanded,
     this.waitingReason,
-    this.touch = false,
-    this.accepting = false,
-    this.notAccepted,
   });
   final ManagementAssignment item;
   final ManagementAssignmentActions actions;
@@ -58,11 +101,6 @@ class ManagementAssignmentCard extends StatelessWidget {
 
   /// Why the Bot does not know about this yet.
   final String? waitingReason;
-  final bool touch;
-  final bool accepting;
-
-  /// Why the result could not be accepted.
-  final String? notAccepted;
 
   @override
   Widget build(BuildContext context) {
@@ -71,8 +109,9 @@ class ManagementAssignmentCard extends StatelessWidget {
     final muted = theme.textTheme.bodySmall?.copyWith(
       color: colors.onSurfaceVariant,
     );
-    final (label, icon) = managementAssignmentLook(item.state);
-    final tint = managementAssignmentTint(colors, item.state);
+    final label = managementWorkLabel(item);
+    final icon = managementAssignmentLook(item.state).$2;
+    final tint = managementWorkTint(colors, item);
     final place = [
       item.profileName,
       item.workspaceName,
@@ -149,24 +188,15 @@ class ManagementAssignmentCard extends StatelessWidget {
               padding: const EdgeInsets.only(left: 20, top: 4),
               child: Text(note, style: muted),
             ),
-          if (actions.accept != null ||
-              buttons.any((button) => button.$2 != null))
+          if (ManagementWorkEvidence.of(item)) ManagementWorkEvidence(item),
+          if (buttons.any((button) => button.$2 != null))
             Padding(
-              padding: EdgeInsets.only(
-                left: actions.accept == null ? 12 : 20,
-                top: actions.accept == null ? 4 : 8,
-              ),
+              padding: const EdgeInsets.only(left: 12, top: 4),
               child: Wrap(
                 spacing: 4,
                 runSpacing: 4,
                 crossAxisAlignment: WrapCrossAlignment.center,
                 children: [
-                  if (actions.accept case final accept?)
-                    ManagementMainButton.accept(
-                      onPressed: accepting ? null : accept,
-                      touch: touch,
-                      busy: accepting,
-                    ),
                   for (final (label, action) in buttons)
                     if (action != null)
                       TextButton(
@@ -180,11 +210,6 @@ class ManagementAssignmentCard extends StatelessWidget {
                       ),
                 ],
               ),
-            ),
-          if (notAccepted case final problem?)
-            Padding(
-              padding: const EdgeInsets.only(left: 20, top: 4),
-              child: ManagementNotAccepted(problem),
             ),
         ],
       ),

@@ -5,7 +5,7 @@ use super::room_requests::stored;
 use super::ServerActor;
 use crate::management_room_mcp::{linked_messages, message_link};
 use crate::terminal_host::host_error::HostResult;
-use alera_core::runtime::{BotAssignmentState, RoomAuthor, RoomMessage};
+use alera_core::runtime::{BotAssignmentState, RoomAuthor, RoomMessage, USER_ASSIGNMENTS};
 use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet};
 
@@ -54,7 +54,11 @@ impl ServerActor {
                     item.state == BotAssignmentState::Reported
                         && reports.get(&item.id).is_some_and(|report| report == id)
                 })
-                .map(|_| "reported")
+                // Only work without a Bot waits for the user.
+                .map(|item| match item.bot_id == USER_ASSIGNMENTS {
+                    true => "reported",
+                    false => "checking",
+                })
             };
             // The title says more than how a report begins.
             let text = item

@@ -11,6 +11,8 @@ use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet};
 
 const MAX_QUOTE: usize = 200;
+/// The message of the acceptance has all of it.
+const MAX_EVIDENCE: usize = 500;
 const MAX_BOARD: i64 = 100;
 /// Of a report on the board and of a pinned message.
 pub(super) const MAX_START: usize = 300;
@@ -223,7 +225,9 @@ impl ServerActor {
             "canBeTold":self.can_reach(item),
             "canClose":self.can_close(item),"canReopen":self.can_reopen(closed),
             "updatedAt":item.updated_at,"reportedAt":item.reported_at,"endedAt":item.ended_at,
-            "lastError":item.last_error,"approval":null,"activity":self.worker_activity(item),
+            "lastError":item.last_error,"acceptedBy":item.accepted_by,
+            "acceptedEvidence":item.accepted_evidence.as_deref().map(|text| start_of(text, MAX_EVIDENCE)),
+            "approval":null,"activity":self.worker_activity(item),
             "cache":self.worker_cache(item)})
     }
 

@@ -28,7 +28,7 @@ fn markdown_inline(
         }));
         let color = match state {
             _ if inline.link => Some(link),
-            Some(CitationState::Gone) => Some(rgb(MUTED).into()),
+            Some(CitationState::Gone | CitationState::Checking) => Some(rgb(MUTED).into()),
             Some(_) => Some(rgb(AGENT_WAITING).into()),
             None => None,
         };

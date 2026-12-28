@@ -12,8 +12,9 @@ thread_local! {
     static OPENED: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
 }
 
-fn work(state: &str) -> Value {
-    json!({"id":"a","title":"Fix the login","state":state,"projectId":"p","workspaceId":"w",
+fn work(state: &str, owner: &str) -> Value {
+    json!({"id":"a","botId":owner,"acceptedBy":if state == "accepted" { "bot" } else { "" },
+        "acceptedEvidence":"Read the change and ran all 42 tests.","title":"Fix the login","state":state,"projectId":"p","workspaceId":"w",
         "workspaceName":"main","profileName":"Codex","tabId":"a","reportMessageId":"done"})
 }
 
@@ -38,8 +39,8 @@ fn question(answers: Value) -> RoomPage {
     .unwrap()
 }
 
-fn report(state: &str) -> RoomPage {
-    RoomPage::read(&json!({"assignments":[work(state)],"messages":[entry(3, "done", json!({
+fn report(state: &str, owner: &str) -> RoomPage {
+    RoomPage::read(&json!({"assignments":[work(state, owner)],"messages":[entry(3, "done", json!({
         "author":"worker","authorId":"a","authorName":"Codex","event":"reported",
         "assignmentId":"a","text":"**Fixed.** All 42 tests pass.\n\n- The session is renewed.\n- See [the question](alera-message:ask)."}))]}))
     .unwrap()
@@ -56,7 +57,7 @@ fn chat() -> RoomPage {
         "text":"Two things wait for you: [which database to use](alera-message:ask) and [the login fix](alera-message:done). [The old plan](alera-message:old) is off.",
         "citations":[
             {"messageId":"ask","state":"asks","authorName":"Scout","text":"Which database?"},
-            {"messageId":"done","state":"reported","authorName":"Codex","text":"Fix the login"},
+            {"messageId":"done","state":"checking","authorName":"Codex","text":"Fix the login"},
             {"messageId":"old","state":"gone"}]})));
     RoomPage::read(&json!({"hasMore":true,"assignments":[],"messages":messages})).unwrap()
 }
@@ -121,7 +122,7 @@ fn peek_step(
             panel.close_peek(cx);
             check(!panel.bot_form_open(), "it does not close");
             panel.peek_message("done", cx);
-            panel.take_peek(Ok((Some(report("reported")), None)), cx);
+            panel.take_peek(Ok((Some(report("reported", "user")), None)), cx);
         }
         // Work that waits.
         5 => {
@@ -129,7 +130,17 @@ fn peek_step(
             let message = page.message("done").unwrap().clone();
             check(
                 panel.room_actions(&message, true, cx).len() == 2,
-                "it cannot be accepted or opened there",
+                "it cannot be marked as done or opened there",
+            );
+            // Its Bot checks the same work, so nothing is left for the user.
+            panel.take_peek(Ok((Some(report("reported", BOT)), None)), cx);
+            check(
+                panel.room_actions(&message, true, cx).len() == 1,
+                "work of a Bot can be ended by the user",
+            );
+            check(
+                panel.reply_target(&message).is_some_and(|target| target.bot && target.id == BOT),
+                "an answer to the result does not go to its Bot",
             );
             // From here to what it refers to, and back.
             panel.peek_message("ask", cx);
@@ -138,7 +149,7 @@ fn peek_step(
         // Another message in the same place.
         6 => {
             panel.back_to_peek(cx);
-            panel.take_peek(Ok((Some(report("accepted")), None)), cx);
+            panel.take_peek(Ok((Some(report("accepted", BOT)), None)), cx);
             let message = panel.rooms.page_with("done").message("done").unwrap().clone();
             check(
                 panel.room_actions(&message, true, cx).len() == 1,

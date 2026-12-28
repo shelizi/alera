@@ -10,7 +10,7 @@ import 'management_markdown.dart';
 import 'management_room_work.dart';
 import 'management_transcript_line.dart';
 
-/// A finished work the user has not accepted yet.
+/// A finished work that its Bot, or the user, still checks.
 typedef ManagementRoomReport = ({
   ManagementAssignment item,
   String place,
@@ -21,7 +21,7 @@ typedef ManagementRoomReport = ({
 
 /// Everyone who works, above the composer, so a silent Agent does not look
 /// like one that got nothing. One line until it is opened, however many there
-/// are. What still waits to be accepted follows, and keeps the line there when
+/// are. Finished work that is not checked yet follows, and keeps the line there when
 /// nobody works. Only the button of a row leaves the chat.
 class ManagementRoomWorking extends StatefulWidget {
   const ManagementRoomWorking({
@@ -71,6 +71,9 @@ class _ManagementRoomWorkingState extends State<ManagementRoomWorking>
     final muted = theme.colorScheme.onSurfaceVariant;
     // Those who need the user come first.
     final reports = widget.reports;
+    // Only work without a Bot is for the user to end.
+    final own = [...reports.where((report) => report.item.ofUser)];
+    final checked = [...reports.where((report) => !report.item.ofUser)];
     final busy = [
       ...widget.busy.where((one) => one.waits),
       ...widget.busy.where((one) => !one.waits),
@@ -98,10 +101,18 @@ class _ManagementRoomWorkingState extends State<ManagementRoomWorking>
                 }),
           style: const TextStyle(color: ManagementColors.waiting),
         ),
-      if (reports.isNotEmpty)
+      if (checked.isNotEmpty)
         TextSpan(
-          text: managementText(context, '{count} Not Accepted Yet', {
-            'count': reports.length,
+          text: managementText(
+            context,
+            '{count} Waiting for the Lead to Check',
+            {'count': checked.length},
+          ),
+        ),
+      if (own.isNotEmpty)
+        TextSpan(
+          text: managementText(context, '{count} Not Marked as Done', {
+            'count': own.length,
           }),
           style: const TextStyle(color: ManagementColors.done),
         ),
@@ -127,18 +138,25 @@ class _ManagementRoomWorkingState extends State<ManagementRoomWorking>
                     const _Section('Working'),
                   for (final one in busy)
                     ManagementRoomWorkRow(work: one, touch: widget.touch),
-                  if (reports.isNotEmpty) const _Section('Not Accepted Yet'),
-                  for (final report in reports)
-                    _ReportRow(
-                      key: ValueKey('management-room-report-${report.item.id}'),
-                      report: report,
-                      touch: widget.touch,
-                      onTap: () {
-                        // The list would cover the card on a phone.
-                        if (widget.touch) setState(() => _open = false);
-                        report.open();
-                      },
-                    ),
+                  for (final (label, some) in [
+                    ('Waiting for the Lead to Check', checked),
+                    ('Not Marked as Done', own),
+                  ]) ...[
+                    if (some.isNotEmpty) _Section(label),
+                    for (final report in some)
+                      _ReportRow(
+                        key: ValueKey(
+                          'management-room-report-${report.item.id}',
+                        ),
+                        report: report,
+                        touch: widget.touch,
+                        onTap: () {
+                          // The list would cover the card on a phone.
+                          if (widget.touch) setState(() => _open = false);
+                          report.open();
+                        },
+                      ),
+                  ],
                 ],
               ),
             ),
@@ -147,7 +165,9 @@ class _ManagementRoomWorkingState extends State<ManagementRoomWorking>
                 ? ManagementColors.working
                 : waiting > 0
                 ? ManagementColors.waiting
-                : ManagementColors.done,
+                : own.isNotEmpty
+                ? ManagementColors.done
+                : muted,
             moves: working > 0,
             child: Row(
               children: [
@@ -167,10 +187,12 @@ class _ManagementRoomWorkingState extends State<ManagementRoomWorking>
                         child: Row(
                           children: [
                             if (busy.isEmpty)
-                              const Icon(
+                              Icon(
                                 Icons.fact_check_outlined,
                                 size: 14,
-                                color: ManagementColors.done,
+                                color: own.isEmpty
+                                    ? muted
+                                    : ManagementColors.done,
                               )
                             else
                               ManagementBusySign(waits: working == 0),
@@ -293,10 +315,12 @@ class _ReportRow extends StatelessWidget {
             padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
             child: Row(
               children: [
-                const Icon(
+                Icon(
                   Icons.fact_check_outlined,
                   size: 14,
-                  color: ManagementColors.done,
+                  color: item.ofUser
+                      ? ManagementColors.done
+                      : theme.colorScheme.onSurfaceVariant,
                 ),
                 const SizedBox(width: 6),
                 Expanded(

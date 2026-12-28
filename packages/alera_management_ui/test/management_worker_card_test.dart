@@ -30,10 +30,6 @@ class Workers {
       'schedules': <Object?>[],
     };
     host.answers['botWork'] = (_) => work;
-    host.answers['acceptAssignment'] = (_) {
-      state = 'accepted';
-      return work;
-    };
     host.answers['stopAssignment'] = (_) {
       state = 'stopped';
       return work;
@@ -67,6 +63,10 @@ class Workers {
         'profileName': 'Codex',
         'tabId': 'tab',
         'report': report,
+        if (state == 'accepted') ...{
+          'acceptedBy': 'bot',
+          'acceptedEvidence': 'Ran all tests.',
+        },
       },
     ],
   };
@@ -146,7 +146,6 @@ void main() {
     expect(find.text('Fix the build'), findsOneWidget);
     expect(find.text('Codex · main'), findsOneWidget);
     expect(find.text('Working'), findsOneWidget);
-    expect(find.text('Accept'), findsNothing);
     await tester.tap(find.text('Open Agent'));
     await wait(tester, 100);
     expect(workers.opened, ['tab']);
@@ -183,10 +182,15 @@ void main() {
     await tester.tap(find.text('Reply'));
     await wait(tester, 100);
     expect(draft(tester), 'About "Fix the build": ');
-    await tester.tap(find.text('Accept'));
-    await wait(tester, 100);
-    expect(find.text('Accepted'), findsOneWidget);
-    expect(find.text('Accept'), findsNothing);
+    // The Bot checks it, and the user has nothing to press.
+    expect(find.text('Waiting for the Lead to Check'), findsOneWidget);
+    expect(find.text('Mark as Done'), findsNothing);
+    workers
+      ..state = 'accepted'
+      ..changes.add(bot);
+    await wait(tester);
+    expect(find.text('Accepted by the Lead'), findsOneWidget);
+    expect(find.text('What was checked: Ran all tests.'), findsOneWidget);
     await close(tester);
   });
 

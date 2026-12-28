@@ -578,10 +578,17 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
     _focus.requestFocus();
   }
 
-  /// Whoever wrote it, or got it from the user. The lead takes the rest.
+  /// Whoever wrote it, or got it from the user. A result is answered to the
+  /// Bot that checks it, which tells the Agent. The lead takes the rest.
   ManagementRoomTarget? _replyTarget(ManagementRoomMessage message) {
     final id = message.author == ManagementRoomAuthor.user
         ? message.target?.id
+        : message.event == ManagementAssignmentState.reported
+        ? switch (_rooms.worker(message.assignmentId)) {
+            final worker? when !worker.ofUser && worker.botId.isNotEmpty =>
+              worker.botId,
+            _ => message.authorId,
+          }
         : message.authorId;
     return _rooms.targets.where((target) => target.id == id).firstOrNull ??
         _rooms.leadTarget;
@@ -696,6 +703,18 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
       onJump: (id) {
         if (mounted) unawaited(_openLink(id));
       },
+      // A message further up is answered in its place.
+      reply: (message) {
+        if (!widget.canControl || _rooms.message(message.id) == null) {
+          return null;
+        }
+        final target = _replyTarget(message);
+        return target == null
+            ? null
+            : () {
+                if (mounted) _reply(message, target);
+              };
+      },
     ),
   );
 
@@ -773,7 +792,7 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
     ];
   }
 
-  /// Work that waits to be accepted. Each leads to its card.
+  /// Finished work that somebody still checks. Each leads to its card.
   List<ManagementRoomReport> _reports() => [
     for (final item in _rooms.reported)
       if (_rooms.reportOf(item) case final message?)
@@ -966,9 +985,12 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
       accept:
           control &&
               report &&
+              // A report can be there before its work was read.
+              worker != null &&
+              worker.ofUser &&
               (widget.canDecide || _rooms.offers('accept')) &&
               state == ManagementAssignmentState.reported
-          ? () => unawaited(_rooms.accept(worker!))
+          ? () => unawaited(_rooms.accept(worker))
           : null,
       stop:
           control &&

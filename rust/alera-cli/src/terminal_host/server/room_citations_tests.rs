@@ -78,8 +78,36 @@ async fn a_work_update_names_the_card_that_waits() {
         .unwrap();
     assert_eq!(
         cited["answer"],
-        [json!({"messageId":card,"state":"reported","authorName":"Worker","text":"Task 1"})]
+        [json!({"messageId":card,"state":"checking","authorName":"Worker","text":"Task 1"})]
     );
+    // What is wrong with a result is told to the Bot that checks it, also by an
+    // app that names nobody.
+    let answer = json!({"messageId":uuid::Uuid::new_v4().to_string(),"projectId":"project",
+        "text":"It is still gray","replyTo":card});
+    let posted = call(&mut fixture, "postRoomMessage", answer).await.unwrap();
+    assert_eq!(
+        (&posted["message"]["target"]["kind"], &posted["message"]["target"]["id"]),
+        (&json!("bot"), &json!(fixture.bot))
+    );
+    // Only work without a Bot waits for the user.
+    let own = |owner: String| {
+        let store = store.clone();
+        async move {
+            sqlx::query("UPDATE botAssignments SET botId=? WHERE id='work-1'")
+                .bind(owner)
+                .execute(store.pool())
+                .await
+                .unwrap();
+        }
+    };
+    own("user".into()).await;
+    let cited = fixture
+        .actor
+        .citations_in(&[message.clone()])
+        .await
+        .unwrap();
+    assert_eq!(cited["answer"][0]["state"], "reported");
+    own(fixture.bot.clone()).await;
     let accepted = BotAssignmentEvent::Accepted {
         by: BotAssignmentAccepter::User,
         evidence: "Seen".into(),

@@ -353,7 +353,8 @@ impl NativeManagementPanel {
     }
 
     /// Who gets a reply to this message: whoever wrote it, or whoever an own
-    /// message was for. The lead takes over for those who are gone.
+    /// message was for. A result is answered to the Bot that checks it, which
+    /// tells the Agent. The lead takes over for those who are gone.
     pub(super) fn reply_target(&self, message: &RoomMessage) -> Option<RoomTarget> {
         let known = |target: &RoomTarget| {
             if target.bot {
@@ -367,7 +368,17 @@ impl NativeManagementPanel {
         let asked = if message.author == RoomAuthor::User {
             message.target.clone()
         } else {
-            message.answer_target()
+            let work = message.assignment_id.as_ref();
+            let work = work.filter(|_| message.event == Some(AssignmentState::Reported));
+            let work = work.and_then(|id| self.rooms.page_with(&message.id).workers.get(id));
+            let checks = |(id, name): (&str, &str)| RoomTarget {
+                bot: true,
+                id: id.to_owned(),
+                name: name.to_owned(),
+            };
+            work.and_then(|work| self.room_bots().find(|(id, _)| *id == work.bot_id))
+                .map(checks)
+                .or_else(|| message.answer_target())
         };
         asked.filter(known).or_else(|| {
             let lead = self.known_lead().filter(|lead| !lead.archived)?;

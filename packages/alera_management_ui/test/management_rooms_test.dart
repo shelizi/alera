@@ -138,8 +138,10 @@ class Rooms {
       }
       return leadOptions(provider);
     };
-    host.answers['acceptAssignment'] = (_) {
+    host.answers['acceptAssignment'] = (request) {
       state = 'accepted';
+      acceptedBy = 'user';
+      evidence = request['evidence'] as String;
       changes.add(null);
       return {'botId': bot, 'assignments': <Object?>[]};
     };
@@ -156,6 +158,9 @@ class Rooms {
     {
       'id': worker,
       'title': 'Fix the build',
+      'botId': owner,
+      'acceptedBy': ?acceptedBy,
+      'acceptedEvidence': ?evidence,
       'state': state,
       'projectId': 'app',
       'workspaceId': 'main',
@@ -166,6 +171,11 @@ class Rooms {
       'continues': ?continues,
     },
   ];
+
+  /// Who is responsible for it. The user, unless it is the ID of a Bot.
+  String owner = 'user';
+  String? acceptedBy;
+  String? evidence;
 
   /// The accepted work that went on.
   String? continues;
@@ -550,7 +560,7 @@ void main() {
     await settle(tester);
     await tester.tap(find.byKey(entrance));
     await settle(tester);
-    expect(find.text('Accept'), findsOneWidget);
+    expect(find.text('Mark as Done'), findsOneWidget);
     await tester.tap(arrow.first);
     await tester.pump();
     expect(find.text('To: Codex'), findsOneWidget);
@@ -559,9 +569,9 @@ void main() {
     await settle(tester);
     expect(rooms.posted.single['target'], {'kind': 'assignment', 'id': worker});
     expect(rooms.posted.single['replyTo'], 'message-2');
-    await tester.tap(find.text('Accept'));
+    await tester.tap(find.text('Mark as Done'));
     await settle(tester);
-    expect(find.text('Accept'), findsNothing);
+    expect(find.text('Mark as Done'), findsNothing);
     await close(tester);
   });
 
@@ -593,7 +603,7 @@ void main() {
     Color? color(String text) =>
         tester.widget<Text>(find.text(text).last).style?.color;
     expect(color('Needs an Answer'), ManagementColors.waiting);
-    expect(color('Reported, Not Checked'), ManagementColors.waiting);
+    expect(color('Not Marked as Done'), ManagementColors.waiting);
     expect(color('Did Not Start'), Colors.red);
     expect(color('Accepted'), ManagementColors.done);
     expect(color('Fix the build · main'), ManagementColors.link);
@@ -759,7 +769,7 @@ void main() {
     await tester.pumpWidget(rooms.panel(expanded: false, phone: true));
     await settle(tester);
     expect(arrow, findsOneWidget);
-    expect(find.text('Accept'), findsNothing);
+    expect(find.text('Mark as Done'), findsNothing);
     await tester.longPress(find.text('Fixed', findRichText: true));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Reply'));

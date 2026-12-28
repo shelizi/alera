@@ -152,8 +152,11 @@ enum ManagementRoomCitationState {
   /// A question without an answer.
   asks,
 
-  /// Work that nobody accepted yet.
+  /// Finished work of the user that is not marked as done.
   reported,
+
+  /// Finished work that its Bot checks. The user has nothing to do.
+  checking,
 
   /// It is not stored any more.
   gone,

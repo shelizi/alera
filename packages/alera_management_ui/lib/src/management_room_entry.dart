@@ -136,17 +136,21 @@ class ManagementRoomEntry extends StatelessWidget {
         ? worker?.state
         : null) {
       ManagementAssignmentState.reported => (
-        worker?.continues == null
-            ? 'Reported, Not Checked'
-            : 'New Progress After Acceptance',
-        ManagementAssignmentState.reported,
+        managementWorkLabel(worker!),
+        // Nothing the user has to do, so it does not stand out.
+        worker!.ofUser
+            ? ManagementAssignmentState.reported
+            : ManagementAssignmentState.running,
       ),
       ManagementAssignmentState.accepted => (
-        'Accepted',
+        managementWorkLabel(worker!),
         ManagementAssignmentState.accepted,
       ),
       _ => ('Reported', ManagementAssignmentState.running),
     },
+    ManagementAssignmentState.accepted
+        when worker?.state == ManagementAssignmentState.accepted =>
+      (managementWorkLabel(worker!), ManagementAssignmentState.accepted),
     final event => (managementAssignmentLook(event).$1, event),
   };
 
@@ -276,7 +280,7 @@ class ManagementRoomEntry extends StatelessWidget {
           size: 14,
           color: event == null
               ? kind.tint(colors) ?? colors.onSurfaceVariant
-              : managementAssignmentTint(colors, event),
+              : managementAssignmentTint(colors, _happened!.$2),
         ),
         const SizedBox(width: 6),
         Flexible(
@@ -459,6 +463,8 @@ class ManagementRoomEntry extends StatelessWidget {
               padding: const EdgeInsets.only(left: 20, top: 6),
               child: changes,
             ),
+          if (lastReport && ManagementWorkEvidence.of(worker))
+            ManagementWorkEvidence(worker!),
           // What a Bot tells a worker is on its way like a message of the user.
           if (message.target case final target? when !_mine)
             Padding(

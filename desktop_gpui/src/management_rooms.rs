@@ -349,6 +349,7 @@ fn citation(value: &Value) -> Option<Citation> {
         state: match value["state"].as_str() {
             Some("asks") => Some(CitationState::Asks),
             Some("reported") => Some(CitationState::Reported),
+            Some("checking") => Some(CitationState::Checking),
             Some("gone") => Some(CitationState::Gone),
             _ => None,
         },
@@ -680,12 +681,16 @@ impl RoomPage {
     ) -> Option<(&'static str, Option<AssignmentState>)> {
         use AssignmentState as State;
         let event = message.event?;
+        let known = message.assignment_id.as_ref().and_then(|id| self.workers.get(id));
+        if event == State::Accepted {
+            let label = known.filter(|worker| worker.state == event).map(Assignment::label);
+            return Some((label.or(message.event_label())?, Some(event)));
+        }
         if event != State::Reported {
             return Some((message.event_label()?, Some(event)));
         }
-        let worker = message.assignment_id.as_ref();
-        let worker = worker.filter(|_| self.is_last_report(message));
-        match worker.and_then(|id| self.workers.get(id)) {
+        match known.filter(|_| self.is_last_report(message)) {
+            Some(worker) if worker.is_checked_by_bot() => Some((worker.label(), None)),
             Some(worker) if matches!(worker.state, State::Reported | State::Accepted) => {
                 Some((worker.label(), Some(worker.state)))
             }

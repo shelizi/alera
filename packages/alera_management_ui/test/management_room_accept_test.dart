@@ -1,9 +1,10 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'management_rooms_test.dart' hide main;
 
-final accept = find.widgetWithText(FilledButton, 'Accept');
+final accept = find.widgetWithText(FilledButton, 'Mark as Done');
 const line = Key('management-room-working');
 const row = ValueKey('management-room-report-$worker');
 
@@ -29,15 +30,15 @@ void main() {
       tester,
     ) async {
       await open(tester, phone: phone);
-      expect(find.text('Reported, Not Checked'), findsOneWidget);
-      expect(find.text('1 Not Accepted Yet'), findsOneWidget);
+      expect(find.text('Not Marked as Done'), findsOneWidget);
+      expect(find.text('1 Not Marked as Done'), findsOneWidget);
       await tester.ensureVisible(accept);
       await tester.tap(accept);
       await settle(tester);
       expect(rooms.state, 'accepted');
       expect(accept, findsNothing);
-      expect(find.text('Accepted'), findsOneWidget);
-      expect(find.text('Reported, Not Checked'), findsNothing);
+      expect(find.text('Marked as Done'), findsOneWidget);
+      expect(find.text('Not Marked as Done'), findsNothing);
       expect(find.byKey(line), findsNothing);
       expect(tester.takeException(), isNull);
       await close(tester);
@@ -137,7 +138,7 @@ void main() {
     await open(tester);
     expect(accept, findsOneWidget);
     expect(find.text('Reported'), findsOneWidget);
-    expect(find.text('Reported, Not Checked'), findsOneWidget);
+    expect(find.text('Not Marked as Done'), findsOneWidget);
     await close(tester);
   });
 
@@ -147,6 +148,63 @@ void main() {
     rooms.extra = const {};
     await open(tester, phone: true);
     expect(accept, findsNothing);
+    await close(tester);
+  });
+
+  for (final phone in [false, true]) {
+    testWidgets('the lead checks its own work, phone $phone', (tester) async {
+      rooms.owner = bot;
+      await open(tester, phone: phone);
+      expect(accept, findsNothing);
+      expect(find.text('Waiting for the Lead to Check'), findsOneWidget);
+      expect(find.text('1 Waiting for the Lead to Check'), findsOneWidget);
+      expect(find.textContaining('Not Marked as Done'), findsNothing);
+      await tester.tap(find.byKey(line));
+      await settle(tester);
+      expect(find.byKey(row), findsOneWidget);
+      // On the card and above the list.
+      expect(find.text('Waiting for the Lead to Check'), findsNWidgets(2));
+      await tester.tap(find.byKey(line));
+      await settle(tester);
+
+      rooms
+        ..state = 'accepted'
+        ..acceptedBy = 'bot'
+        ..evidence = 'Ran all tests.'
+        ..changes.add(null);
+      await settle(tester);
+      expect(find.text('Accepted by the Lead'), findsOneWidget);
+      expect(find.text('What was checked: Ran all tests.'), findsOneWidget);
+      expect(find.byKey(line), findsNothing);
+      expect(tester.takeException(), isNull);
+      await close(tester);
+    });
+  }
+
+  testWidgets('an answer to a result goes to the lead that checks it', (
+    tester,
+  ) async {
+    rooms.owner = bot;
+    await open(tester);
+    await tester.tap(find.byTooltip('Reply').first);
+    await tester.pump();
+    await tester.enterText(input, 'The button is still gray');
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await settle(tester);
+    expect(rooms.posted.single['target'], {'kind': 'bot', 'id': bot});
+    expect(rooms.posted.single['replyTo'], 'message-1');
+    await close(tester);
+  });
+
+  testWidgets('what the user accepted before looks as it did', (tester) async {
+    rooms
+      ..owner = bot
+      ..state = 'accepted'
+      ..acceptedBy = 'user'
+      ..evidence = 'Accepted by the user in Alera.';
+    await open(tester);
+    expect(find.text('Accepted'), findsOneWidget);
+    expect(find.textContaining('What was checked'), findsNothing);
     await close(tester);
   });
 

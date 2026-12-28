@@ -1127,7 +1127,7 @@ class ManagementRoomsController extends ChangeNotifier {
 
   bool isAccepting(String worker) => _accepting.contains(worker);
 
-  /// Why its result could not be accepted. It belongs to the card, because the
+  /// Why it could not be marked as done. It belongs to the card, because the
   /// line above the composer may be far from it.
   String? notAccepted(String worker) => _notAccepted[worker];
 
@@ -1136,12 +1136,12 @@ class ManagementRoomsController extends ChangeNotifier {
     _notAccepted.remove(item.id);
     _notify();
     try {
-      await client.acceptRoomWork(item.id, 'Accepted by the user in Alera.');
+      await client.acceptRoomWork(item.id, managementMarkedDone);
       return true;
     } catch (error) {
       _notAccepted[item.id] =
           managementHostReason(error) ??
-          'The result could not be accepted. Its state may have changed.';
+          'The work could not be marked as done. Its state may have changed.';
       return false;
     } finally {
       // What the card showed may have been old, also when it worked.
@@ -1151,7 +1151,7 @@ class ManagementRoomsController extends ChangeNotifier {
     }
   }
 
-  /// Work that waits for the user to accept it, the oldest first.
+  /// Finished work that its Bot, or the user, still checks. The oldest first.
   List<ManagementAssignment> get reported => [
     for (final worker in workers)
       if (worker.state == ManagementAssignmentState.reported &&

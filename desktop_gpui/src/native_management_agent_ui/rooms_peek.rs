@@ -1,5 +1,5 @@
 //! A message that another one refers to, above whatever is on screen. What
-//! waits for the user can be answered and accepted there.
+//! waits for the user can be answered and ended there.
 use super::{bots::bot_button, rooms::cited_words, *};
 use alera_gpui_desktop::{
     management_citations::CitationState,
@@ -32,7 +32,7 @@ pub(super) struct RoomPeek {
 }
 
 impl RoomPeek {
-    fn id(&self) -> &str {
+    pub(super) fn id(&self) -> &str {
         self.trail.last().map(String::as_str).unwrap_or_default()
     }
 
@@ -236,6 +236,18 @@ impl NativeManagementPanel {
                 }),
             )
         });
-        Some(row.children(back).children(again).children(jump))
+        // A message further up is answered in its place.
+        let shown = self.rooms.page.message(peek.id());
+        let reply = shown.filter(|message| self.in_room() && self.can_reply(message));
+        let reply = reply.map(|message| {
+            let id = message.id.clone();
+            bot_button("management-peek-reply", self.t("Reply"), false).on_click(cx.listener(
+                move |panel, _, _, cx| {
+                    panel.close_peek(cx);
+                    panel.reply_to(&id, cx);
+                },
+            ))
+        });
+        Some(row.children(back).children(again).children(reply).children(jump))
     }
 }

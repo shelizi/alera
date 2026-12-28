@@ -15,13 +15,13 @@ class ManagementMainButton extends StatelessWidget {
     this.touch = false,
   });
 
-  /// Accepts what a worker reported. [busy] is until the Host has answered.
+  /// Ends work of the user. [busy] is until the Host has answered.
   const ManagementMainButton.accept({
     super.key,
     required this.onPressed,
     this.touch = false,
     bool busy = false,
-  }) : label = busy ? 'Accepting…' : 'Accept',
+  }) : label = busy ? 'Marking as Done…' : 'Mark as Done',
        icon = Icons.check,
        color = ManagementColors.done;
 
@@ -54,7 +54,7 @@ class ManagementMainButton extends StatelessWidget {
   );
 }
 
-/// Why a result was not accepted, on the card it is about.
+/// Why work was not marked as done, on the card it is about.
 class ManagementNotAccepted extends StatelessWidget {
   const ManagementNotAccepted(this.reason, {super.key});
   final String reason;

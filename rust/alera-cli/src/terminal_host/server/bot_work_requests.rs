@@ -57,17 +57,28 @@ fn stored(error: anyhow::Error) -> HostError {
     HostError::state(error.to_string())
 }
 
-/// Why there is nothing to accept, for the card that still offers it.
-fn not_to_accept(state: BotAssignmentState) -> Option<&'static str> {
+/// Why there is nothing to accept, for the Bot or the card that still offers
+/// it. The user marks work as done.
+fn not_to_accept(state: BotAssignmentState, by: BotAssignmentAccepter) -> Option<&'static str> {
+    let user = by == BotAssignmentAccepter::User;
     use BotAssignmentState as State;
     match state {
         State::Reported | State::Accepted => None,
         State::Preparing | State::Running | State::NeedsInput => {
-            Some("The Agent works on this again. Accept it after its next report.")
+            Some(match user {
+                true => "The Agent works on this again. Mark it as done after its next report.",
+                false => "The Agent works on this again. Accept it after its next report.",
+            })
         }
-        State::Stopped => Some("This work was stopped, so there is nothing to accept."),
+        State::Stopped => Some(match user {
+            true => "This work was stopped, so there is nothing to mark as done.",
+            false => "This work was stopped, so there is nothing to accept.",
+        }),
         State::Failed | State::Lost | State::Uncertain => {
-            Some("This work ended without a result that can be accepted.")
+            Some(match user {
+                true => "This work ended without a result that can be marked as done.",
+                false => "This work ended without a result that can be accepted.",
+            })
         }
     }
 }
@@ -216,7 +227,7 @@ impl ServerActor {
     ) -> HostResult<BotAssignment> {
         let store = &self.runtime_store;
         let known = store.bot_assignment(id).await.map_err(stored)?;
-        if let Some(reason) = known.and_then(|item| not_to_accept(item.state)) {
+        if let Some(reason) = known.and_then(|item| not_to_accept(item.state, by)) {
             return Err(HostError::state(reason));
         }
         let (item, _) = store

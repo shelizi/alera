@@ -419,7 +419,8 @@ impl NativeManagementPanel {
         let reported = message.assignment_id.as_ref();
         let reported = reported.filter(|_| page.is_last_report(message));
         let reported = reported.and_then(|id| page.workers.get(id));
-        if let Some(item) = reported.filter(|item| item.state == AssignmentState::Reported) {
+        let own = reported.filter(|item| item.of_user());
+        if let Some(item) = own.filter(|item| item.state == AssignmentState::Reported) {
             buttons.insert(0, self.accept_button(message, item, cx));
         }
         // The rest belongs to the chat itself.

@@ -122,7 +122,7 @@ void main() {
       expect(
         find.textContaining(
           'the database (Waiting for Your Answer) and '
-          'the build (Waiting to Be Accepted), not that (No Longer There).',
+          'the build (Waiting for You to Mark as Done), not that (No Longer There).',
           findRichText: true,
         ),
         findsOneWidget,
@@ -157,11 +157,11 @@ void main() {
       ..talk();
     await _open(tester, rooms);
     await _tap(tester, 'the build');
-    expect(inPeek(find.text('Waiting to Be Accepted')), findsWidgets);
-    await tester.tap(inPeek(find.text('Accept')));
+    expect(inPeek(find.text('Waiting for You to Mark as Done')), findsWidgets);
+    await tester.tap(inPeek(find.text('Mark as Done')));
     await tester.pumpAndSettle();
     expect(rooms.state, 'accepted');
-    expect(inPeek(find.text('Accept')), findsNothing);
+    expect(inPeek(find.text('Mark as Done')), findsNothing);
 
     // Its own link shows in the same place, with a way back.
     await _tap(tester, 'the question');
@@ -181,6 +181,22 @@ void main() {
       findsOneWidget,
     );
     await tester.pump(const Duration(seconds: 3));
+    await close(tester);
+  });
+
+  testWidgets('work of the lead has no button there', (tester) async {
+    final rooms = Cited()
+      ..owner = bot
+      ..talk();
+    await _open(tester, rooms);
+    await _tap(tester, 'the build');
+    expect(inPeek(find.text('Waiting for the Lead to Check')), findsWidgets);
+    expect(inPeek(find.text('Mark as Done')), findsNothing);
+    // What is wrong with it is told to the lead.
+    await tester.tap(find.byKey(const Key('management-peek-reply')));
+    await tester.pumpAndSettle();
+    expect(peek, findsNothing);
+    expect(find.text('To: Scout'), findsOneWidget);
     await close(tester);
   });
 
@@ -220,7 +236,7 @@ void main() {
     await tester.tap(inPeek(find.byTooltip('Close')));
     await tester.pumpAndSettle();
     await _tap(tester, 'the build');
-    expect(inPeek(find.text('Accept')), findsNothing);
+    expect(inPeek(find.text('Mark as Done')), findsNothing);
     await close(tester);
   });
 

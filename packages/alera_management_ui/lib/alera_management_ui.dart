@@ -3746,18 +3746,11 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
                 ? _remember(_openReports, item.id)
                 : _openReports.remove(item.id);
           }),
-          touch: _mobile,
-          accepting: _work!.isAccepting(item.id),
-          notAccepted: _work!.notAccepted(item.id),
           actions: (
             open: widget.platform.openWorker == null || item.tabId == null
                 ? null
                 : () => unawaited(_openWorker(item)),
             reply: _canControl ? () => _replyAbout(item) : null,
-            accept:
-                _canControl && item.state == ManagementAssignmentState.reported
-                ? () => unawaited(_work!.accept(item))
-                : null,
             stop: _canControl && item.state.active
                 ? () => unawaited(_work!.stop(item))
                 : null,

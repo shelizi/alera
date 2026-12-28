@@ -243,6 +243,9 @@ impl NativeManagementPanel {
         let taken_back = taken_back.map(|(label, tint)| {
             muted().text_color(rgb(tint)).child(self.t(label))
         });
+        let last = message.assignment_id.as_ref().filter(|_| page.is_last_report(message));
+        let checked = last.and_then(|id| self.evidence_line(page.workers.get(id)?));
+        entry = entry.children(checked.map(|line| line.pl(px(20.))));
         let actions = self.room_actions(message, peeked, cx);
         if busy.is_some() || delivery.is_some() || taken_back.is_some() || !actions.is_empty() {
             entry = entry.child(
@@ -299,7 +302,7 @@ impl NativeManagementPanel {
     }
 
     /// Nothing can refer to what the Host does not have.
-    fn can_reply(&self, message: &RoomMessage) -> bool {
+    pub(super) fn can_reply(&self, message: &RoomMessage) -> bool {
         message.confirmed() && self.reply_target(message).is_some()
     }
 

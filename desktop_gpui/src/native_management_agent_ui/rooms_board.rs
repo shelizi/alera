@@ -193,7 +193,8 @@ impl NativeManagementPanel {
         let (label, tint) = if works {
             busy_label(one.waits)
         } else {
-            (item.label(), rooms_view::event_tint(Some(item.state)))
+            let state = Some(item.state).filter(|_| !item.is_checked_by_bot());
+            (item.label(), rooms_view::event_tint(state))
         };
         let sign = if works {
             self.busy_sign(one.waits)
