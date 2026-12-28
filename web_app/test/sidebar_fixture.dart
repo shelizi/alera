@@ -78,8 +78,6 @@ class FixtureClient(var WorkspaceSidebarSnapshot snapshot)
   @override
   bool get supportsWorkspaceArchive => true;
   @override
-  bool get supportsBranchRemoval => false;
-  @override
   bool get supportsProjectManagement => true;
   @override
   bool get supportsAgentActivity => false;
@@ -146,9 +144,34 @@ class FixtureClient(var WorkspaceSidebarSnapshot snapshot)
   Future<void> removeManagedWorkspace(
     String workspaceId, {
     bool? deleteBranch,
+    String? expectedCleanPath,
   }) async {
     if (refusal case final reason?) throw StateError(reason);
     calls.add('remove $workspaceId, branch too: $deleteBranch');
+  }
+
+  /// The commit of a branch that is nowhere else.
+  String? unmergedTip;
+
+  @override
+  bool get supportsBranchRemoval =>
+      runtimeCapabilities.contains(workspaceRemovalBranchChoiceCapability);
+
+  @override
+  Future<void> removeManagedWorkspaceAndBranch(
+    String workspaceId,
+    WorkspaceBranchRemoval branchRemoval,
+  ) async {
+    if (refusal case final reason?) throw StateError(reason);
+    final confirmed = branchRemoval.confirmedUnmergedTip;
+    if (unmergedTip case final tip? when tip != confirmed) {
+      throw WorkspaceBranchNotMergedException(
+        branch: 'feat/$workspaceId',
+        tip: tip,
+        commits: 2,
+      );
+    }
+    calls.add('remove $workspaceId and its branch, confirmed $confirmed');
   }
 
   @override

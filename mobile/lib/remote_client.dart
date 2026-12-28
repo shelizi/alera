@@ -70,3 +70,4 @@ export 'package:alera_mobile/src/features/workbench/presentation/agent_run_state
 export 'package:alera_mobile/src/features/workbench/presentation/mobile_git_graph_gutter.dart';
 export 'package:alera_mobile/src/features/workbench/presentation/mobile_workspace_code_field.dart';
 export 'package:alera_mobile/src/features/workbench/presentation/mobile_workspace_syntax_controller.dart';
+export 'package:alera_mobile/src/features/workbench/presentation/workspace_removal_error_text.dart';
