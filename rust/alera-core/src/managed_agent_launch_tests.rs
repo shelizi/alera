@@ -81,6 +81,25 @@ fn synthetic_agent_descriptor_uses_shared_launch_and_status_paths() {
 }
 
 #[test]
+fn only_the_id_of_a_model_that_was_saved_with_its_name_is_launched() {
+    let config = json!({"model": "gemini-4-neon-high\tGemini Neon (High)"});
+    let launch = build_managed_agent_launch("agy", &config).unwrap();
+    assert_eq!(launch.arguments, ["--model", "gemini-4-neon-high"]);
+
+    let mut saved = ManagedAgentLaunch {
+        executable: "agy".into(),
+        arguments: ["--model", "a\tA (High)", "--sandbox", "--", "--model", "b\tB"]
+            .map(str::to_owned)
+            .into(),
+    };
+    saved.keep_only_model_ids();
+    assert_eq!(
+        saved.arguments,
+        ["--model", "a", "--sandbox", "--", "--model", "b\tB"]
+    );
+}
+
+#[test]
 fn codex_builds_structured_arguments_and_rejects_conflicting_bypass() {
     let launch = build_managed_agent_launch(
         "codex",

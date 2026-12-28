@@ -10,6 +10,7 @@ import 'package:alera/src/features/agent_profiles/domain/agent_descriptor_regist
 import 'package:alera/src/features/agent_profiles/domain/agent_descriptor_snapshot.dart';
 import 'package:alera/src/features/agent_profiles/domain/managed_agent_profile_options.dart';
 import 'package:alera/src/features/agent_status/domain/agent_status.dart';
+import 'package:alera/src/features/ai_assist/domain/listed_model.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -173,6 +174,13 @@ class const AgentProfileManagedEditor({
     ];
   }
 
+  /// A model that was saved with its name shows as its ID.
+  String _shownText(String keyName) {
+    final value = config[keyName];
+    final text = value is String ? value : '';
+    return keyName == 'model' ? listedModelId(text) : text;
+  }
+
   Widget _choiceRow({
     required String title,
     required String keyName,
@@ -182,7 +190,7 @@ class const AgentProfileManagedEditor({
     Widget? trailing,
     bool managedControlKey = true,
   }) {
-    final selected = config[keyName] is String ? config[keyName] as String : '';
+    final selected = _shownText(keyName);
     final entries = <ManagedAgentOption>[
       const ManagedAgentOption('', 'Agent Default'),
       ...options,
@@ -238,7 +246,7 @@ class const AgentProfileManagedEditor({
       title: title,
       description: description,
       child: _ManagedTextField(
-        value: config[keyName]?.toString() ?? '',
+        value: _shownText(keyName),
         enabled: enabled,
         onChanged: (value) =>
             _setValue(keyName, value.trim().isEmpty ? null : value.trim()),

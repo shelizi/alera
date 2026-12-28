@@ -6,7 +6,7 @@ use super::ai_assist_requests::{model_discovery_plan, safe_ai_diagnostic_error};
 use super::mobile_agent_terminal_requests::installed_agents;
 use crate::management_agent::known_options;
 use crate::terminal_host::host_error::{HostError, HostResult};
-use alera_core::managed_agent_launch::valid_launch_model;
+use alera_core::managed_agent_launch::{listed_model_id, valid_launch_model};
 use alera_core::management_acp::ManagementProvider;
 use alera_core::runtime::RuntimeStore;
 use serde_json::{json, Value};
@@ -131,7 +131,11 @@ fn parse(agent: &str, output: &str) -> Vec<Model> {
                     Some(model(id.trim(), name.trim_end_matches(" (current)")))
                 }
                 "grok" => same(bullet(line)?),
-                "agy" => same(bullet(line).unwrap_or_else(|| line.trim().to_owned())),
+                "agy" => {
+                    let line = bullet(line).unwrap_or_else(|| line.trim().to_owned());
+                    let name = line.split_once('\t').map_or(line.as_str(), |(_, name)| name);
+                    Some(model(listed_model_id(&line), name))
+                }
                 "pi" => {
                     // provider, model, context, tokens, thinking, images
                     let parts: Vec<_> = line.split_whitespace().collect();

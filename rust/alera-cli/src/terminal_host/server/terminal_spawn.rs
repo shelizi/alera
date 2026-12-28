@@ -509,6 +509,7 @@ impl ServerActor {
         };
         let mut resumes = exact_recovery;
         let command = if let Some(mut launch) = managed_launch {
+            launch.keep_only_model_ids();
             if descriptor.is_some_and(|item| item.id == "opencode2") {
                 launch.ensure_opencode2_isolation();
             }

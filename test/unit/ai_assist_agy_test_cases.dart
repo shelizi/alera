@@ -24,6 +24,50 @@ Gemini 3.5 Flash (Medium)
     ]);
   });
 
+  test('reads the ids and names that agy lists behind a tab', () {
+    final models = parseAgyModels(
+      'Fetching available models...\r\n'
+      'gemini-4-neon-high\tGemini Neon (High)\r\n'
+      'claude-opus-5-5-low\tClaude Opus 5.5 (Low)\r\n',
+    );
+
+    expect(models.map((model) => (model.id, model.label)), <(String, String)>[
+      ('gemini-4-neon-high', 'Gemini Neon (High)'),
+      ('claude-opus-5-5-low', 'Claude Opus 5.5 (Low)'),
+    ]);
+  });
+
+  test('uses only the id of a model that was saved with its name', () {
+    const saved = 'gemini-4-neon-high\tGemini Neon (High)';
+    const settings = AiAssistSettings(
+      agent: 'agy',
+      selectedModelByAgent: <String, String>{'agy': saved},
+      discoveredModelsByAgent: <String, List<AiAssistDiscoveredModel>>{
+        'agy': <AiAssistDiscoveredModel>[
+          AiAssistDiscoveredModel(id: saved, label: saved),
+        ],
+      },
+      promptSettingsByOperation: <AiAssistOperation, AiAssistPromptSettings>{
+        AiAssistOperation.commitMessage: AiAssistPromptSettings(model: saved),
+      },
+    );
+
+    expect(settings.modelForType(AgentType.agy), 'gemini-4-neon-high');
+    expect(
+      settings.modelForOperation(AiAssistOperation.commitMessage),
+      'gemini-4-neon-high',
+    );
+    final cached = discoveredModelsForAgentType(settings, AgentType.agy);
+    expect(cached.single.id, 'gemini-4-neon-high');
+    expect(cached.single.label, 'Gemini Neon (High)');
+    expect(
+      managedAgentCommandPreview(AgentType.agy, const <String, Object?>{
+        'model': saved,
+      }),
+      'agy --model gemini-4-neon-high',
+    );
+  });
+
   test(
     'generates commit message with agy using its configured model',
     () async {

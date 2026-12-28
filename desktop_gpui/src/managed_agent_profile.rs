@@ -4,6 +4,7 @@ use alera_core::agent_descriptor::{
     AgentDescriptor, AgentLaunchRule, AgentLaunchRuleKind, AgentModelOverride, AgentRiskRule,
     AgentStartupPrompt,
 };
+use alera_core::managed_agent_launch::listed_model_id;
 use serde_json::{Map, Value};
 
 pub type ManagedConfig = Map<String, Value>;
@@ -217,7 +218,7 @@ pub fn command_preview(agent: &AgentDescriptor, config: &ManagedConfig) -> Strin
         }
     }
     if agent.model_override == AgentModelOverride::Supported {
-        if let Some(model) = text("model") {
+        if let Some(model) = text("model").map(listed_model_id) {
             arguments.extend(["--model".to_owned(), model.to_owned()]);
         }
     }
@@ -360,6 +361,10 @@ mod tests {
         assert_eq!(command_preview(codex, &ManagedConfig::new()), codex.default_command);
         let preview = command_preview(codex, &config(json!({"model":"it's new"})));
         assert!(preview.ends_with("--model 'it'\"'\"'s new'"), "{preview}");
+        // agy once saved the name of the model with its ID.
+        let agy = agent_descriptor("agy").unwrap();
+        let saved = config(json!({"model":"gemini-4-neon-high\tGemini Neon (High)"}));
+        assert_eq!(command_preview(agy, &saved), "agy --model gemini-4-neon-high");
     }
 
     #[test]
