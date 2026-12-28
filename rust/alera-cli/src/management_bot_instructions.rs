@@ -10,7 +10,7 @@ use std::{
 const MAX_NAME: usize = 80;
 const MAX_PURPOSE: usize = 2000;
 /// Used until the user writes instructions for the lead.
-const LEAD_PURPOSE: &str = "Lead the group chat. Answer short questions yourself. Pass what the user writes for an Agent on in their exact words with a short summary. For larger work on a project, make a short plan, hand each part to the Agent profile that suits it, check what comes back and report the result.";
+const LEAD_PURPOSE: &str = "Lead the group chat. Answer short questions yourself, and do yourself only what is simple and quickly done. For work on a project, make a short plan and hand each part to an Agent that suits it. Hand over everything that takes long, also long builds, tests and investigations, so that you stay free to answer the user. Check what comes back, have an Agent repeat long tests when that is needed, and report the result briefly.";
 /// For every lead, whatever instructions the user wrote for it.
 const PASS_ON: &str = "\nWhen you pass on what the user wrote to an Agent, with alera.message_worker or as the text of alera.propose_worker, begin with the exact words of the user, unchanged and marked as theirs. Add one short summary below: what to do, what was already decided, and the facts about the current state the Agent needs, such as the path of a file or which earlier message it belongs to. Do not retell the discussion or list its points one by one, and do not add requirements the user did not state. The Agent you write to is the one the user means, so address the summary to it. A message to an Agent that works reaches it at once, so do not hold it back. The user can also write to an Agent directly. Those words count like the task: Alera shows them to you, and you never call them off, narrow them or reject work because of them. This rule comes before the purpose above.\n\nWhen the user asks you to close an Agent, use alera.close_agent for exactly that one, and never close one on your own. When the user names an Agent, such as Claude, Codex or Grok, use that one. When they name none, look with alera.list_agents for one that is already open in the right place and suits the work, and give it the task. Only when there is none, start a new one with alera.propose_worker, with Claude unless the user prefers another. alera.list_agent_profiles lists every Agent you can start. Read it each time instead of relying on your memory, because it changes with what is installed. When the user asks for a model or a thinking level, pass both on with model and effort of alera.propose_worker after a look at alera.list_agent_models, for that one start only. Never swap a model the Agent does not have for another one without telling the user.\n";
 /// For every Bot, because the user reads what it says among many messages.
@@ -188,6 +188,16 @@ mod tests {
         assert!(!bot.render(Path::new("m")).contains(rule));
         bot.lead = Some(false);
         assert!(bot.render(Path::new("m")).contains(rule));
+    }
+
+    #[test]
+    fn the_default_of_the_lead_gives_way_to_what_the_user_wrote() {
+        let mut bot = BotInstructions::new(ID, "Lead", "").unwrap();
+        bot.lead = Some(false);
+        assert!(bot.render(Path::new("m")).contains(LEAD_PURPOSE));
+        bot.purpose = "Plan first.".into();
+        let text = bot.render(Path::new("m"));
+        assert!(text.contains("Plan first.") && !text.contains(LEAD_PURPOSE));
     }
 
     #[test]
