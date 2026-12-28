@@ -1,0 +1,414 @@
+import 'dart:async';
+
+import 'package:alera_management/alera_management.dart';
+import 'package:flutter/material.dart';
+
+import 'management_localizations.dart';
+import 'management_message_links.dart';
+import 'management_room_changes_card.dart';
+import 'management_room_entry.dart';
+import 'management_rooms_controller.dart';
+
+/// Shows one message of the group chat above whatever is on screen, which
+/// keeps its place. What waits for the user can be answered and accepted here.
+Future<void> showManagementRoomPeek(
+  BuildContext context, {
+  required ManagementRoomsController rooms,
+  required ManagementSessionMemory memory,
+  required String messageId,
+  required bool canControl,
+  required bool canDecide,
+  required bool touch,
+  required bool localFiles,
+
+  /// Leads to the message itself.
+  required ValueChanged<String> onJump,
+
+  /// Starts an answer. Null for a message nobody can answer here.
+  VoidCallback? Function(ManagementRoomMessage message)? reply,
+  ValueChanged<ManagementAssignment>? openWorker,
+}) {
+  final locale = managementLocale(context);
+  final size = MediaQuery.sizeOf(context);
+  return showDialog<void>(
+    context: context,
+    builder: (_) => ManagementLocaleScope(
+      locale: locale,
+      child: Dialog(
+        insetPadding: EdgeInsets.all(size.width < 600 ? 12 : 32),
+        clipBehavior: Clip.antiAlias,
+        child: ConstrainedBox(
+          constraints: BoxConstraints(
+            maxWidth: 680,
+            maxHeight: size.height * 0.8,
+          ),
+          child: ManagementRoomPeek(
+            rooms: rooms,
+            memory: memory,
+            messageId: messageId,
+            canControl: canControl,
+            canDecide: canDecide,
+            touch: touch,
+            localFiles: localFiles,
+            openWorker: openWorker,
+            onJump: onJump,
+            reply: reply,
+          ),
+        ),
+      ),
+    ),
+  );
+}
+
+class ManagementRoomPeek extends StatefulWidget {
+  const ManagementRoomPeek({
+    super.key,
+    required this.rooms,
+    required this.memory,
+    required this.messageId,
+    required this.canControl,
+    required this.canDecide,
+    required this.touch,
+    required this.localFiles,
+    required this.onJump,
+    this.reply,
+    this.openWorker,
+  });
+  final ManagementRoomsController rooms;
+  final ManagementSessionMemory memory;
+  final String messageId;
+  final bool canControl;
+  final bool canDecide;
+  final bool touch;
+  final bool localFiles;
+  final ValueChanged<String> onJump;
+  final VoidCallback? Function(ManagementRoomMessage message)? reply;
+  final ValueChanged<ManagementAssignment>? openWorker;
+
+  @override
+  State<ManagementRoomPeek> createState() => _ManagementRoomPeekState();
+}
+
+class _ManagementRoomPeekState extends State<ManagementRoomPeek> {
+  /// The messages opened one from another. The last one shows.
+  late final _trail = [widget.messageId];
+  final _diffs = ManagementRoomDiffs();
+
+  /// What was read of a message that the chat below does not have.
+  ManagementRoomMessage? _read;
+  bool _gone = false;
+  bool _failed = false;
+  String? _problem;
+  bool _reading = false;
+  bool _again = false;
+
+  ManagementRoomsController get _rooms => widget.rooms;
+  String get _id => _trail.last;
+
+  /// The chat below follows every change, so what it has comes first.
+  ManagementRoomMessage? get _message => _rooms.message(_id) ?? _read;
+
+  @override
+  void initState() {
+    super.initState();
+    _rooms.addListener(_changed);
+    unawaited(_load());
+  }
+
+  @override
+  void dispose() {
+    _rooms.removeListener(_changed);
+    super.dispose();
+  }
+
+  void _changed() {
+    if (!mounted) return;
+    setState(() {});
+    if (_rooms.message(_id) == null) unawaited(_load());
+  }
+
+  /// Whoever asks meanwhile gets one more look.
+  Future<void> _load() async {
+    if (_reading) {
+      _again = true;
+      return;
+    }
+    _reading = true;
+    do {
+      _again = false;
+      final id = _id;
+      ManagementRoomMessage? found;
+      var failed = false;
+      try {
+        found = await _rooms.look(id);
+      } catch (_) {
+        failed = true;
+      }
+      if (!mounted) return;
+      if (id != _id) {
+        _again = true;
+        continue;
+      }
+      setState(() {
+        _failed = failed;
+        // What was read before still helps when the connection is gone.
+        if (!failed) {
+          _read = found;
+          _gone = found == null;
+        }
+      });
+    } while (_again);
+    _reading = false;
+  }
+
+  void _show(void Function() step) {
+    setState(() {
+      step();
+      _read = null;
+      _gone = _failed = false;
+      _problem = null;
+    });
+    unawaited(_load());
+  }
+
+  Future<bool> _answer(
+    ManagementRoomMessage message,
+    List<List<int>> choices,
+    List<String?> own,
+  ) async {
+    setState(() => _problem = null);
+    final sent = await _rooms.answer(message, choices, own);
+    if (sent) widget.memory.forgetRoomChoices(message.id);
+    if (!mounted) return sent;
+    if (!sent) setState(() => _problem = _rooms.error);
+    await _load();
+    return sent;
+  }
+
+  Future<void> _accept(ManagementAssignment item) async {
+    await _rooms.accept(item);
+    if (mounted) await _load();
+  }
+
+  void _leave(VoidCallback next) {
+    Navigator.of(context).pop();
+    next();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final message = _message;
+    final worker = _rooms.worker(message?.assignmentId);
+    final report =
+        message != null &&
+        worker != null &&
+        message.event == ManagementAssignmentState.reported &&
+        _rooms.reportOf(worker) == message.id;
+    final reply = message == null ? null : widget.reply?.call(message);
+    final state = managementCitationState(
+      message == null
+          ? null
+          : message.question?.open ?? false
+          ? ManagementRoomCitationState.asks
+          : report && worker.state == ManagementAssignmentState.reported
+          ? worker.ofUser
+                ? ManagementRoomCitationState.reported
+                : ManagementRoomCitationState.checking
+          : null,
+    );
+    return Column(
+      key: const Key('management-room-peek'),
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 8, 8, 4),
+          child: Row(
+            children: [
+              if (_trail.length > 1)
+                IconButton(
+                  onPressed: () => _show(_trail.removeLast),
+                  tooltip: managementText(
+                    context,
+                    'Back to the Previous Message',
+                  ),
+                  icon: const Icon(Icons.arrow_back, size: 18),
+                ),
+              Expanded(
+                child: Wrap(
+                  spacing: 8,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    ManagementText(
+                      'Referenced Message',
+                      style: theme.textTheme.titleSmall,
+                    ),
+                    if (state case (final label, final tint)?)
+                      ManagementText(
+                        label,
+                        style: theme.textTheme.labelMedium?.copyWith(
+                          color: tint,
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+              IconButton(
+                onPressed: () => Navigator.of(context).pop(),
+                tooltip: managementText(context, 'Close'),
+                icon: const Icon(Icons.close, size: 18),
+              ),
+            ],
+          ),
+        ),
+        Flexible(
+          child: SingleChildScrollView(
+            key: ValueKey('management-peek-$_id'),
+            padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+            child: message == null
+                ? _note(context)
+                : ManagementMessageLinks(
+                    onOpen: (id) => _show(() => _trail.add(id)),
+                    child: _entry(message, worker, report: report),
+                  ),
+          ),
+        ),
+        if (_problem case final problem?)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 4),
+            child: ManagementText(
+              problem,
+              style: TextStyle(color: theme.colorScheme.error),
+            ),
+          ),
+        if (message != null || _failed)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
+            child: Wrap(
+              alignment: WrapAlignment.end,
+              spacing: 8,
+              runSpacing: 4,
+              children: [
+                if (reply case final reply?)
+                  TextButton.icon(
+                    key: const Key('management-peek-reply'),
+                    onPressed: () => _leave(reply),
+                    icon: const Icon(Icons.reply, size: 16),
+                    label: const ManagementText('Reply'),
+                  ),
+                OutlinedButton.icon(
+                  key: const Key('management-peek-jump'),
+                  onPressed: () {
+                    final id = _id;
+                    _leave(() => widget.onJump(id));
+                  },
+                  icon: const Icon(Icons.arrow_forward, size: 16),
+                  label: const ManagementText('Jump to This Message'),
+                ),
+              ],
+            ),
+          ),
+      ],
+    );
+  }
+
+  Widget _note(BuildContext context) => Padding(
+    padding: const EdgeInsets.symmetric(vertical: 24),
+    child: Column(
+      children: [
+        ManagementText(
+          _gone
+              ? 'This message no longer exists. It was deleted or is too old to be kept.'
+              : _failed
+              ? 'The message could not be loaded. Try again.'
+              : 'Loading…',
+          textAlign: TextAlign.center,
+        ),
+        if (_failed)
+          TextButton(
+            onPressed: () => unawaited(_load()),
+            child: const ManagementText('Try Again'),
+          ),
+      ],
+    ),
+  );
+
+  Widget _entry(
+    ManagementRoomMessage message,
+    ManagementAssignment? worker, {
+    required bool report,
+  }) {
+    final told = message.target?.bot == false
+        ? _rooms.worker(message.target!.id)
+        : null;
+    final opens = worker ?? told ?? message.terminal;
+    final open = widget.openWorker;
+    return ManagementRoomEntry(
+      message: message,
+      worker: worker,
+      told: told,
+      lastReport: report,
+      accepting: report && _rooms.isAccepting(worker!.id),
+      notAccepted: report ? _rooms.notAccepted(worker!.id) : null,
+      answers: _rooms.message(message.replyTo),
+      choices: switch (message.question) {
+        final asked? => widget.memory.roomChoices(
+          message.id,
+          asked.items.length,
+        ),
+        _ => null,
+      },
+      ownAnswers: _rooms.offers('ownAnswers'),
+      projectName: _rooms.ofProject(message.projectId)?.name,
+      touch: widget.touch,
+      localFiles: widget.localFiles,
+      changes: switch (message.changes) {
+        final changes? when _rooms.offers('changes') =>
+          ManagementRoomChangesCard(
+            messageId: message.id,
+            changes: changes,
+            diffs: _diffs,
+            touch: widget.touch,
+            load: (file) => _rooms.changeOf(message.id, file),
+          ),
+        _ => null,
+      },
+      actions: (
+        reply: null,
+        checks: null,
+        undo: null,
+        takeBack: null,
+        sendNow: null,
+        cancel: null,
+        retry: null,
+        openChat: null,
+        openWorker:
+            open == null ||
+                opens?.tabId == null ||
+                opens!.state == ManagementAssignmentState.lost
+            ? null
+            : () => _leave(() => open(opens)),
+        offersWorker: true,
+        discard: null,
+        accept:
+            widget.canControl &&
+                report &&
+                worker!.ofUser &&
+                (widget.canDecide || _rooms.offers('accept')) &&
+                worker.state == ManagementAssignmentState.reported
+            ? () => unawaited(_accept(worker))
+            : null,
+        stop: null,
+        showProject: null,
+        answer: widget.canControl
+            ? (choices, own) => _answer(message, choices, own)
+            : null,
+        showQuoted: switch (message.replyTo) {
+          final id? => () => _show(() => _trail.add(id)),
+          _ => null,
+        },
+      ),
+    );
+  }
+}

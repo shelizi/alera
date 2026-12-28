@@ -8,6 +8,7 @@ use super::agent_prompt_composition::compose_agent_prompt;
 use super::agent_title_state::AgentTitleState;
 use super::client_delivery::LocalClientRole;
 use super::dispatch_profiles::{dispatch_profile, installed_agent_launch};
+use crate::management_actions::WorkerChoice;
 use super::host_service_requests::required_non_blank;
 use super::orchestration_profile_spawn::launch_for_profile;
 use super::tab_compatibility::redact_private_tab_payload;
@@ -105,6 +106,7 @@ impl ServerActor {
         } else {
             required_non_blank(payload, "prompt")?
         };
+        let choice = WorkerChoice::of(payload)?;
         // Validate the requested account before idempotency lookup. Nondefault
         // accounts must pass live SSH verification before any new PTY is made.
         let selected_agy_account = verify_agy_profile_account_request(payload)?;
@@ -157,6 +159,11 @@ impl ServerActor {
             );
             if open_only {
                 digest = interactive_profile_open_digest(&workspace_id, &profile_id);
+            }
+            if !choice.is_empty() {
+                // Without a choice it stays what older receipts were stored under.
+                let chosen = json!([digest, choice.model, choice.effort]);
+                digest = hex::encode(Sha256::digest(chosen.to_string().as_bytes()));
             }
             if let Some(history) = verified_history.as_ref() {
                 digest = hex::encode(Sha256::digest(
@@ -230,9 +237,10 @@ impl ServerActor {
                 "Could not load project configuration: {error}"
             )));
         }
-        let profile = dispatch_profile(&self.runtime_store, &profile_id)
+        let mut profile = dispatch_profile(&self.runtime_store, &profile_id)
             .await?
             .ok_or_else(|| HostError::state(format!("Agent profile not found: {profile_id}")))?;
+        choice.apply(&mut profile)?;
         if let Some(history) = verified_history.as_ref() {
             if profile.agent_type != history.provider
                 || automation_owned

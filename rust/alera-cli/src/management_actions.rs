@@ -75,6 +75,19 @@ pub(crate) struct WorkerTarget {
     pub profile_id: String,
     pub profile_revision: i64,
     pub profile_name: String,
+    #[serde(flatten)]
+    pub choice: WorkerChoice,
+}
+
+/// The model and the thinking level of one launch. Without them a worker runs
+/// as its profile says.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct WorkerChoice {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub model: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub effort: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

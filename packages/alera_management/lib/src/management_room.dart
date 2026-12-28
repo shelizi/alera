@@ -29,7 +29,40 @@ enum ManagementRoomTakeBack { requested, delivered, failed }
 typedef ManagementRoomTarget = ({bool bot, String id, String name});
 
 /// An Agent that can start, or a worktree to start it in.
-typedef ManagementRoomStartAgent = ({String id, String name});
+typedef ManagementRoomStartAgent = ({
+  String id,
+  String name,
+  String agentType,
+
+  /// The user made this profile. Otherwise it is the plain Agent.
+  bool saved,
+
+  /// An older Host takes neither a model nor a thinking level.
+  bool choosesModel,
+  List<String> efforts,
+});
+
+/// What a new Agent starts with instead of what its profile says.
+typedef ManagementWorkerChoice = ({String? model, String? effort});
+
+/// [efforts] is null when the Agent does not tell which levels the model takes.
+typedef ManagementAgentModel = ({
+  String id,
+  String name,
+  List<String>? efforts,
+});
+
+/// Without [complete] the Agent may have more models.
+typedef ManagementAgentModels = ({
+  List<ManagementAgentModel> models,
+  bool complete,
+});
+
+List<String> _texts(Object? value) => [
+  if (value is List)
+    for (final item in value)
+      if (item is String) item,
+];
 typedef ManagementRoomStartWorktree = ({
   String id,
   String name,
@@ -147,6 +180,29 @@ class ManagementRoomChanges {
 }
 
 /// One entry in the group chat.
+/// What a message waits for that another one refers to.
+enum ManagementRoomCitationState {
+  /// A question without an answer.
+  asks,
+
+  /// Finished work of the user that is not marked as done.
+  reported,
+
+  /// Finished work that its Bot checks. The user has nothing to do.
+  checking,
+
+  /// It is not stored any more.
+  gone,
+}
+
+/// Another message that one refers to with a link: who wrote it and how it
+/// begins.
+typedef ManagementRoomCitation = ({
+  ManagementRoomCitationState? state,
+  String author,
+  String text,
+});
+
 class ManagementRoomMessage {
   const ManagementRoomMessage({
     required this.sequence,
@@ -173,6 +229,7 @@ class ManagementRoomMessage {
     this.takenBack,
     this.wakes,
     this.terminal,
+    this.citations = const {},
   });
 
   static ManagementRoomMessage? fromJson(ManagementJson json) {
@@ -246,6 +303,7 @@ class ManagementRoomMessage {
         changes: ManagementRoomChanges.fromJson(json['changes']),
         terminal: _terminal(json['opensTerminal']),
         held: json['heldUntil'] != null,
+        citations: _citations(json['citations']),
         takenBack: json['recall'] == null
             ? null
             : ManagementRoomTakeBack.values.firstWhere(
@@ -256,6 +314,22 @@ class ManagementRoomMessage {
     }
     return null;
   }
+
+  /// What it refers to with links, by message. Empty for an older Host.
+  final Map<String, ManagementRoomCitation> citations;
+
+  static Map<String, ManagementRoomCitation> _citations(Object? json) => {
+    if (json is List)
+      for (final cited in json)
+        if (cited case {'messageId': final String id})
+          id: (
+            state: ManagementRoomCitationState.values
+                .where((state) => state.name == cited['state'])
+                .firstOrNull,
+            author: cited['authorName'] as String? ?? '',
+            text: cited['text'] as String? ?? '',
+          ),
+  };
 
   /// Opens in the same way as the Terminal of a worker.
   static ManagementAssignment? _terminal(Object? json) => switch (json) {
@@ -342,6 +416,7 @@ class ManagementRoomOutgoing {
     this.replyTo,
     this.quote,
     this.startIn,
+    this.choice = (model: null, effort: null),
     this.join,
     this.attachments = const [],
     required this.sentAt,
@@ -361,6 +436,7 @@ class ManagementRoomOutgoing {
 
   /// Where a new Agent of the profile [target] starts with this message.
   final String? startIn;
+  final ManagementWorkerChoice choice;
   final DateTime sentAt;
 
   /// Those already uploaded are ready, so sending again does not repeat them.
@@ -459,7 +535,14 @@ class ManagementRoomPage {
       agents: [
         if (start is Map)
           for (final item in managementItems(start['agents']))
-            (id: item['id'] as String, name: item['name'] as String? ?? ''),
+            (
+              id: item['id'] as String,
+              name: item['name'] as String? ?? '',
+              agentType: item['agentType'] as String? ?? '',
+              saved: item['saved'] == true,
+              choosesModel: item['choosesModel'] == true,
+              efforts: _texts(item['efforts']),
+            ),
       ],
       worktrees: [
         if (start is Map)
@@ -836,6 +919,7 @@ extension ManagementRoomRequests on ManagementAgentClient {
     required String workspaceId,
     required String profileId,
     required String text,
+    ManagementWorkerChoice choice = (model: null, effort: null),
     List<ManagementAttachment> attachments = const [],
   }) async => _stored(
     await request('startRoomWorker', {
@@ -844,9 +928,30 @@ extension ManagementRoomRequests on ManagementAgentClient {
       'workspaceId': workspaceId,
       'profileId': profileId,
       'text': text,
+      'model': ?choice.model,
+      'effort': ?choice.effort,
       ..._files(attachments),
     }, const Duration(seconds: 60)),
   );
+
+  /// Asks the program of an Agent the first time, which can take seconds.
+  Future<ManagementAgentModels> roomAgentModels(String profileId) async {
+    final answer = await request('roomAgentModels', {
+      'profileId': profileId,
+    }, const Duration(seconds: 60));
+    return (
+      models: [
+        for (final item in managementItems(answer['models']))
+          if (item['id'] case final String id)
+            (
+              id: id,
+              name: item['name'] as String? ?? id,
+              efforts: item['efforts'] is List ? _texts(item['efforts']) : null,
+            ),
+      ],
+      complete: answer['complete'] == true,
+    );
+  }
 
   /// Interrupts the worker that a queued message waits for.
   Future<void> sendRoomMessageNow(String id) =>

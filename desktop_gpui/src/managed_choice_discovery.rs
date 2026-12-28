@@ -3,6 +3,7 @@
 //! Provider simply because a Settings page was opened. No credential data,
 //! user args or arbitrary executable flags are accepted from the UI.
 use crate::local_agent_detection::{executable_is_runnable, InstalledAgentCli};
+use alera_core::managed_agent_launch::listed_model_id;
 use alera_core::process_shell::windowless_shell_command;
 use serde_json::Value;
 use std::io::{self, Read};
@@ -114,7 +115,7 @@ pub fn parse_discovered_choices(
                     .strip_prefix("* ")
                     .or_else(|| line.strip_prefix("- "))
                     .unwrap_or(line);
-                Some(id.trim().to_owned())
+                Some(listed_model_id(id).to_owned())
             })
             .collect(),
         ("opencode" | "opencode2", ManagedChoiceKind::Models) => {
@@ -343,6 +344,9 @@ mod tests {
         assert_eq!(parse_discovered_choices("agy", ManagedChoiceKind::Models,
             "Available Models:\n- gemini-3-pro\n* claude-4.5-sonnet\n- gemini-3-pro\nbad thing\n"),
             ["gemini-3-pro", "claude-4.5-sonnet"]);
+        assert_eq!(parse_discovered_choices("agy", ManagedChoiceKind::Models,
+            "Fetching available models...\r\ngemini-4-neon-high\tGemini Neon (High)\r\nclaude-opus-5-5-low\tClaude Opus 5.5 (Low)\r\n"),
+            ["gemini-4-neon-high", "claude-opus-5-5-low"]);
         assert_eq!(
             parse_discovered_choices(
                 "agy",

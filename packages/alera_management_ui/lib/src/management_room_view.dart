@@ -28,6 +28,7 @@ import 'management_room_entry.dart';
 import 'management_room_files.dart';
 import 'management_room_message_menu.dart';
 import 'management_room_messages.dart';
+import 'management_room_peek.dart';
 import 'management_room_pins.dart';
 import 'management_room_place.dart';
 import 'management_room_relations.dart';
@@ -39,6 +40,7 @@ import 'management_send_button.dart';
 import 'management_suggestions.dart';
 import 'management_transcript_line.dart';
 import 'management_turn_status.dart';
+import 'management_worker_pill.dart';
 
 /// Someone to write to, or a project to write about. A new Agent has the ID of
 /// its profile, and one that is not in the chat yet that of its tab.
@@ -139,6 +141,7 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
   /// The recipient is an Agent that starts with this message.
   bool _starts = false;
   String? _startIn;
+  ManagementWorkerChoice _choice = (model: null, effort: null);
 
   /// The recipient is added to the chat with this message.
   ManagementRoomAgent? _join;
@@ -328,6 +331,7 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
     _replyTo = null;
     _starts = false;
     _startIn = null;
+    _choice = (model: null, effort: null);
     _join = null;
   }
 
@@ -388,6 +392,14 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
   ManagementRoomStartWorktree? get _startWorktree => _rooms.startWorktrees
       .where((worktree) => worktree.id == _startIn && !worktree.busy)
       .firstOrNull;
+
+  /// The Agent that starts, when something can be chosen for it.
+  ManagementRoomStartAgent? get _choosable => !_starts
+      ? null
+      : _rooms.agents
+            .where((agent) => agent.id == _target?.id)
+            .where((agent) => agent.choosesModel || agent.efforts.isNotEmpty)
+            .firstOrNull;
 
   void _changed() {
     if (!mounted) return;
@@ -517,7 +529,17 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
     }
     final target = offer.target;
     if (offer.project) return '';
-    if (offer.starts) return managementText(context, 'Start a New Agent');
+    if (offer.starts) {
+      final agent = _rooms.agents
+          .where((agent) => agent.id == target.id)
+          .firstOrNull;
+      return managementText(
+        context,
+        agent?.saved ?? false
+            ? 'Start a New Agent from Your Profile'
+            : 'Start a New Agent',
+      );
+    }
     if (target.bot) return 'Bot';
     final worker = _rooms.worker(target.id);
     return [
@@ -578,10 +600,17 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
     _focus.requestFocus();
   }
 
-  /// Whoever wrote it, or got it from the user. The lead takes the rest.
+  /// Whoever wrote it, or got it from the user. A result is answered to the
+  /// Bot that checks it, which tells the Agent. The lead takes the rest.
   ManagementRoomTarget? _replyTarget(ManagementRoomMessage message) {
     final id = message.author == ManagementRoomAuthor.user
         ? message.target?.id
+        : message.event == ManagementAssignmentState.reported
+        ? switch (_rooms.worker(message.assignmentId)) {
+            final worker? when !worker.ofUser && worker.botId.isNotEmpty =>
+              worker.botId,
+            _ => message.authorId,
+          }
         : message.authorId;
     return _rooms.targets.where((target) => target.id == id).firstOrNull ??
         _rooms.leadTarget;
@@ -611,6 +640,7 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
       target: _target,
       replyTo: _replyTo?.id,
       startIn: _starts ? _startIn : null,
+      choice: _choice,
       join: _join,
       attachments: _takesFiles ? _files.items : const [],
     );
@@ -678,6 +708,38 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
     }
     await _find(found);
   }
+
+  /// Shows a message above the chat, which stays where it is.
+  void _peek(String id) => unawaited(
+    showManagementRoomPeek(
+      context,
+      rooms: _rooms,
+      memory: widget.memory,
+      messageId: id,
+      canControl: widget.canControl,
+      canDecide: widget.canDecide,
+      touch: widget.touch,
+      localFiles: widget.localFiles ?? !widget.touch,
+      openWorker: widget.openWorker == null
+          ? null
+          : (item) => unawaited(_openWorker(item)),
+      onJump: (id) {
+        if (mounted) unawaited(_openLink(id));
+      },
+      // A message further up is answered in its place.
+      reply: (message) {
+        if (!widget.canControl || _rooms.message(message.id) == null) {
+          return null;
+        }
+        final target = _replyTarget(message);
+        return target == null
+            ? null
+            : () {
+                if (mounted) _reply(message, target);
+              };
+      },
+    ),
+  );
 
   /// Goes to a message, or shows it beside what belongs to it when it is not
   /// in what is shown.
@@ -753,7 +815,7 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
     ];
   }
 
-  /// Work that waits to be accepted. Each leads to its card.
+  /// Finished work that somebody still checks. Each leads to its card.
   List<ManagementRoomReport> _reports() => [
     for (final item in _rooms.reported)
       if (_rooms.reportOf(item) case final message?)
@@ -946,9 +1008,12 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
       accept:
           control &&
               report &&
+              // A report can be there before its work was read.
+              worker != null &&
+              worker.ofUser &&
               (widget.canDecide || _rooms.offers('accept')) &&
               state == ManagementAssignmentState.reported
-          ? () => unawaited(_rooms.accept(worker!))
+          ? () => unawaited(_rooms.accept(worker))
           : null,
       stop:
           control &&
@@ -1108,10 +1173,7 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
           ),
       ],
     );
-    final linked = ManagementMessageLinks(
-      onOpen: (id) => unawaited(_openLink(id)),
-      child: view,
-    );
+    final linked = ManagementMessageLinks(onOpen: _peek, child: view);
     if (!widget.touch) return linked;
     final onScreen =
         Visibility.of(context) && TickerMode.valuesOf(context).enabled;
@@ -1832,7 +1894,8 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
     final colors = theme.colorScheme;
     final target = _target;
     final name = target?.name ?? _rooms.leadName;
-    final twoLines = _leadAnswers && width < 480;
+    final starting = _choosable;
+    final twoLines = (_leadAnswers || starting != null) && width < 480;
     final attach = _attachButton(context);
     final stop = _stopLead;
     final about = [
@@ -1875,6 +1938,19 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
     ];
     // These give way, so the send button always stays in reach.
     final answers = [
+      if (starting != null)
+        Flexible(
+          child: ManagementWorkerPill(
+            agent: starting,
+            choice: _choice,
+            touch: widget.touch,
+            agentIcon: widget.agentIcon,
+            load: () => _rooms.client.roomAgentModels(starting.id),
+            onChosen: widget.canControl
+                ? (choice) => setState(() => _choice = choice)
+                : null,
+          ),
+        ),
       if (_leadAnswers)
         Flexible(
           flex: 3,

@@ -5,6 +5,7 @@ import 'package:alera/src/features/agent_profiles/domain/agent_descriptor_snapsh
 import 'package:alera/src/features/agent_status/domain/agent_status.dart';
 import 'package:alera/src/features/ai_assist/application/ai_assist_grok_prompt_home.dart';
 import 'package:alera/src/features/ai_assist/domain/ai_assist_settings.dart';
+import 'package:alera/src/features/ai_assist/domain/listed_model.dart';
 
 part 'grok_ai_assist.dart';
 part 'fx_ai_assist.dart';
@@ -54,8 +55,8 @@ class const AiAssistModel({
 
 AiAssistModel modelFromDiscovered(AiAssistDiscoveredModel model) {
   return AiAssistModel(
-    id: model.id,
-    label: model.label,
+    id: listedModelId(model.id),
+    label: listedModelName(model.id) ?? model.label,
     thinkingLevels: <AiThinkingLevel>[
       for (final level in model.thinkingLevels)
         AiThinkingLevel(id: level.id, label: level.label),
@@ -393,7 +394,7 @@ AiAssistModel modelForAgentType(
     return const AiAssistModel(id: 'custom', label: 'Custom');
   }
   final id = modelId?.trim().isNotEmpty == true
-      ? modelId!.trim()
+      ? listedModelId(modelId!)
       : spec.defaultModelId ?? '';
   if (id.isEmpty && spec.modelCanInherit) {
     return const AiAssistModel(id: '', label: 'Agent Default');
@@ -424,11 +425,18 @@ List<AiAssistModel> parseAgyModels(String stdout) {
         .where(
           (line) =>
               line.isNotEmpty &&
-              !line.toLowerCase().startsWith('available model'),
+              !RegExp(
+                r'^(?:fetching )?available model',
+                caseSensitive: false,
+              ).hasMatch(line),
         )
-        .map(
-          (line) => AiAssistModel(id: line, label: labelFromAgyModelId(line)),
-        )
+        .map((line) {
+          final id = listedModelId(line);
+          return AiAssistModel(
+            id: id,
+            label: listedModelName(line) ?? labelFromAgyModelId(id),
+          );
+        })
         .toList(growable: false),
   );
 }

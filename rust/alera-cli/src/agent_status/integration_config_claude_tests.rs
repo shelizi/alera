@@ -382,3 +382,24 @@ fn claude_user_hooks_install_refreshes_a_stale_script_path() {
     assert!(hooks.contains("/new/alera-runtime-agent-hook.sh"));
     assert!(!hooks.contains("/old/alera-runtime-agent-hook.sh"));
 }
+
+#[test]
+fn hooks_that_something_removed_are_noticed() {
+    let home = tempfile::tempdir().unwrap();
+    let missing = || user_hooks::claude_user_hooks_are_missing(home.path());
+    assert!(missing());
+    user_hooks::install_claude_user_hooks(home.path(), Path::new("/new/alera-runtime-agent-hook.sh")).unwrap();
+    assert!(!missing());
+    let path = home.path().join(".claude/settings.json");
+    let whole = std::fs::read_to_string(&path).unwrap();
+    let mut settings: Value = serde_json::from_str(&whole).unwrap();
+    settings["hooks"].as_object_mut().unwrap().remove("Stop");
+    std::fs::write(&path, settings.to_string()).unwrap();
+    assert!(missing());
+    // Not the business of Alera: it could only destroy such a file.
+    std::fs::write(&path, "{ broken").unwrap();
+    assert!(!missing());
+    std::fs::write(&path, whole).unwrap();
+    user_hooks::cleanup_claude_user_hooks(home.path()).unwrap();
+    assert!(missing());
+}

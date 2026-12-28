@@ -6,6 +6,11 @@ use serde_json::{Map, Value};
 
 #[path = "managed_agent_launch_args.rs"]
 mod managed_agent_launch_args;
+#[path = "managed_agent_launch_choices.rs"]
+mod managed_agent_launch_choices;
+pub use managed_agent_launch_choices::{
+    chooses_launch_model, launch_efforts, listed_model_id, valid_launch_model, with_launch_choices,
+};
 use managed_agent_launch_args::{
     bool_value, enum_value, push_enum, push_flag, push_non_negative_integer, push_positive_number,
     push_string, push_string_option, require_known_keys, string_value,
@@ -19,6 +24,20 @@ pub struct ManagedAgentLaunch {
 }
 
 impl ManagedAgentLaunch {
+    /// Tabs keep their launch, some with the name of the model behind its ID.
+    pub fn keep_only_model_ids(&mut self) {
+        let mut is_model = false;
+        for argument in &mut self.arguments {
+            if argument == "--" {
+                break;
+            }
+            if is_model {
+                *argument = listed_model_id(argument).to_owned();
+            }
+            is_model = argument == "--model";
+        }
+    }
+
     /// Apply standalone isolation to saved explicit v2 CLI snapshots.
     pub fn ensure_opencode2_isolation(&mut self) {
         let executable = self
@@ -53,7 +72,14 @@ fn push_model(
     arguments: &mut Vec<String>,
 ) -> Result<(), String> {
     match descriptor.model_override {
-        AgentModelOverride::Supported => push_string(values, "model", "--model", arguments),
+        AgentModelOverride::Supported => {
+            if let Some(model) = string_value(values, "model")?.map(listed_model_id) {
+                if !model.is_empty() {
+                    arguments.extend(["--model".to_string(), model.to_string()]);
+                }
+            }
+            Ok(())
+        }
         AgentModelOverride::ProfileOnly | AgentModelOverride::Unsupported => Ok(()),
     }
 }

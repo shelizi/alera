@@ -15,7 +15,7 @@ const MAX_TEXT: usize = 8000;
 
 pub(super) fn session_logs() -> Option<PathBuf> {
     let home = std::env::var_os("COPILOT_HOME").map(PathBuf::from);
-    let home = home.or_else(|| Some(dirs::home_dir()?.join(".copilot")))?;
+    let home = home.or_else(|| Some(crate::user_home::home_dir()?.join(".copilot")))?;
     Some(home.join("session-state"))
 }
 

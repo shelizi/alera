@@ -341,7 +341,7 @@ pub(super) async fn verified_history_launch_environment(
         }
     }
     let native_default_claude =
-        dirs::home_dir().and_then(|home| std::fs::canonicalize(home.join(".claude")).ok());
+        crate::user_home::home_dir().and_then(|home| std::fs::canonicalize(home.join(".claude")).ok());
     let variable = verified_history_launch_variable(
         &proof.provider,
         &proof.config_directory,

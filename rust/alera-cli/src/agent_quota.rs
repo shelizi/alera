@@ -528,7 +528,7 @@ async fn shell_environment_value(name: &str) -> Option<String> {
 }
 
 fn home_dir() -> Option<PathBuf> {
-    dirs::home_dir()
+    crate::user_home::home_dir()
 }
 
 fn now_millis() -> i64 {

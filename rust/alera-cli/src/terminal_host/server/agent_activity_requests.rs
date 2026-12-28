@@ -87,6 +87,17 @@ impl ServerActor {
         }
     }
 
+    /// The next Host reads from this whether the finished turn is the last one.
+    pub(super) async fn note_agent_turn(&self, handle: &str, open: bool) {
+        let Some(session) = self.sessions.get(handle) else {
+            return;
+        };
+        let store = &self.runtime_store;
+        if let Err(error) = store.mark_agent_turn_open(&session.tab_id, handle, open).await {
+            tracing::warn!(%error, "The turn of an Agent was not recorded");
+        }
+    }
+
     fn notice_agent_activity(&self, tabs: &[String]) {
         let changed = event("agentActivityChanged", json!({"tabIds":tabs}));
         self.broadcast_authenticated_local(changed.clone());

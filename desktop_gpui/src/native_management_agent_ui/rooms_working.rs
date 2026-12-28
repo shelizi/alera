@@ -133,7 +133,7 @@ impl NativeManagementPanel {
         if message.delivery.as_deref() == Some("answering") && message.problem.is_none() {
             return (Some(RoomBusy::default()), None);
         }
-        let page = &self.rooms.page;
+        let page = self.rooms.page_with(&message.id);
         let told = message.target.as_ref().filter(|target| !target.bot);
         let told = told
             .filter(|_| page.open_messages().contains(message.id.as_str()))
@@ -237,13 +237,26 @@ impl NativeManagementPanel {
 
     /// Everyone who works, above the composer, so a silent Agent does not look
     /// like one that got nothing. One line until it is opened, however many
-    /// there are. What waits to be accepted follows, and keeps the line there
+    /// there are. Finished work follows until it is checked, and keeps the line there
     /// when nobody works. Only the button of a row leaves the chat.
     pub(super) fn room_working(&self, cx: &mut Context<Self>) -> Option<gpui::Div> {
         let (busy, reports) = (self.room_busy(), self.room_reports());
         if busy.is_empty() && reports.is_empty() {
             return None;
         }
+        // Only work without a Bot is for the user to end.
+        let (own, checked): (Vec<_>, Vec<_>) =
+            reports.iter().cloned().partition(|(item, _)| item.of_user());
+        let tint = if own.is_empty() { MUTED } else { AGENT_DONE };
+        let finished = [
+            (
+                "Waiting for the Lead to Check",
+                "{count} Waiting for the Lead to Check",
+                checked,
+                MUTED,
+            ),
+            ("Not Marked as Done", "{count} Not Marked as Done", own, AGENT_DONE),
+        ];
         let open = self.rooms.working_open;
         let list = open.then(|| {
             let rows = busy.iter().enumerate();
@@ -254,13 +267,16 @@ impl NativeManagementPanel {
                 .overflow_y_scroll()
                 .children((!busy.is_empty() && !reports.is_empty()).then(|| self.list_heading("Working")))
                 .children(rows.collect::<Vec<_>>())
-                .children((!reports.is_empty()).then(|| self.list_heading("Not Accepted Yet")))
-                .children(reports.iter().map(|one| self.report_row(one, cx)).collect::<Vec<_>>())
+                .children(finished.iter().filter(|(_, _, some, _)| !some.is_empty()).map(|(label, _, some, _)| {
+                    let rows = some.iter().map(|one| self.report_row(one, cx));
+                    div().child(self.list_heading(label)).children(rows.collect::<Vec<_>>())
+                }).collect::<Vec<_>>())
         });
         let (mut text, mut marks) = (String::new(), Vec::new());
-        let waiting = (!reports.is_empty()).then(|| {
-            let count = reports.len().to_string();
-            (self.tf("{count} Not Accepted Yet", &[("count", &count)]), AGENT_DONE)
+        let waiting = finished.iter().filter(|(_, _, some, _)| !some.is_empty());
+        let waiting = waiting.map(|(_, words, some, color)| {
+            let count = some.len().to_string();
+            (self.tf(words, &[("count", &count)]), *color)
         });
         let summary = self.working_summary(&busy).into_iter().chain(waiting);
         for (part, color) in summary {
@@ -293,7 +309,7 @@ impl NativeManagementPanel {
             .cursor_pointer()
             .hover(|style| style.bg(rgb(ELEVATED)))
             .child(match busy.is_empty() {
-                true => icon(UiIcon::Checks, 14., AGENT_DONE).flex_shrink_0().into_any_element(),
+                true => icon(UiIcon::Checks, 14., tint).flex_shrink_0().into_any_element(),
                 false => self.busy_sign(waits),
             })
             .child(

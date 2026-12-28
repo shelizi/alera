@@ -446,6 +446,7 @@ pub(super) fn request_route_policy(request_type: &str) -> RequestRoutePolicy {
         | "mobile.management.ensureRoomLead"
         | "mobile.management.saveRoomLead"
         | "mobile.management.roomLeadOptions"
+        | "mobile.management.roomAgentModels"
         | "mobile.management.setRoomLeadOption"
         | "mobile.management.createBotSession"
         | "mobile.management.switchAgent"

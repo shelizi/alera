@@ -20,6 +20,12 @@ pwsh -File tool/development/switch_runtime_host.ps1 -NewBuild F:\builds\alera -A
 4. Closes the Alera windows, ends only the old Host process, and opens the new build. Alera's native window is reopened if it was open. Save open editor files first.
 5. Compares process ids and start times to confirm that every terminal and Bot conversation survived, asks the new Host which ones it has reconnected and names the others (Hosts before 1.3.1 reconnect a terminal a person opened only when its tab is opened), and restores the hook settings if the new Host removed Alera's hooks.
 
+## Agents That Were Idle
+
+A hook reports only changes, so a new Host first hears nothing from an Agent that waits at its prompt. It looks once for the process of the Agent below each reconnected shell and then for proof that its last turn ended: the end of the transcript of Claude Code or Codex, where a summary that Claude Code wrote while it waited does not count, or for every Agent the mark the last Host left with its finished turn. With both, the Agent takes messages and can be added to the group chat again, usually within seconds, and nobody is told of a new finished turn. An interrupted one is known again as interrupted, and messages to it follow the same rules as before the switch.
+
+An Agent that works, waits for an approval or cannot be examined stays unknown until it reports by itself. Messages to it wait and say so, also for work that was stopped, because only the shell may be left there. Hosts up to 1.11.0 leave no mark, so in the first switch from one of them only Claude Code and Codex are recognized. The test is `python tool/debug/test_runtime_host_idle_agents.py OLD_ALERA_EXE [NEW_ALERA_EXE]`, with builds that have the feature `isolated-host-conformance`.
+
 Update Runtime, Force Stop And Quit and `alera runtime stop` are graceful stops: they close every terminal and Bot. If the new Host does not start, the terminals are still running; opening Alera reconnects them.
 
 Switching to a build older than 1.8.0 ends the Bot conversations normally first, because that Host would start a second program for the same conversation. Each one continues with its next message. How Bots go on is described in [management-agent-acp.md](management-agent-acp.md) and tested by `python tool/debug/test_runtime_host_bot_recovery.py OLD_ALERA_EXE [NEW_ALERA_EXE]`.

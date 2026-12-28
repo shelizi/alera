@@ -11,6 +11,8 @@ use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet};
 
 const MAX_QUOTE: usize = 200;
+/// The message of the acceptance has all of it.
+const MAX_EVIDENCE: usize = 500;
 const MAX_BOARD: i64 = 100;
 /// Of a report on the board and of a pinned message.
 pub(super) const MAX_START: usize = 300;
@@ -82,6 +84,7 @@ impl ServerActor {
             false => store.attachment_reference_key().await.map_err(stored)?,
         };
         let changes = store.room_changes(&ids).await.map_err(stored)?;
+        let citations = self.citations_in(messages).await?;
         let recalls = store.room_recalls(&ids).await.map_err(stored)?;
         let holds = store.room_holds(Utc::now()).await.map_err(stored)?;
         let limits = store.bot_wake_notices().await.map_err(stored)?;
@@ -110,6 +113,9 @@ impl ServerActor {
                     let path = file["path"].as_str().unwrap_or_default();
                     file["remote"] = json!(readable.contains(path));
                 }
+            }
+            if let Some(cited) = citations.get(&message.id) {
+                value["citations"] = json!(cited);
             }
             if let Some(changes) = changes.get(&message.id) {
                 value["changes"] = json!(changes);
@@ -219,7 +225,9 @@ impl ServerActor {
             "canBeTold":self.can_reach(item),
             "canClose":self.can_close(item),"canReopen":self.can_reopen(closed),
             "updatedAt":item.updated_at,"reportedAt":item.reported_at,"endedAt":item.ended_at,
-            "lastError":item.last_error,"approval":null,"activity":self.worker_activity(item),
+            "lastError":item.last_error,"acceptedBy":item.accepted_by,
+            "acceptedEvidence":item.accepted_evidence.as_deref().map(|text| start_of(text, MAX_EVIDENCE)),
+            "approval":null,"activity":self.worker_activity(item),
             "cache":self.worker_cache(item)})
     }
 

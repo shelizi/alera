@@ -3,6 +3,7 @@
 use super::management_action_requests::action_error;
 use super::room_requests::{check_text, stored};
 use super::ServerActor;
+use crate::management_room_mcp::message_link;
 use crate::terminal_host::host_error::{HostError, HostResult};
 use alera_core::runtime::{
     BotAssignment, NewRoomMessage, RoomAuthor, RoomMessage, RoomQuestion, RoomTargetKind,
@@ -54,8 +55,10 @@ impl ServerActor {
             .map_err(stored)?;
         self.announce_question(&id).await;
         self.notice_room(None);
-        Ok(json!({"kind":"questionAsked","questionId":id,
-            "note":"The user sees the choices now. End your turn without repeating them. The answer arrives as the next message. What follows 'Other (typed by the user):' is in the user's own words."}))
+        Ok(
+            json!({"kind":"questionAsked","questionId":id,"link":message_link(&id),
+            "note":"The user sees the choices now. End your turn without repeating them. The answer arrives as the next message. What follows 'Other (typed by the user):' is in the user's own words."}),
+        )
     }
 
     pub(super) async fn answer_room_question(

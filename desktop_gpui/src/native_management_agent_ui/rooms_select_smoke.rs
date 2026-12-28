@@ -138,7 +138,8 @@ fn copies(
     failures
 }
 
-/// A click on the words of a link goes to its message, marking them does not.
+/// A click on the words of a link shows its message above the chat, marking
+/// them does not.
 fn link_opens(
     page: &Entity<NativeManagementPanel>,
     window: &mut Window,
@@ -157,7 +158,9 @@ fn link_opens(
             window.dispatch_event(event, cx);
             draw(window, cx);
         }
-        page.update(cx, |panel, _| panel.rooms.marked.take())
+        page.update(cx, |panel, _| {
+            panel.rooms.peek.take().map(|peek| peek.id().to_owned())
+        })
     };
     let dragged = goes(point(start.x + px(12.), start.y), cx);
     let clicked = goes(start, cx);
@@ -189,7 +192,7 @@ fn select_step(
         3 => {
             failures = copies("dock", page, window, cx);
             if !link_opens(page, window, cx) {
-                failures.push("a link does not lead to its message");
+                failures.push("a link does not show its message");
             }
         }
         4 => {

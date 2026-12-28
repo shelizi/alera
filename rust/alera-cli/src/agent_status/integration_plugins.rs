@@ -87,7 +87,7 @@ fn read_managed_plugin(path: &Path) -> anyhow::Result<Option<String>> {
 }
 
 fn home_dir() -> anyhow::Result<PathBuf> {
-    dirs::home_dir().ok_or_else(|| anyhow::anyhow!("Could not resolve the user home directory."))
+    crate::user_home::home_dir().ok_or_else(|| anyhow::anyhow!("Could not resolve the user home directory."))
 }
 
 fn env_path(key: &str) -> Option<PathBuf> {

@@ -58,8 +58,6 @@ pub(super) struct ChatState {
     pub all_changes: HashSet<String>,
     /// Workers whose whole report is shown.
     pub open_reports: HashSet<String>,
-    /// Why the result of a worker was not accepted.
-    pub not_accepted: HashMap<String, String>,
     /// Finished actions that show what was asked for.
     pub open_actions: HashSet<String>,
     pub tasks_open: bool,

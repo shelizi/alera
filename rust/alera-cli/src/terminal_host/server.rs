@@ -56,8 +56,10 @@ mod agent_context_copilot;
 mod agent_history_resume;
 mod agent_history_transcript;
 mod agent_hook_events;
+mod agent_hook_watch;
 mod agent_hook_settings;
 mod agent_identity_probe;
+mod agent_models;
 mod claude_interrupt;
 mod agent_profile_catalog_requests;
 mod agent_profile_launch_requests;
@@ -171,6 +173,9 @@ mod bot_wake_limit;
 mod bot_wake_limit_tests;
 mod bot_wake_message;
 mod bot_wake_queue;
+mod room_citations;
+#[cfg(test)]
+mod room_citations_tests;
 mod room_commands;
 #[cfg(test)]
 mod room_commands_tests;
@@ -397,10 +402,12 @@ mod wire_fixture_tests_requests;
 mod wire_fixture_tests_requests_workspace;
 #[cfg(test)]
 mod wire_fixture_tests_stream;
+mod reconnected_agents;
 mod resumed_agent_ready;
 mod background_agent_opening;
 mod vibe_title_interrupt;
 mod workbench_view_prefs_requests;
+mod worker_choices;
 mod workspace_activity_requests;
 mod workspace_artifact_requests;
 #[cfg(test)]
@@ -416,6 +423,8 @@ mod workspace_sidebar_requests_tests;
 mod workspace_tab_requests;
 
 pub(crate) use disconnect_reason::DisconnectReason;
+#[cfg(test)]
+pub(crate) use management_mobile_requests::mobile_fields as mobile_management_fields;
 pub(crate) use request_route_policy::MobilePromptFileOperation;
 pub(crate) use request_route_policy::MobilePromptImageOperation;
 pub(crate) use request_route_policy::MobileWorkspaceFileOperation;
@@ -633,6 +642,8 @@ impl ServerActor {
             ServerCommand::HeldAgentMessage { client_id, request_id, payload, until } => {
                 self.send_or_hold_agent_message(client_id, request_id, payload, until).await;
             }
+            ServerCommand::ReconnectedAgents(found) => self.restore_idle_agents(found).await,
+            ServerCommand::HeldWorkerStart(held) => self.finish_held_worker_start(held).await,
             ServerCommand::AgentChangesCounted { client_id, request_id, closing, changes } => {
                 self.finish_closing(client_id, request_id, closing, changes).await;
             }
@@ -942,6 +953,7 @@ impl ServerActor {
             ServerCommand::AgentIdentityProbeReady { observed } => {
                 self.handle_agent_identity_probe_ready(observed);
                 self.report_resumed_agents().await;
+                self.look_at_reconnected_agents().await;
             }
             ServerCommand::AutomationTick { completed } => {
                 self.handle_automation_tick().await;

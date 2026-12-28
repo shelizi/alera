@@ -151,6 +151,7 @@ class _ManagementRoomRelationsState extends State<ManagementRoomRelations> {
                     onTap: () => widget.onOpen(message),
                     body: ManagementMarkdown(
                       source: managementHostWords(context, message.text.trim()),
+                      citations: message.citations,
                       mouseOnly: widget.touch,
                     ),
                   ),

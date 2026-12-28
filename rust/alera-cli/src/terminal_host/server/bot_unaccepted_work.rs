@@ -3,10 +3,12 @@
 use super::bot_wake_message::line;
 use super::bot_work_requests::stored;
 use super::ServerActor;
+use crate::management_room_mcp::message_link;
 use crate::terminal_host::host_error::HostResult;
 use alera_core::runtime::BotAssignment;
 use chrono::{DateTime, Duration, Utc};
 use serde_json::{json, Value};
+use std::collections::HashMap;
 
 /// Without any other news for the Bot.
 const REMIND_AFTER: Duration = Duration::minutes(30);
@@ -27,17 +29,24 @@ pub(super) fn reported_ago(item: &BotAssignment, now: DateTime<Utc>) -> String {
 }
 
 /// The end of a notice about other work. Empty without such reports.
-pub(super) fn also_unaccepted(open: &[BotAssignment], now: DateTime<Utc>) -> String {
+pub(super) fn also_unaccepted(
+    open: &[BotAssignment],
+    messages: &HashMap<String, String>,
+    now: DateTime<Utc>,
+) -> String {
     if open.is_empty() {
         return String::new();
     }
     let mut text = format!("\nAlso reported and not accepted yet: {}\n", open.len());
     for item in open.iter().take(MAX_NAMED) {
+        let link = messages.get(&item.id);
+        let link = link.map(|id| format!(", Link: {}", message_link(id)));
         text.push_str(&format!(
-            "- {} ({}), reported {}\n",
+            "- {} ({}), reported {}{}\n",
             line(&item.title),
             item.id,
-            reported_ago(item, now)
+            reported_ago(item, now),
+            link.unwrap_or_default()
         ));
     }
     if open.len() > MAX_NAMED {
@@ -115,7 +124,8 @@ mod tests {
     async fn a_notice_ends_with_the_oldest_other_reports() {
         let (_fixture, item) = reported().await;
         let now = item.reported_at.unwrap() + Duration::hours(3);
-        assert_eq!(also_unaccepted(&[], now), "");
+        let links = HashMap::from([("id-1".to_owned(), "m".to_owned())]);
+        assert_eq!(also_unaccepted(&[], &links, now), "");
         let open: Vec<_> = (0..7)
             .map(|n| BotAssignment {
                 id: format!("id-{n}"),
@@ -123,12 +133,13 @@ mod tests {
                 ..item.clone()
             })
             .collect();
-        let text = also_unaccepted(&open, now);
+        let text = also_unaccepted(&open, &links, now);
         assert!(text.contains("not accepted yet: 7\n"), "{text}");
         assert!(text.contains("- Work 0Status: accepted (id-0), reported 3 hours ago\n"), "{text}");
+        assert!(text.contains("(id-1), reported 3 hours ago, Link: alera-message:m\n"), "{text}");
         assert!(text.contains("id-4") && !text.contains("id-5"), "{text}");
         assert!(text.contains("alera.list_assignments"));
-        assert!(!also_unaccepted(&open[..5], now).contains("alera.list_assignments"));
+        assert!(!also_unaccepted(&open[..5], &links, now).contains("alera.list_assignments"));
 
         let update = Update {
             assignment: item,
@@ -137,6 +148,7 @@ mod tests {
             continues: None,
             from_user: Vec::new(),
             project: "Project".into(),
+            link: None,
         };
         let (message, used) = compose(&[update], &text);
         assert_eq!(used, 1);

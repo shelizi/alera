@@ -80,7 +80,7 @@ impl NativeManagementPanel {
             return;
         }
         diffs.known.remove(&id);
-        let message = self.rooms.page.message(row);
+        let message = self.rooms.page_with(row).message(row);
         let files = message.and_then(|message| message.changes.as_ref());
         let files = files.map_or(&[][..], |changes| &changes.files);
         let Some(change) = files.iter().find(|file| file.path == path).cloned() else {

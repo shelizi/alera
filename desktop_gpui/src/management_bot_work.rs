@@ -58,7 +58,7 @@ impl AssignmentState {
             Self::Preparing => "Starting",
             Self::Running => "Working",
             Self::NeedsInput => "Needs an Answer",
-            Self::Reported => "Reported, Not Checked",
+            Self::Reported => "Reported",
             Self::Accepted => "Accepted",
             Self::Failed => "Did Not Start",
             Self::Stopped => "Stopped",
@@ -67,6 +67,10 @@ impl AssignmentState {
         }
     }
 }
+
+/// The evidence of work the user ends, which tells it from what was accepted
+/// before the button had this name.
+pub const MARKED_DONE: &str = "Marked as done by the user in Alera.";
 
 pub const BOARD_COLUMNS: [&str; 4] = ["Queued", "In Progress", "To Check", "Done"];
 
@@ -94,6 +98,11 @@ pub struct Assignment {
     pub id: String,
     pub title: String,
     pub state: AssignmentState,
+    /// The Bot that is responsible for it, and checks the result.
+    pub bot_id: String,
+    pub accepted_by_bot: bool,
+    /// What was checked.
+    pub evidence: String,
     pub chat_id: String,
     pub project_id: String,
     pub workspace_id: String,
@@ -151,10 +160,34 @@ impl Assignment {
     }
 
     pub fn label(&self) -> &'static str {
-        if self.state == AssignmentState::Reported && self.continues.is_some() {
-            return "New Progress After Acceptance";
+        match (self.state, self.of_user(), self.continues.is_some()) {
+            (AssignmentState::Reported, true, true) => "New Progress After Acceptance",
+            (AssignmentState::Reported, true, false) => "Not Marked as Done",
+            (AssignmentState::Reported, false, true) => {
+                "New Progress, Waiting for the Lead to Check"
+            }
+            (AssignmentState::Reported, false, false) => "Waiting for the Lead to Check",
+            (AssignmentState::Accepted, ..) if self.accepted_by_bot => "Accepted by the Lead",
+            (AssignmentState::Accepted, ..) if self.evidence == MARKED_DONE => "Marked as Done",
+            _ => self.state.label(),
         }
-        self.state.label()
+    }
+
+    /// Whether the user started or added it without a Bot, so nobody else ends
+    /// it.
+    pub fn of_user(&self) -> bool {
+        self.bot_id == "user"
+    }
+
+    /// Its Bot has it now, so the user has nothing to do.
+    pub fn is_checked_by_bot(&self) -> bool {
+        self.state == AssignmentState::Reported && !self.of_user()
+    }
+
+    /// What the lead checked before it accepted this.
+    pub fn checked(&self) -> Option<&str> {
+        let checked = self.state == AssignmentState::Accepted && self.accepted_by_bot;
+        Some(self.evidence.as_str()).filter(|text| checked && !text.is_empty())
     }
 
     pub fn waits(&self) -> bool {
@@ -174,6 +207,9 @@ impl Assignment {
             id: known("id")?,
             title: text("title"),
             state: AssignmentState::read(&value["state"]),
+            bot_id: text("botId"),
+            accepted_by_bot: value["acceptedBy"] == "bot",
+            evidence: text("acceptedEvidence").trim().to_owned(),
             chat_id: text("chatId"),
             project_id: text("projectId"),
             workspace_id: text("workspaceId"),
@@ -356,7 +392,36 @@ fn management_room_work_has_a_place_on_the_board() {
     assert_eq!(asked.approval.unwrap().detail, "cargo test");
     assert!(read("needsInput", json!({})).waits());
     let later = json!({"continues":"b"});
-    assert_eq!(read("reported", later.clone()).label(), "New Progress After Acceptance");
+    assert_eq!(
+        read("reported", later.clone()).label(),
+        "New Progress, Waiting for the Lead to Check"
+    );
+    let of = |state: &str, bot: &str, by: Value, evidence: &str| {
+        Assignment::read(&json!({"id":"a","state":state,"botId":bot,"acceptedBy":by,
+            "acceptedEvidence":evidence}))
+        .unwrap()
+    };
+    let label = |item: Assignment| (item.label(), item.checked().map(str::to_owned));
+    assert_eq!(
+        label(of("reported", "bot", Value::Null, "")),
+        ("Waiting for the Lead to Check", None)
+    );
+    assert_eq!(
+        label(of("reported", "user", Value::Null, "")),
+        ("Not Marked as Done", None)
+    );
+    assert_eq!(
+        label(of("accepted", "bot", json!("bot"), "Ran the tests")),
+        ("Accepted by the Lead", Some("Ran the tests".into()))
+    );
+    // What the user accepted before the button had another name stays.
+    let before = "Accepted by the user in Alera.";
+    assert_eq!(label(of("accepted", "bot", json!("user"), before)), ("Accepted", None));
+    assert_eq!(label(of("accepted", "user", json!("user"), before)), ("Accepted", None));
+    assert_eq!(
+        label(of("accepted", "user", json!("user"), MARKED_DONE)),
+        ("Marked as Done", None)
+    );
     assert_eq!(read("accepted", later).label(), "Accepted");
     let working = json!({"activity":{"state":"working"}});
     assert!(!read("needsInput", working).waits());

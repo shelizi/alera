@@ -5,6 +5,7 @@ use gpui::FocusHandle;
 
 const WIDTH: f32 = 560.;
 const QUESTION_WIDTH: f32 = 420.;
+const PEEK_WIDTH: f32 = 680.;
 /// Title, buttons and the space around the dialog.
 const FRAME_HEIGHT: f32 = 220.;
 
@@ -130,7 +131,8 @@ impl NativeManagementPanel {
 
     pub(in crate::native_management_agent_ui) fn bot_form_open(&self) -> bool {
         let bots = &self.bots;
-        self.rooms.checks.is_some()
+        self.rooms.peek.is_some()
+            || self.rooms.checks.is_some()
             || self.rooms.lead_form.is_some()
             || bots.confirm.is_some()
             || bots.editor.is_some()
@@ -143,6 +145,9 @@ impl NativeManagementPanel {
     }
 
     fn bot_form_width(&self) -> f32 {
+        if self.peek_on_top() {
+            return PEEK_WIDTH;
+        }
         let room = self.rooms.checks.is_some() || self.rooms.lead_form.is_some();
         if !room && self.bots.confirm.is_some() {
             QUESTION_WIDTH
@@ -153,7 +158,7 @@ impl NativeManagementPanel {
 
     fn bot_form_field(&self) -> Option<Entity<QuickOpenInput>> {
         let bots = &self.bots;
-        if self.rooms.checks.is_some() {
+        if self.rooms.checks.is_some() || self.peek_on_top() {
             return None;
         }
         if let Some(form) = &self.rooms.lead_form {
@@ -169,7 +174,7 @@ impl NativeManagementPanel {
 
     /// Looking up what can be chosen may be abandoned, a change may not.
     fn bot_form_locked(&self) -> bool {
-        if self.rooms.checks.is_some() {
+        if self.rooms.checks.is_some() || self.peek_on_top() {
             return false;
         }
         if self.rooms.lead_form.is_some() {
@@ -194,6 +199,9 @@ impl NativeManagementPanel {
         if self.bot_form_locked() {
             return;
         }
+        if self.peek_on_top() {
+            return self.close_peek(cx);
+        }
         if self.rooms.checks.is_some() {
             return self.close_checks(cx);
         }
@@ -210,6 +218,9 @@ impl NativeManagementPanel {
     fn bot_form_title(&self) -> String {
         let t = |source| bot_text(self.locale, source);
         let bots = &self.bots;
+        if self.peek_on_top() {
+            return self.peek_title();
+        }
         if self.rooms.checks.is_some() {
             return self.t("Automatic Checks");
         }
@@ -257,6 +268,9 @@ impl NativeManagementPanel {
         let row = div().flex().justify_end().gap_2();
         let cancel = bot_button("bots-form-cancel", t("Cancel"), self.bot_form_locked())
             .on_click(cx.listener(|view, _, _, cx| view.dismiss_bot_form(cx)));
+        if self.peek_on_top() {
+            return self.peek_buttons(row, cx);
+        }
         if self.rooms.checks.is_some() {
             let close = bot_button("management-checks-close", self.t("Close"), false).primary();
             return Some(row.child(close.on_click(cx.listener(|view, _, _, cx| {
@@ -326,7 +340,9 @@ impl NativeManagementPanel {
     fn render_bot_form(&self, height: f32, cx: &mut Context<Self>) -> gpui::Div {
         let bots = &self.bots;
         let locked = bots.busy || !bots.ready || !self.current_bots_owner();
-        let content = if let Some(form) = &self.rooms.checks {
+        let content = if self.peek_on_top() {
+            self.peek_view(cx)
+        } else if let Some(form) = &self.rooms.checks {
             self.checks_view(form, cx).into_any_element()
         } else if let Some(form) = &self.rooms.lead_form {
             self.lead_form_view(form, cx).into_any_element()
@@ -349,7 +365,12 @@ impl NativeManagementPanel {
         } else {
             self.render_bot_templates(cx).into_any_element()
         };
-        let error = if self.rooms.checks.is_some() || self.rooms.lead_form.is_some() {
+        let error = if self.peek_on_top() {
+            self.rooms.error.map(|error| match &self.rooms.reason {
+                Some((of, reason)) if *of == error => self.t(reason),
+                _ => self.t(error),
+            })
+        } else if self.rooms.checks.is_some() || self.rooms.lead_form.is_some() {
             self.rooms.error.map(|error| self.t(error))
         } else {
             bots.error.map(|error| bot_text(self.locale, error))

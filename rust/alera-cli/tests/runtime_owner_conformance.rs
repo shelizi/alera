@@ -1,9 +1,11 @@
+mod agent_integration_home_isolation;
+
+use agent_integration_home_isolation::alera_command;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::{Arc, Barrier};
 use std::time::{Duration, Instant};
 
-use alera_core::child_process::windowless_command;
 use serde_json::Value;
 
 struct HostGuard(Option<Child>);
@@ -33,7 +35,7 @@ impl Drop for HostGuard {
 }
 
 fn host_command(runtime_dir: &Path, control_path: &Path, token: &str) -> Command {
-    let mut command = windowless_command(env!("CARGO_BIN_EXE_alera"));
+    let mut command = alera_command();
     command.args([
         "runtime-host",
         "--runtime-dir",
@@ -272,7 +274,7 @@ fn client_start_fails_safely_when_live_control_metadata_is_incompatible() {
     std::fs::write(&control_path, &incompatible).unwrap();
     let owner_before = std::fs::read(runtime_dir.join("runtime-owner.json")).unwrap();
 
-    let output = windowless_command(env!("CARGO_BIN_EXE_alera"))
+    let output = alera_command()
         .args([
             "runtime",
             "--runtime-dir",
@@ -349,7 +351,7 @@ fn runtime_status_preserves_legacy_state_until_the_owner_restarts() {
         store
     });
 
-    let output = windowless_command(env!("CARGO_BIN_EXE_alera"))
+    let output = alera_command()
         .args([
             "runtime",
             "--runtime-dir",

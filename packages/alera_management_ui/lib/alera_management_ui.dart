@@ -35,6 +35,7 @@ import 'src/management_queue_cards.dart';
 import 'src/management_room_entrance.dart';
 import 'src/management_recall.dart';
 import 'src/management_room_view.dart';
+import 'src/management_room_peek.dart';
 import 'src/management_rooms_controller.dart';
 import 'src/management_send_button.dart';
 import 'src/management_suggestions.dart';
@@ -2992,6 +2993,14 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
         SelectableText(
           '${targetDetails['profileName']} · ${targetDetails['provider']}',
         ),
+        if (targetDetails['model'] case final String model)
+          SelectableText(
+            managementText(context, 'Model: {name}', {'name': model}),
+          ),
+        if (targetDetails['effort'] case final String effort)
+          SelectableText(
+            managementText(context, 'Thinking level: {name}', {'name': effort}),
+          ),
         const ManagementText('Task (sent once):'),
         SelectableText(action['text'] as String),
         const ManagementText(
@@ -3745,18 +3754,11 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
                 ? _remember(_openReports, item.id)
                 : _openReports.remove(item.id);
           }),
-          touch: _mobile,
-          accepting: _work!.isAccepting(item.id),
-          notAccepted: _work!.notAccepted(item.id),
           actions: (
             open: widget.platform.openWorker == null || item.tabId == null
                 ? null
                 : () => unawaited(_openWorker(item)),
             reply: _canControl ? () => _replyAbout(item) : null,
-            accept:
-                _canControl && item.state == ManagementAssignmentState.reported
-                ? () => unawaited(_work!.accept(item))
-                : null,
             stop: _canControl && item.state.active
                 ? () => unawaited(_work!.stop(item))
                 : null,
@@ -4289,9 +4291,34 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
     };
   }
 
+  /// Shows it above the chat. A phone follows no group chat here, so it reads
+  /// the message by itself.
+  Future<void> _peekRoomMessage(String id, ValueChanged<String> jump) async {
+    final own = _rooms == null
+        ? ManagementRoomsController(widget.client, const Stream.empty())
+        : null;
+    final open = widget.platform.openWorker;
+    await showManagementRoomPeek(
+      context,
+      rooms: _rooms ?? own!,
+      memory: _memory,
+      messageId: id,
+      canControl: _canControl,
+      canDecide: !_mobile,
+      touch: _touch,
+      localFiles: !_mobile,
+      openWorker: open == null ? null : (item) => unawaited(open(item)),
+      onJump: jump,
+    );
+    own?.dispose();
+  }
+
   Widget _conversation({bool inlineSessionSelector = false}) =>
       ManagementMessageLinks(
-        onOpen: _openRoomMessage,
+        onOpen: switch (_openRoomMessage) {
+          final jump? => (id) => unawaited(_peekRoomMessage(id, jump)),
+          null => null,
+        },
         child: _chat(inlineSessionSelector: inlineSessionSelector),
       );
 

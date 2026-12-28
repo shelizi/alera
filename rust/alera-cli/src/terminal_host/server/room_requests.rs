@@ -410,11 +410,17 @@ impl ServerActor {
                 .room_message(reply)
                 .await
                 .map_err(stored)?;
+            let reported = answered
+                .as_ref()
+                .is_some_and(|message| message.event == Some(BotAssignmentState::Reported));
             let author = answered.and_then(|message| Some((message.author, message.author_id?)));
             match author {
                 Some((RoomAuthor::Bot, id)) => return Ok(Some((RoomTargetKind::Bot, id))),
                 Some((RoomAuthor::Worker, id)) => {
-                    return Ok(Some((RoomTargetKind::Assignment, id)))
+                    return Ok(Some(match reported {
+                        true => self.checker_of(id).await?,
+                        false => (RoomTargetKind::Assignment, id),
+                    }))
                 }
                 _ => {}
             }
@@ -429,6 +435,19 @@ impl ServerActor {
             .bot(&lead)
             .is_some_and(|bot| !bot.archived);
         Ok(active.then_some((RoomTargetKind::Bot, lead)))
+    }
+
+    /// Who hears that a result is wrong: the Bot that checks it, or the Agent
+    /// itself when the work has no Bot.
+    async fn checker_of(&self, id: String) -> HostResult<(RoomTargetKind, String)> {
+        let item = self.runtime_store.bot_assignment(&id).await;
+        let bots = self.bots().await?;
+        Ok(match item.map_err(stored)? {
+            Some(item) if bots.bot(&item.bot_id).is_some_and(|bot| !bot.archived) => {
+                (RoomTargetKind::Bot, item.bot_id)
+            }
+            _ => (RoomTargetKind::Assignment, id),
+        })
     }
 
     pub(super) async fn room_target(

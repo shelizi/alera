@@ -1,6 +1,7 @@
 //! What a Bot sent to its workers, and how far each requirement is.
 use super::room_requests::stored;
 use super::ServerActor;
+use crate::management_room_mcp::message_link;
 use crate::management_work_mcp::WorkRequest;
 use crate::terminal_host::host_error::{HostError, HostResult};
 use alera_core::runtime::{BotRequirement, RoomAuthor, RoomDelivery, RoomMessage, RoomTargetKind};
@@ -16,7 +17,7 @@ fn shown(text: &str) -> String {
 }
 
 fn sent(message: &RoomMessage) -> Value {
-    json!({"messageId":message.id,"assignmentId":message.target.as_ref().map(|target| &target.id),
+    json!({"messageId":message.id,"link":message_link(&message.id),"assignmentId":message.target.as_ref().map(|target| &target.id),
         "worker":message.target.as_ref().map(|target| &target.name),
         "text":shown(&message.text),"deliveryStatus":message.delivery,
         "reason":message.problem,"createdAt":message.created_at})
@@ -112,7 +113,10 @@ impl ServerActor {
                 )
             }
             WorkRequest::SearchRoom(lookup) => self.search_room_for_bot(generation, lookup).await,
-            WorkRequest::Changes { .. } | WorkRequest::CloseAgent { .. } | WorkRequest::Health => {
+            WorkRequest::Changes { .. }
+            | WorkRequest::CloseAgent { .. }
+            | WorkRequest::AgentModels { .. }
+            | WorkRequest::Health => {
                 Err(HostError::state(
                     "This tool requires a deferred request with an explicit request ID.",
                 ))

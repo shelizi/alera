@@ -59,6 +59,9 @@ pub(crate) fn valid_native_execution_workspace(payload: &serde_json::Value) -> b
         .is_some_and(|key| !key.is_empty() && key.len() <= 128
             && key.bytes().all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_')))
 }
+#[cfg(test)]
+pub(crate) use server::mobile_management_fields;
+
 /// A workspace count or an opt-in exact saved-link verification. Both
 /// are App-only reads; tab and session must be supplied together.
 pub(crate) fn native_terminal_claim_query(

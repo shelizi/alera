@@ -1,4 +1,5 @@
 //! The group chat, as the Host reports it. A project only filters it.
+use crate::management_citations::{Citation, CitationState};
 use crate::management_room_agents::RoomAgent;
 use crate::management_cache::{Cache, KeepWarm};
 use crate::management_bot_work::{Assignment, AssignmentState};
@@ -226,6 +227,8 @@ pub struct RoomMessage {
     pub wakes: Option<(u64, u64)>,
     /// The worktree and tab of a Terminal it offers to open.
     pub terminal: Option<(String, String)>,
+    /// The messages it refers to with links.
+    pub citations: Vec<Citation>,
 }
 
 /// How far taking back a message came.
@@ -338,6 +341,22 @@ impl RoomQuestions {
     }
 }
 
+fn citation(value: &Value) -> Option<Citation> {
+    let said = [known(value, "authorName"), known(value, "text")];
+    let said = said.into_iter().flatten().collect::<Vec<_>>().join(": ");
+    Some(Citation {
+        id: known(value, "messageId")?,
+        state: match value["state"].as_str() {
+            Some("asks") => Some(CitationState::Asks),
+            Some("reported") => Some(CitationState::Reported),
+            Some("checking") => Some(CitationState::Checking),
+            Some("gone") => Some(CitationState::Gone),
+            _ => None,
+        },
+        said: said.lines().next().unwrap_or_default().to_owned(),
+    })
+}
+
 fn wakes(message: &Value) -> Option<(u64, u64)> {
     let wakes = &message["wakes"];
     Some((wakes["used"].as_u64()?, wakes["limit"].as_u64()?))
@@ -390,6 +409,12 @@ impl RoomMessage {
             terminal: known(&value["opensTerminal"], "workspaceId")
                 .zip(known(&value["opensTerminal"], "tabId")),
             held: value["heldUntil"].is_string(),
+            citations: value["citations"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(citation)
+                .collect(),
             taken_back: value["recall"].as_str().map(|state| match state {
                 "delivered" => TakenBack::Delivered,
                 "failed" => TakenBack::Failed,
@@ -459,9 +484,64 @@ pub fn read_rooms(value: &Value) -> Option<Vec<Room>> {
 /// Agents that can start, and where. An older Host offers none.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct RoomStart {
-    /// ID and name of the Agent profiles.
-    pub agents: Vec<(String, String)>,
+    pub agents: Vec<StartAgent>,
     pub worktrees: Vec<StartWorktree>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct StartAgent {
+    pub id: String,
+    pub name: String,
+    pub agent_type: String,
+    /// The user made this profile. Otherwise it is the plain Agent.
+    pub saved: bool,
+    /// An older Host takes neither a model nor a thinking level.
+    pub chooses_model: bool,
+    pub efforts: Vec<String>,
+}
+
+/// What a new Agent starts with instead of what its profile says.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct WorkerChoice {
+    pub model: Option<String>,
+    pub effort: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct AgentModel {
+    pub id: String,
+    pub name: String,
+    /// None when the Agent does not tell which levels the model takes.
+    pub efforts: Option<Vec<String>>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct AgentModels {
+    pub models: Vec<AgentModel>,
+    /// Otherwise the Agent may have more.
+    pub complete: bool,
+}
+
+fn texts(value: &Value) -> Option<Vec<String>> {
+    let texts = value.as_array()?.iter();
+    Some(texts.filter_map(|text| text.as_str().map(str::to_owned)).collect())
+}
+
+impl AgentModels {
+    pub fn read(value: &Value) -> Option<Self> {
+        let model = |item: &Value| {
+            let id = known(item, "id")?;
+            Some(AgentModel {
+                name: known(item, "name").unwrap_or_else(|| id.clone()),
+                efforts: texts(&item["efforts"]),
+                id,
+            })
+        };
+        Some(Self {
+            models: value["models"].as_array()?.iter().filter_map(model).collect(),
+            complete: value["complete"] == true,
+        })
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -478,7 +558,16 @@ impl RoomStart {
         let items = |key: &str| value[key].as_array().into_iter().flatten();
         Self {
             agents: items("agents")
-                .filter_map(|item| Some((known(item, "id")?, known(item, "name")?)))
+                .filter_map(|item| {
+                    Some(StartAgent {
+                        id: known(item, "id")?,
+                        name: known(item, "name")?,
+                        agent_type: known(item, "agentType").unwrap_or_default(),
+                        saved: item["saved"] == true,
+                        chooses_model: item["choosesModel"] == true,
+                        efforts: texts(&item["efforts"]).unwrap_or_default(),
+                    })
+                })
                 .collect(),
             worktrees: items("workspaces")
                 .filter_map(|item| {
@@ -625,8 +714,12 @@ impl RoomPage {
     /// Whether this is what its worker reported last. Only this can be
     /// accepted, and only this tells whether it was.
     pub fn is_last_report(&self, message: &RoomMessage) -> bool {
-        let last = message.assignment_id.as_ref().and_then(|id| self.last_report(id));
-        last == Some(message.id.as_str())
+        let Some(id) = &message.assignment_id else {
+            return false;
+        };
+        // The last one may not be on this page.
+        let known = self.workers.get(id).and_then(|worker| worker.report_message.as_deref());
+        known.or_else(|| self.last_report(id)) == Some(message.id.as_str())
     }
 
     fn last_report(&self, worker: &str) -> Option<&str> {
@@ -652,12 +745,16 @@ impl RoomPage {
     ) -> Option<(&'static str, Option<AssignmentState>)> {
         use AssignmentState as State;
         let event = message.event?;
+        let known = message.assignment_id.as_ref().and_then(|id| self.workers.get(id));
+        if event == State::Accepted {
+            let label = known.filter(|worker| worker.state == event).map(Assignment::label);
+            return Some((label.or(message.event_label())?, Some(event)));
+        }
         if event != State::Reported {
             return Some((message.event_label()?, Some(event)));
         }
-        let worker = message.assignment_id.as_ref();
-        let worker = worker.filter(|_| self.is_last_report(message));
-        match worker.and_then(|id| self.workers.get(id)) {
+        match known.filter(|_| self.is_last_report(message)) {
+            Some(worker) if worker.is_checked_by_bot() => Some((worker.label(), None)),
             Some(worker) if matches!(worker.state, State::Reported | State::Accepted) => {
                 Some((worker.label(), Some(worker.state)))
             }
@@ -694,6 +791,7 @@ pub struct RoomDraft {
     pub target: Option<RoomTarget>,
     /// The target is an Agent profile that starts in this worktree.
     pub start_in: Option<String>,
+    pub choice: WorkerChoice,
     /// The target is an Agent that is added to the chat before it is told.
     pub join: Option<RoomAgent>,
     pub attachments: Vec<ManagementAttachment>,
@@ -728,6 +826,7 @@ impl RoomDraft {
             taken_back: None,
             wakes: None,
             terminal: None,
+            citations: Vec::new(),
         }
     }
 
@@ -754,8 +853,14 @@ impl RoomDraft {
 
     fn words(&self) -> Value {
         if let (Some(worktree), Some(agent)) = (&self.start_in, &self.target) {
-            return json!({"messageId":self.id,"projectId":self.project_id,"text":self.text,
-                "workspaceId":worktree,"profileId":agent.id});
+            let mut request = json!({"messageId":self.id,"projectId":self.project_id,
+                "text":self.text,"workspaceId":worktree,"profileId":agent.id});
+            for (key, value) in [("model", &self.choice.model), ("effort", &self.choice.effort)] {
+                if let Some(value) = value {
+                    request[key] = json!(value);
+                }
+            }
+            return request;
         }
         let mut request = json!({"messageId":self.id,"projectId":self.project_id,"text":self.text});
         if let Some(workspace) = &self.workspace_id {

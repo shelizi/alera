@@ -1,6 +1,6 @@
 mod agent_integration_home_isolation;
 
-use agent_integration_home_isolation::alera_command_with_isolated_home;
+use agent_integration_home_isolation::{alera_command, alera_command_with_isolated_home};
 use std::io::{BufRead, BufReader, Write};
 use std::net::TcpStream;
 use std::path::{Path, PathBuf};
@@ -24,7 +24,7 @@ impl Drop for HostGuard {
 
 impl Drop for RuntimeGuard {
     fn drop(&mut self) {
-        let _ = alera_core::child_process::windowless_command(env!("CARGO_BIN_EXE_alera"))
+        let _ = alera_command()
             .args([
                 "runtime",
                 "--runtime-dir",

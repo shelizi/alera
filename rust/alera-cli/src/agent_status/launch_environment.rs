@@ -68,7 +68,7 @@ pub(crate) fn prepare_launch_environment_for_terminal(
     // A verified native default Claude transcript must keep the CLI's normal
     // home initialization, not masquerade as a separate CLAUDE_CONFIG_DIR.
     // Fail closed on a stale or forged native-default directory marker.
-    let native_claude = dirs::home_dir().map(|home| home.join(".claude"));
+    let native_claude = crate::user_home::home_dir().map(|home| home.join(".claude"));
     apply_native_default_claude_history_route(
         environment,
         native_claude.as_deref().unwrap_or_else(|| Path::new("")),

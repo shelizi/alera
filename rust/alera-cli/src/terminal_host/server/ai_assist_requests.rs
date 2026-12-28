@@ -235,7 +235,7 @@ impl ServerActor {
     }
 }
 
-fn model_discovery_plan(agent: &str) -> HostResult<AiAssistCommandPlan> {
+pub(super) fn model_discovery_plan(agent: &str) -> HostResult<AiAssistCommandPlan> {
     let (binary, args): (&str, &[&str]) = match agent {
         "codex" => ("codex", &["debug", "models"]),
         "pi" => ("pi", &["--list-models"]),

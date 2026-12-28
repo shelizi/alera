@@ -4,7 +4,7 @@
 use super::dispatch_profiles::dispatch_profile;
 use super::management_action_requests::{action_error, failed, uncertain};
 use super::ServerActor;
-use crate::management_actions::{ManagementAction, Outcome, WorkerTarget};
+use crate::management_actions::{ManagementAction, Outcome, WorkerChoice, WorkerTarget};
 use crate::terminal_host::host_error::{HostError, HostResult};
 use alera_core::agent_descriptor::{agent_descriptor, AgentHookStrategy};
 use alera_core::runtime::{
@@ -55,6 +55,7 @@ impl ServerActor {
         generation: &str,
         workspace_id: &str,
         profile_id: String,
+        choice: WorkerChoice,
         title: Option<String>,
         text: String,
     ) -> HostResult<Value> {
@@ -62,6 +63,7 @@ impl ServerActor {
         let profile = dispatch_profile(&self.runtime_store, &profile_id)
             .await?
             .ok_or_else(|| HostError::state("Configured Agent profile not found."))?;
+        let model_note = self.check_worker_choice(&profile, &choice)?;
         let chat = self
             .management_agent
             .mcp_session_owner(generation)
@@ -78,6 +80,7 @@ impl ServerActor {
             profile_id,
             profile_revision: profile.revision,
             profile_name: profile.name,
+            choice,
         };
         let mut proposal = self
             .management_agent
@@ -91,6 +94,9 @@ impl ServerActor {
             )
             .map_err(action_error)?;
         self.show_agents_beside(&mut proposal, workspace_id, None);
+        if let Some(note) = model_note {
+            proposal["modelNote"] = json!(note);
+        }
         Ok(proposal)
     }
 
@@ -124,8 +130,9 @@ impl ServerActor {
             Err(_) => return failed("The Bots are unavailable, so no worker was started."),
         };
         // The action ID makes the launch idempotent.
-        let request = json!({"workspaceId":workspace.workspace_id,"profileId":target.profile_id,
+        let mut request = json!({"workspaceId":workspace.workspace_id,"profileId":target.profile_id,
             "prompt":worker_prompt(&text),"clientMutationId":id});
+        target.choice.add_to(&mut request);
         let (Some(bot), Some(chat)) = (bot, chat) else {
             return match self.launch_agent_profile(Some(client_id), &request).await {
                 Ok(result) => self.started_worker(&workspace.workspace_id, &result),
@@ -154,9 +161,17 @@ impl ServerActor {
             return failed(&refusal(&error));
         }
         let about = self.message_behind(chat, None).await.unwrap_or_default();
-        let outcome = self
+        let mut outcome = self
             .launch_recorded_worker(Some(client_id), &bot, id, target, &request)
             .await;
+        if let Outcome::Applied(receipt) | Outcome::Failed(receipt) | Outcome::Uncertain(receipt) =
+            &mut outcome
+        {
+            match self.link_of_work(id).await {
+                Ok(link) => receipt["link"] = json!(link),
+                Err(error) => tracing::warn!("a worker start has no link: {error}"),
+            }
+        }
         if let Some(about) = about {
             match self.runtime_store.link_room_start(id, &about).await {
                 Ok(()) => self.notice_room(None),

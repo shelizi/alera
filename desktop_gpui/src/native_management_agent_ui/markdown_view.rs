@@ -1,45 +1,67 @@
 //! Render management transcript Markdown without changing its parsed content.
 
 use super::{
+    rooms_view::LINK,
     selectable_text::{selectable, SelectableStyledText},
     transcript_view::TEXT_SIZE,
     *,
 };
+use alera_gpui_desktop::management_citations::{cited_line, CitationState, CitedStyle};
 
 /// `key` names the place of the text in what is shown.
 fn markdown_inline(
+    locale: UiLocale,
     key: String,
     value: &MarkdownInline,
     cx: &mut Context<NativeManagementPanel>,
 ) -> SelectableStyledText {
-    let highlights = value.spans.iter().map(|(range, style)| {
-            (
-                range.clone(),
-                gpui::HighlightStyle {
-                    font_weight: style.bold.then_some(gpui::FontWeight::SEMIBOLD),
-                    font_style: style.italic.then_some(gpui::FontStyle::Italic),
-                    background_color: style.code.then_some(rgb(ELEVATED).into()),
-                    color: style.link.then_some(rgb(0x8bb5ed).into()),
-                    underline: style.link.then_some(gpui::UnderlineStyle {
-                        thickness: px(1.0),
-                        color: Some(rgb(0x8bb5ed).into()),
-                        wavy: false,
-                    }),
-                    strikethrough: style.strike.then_some(gpui::StrikethroughStyle {
-                        thickness: px(1.0),
-                        color: None,
-                    }),
-                    ..Default::default()
-                },
-            )
+    let line = cited_line(value, |text| management_tr(locale, text));
+    let highlights = line.spans.into_iter().map(|(range, style)| {
+        let CitedStyle {
+            inline,
+            cites,
+            state,
+        } = style;
+        let link = gpui::Hsla::from(rgb(match state {
+            Some(CitationState::Gone) if cites => MUTED,
+            _ => LINK,
+        }));
+        let color = match state {
+            _ if inline.link => Some(link),
+            Some(CitationState::Gone | CitationState::Checking) => Some(rgb(MUTED).into()),
+            Some(_) => Some(rgb(AGENT_WAITING).into()),
+            None => None,
+        };
+        let ground = if inline.code {
+            Some(rgb(ELEVATED).into())
+        } else {
+            cites.then(|| link.opacity(0.14))
+        };
+        let look = gpui::HighlightStyle {
+            font_weight: inline.bold.then_some(gpui::FontWeight::SEMIBOLD),
+            font_style: inline.italic.then_some(gpui::FontStyle::Italic),
+            background_color: ground,
+            color,
+            underline: inline.link.then_some(gpui::UnderlineStyle {
+                thickness: px(1.0),
+                color: Some(link),
+                wavy: false,
+            }),
+            strikethrough: inline.strike.then_some(gpui::StrikethroughStyle {
+                thickness: px(1.0),
+                color: None,
+            }),
+            ..Default::default()
+        };
+        (range, look)
     });
-    let text = selectable(key, value.text.clone(), highlights);
-    if value.messages.is_empty() {
+    let text = selectable(key, line.text, highlights);
+    if line.links.is_empty() {
         return text;
     }
     let owner = cx.entity().downgrade();
-    text.with_links(value.messages.clone(), move |id, cx| {
-        let _ = owner.update(cx, |panel, cx| panel.open_message_link(id, cx));
+    text.with_links(line.links, move |id, cx| {
+        let _ = owner.update(cx, |panel, cx| panel.peek_message(id, cx));
     })
 }
 
@@ -66,7 +88,7 @@ pub(super) fn markdown_blocks(
                         .text_size(px(TEXT_SIZE * scale))
                         .line_height(gpui::relative(1.4))
                 })
-                .child(markdown_inline(format!("{key}-text"), inline, cx))
+                .child(markdown_inline(locale, format!("{key}-text"), inline, cx))
                 .into_any_element(),
             MarkdownBlock::Code {
                 language,
@@ -207,7 +229,7 @@ pub(super) fn markdown_blocks(
                                 .border_color(rgb(BORDER))
                                 .text_xs()
                                 .when(j == 0, |d| d.font_weight(gpui::FontWeight::SEMIBOLD))
-                                .child(markdown_inline(format!("{key}-{j}-{k}"), cell, cx)),
+                                .child(markdown_inline(locale, format!("{key}-{j}-{k}"), cell, cx)),
                         );
                     }
                     table = table.child(line);

@@ -444,7 +444,7 @@ impl NativeManagementPanel {
     }
 }
 
-fn bot_button(id: impl Into<gpui::ElementId>, label: String, disabled: bool) -> Button {
+pub(super) fn bot_button(id: impl Into<gpui::ElementId>, label: String, disabled: bool) -> Button {
     Button::new(id)
         .small()
         .outline()

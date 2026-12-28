@@ -206,6 +206,9 @@ impl RuntimeStore {
         sqlx::query(super::unaccepted_work_store::OPEN_REASON_TABLE)
             .execute(&self.pool)
             .await?;
+        // Null for a turn from before this was recorded.
+        self.ensure_column("agentActivity", "turnOpen", "INTEGER")
+            .await?;
         super::room_store::migrate_rooms(&self.pool).await?;
         for statement in super::bot_requirement_store::BOT_REQUIREMENT_SCHEMA
             .iter()

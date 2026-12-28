@@ -236,7 +236,7 @@ async fn run_skill_install(
     let mut command = windowless_async_command(executable);
     command.args(skill_install_arguments(kind)).envs(environment.iter().cloned())
         .stdin(std::process::Stdio::null());
-    if let Some(home) = dirs::home_dir().filter(|path| path.is_dir()) {
+    if let Some(home) = crate::user_home::home_dir().filter(|path| path.is_dir()) {
         command.current_dir(home);
     }
     let result = command.output().await;
@@ -296,10 +296,10 @@ fn command_path() -> Option<PathBuf> {
     if cfg!(windows) {
         env::var_os("LOCALAPPDATA")
             .map(PathBuf::from)
-            .or_else(|| dirs::home_dir().map(|home| home.join("AppData/Local")))
+            .or_else(|| crate::user_home::home_dir().map(|home| home.join("AppData/Local")))
             .map(|root| root.join("Programs/Alera/bin/alera.cmd"))
     } else {
-        dirs::home_dir().map(|home| home.join(".local/bin/alera"))
+        crate::user_home::home_dir().map(|home| home.join(".local/bin/alera"))
     }
 }
 

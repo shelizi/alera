@@ -1,6 +1,7 @@
 //! Local text-only Markdown projection for management chat. No external
 //! resource resolution, HTML rendering or tool execution. Only a link to a
 //! message of the group chat can be opened.
+use crate::management_citations::Citation;
 use crate::syntax_highlighting::{SyntaxBackend, SyntaxRequest, SyntaxSpan, SyntectBackend};
 use markdown::mdast::Node;
 use std::ops::Range;
@@ -26,6 +27,8 @@ pub struct Inline {
     pub spans: Vec<(Range<usize>, InlineStyle)>,
     /// The words that lead to a message of the group chat, and its ID.
     pub messages: Vec<(Range<usize>, String)>,
+    /// What is known about those messages.
+    pub cited: Vec<Citation>,
 }
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Block {
@@ -330,6 +333,7 @@ pub fn parse_unhighlighted(source: &str) -> Vec<Block> {
             text: source.to_owned(),
             spans: vec![],
             messages: vec![],
+            cited: vec![],
         },
         heading: 0,
     }]

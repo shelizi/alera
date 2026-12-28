@@ -128,18 +128,9 @@ class ManagementAgentClient {
   }) async => ManagementBotWork.fromJson(
     await request('setBotWorkPaused', {'botId': bot, 'paused': paused}),
   );
-  Future<ManagementBotWork> acceptAssignment(
-    String id,
-    String evidence,
-  ) async => ManagementBotWork.fromJson(
-    await request('acceptAssignment', {
-      'assignmentId': id,
-      'evidence': evidence,
-    }),
-  );
 
-  /// The same from the group chat, where a phone may do it too. It is not told
-  /// about the other work of the Bot.
+  /// Ends work of the user. A phone is told nothing about it, so the answer is
+  /// not read.
   Future<void> acceptRoomWork(String id, String evidence) =>
       request('acceptAssignment', {'assignmentId': id, 'evidence': evidence});
 

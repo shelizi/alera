@@ -5,6 +5,7 @@ use super::bot_unaccepted_work::also_unaccepted;
 use super::bot_wake_message::{compose, Update};
 use super::management_bot_requests::can_continue;
 use super::{ServerActor, ServerCommand};
+use crate::management_room_mcp::message_link;
 use crate::terminal_host::protocol::event;
 use alera_core::runtime::{
     BotWake, ManagementBot, ManagementBots, BOT_PAUSED_BY_USER, USER_ASSIGNMENTS,
@@ -39,6 +40,7 @@ pub(super) struct BotWakeQueue {
     /// Chats that could not be opened.
     retry: HashMap<String, DateTime<Utc>>,
     sendable: bool,
+    pub(super) hooks_looked_at: Option<DateTime<Utc>>,
     timer: Option<tokio::task::JoinHandle<()>>,
 }
 
@@ -96,6 +98,7 @@ impl ServerActor {
         let silent = self.notice_stalled_workers(now).await;
         let held = self.report_held_workers(now).await;
         let open = self.remind_of_unaccepted_work(now).await;
+        let hooks = self.restore_missing_hooks(now).await;
         let next = match self.send_bot_wakes(now).await {
             Ok(next) => next,
             Err(error) => {
@@ -103,7 +106,7 @@ impl ServerActor {
                 Some(now + Duration::minutes(1))
             }
         };
-        let next = next.into_iter().chain(silent).chain(held).chain(open).chain(warm).min();
+        let next = next.into_iter().chain(silent).chain(held).chain(open).chain(hooks).chain(warm).min();
         let working = self.runtime_store.has_bot_work_under_way().await;
         self.bot_wakes.keeps_host = self.bot_wakes.sendable || working.unwrap_or(false);
         self.schedule_shutdown_if_idle();
@@ -283,6 +286,12 @@ impl ServerActor {
                     .runtime_store
                     .user_messages_since_told(&wake.assignment_id)
                     .await?,
+                link: self
+                    .runtime_store
+                    .room_messages_of_work(&[&wake.assignment_id])
+                    .await?
+                    .remove(&wake.assignment_id)
+                    .map(|id| message_link(&id)),
                 project: project.map_or_else(|| "Removed project".into(), |project| project.name),
             });
             current.push(wake.id.clone());
@@ -317,7 +326,10 @@ impl ServerActor {
                 } else if now - *opening.free_since.get_or_insert(now) >= SETTLE_FOR {
                     let mut open = self.runtime_store.unaccepted_bot_work(Some(&bot.id)).await?;
                     open.retain(|item| !updates.iter().any(|told| told.assignment.id == item.id));
-                    let (text, used) = compose(&updates, &also_unaccepted(&open, now));
+                    let ids: Vec<&str> = open.iter().map(|item| &*item.id).collect();
+                    let messages = self.runtime_store.room_messages_of_work(&ids).await?;
+                    let also = also_unaccepted(&open, &messages, now);
+                    let (text, used) = compose(&updates, &also);
                     let batch = uuid::Uuid::new_v4().to_string();
                     self.runtime_store
                         .claim_bot_wakes(&current[..used], &batch, now)

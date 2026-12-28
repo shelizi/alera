@@ -7,6 +7,27 @@ pub(crate) const SEARCH: &str = "alera.search_room_messages";
 /// Before the ID of a message, as the target of a Markdown link. The apps
 /// lead such a link to the message.
 pub(crate) const MESSAGE_LINK: &str = "alera-message:";
+/// Of one message.
+const MAX_LINKED: usize = 20;
+
+pub(crate) fn message_link(id: &str) -> String {
+    format!("{MESSAGE_LINK}{id}")
+}
+
+/// The messages that a text leads to, each once.
+pub(crate) fn linked_messages(text: &str) -> Vec<&str> {
+    let mut found = Vec::new();
+    for (at, _) in text.match_indices(MESSAGE_LINK) {
+        let rest = &text[at + MESSAGE_LINK.len()..];
+        let end = rest.find(|c: char| !c.is_ascii_alphanumeric() && c != '-');
+        let id = &rest[..end.unwrap_or(rest.len())];
+        if (1..=64).contains(&id.len()) && !found.contains(&id) && found.len() < MAX_LINKED {
+            found.push(id);
+        }
+    }
+    found
+}
+
 pub(crate) const NAMES: &[&str] = &[
     "text",
     "author",

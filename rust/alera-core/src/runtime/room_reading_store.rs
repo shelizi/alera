@@ -101,6 +101,35 @@ impl RuntimeStore {
         Ok(rows.into_iter().map(|(worker, message, _)| (worker, message)).collect())
     }
 
+    /// The message that shows best how each work is: the question that waits
+    /// for an answer, or else what happened last.
+    pub async fn room_messages_of_work(
+        &self,
+        workers: &[&str],
+    ) -> Result<HashMap<String, String>> {
+        if workers.is_empty() {
+            return Ok(HashMap::new());
+        }
+        let rows: Vec<(String, String)> = sqlx::query_as("SELECT m.assignmentId,m.id FROM roomMessages m LEFT JOIN roomQuestions q ON q.messageId=m.id AND q.closedAt IS NULL WHERE m.assignmentId IN (SELECT value FROM json_each(?)) AND (m.event IS NOT NULL OR q.messageId IS NOT NULL) ORDER BY q.messageId IS NOT NULL,m.sequence")
+            .bind(list(workers)?)
+            .fetch_all(self.pool())
+            .await?;
+        Ok(rows.into_iter().collect())
+    }
+
+    /// What a Bot asked in the group chat and nobody answered yet, the newest
+    /// first.
+    pub async fn open_room_questions(&self, bot: &str, limit: i64) -> Result<Vec<RoomMessage>> {
+        sqlx::query("SELECT m.* FROM roomMessages m JOIN roomQuestions q ON q.messageId=m.id WHERE q.closedAt IS NULL AND m.author='bot' AND m.authorId=? ORDER BY m.sequence DESC LIMIT ?")
+            .bind(bot)
+            .bind(limit)
+            .fetch_all(self.pool())
+            .await?
+            .iter()
+            .map(message)
+            .collect()
+    }
+
     pub async fn bot_assignments_named(
         &self,
         ids: &[&str],

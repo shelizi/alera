@@ -742,6 +742,22 @@ class ManagementRoomsController extends ChangeNotifier {
   Future<List<ManagementRoomMessage>> relations(String id) async =>
       (await client.roomRelations(id)).messages;
 
+  /// One message as the Host has it now, with the work it is about. Null when
+  /// it is not stored any more.
+  Future<ManagementRoomMessage?> look(String id) async {
+    try {
+      final page = await client.roomRelations(id);
+      _workers = {
+        ..._workers,
+        for (final worker in page.workers) worker.id: worker,
+      };
+      return page.messages.where((message) => message.id == id).firstOrNull;
+    } catch (error) {
+      if (managementHostReason(error) == 'Message not found.') return null;
+      rethrow;
+    }
+  }
+
   /// Reads back until [id] is there. False when it is too far away, or when
   /// the filter hides it.
   Future<bool> reach(String id) async {
@@ -938,6 +954,7 @@ class ManagementRoomsController extends ChangeNotifier {
     ManagementRoomTarget? target,
     String? replyTo,
     String? startIn,
+    ManagementWorkerChoice choice = (model: null, effort: null),
     ManagementRoomAgent? join,
     List<ManagementAttachment> attachments = const [],
   }) {
@@ -962,6 +979,7 @@ class ManagementRoomsController extends ChangeNotifier {
           ? null
           : (author: answered.authorName, text: answered.text),
       startIn: startIn,
+      choice: choice,
       join: join,
       attachments: attachments,
       sentAt: DateTime.now(),
@@ -1043,6 +1061,7 @@ class ManagementRoomsController extends ChangeNotifier {
               workspaceId: startIn,
               profileId: outgoing.target!.id,
               text: outgoing.text,
+              choice: outgoing.choice,
               attachments: outgoing.attachments,
             ));
       if (outgoing.text.isNotEmpty) _sent.add(outgoing.text);
@@ -1061,7 +1080,9 @@ class ManagementRoomsController extends ChangeNotifier {
     } catch (_) {
       outgoing.problem = startIn == null
           ? 'The message could not be sent. The recipient may be gone.'
-          : 'The Agent could not start. The worktree may be in use.';
+          : outgoing.choice == (model: null, effort: null)
+          ? 'The Agent could not start. The worktree may be in use.'
+          : 'The Agent could not start. The worktree may be in use, or the Agent does not take this model or thinking level.';
     }
     _notify();
   }
@@ -1111,7 +1132,7 @@ class ManagementRoomsController extends ChangeNotifier {
 
   bool isAccepting(String worker) => _accepting.contains(worker);
 
-  /// Why its result could not be accepted. It belongs to the card, because the
+  /// Why it could not be marked as done. It belongs to the card, because the
   /// line above the composer may be far from it.
   String? notAccepted(String worker) => _notAccepted[worker];
 
@@ -1120,22 +1141,22 @@ class ManagementRoomsController extends ChangeNotifier {
     _notAccepted.remove(item.id);
     _notify();
     try {
-      await client.acceptRoomWork(item.id, 'Accepted by the user in Alera.');
+      await client.acceptRoomWork(item.id, managementMarkedDone);
       return true;
     } catch (error) {
       _notAccepted[item.id] =
           managementHostReason(error) ??
-          'The result could not be accepted. Its state may have changed.';
+          'The work could not be marked as done. Its state may have changed.';
       return false;
     } finally {
       // What the card showed may have been old, also when it worked.
-      if (!_disposed) await _loadMessages();
+      if (!_disposed && _project != null) await _loadMessages();
       _accepting.remove(item.id);
       _notify();
     }
   }
 
-  /// Work that waits for the user to accept it, the oldest first.
+  /// Finished work that its Bot, or the user, still checks. The oldest first.
   List<ManagementAssignment> get reported => [
     for (final worker in workers)
       if (worker.state == ManagementAssignmentState.reported &&

@@ -4,6 +4,7 @@ use super::{
     rooms_board::{RoomBoard, RoomPanel}, rooms_work::RoomClosing,
     rooms_lead_model::LeadOptions, prompt_queue::PromptRecall, *,
 };
+use alera_gpui_desktop::management_citations::cite;
 use alera_gpui_desktop::management_room_notices::{RoomNotice, RoomNotices};
 use alera_gpui_desktop::{
     management_bot_tabs::ROOM_TAB,
@@ -39,6 +40,7 @@ pub(super) struct NativeRooms {
     /// The recipient is an Agent profile that starts with this message.
     pub starts: bool,
     pub start_in: Option<String>,
+    pub(super) worker: rooms_worker_model::WorkerModel,
     /// The recipient is added to the chat with the message.
     pub(super) join: Option<alera_gpui_desktop::management_room_agents::RoomAgent>,
     /// The project chosen after a `#`.
@@ -86,6 +88,8 @@ pub(super) struct NativeRooms {
     pub live: Vec<(RoomLive, Vec<MarkdownBlock>)>,
     /// What belongs to a message, in place of the messages.
     pub relations: Option<RoomRelations>,
+    /// A message shown above everything else.
+    pub(super) peek: Option<rooms_peek::RoomPeek>,
     /// A message that is being looked for.
     pub seek: Option<RoomSeek>,
     /// The message someone was led to, until they scroll themselves.
@@ -152,6 +156,7 @@ impl Default for NativeRooms {
             target: None,
             starts: false,
             start_in: None,
+            worker: Default::default(),
             join: None,
             about: None,
             reply: None,
@@ -178,6 +183,7 @@ impl Default for NativeRooms {
             markdown: HashMap::new(),
             live: Vec::new(),
             relations: None,
+            peek: None,
             seek: None,
             stays: Default::default(),
             working_open: false,
@@ -233,6 +239,13 @@ fn room_row(key: String, layout: u64) -> ManagementHistoryRow {
         members: Vec::new(),
         range: 0..0,
     }
+}
+
+/// The words of a message as `text` puts them, with what is known about those it refers to.
+pub(super) fn cited_words(message: &RoomMessage, text: &str) -> Vec<MarkdownBlock> {
+    let mut words = management_markdown::parse(text);
+    cite(&mut words, &message.citations);
+    words
 }
 
 fn live_key(bot: &str) -> String {
@@ -342,7 +355,8 @@ impl NativeManagementPanel {
     }
 
     /// Who gets a reply to this message: whoever wrote it, or whoever an own
-    /// message was for. The lead takes over for those who are gone.
+    /// message was for. A result is answered to the Bot that checks it, which
+    /// tells the Agent. The lead takes over for those who are gone.
     pub(super) fn reply_target(&self, message: &RoomMessage) -> Option<RoomTarget> {
         let known = |target: &RoomTarget| {
             if target.bot {
@@ -356,7 +370,17 @@ impl NativeManagementPanel {
         let asked = if message.author == RoomAuthor::User {
             message.target.clone()
         } else {
-            message.answer_target()
+            let work = message.assignment_id.as_ref();
+            let work = work.filter(|_| message.event == Some(AssignmentState::Reported));
+            let work = work.and_then(|id| self.rooms.page_with(&message.id).workers.get(id));
+            let checks = |(id, name): (&str, &str)| RoomTarget {
+                bot: true,
+                id: id.to_owned(),
+                name: name.to_owned(),
+            };
+            work.and_then(|work| self.room_bots().find(|(id, _)| *id == work.bot_id))
+                .map(checks)
+                .or_else(|| message.answer_target())
         };
         asked.filter(known).or_else(|| {
             let lead = self.known_lead().filter(|lead| !lead.archived)?;
@@ -412,6 +436,7 @@ impl NativeManagementPanel {
             self.rooms.lead_form = None;
             self.close_checks(cx);
             self.rooms.lead_menu = false;
+            self.rooms.worker.menu = false;
         }
         self.mode = Mode::Chat;
         cx.notify();
@@ -520,6 +545,7 @@ impl NativeManagementPanel {
         if self.cache_due.passed() {
             cx.notify();
         }
+        self.refresh_peek(cx);
         self.watch_room();
         self.refresh_room_agents(cx);
         let listed = self.spreads() || self.mode == Mode::Sessions;
@@ -762,12 +788,11 @@ impl NativeManagementPanel {
         let known = &mut self.rooms.markdown;
         known.retain(|id, _| page.message(id).is_some());
         for message in &page.messages {
-            // Stored text never changes.
-            if message.target.is_none() && !known.contains_key(&message.id) {
-                known.insert(
-                    message.id.clone(),
-                    management_markdown::parse(&message.text),
-                );
+            // Stored text never changes, but what it refers to does.
+            let shown = self.rooms.page.message(&message.id);
+            let same = shown.is_none_or(|shown| shown.citations == message.citations);
+            if message.target.is_none() && !(same && known.contains_key(&message.id)) {
+                known.insert(message.id.clone(), cited_words(message, &message.text));
             }
         }
         self.rooms.shown = next;
@@ -848,6 +873,7 @@ impl NativeManagementPanel {
                 panel.rooms.source.version = None;
                 panel.rooms.looked = None;
                 complete(panel, done, cx);
+                panel.load_peek(cx);
                 cx.notify();
                 panel.refresh_rooms(cx);
             });
@@ -886,6 +912,7 @@ impl NativeManagementPanel {
             reply_to: self.rooms.reply.as_ref().map(|(id, ..)| id.clone()),
             target: self.rooms.target.clone(),
             start_in: self.rooms.start_in.clone().filter(|_| self.rooms.starts),
+            choice: self.rooms.worker.choice.clone(),
             join: self.rooms.join.clone(),
             attachments: std::mem::take(&mut self.rooms.files.ready),
             undo: self.undo_setting() == Some(true),

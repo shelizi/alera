@@ -88,12 +88,14 @@ class _Work extends StatelessWidget {
         ? ('Waits for Your Answer', Icons.notification_important_outlined)
         : work.works || state == null
         ? ('Working', Icons.autorenew)
-        : managementAssignmentLook(state);
+        : (managementWorkLabel(item!), managementAssignmentLook(state).$2);
     final tint = work.waits
         ? ManagementColors.waiting
         : work.works
         ? ManagementColors.working
-        : managementAssignmentTint(colors, state);
+        : item == null
+        ? colors.onSurfaceVariant
+        : managementWorkTint(colors, item);
     final sign = Tooltip(
       message: managementText(context, label),
       child: work.waits || work.works

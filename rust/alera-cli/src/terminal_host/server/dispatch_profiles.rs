@@ -1,10 +1,10 @@
-//! The Agents that can be given work: the saved profiles and, for every other
-//! kind of Agent, the CLI installed on this computer. Without the second part
+//! The Agents that can be given work: the saved profiles and every CLI that is
+//! installed on this computer. Without the second part
 //! only users who had written a profile could hand work to Claude or Codex.
 use super::mobile_agent_terminal_requests::installed_agents;
 use crate::terminal_host::host_error::{HostError, HostResult};
 use crate::terminal_host::orchestration::managed_agent_launch::ManagedAgentLaunch;
-use alera_core::agent_descriptor::{agent_descriptor, AgentDescriptor};
+use alera_core::agent_descriptor::AgentDescriptor;
 use alera_core::runtime::{AgentProfile, AgentProfileLaunchMode, RuntimeStore};
 use chrono::{DateTime, Utc};
 use serde_json::{json, Map, Value};
@@ -56,21 +56,17 @@ fn installed_profile(agent: &AgentDescriptor, executable: String) -> AgentProfil
     }
 }
 
-fn kind(agent: &str) -> &str {
-    agent_descriptor(agent).map_or(agent, |agent| agent.id)
+/// Whether the user made this profile. It is how that kind of Agent runs unless
+/// someone asks for the plain CLI.
+pub(super) fn is_saved(profile: &AgentProfile) -> bool {
+    !profile.id.starts_with(INSTALLED)
 }
 
-/// A saved profile is how the user wants that kind of Agent to run, so the
-/// plain CLI is only offered for the other kinds.
+/// The saved profiles come first.
 fn with_installed(
     mut saved: Vec<AgentProfile>,
     mut installed: Vec<AgentProfile>,
 ) -> Vec<AgentProfile> {
-    installed.retain(|new| {
-        !saved
-            .iter()
-            .any(|old| kind(&old.agent_type) == new.agent_type)
-    });
     installed.sort_by_key(|agent| agent.agent_type != USUAL);
     saved.extend(installed);
     saved
@@ -124,6 +120,7 @@ pub(super) async fn dispatch_profile(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use alera_core::agent_descriptor::agent_descriptor;
 
     fn installed(agent: &str) -> AgentProfile {
         installed_profile(agent_descriptor(agent).unwrap(), format!("/bin/{agent}"))
@@ -134,7 +131,7 @@ mod tests {
     }
 
     #[test]
-    fn one_saved_profile_leaves_the_other_installed_agents_available() {
+    fn saved_profiles_come_before_every_installed_agent() {
         let saved = AgentProfile {
             id: "prof_1".into(),
             agent_type: "antigravity".into(),
@@ -143,7 +140,7 @@ mod tests {
         let found = ["codex", "agy", "claude"].map(installed).to_vec();
         assert_eq!(
             ids(with_installed(vec![saved], found.clone())),
-            ["prof_1", "installed:claude", "installed:codex"]
+            ["prof_1", "installed:claude", "installed:codex", "installed:agy"]
         );
         assert_eq!(
             ids(with_installed(Vec::new(), found)),

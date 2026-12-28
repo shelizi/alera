@@ -129,6 +129,10 @@ async fn the_board_shows_all_work_with_the_newest_change_first() {
     let first = &board["assignments"][0];
     assert_eq!(first["report"].as_str().unwrap().len(), 300);
     assert_eq!(first["state"], "accepted");
+    assert_eq!(
+        (&first["acceptedBy"], &first["acceptedEvidence"]),
+        (&json!("user"), &json!("Read it"))
+    );
     assert!(first["reportedAt"].is_string() && first["updatedAt"].is_string());
     assert!(first["approval"].is_null() && first["endedAt"].is_string());
     let other = json!({"projectId":"other"});

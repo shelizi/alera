@@ -2,6 +2,7 @@ import 'package:alera/src/features/agent_profiles/domain/agent_descriptor_regist
 import 'package:alera/src/features/agent_profiles/domain/agent_descriptor_snapshot.dart';
 import 'package:alera/src/features/agent_profiles/domain/agent_profile_adapters.dart';
 import 'package:alera/src/features/agent_status/domain/agent_status.dart';
+import 'package:alera/src/features/ai_assist/domain/listed_model.dart';
 
 class const ManagedAgentOption(final String value, final String label);
 
@@ -219,12 +220,6 @@ String managedAgentCommandPreview(
   final descriptor = agentDescriptorFor(adapter);
   var executable = agentProfileDefaultCommands[adapter] ?? adapter.key;
   final arguments = <String>[];
-  void stringOption(String key, String flag) {
-    final value = config[key];
-    if (value is String && value.trim().isNotEmpty) {
-      arguments.addAll(<String>[flag, value.trim()]);
-    }
-  }
 
   final launcher = descriptor.launchSpec.profileLauncher;
   if (launcher != null) {
@@ -235,7 +230,10 @@ String managedAgentCommandPreview(
     }
   }
   if (descriptor.modelOverride == AgentModelOverrideSnapshot.supported) {
-    stringOption('model', '--model');
+    final model = config['model'];
+    if (model is String && listedModelId(model).isNotEmpty) {
+      arguments.addAll(<String>['--model', listedModelId(model)]);
+    }
   }
   for (final rule in descriptor.launchSpec.rules) {
     if (rule.suppressedBy != null && config[rule.suppressedBy] == true) {

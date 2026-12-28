@@ -1,11 +1,13 @@
-//! Work that waits for the user to accept it: the button that stands out, and
-//! the list that leads to each card.
+//! Finished work. Its Bot checks it, so the user only sees that. Work without a
+//! Bot has a button that stands out, with which the user ends it.
 use super::{rooms_working::RoomBusy, *};
-use alera_gpui_desktop::{management_bot_work::Assignment, management_rooms::RoomMessage};
+use alera_gpui_desktop::{
+    management_bot_work::{Assignment, MARKED_DONE},
+    management_rooms::RoomMessage,
+};
 use gpui_kit::component::button::{Button, ButtonCustomVariant};
 
-pub(super) const NOT_ACCEPTED: &str =
-    "The result could not be accepted. Its state may have changed.";
+const NOT_ACCEPTED: &str = "The work could not be marked as done. Its state may have changed.";
 /// Dark words are easier to read on the bright colors of a state.
 const ON_BRIGHT: u32 = 0x101010;
 
@@ -46,8 +48,13 @@ pub(super) fn main_button(
         )
 }
 
-pub(super) fn accept_request(id: &str) -> Value {
-    json!({"assignmentId":id,"evidence":"Accepted by the user in Alera."})
+fn accept_request(id: &str) -> Value {
+    json!({"assignmentId":id,"evidence":MARKED_DONE})
+}
+
+/// Only what the user has to end stands out.
+pub(super) fn report_tint(item: &Assignment) -> u32 {
+    if item.of_user() { AGENT_DONE } else { MUTED }
 }
 
 impl NativeManagementPanel {
@@ -58,8 +65,8 @@ impl NativeManagementPanel {
         cx: &mut Context<Self>,
     ) -> Button {
         let sent = self.rooms.accepting.contains(&item.id);
-        let label = self.t(if sent { "Accepting…" } else { "Accept" });
-        let id = gpui::SharedString::from(format!("room-Accept-{}", message.id));
+        let label = self.t(if sent { "Marking as Done…" } else { "Mark as Done" });
+        let id = gpui::SharedString::from(format!("room-Done-{}", message.id));
         let worker = item.id.clone();
         main_button(id, label, UiIcon::Check, AGENT_DONE, !sent, cx)
             .on_click(cx.listener(move |panel, _, _, cx| panel.accept_in_room(&worker, cx)))
@@ -86,6 +93,7 @@ impl NativeManagementPanel {
                 // What the card showed may have been old, also when it worked.
                 panel.show_page(panel.rooms.page.clone());
                 panel.look_again(cx);
+                panel.load_peek(cx);
                 cx.notify();
             });
         })
@@ -93,14 +101,14 @@ impl NativeManagementPanel {
         cx.notify();
     }
 
-    /// Why it was not accepted, on the card it is about.
+    /// Why it was not marked as done, on the card it is about.
     pub(super) fn not_accepted(&self, message: &RoomMessage) -> Option<&String> {
         let worker = message.assignment_id.as_ref()?;
         let reason = self.rooms.not_accepted.get(worker)?;
-        self.rooms.page.is_last_report(message).then_some(reason)
+        self.rooms.page_with(&message.id).is_last_report(message).then_some(reason)
     }
 
-    /// Work that waits to be accepted with the message of its report, the
+    /// Finished work that is not checked yet with the message of its report, the
     /// oldest first.
     pub(super) fn room_reports(&self) -> Vec<(Assignment, String)> {
         let Some(state) = &self.rooms.state else {
@@ -117,6 +125,12 @@ impl NativeManagementPanel {
             .collect::<Vec<_>>();
         waits.sort_by(|(a, _), (b, _)| a.reported_at.cmp(&b.reported_at));
         waits
+    }
+
+    /// What the lead checked before it accepted the work.
+    pub(super) fn evidence_line(&self, item: &Assignment) -> Option<gpui::Div> {
+        let words = self.tf("What was checked: {evidence}", &[("evidence", item.checked()?)]);
+        Some(div().min_w_0().text_xs().text_color(rgb(AGENT_DONE)).child(words))
     }
 
     pub(super) fn list_heading(&self, label: &str) -> gpui::Div {
@@ -162,7 +176,7 @@ impl NativeManagementPanel {
             .tooltip(move |window, cx| {
                 gpui_kit::component::tooltip::Tooltip::new(hint.clone()).build(window, cx)
             })
-            .child(icon(UiIcon::Checks, 14., AGENT_DONE).flex_shrink_0())
+            .child(icon(UiIcon::Checks, 14., report_tint(item)).flex_shrink_0())
             .child(
                 div()
                     .flex_1()

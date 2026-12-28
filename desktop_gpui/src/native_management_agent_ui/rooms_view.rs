@@ -355,7 +355,7 @@ impl NativeManagementPanel {
             .assignment_id
             .as_ref()
             .or(told.map(|target| &target.id))?;
-        let worker = self.rooms.page.workers.get(id)?;
+        let worker = self.rooms.page_with(&message.id).workers.get(id)?;
         if worker.state == AssignmentState::Lost {
             return None;
         }
@@ -365,9 +365,10 @@ impl NativeManagementPanel {
     pub(super) fn room_actions(
         &self,
         message: &RoomMessage,
+        peeked: bool,
         cx: &mut Context<Self>,
     ) -> Vec<gpui_kit::component::button::Button> {
-        let page = &self.rooms.page;
+        let page = self.rooms.page_with(&message.id);
         let enabled = !self.rooms.busy;
         let button = |label: &'static str| {
             let id = gpui::SharedString::from(format!("room-{label}-{}", message.id));
@@ -397,10 +398,11 @@ impl NativeManagementPanel {
         let own = message.author == RoomAuthor::User;
         let tab = self
             .worker_link(message)
-            .filter(|_| worker.is_some() || own || message.terminal.is_some());
+            .filter(|_| peeked || worker.is_some() || own || message.terminal.is_some());
         if let Some((workspace, tab)) = tab {
             buttons.push(
-                button(link_label(message)).on_click(cx.listener(move |_, _, _, cx| {
+                button(link_label(message)).on_click(cx.listener(move |panel, _, _, cx| {
+                    panel.rooms.peek = None;
                     cx.emit(BotChatEvent::OpenWorker {
                         workspace: workspace.clone(),
                         tab: tab.clone(),
@@ -417,8 +419,13 @@ impl NativeManagementPanel {
         let reported = message.assignment_id.as_ref();
         let reported = reported.filter(|_| page.is_last_report(message));
         let reported = reported.and_then(|id| page.workers.get(id));
-        if let Some(item) = reported.filter(|item| item.state == AssignmentState::Reported) {
+        let own = reported.filter(|item| item.of_user());
+        if let Some(item) = own.filter(|item| item.state == AssignmentState::Reported) {
             buttons.insert(0, self.accept_button(message, item, cx));
+        }
+        // The rest belongs to the chat itself.
+        if peeked {
+            return buttons;
         }
         let mut change = |label: &'static str,
                           method: &'static str,
@@ -584,7 +591,8 @@ impl NativeManagementPanel {
             }))
             .capture_action(cx.listener(|panel, _: &Escape, _, cx| {
                 let open = panel.step_room_completion(None, cx)
-                    || std::mem::take(&mut panel.rooms.lead_menu);
+                    || std::mem::take(&mut panel.rooms.lead_menu)
+                    || std::mem::take(&mut panel.rooms.worker.menu);
                 let rooms = &panel.rooms;
                 let chosen =
                     rooms.target.is_some() || rooms.reply.is_some() || rooms.about.is_some();
@@ -635,6 +643,7 @@ impl NativeManagementPanel {
                             .child(to),
                     )
                     .children(self.start_worktree_choice(cx))
+                    .children(self.worker_pill(cx))
                     .children(self.project_choice(cx))
                     .children(self.lead_pill(cx))
                     .children(ring)

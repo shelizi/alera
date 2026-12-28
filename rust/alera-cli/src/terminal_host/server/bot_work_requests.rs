@@ -57,17 +57,28 @@ pub(super) fn stored(error: anyhow::Error) -> HostError {
     HostError::state(error.to_string())
 }
 
-/// Why there is nothing to accept, for the card that still offers it.
-fn not_to_accept(state: BotAssignmentState) -> Option<&'static str> {
+/// Why there is nothing to accept, for the Bot or the card that still offers
+/// it. The user marks work as done.
+fn not_to_accept(state: BotAssignmentState, by: BotAssignmentAccepter) -> Option<&'static str> {
+    let user = by == BotAssignmentAccepter::User;
     use BotAssignmentState as State;
     match state {
         State::Reported | State::Accepted => None,
         State::Preparing | State::Running | State::NeedsInput => {
-            Some("The Agent works on this again. Accept it after its next report.")
+            Some(match user {
+                true => "The Agent works on this again. Mark it as done after its next report.",
+                false => "The Agent works on this again. Accept it after its next report.",
+            })
         }
-        State::Stopped => Some("This work was stopped, so there is nothing to accept."),
+        State::Stopped => Some(match user {
+            true => "This work was stopped, so there is nothing to mark as done.",
+            false => "This work was stopped, so there is nothing to accept.",
+        }),
         State::Failed | State::Lost | State::Uncertain => {
-            Some("This work ended without a result that can be accepted.")
+            Some(match user {
+                true => "This work ended without a result that can be marked as done.",
+                false => "This work ended without a result that can be accepted.",
+            })
         }
     }
 }
@@ -133,6 +144,8 @@ impl ServerActor {
             .await
             .map_err(stored)?;
         let reasons = self.runtime_store.open_reasons(&bot).await.map_err(stored)?;
+        let ids: Vec<&str> = all.iter().take(MAX_LISTED).map(|item| &*item.id).collect();
+        let links = self.links_of_work(&ids).await?;
         let items: Vec<_> = all
             .iter()
             .take(MAX_LISTED)
@@ -140,11 +153,13 @@ impl ServerActor {
                 let mut value = for_bot(item, false);
                 value["openReason"] = json!(reasons.get(&item.id));
                 value["progress"] = json!(progress.get(&item.id));
+                value["link"] = json!(links.get(&item.id));
                 self.show_neighbours(&mut value, item);
                 value
             })
             .collect();
-        Ok(json!({"kind":"assignments","items":items,"total":all.len()}))
+        Ok(json!({"kind":"assignments","items":items,"total":all.len(),
+            "openQuestions":self.asked_by(&bot).await?}))
     }
 
     pub(super) async fn read_own_assignment(
@@ -167,6 +182,7 @@ impl ServerActor {
             .await
             .map_err(stored)?;
         value["requirements"] = json!(requirements(&all));
+        value["link"] = json!(self.link_of_work(id).await?);
         value["progress"] = json!(self.progress(&item).await?);
         self.show_neighbours(&mut value, &item);
         Ok(json!({"kind":"assignment","assignment":value}))
@@ -203,6 +219,7 @@ impl ServerActor {
             .await?;
         let mut value = for_bot(&item, false);
         value["progress"] = json!(self.progress(&item).await?);
+        value["link"] = json!(self.link_of_work(id).await?);
         Ok(json!({"kind":"assignment","assignment":value}))
     }
 
@@ -214,7 +231,7 @@ impl ServerActor {
     ) -> HostResult<BotAssignment> {
         let store = &self.runtime_store;
         let known = store.bot_assignment(id).await.map_err(stored)?;
-        if let Some(reason) = known.and_then(|item| not_to_accept(item.state)) {
+        if let Some(reason) = known.and_then(|item| not_to_accept(item.state, by)) {
             return Err(HostError::state(reason));
         }
         let (item, _) = store

@@ -116,7 +116,7 @@ impl NativeManagementPanel {
                 let color = rgb(trouble.unwrap_or(MUTED));
                 div().min_w_0().text_xs().text_color(color).child(self.t(problem))
             });
-            let actions = self.room_actions(message, cx);
+            let actions = self.room_actions(message, false, cx);
             entry = entry.child(
                 div()
                     .min_w_0()
