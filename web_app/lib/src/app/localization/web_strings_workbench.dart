@@ -735,4 +735,16 @@ const workbenchStrings = <String, List<String>>{
     'このシンボルの結果は見つかりませんでした。',
   ],
   'Search these places': ['搜尋這些位置', '搜索这些位置', 'これらの場所を検索'],
+  'Delete a Branch That Is Not Merged?': [
+    '要刪除尚未合併的分支嗎？',
+    '要删除尚未合并的分支吗？',
+    '未マージのブランチを削除しますか？',
+  ],
+  'The branch {branch} has commits that are not merged. Deleting it can lose them.':
+      [
+        '分支 {branch} 有尚未合併的提交，刪除後可能會遺失。',
+        '分支 {branch} 有尚未合并的提交，删除后可能会丢失。',
+        'ブランチ {branch} には未マージのコミットがあります。削除すると失われる可能性があります。',
+      ],
+  'Also Delete the Local Branch': ['同時刪除本機分支', '同时删除本地分支', 'ローカルブランチも削除'],
 };
