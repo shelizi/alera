@@ -140,6 +140,7 @@ class ManagementUserBubble extends StatelessWidget {
     super.key,
     required this.text,
     required this.touch,
+    this.localFiles,
     this.expanded = false,
     this.onExpanded,
     this.sending = false,
@@ -148,6 +149,10 @@ class ManagementUserBubble extends StatelessWidget {
   });
   final String text;
   final bool touch;
+
+  /// Whether the path of an attachment is one of this device. Null: only
+  /// without [touch].
+  final bool? localFiles;
   final bool expanded;
   final ValueChanged<bool>? onExpanded;
   final bool sending;
@@ -214,7 +219,7 @@ class ManagementUserBubble extends StatelessWidget {
             children: [
               ManagementAttachmentChips(
                 items: attachments,
-                localFiles: !touch,
+                localFiles: localFiles ?? !touch,
                 alignment: WrapAlignment.end,
               ),
               if (text.isNotEmpty) ...[const SizedBox(height: 6), words],

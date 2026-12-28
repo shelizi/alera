@@ -32,6 +32,17 @@ class const WorkspaceGitActions({
     }
   }
 
+  /// Stages or unstages one change of a file, or only the line at [line] in it.
+  Future<void> stagePart(
+    MobileGitPartialStageSelection change, {
+    int? line,
+  }) async => client.applyPartialStage(
+    await client.reviewPartialStage(
+      line == null ? change : change.chooseLine(line),
+    ),
+    confirmed: true,
+  );
+
   /// Commits only if the staged files are still the ones the user was looking
   /// at: an Agent may have staged something in the meantime.
   Future<void> commit(String message, {required Set<String> shown}) async =>

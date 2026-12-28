@@ -287,6 +287,61 @@ void main() {
     await tester.pumpWidget(const SizedBox());
   });
 
+  testWidgets('other terminals start closed and every row can close its tab', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(320, 740);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final client = _FeedClient()
+      ..presence = [_presence('a', 'waiting')]
+      ..turns = [_turn('a')]
+      ..tabs = [
+        fakeTab(id: 'a', title: 'Codex'),
+        fakeTab(id: 'shell', title: 'Dev server'),
+      ];
+    int scans() => client.calls.where((c) => c.startsWith('listTabs')).length;
+    await _mount(
+      tester,
+      client,
+      const MobileAgentDashboardScreen(hostId: 'host-1'),
+    );
+    expect(find.text('Other Terminals'), findsOneWidget);
+    expect(find.text('Dev server'), findsNothing);
+    expect(scans(), 0);
+
+    await tester.tap(find.byKey(const ValueKey('other-terminals')));
+    await tester.pumpAndSettle();
+    expect(find.text('Other Terminals (1)'), findsOneWidget);
+    expect(find.text('Dev server'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('other-terminals')));
+    await tester.pumpAndSettle();
+    expect(find.text('Dev server'), findsNothing);
+
+    // A search opens it and reads nothing again.
+    for (final text in ['d', 'dev', 'dev server']) {
+      await tester.enterText(find.byType(TextField), text);
+      await tester.pumpAndSettle();
+      expect(find.text('Dev server'), findsOneWidget);
+    }
+    expect(scans(), 1);
+    await tester.enterText(find.byType(TextField), '');
+    await tester.pumpAndSettle();
+    expect(find.text('Dev server'), findsNothing);
+
+    await tester.tap(find.byKey(const ValueKey('agent-feed-row-actions-a')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Close Tab'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Stop Codex in Main'), findsOneWidget);
+    await tester.tap(find.widgetWithText(FilledButton, 'Close'));
+    await tester.pumpAndSettle();
+    expect(client.calls, contains('terminate session-a'));
+    expect(client.tabs.map((tab) => tab.id), ['shell']);
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox());
+  });
+
   testWidgets('a shown terminal reads its turn once and a hidden one never', (
     tester,
   ) async {

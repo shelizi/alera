@@ -210,6 +210,7 @@ class Host {
 Widget chat(
   Host host, {
   bool phone = false,
+  bool? touch,
   double width = 900,
   ManagementChatPlatform platform = const ManagementChatPlatform(),
 }) => MaterialApp(
@@ -232,6 +233,7 @@ Widget chat(
                     'providers': ['claude'],
                   }
                 : null,
+            touch: touch,
             onlySessionId: id,
             platform: platform,
             onClose: () {},
@@ -486,6 +488,22 @@ void main() {
     await wait(tester);
     await close(tester);
   });
+
+  testWidgets(
+    'a browser on a computer has the rights of a phone but a keyboard',
+    (tester) async {
+      final host = Host();
+      await tester.pumpWidget(chat(host, phone: true, touch: false));
+      await wait(tester);
+      await tester.enterText(input, 'Check it');
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pump();
+      expect(draft(tester), isEmpty);
+      expect(find.text('Check it'), findsOneWidget);
+      await wait(tester);
+      await close(tester);
+    },
+  );
 
   testWidgets('a phone shows the same chat within its width', (tester) async {
     final host = Host();

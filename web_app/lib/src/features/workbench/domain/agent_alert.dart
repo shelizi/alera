@@ -7,14 +7,19 @@ typedef AgentTabAddress = ({String workspaceId, String tabId});
 /// A system notification about one Agent. Never holds prompts or answers,
 /// because the system may keep it and show it on a locked screen.
 class const AgentAlert({
-  required final AgentTabAddress address,
+  /// A newer alert with the same one replaces the older.
+  required final String tag,
   required final String title,
   required final String body,
+
+  /// The terminal it is about, if it is about one.
+  final AgentTabAddress? address,
 }) {
   factory of(MobileAgentFeedRow row, Translate tr) {
     final name = agentDisplayName(row.agentType);
     final workspace = row.workspace.name;
     return AgentAlert(
+      tag: row.tabId,
       address: (workspaceId: row.workspace.id, tabId: row.tabId),
       title: row.group == .needsYou
           ? tr('{agent} needs attention', {'agent': name})

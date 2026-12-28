@@ -1,8 +1,49 @@
-part of 'mobile_existing_tabs_screen.dart';
+import 'dart:async';
+import 'dart:math';
 
-// ignore_for_file: invalid_use_of_protected_member
+import 'package:alera_mobile/src/app/localization/mobile_localizations.dart';
+import 'package:alera_mobile/src/design_system/layout/alera_confirm_dialog.dart';
+import 'package:alera_mobile/src/features/runtime/domain/agent_profile_summary.dart';
+import 'package:alera_mobile/src/features/runtime/domain/project_summary.dart';
+import 'package:alera_mobile/src/features/runtime/domain/runtime_client_surfaces.dart';
+import 'package:alera_mobile/src/features/runtime/domain/workspace_sidebar_snapshot.dart';
+import 'package:alera_mobile/src/features/runtime/domain/workspace_summary.dart';
+import 'package:alera_mobile/src/features/terminal/application/mobile_pending_agent_opens.dart';
+import 'package:alera_mobile/src/features/terminal/application/tabs_controller.dart';
+import 'package:alera_mobile/src/features/terminal/application/terminal_providers.dart';
+import 'package:alera_mobile/src/features/terminal/application/workspace_tab_visit_cache.dart';
+import 'package:alera_mobile/src/features/terminal/presentation/cross_project_tabs_screen.dart';
+import 'package:alera_mobile/src/features/terminal/presentation/workspace_tabs_screen.dart';
+import 'package:alera_mobile/src/features/workbench/application/mobile_existing_tabs.dart';
+import 'package:alera_mobile/src/features/workbench/application/mobile_existing_tabs_provider.dart';
+import 'package:alera_mobile/src/features/workbench/application/workbench_providers.dart';
+import 'package:alera_mobile/src/features/workbench/application/workspace_list_controller.dart';
+import 'package:alera_mobile/src/features/workbench/presentation/host_section_activity.dart';
+import 'package:alera_mobile/src/features/workbench/presentation/mobile_existing_tabs_agent_dialog.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:logging/logging.dart';
 
-extension _MobileExistingTabsActions on _MobileExistingTabsScreenState {
+/// What a person does with the terminals of a Host, wherever they are listed.
+mixin MobileExistingTabActions<T extends ConsumerStatefulWidget>
+    on ConsumerState<T> {
+  static final _logger = Logger('MobileExistingTabActions');
+  bool _opening = false;
+  bool _mutating = false;
+  bool _choosingAgent = false;
+
+  String get tabsHostId;
+
+  /// Whether something is being changed. Nothing else starts meanwhile.
+  bool get changesTabs => _mutating;
+
+  /// The page shows another Host now.
+  void forgetTabActions() => _opening = _mutating = _choosingAgent = false;
+
+  bool canOpenAgents(MobileWorkspaceClient? client) =>
+      client is MobileAgentTerminalClient &&
+      (client as MobileAgentTerminalClient).supportsAgentTerminals;
+
   String _newAgentMutationId() {
     final random = Random.secure();
     final nonce = List.generate(
@@ -14,7 +55,9 @@ extension _MobileExistingTabsActions on _MobileExistingTabsScreenState {
 
   Future<void> _refreshAfterWorkspaceMutation(String workspaceId) async {
     if (!mounted) return;
-    final provider = mobileExistingTabsProvider(widget.hostId);
+    final provider = mobileExistingTabsProvider(tabsHostId);
+    // Reading it starts a scan of every worktree.
+    if (!ref.exists(provider)) return;
     final current = ref.read(provider);
     if (current is AsyncData && !current.isLoading) {
       await ref
@@ -38,23 +81,131 @@ extension _MobileExistingTabsActions on _MobileExistingTabsScreenState {
     return (projects: projects, workspaces: workspaces);
   }
 
-  Future<void> _closeTab(MobileExistingTabEntry entry) async {
+  Future<void> openTab(MobileExistingTabEntry entry) async {
+    if (_opening || _mutating) return;
+    _opening = true;
+    final messenger = ScaffoldMessenger.of(context);
+    try {
+      final client = await ref.read(terminalClientProvider(tabsHostId).future);
+      if (!mounted) return;
+      final tab = requireExistingTab(
+        await client.listTabs(entry.workspace.id),
+        entry,
+      );
+      if (!mounted || !HostSectionActivity.canNavigate(context)) return;
+      final currentEntries =
+          ref.read(mobileExistingTabsProvider(tabsHostId)).value?.entries ??
+          const <MobileExistingTabEntry>[];
+      final verifiedEntry = MobileExistingTabEntry(
+        workspace: entry.workspace,
+        tab: tab,
+        projectName: entry.projectName,
+        agent: entry.agent,
+        activityAt: entry.activityAt,
+      );
+      final visited = <String>{entry.workspace.id};
+      await Navigator.of(context).push(
+        MaterialPageRoute<void>(
+          builder: (_) => CrossProjectTabsScreen(
+            hostId: tabsHostId,
+            initialEntries: [
+              for (final item in currentEntries)
+                if (item.tab.id == tab.id) verifiedEntry else item,
+              if (!currentEntries.any((item) => item.tab.id == tab.id))
+                verifiedEntry,
+            ],
+            initialTabId: tab.id,
+            initialTerminalSessionId: tab.terminalSessionId,
+            onWorkspaceVisited: visited.add,
+          ),
+        ),
+      );
+      if (mounted) {
+        unawaited(
+          ref
+              .read(mobileExistingTabsProvider(tabsHostId).notifier)
+              .refreshChanges(visitedWorkspaceIds: visited),
+        );
+      }
+    } on Object catch (error, stackTrace) {
+      _logger.warning('Could not open existing terminal.', error, stackTrace);
+      if (messenger.mounted) {
+        messenger.showSnackBar(
+          const SnackBar(
+            content: MobileText(
+              'Could not open terminal. Check the host connection and retry.',
+            ),
+          ),
+        );
+      }
+    } finally {
+      _opening = false;
+    }
+  }
+
+  /// Closes the terminal of a listed Agent, which has only the id of its tab.
+  Future<void> closeAgentTab({
+    required WorkspaceSummary workspace,
+    required String projectName,
+    required String tabId,
+    AgentPresenceSummary? agent,
+  }) async {
     if (_opening || _mutating || !mounted) return;
-    final hostId = widget.hostId;
+    final messenger = ScaffoldMessenger.of(context);
+    try {
+      final client = await ref.read(terminalClientProvider(tabsHostId).future);
+      final tab = (await client.listTabs(workspace.id)).singleWhere(
+        (tab) =>
+            tab.id == tabId &&
+            tab.isTerminal &&
+            (agent == null || tab.terminalSessionId == agent.terminalSessionId),
+      );
+      if (!mounted || !HostSectionActivity.canNavigate(context)) return;
+      await closeTab(
+        MobileExistingTabEntry(
+          workspace: workspace,
+          tab: tab,
+          projectName: projectName,
+          agent: agent,
+        ),
+      );
+    } on Object catch (error, stackTrace) {
+      _logger.warning('Could not find the tab to close.', error, stackTrace);
+      if (messenger.mounted) {
+        messenger.showSnackBar(
+          const SnackBar(
+            content: MobileText(
+              'Could not close tab. Check the host connection and retry.',
+            ),
+          ),
+        );
+      }
+    }
+  }
+
+  Future<void> closeTab(MobileExistingTabEntry entry) async {
+    if (_opening || _mutating || !mounted) return;
+    final hostId = tabsHostId;
     final messenger = ScaffoldMessenger.of(context);
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (dialogContext) => AleraConfirmDialog(
         title: mobileText(dialogContext, 'Close Tab'),
-        message: mobileText(
-          dialogContext,
-          'Close {title} in {project} / {workspace}?',
-          {
-            'title': entry.tab.displayTitle,
-            'project': entry.projectName,
-            'workspace': entry.workspace.name,
-          },
-        ),
+        message: entry.agent == null
+            ? mobileText(
+                dialogContext,
+                'Close {title} in {project} / {workspace}?',
+                {
+                  'title': entry.tab.displayTitle,
+                  'project': entry.projectName,
+                  'workspace': entry.workspace.name,
+                },
+              )
+            : mobileText(
+                dialogContext,
+                'Stop {agent} in {workspace} and close its terminal? Unsaved terminal work may be lost.',
+                {'agent': entry.agentName, 'workspace': entry.workspace.name},
+              ),
         confirmLabel: mobileText(dialogContext, 'Close'),
         cancelLabel: mobileText(dialogContext, 'Cancel'),
         destructive: true,
@@ -62,7 +213,7 @@ extension _MobileExistingTabsActions on _MobileExistingTabsScreenState {
     );
     if (confirmed != true ||
         !mounted ||
-        widget.hostId != hostId ||
+        tabsHostId != hostId ||
         _opening ||
         _mutating) {
       return;
@@ -72,7 +223,7 @@ extension _MobileExistingTabsActions on _MobileExistingTabsScreenState {
       final terminalClient = await ref.read(
         terminalClientProvider(hostId).future,
       );
-      if (!mounted || widget.hostId != hostId) return;
+      if (!mounted || tabsHostId != hostId) return;
       final tab = requireExistingTab(
         await terminalClient.listTabs(entry.workspace.id),
         entry,
@@ -89,18 +240,18 @@ extension _MobileExistingTabsActions on _MobileExistingTabsScreenState {
             await terminalClient.terminateSession(tab.terminalSessionId);
           }
         } on Object catch (error, stackTrace) {
-          _MobileExistingTabsScreenState._logger.fine(
+          _logger.fine(
             'Ignoring termination error while closing non-moved tab.',
             error,
             stackTrace,
           );
         }
       }
-      if (!mounted || widget.hostId != hostId) return;
+      if (!mounted || tabsHostId != hostId) return;
       final workspaceClient = await ref.read(
         workspaceClientProvider(hostId).future,
       );
-      if (!mounted || widget.hostId != hostId) return;
+      if (!mounted || tabsHostId != hostId) return;
       if (workspaceClient is MobileObservedTabRemoval) {
         await (workspaceClient as MobileObservedTabRemoval).removeObservedTab(
           tab,
@@ -116,11 +267,7 @@ extension _MobileExistingTabsActions on _MobileExistingTabsScreenState {
       ref.invalidate(workspaceListControllerProvider(hostId));
       await _refreshAfterWorkspaceMutation(entry.workspace.id);
     } on Object catch (error, stackTrace) {
-      _MobileExistingTabsScreenState._logger.warning(
-        'Could not close existing tab.',
-        error,
-        stackTrace,
-      );
+      _logger.warning('Could not close existing tab.', error, stackTrace);
       if (messenger.mounted) {
         messenger.showSnackBar(
           SnackBar(
@@ -131,85 +278,15 @@ extension _MobileExistingTabsActions on _MobileExistingTabsScreenState {
         );
       }
     } finally {
-      if (mounted && widget.hostId == hostId) {
+      if (mounted && tabsHostId == hostId) {
         setState(() => _mutating = false);
       }
     }
   }
 
-  Future<void> _showEntryActions(
-    MobileExistingTabEntry entry, {
-    required bool canOpenAgent,
-  }) async {
-    if (_opening || _mutating || !mounted) return;
-    final hostId = widget.hostId;
-    final action = await showModalBottomSheet<String>(
-      context: context,
-      useSafeArea: true,
-      isScrollControlled: true,
-      showDragHandle: true,
-      builder: (sheetContext) => SafeArea(
-        top: false,
-        child: ConstrainedBox(
-          constraints: BoxConstraints(
-            maxHeight: MediaQuery.sizeOf(sheetContext).height * .72,
-          ),
-          child: ListView(
-            shrinkWrap: true,
-            children: <Widget>[
-              ListTile(
-                title: Text(
-                  entry.tab.displayTitle,
-                  maxLines: 3,
-                  overflow: .ellipsis,
-                  style: Theme.of(sheetContext).textTheme.titleMedium,
-                ),
-                subtitle: Text(
-                  '${entry.projectName} / ${entry.workspace.name}',
-                  maxLines: 2,
-                  overflow: .ellipsis,
-                ),
-              ),
-              const Divider(height: 1),
-              ListTile(
-                leading: const Icon(Icons.open_in_new),
-                title: const MobileText('Open Tab'),
-                onTap: () => Navigator.of(sheetContext).pop('open'),
-              ),
-              if (canOpenAgent)
-                ListTile(
-                  leading: const Icon(Icons.smart_toy_outlined),
-                  title: const MobileText('Open Agent in This Worktree'),
-                  onTap: () =>
-                      Navigator.of(sheetContext).pop('openAgentInWorktree'),
-                ),
-              ListTile(
-                leading: const Icon(Icons.close),
-                title: const MobileText('Close Tab'),
-                onTap: () => Navigator.of(sheetContext).pop('close'),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-    if (!mounted || widget.hostId != hostId || action == null) return;
-    switch (action) {
-      case 'open':
-        await _open(entry);
-      case 'openAgentInWorktree':
-        await _openAgentInWorktree(
-          entry.workspace,
-          projectName: entry.projectName,
-        );
-      case 'close':
-        await _closeTab(entry);
-    }
-  }
-
-  Future<void> _newAgent() async {
+  Future<void> newAgent() async {
     if (_opening || _mutating || _choosingAgent || !mounted) return;
-    final hostId = widget.hostId;
+    final hostId = tabsHostId;
     final messenger = ScaffoldMessenger.of(context);
     _choosingAgent = true;
     setState(() => _mutating = true);
@@ -218,7 +295,7 @@ extension _MobileExistingTabsActions on _MobileExistingTabsScreenState {
     MobileAgentTerminalCatalog? catalog;
     try {
       final client = await ref.read(workspaceClientProvider(hostId).future);
-      if (!mounted || widget.hostId != hostId) return;
+      if (!mounted || tabsHostId != hostId) return;
       if (client is! MobileAgentTerminalClient ||
           !(client as MobileAgentTerminalClient).supportsAgentTerminals) {
         throw UnsupportedError('Update the paired Host for Agent tabs.');
@@ -229,7 +306,7 @@ extension _MobileExistingTabsActions on _MobileExistingTabsScreenState {
         agentClient.listAgentTerminalChoices(),
       ).wait;
       if (!mounted ||
-          widget.hostId != hostId ||
+          tabsHostId != hostId ||
           !HostSectionActivity.canNavigate(context)) {
         return;
       }
@@ -242,11 +319,7 @@ extension _MobileExistingTabsActions on _MobileExistingTabsScreenState {
           .toList();
       catalog = loadedCatalog;
     } on Object catch (error, stackTrace) {
-      _MobileExistingTabsScreenState._logger.warning(
-        'Could not prepare New Agent dialog.',
-        error,
-        stackTrace,
-      );
+      _logger.warning('Could not prepare New Agent dialog.', error, stackTrace);
       if (messenger.mounted) {
         messenger.showSnackBar(
           SnackBar(
@@ -258,7 +331,7 @@ extension _MobileExistingTabsActions on _MobileExistingTabsScreenState {
         );
       }
     } finally {
-      if (mounted && widget.hostId == hostId) {
+      if (mounted && tabsHostId == hostId) {
         setState(() => _mutating = false);
       }
     }
@@ -268,7 +341,7 @@ extension _MobileExistingTabsActions on _MobileExistingTabsScreenState {
           activeWorkspaces == null ||
           catalog == null ||
           !mounted ||
-          widget.hostId != hostId ||
+          tabsHostId != hostId ||
           !HostSectionActivity.canNavigate(context)) {
         return;
       }
@@ -299,30 +372,30 @@ extension _MobileExistingTabsActions on _MobileExistingTabsScreenState {
         catalog: catalog,
       );
     } finally {
-      if (widget.hostId == hostId) {
+      if (tabsHostId == hostId) {
         _choosingAgent = false;
       }
     }
-    if (selection == null || !mounted || widget.hostId != hostId) return;
+    if (selection == null || !mounted || tabsHostId != hostId) return;
     await _launchAgentInWorkspace(
       workspace: selection.workspace,
       choice: selection.agent,
     );
   }
 
-  Future<void> _openAgentInWorktree(
+  Future<void> openAgentInWorktree(
     WorkspaceSummary workspace, {
     required String projectName,
   }) async {
     if (_opening || _mutating || _choosingAgent || !mounted) return;
-    final hostId = widget.hostId;
+    final hostId = tabsHostId;
     final messenger = ScaffoldMessenger.of(context);
     _choosingAgent = true;
     setState(() => _mutating = true);
     MobileAgentTerminalCatalog? catalog;
     try {
       final client = await ref.read(workspaceClientProvider(hostId).future);
-      if (!mounted || widget.hostId != hostId) return;
+      if (!mounted || tabsHostId != hostId) return;
       if (client is! MobileAgentTerminalClient ||
           !(client as MobileAgentTerminalClient).supportsAgentTerminals) {
         throw UnsupportedError('Update the paired Host for Agent tabs.');
@@ -330,7 +403,7 @@ extension _MobileExistingTabsActions on _MobileExistingTabsScreenState {
       catalog = await (client as MobileAgentTerminalClient)
           .listAgentTerminalChoices();
     } on Object catch (error, stackTrace) {
-      _MobileExistingTabsScreenState._logger.warning(
+      _logger.warning(
         'Could not load Host Agents for worktree.',
         error,
         stackTrace,
@@ -346,7 +419,7 @@ extension _MobileExistingTabsActions on _MobileExistingTabsScreenState {
         );
       }
     } finally {
-      if (mounted && widget.hostId == hostId) {
+      if (mounted && tabsHostId == hostId) {
         setState(() => _mutating = false);
       }
     }
@@ -354,7 +427,7 @@ extension _MobileExistingTabsActions on _MobileExistingTabsScreenState {
     try {
       if (catalog == null ||
           !mounted ||
-          widget.hostId != hostId ||
+          tabsHostId != hostId ||
           !HostSectionActivity.canNavigate(context)) {
         return;
       }
@@ -365,11 +438,11 @@ extension _MobileExistingTabsActions on _MobileExistingTabsScreenState {
         catalog: catalog,
       );
     } finally {
-      if (widget.hostId == hostId) {
+      if (tabsHostId == hostId) {
         _choosingAgent = false;
       }
     }
-    if (choice == null || !mounted || widget.hostId != hostId) return;
+    if (choice == null || !mounted || tabsHostId != hostId) return;
     await _launchAgentInWorkspace(workspace: workspace, choice: choice);
   }
 
@@ -378,7 +451,7 @@ extension _MobileExistingTabsActions on _MobileExistingTabsScreenState {
     required MobileAgentTerminalChoice choice,
   }) async {
     if (_opening || _mutating || !mounted) return;
-    final hostId = widget.hostId;
+    final hostId = tabsHostId;
     final messenger = ScaffoldMessenger.of(context);
     final scope = (hostId, workspace.id);
     final registry = ref.read(mobilePendingAgentOpensProvider);
@@ -386,7 +459,7 @@ extension _MobileExistingTabsActions on _MobileExistingTabsScreenState {
     String? openedTabId;
     try {
       final observed = await registry.restore(scope);
-      if (!mounted || widget.hostId != hostId) return;
+      if (!mounted || tabsHostId != hostId) return;
       if (observed != null) {
         if (messenger.mounted) {
           messenger.showSnackBar(
@@ -400,7 +473,7 @@ extension _MobileExistingTabsActions on _MobileExistingTabsScreenState {
         return;
       }
       final client = await ref.read(workspaceClientProvider(hostId).future);
-      if (!mounted || widget.hostId != hostId) return;
+      if (!mounted || tabsHostId != hostId) return;
       if (client is! MobileAgentTerminalClient ||
           !(client as MobileAgentTerminalClient).supportsAgentTerminals) {
         throw UnsupportedError('Update the paired Host for Agent tabs.');
@@ -425,16 +498,12 @@ extension _MobileExistingTabsActions on _MobileExistingTabsScreenState {
       } finally {
         await registry.finish(scope, pending, confirmed: confirmed);
       }
-      if (!mounted || widget.hostId != hostId) return;
+      if (!mounted || tabsHostId != hostId) return;
       ref.invalidate(tabsControllerProvider(hostId, workspace.id));
       ref.invalidate(workspaceListControllerProvider(hostId));
       await _refreshAfterWorkspaceMutation(workspace.id);
     } on Object catch (error, stackTrace) {
-      _MobileExistingTabsScreenState._logger.warning(
-        'Could not open agent in worktree.',
-        error,
-        stackTrace,
-      );
+      _logger.warning('Could not open agent in worktree.', error, stackTrace);
       if (messenger.mounted) {
         messenger.showSnackBar(
           SnackBar(
@@ -446,13 +515,13 @@ extension _MobileExistingTabsActions on _MobileExistingTabsScreenState {
         );
       }
     } finally {
-      if (mounted && widget.hostId == hostId) {
+      if (mounted && tabsHostId == hostId) {
         setState(() => _mutating = false);
       }
     }
     if (openedTabId == null ||
         !mounted ||
-        widget.hostId != hostId ||
+        tabsHostId != hostId ||
         !HostSectionActivity.canNavigate(context)) {
       return;
     }
@@ -466,7 +535,7 @@ extension _MobileExistingTabsActions on _MobileExistingTabsScreenState {
         ),
       ),
     );
-    if (mounted && widget.hostId == hostId) {
+    if (mounted && tabsHostId == hostId) {
       await _refreshAfterWorkspaceMutation(workspace.id);
     }
   }

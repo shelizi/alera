@@ -22,7 +22,6 @@ const appStrings = <String, List<String>>{
   'Approve This Browser': ['核准這個瀏覽器', '批准此浏览器', 'このブラウザーを承認'],
   'Automations': ['自動化', '自动化', 'オートメーション'],
   'Blocked': ['受阻', '受阻', 'ブロック中'],
-  'Bot Chat': ['Bot 聊天', 'Bot 聊天', 'Bot チャット'],
   'Bot Options': ['Bot 選項', 'Bot 选项', 'Bot オプション'],
   'Browser': ['瀏覽器', '浏览器', 'ブラウザー'],
   'Browsers and Phones': ['瀏覽器與手機', '浏览器与手机', 'ブラウザーとスマートフォン'],
@@ -199,4 +198,17 @@ const appStrings = <String, List<String>>{
     'Agent の利用枠 {count} 件',
   ],
   '{value} left': ['剩餘 {value}', '剩余 {value}', '残り {value}'],
+  '{agent} did not start': [
+    '{agent} 沒有啟動',
+    '{agent} 没有启动',
+    '{agent} を開始できませんでした',
+  ],
+  '{agent} stopped without a report': [
+    '{agent} 沒有回報就結束',
+    '{agent} 没有汇报就结束',
+    '{agent} は報告せずに終了しました',
+  ],
+  'Drop to attach': ['放開以附加檔案', '松开以附加文件', 'ドロップして添付'],
+  'Drop to insert the path': ['放開以插入路徑', '松开以插入路径', 'ドロップしてパスを挿入'],
+  'Open the group chat': ['開啟群組聊天室', '打开群组聊天室', 'グループチャットを開く'],
 };

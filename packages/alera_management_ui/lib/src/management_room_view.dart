@@ -53,6 +53,7 @@ class ManagementRoomView extends StatefulWidget {
     this.canControl = true,
     this.canDecide = true,
     this.touch = false,
+    this.localFiles,
     this.titled = false,
     this.onOpenChat,
     this.openWorker,
@@ -71,6 +72,10 @@ class ManagementRoomView extends StatefulWidget {
   /// Whether this is the computer. A phone decides only what the Host offers.
   final bool canDecide;
   final bool touch;
+
+  /// Whether the path of an attachment is one of this device. Null: only
+  /// without [touch].
+  final bool? localFiles;
 
   /// Whether the header names the group chat.
   final bool titled;
@@ -1040,7 +1045,7 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
           told: look.open ? _rooms.worker(message.target?.id) : null,
           marked: look.marked,
           touch: widget.touch,
-          localFiles: !widget.touch,
+          localFiles: widget.localFiles ?? !widget.touch,
           changes: switch (message.changes) {
             final changes? when _rooms.offers('changes') =>
               ManagementRoomChangesCard(
@@ -1518,7 +1523,7 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
                     padding: const EdgeInsets.fromLTRB(6, 6, 6, 0),
                     child: ManagementAttachmentChips(
                       items: _files.items,
-                      localFiles: !widget.touch,
+                      localFiles: widget.localFiles ?? !widget.touch,
                       onRemove: _files.remove,
                     ),
                   ),

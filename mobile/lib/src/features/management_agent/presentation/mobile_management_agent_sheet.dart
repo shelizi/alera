@@ -2,16 +2,21 @@ import 'package:alera_management/alera_management.dart';
 import 'package:alera_management_ui/alera_management_ui.dart';
 import 'package:alera_mobile/src/app/theme/alera_tokens.dart';
 import 'package:alera_mobile/src/features/hosts/domain/paired_host_profile.dart';
+import 'package:alera_mobile/src/features/management_agent/application/mobile_management_memories.dart';
 import 'package:alera_mobile/src/features/management_agent/infra/mobile_management_file_export.dart';
 import 'package:alera_mobile/src/features/management_agent/infra/mobile_clipboard_pictures.dart';
 import 'package:alera_mobile/src/features/management_agent/presentation/mobile_agent_icon.dart';
 import 'package:alera_mobile/src/features/management_agent/presentation/mobile_chat_files.dart';
 import 'package:alera_mobile/src/features/management_agent/presentation/mobile_management_gate.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 export 'package:alera_mobile/src/features/management_agent/presentation/mobile_management_gate.dart'
     show
+        MobileManagementGate,
         MobileManagementHostIdentity,
+        MobileManagementScope,
+        MobileManagementUnavailable,
         mobileManagementCapability,
         mobileManagementIdentity;
 
@@ -37,7 +42,26 @@ Future<void> showMobileManagementAgent(
   ),
 );
 
-class MobileManagementAgentSheet extends StatefulWidget {
+/// What the phone adds to the management chat, on a page as in a sheet.
+ManagementChatPlatform mobileManagementChatPlatform(
+  BuildContext context,
+  MobileManagementScope scope, {
+  Future<bool> Function(ManagementAssignment worker)? openWorker,
+}) => ManagementChatPlatform(
+  pickFiles: () => pickMobileChatFiles(context),
+  pastedFiles: supportsMobileClipboardPictures
+      ? pasteMobileClipboardPicture
+      : null,
+  hasPastedFiles: supportsMobileClipboardPictures
+      ? hasMobileClipboardPicture
+      : null,
+  exportFile: exportManagementFile,
+  agentIcon: mobileAgentIcon,
+  roomChanges: scope.roomChanges,
+  openWorker: openWorker,
+);
+
+class MobileManagementAgentSheet extends ConsumerStatefulWidget {
   const MobileManagementAgentSheet({
     super.key,
     required this.host,
@@ -48,13 +72,33 @@ class MobileManagementAgentSheet extends StatefulWidget {
   final ManagementSessionMemory memory;
   final MobileWorkerOpener? openWorker;
   @override
-  State<MobileManagementAgentSheet> createState() =>
+  ConsumerState<MobileManagementAgentSheet> createState() =>
       _MobileManagementAgentSheetState();
 }
 
 class _MobileManagementAgentSheetState
-    extends State<MobileManagementAgentSheet> {
+    extends ConsumerState<MobileManagementAgentSheet> {
   bool _expanded = true;
+  late final MobileManagementMemories _memories;
+
+  @override
+  void initState() {
+    super.initState();
+    _memories = ref.read(mobileManagementMemoriesProvider);
+    // The page below must not be rebuilt while this one is.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _memories.enterSheet(widget.memory);
+    });
+  }
+
+  @override
+  void dispose() {
+    final memory = widget.memory;
+    WidgetsBinding.instance
+      ..addPostFrameCallback((_) => _memories.leaveSheet(memory))
+      ..scheduleFrame();
+    super.dispose();
+  }
 
   Future<bool> _openWorker(ManagementAssignment worker) async {
     final VoidCallback? go;
@@ -101,17 +145,9 @@ class _MobileManagementAgentSheetState
             connected: scope.connected,
             active: scope.active,
             expanded: _expanded,
-            platform: ManagementChatPlatform(
-              pickFiles: () => pickMobileChatFiles(context),
-              pastedFiles: supportsMobileClipboardPictures
-                  ? pasteMobileClipboardPicture
-                  : null,
-              hasPastedFiles: supportsMobileClipboardPictures
-                  ? hasMobileClipboardPicture
-                  : null,
-              exportFile: exportManagementFile,
-              agentIcon: mobileAgentIcon,
-              roomChanges: scope.roomChanges,
+            platform: mobileManagementChatPlatform(
+              context,
+              scope,
               openWorker: widget.openWorker == null ? null : _openWorker,
             ),
             onClose: () => Navigator.of(context).pop(),

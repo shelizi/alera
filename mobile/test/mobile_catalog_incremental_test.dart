@@ -10,7 +10,6 @@ import 'package:alera_mobile/src/features/workbench/application/mobile_search_in
 import 'package:alera_mobile/src/features/workbench/application/workbench_providers.dart';
 import 'package:alera_mobile/src/features/workbench/domain/mobile_view_prefs.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/mobile_agent_dashboard_screen.dart';
-import 'package:alera_mobile/src/features/workbench/presentation/mobile_existing_tabs_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -354,8 +353,9 @@ void main() {
         await tester.pump();
       }
 
-      ScrollController scroll() =>
-          tester.widget<ListView>(find.byType(ListView)).controller!;
+      ScrollController scroll() => tester
+          .widget<CustomScrollView>(find.byType(CustomScrollView))
+          .controller!;
       final verifying = find.byKey(
         const ValueKey('mobile-list-cache-verifying'),
       );
@@ -374,41 +374,20 @@ void main() {
       expect(find.textContaining('Private running prompt'), findsNothing);
       expect(find.byTooltip('Agent actions'), findsNothing);
       expect(
-        tester.widget<IconButton>(
-          find.byWidgetPredicate(
-            (widget) => widget is IconButton && widget.tooltip == 'New Agent',
-          ),
-        ).onPressed,
+        tester
+            .widget<IconButton>(
+              find.byWidgetPredicate(
+                (widget) =>
+                    widget is IconButton && widget.tooltip == 'New Agent',
+              ),
+            )
+            .onPressed,
         isNull,
       );
       client.sidebarGate!.complete();
       client.sidebarGate = null;
       await tester.pumpAndSettle();
       expect(scroll().offset, closeTo(agentOffset, 1));
-      await leave();
-
-      const tabs = MobileExistingTabsScreen(hostId: 'host');
-      await open(tabs);
-      scroll().jumpTo(600);
-      await tester.pumpAndSettle();
-      final tabOffset = scroll().offset;
-      expect(tabOffset, greaterThan(500));
-      await leave();
-      client.sidebarGate = Completer<void>();
-      await open(tabs, wait: false);
-      expect(verifying, findsOneWidget);
-      expect(
-        tester
-            .widgetList<ListTile>(find.byType(ListTile))
-            .every((tile) => tile.onTap == null),
-        isTrue,
-      );
-      expect(client.attachments, isEmpty);
-      client.sidebarGate!.complete();
-      client.sidebarGate = null;
-      await tester.pumpAndSettle();
-      expect(scroll().offset, closeTo(tabOffset, 1));
-      expect(client.attachments, isEmpty);
       await leave();
       expect(tester.takeException(), isNull);
     },

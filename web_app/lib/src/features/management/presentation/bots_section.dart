@@ -1,8 +1,8 @@
 import 'dart:async';
 
 import 'package:alera_management/alera_management.dart';
+import 'package:alera_management_ui/alera_management_ui.dart';
 import 'package:alera_management_ui/management_bots.dart';
-import 'package:alera_mobile/management_client.dart';
 import 'package:alera_mobile/remote_client.dart';
 import 'package:alera_web/src/app/context_menu.dart';
 import 'package:alera_web/src/app/localization/web_localizations.dart';
@@ -12,6 +12,7 @@ import 'package:alera_web/src/features/management/application/management_access.
 import 'package:alera_web/src/features/management/application/open_chats.dart';
 import 'package:alera_web/src/features/management/presentation/bot_commands.dart';
 import 'package:alera_web/src/features/management/presentation/bot_row.dart';
+import 'package:alera_web/src/features/workbench/application/host_connection.dart';
 import 'package:alera_web/src/features/workbench/application/workbench_layout_controller.dart';
 import 'package:alera_web/src/features/workbench/presentation/dense_field.dart';
 import 'package:alera_web/src/features/workbench/presentation/icon_action.dart';
@@ -263,7 +264,8 @@ class _BotsSectionState extends ConsumerState<BotsSection> {
       ),
       title: bot.name,
       presence: managementBotPresence(bot, controller.chats),
-      selected: chosen && (chats.length == 1 || shown == bot.homeSessionId),
+      tooltip: bot.purpose,
+      selected: chosen,
       busy: controller.busyBotId == bot.id,
       pinned: bot.pinned,
       muted: bot.archived,
@@ -296,10 +298,17 @@ class _BotsSectionState extends ConsumerState<BotsSection> {
           )
         : row;
     // The chats of a Bot are listed while one of them is on screen.
-    if (!chosen || chats.length < 2) return;
+    if (!chosen) return;
+    final catalog = ref.watch(hostCatalogProvider(widget.runtimeId)).value;
     for (final id in chats) {
       final chat = controller.chats[id];
       final home = id == bot.homeSessionId;
+      final worktree = commands.worktreeOf(bot, id);
+      final project = worktree == null
+          ? null
+          : catalog?.projects
+                .where((project) => project.id == worktree.projectId)
+                .firstOrNull;
       yield BotRow(
         key: ValueKey('bot-chat-$id'),
         leading: Icon(
@@ -308,10 +317,14 @@ class _BotsSectionState extends ConsumerState<BotsSection> {
           color: AleraTokens.foregroundFaint,
         ),
         title: home
-            ? context.tr('Home Chat')
-            : chat == null
-            ? context.tr('New Chat')
-            : mobileBotChatLabel(context, bot, chat),
+            ? bot.name
+            : managementBotChatTitle(context, bot.name, chat?.title ?? ''),
+        tooltip: [
+          if (home) context.tr('Home Chat'),
+          if (chat?.provider case final provider?)
+            managementBotProviderName(provider),
+          if (worktree != null) [?project?.name, worktree.name].join(' / '),
+        ].join(' · '),
         presence: chat?.presence ?? .idle,
         selected: id == shown,
         indent: AleraTokens.space20,

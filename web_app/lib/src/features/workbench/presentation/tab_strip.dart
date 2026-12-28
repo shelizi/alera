@@ -24,6 +24,9 @@ class const TabStrip({
   /// Behind the last tab, or beside the strip when the tabs do not fit.
   required final Widget newTab,
   required final List<Widget> actions,
+
+  /// Pinned before every tab.
+  final Widget? leading,
 }) extends StatefulWidget {
   @override
   State<TabStrip> createState() => _TabStripState();
@@ -201,6 +204,7 @@ class _TabStripState extends State<TabStrip> {
         child: Row(
           children: [
             const SizedBox(width: AleraTokens.space8),
+            ?widget.leading,
             for (var index = 0; index < pinned; index++) _tab(index),
             Expanded(
               child: Listener(

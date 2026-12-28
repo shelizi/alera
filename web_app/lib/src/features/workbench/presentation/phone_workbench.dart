@@ -4,6 +4,7 @@ import 'package:alera_mobile/remote_client.dart';
 import 'package:alera_web/src/app/localization/web_localizations.dart';
 import 'package:alera_web/src/app/theme/alera_web_tokens.dart';
 import 'package:alera_web/src/features/management/application/open_chats.dart';
+import 'package:alera_web/src/features/management/application/room_status.dart';
 import 'package:alera_web/src/features/quotas/presentation/quota_bar.dart';
 import 'package:alera_web/src/features/workbench/application/agent_activity.dart';
 import 'package:alera_web/src/features/workbench/application/workbench_layout_controller.dart';
@@ -40,18 +41,6 @@ class const PhoneHeader({
   required final VoidCallback? onFiles,
   required final void Function(BuildContext button) onMore,
 }) extends StatelessWidget {
-  static Widget _button(
-    String tooltip,
-    IconData icon,
-    VoidCallback onPressed,
-  ) => IconAction(
-    tooltip: tooltip,
-    icon: icon,
-    size: AleraWebTokens.phoneButtonSize,
-    iconSize: AleraTokens.space20,
-    onPressed: onPressed,
-  );
-
   @override
   Widget build(BuildContext context) {
     final text = Theme.of(context).textTheme;
@@ -64,7 +53,7 @@ class const PhoneHeader({
       ),
       child: Row(
         children: [
-          _button('Projects', LucideIcons.panelLeft, onProjects),
+          PhoneProjectsButton(onPressed: onProjects),
           Expanded(
             child: InkWell(
               onTap: onProjects,
@@ -98,18 +87,56 @@ class const PhoneHeader({
             ),
           ),
           if (onFiles case final onFiles?)
-            _button('Changes and Files', LucideIcons.panelRight, onFiles),
-          Builder(
-            builder: (button) => _button(
-              'More Actions',
-              LucideIcons.ellipsisVertical,
-              () => onMore(button),
+            PhoneButton(
+              tooltip: 'Changes and Files',
+              icon: LucideIcons.panelRight,
+              onPressed: onFiles,
             ),
-          ),
+          PhoneMoreButton(onMore: onMore),
         ],
       ),
     );
   }
+}
+
+class const PhoneButton({
+  super.key,
+  required final String tooltip,
+  required final IconData icon,
+  required final VoidCallback onPressed,
+}) extends StatelessWidget {
+  @override
+  Widget build(BuildContext context) => IconAction(
+    tooltip: tooltip,
+    icon: icon,
+    size: AleraWebTokens.phoneButtonSize,
+    iconSize: AleraTokens.space20,
+    onPressed: onPressed,
+  );
+}
+
+class const PhoneProjectsButton({
+  super.key,
+  required final VoidCallback onPressed,
+}) extends StatelessWidget {
+  @override
+  Widget build(BuildContext context) => PhoneButton(
+    tooltip: 'Projects',
+    icon: LucideIcons.panelLeft,
+    onPressed: onPressed,
+  );
+}
+
+class const PhoneMoreButton({
+  super.key,
+  required final void Function(BuildContext button) onMore,
+}) extends StatelessWidget {
+  @override
+  Widget build(BuildContext context) => PhoneButton(
+    tooltip: 'More Actions',
+    icon: LucideIcons.ellipsisVertical,
+    onPressed: () => onMore(context),
+  );
 }
 
 /// The pages of the workbench along the bottom, where a thumb reaches them. A
@@ -141,13 +168,9 @@ class const PhoneNavigation({super.key, required final String runtimeId})
             label: context.tr('Chats'),
             icon: LucideIcons.messagesSquare,
             selected: view == .chats,
-            onTap: () {
-              final chats = ref.read(openChatsProvider(runtimeId));
-              // Back to the chat that was open last, or to the group chat.
-              ref
-                  .read(openChatsProvider(runtimeId).notifier)
-                  .open(chats.active ?? OpenChats.roomId);
-            },
+            count: ref.watch(roomBadgeProvider(runtimeId)),
+            // Back to the chat that was open last, or to the group chat.
+            onTap: ref.read(openChatsProvider(runtimeId).notifier).showChat,
           ),
           _Destination(
             label: context.tr('Agents'),

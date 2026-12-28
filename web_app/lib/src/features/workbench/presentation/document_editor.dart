@@ -42,7 +42,17 @@ class DocumentEditorController {
 
   void find({bool replace = false}) => _editor?._find(replace: replace);
 
+  void goTo(int line) => _editor?._goTo(line);
+
   void askLine() => unawaited(_editor?._askLine());
+
+  /// Where the cursor is. Null without one.
+  int? get caret {
+    final selection = _editor?._text.selection;
+    return selection == null || !selection.isValid
+        ? null
+        : selection.extentOffset;
+  }
 
   void dispose() => undo.dispose();
 }
@@ -56,6 +66,9 @@ class const DocumentEditor({
 
   /// Where to put the cursor, counted from 1.
   final int? line,
+
+  /// Looks up the symbol at the cursor. Null when the Host cannot.
+  final ValueChanged<MobileLanguageNavigationKind>? onNavigate,
 }) extends ConsumerStatefulWidget {
   @override
   ConsumerState<DocumentEditor> createState() => _DocumentEditorState();
@@ -96,7 +109,6 @@ class _DocumentEditorState extends ConsumerState<DocumentEditor> {
         )
         ..addListener(_edited);
     }
-    if (widget.line case final line? when line != old.line) _goTo(line);
   }
 
   @override
@@ -206,6 +218,16 @@ class _DocumentEditorState extends ConsumerState<DocumentEditor> {
       const SingleActivator(LogicalKeyboardKey.arrowDown, alt: true): () =>
           _apply(TextEditing.moveLines(_text.value, up: false)),
     };
+    if (widget.onNavigate case final navigate?) {
+      bindings[const SingleActivator(LogicalKeyboardKey.f12)] = () =>
+          navigate(.definition);
+      bindings[const SingleActivator(
+        LogicalKeyboardKey.f12,
+        shift: true,
+      )] = () =>
+          navigate(.references);
+      onBoth(bindings, .f12, () => navigate(.implementation));
+    }
     onBoth(bindings, .keyS, _save);
     onBoth(bindings, .keyF, _find);
     onBoth(bindings, .keyH, () => _find(replace: true));

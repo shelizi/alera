@@ -107,18 +107,21 @@ final class ManagementBotsFamily extends $Family
   String toString() => r'managementBotsProvider';
 }
 
-/// Closing a chat only closes the view: the conversation, its Agent and the
-/// draft stay. A reload brings the tabs back.
+/// The pinned chat tab of a Host. Leaving it only leaves the view: the
+/// conversation, its Agent and the draft stay. A reload comes back to the chat,
+/// but not to the files, which may be private.
 
 @ProviderFor(OpenChats)
 final openChatsProvider = OpenChatsFamily._();
 
-/// Closing a chat only closes the view: the conversation, its Agent and the
-/// draft stay. A reload brings the tabs back.
+/// The pinned chat tab of a Host. Leaving it only leaves the view: the
+/// conversation, its Agent and the draft stay. A reload comes back to the chat,
+/// but not to the files, which may be private.
 final class OpenChatsProvider
     extends $NotifierProvider<OpenChats, OpenChatTabs> {
-  /// Closing a chat only closes the view: the conversation, its Agent and the
-  /// draft stay. A reload brings the tabs back.
+  /// The pinned chat tab of a Host. Leaving it only leaves the view: the
+  /// conversation, its Agent and the draft stay. A reload comes back to the chat,
+  /// but not to the files, which may be private.
   OpenChatsProvider._({
     required OpenChatsFamily super.from,
     required String super.argument,
@@ -163,10 +166,11 @@ final class OpenChatsProvider
   }
 }
 
-String _$openChatsHash() => r'74caa523bb433de78e53f484a001ff5c1ba1dd02';
+String _$openChatsHash() => r'9eb10464488e0b2ebe5259b1cb14ad3c6f48c30b';
 
-/// Closing a chat only closes the view: the conversation, its Agent and the
-/// draft stay. A reload brings the tabs back.
+/// The pinned chat tab of a Host. Leaving it only leaves the view: the
+/// conversation, its Agent and the draft stay. A reload comes back to the chat,
+/// but not to the files, which may be private.
 
 final class OpenChatsFamily extends $Family
     with
@@ -186,8 +190,9 @@ final class OpenChatsFamily extends $Family
         isAutoDispose: false,
       );
 
-  /// Closing a chat only closes the view: the conversation, its Agent and the
-  /// draft stay. A reload brings the tabs back.
+  /// The pinned chat tab of a Host. Leaving it only leaves the view: the
+  /// conversation, its Agent and the draft stay. A reload comes back to the chat,
+  /// but not to the files, which may be private.
 
   OpenChatsProvider call(String runtimeId) =>
       OpenChatsProvider._(argument: runtimeId, from: this);
@@ -196,8 +201,9 @@ final class OpenChatsFamily extends $Family
   String toString() => r'openChatsProvider';
 }
 
-/// Closing a chat only closes the view: the conversation, its Agent and the
-/// draft stay. A reload brings the tabs back.
+/// The pinned chat tab of a Host. Leaving it only leaves the view: the
+/// conversation, its Agent and the draft stay. A reload comes back to the chat,
+/// but not to the files, which may be private.
 
 abstract class _$OpenChats extends $Notifier<OpenChatTabs> {
   late final _$args = ref.$arg as String;
@@ -220,17 +226,17 @@ abstract class _$OpenChats extends $Notifier<OpenChatTabs> {
   }
 }
 
-/// The chat on screen, or null when another page is.
+/// The chat on screen, or null when another page or a file is.
 
 @ProviderFor(shownChat)
 final shownChatProvider = ShownChatFamily._();
 
-/// The chat on screen, or null when another page is.
+/// The chat on screen, or null when another page or a file is.
 
 final class ShownChatProvider
     extends $FunctionalProvider<String?, String?, String?>
     with $Provider<String?> {
-  /// The chat on screen, or null when another page is.
+  /// The chat on screen, or null when another page or a file is.
   ShownChatProvider._({
     required ShownChatFamily super.from,
     required String super.argument,
@@ -282,9 +288,9 @@ final class ShownChatProvider
   }
 }
 
-String _$shownChatHash() => r'a50ffc48c10aeb2ecc389698e69acc37acd2f936';
+String _$shownChatHash() => r'664909894d28b74aa1e1db347a68c0a39877180e';
 
-/// The chat on screen, or null when another page is.
+/// The chat on screen, or null when another page or a file is.
 
 final class ShownChatFamily extends $Family
     with $FunctionalFamilyOverride<String?, String> {
@@ -297,7 +303,7 @@ final class ShownChatFamily extends $Family
         isAutoDispose: true,
       );
 
-  /// The chat on screen, or null when another page is.
+  /// The chat on screen, or null when another page or a file is.
 
   ShownChatProvider call(String runtimeId) =>
       ShownChatProvider._(argument: runtimeId, from: this);

@@ -150,11 +150,28 @@ const workbenchStrings = <String, List<String>>{
     '它的子工作区会保留，但不再嵌套。',
     '子ワークスペースは残りますが、入れ子ではなくなります。',
   ],
-  'Its folder is deleted from the Host, with all files that are not committed.':
+  'Its folder and the files that Git ignores are permanently deleted from the Host.':
       [
-        '它的資料夾會從主機刪除，包括所有未提交的檔案。',
-        '它的文件夹会从主机删除，包括所有未提交的文件。',
-        'フォルダーは、コミットしていないすべてのファイルとともにホストから削除されます。',
+        '它的資料夾和被 Git 忽略的檔案會從主機永久刪除。',
+        '它的文件夹和被 Git 忽略的文件会从主机永久删除。',
+        'フォルダーと Git が無視しているファイルは、ホストから完全に削除されます。',
+      ],
+  'It cannot be removed while it has uncommitted changes.': [
+    '有未提交的變更時無法移除。',
+    '有未提交的更改时无法移除。',
+    'コミットしていない変更がある間は削除できません。',
+  ],
+  'This Host cannot check an archived workspace for uncommitted changes. Restore it before removing it.':
+      [
+        '這部主機無法檢查已封存的工作區是否有未提交的變更。請先還原再移除。',
+        '此主机无法检查已归档的工作区是否有未提交的更改。请先恢复再移除。',
+        'このホストは、アーカイブ済みワークスペースの未コミットの変更を確認できません。復元してから削除してください。',
+      ],
+  'This workspace has uncommitted changes, so it was not removed. Commit or discard them first.':
+      [
+        '這個工作區有未提交的變更，因此沒有移除。請先提交或捨棄變更。',
+        '此工作区有未提交的更改，因此没有移除。请先提交或放弃更改。',
+        'このワークスペースにはコミットしていない変更があるため、削除しませんでした。先にコミットするか破棄してください。',
       ],
   'Its workspaces will be preserved and moved to Others.': [
     '其中的工作區會保留並移到「其他」。',
@@ -266,11 +283,6 @@ const workbenchStrings = <String, List<String>>{
     'ここで削除された項目はありません。',
   ],
   'Notifications in This Browser': ['這個瀏覽器的通知', '此浏览器的通知', 'このブラウザーの通知'],
-  'Only text and pictures can be shown here.': [
-    '這裡只能顯示文字和圖片。',
-    '这里只能显示文本和图片。',
-    'ここで表示できるのはテキストと画像だけです。',
-  ],
   'Only the beginning of this large file is shown.': [
     '檔案過大，只顯示開頭部分。',
     '文件过大，仅显示开头部分。',
@@ -352,7 +364,6 @@ const workbenchStrings = <String, List<String>>{
     '搜索 Agent、工作区和项目',
     'Agent、ワークスペース、プロジェクトを検索',
   ],
-  'Search files by name': ['依名稱搜尋檔案', '按名称搜索文件', '名前でファイルを検索'],
   'Search the text of all files in this workspace.': [
     '搜尋這個工作區所有檔案的文字。',
     '搜索此工作区所有文件的文本。',
@@ -433,11 +444,6 @@ const workbenchStrings = <String, List<String>>{
     '分支 {branch} 會保留。',
     '分支 {branch} 会保留。',
     'ブランチ {branch} は残ります。',
-  ],
-  'The branch {branch}, which Alera created, is deleted too.': [
-    '由 Alera 建立的分支 {branch} 也會刪除。',
-    '由 Alera 创建的分支 {branch} 也会删除。',
-    'Alera が作成したブランチ {branch} も削除されます。',
   ],
   'The Host did not save this change.': [
     '主機沒有儲存這項變更。',
@@ -555,10 +561,10 @@ const workbenchStrings = <String, List<String>>{
   'Waiting for input': ['等待輸入', '等待输入', '入力待ち'],
   'Weekly': ['每週', '每周', '週間'],
   'Weekly Fable': ['每週 Fable', '每周 Fable', '週間 Fable'],
-  'When an agent waits for input or is blocked.': [
-    '當 Agent 等待輸入或受阻時。',
-    '当 Agent 等待输入或受阻时。',
-    'Agent が入力待ちまたはブロック中のとき。',
+  'When an agent waits for input, is blocked, or ends without a report.': [
+    '當 Agent 等待輸入、受阻或沒有回報就結束時。',
+    '当 Agent 等待输入、受阻或没有汇报就结束时。',
+    'Agent が入力待ち、ブロック中、または報告せずに終了したとき。',
   ],
   'Workspace {workspace}': [
     '工作區 {workspace}',
@@ -625,4 +631,120 @@ const workbenchStrings = <String, List<String>>{
     '{width} x {height}，已缩小显示',
     '{width} x {height} (縮小表示)',
   ],
+  'Search Agent History': ['搜尋 Agent 歷史', '搜索 Agent 历史', 'Agent の履歴を検索'],
+  'Search History': ['搜尋歷史', '搜索历史', '履歴を検索'],
+  'Search files by name': ['依名稱搜尋檔案', '按名称搜索文件', '名前でファイルを検索'],
+  'Search files by name, or paste a path': [
+    '以名稱搜尋檔案，或貼上路徑',
+    '按名称搜索文件，或粘贴路径',
+    '名前でファイルを検索、またはパスを貼り付け',
+  ],
+  'This path is not in a workspace of this Host.': [
+    '這個路徑不在這部主機的任何工作區內。',
+    '此路径不在此主机的任何工作区内。',
+    'このパスはこのホストのワークスペース内にありません。',
+  ],
+  'Resume Session With': ['用哪個設定檔繼續', '使用哪个配置继续', '再開に使うプロファイル'],
+  'The Agent starts in a new terminal with the earlier conversation. Nothing is sent to it.':
+      [
+        'Agent 會在新的終端機中接續先前的對話，不會送出任何訊息。',
+        'Agent 会在新终端中接续之前的对话，不会发送任何消息。',
+        'Agent は新しいターミナルで以前の会話から始まります。メッセージは送信されません。',
+      ],
+  'Select a session to read it.': [
+    '選擇一個工作階段來閱讀。',
+    '选择一个会话来阅读。',
+    'セッションを選択すると内容を読めます。',
+  ],
+  'All Sessions': ['所有工作階段', '所有会话', 'すべてのセッション'],
+  'All Agents': ['所有 Agent', '所有 Agent', 'すべての Agent'],
+  'Search earlier Claude and Codex sessions': [
+    '搜尋先前的 Claude 和 Codex 工作階段',
+    '搜索之前的 Claude 和 Codex 会话',
+    '以前の Claude と Codex のセッションを検索',
+  ],
+  'Search by task, code or anything that was said.': [
+    '可用任務、程式碼或任何說過的內容搜尋。',
+    '可按任务、代码或任何说过的内容搜索。',
+    'タスク、コード、会話の内容で検索できます。',
+  ],
+  'No sessions match.': ['沒有符合的工作階段。', '没有匹配的会话。', '一致するセッションはありません。'],
+  'Only a part of the history was searched. Use more specific words.': [
+    '只搜尋了部分歷史。請使用更具體的字詞。',
+    '只搜索了部分历史。请使用更具体的词。',
+    '履歴の一部だけを検索しました。より具体的な語を使ってください。',
+  ],
+  'Resume Session': ['繼續工作階段', '继续会话', 'セッションを再開'],
+  'You': ['你', '你', 'あなた'],
+  'Agent': ['Agent', 'Agent', 'Agent'],
+  'Load Earlier Messages': ['載入較早的訊息', '加载更早的消息', '以前のメッセージを読み込む'],
+  'This session has no messages.': [
+    '這個工作階段沒有訊息。',
+    '此会话没有消息。',
+    'このセッションにメッセージはありません。',
+  ],
+  'This Host does not let a browser resume sessions.': [
+    '這部主機不允許瀏覽器繼續工作階段。',
+    '此主机不允许浏览器继续会话。',
+    'このホストではブラウザーからセッションを再開できません。',
+  ],
+  'Add an Agent profile for this program in the desktop settings first.': [
+    '請先在桌面版設定中為這個程式新增 Agent 設定檔。',
+    '请先在桌面版设置中为此程序添加 Agent 配置。',
+    '先にデスクトップの設定でこのプログラムの Agent プロファイルを追加してください。',
+  ],
+  'The Host did not confirm the resumed session.': [
+    '主機沒有確認已繼續工作階段。',
+    '主机没有确认已继续会话。',
+    'ホストがセッションの再開を確認しませんでした。',
+  ],
+  'Choose Worktree': ['選擇工作樹', '选择工作树', 'ワークツリーを選択'],
+  'Go to Worktree': ['前往工作樹', '前往工作树', 'ワークツリーへ移動'],
+  'Choose a Project and Worktree': ['選擇專案與工作樹', '选择项目与工作树', 'プロジェクトとワークツリーを選択'],
+  'Clear Worktree': ['清除工作樹', '清除工作树', 'ワークツリーを解除'],
+  'The files of this worktree can be mentioned with @ in the chat.': [
+    '在對話中可以用 @ 提到這個工作樹的檔案。',
+    '在对话中可以用 @ 提到此工作树的文件。',
+    'チャットでこのワークツリーのファイルを @ で参照できます。',
+  ],
+  'Only text, pictures and PDF files can be shown here.': [
+    '這裡只能顯示文字、圖片和 PDF 檔案。',
+    '此处只能显示文本、图片和 PDF 文件。',
+    'ここで表示できるのはテキスト、画像、PDF だけです。',
+  ],
+  'This file is too large to show here.': [
+    '這個檔案太大，無法在這裡顯示。',
+    '此文件太大，无法在此处显示。',
+    'このファイルは大きすぎて表示できません。',
+  ],
+  'This file changed while it was read. Try again.': [
+    '讀取時檔案有變更，請再試一次。',
+    '读取时文件已更改，请重试。',
+    '読み込み中にファイルが変更されました。もう一度お試しください。',
+  ],
+  'This PDF cannot be opened.': ['無法開啟這個 PDF。', '无法打开此 PDF。', 'この PDF を開けません。'],
+  'Zoom In': ['放大', '放大', '拡大'],
+  'Zoom Out': ['縮小', '缩小', '縮小'],
+  'Go to Symbol': ['跳到符號', '跳转到符号', 'シンボルへ移動'],
+  'Go to Definition': ['跳到定義', '转到定义', '定義へ移動'],
+  'Find References': ['尋找參照', '查找引用', '参照を検索'],
+  'Go to Implementation': ['跳到實作', '转到实现', '実装へ移動'],
+  'Nothing was found for this symbol.': [
+    '找不到這個符號的結果。',
+    '找不到此符号的结果。',
+    'このシンボルの結果は見つかりませんでした。',
+  ],
+  'Search these places': ['搜尋這些位置', '搜索这些位置', 'これらの場所を検索'],
+  'Delete a Branch That Is Not Merged?': [
+    '要刪除尚未合併的分支嗎？',
+    '要删除尚未合并的分支吗？',
+    '未マージのブランチを削除しますか？',
+  ],
+  'The branch {branch} has commits that are not merged. Deleting it can lose them.':
+      [
+        '分支 {branch} 有尚未合併的提交，刪除後可能會遺失。',
+        '分支 {branch} 有尚未合并的提交，删除后可能会丢失。',
+        'ブランチ {branch} には未マージのコミットがあります。削除すると失われる可能性があります。',
+      ],
+  'Also Delete the Local Branch': ['同時刪除本機分支', '同时删除本地分支', 'ローカルブランチも削除'],
 };

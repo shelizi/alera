@@ -9,6 +9,9 @@ import 'package:alera_web/src/app/localization/web_localizations.dart';
 import 'package:alera_web/src/app/prompt_dialogs.dart';
 import 'package:alera_web/src/app/theme/alera_web_tokens.dart';
 import 'package:alera_web/src/features/management/application/open_chats.dart';
+import 'package:alera_web/src/features/workbench/application/host_connection.dart';
+import 'package:alera_web/src/features/workbench/application/workbench_layout_controller.dart';
+import 'package:alera_web/src/features/workbench/application/workbench_place_controller.dart';
 import 'package:alera_web/src/features/workbench/presentation/choice_dialog.dart';
 import 'package:alera_web/src/features/workbench/presentation/icon_action.dart';
 import 'package:flutter/material.dart';
@@ -113,7 +116,7 @@ class const BotCommands({
 
   void _close(Iterable<String> chats) {
     if (!context.mounted) return;
-    chats.forEach(ref.read(openChatsProvider(runtimeId).notifier).close);
+    chats.forEach(ref.read(openChatsProvider(runtimeId).notifier).forget);
   }
 
   void botMenu(ManagementBot bot, Offset position) => unawaited(
@@ -159,19 +162,100 @@ class const BotCommands({
     unawaited(
       showContextMenu(context, position, [
         if (known != null) ...[
-          if (chat != bot.homeSessionId)
-            _entry('Rename Chat', LucideIcons.pencil, () async {
-              final title = await showMobileBotChatRename(context, known.title);
-              if (title != null) await controller.renameChat(chat, title);
-            }),
+          _entry('Rename Chat', LucideIcons.pencil, () async {
+            // The home chat goes by the name of its Bot.
+            final title = await showMobileBotChatRename(
+              context,
+              chat == bot.homeSessionId ? bot.name : known.title,
+            );
+            if (title != null) await controller.renameChat(chat, title);
+          }),
           _entry(
             'Change Agent',
             LucideIcons.arrowLeftRight,
             () => _changeAgent(known),
           ),
         ],
+        ..._worktreeEntries(bot, chat),
         _entry('Remove Chat', LucideIcons.trash2, () => removeChat(bot, chat)),
       ]),
+    );
+  }
+
+  /// The workspace a chat works in, as long as it still exists.
+  WorkspaceSummary? worktreeOf(ManagementBot bot, String chat) {
+    final target = bot.worktreesBySession[chat];
+    final workspace = ref
+        .read(hostCatalogProvider(runtimeId))
+        .value
+        ?.workspace(target?.workspaceId);
+    return target != null &&
+            workspace != null &&
+            !workspace.isArchived &&
+            workspace.projectId == target.projectId &&
+            workspace.hostId == target.hostId
+        ? workspace
+        : null;
+  }
+
+  List<MenuEntry> _worktreeEntries(ManagementBot bot, String chat) => [
+    _entry(
+      'Choose Worktree',
+      LucideIcons.gitBranch,
+      () => _chooseWorktree(bot, chat),
+    ),
+    if (worktreeOf(bot, chat) case final workspace?)
+      .new(
+        label: 'Go to Worktree',
+        icon: LucideIcons.externalLink,
+        onSelected: () => _goTo(workspace),
+      ),
+  ];
+
+  void _goTo(WorkspaceSummary workspace) {
+    ref
+        .read(workbenchPlaceControllerProvider.notifier)
+        .openWorkspace(workspace.id);
+    ref.read(currentWorkbenchViewProvider.notifier).show(.workspace);
+    onOpened?.call();
+  }
+
+  Future<void> _chooseWorktree(ManagementBot bot, String chat) async {
+    final catalog = ref.read(hostCatalogProvider(runtimeId)).value;
+    if (catalog == null) return;
+    final chosen = await showDialog<Choice<WorkspaceSummary?>>(
+      context: context,
+      builder: (_) => ChoiceDialog(
+        title: 'Choose a Project and Worktree',
+        message:
+            'The files of this worktree can be mentioned with @ in the chat.',
+        current: worktreeOf(bot, chat),
+        choices: [
+          if (bot.worktreesBySession.containsKey(chat))
+            const .new(null, 'Clear Worktree'),
+          for (final project in catalog.projects)
+            for (final workspace in catalog.workspacesOf(project.id))
+              .new(
+                workspace,
+                '${project.name} / ${workspace.name}',
+                detail: workspace.path,
+              ),
+        ],
+      ),
+    );
+    if (chosen == null) return;
+    final workspace = chosen.value;
+    await controller.setWorktree(
+      bot.id,
+      chat,
+      workspace == null
+          ? null
+          : .new(
+              projectId: workspace.projectId,
+              workspaceId: workspace.id,
+              hostId: workspace.hostId,
+              instanceId: workspace.instanceId,
+            ),
     );
   }
 

@@ -256,7 +256,9 @@ void main() {
         const ValueKey('mobile-list-cache-verifying'),
       );
 
-      await open(RuntimeWorkspacesScreen(host: host));
+      await open(
+        RuntimeWorkspacesScreen(host: host, initialSection: .workspaces),
+      );
       final original = scroll();
       original.jumpTo(900);
       await tester.pumpAndSettle();
@@ -295,7 +297,10 @@ void main() {
       );
 
       client.sidebarGate = Completer<void>();
-      await open(RuntimeWorkspacesScreen(host: host), wait: false);
+      await open(
+        RuntimeWorkspacesScreen(host: host, initialSection: .workspaces),
+        wait: false,
+      );
       expect(verifying, findsOneWidget);
       expect(find.text('Workspace 000'), findsOneWidget);
       expect(find.byTooltip('New Workspace'), findsNothing);

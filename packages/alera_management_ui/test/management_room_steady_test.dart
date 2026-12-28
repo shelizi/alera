@@ -185,6 +185,11 @@ void main() {
     expect(host.asked.where((asked) => asked.$2.containsKey('have')), isEmpty);
     expect(rooms.error, isNull);
     expect(rooms.messages.single.text, 'Hi');
+    // The words of the last answer are looked for a few seconds more.
+    for (var look = 0; look < 10; look++) {
+      await tester.pump(const Duration(seconds: 1));
+    }
+    expect(rooms.live, isEmpty);
   });
 
   testWidgets('a filter does not start with nothing', (tester) async {

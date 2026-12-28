@@ -128,8 +128,16 @@ class const WorkspaceRow({
             spacing: AleraTokens.space6,
             children: [
               Flexible(
-                child: PathDraggable(
-                  path: workspace.path,
+                child: DragSource(
+                  data: WorkspaceDrag(
+                    workspace.path,
+                    place: (
+                      projectId: workspace.projectId,
+                      workspaceId: workspace.id,
+                      tabId: null,
+                    ),
+                  ),
+                  label: workspace.name,
                   icon: LucideIcons.folder,
                   child: HighlightedText(
                     workspace.name,

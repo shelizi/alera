@@ -68,7 +68,7 @@ class FixtureClient(var WorkspaceSidebarSnapshot snapshot)
 
   // Without management, so the Bots only say that the Host is too old.
   @override
-  Set<String> get runtimeCapabilities => const {};
+  Set<String> runtimeCapabilities = const {};
   @override
   bool get supportsWorkspaceMutations => true;
   @override
@@ -112,6 +112,43 @@ class FixtureClient(var WorkspaceSidebarSnapshot snapshot)
   Future<WorkspaceSummary> restoreWorkspace(String workspaceId) async {
     calls.add('restore $workspaceId');
     return snapshot.workspaces.firstWhere((it) => it.id == workspaceId);
+  }
+
+  /// Whether nothing is left to commit.
+  bool clean = true;
+
+  /// Why the Host does not remove a workspace.
+  String? refusal;
+
+  @override
+  Future<List<String>> cascadePreview(String workspaceId) async => [
+    workspaceId,
+  ];
+
+  @override
+  Future<MobileGitSyncState> loadWorkspaceGitSyncState(
+    String workspaceId,
+  ) async => .new(
+    workspaceId: workspaceId,
+    branch: workspaceId,
+    headOid: 'a' * 40,
+    upstream: null,
+    ahead: null,
+    behind: null,
+    clean: clean,
+    operationInProgress: false,
+    remotes: const [],
+    remoteBranches: const [],
+    remoteBranchesTruncated: false,
+  );
+
+  @override
+  Future<void> removeManagedWorkspace(
+    String workspaceId, {
+    bool? deleteBranch,
+  }) async {
+    if (refusal case final reason?) throw StateError(reason);
+    calls.add('remove $workspaceId, branch too: $deleteBranch');
   }
 
   @override
