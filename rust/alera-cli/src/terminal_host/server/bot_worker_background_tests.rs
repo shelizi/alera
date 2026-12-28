@@ -4,7 +4,7 @@ use super::bot_worker_tracking_tests::{hook, working};
 use crate::agent_status::AgentHookEvent;
 use alera_core::runtime::{
     BotAssignment, BotAssignmentAccepter, BotAssignmentEvent, BotAssignmentState as State,
-    BotWakeCause, RoomPage,
+    BotWakeCause, NewRoomMessage, RoomDelivery, RoomPage, RoomTarget, RoomTargetKind,
 };
 use chrono::{DateTime, Duration, Utc};
 use serde_json::{json, Value};
@@ -261,4 +261,117 @@ async fn accepted_work_that_goes_on_can_wait_too() {
     assert_eq!(wakes(&fixture).await, [BotWakeCause::Reported]);
     let said = posted(&fixture).await;
     assert_eq!(said[said.len() - 2..], [step("More tests run."), report("All green.")]);
+}
+
+/// A message that its Agent got, from the Bot or from the user.
+async fn send(fixture: &Fixture, assignment: &str, text: &str, by_user: bool) -> String {
+    let store = &fixture.actor.runtime_store;
+    let item = store.bot_assignment(assignment).await.unwrap().unwrap();
+    let id = if by_user {
+        let id = uuid::Uuid::new_v4().to_string();
+        let message = NewRoomMessage {
+            id: id.clone(),
+            project_id: Some(item.project_id.clone()),
+            text: text.into(),
+            target: Some(RoomTarget {
+                kind: RoomTargetKind::Assignment,
+                id: item.id.clone(),
+                name: item.profile_name.clone(),
+            }),
+            ..Default::default()
+        };
+        store.post_room_message(message, Utc::now()).await.unwrap();
+        id
+    } else {
+        let sent = store.post_bot_instruction("Lead", &item, text, None, Utc::now());
+        sent.await.unwrap().id
+    };
+    for (from, to) in [
+        (RoomDelivery::Queued, RoomDelivery::Sending),
+        (RoomDelivery::Sending, RoomDelivery::Delivered),
+    ] {
+        store.move_room_message(&id, from, to, None).await.unwrap();
+    }
+    id
+}
+
+#[tokio::test]
+async fn an_answer_reaches_the_bot_before_the_work_is_done() {
+    let mut fixture = working("claude").await;
+    let store = fixture.actor.runtime_store.clone();
+    let asked = send(&fixture, "assignment", "Which port?", false).await;
+    turn(&mut fixture, "Port 8080.", tests()).await;
+    // The same end, told again, and a further step are no further answers.
+    say(&mut fixture, "Stop", "Port 8080.", json!({"background_tasks":tests()})).await;
+    turn(&mut fixture, "Half of them passed.", tests()).await;
+    let queued = store.queued_bot_wakes().await.unwrap();
+    assert_eq!(queued.len(), 1);
+    assert_eq!(queued[0].cause, BotWakeCause::Answered);
+    let answer = store.room_message(queued[0].message_id.as_ref().unwrap()).await.unwrap().unwrap();
+    assert_eq!((answer.text.as_str(), answer.reply_to), ("Port 8080.", Some(asked.clone())));
+    let asked = store.room_message(&asked).await.unwrap().unwrap();
+    assert_eq!(asked.delivery, Some(RoomDelivery::Answered));
+
+    // It is no report: the work goes on and cannot be accepted.
+    let running = item(&fixture).await;
+    assert_eq!((running.state, running.turn_sequence), (State::Running, 0));
+    let accept = BotAssignmentEvent::Accepted {
+        by: BotAssignmentAccepter::Bot,
+        evidence: "Seen".into(),
+    };
+    assert!(store.advance_bot_assignment("assignment", accept, Utc::now()).await.is_err());
+    let detail = fixture.actor.wake_detail(&queued[0], &running, Utc::now()).await.unwrap();
+    let (text, _) = compose(&[Update {
+        assignment: running,
+        cause: BotWakeCause::Answered,
+        detail: detail.unwrap(),
+        continues: None,
+        from_user: Vec::new(),
+        project: "Project".into(),
+    }]);
+    assert!(text.contains("it answered your message; work it had started still ran"), "{text}");
+    assert!(text.contains("Port 8080.") && !text.contains("Half of them"), "{text}");
+
+    turn(&mut fixture, "All green.", json!([])).await;
+    assert_eq!(wakes(&fixture).await, [BotWakeCause::Answered, BotWakeCause::Reported]);
+    // Each question gets its answer.
+    send(&fixture, "assignment", "And the host?", false).await;
+    turn(&mut fixture, "Localhost.", tests()).await;
+    let causes = wakes(&fixture).await;
+    assert_eq!(causes.iter().filter(|cause| **cause == BotWakeCause::Answered).count(), 2);
+}
+
+#[tokio::test]
+async fn only_words_for_the_bot_wake_it_early() {
+    let mut fixture = working("claude").await;
+    send(&fixture, "assignment", "How far are you?", true).await;
+    turn(&mut fixture, "Half done.", tests()).await;
+    assert!(wakes(&fixture).await.is_empty(), "the user asked and reads the chat");
+
+    // Without words nothing was answered yet.
+    let asked = send(&fixture, "assignment", "Which port?", false).await;
+    turn(&mut fixture, "", tests()).await;
+    assert!(wakes(&fixture).await.is_empty());
+    let store = fixture.actor.runtime_store.clone();
+    let asked = store.room_message(&asked).await.unwrap().unwrap();
+    assert_eq!(asked.delivery, Some(RoomDelivery::Delivered));
+}
+
+#[tokio::test]
+async fn an_answer_about_accepted_work_reaches_the_bot_too() {
+    let mut fixture = working("claude").await;
+    turn(&mut fixture, "Done.", json!([])).await;
+    let store = fixture.actor.runtime_store.clone();
+    let accept = BotAssignmentEvent::Accepted {
+        by: BotAssignmentAccepter::Bot,
+        evidence: "Seen".into(),
+    };
+    store.advance_bot_assignment("assignment", accept, Utc::now()).await.unwrap();
+    store.consume_bot_assignment_wakes("assignment").await.unwrap();
+    send(&fixture, "assignment", "Which port?", false).await;
+    turn(&mut fixture, "Port 8080.", tests()).await;
+    let next = fixture.actor.bot_worker("recipient").await.unwrap().unwrap();
+    let queued = store.queued_bot_wakes().await.unwrap();
+    assert_eq!(queued.len(), 1);
+    assert_eq!((queued[0].cause, &queued[0].assignment_id), (BotWakeCause::Answered, &next.id));
 }

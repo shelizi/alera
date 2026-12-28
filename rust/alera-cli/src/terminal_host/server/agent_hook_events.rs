@@ -278,6 +278,13 @@ impl ServerActor {
                 .await;
         }
         if identity.effective_agent_type == event.agent_type && !only_reopened && !awaits_input {
+            let background = hook_event_background_work(&event);
+            // It is only looked at when the turn may be a step.
+            let waiting = if background.is_empty() {
+                Vec::new()
+            } else {
+                super::agent_context_transcript::waiting_prompts(&self.runtime_store, &event).await
+            };
             self.track_bot_worker(
                 WorkerStatus {
                     session: &event.terminal_session_id,
@@ -289,7 +296,8 @@ impl ServerActor {
                     was_busy: was_busy || (taken_up && mid_turn),
                     report,
                     questions: asked_questions(&event),
-                    background: hook_event_background_work(&event),
+                    background,
+                    waiting,
                     failed: event
                         .event_name
                         .as_deref()

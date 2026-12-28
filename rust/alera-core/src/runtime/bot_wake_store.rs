@@ -49,6 +49,9 @@ pub enum BotWakeCause {
     /// something that nobody was woken by, because its work in the background
     /// still ran.
     Interrupted,
+    /// It answered a message of the Bot while its work in the background still
+    /// runs. The report comes later.
+    Answered,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -106,6 +109,8 @@ pub struct BotWake {
     pub blocked_reason: Option<String>,
     pub created_at: DateTime<Utc>,
     pub sent_at: Option<DateTime<Utc>>,
+    /// The words of the worker it tells about, when these are no report.
+    pub message_id: Option<String>,
 }
 
 fn wake(row: &SqliteRow) -> Result<BotWake> {
@@ -123,6 +128,7 @@ fn wake(row: &SqliteRow) -> Result<BotWake> {
         sent_at: row
             .try_get::<Option<String>, _>("sentAt")?
             .map(|value| parse_timestamp(&value)),
+        message_id: row.try_get("messageId")?,
     })
 }
 
@@ -145,23 +151,53 @@ pub(super) async fn enqueue(
     Ok(())
 }
 
-/// A work can be interrupted several times within one turn sequence.
+/// For what can happen several times within one turn sequence.
+async fn enqueue_next(
+    connection: &mut SqliteConnection,
+    assignment: &BotAssignment,
+    cause: BotWakeCause,
+    now: DateTime<Utc>,
+) -> Result<i64> {
+    let count: i64 =
+        sqlx::query_scalar("SELECT COUNT(*) FROM botWakes WHERE assignmentId=? AND cause=?")
+            .bind(&assignment.id)
+            .bind(to_column(cause)?)
+            .fetch_one(&mut *connection)
+            .await?;
+    let numbered = BotAssignment {
+        turn_sequence: count + 1,
+        ..assignment.clone()
+    };
+    enqueue(connection, &numbered, cause, now).await?;
+    Ok(numbered.turn_sequence)
+}
+
 pub(super) async fn enqueue_interrupted(
     connection: &mut SqliteConnection,
     assignment: &BotAssignment,
     now: DateTime<Utc>,
 ) -> Result<()> {
-    let count: i64 = sqlx::query_scalar(
-        "SELECT COUNT(*) FROM botWakes WHERE assignmentId=? AND cause='interrupted'",
+    enqueue_next(connection, assignment, BotWakeCause::Interrupted, now).await?;
+    Ok(())
+}
+
+/// `answer` is the message in the group chat.
+pub(super) async fn enqueue_answered(
+    connection: &mut SqliteConnection,
+    assignment: &BotAssignment,
+    answer: &str,
+    now: DateTime<Utc>,
+) -> Result<()> {
+    let sequence = enqueue_next(connection, assignment, BotWakeCause::Answered, now).await?;
+    sqlx::query(
+        "UPDATE botWakes SET messageId=? WHERE assignmentId=? AND cause='answered' AND turnSequence=?",
     )
+    .bind(answer)
     .bind(&assignment.id)
-    .fetch_one(&mut *connection)
+    .bind(sequence)
+    .execute(connection)
     .await?;
-    let numbered = BotAssignment {
-        turn_sequence: count + 1,
-        ..assignment.clone()
-    };
-    enqueue(connection, &numbered, BotWakeCause::Interrupted, now).await
+    Ok(())
 }
 
 impl BotWake {
@@ -171,6 +207,10 @@ impl BotWake {
         if matches!(self.cause, BotWakeCause::Stalled | BotWakeCause::Shared) {
             // Whether it still holds is only seen in the live Terminals.
             return assignment.state == BotAssignmentState::Running;
+        }
+        // An answer stays one, whatever became of the work since.
+        if self.cause == BotWakeCause::Answered {
+            return true;
         }
         if self.cause == BotWakeCause::Interrupted {
             return assignment.state == BotAssignmentState::Stopped;
@@ -321,7 +361,7 @@ impl RuntimeStore {
     /// The same after someone ended the work on purpose. What its Agent had
     /// said before is still news.
     pub async fn consume_ended_bot_wakes(&self, assignment: &str) -> Result<()> {
-        sqlx::query("UPDATE botWakes SET state='consumed' WHERE assignmentId=? AND state='queued' AND cause<>'interrupted'")
+        sqlx::query("UPDATE botWakes SET state='consumed' WHERE assignmentId=? AND state='queued' AND cause NOT IN ('interrupted','answered')")
             .bind(assignment)
             .execute(self.pool())
             .await?;

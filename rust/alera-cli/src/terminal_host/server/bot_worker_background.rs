@@ -45,7 +45,7 @@ impl ServerActor {
         let report = status.report.as_deref();
         let held = self
             .runtime_store
-            .hold_bot_report(&item.id, report, until, now)
+            .hold_bot_report(&item.id, report, &status.waiting, until, now)
             .await?;
         if held {
             self.notice_bot_work(&item.bot_id);

@@ -92,8 +92,8 @@ impl RuntimeStore {
             sqlx::query(statement).bind(&id).bind(previous).execute(&mut *tx).await?;
         }
         let item = find(&mut tx, &id).await?.context("Assignment not found")?;
-        if held.is_some() {
-            post_progress(&mut tx, &item, words, now).await?;
+        if let Some(held) = held {
+            post_progress(&mut tx, &item, previous, words, held.waiting, now).await?;
         } else {
             if item.bot_id != USER_ASSIGNMENTS {
                 enqueue(&mut tx, &item, BotWakeCause::Reported, now).await?;

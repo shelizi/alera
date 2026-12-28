@@ -3,12 +3,12 @@
 //! worker is never copied: an event names the assignment.
 use super::{
     agent_activity_store::turn_end,
-    bot_assignment_models::{BotAssignment, BotAssignmentState},
+    bot_assignment_models::{BotAssignment, BotAssignmentState, USER_ASSIGNMENTS},
     bot_assignment_store::excerpt,
     bot_requirement_store::add_requirement,
     bot_wake_limit_store::BOT_WAKE_NOTICE_TABLE,
     keep_warm_store::KEEP_WARM_TABLE,
-    bot_wake_store::{from_column, to_column},
+    bot_wake_store::{enqueue_answered, from_column, to_column},
     room_attachment_store::{attach, RoomAttachment, ROOM_ATTACHMENT_TABLE},
     room_question_store::{close, ROOM_QUESTION_TABLE},
     room_search_store::ROOM_PIN_TABLE,
@@ -423,20 +423,39 @@ pub(super) async fn origin_of(
     .await?)
 }
 
-/// Runs in the transaction that changes the state, so the room can neither
-/// miss a report nor announce one that was not stored.
-/// The last message its Agent got and has answered now.
+/// The messages an Agent has answered with the end of its turn.
+#[derive(Default)]
+struct Answered {
+    last: Option<String>,
+    /// Whether one of them came from a Bot.
+    asked_by_bot: bool,
+}
+
+/// `waiting` is what its Agent has not read yet, which this turn cannot have
+/// answered.
 async fn answer_delivered(
     connection: &mut SqliteConnection,
     assignment: &str,
-) -> Result<Option<String>> {
-    let answered: Option<String> = sqlx::query_scalar("SELECT id FROM roomMessages WHERE targetKind='assignment' AND targetId=? AND delivery='delivered' ORDER BY sequence DESC LIMIT 1")
+    waiting: &[String],
+) -> Result<Answered> {
+    let plain = |text: &str| text.split_whitespace().collect::<Vec<_>>().join(" ");
+    let waiting: Vec<_> = waiting.iter().map(|text| plain(text)).collect();
+    let delivered: Vec<(String, String, String)> = sqlx::query_as("SELECT id,author,text FROM roomMessages WHERE targetKind='assignment' AND targetId=? AND delivery='delivered' ORDER BY sequence")
         .bind(assignment)
-        .fetch_optional(&mut *connection)
+        .fetch_all(&mut *connection)
         .await?;
-    if answered.is_some() {
-        sqlx::query("UPDATE roomMessages SET delivery='answered' WHERE targetKind='assignment' AND targetId=? AND delivery='delivered'")
-            .bind(assignment).execute(&mut *connection).await?;
+    let mut answered = Answered::default();
+    for (id, author, text) in delivered {
+        let text = plain(&text);
+        if !text.is_empty() && waiting.iter().any(|waits| waits.contains(&text)) {
+            continue;
+        }
+        sqlx::query("UPDATE roomMessages SET delivery='answered' WHERE id=?")
+            .bind(&id)
+            .execute(&mut *connection)
+            .await?;
+        answered.asked_by_bot |= author == "bot";
+        answered.last = Some(id);
     }
     Ok(answered)
 }
@@ -447,48 +466,62 @@ async fn insert_step(
     text: &str,
     origin: Option<String>,
     now: DateTime<Utc>,
-) -> Result<bool> {
+) -> Result<Option<String>> {
+    let id = uuid::Uuid::new_v4().to_string();
     let stored = sqlx::query("INSERT INTO roomMessages(id,projectId,workspaceId,author,authorId,authorName,text,replyTo,assignmentId,createdAt) SELECT ?,?,?,'worker',?,?,?,?,?,? WHERE EXISTS(SELECT 1 FROM projects WHERE id=?)")
-        .bind(uuid::Uuid::new_v4().to_string()).bind(&item.project_id).bind(&item.workspace_id)
+        .bind(&id).bind(&item.project_id).bind(&item.workspace_id)
         .bind(&item.id).bind(&item.profile_name).bind(text).bind(origin).bind(&item.id)
         .bind(format_timestamp(now)).bind(&item.project_id)
         .execute(&mut *connection).await?;
     prune(connection, Some(&item.project_id)).await?;
-    Ok(stored.rows_affected() == 1)
+    Ok((stored.rows_affected() == 1).then_some(id))
 }
 
-/// The last words of a turn whose work goes on in the background.
+/// The last words of a turn whose work goes on in the background. A Bot that
+/// asked something in it is told at once, and only then. `asked` is the
+/// assignment its messages name, which was accepted since when it is another.
 pub(super) async fn post_progress(
     connection: &mut SqliteConnection,
     item: &BotAssignment,
+    asked: &str,
     text: &str,
+    waiting: &[String],
     now: DateTime<Utc>,
 ) -> Result<()> {
     let text = shorten(text);
-    let answered = answer_delivered(connection, &item.id).await?;
     if text.is_empty() {
+        // Without words nothing was answered yet.
         return Ok(());
     }
+    let answered = answer_delivered(connection, asked, waiting).await?;
     // They may already be there, read from the transcript of this turn.
-    let last: Option<(String, String)> = sqlx::query_as("SELECT text,createdAt FROM roomMessages WHERE assignmentId=? AND author='worker' AND event IS NULL ORDER BY sequence DESC LIMIT 1")
+    let last: Option<(String, String, String)> = sqlx::query_as("SELECT id,text,createdAt FROM roomMessages WHERE assignmentId=? AND author='worker' AND event IS NULL ORDER BY sequence DESC LIMIT 1")
         .bind(&item.id).fetch_optional(&mut *connection).await?;
     let began = match &item.tab_id {
         Some(tab) => turn_end(connection, tab).await?,
         None => None,
     };
-    if last.is_some_and(|(last, at)| {
-        excerpt(&last) == excerpt(&text) && began.is_none_or(|began| parse_timestamp(&at) > began)
-    }) {
-        return Ok(());
-    }
-    let origin = match answered {
-        Some(answered) => Some(answered),
-        None => origin_of(connection, &item.id).await?,
+    let known = last.filter(|(_, last, at)| {
+        excerpt(last) == excerpt(&text) && began.is_none_or(|began| parse_timestamp(at) > began)
+    });
+    let step = match known {
+        Some((id, _, _)) => Some(id),
+        None => {
+            let origin = match answered.last {
+                Some(answered) => Some(answered),
+                None => origin_of(connection, &item.id).await?,
+            };
+            insert_step(connection, item, &text, origin, now).await?
+        }
     };
-    insert_step(connection, item, &text, origin, now).await?;
+    if let Some(step) = step.filter(|_| answered.asked_by_bot && item.bot_id != USER_ASSIGNMENTS) {
+        enqueue_answered(connection, item, &step, now).await?;
+    }
     Ok(())
 }
 
+/// Runs in the transaction that changes the state, so the room can neither
+/// miss a report nor announce one that was not stored.
 pub(super) async fn post_assignment_event(
     connection: &mut SqliteConnection,
     item: &BotAssignment,
@@ -508,7 +541,7 @@ pub(super) async fn post_assignment_event(
         State::Preparing | State::Running => return Ok(()),
     };
     let answered = match item.state {
-        State::Reported => answer_delivered(connection, &item.id).await?,
+        State::Reported => answer_delivered(connection, &item.id, &[]).await?.last,
         _ => None,
     };
     // What it said last may already be there as one of its steps.
@@ -922,7 +955,7 @@ impl RuntimeStore {
         let origin = origin_of(&mut tx, &item.id).await?;
         let stored = insert_step(&mut tx, item, &text, origin, now).await?;
         tx.commit().await?;
-        Ok(stored)
+        Ok(stored.is_some())
     }
 
     pub async fn save_room_lead(&self, bot: &str, asks_first: bool) -> Result<()> {

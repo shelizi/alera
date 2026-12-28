@@ -518,7 +518,7 @@ async fn work_of_an_older_host_can_be_held_and_outlives_a_restart() {
         .await
         .unwrap();
     let until = until.unwrap();
-    assert!(store.hold_bot_report(&old.id, Some("They run."), until, start()).await.unwrap());
+    assert!(store.hold_bot_report(&old.id, Some("They run."), &[], until, start()).await.unwrap());
     store.pool().close().await;
     let store = RuntimeStore::open(dir.path()).await.unwrap();
     let held = store.held_bot_reports().await.unwrap();

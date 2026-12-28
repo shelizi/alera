@@ -26,6 +26,8 @@ pub(super) struct WorkerStatus<'a> {
     pub questions: Option<Vec<RoomQuestion>>,
     /// The ID and the kind of what still runs at the end of the turn.
     pub background: Vec<(String, String)>,
+    /// Messages it got but has not read yet.
+    pub waiting: Vec<String>,
     /// The turn ended with an error of the provider. The user did not end it.
     pub failed: bool,
     /// Said by a subagent, while its Agent may be idle.
@@ -192,6 +194,7 @@ impl ServerActor {
         let held = until.map(|until| HeldTurn {
             tasks: &tasks,
             until,
+            waiting: &status.waiting,
         });
         let next = self
             .runtime_store
