@@ -8,10 +8,12 @@ import UIKit
   private let workspaceFileHandoff = WorkspaceFileHandoff()
   private let networkPathMonitor = NetworkPathMonitor()
   private let clipboardPictures = ClipboardPictures()
+  private let backgroundGrace = BackgroundGrace()
   override func application(
     _ application: UIApplication,
     didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?
   ) -> Bool {
+    backgroundGrace.start()
     return super.application(application, didFinishLaunchingWithOptions: launchOptions)
   }
 
@@ -49,11 +51,67 @@ import UIKit
 }
 
 
+/// Keeps the app running for a short time after it leaves the screen. iOS
+/// otherwise freezes it within seconds, which cuts the Host connection and any
+/// upload while the user only looks at another app.
+private final class BackgroundGrace: NSObject {
+  /// Below the about 30 seconds iOS allows, so the end is never forced.
+  private static let duration: TimeInterval = 25
+  private var task = UIBackgroundTaskIdentifier.invalid
+  private var timer: Timer?
+
+  func start() {
+    let center = NotificationCenter.default
+    center.addObserver(
+      self, selector: #selector(begin),
+      name: UIApplication.didEnterBackgroundNotification, object: nil
+    )
+    center.addObserver(
+      self, selector: #selector(end),
+      name: UIApplication.willEnterForegroundNotification, object: nil
+    )
+  }
+
+  @objc private func begin() {
+    end()
+    task = UIApplication.shared.beginBackgroundTask(withName: "alera-host-connection") { [weak self] in
+      self?.end()
+    }
+    guard task != .invalid else { return }
+    timer = Timer.scheduledTimer(withTimeInterval: Self.duration, repeats: false) { [weak self] _ in
+      self?.end()
+    }
+  }
+
+  @objc private func end() {
+    timer?.invalidate()
+    timer = nil
+    guard task != .invalid else { return }
+    let finished = task
+    task = .invalid
+    UIApplication.shared.endBackgroundTask(finished)
+  }
+}
+
 /// A single advisory default-path stream. No network identifiers leave native code.
 private final class NetworkPathMonitor: NSObject, FlutterStreamHandler {
+  private struct Route: Equatable {
+    let available: Bool
+    let interface: NWInterface?
+    let transports: [Bool]
+    let gateways: [NWEndpoint]
+
+    init(_ path: NWPath) {
+      available = path.status != .unsatisfied
+      interface = path.availableInterfaces.first
+      transports = [.wifi, .cellular, .wiredEthernet, .other].map { path.usesInterfaceType($0) }
+      gateways = path.gateways
+    }
+  }
+
   private var channel: FlutterEventChannel?
   private var monitor: NWPathMonitor?
-  private var receivedBaseline = false
+  private var route: Route?
   private let queue = DispatchQueue(label: "dev.leynier.alera.network-path")
 
   func register(messenger: FlutterBinaryMessenger) {
@@ -72,14 +130,15 @@ private final class NetworkPathMonitor: NSObject, FlutterStreamHandler {
     let next = NWPathMonitor()
     monitor = next
     next.pathUpdateHandler = { [weak self, weak next] path in
-      let available = path.status != .unsatisfied
+      let route = Route(path)
       DispatchQueue.main.async {
         guard let self = self, let next = next, self.monitor === next else { return }
-        if !self.receivedBaseline {
-          self.receivedBaseline = true
-          return
-        }
-        events(available)
+        let previous = self.route
+        self.route = route
+        // The first path is the baseline. iOS also reports changes that leave
+        // the route intact, which must not look like a handover.
+        guard let previous = previous, previous != route else { return }
+        events(route.available)
       }
     }
     next.start(queue: queue)
@@ -94,7 +153,7 @@ private final class NetworkPathMonitor: NSObject, FlutterStreamHandler {
   private func stop() {
     let previous = monitor
     monitor = nil
-    receivedBaseline = false
+    route = nil
     previous?.pathUpdateHandler = nil
     previous?.cancel()
   }
