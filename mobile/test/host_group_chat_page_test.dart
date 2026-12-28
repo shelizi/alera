@@ -12,7 +12,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'session_chat_entrance_test.dart'
-    show ChatHost, end, entrance, host, panel, settle, show;
+    show ChatHost, end, entrance, host, lead, panel, settle, show;
 
 final page = find.byType(MobileManagementPage);
 Finder section(String name) => find.byKey(ValueKey('host-section-$name'));
@@ -58,6 +58,44 @@ class _DeniedHost extends ChatHost {
           'mcpEnabled': false,
         }
       : super.request(type, payload, timeout);
+}
+
+const _quiet = '00000000-0000-4000-8000-000000000002';
+const _idle = '00000000-0000-4000-8000-000000000003';
+
+/// Has conversations, of which the last one waits for two approvals.
+class _TalkHost extends ChatHost {
+  _TalkHost() : super(waiting: 2);
+
+  static Map<String, Object?> _row(String id, String title) => {
+    'record': {
+      'id': id,
+      'title': title,
+      'provider': 'codex',
+      'updatedAt': '2026-12-27T10:00:00Z',
+      'createdAt': '2026-12-27T10:00:00Z',
+      'revision': 1,
+    },
+    'live': {'phase': 'stopped'},
+  };
+
+  @override
+  Future<Object?> request(
+    String type, [
+    Map<String, Object?> payload = const {},
+    Duration? timeout,
+  ]) async {
+    if (type.endsWith('.sessions')) {
+      return {
+        'items': [
+          _row(_idle, 'Idle'),
+          _row(_quiet, 'Quiet'),
+          _row(lead, 'Waits'),
+        ],
+      };
+    }
+    return super.request(type, payload, timeout);
+  }
 }
 
 void main() {
@@ -156,23 +194,133 @@ void main() {
     await end(tester);
   });
 
-  testWidgets('its section counts what waits and leads there', (tester) async {
-    final chat = ChatHost(waiting: 2);
+  testWidgets('its section counts unread messages until they are read', (
+    tester,
+  ) async {
+    final chat = _TalkHost()..unread = 3;
     await openHost(tester, chat: chat, initial: MobileHostSection.workspaces);
+    Finder number(String text) =>
+        find.descendant(of: section('chat'), matching: find.text(text));
+    expect(number('3'), findsOneWidget, reason: 'not the approvals');
+    chat
+      ..unread = 5
+      ..changed();
+    await tester.pump(const Duration(milliseconds: 500));
+    await settle(tester);
+    expect(number('5'), findsOneWidget);
+    await tester.tap(section('chat'));
+    await settle(tester);
+    await tester.pump(const Duration(milliseconds: 500));
+    await settle(tester);
+    expect(find.text('Done a'), findsOneWidget);
+    expect(chat.unread, 0);
+    expect(number('5'), findsNothing);
+    await end(tester);
+  });
+
+  testWidgets('above a terminal nothing is counted until it is seen again', (
+    tester,
+  ) async {
+    final chat = ChatHost();
+    await openHost(tester, chat: chat, initial: MobileHostSection.workspaces);
+    unawaited(
+      aleraNavigatorKey.currentState!.push(
+        MaterialPageRoute<void>(builder: (_) => const Scaffold()),
+      ),
+    );
+    await settle(tester);
+    chat.asked.clear();
+    chat
+      ..unread = 4
+      ..changed();
+    await tester.pump(const Duration(seconds: 1));
+    expect(chat.asked, isNot(contains('rooms')));
+    aleraNavigatorKey.currentState!.pop();
+    await settle(tester);
     expect(
-      find.descendant(of: section('chat'), matching: find.text('2')),
+      find.descendant(of: section('chat'), matching: find.text('4')),
+      findsOneWidget,
+    );
+    await end(tester);
+  });
+
+  testWidgets('the list of conversations tells which one waits', (
+    tester,
+  ) async {
+    final chat = _TalkHost();
+    await openHost(tester, chat: chat);
+    expect(find.text('Done a'), findsOneWidget);
+    final badge = find.byKey(const Key('management-sessions-waiting'));
+    expect(
+      find.descendant(of: badge, matching: find.text('2')),
+      findsOneWidget,
+    );
+    // A result of the other one is new since the page was opened.
+    chat.results = [
+      {
+        'managementSessionId': _quiet,
+        'actionId': '00000000-0000-4000-8000-0000000000aa',
+        'status': 'delivered',
+        'taskStatus': 'turnEnded',
+        'taskSuccessVerified': false,
+      },
+    ];
+    await tester.pump(const Duration(seconds: 4));
+    await settle(tester);
+    expect(
+      find.descendant(of: badge, matching: find.text('3')),
+      findsOneWidget,
+    );
+
+    final list = find.byKey(const Key('management-session-selector'));
+    await tester.tap(list);
+    await settle(tester);
+    Finder row(String id) => find.byKey(ValueKey(id));
+    Finder mark(String id) => find.byKey(ValueKey(('waiting', id)));
+    expect(tester.widget<Text>(mark(lead)).data, '2 waiting');
+    expect(tester.widget<Text>(mark(_quiet)).data, '1 new results');
+    expect(mark(_idle), findsNothing);
+    expect(
+      tester.getTopLeft(row(lead)).dy,
+      lessThan(tester.getTopLeft(row(_idle)).dy),
+      reason: 'whoever waits is listed first',
+    );
+
+    // Reading it is enough for a result. The group is one tap away.
+    await tester.tap(row(_quiet));
+    await settle(tester);
+    expect(find.text('Done a'), findsNothing);
+    expect(
+      find.descendant(of: badge, matching: find.text('2')),
       findsOneWidget,
     );
     await tester.tap(section('chat'));
     await settle(tester);
+    expect(find.text('Done a'), findsOneWidget);
+    expect(
+      find.descendant(of: badge, matching: find.text('2')),
+      findsOneWidget,
+      reason: 'a decision still waits',
+    );
+
+    // Also from the list, and from another section.
+    await tester.tap(list);
+    await settle(tester);
+    expect(find.text('Done a').hitTestable(), findsNothing);
+    await tester.tap(section('chat'));
+    await settle(tester);
+    expect(find.text('Done a').hitTestable(), findsOneWidget);
+    await tester.tap(list);
+    await settle(tester);
+    await tester.tap(row(lead));
+    await settle(tester);
     expect(find.text('Done a'), findsNothing);
-    // Once more leads back from a conversation to the group.
-    chat.waiting = 0;
-    await tester.pump(const Duration(seconds: 4));
+    await tester.tap(section('workspaces'));
     await settle(tester);
     await tester.tap(section('chat'));
     await settle(tester);
-    expect(find.text('Done a'), findsOneWidget);
+    expect(find.text('Done a').hitTestable(), findsOneWidget);
+    expect(tester.takeException(), isNull);
     await end(tester);
   });
 

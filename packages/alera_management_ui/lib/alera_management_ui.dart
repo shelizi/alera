@@ -13,6 +13,7 @@ import 'src/management_agent_options.dart';
 import 'src/management_agent_picker.dart';
 import 'src/management_attachments.dart';
 import 'src/management_cache_time.dart';
+import 'src/management_colors.dart';
 import 'src/management_composer_editor.dart';
 import 'src/management_available_agents.dart';
 import 'src/management_changed_files.dart';
@@ -112,22 +113,35 @@ class ManagementAttentionButton extends StatefulWidget {
   const ManagementAttentionButton({
     super.key,
     required this.load,
-    required this.onTap,
+    required void Function(String? target) this.onTap,
     this.active = true,
     this.open = false,
     this.compact = false,
     this.connectionIdentity,
+  }) : builder = null;
+  const ManagementAttentionButton.builder({
+    super.key,
+    required this.load,
+    required Widget Function(
+      BuildContext context,
+      ManagementAttention attention,
+    )
     this.builder,
-  });
+    this.active = true,
+    this.connectionIdentity,
+  }) : onTap = null,
+       open = false,
+       compact = false;
   final Future<ManagementJson> Function() load;
-  final void Function(String? target) onTap;
+  final void Function(String? target)? onTap;
   final bool active;
   final bool open;
   final bool compact;
   final Object? connectionIdentity;
 
-  /// Draws something else than the button, such as a tab of the app.
-  final Widget Function(BuildContext context, int count, VoidCallback onTap)?
+  /// Draws something else than the button, such as a page that shows itself
+  /// where something waits.
+  final Widget Function(BuildContext context, ManagementAttention attention)?
   builder;
   @override
   State<ManagementAttentionButton> createState() =>
@@ -210,6 +224,7 @@ class _ManagementAttentionButtonState extends State<ManagementAttentionButton>
 
   @override
   Widget build(BuildContext context) {
+    if (widget.builder case final builder?) return builder(context, _attention);
     final count = _attention.pendingCount + _attention.unreadCount;
     final icon = Badge(
       isLabelVisible: count > 0,
@@ -227,10 +242,9 @@ class _ManagementAttentionButtonState extends State<ManagementAttentionButton>
     void tap() {
       final target = widget.open ? null : _attention.target;
       if (target != null) setState(() => _attention.acknowledge(target));
-      widget.onTap(target);
+      widget.onTap!(target);
     }
 
-    if (widget.builder case final builder?) return builder(context, count, tap);
     return widget.compact
         ? Tooltip(
             message: managementText(
@@ -262,6 +276,36 @@ class _ManagementAttentionButtonState extends State<ManagementAttentionButton>
             icon: icon,
           );
   }
+}
+
+/// How much waits for the user in all conversations, beside their icon.
+class _WaitingBadge extends StatelessWidget {
+  const _WaitingBadge({super.key, required this.count, required this.child});
+  final int count;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => count == 0
+      ? child
+      : Semantics(
+          label: managementText(context, '{count} waiting in conversations', {
+            'count': count,
+          }),
+          child: ExcludeSemantics(
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              spacing: 2,
+              children: [
+                child,
+                Badge(
+                  backgroundColor: ManagementColors.waiting,
+                  textColor: ManagementColors.onWaiting,
+                  label: Text(count > 99 ? '99+' : '$count'),
+                ),
+              ],
+            ),
+          ),
+        );
 }
 
 /// On-demand archive pages are kept separate from the frequently refreshed
@@ -493,6 +537,8 @@ class ManagementAgentPanel extends StatefulWidget {
     this.onlySessionId,
     this.page = false,
     this.leading,
+    this.attention,
+    this.groupRequest,
     this.onChoose,
     this.sessionsElsewhere = const {},
     this.onShowElsewhere,
@@ -525,6 +571,13 @@ class ManagementAgentPanel extends StatefulWidget {
   /// Starts the row at the top of a page that has no bar of its own, such as
   /// the way back.
   final Widget? leading;
+
+  /// What waits in the conversations, shown at the list of them. What is on
+  /// screen counts as seen.
+  final ManagementAttention? attention;
+
+  /// Another one leads back to the group chat, whatever is shown.
+  final Object? groupRequest;
 
   /// Opens another conversation, or the group chat for null, in place of this
   /// panel. With it, a page of one conversation has the list of all of them.
@@ -661,6 +714,9 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
   bool _historySearchEnabled = true;
   bool _settings = false;
   bool _showSessions = false;
+
+  /// Listed first since the list was opened, so no row moves under a finger.
+  Set<String> _waitedFirst = const {};
   bool _showReceiptArchive = false;
   final _draftFocus = FocusNode();
 
@@ -780,6 +836,19 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
 
   bool get _inRoom => _rooms?.project != null && _rooms!.supported;
 
+  /// Conversations that wait for the user, without the one on screen.
+  Map<String, ({int pending, int results})> get _waiting => {
+    for (final MapEntry(:key, :value)
+        in (widget.attention?.waiting ?? const {}).entries)
+      if (_inRoom || key != _sessionId) key: value,
+  };
+
+  void _attend() {
+    if (_sessionId case final id? when !_inRoom) {
+      widget.attention?.acknowledge(id);
+    }
+  }
+
   /// Empty for all projects. Null goes back to the chat.
   void _openRoom(String? id) {
     if (_rooms == null) return;
@@ -813,6 +882,11 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
   void didUpdateWidget(covariant ManagementAgentPanel oldWidget) {
     super.didUpdateWidget(oldWidget);
     _rooms?.client = widget.client;
+    _attend();
+    if (widget.groupRequest != oldWidget.groupRequest &&
+        (!_inRoom || _showSessions)) {
+      _openRoom(_rooms?.project ?? '');
+    }
     final target = widget.navigationTarget;
     if (target != null &&
         !identical(target.request, oldWidget.navigationTarget?.request)) {
@@ -1338,6 +1412,7 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
       _toolDetails.clear();
       _place.railCurrent.value = null;
       _sessionId = id;
+      _attend();
       _preparedId = null;
       _preparing = null;
       if (chosen) {
@@ -1376,6 +1451,7 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
     if (!_showSessions) _place.remember();
     setState(() {
       _showSessions = !_showSessions;
+      _waitedFirst = _showSessions ? _waiting.keys.toSet() : const {};
       _showReceiptArchive = false;
       if (!_showSessions) {
         _search.clear();
@@ -3139,10 +3215,16 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
                 key: const Key('management-session-selector'),
                 style: _mobile ? null : _compactTextStyle,
                 onPressed: _toggleSessionList,
-                icon: Icon(
-                  _showSessions ? Icons.arrow_back : Icons.history,
-                  size: 18,
-                ),
+                icon: _showSessions
+                    ? const Icon(Icons.arrow_back, size: 18)
+                    : _WaitingBadge(
+                        key: const Key('management-sessions-waiting'),
+                        count: _waiting.values.fold(
+                          0,
+                          (sum, row) => sum + row.pending + row.results,
+                        ),
+                        child: const Icon(Icons.history, size: 18),
+                      ),
                 label: Align(
                   alignment: Alignment.centerLeft,
                   child: Text(
@@ -3365,6 +3447,15 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
           .toLowerCase()
           .contains(query);
     }).toList();
+    if (compact && _waitedFirst.isNotEmpty) {
+      bool first(ManagementJson row) =>
+          _waitedFirst.contains(managementJson(row['record'])['id']);
+      rows.replaceRange(0, rows.length, [
+        ...rows.where(first),
+        ...rows.where((row) => !first(row)),
+      ]);
+    }
+    final waiting = _waiting;
     return SizedBox(
       width: compact ? double.infinity : 222,
       child: Column(
@@ -3456,6 +3547,7 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
                       final live = managementJson(row['live']);
                       final id = record['id'] as String;
                       final pending = live['pendingApprovals'] as int? ?? 0;
+                      final waits = waiting[id];
                       return GestureDetector(
                         behavior: HitTestBehavior.opaque,
                         onSecondaryTapDown: (details) => unawaited(
@@ -3490,7 +3582,9 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
                                 ),
                               Flexible(
                                 child: Text(
-                                  _sessionLabel(row),
+                                  waits != null
+                                      ? managementChatName(context, row)
+                                      : _sessionLabel(row),
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
                                 ),
@@ -3502,7 +3596,26 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                           ),
-                          trailing: pending > 0
+                          trailing: waits != null
+                              ? Text(
+                                  waits.pending > 0
+                                      ? managementText(
+                                          context,
+                                          '{count} waiting',
+                                          {'count': waits.pending},
+                                        )
+                                      : managementText(
+                                          context,
+                                          '{count} new results',
+                                          {'count': waits.results},
+                                        ),
+                                  key: ValueKey(('waiting', id)),
+                                  style: Theme.of(context).textTheme.labelSmall
+                                      ?.copyWith(
+                                        color: ManagementColors.waiting,
+                                      ),
+                                )
+                              : pending > 0
                               ? Icon(
                                   Icons.notification_important_outlined,
                                   size: 16,

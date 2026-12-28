@@ -4,7 +4,9 @@ import 'package:alera_management/alera_management.dart';
 import 'package:alera_management_ui/alera_management_ui.dart';
 import 'package:alera_mobile/src/features/hosts/domain/paired_host_profile.dart';
 import 'package:alera_mobile/src/features/management_agent/application/mobile_management_memories.dart';
+import 'package:alera_mobile/src/features/management_agent/domain/mobile_management_policy.dart';
 import 'package:alera_mobile/src/features/management_agent/presentation/mobile_management_agent_sheet.dart';
+import 'package:alera_mobile/src/features/management_agent/presentation/mobile_management_connection.dart';
 import 'package:alera_mobile/src/features/management_agent/presentation/mobile_worker_route.dart';
 import 'package:alera_mobile/src/features/runtime/application/host_connection_controller.dart';
 import 'package:flutter/material.dart';
@@ -17,11 +19,15 @@ class MobileManagementPage extends ConsumerStatefulWidget {
     super.key,
     required this.host,
     required this.onAvailable,
+    this.groupRequest,
   });
   final PairedHostProfile host;
 
   /// Told whether this Host has a group chat for this phone, once it is known.
   final ValueChanged<bool> onAvailable;
+
+  /// Another one leads back to the group chat, whatever is shown.
+  final Object? groupRequest;
 
   @override
   ConsumerState<MobileManagementPage> createState() =>
@@ -72,10 +78,13 @@ class _MobileManagementPageState extends ConsumerState<MobileManagementPage> {
   @override
   Widget build(BuildContext context) {
     final host = widget.host;
+    final identity = mobileManagementIdentity(host);
     final memories = ref.watch(mobileManagementMemoriesProvider);
-    final memory = memories.of(host.id, mobileManagementIdentity(host)).agent;
+    final memory = memories.of(host.id, identity).agent;
     // Neither another section nor a page above it needs what is new.
     final seen = TickerMode.valuesOf(context).enabled;
+    final connection = ref.watch(hostConnectionControllerProvider(host.id));
+    final client = usableMobileManagementClient(connection);
     final back = Navigator.of(context).canPop()
         ? BackButton(onPressed: () => Navigator.of(context).maybePop())
         : const SizedBox.shrink();
@@ -83,56 +92,75 @@ class _MobileManagementPageState extends ConsumerState<MobileManagementPage> {
       color: Theme.of(context).colorScheme.surface,
       child: SafeArea(
         bottom: false,
-        child: ValueListenableBuilder(
-          valueListenable: memories.inSheets,
-          builder: (context, sheets, _) => sheets.contains(memory)
-              ? const SizedBox.shrink()
-              : MobileManagementGate(
-                  host: host,
-                  memory: memory,
-                  builder: (context, scope) {
-                    _learn(scope);
-                    if (scope.access == null) {
-                      return Column(
-                        children: [
-                          Row(
-                            children: [
-                              back,
-                              Expanded(
-                                child: Text(
-                                  host.effectiveName,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: Theme.of(context)
-                                      .textTheme
-                                      .titleMedium,
+        child: ManagementAttentionButton.builder(
+          key: ValueKey(('mobile-management-page', identity)),
+          connectionIdentity: connection.value,
+          active:
+              seen &&
+              ModalRoute.of(context)?.isCurrent != false &&
+              client != null &&
+              client.runtimeCapabilities.contains(
+                mobileManagementAttentionCapability,
+              ),
+          load: () => mobileManagementAttention(
+            client,
+            () => mounted
+                ? mobileManagementConnection(ref, host.id, identity)
+                : null,
+          ),
+          builder: (context, attention) => ValueListenableBuilder(
+            valueListenable: memories.inSheets,
+            builder: (context, sheets, _) => sheets.contains(memory)
+                ? const SizedBox.shrink()
+                : MobileManagementGate(
+                    host: host,
+                    memory: memory,
+                    builder: (context, scope) {
+                      _learn(scope);
+                      if (scope.access == null) {
+                        return Column(
+                          children: [
+                            Row(
+                              children: [
+                                back,
+                                Expanded(
+                                  child: Text(
+                                    host.effectiveName,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: Theme.of(context)
+                                        .textTheme
+                                        .titleMedium,
+                                  ),
                                 ),
-                              ),
-                            ],
-                          ),
-                          Expanded(
-                            child: MobileManagementUnavailable(scope: scope),
-                          ),
-                        ],
+                              ],
+                            ),
+                            Expanded(
+                              child: MobileManagementUnavailable(scope: scope),
+                            ),
+                          ],
+                        );
+                      }
+                      return ManagementAgentPanel(
+                        client: scope.client,
+                        memory: memory,
+                        mobileAccess: scope.access,
+                        connected: scope.connected,
+                        active: scope.active && seen,
+                        page: true,
+                        leading: back,
+                        attention: attention,
+                        groupRequest: widget.groupRequest,
+                        platform: mobileManagementChatPlatform(
+                          context,
+                          scope,
+                          openWorker: _openWorker,
+                        ),
+                        onClose: () => Navigator.of(context).maybePop(),
                       );
-                    }
-                    return ManagementAgentPanel(
-                      client: scope.client,
-                      memory: memory,
-                      mobileAccess: scope.access,
-                      connected: scope.connected,
-                      active: scope.active && seen,
-                      page: true,
-                      leading: back,
-                      platform: mobileManagementChatPlatform(
-                        context,
-                        scope,
-                        openWorker: _openWorker,
-                      ),
-                      onClose: () => Navigator.of(context).maybePop(),
-                    );
-                  },
-                ),
+                    },
+                  ),
+          ),
         ),
       ),
     );

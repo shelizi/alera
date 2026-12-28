@@ -9,8 +9,8 @@ import 'dart:convert';
 
 import 'package:alera_management_ui/alera_management_ui.dart';
 import 'package:alera_mobile/src/features/management_agent/application/mobile_management_memories.dart';
+import 'package:alera_mobile/src/features/management_agent/application/mobile_room_unread.dart';
 import 'package:alera_mobile/src/features/management_agent/presentation/mobile_bots_screen.dart';
-import 'package:alera_mobile/src/features/management_agent/presentation/mobile_management_entrance.dart';
 import 'package:alera_mobile/src/features/management_agent/presentation/mobile_management_gate.dart';
 import 'package:alera_mobile/src/features/management_agent/presentation/mobile_management_page.dart';
 
@@ -109,7 +109,7 @@ class _RuntimeWorkspacesScreenState
   /// Nobody chose the chat yet, so a Host without one shows its workspaces.
   late bool _chatByDefault = widget.initialSection == MobileHostSection.chat;
 
-  /// Another number starts the chat anew, where its memory says.
+  /// Another number leads the chat back to the group.
   int _chat = 0;
 
   @override
@@ -189,24 +189,16 @@ class _RuntimeWorkspacesScreenState
     if (!available) _recordCurrentHost();
   }
 
-  /// Leads to the conversation in which something waits. Chosen once more, the
-  /// section goes back from a conversation to the group.
-  void _selectChat(PairedHostProfile host, String? waiting) {
+  /// Always leads to the group chat, also from a conversation or their list.
+  void _selectChat(PairedHostProfile host) {
     if (ModalRoute.of(context)?.isCurrent == false) return;
-    final memory = ref
-        .read(mobileManagementMemoriesProvider)
-        .of(host.id, mobileManagementIdentity(host))
-        .agent;
-    final again = _selected == MobileHostSection.chat;
-    if (waiting != null) {
-      memory
-        ..selectedId = waiting
-        ..selectedRoom = null;
-      setState(() => _chat++);
-    } else if (again && memory.selectedRoom == null) {
-      memory.selectedRoom = '';
-      setState(() => _chat++);
-    }
+    ref
+            .read(mobileManagementMemoriesProvider)
+            .of(host.id, mobileManagementIdentity(host))
+            .agent
+            .selectedRoom ??=
+        '';
+    setState(() => _chat++);
     _select(MobileHostSection.chat);
   }
 
@@ -220,8 +212,8 @@ class _RuntimeWorkspacesScreenState
   Widget _page(MobileHostSection section, PairedHostProfile host) =>
       switch (section) {
         MobileHostSection.chat => MobileManagementPage(
-          key: ValueKey(_chat),
           host: host,
+          groupRequest: _chat,
           onAvailable: _chatAvailable,
         ),
         MobileHostSection.workspaces => _WorkspaceOverview(host: host),
@@ -239,6 +231,7 @@ class _RuntimeWorkspacesScreenState
             .firstOrNull ??
         widget.host;
     final agents = ref.watch(mobileAgentAttentionCountProvider(host.id));
+    final unread = ref.watch(mobileRoomUnreadProvider(host.id));
 
     return Scaffold(
       body: WorkspaceTabSwipeRegion(
@@ -260,19 +253,15 @@ class _RuntimeWorkspacesScreenState
       ),
       bottomNavigationBar: SafeArea(
         top: false,
-        child: MobileManagementEntrance.section(
-          host: host,
-          onSelect: (waiting) => _selectChat(host, waiting),
-          builder: (context, waiting, openChat) => _HostSectionBar(
-            selected: _selected,
-            counts: {
-              MobileHostSection.chat: waiting,
-              MobileHostSection.agents: agents,
-            },
-            onSelected: (section) => section == MobileHostSection.chat
-                ? openChat()
-                : _select(section),
-          ),
+        child: _HostSectionBar(
+          selected: _selected,
+          counts: {
+            MobileHostSection.chat: unread,
+            MobileHostSection.agents: agents,
+          },
+          onSelected: (section) => section == MobileHostSection.chat
+              ? _selectChat(host)
+              : _select(section),
         ),
       ),
     );

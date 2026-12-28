@@ -55,6 +55,9 @@ class ChatHost implements MobileRuntimeClient {
   ChatHost({this.offers = true, this.waiting = 0});
   final bool offers;
   int waiting;
+  int unread = 0;
+  final changes = StreamController<MobileRuntimeEvent>.broadcast();
+  List<Object?> results = [];
   final asked = <String>[];
   List<WorkspaceTabSummary> tabs = [
     fakeTab(id: 'a', title: 'Codex'),
@@ -73,7 +76,7 @@ class ChatHost implements MobileRuntimeClient {
     },
   };
   @override
-  Stream<MobileRuntimeEvent> get events => const Stream.empty();
+  Stream<MobileRuntimeEvent> get events => changes.stream;
   @override
   Future<List<WorkspaceSummary>> listWorkspaces() async => [
     workspace('workspace-1'),
@@ -128,7 +131,7 @@ class ChatHost implements MobileRuntimeClient {
         'pendingSessions': [
           if (waiting > 0) {'managementSessionId': lead, 'count': waiting},
         ],
-        'results': <Object?>[],
+        'results': results,
       },
       'bots' => {'revision': 1, 'schedules': <Object?>[], 'bots': <Object?>[]},
       'rooms' => {
@@ -136,12 +139,12 @@ class ChatHost implements MobileRuntimeClient {
           {
             'projectId': 'project-1',
             'name': 'Alera',
-            'unread': 0,
+            'unread': unread,
             'readSequence': 0,
           },
         ],
         'room': {
-          'unread': 0,
+          'unread': unread,
           'readSequence': 0,
           'workers': work,
           'start': {'agents': <Object?>[], 'workspaces': <Object?>[]},
@@ -166,9 +169,20 @@ class ChatHost implements MobileRuntimeClient {
         'chats': <Object?>[],
         'assignments': work,
       },
+      'markRoomRead' => _read(),
       _ => {'items': <Object?>[], 'hasMore': false},
     };
   }
+
+  Object _read() {
+    unread = 0;
+    changed();
+    return {'saved': true};
+  }
+
+  void changed() => changes.add(
+    const MobileRuntimeEvent('roomsChanged', {'projectId': null}),
+  );
 
   @override
   Object? noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);

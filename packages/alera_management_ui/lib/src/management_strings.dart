@@ -197,6 +197,13 @@ const managementStrings = <String, List<String>>{
     '会话（{count}/{total}）',
     'セッション（{count}/{total}）',
   ],
+  '{count} waiting': ['{count} 項等你處理', '{count} 项等你处理', '{count} 件が対応待ち'],
+  '{count} waiting in conversations': [
+    '對話中有 {count} 項等你處理或查看',
+    '对话中有 {count} 项等你处理或查看',
+    '会話に対応待ちまたは新しい結果が {count} 件あります',
+  ],
+  '{count} new results': ['{count} 個新結果', '{count} 个新结果', '新しい結果 {count} 件'],
   '{count} pending': ['{count} 項待處理', '{count} 项待处理', '{count} 件保留'],
   'No sessions yet': ['尚無對話', '暂无会话', 'セッションがありません'],
   'No matching sessions': ['沒有符合的對話', '没有匹配的会话', '一致するセッションがありません'],
