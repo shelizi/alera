@@ -64,6 +64,9 @@ class const WorkbenchDocument({
   /// [commit] is the newest one of [comparedHead].
   final String? comparedBase,
   final String? comparedHead,
+
+  /// The number of the pull request whose changes these are.
+  final int? review,
 }) {
   /// The commits that changed the file at [path].
   const new historyOf(String path)
@@ -75,6 +78,10 @@ class const WorkbenchDocument({
   /// All changes of one commit.
   const new changesOf(String commit, {required String? baseCommit})
     : this(path: '', commit: commit, baseCommit: baseCommit, kept: true);
+
+  /// Everything the pull request [number] changes.
+  const new changesOfReview(int number)
+    : this(path: '', review: number, kept: true);
 
   /// All changes on the branch [head] since it separated from [base].
   const new comparison({
@@ -103,6 +110,7 @@ class const WorkbenchDocument({
     history: json['history'] == true,
     comparedBase: json['comparedBase'] as String?,
     comparedHead: json['comparedHead'] as String?,
+    review: json['review'] as int?,
   );
 
   Map<String, Object?> toJson() => {
@@ -114,9 +122,11 @@ class const WorkbenchDocument({
     if (history) 'history': true,
     'comparedBase': ?comparedBase,
     'comparedHead': ?comparedHead,
+    'review': ?review,
   };
 
-  bool get isFile => area == null && commit == null && !history;
+  bool get isFile =>
+      area == null && commit == null && !history && review == null;
   bool get isCommitGraph => history && path.isEmpty;
   bool get isComparison => comparedBase != null;
 
@@ -132,6 +142,8 @@ class const WorkbenchDocument({
   /// share one comparison, whatever their newest commits are.
   String get key => history
       ? ['history', path].join('\n')
+      : review != null
+      ? ['review', review, path].join('\n')
       : isComparison
       ? ['comparison', comparedBase, comparedHead].join('\n')
       : ['file', path, area?.name, commit, baseCommit].join('\n');

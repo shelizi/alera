@@ -2,10 +2,12 @@ import 'dart:async';
 
 import 'package:alera_mobile/src/app/app_navigation.dart';
 import 'package:alera_mobile/src/app/edge_back_navigation.dart';
+import 'package:alera_mobile/src/app/navigation/last_opened_location.dart';
 import 'package:alera_mobile/src/app/theme/alera_theme.dart';
 import 'package:alera_mobile/src/features/accounts/application/cloud_account_providers.dart';
 import 'package:alera_mobile/src/features/hosts/application/host_providers.dart';
 import 'package:alera_mobile/src/features/hosts/domain/paired_host_profile.dart';
+import 'package:alera_mobile/src/features/management_agent/presentation/mobile_management_page.dart';
 import 'package:alera_mobile/src/features/projects/application/projects_controller.dart';
 import 'package:alera_mobile/src/features/projects/presentation/projects_screen.dart';
 import 'package:alera_mobile/src/features/quotas/application/agent_quota_controller.dart';
@@ -22,7 +24,7 @@ import 'package:alera_mobile/src/features/terminal/presentation/workspace_tabs_s
 import 'package:alera_mobile/src/features/workbench/application/workbench_providers.dart';
 import 'package:alera_mobile/src/features/workbench/domain/mobile_view_prefs.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/mobile_agent_dashboard_screen.dart';
-import 'package:alera_mobile/src/features/workbench/presentation/mobile_existing_tabs_screen.dart';
+import 'package:alera_mobile/src/features/workbench/presentation/mobile_existing_tab_row.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/runtime_workspaces_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -177,7 +179,10 @@ void main() {
       unawaited(
         navigator.currentState!.push(
           MaterialPageRoute<void>(
-            builder: (_) => RuntimeWorkspacesScreen(host: host),
+            builder: (_) => RuntimeWorkspacesScreen(
+              host: host,
+              initialSection: MobileHostSection.workspaces,
+            ),
           ),
         ),
       );
@@ -214,14 +219,16 @@ void main() {
       Finder query(String hint) => find.byWidgetPredicate(
         (widget) => widget is TextField && widget.decoration?.hintText == hint,
       );
+      const agentSearch = 'Search agents, terminals, projects, workspaces';
       String text(Finder finder) =>
           tester.widget<TextField>(finder).controller!.text;
       final route = observer.topRoute;
-      for (final name in ['workspaces', 'agents', 'tabs', 'quotas']) {
+      for (final name in ['chat', 'workspaces', 'agents', 'quotas']) {
         expect(section(name).hitTestable(), findsOneWidget);
       }
+      expect(section('tabs'), findsNothing);
       expect(
-        find.byType(MobileExistingTabsScreen, skipOffstage: false),
+        find.byType(MobileManagementPage, skipOffstage: false),
         findsNothing,
       );
       expect(
@@ -232,37 +239,31 @@ void main() {
       expect(section('projects'), findsNothing);
       expect(quotas.loads, 0);
       await swipe(110);
-      expect(query('Search workspaces'), findsOneWidget, reason: 'no wrapping');
+      expect(find.byType(MobileManagementPage), findsOneWidget);
+      await swipe(-110);
+      expect(
+        find.byType(MobileManagementPage),
+        findsOneWidget,
+        reason: 'a finger that moves sideways answers a message there',
+      );
+      await select('workspaces');
       await tester.enterText(query('Search workspaces'), 'Needle');
       FocusManager.instance.primaryFocus?.unfocus();
       await tester.pumpAndSettle();
 
       await swipe(-110, verifyMotion: true);
       expect(find.byType(MobileAgentDashboardScreen), findsOneWidget);
-      await tester.enterText(
-        query('Search agents, projects, workspaces'),
-        'agent filter',
-      );
+      await tester.enterText(query(agentSearch), 'Needle');
       FocusManager.instance.primaryFocus?.unfocus();
       await tester.pumpAndSettle();
-      expect(
-        client.calls.where((call) => call.startsWith('listTabs')),
-        isEmpty,
-      );
-
-      await swipe(-110);
-      expect(find.byType(MobileExistingTabsScreen), findsOneWidget);
       expect(
         client.calls.where((call) => call.startsWith('listTabs')).length,
         1,
       );
-      await tester.enterText(
-        query('Search title, agent, project, workspace'),
-        'Needle',
+      final list = find.descendant(
+        of: find.byType(MobileAgentDashboardScreen),
+        matching: find.byType(CustomScrollView),
       );
-      FocusManager.instance.primaryFocus?.unfocus();
-      await tester.pumpAndSettle();
-      final list = find.byType(ListView);
       await tester.drag(list, const Offset(0, -450));
       await tester.pumpAndSettle();
       final scrollable = find.descendant(
@@ -288,8 +289,8 @@ void main() {
         reason: 'no wrapping at end',
       );
       await swipe(110, verifyMotion: true);
-      expect(find.byType(MobileExistingTabsScreen), findsOneWidget);
-      expect(text(query('Search title, agent, project, workspace')), 'Needle');
+      expect(find.byType(MobileAgentDashboardScreen), findsOneWidget);
+      expect(text(query(agentSearch)), 'Needle');
       expect(
         tester.state<ScrollableState>(scrollable).position,
         same(position),
@@ -301,7 +302,7 @@ void main() {
       );
 
       // A late verification must not open a terminal over a different section.
-      final visibleTile = find.byType(ListTile).hitTestable().first;
+      final visibleTile = find.byType(MobileExistingTabRow).hitTestable().first;
       client.delayed = Completer<List<WorkspaceTabSummary>>();
       await tester.tap(visibleTile);
       await tester.pump();
@@ -317,18 +318,7 @@ void main() {
       expect(client.attachments, isEmpty);
 
       await select('agents');
-      expect(
-        text(query('Search agents, projects, workspaces')),
-        'agent filter',
-      );
-      await tester.tap(
-        find.descendant(
-          of: find.byType(MobileAgentDashboardScreen),
-          matching: find.byTooltip('Find Existing Tab'),
-        ),
-      );
-      await tester.pumpAndSettle();
-      expect(find.byType(MobileExistingTabsScreen), findsOneWidget);
+      expect(text(query(agentSearch)), 'Needle');
       expect(observer.topRoute, same(route));
 
       await select('workspaces');

@@ -13,6 +13,7 @@ import 'src/management_agent_options.dart';
 import 'src/management_agent_picker.dart';
 import 'src/management_attachments.dart';
 import 'src/management_cache_time.dart';
+import 'src/management_colors.dart';
 import 'src/management_composer_editor.dart';
 import 'src/management_available_agents.dart';
 import 'src/management_changed_files.dart';
@@ -114,18 +115,36 @@ class ManagementAttentionButton extends StatefulWidget {
   const ManagementAttentionButton({
     super.key,
     required this.load,
-    required this.onTap,
+    required void Function(String? target) this.onTap,
     this.active = true,
     this.open = false,
     this.compact = false,
     this.connectionIdentity,
-  });
+  }) : builder = null;
+  const ManagementAttentionButton.builder({
+    super.key,
+    required this.load,
+    required Widget Function(
+      BuildContext context,
+      ManagementAttention attention,
+    )
+    this.builder,
+    this.active = true,
+    this.connectionIdentity,
+  }) : onTap = null,
+       open = false,
+       compact = false;
   final Future<ManagementJson> Function() load;
-  final void Function(String? target) onTap;
+  final void Function(String? target)? onTap;
   final bool active;
   final bool open;
   final bool compact;
   final Object? connectionIdentity;
+
+  /// Draws something else than the button, such as a page that shows itself
+  /// where something waits.
+  final Widget Function(BuildContext context, ManagementAttention attention)?
+  builder;
   @override
   State<ManagementAttentionButton> createState() =>
       _ManagementAttentionButtonState();
@@ -207,6 +226,7 @@ class _ManagementAttentionButtonState extends State<ManagementAttentionButton>
 
   @override
   Widget build(BuildContext context) {
+    if (widget.builder case final builder?) return builder(context, _attention);
     final count = _attention.pendingCount + _attention.unreadCount;
     final icon = Badge(
       isLabelVisible: count > 0,
@@ -224,7 +244,7 @@ class _ManagementAttentionButtonState extends State<ManagementAttentionButton>
     void tap() {
       final target = widget.open ? null : _attention.target;
       if (target != null) setState(() => _attention.acknowledge(target));
-      widget.onTap(target);
+      widget.onTap!(target);
     }
 
     return widget.compact
@@ -258,6 +278,36 @@ class _ManagementAttentionButtonState extends State<ManagementAttentionButton>
             icon: icon,
           );
   }
+}
+
+/// How much waits for the user in all conversations, beside their icon.
+class _WaitingBadge extends StatelessWidget {
+  const _WaitingBadge({super.key, required this.count, required this.child});
+  final int count;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => count == 0
+      ? child
+      : Semantics(
+          label: managementText(context, '{count} waiting in conversations', {
+            'count': count,
+          }),
+          child: ExcludeSemantics(
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              spacing: 2,
+              children: [
+                child,
+                Badge(
+                  backgroundColor: ManagementColors.waiting,
+                  textColor: ManagementColors.onWaiting,
+                  label: Text(count > 99 ? '99+' : '$count'),
+                ),
+              ],
+            ),
+          ),
+        );
 }
 
 /// On-demand archive pages are kept separate from the frequently refreshed
@@ -483,11 +533,16 @@ class ManagementAgentPanel extends StatefulWidget {
     this.expanded = false,
     this.onToggleSize,
     this.mobileAccess,
+    this.touch,
+    this.leading,
+    this.trailing,
     this.connected = true,
     this.active = true,
     this.navigationTarget,
     this.onlySessionId,
     this.page = false,
+    this.attention,
+    this.groupRequest,
     this.onChoose,
     this.sessionsElsewhere = const {},
     this.onShowElsewhere,
@@ -506,6 +561,16 @@ class ManagementAgentPanel extends StatefulWidget {
 
   /// Null for the authenticated desktop surface. Remote policy never exposes adapter paths.
   final ManagementJson? mobileAccess;
+
+  /// Whether it is used with a finger and a keyboard on the screen. Null takes
+  /// that from [mobileAccess]; a browser on a computer has a remote policy but
+  /// a mouse and a keyboard.
+  final bool? touch;
+
+  /// Buttons of the app at both ends of the first row, where a phone has no
+  /// room for a row of its own above the panel.
+  final Widget? leading;
+  final Widget? trailing;
   final bool connected;
   final bool active;
   final ({Object request, String id})? navigationTarget;
@@ -516,6 +581,13 @@ class ManagementAgentPanel extends StatefulWidget {
 
   /// Fills a page, so it neither floats nor can be collapsed.
   final bool page;
+
+  /// What waits in the conversations, shown at the list of them. What is on
+  /// screen counts as seen.
+  final ManagementAttention? attention;
+
+  /// Another one leads back to the group chat, whatever is shown.
+  final Object? groupRequest;
 
   /// Opens another conversation, or the group chat for null, in place of this
   /// panel. With it, a page of one conversation has the list of all of them.
@@ -551,12 +623,12 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
   /// Whether all conversations are listed beside or above this one.
   bool get _listed => !_single || widget.onChoose != null;
   bool get _mobile => widget.mobileAccess != null;
+  bool get _touch => widget.touch ?? _mobile;
 
   /// On a phone the title is given up, so its buttons share the row of the
   /// conversation and the messages get the height.
   bool get _sheet =>
-      _mobile &&
-      widget.onToggleSize != null &&
+      (_touch && widget.onToggleSize != null || widget.leading != null) &&
       MediaQuery.sizeOf(context).width < _twoPaneWidth;
   bool get _canControl =>
       widget.connected &&
@@ -652,6 +724,9 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
   bool _historySearchEnabled = true;
   bool _settings = false;
   bool _showSessions = false;
+
+  /// Listed first since the list was opened, so no row moves under a finger.
+  Set<String> _waitedFirst = const {};
   bool _showReceiptArchive = false;
   final _draftFocus = FocusNode();
 
@@ -772,6 +847,19 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
 
   bool get _inRoom => _rooms?.project != null && _rooms!.supported;
 
+  /// Conversations that wait for the user, without the one on screen.
+  Map<String, ({int pending, int results})> get _waiting => {
+    for (final MapEntry(:key, :value)
+        in (widget.attention?.waiting ?? const {}).entries)
+      if (_inRoom || key != _sessionId) key: value,
+  };
+
+  void _attend() {
+    if (_sessionId case final id? when !_inRoom) {
+      widget.attention?.acknowledge(id);
+    }
+  }
+
   /// Empty for all projects. Null goes back to the chat.
   void _openRoom(String? id) {
     if (_rooms == null) return;
@@ -805,6 +893,11 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
   void didUpdateWidget(covariant ManagementAgentPanel oldWidget) {
     super.didUpdateWidget(oldWidget);
     _rooms?.client = widget.client;
+    _attend();
+    if (widget.groupRequest != oldWidget.groupRequest &&
+        (!_inRoom || _showSessions)) {
+      _openRoom(_rooms?.project ?? '');
+    }
     final target = widget.navigationTarget;
     if (target != null &&
         !identical(target.request, oldWidget.navigationTarget?.request)) {
@@ -892,7 +985,7 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
 
   @override
   bool get editable =>
-      !_mobile &&
+      !_touch &&
       _canControl &&
       !_settings &&
       !_gone &&
@@ -911,7 +1004,7 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
       _memory.saveAttachments(id, next.files);
       _error = next.problem ?? _error;
     });
-    if (!_mobile) _draftFocus.requestFocus();
+    if (!_touch) _draftFocus.requestFocus();
   }
 
   Future<void> _takeFiles(
@@ -1176,7 +1269,7 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
       _finding = false;
       _found = null;
     });
-    if (!_mobile) _draftFocus.requestFocus();
+    if (!_touch) _draftFocus.requestFocus();
   }
 
   void _findChanged() {
@@ -1330,6 +1423,7 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
       _toolDetails.clear();
       _place.railCurrent.value = null;
       _sessionId = id;
+      _attend();
       _preparedId = null;
       _preparing = null;
       if (chosen) {
@@ -1368,6 +1462,7 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
     if (!_showSessions) _place.remember();
     setState(() {
       _showSessions = !_showSessions;
+      _waitedFirst = _showSessions ? _waiting.keys.toSet() : const {};
       _showReceiptArchive = false;
       if (!_showSessions) {
         _search.clear();
@@ -1985,7 +2080,7 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
       ];
       _memory.sessionSummaries = List.of(_sessions);
     });
-    if (!_mobile) _draftFocus.requestFocus();
+    if (!_touch) _draftFocus.requestFocus();
   }
 
   /// A chat with a view of its own stays the same chat. Its next Agent reads
@@ -2009,7 +2104,7 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
       _preparedId = null;
       _listDirty = true;
     });
-    if (!_mobile) _draftFocus.requestFocus();
+    if (!_touch) _draftFocus.requestFocus();
     _prepareAgent();
   }
 
@@ -2152,7 +2247,7 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
         (text.trim().isEmpty && _attached.isEmpty) ||
         // A phone keyboard keeps the last word open until something else is
         // tapped, so there Send itself means that the word is finished.
-        (!_mobile &&
+        (!_touch &&
             _draft.value.composing.isValid &&
             !_draft.value.composing.isCollapsed)) {
       return;
@@ -2177,7 +2272,7 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
     _suggestions.clear();
     _setDraft(id, const ManagementDraftMessage(''));
     // The keyboard would cover half of the answer.
-    if (_mobile) _draftFocus.unfocus();
+    if (_touch) _draftFocus.unfocus();
     if (editing != null) {
       _submitEdit(id, message);
     } else if (now) {
@@ -3022,7 +3117,7 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
       key: ValueKey('permission-$key'),
       permission: permission,
       enabled: !_busy && _fresh && _canReview,
-      touch: _mobile,
+      touch: _touch,
       onAnswer: (option) => unawaited(
         _run(() async {
           await widget.client.permission(scope, turn, key, option);
@@ -3108,10 +3203,10 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
         : managementChatName(context, _recordRow!);
     return Padding(
       padding: EdgeInsets.symmetric(
-        horizontal: _mobile ? 8 : 4,
+        horizontal: _touch ? 8 : 4,
         vertical: _sheet
             ? 0
-            : _mobile
+            : _touch
             ? 4
             : 1,
       ),
@@ -3119,21 +3214,28 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
         data: IconButtonThemeData(
           style: _sheet
               ? IconButton.styleFrom(visualDensity: VisualDensity.compact)
-              : _mobile
+              : _touch
               ? null
               : _compactIconStyle,
         ),
         child: Row(
           children: [
+            if (_sheet) ?widget.leading,
             Expanded(
               child: TextButton.icon(
                 key: const Key('management-session-selector'),
-                style: _mobile ? null : _compactTextStyle,
+                style: _touch ? null : _compactTextStyle,
                 onPressed: _toggleSessionList,
-                icon: Icon(
-                  _showSessions ? Icons.arrow_back : Icons.history,
-                  size: 18,
-                ),
+                icon: _showSessions
+                    ? const Icon(Icons.arrow_back, size: 18)
+                    : _WaitingBadge(
+                        key: const Key('management-sessions-waiting'),
+                        count: _waiting.values.fold(
+                          0,
+                          (sum, row) => sum + row.pending + row.results,
+                        ),
+                        child: const Icon(Icons.history, size: 18),
+                      ),
                 label: Align(
                   alignment: Alignment.centerLeft,
                   child: Text(
@@ -3170,7 +3272,7 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
               _refreshButton()
             else if (!_inRoom)
               _sessionMenu(_record),
-            if (_sheet) ..._panelButtons(),
+            if (_sheet) ...[..._panelButtons(), ?widget.trailing],
           ],
         ),
       ),
@@ -3191,7 +3293,7 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
     return PopupMenuButton<String>(
       tooltip: managementText(context, 'Session options'),
       enabled: !_busy,
-      padding: _mobile ? const EdgeInsets.all(8) : EdgeInsets.zero,
+      padding: _touch ? const EdgeInsets.all(8) : EdgeInsets.zero,
       icon: const Icon(Icons.more_vert, size: 18),
       itemBuilder: (context) => [
         if (_listed && _canControl && _memory.pendingCreate == null)
@@ -3356,6 +3458,15 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
           .toLowerCase()
           .contains(query);
     }).toList();
+    if (compact && _waitedFirst.isNotEmpty) {
+      bool first(ManagementJson row) =>
+          _waitedFirst.contains(managementJson(row['record'])['id']);
+      rows.replaceRange(0, rows.length, [
+        ...rows.where(first),
+        ...rows.where((row) => !first(row)),
+      ]);
+    }
+    final waiting = _waiting;
     return SizedBox(
       width: compact ? double.infinity : 222,
       child: Column(
@@ -3388,7 +3499,7 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
             child: TextField(
               controller: _search,
               onChanged: (_) => setState(() {}),
-              autofocus: compact && !_mobile,
+              autofocus: compact && !_touch,
               decoration: InputDecoration(
                 prefixIcon: const Icon(Icons.search, size: 18),
                 suffixIcon: _search.text.isEmpty
@@ -3447,6 +3558,7 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
                       final live = managementJson(row['live']);
                       final id = record['id'] as String;
                       final pending = live['pendingApprovals'] as int? ?? 0;
+                      final waits = waiting[id];
                       return GestureDetector(
                         behavior: HitTestBehavior.opaque,
                         onSecondaryTapDown: (details) => unawaited(
@@ -3481,7 +3593,9 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
                                 ),
                               Flexible(
                                 child: Text(
-                                  _sessionLabel(row),
+                                  waits != null
+                                      ? managementChatName(context, row)
+                                      : _sessionLabel(row),
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
                                 ),
@@ -3493,7 +3607,26 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                           ),
-                          trailing: pending > 0
+                          trailing: waits != null
+                              ? Text(
+                                  waits.pending > 0
+                                      ? managementText(
+                                          context,
+                                          '{count} waiting',
+                                          {'count': waits.pending},
+                                        )
+                                      : managementText(
+                                          context,
+                                          '{count} new results',
+                                          {'count': waits.results},
+                                        ),
+                                  key: ValueKey(('waiting', id)),
+                                  style: Theme.of(context).textTheme.labelSmall
+                                      ?.copyWith(
+                                        color: ManagementColors.waiting,
+                                      ),
+                                )
+                              : pending > 0
                               ? Icon(
                                   Icons.notification_important_outlined,
                                   size: 16,
@@ -3533,7 +3666,7 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
     return ManagementToolLine(
       key: ValueKey(key),
       message: message,
-      touch: _mobile,
+      touch: _touch,
       open: open,
       live: live,
       onTap: () => _toggleRow(!open, () {
@@ -3573,7 +3706,7 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
     return ManagementToolRunLine(
       key: ValueKey('group-$anchor'),
       calls: messages,
-      touch: _mobile,
+      touch: _touch,
       live: live,
       open: open,
       onTap: () => _toggleRow(!open, () {
@@ -3657,7 +3790,7 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
     String key(String path) => '$id-${row.key}:$path';
     return ManagementChangedFilesCard(
       files: files,
-      touch: _mobile,
+      touch: _touch,
       isOpen: (path) => _openChanges.contains(key(path)),
       onToggle: (path) {
         final open = _openChanges.contains(key(path));
@@ -3708,7 +3841,7 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
         final open = _openThoughts.contains(message.key);
         return ManagementThought(
           text: message.text,
-          touch: _mobile,
+          touch: _touch,
           open: open,
           onTap: () => _toggleRow(!open, () {
             open
@@ -3724,7 +3857,7 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
             ManagementTranscriptLine(
               label: managementText(context, 'Alera reported about workers'),
               icon: Icons.notifications_none,
-              touch: _mobile,
+              touch: _touch,
               open: open,
               onTap: () => _toggleRow(!open, () {
                 open ? _openPrompts.remove(key) : _remember(_openPrompts, key);
@@ -3743,6 +3876,7 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
       case 'user':
         final open = _openPrompts.contains(key);
         return ManagementUserBubble(
+          localFiles: !_mobile,
           attachments: message.attachments,
           actions: [
             if (branches)
@@ -3754,7 +3888,7 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
             if (canFork) fork,
           ],
           text: message.text,
-          touch: _mobile,
+          touch: _touch,
           expanded: open,
           onExpanded: (value) => _toggleRow(value, () {
             value ? _remember(_openPrompts, key) : _openPrompts.remove(key);
@@ -3764,7 +3898,7 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
         final answer = message.key;
         return ManagementAnswer(
           text: message.text,
-          touch: _mobile,
+          touch: _touch,
           newest: newest,
           actions: !endsAnswer
               ? null
@@ -3824,7 +3958,7 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
           icon: saved?['verifyBeforeRetry'] == true
               ? Icons.warning_amber
               : Icons.info_outline,
-          touch: _mobile && details,
+          touch: _touch && details,
           open: details ? open : null,
           onTap: !details
               ? null
@@ -3904,7 +4038,7 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
     return ManagementActivityLine(
       key: ValueKey('management-activity-$id'),
       label: managementText(context, label),
-      touch: _mobile,
+      touch: _touch,
       waiting: waitingForPerson,
       thought: [for (final m in thoughts) m.text.trim()].join('\n\n'),
       open: open,
@@ -4013,7 +4147,7 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
                   }),
             options: ManagementAgentOption.listFrom(_status['configOptions']),
             unavailable: _modelUnavailable,
-            touch: _mobile,
+            touch: _touch,
             onAgent: !_canChangeAgent || _sessionId != id
                 ? null
                 : (agent) {
@@ -4060,7 +4194,7 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
     final setOption = _setOption(archived);
     final provider = _record?['provider'];
     final agent = _providerName(provider);
-    final size = _mobile ? 40.0 : 28.0;
+    final size = _touch ? 40.0 : 28.0;
     return Row(
       children: [
         if (widget.platform.pickFiles != null && _view['chatVersion'] == 1)
@@ -4082,7 +4216,7 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
           ManagementModeButton(
             key: ValueKey('management-config-${mode.id}'),
             option: mode,
-            touch: _mobile,
+            touch: _touch,
             onChosen: setOption == null
                 ? null
                 : (value) => setOption(mode, value),
@@ -4104,7 +4238,7 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
                   managementText(context, 'Agent: {agent}', {'agent': agent}),
                   if (model == null) _modelUnavailable,
                 ].join('\n'),
-                touch: _mobile,
+                touch: _touch,
                 onPressed: () => unawaited(_openPicker(anchor, archived)),
               ),
             ),
@@ -4113,7 +4247,7 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
         ManagementContextRing(usage: _status['usage']),
         if (ManagementCache.fromJson(_view['cache']) case final cache?)
           Flexible(
-            child: ManagementCacheTime(cache: cache, sized: !_mobile),
+            child: ManagementCacheTime(cache: cache, sized: !_touch),
           ),
         const SizedBox(width: 4),
         _primaryAction(scope),
@@ -4128,7 +4262,8 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
     memory: _memory,
     canControl: _canControl,
     canDecide: !_mobile,
-    touch: _mobile,
+    touch: _touch,
+    localFiles: !_mobile,
     onOpenChat: _select,
     openWorker: widget.platform.openWorker,
     agentIcon: widget.platform.agentIcon,
@@ -4278,7 +4413,8 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
           child: ManagementUserBubble(
             text: outgoing.text,
             attachments: outgoing.attachments,
-            touch: _mobile,
+            touch: _touch,
+            localFiles: !_mobile,
             sending: true,
           ),
         ),
@@ -4392,7 +4528,7 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
             startedAt: row.state == ManagementTurnState.running
                 ? _turnStarted?.at
                 : null,
-            touch: _mobile,
+            touch: _touch,
             open: row.hasWork ? row.open : null,
             onTap: row.hasWork
                 ? () => _toggleRow(!row.open, () {
@@ -4480,7 +4616,7 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
           listenable: _draft,
           builder: (context, _) => ManagementQueueCards(
             queue: _memory.queue(id),
-            touch: _mobile,
+            touch: _touch,
             open: _queueOpen,
             onToggle: () => setState(() => _queueOpen = !_queueOpen),
             onSendNow: _canSendNow ? (index) => _sendNow(id, index) : null,
@@ -4512,7 +4648,7 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
         "${_providerName(record['provider'])} · $phaseText${archived ? ' · ${managementText(context, 'archived')}' : ''}";
     final quiet = _single || _sheet;
     final statusControls = IconButtonTheme(
-      data: IconButtonThemeData(style: _mobile ? null : _compactIconStyle),
+      data: IconButtonThemeData(style: _touch ? null : _compactIconStyle),
       child: Row(
         mainAxisSize: inlineSessionSelector || quiet
             ? MainAxisSize.min
@@ -4575,7 +4711,7 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
               !recoveryRequired &&
               (!attempted || canResume))
             FilledButton(
-              style: _mobile
+              style: _touch
                   ? null
                   : FilledButton.styleFrom(
                       minimumSize: const Size(0, 28),
@@ -4597,7 +4733,7 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
     );
     return Focus(
       focusNode: _chatFocus,
-      canRequestFocus: !_mobile,
+      canRequestFocus: !_touch,
       onKeyEvent: (_, event) {
         final keyboard = HardwareKeyboard.instance;
         final command = defaultTargetPlatform == TargetPlatform.macOS
@@ -4614,7 +4750,7 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
         return KeyEventResult.handled;
       },
       child: Listener(
-        onPointerDown: _mobile ? null : (_) => _keepChatFocus(),
+        onPointerDown: _touch ? null : (_) => _keepChatFocus(),
         child: LayoutBuilder(
           builder: (context, pane) => Column(
             children: [
@@ -4760,7 +4896,7 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
                   top: _single ? 48 : 16,
                   bottom: _single ? 32 : 24,
                   hasOlder: olderCount > 0,
-                  dismissesKeyboard: _mobile,
+                  dismissesKeyboard: _touch,
                   fades: true,
                   rail: rail,
                   onRail: _showMessage,
@@ -4896,7 +5032,7 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
                 listenable: Listenable.merge([_suggestions, _draftFocus]),
                 builder: (context, _) =>
                     _suggestions.items.isEmpty ||
-                        (!_draftFocus.hasFocus && !_mobile)
+                        (!_draftFocus.hasFocus && !_touch)
                     ? const SizedBox.shrink()
                     : Padding(
                         padding: const EdgeInsets.fromLTRB(12, 4, 12, 0),
@@ -4906,7 +5042,7 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
                               items: _suggestions.items,
                               selected: _suggestions.selected,
                               onChosen: _choose,
-                              touch: _mobile,
+                              touch: _touch,
                             ),
                           ),
                         ),
@@ -5072,7 +5208,7 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
     canRequestFocus: false,
     onKeyEvent: (_, event) {
       final keyboard = HardwareKeyboard.instance;
-      if (_mobile ||
+      if (_touch ||
           keyboard.isShiftPressed ||
           (_draft.value.composing.isValid &&
               !_draft.value.composing.isCollapsed)) {
@@ -5153,7 +5289,7 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
           focusNode: _draftFocus,
           controller: _draft,
           minLines: 2,
-          maxLines: _mobile ? 8 : 14,
+          maxLines: _touch ? 8 : 14,
           style: managementBody(context),
           contentInsertionConfiguration: _pastesPictures
               ? managementPictureInsertion(_takePictures)
@@ -5182,7 +5318,7 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
                       ? 'Ask anything, @ or /'
                       : 'Ask anything, @ to mention files, / for commands',
                 ),
-            suffixIcon: _mobile && _nextMessage(id) != null
+            suffixIcon: _touch && _nextMessage(id) != null
                 ? ManagementNextMessageButton(
                     key: const Key('management-chat-suggestion'),
                     onPressed: () => _takeNextMessage(id),
@@ -5261,8 +5397,8 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
       final stop = empty && (_phase == 'running' || _phase == 'queued');
       return ManagementSendButton(
         stops: stop,
-        touch: _mobile,
-        sendTooltip: _working && !_mobile
+        touch: _touch,
+        sendTooltip: _working && !_touch
             ? managementText(
                 context,
                 'Queue Message ({shortcut} to interrupt and send)',
@@ -5299,8 +5435,9 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
                 padding: const EdgeInsets.only(left: 10, right: 2, top: 4),
                 child: Row(
                   children: [
+                    ?widget.leading,
                     Icon(
-                      _mobile ? Icons.support_agent : Icons.smart_toy_outlined,
+                      _touch ? Icons.support_agent : Icons.smart_toy_outlined,
                       size: 18,
                     ),
                     const SizedBox(width: 6),
@@ -5338,6 +5475,7 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
                         icon: const Icon(Icons.settings_outlined, size: 18),
                       ),
                     ..._panelButtons(),
+                    ?widget.trailing,
                   ],
                 ),
               ),
@@ -5409,7 +5547,7 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
                       );
                     }
                     final inlineSessionSelector =
-                        !_mobile &&
+                        !_touch &&
                         !_inRoom &&
                         !_single &&
                         constraints.maxWidth >= 360 &&

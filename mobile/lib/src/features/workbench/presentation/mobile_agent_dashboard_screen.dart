@@ -23,7 +23,8 @@ import 'package:alera_mobile/src/features/workbench/application/workbench_provid
 import 'package:alera_mobile/src/features/workbench/presentation/mobile_agent_dashboard_launch_dialog.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/mobile_agent_dashboard_batch_screen.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/mobile_agent_feed_view.dart';
-import 'package:alera_mobile/src/features/workbench/presentation/mobile_existing_tabs_screen.dart';
+import 'package:alera_mobile/src/features/workbench/presentation/mobile_existing_tab_actions.dart';
+import 'package:alera_mobile/src/features/workbench/presentation/mobile_other_terminals.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/mobile_agent_context_screen.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/mobile_agent_history_screen.dart';
 import 'package:alera_mobile/src/features/workbench/application/workspace_agent_run_groups.dart';
@@ -35,11 +36,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:logging/logging.dart';
 
-/// Live cross-project Agent overview for one paired Host.
+/// Every Agent and every other terminal of one paired Host, across projects.
 class const MobileAgentDashboardScreen({
   super.key,
   required final String hostId,
-  final VoidCallback? onFindExistingTab,
 }) extends ConsumerStatefulWidget {
   @override
   ConsumerState<MobileAgentDashboardScreen> createState() =>
@@ -47,7 +47,15 @@ class const MobileAgentDashboardScreen({
 }
 
 class _MobileAgentDashboardScreenState
-    extends ConsumerState<MobileAgentDashboardScreen> {
+    extends ConsumerState<MobileAgentDashboardScreen>
+    with MobileExistingTabActions {
+  @override
+  String get tabsHostId => widget.hostId;
+
+  /// The other terminals stay as they are when a search or another view
+  /// builds a new list around them.
+  final _otherTerminals = GlobalKey();
+
   static final _logger = Logger('MobileAgentDashboardScreen');
   final _query = TextEditingController();
   bool _opening = false;
@@ -70,6 +78,7 @@ class _MobileAgentDashboardScreenState
     super.didUpdateWidget(oldWidget);
     if (oldWidget.hostId != widget.hostId) {
       _view = _newView();
+      forgetTabActions();
       _dashboard = false;
       _managing = false;
       _collapsed.clear();
@@ -197,6 +206,8 @@ class _MobileAgentDashboardScreenState
           query: query,
           onOpen: _openFeedRow,
           onShowDashboard: () => setState(() => _dashboard = true),
+          actions: this,
+          otherTerminalsKey: _otherTerminals,
           onRefresh: () async {
             await refresh();
             if (!mounted) return;
@@ -369,24 +380,44 @@ class _MobileAgentDashboardScreenState
               ],
         builder: (scroll) => RefreshIndicator(
           onRefresh: refresh,
-          child: ListView.builder(
+          child: CustomScrollView(
             controller: scroll,
-            findChildIndexCallback: (key) =>
-                key is ValueKey ? rowKeys[key.value] : null,
-            padding: const EdgeInsets.only(bottom: AleraTokens.space24),
             physics: const AlwaysScrollableScrollPhysics(),
-            itemCount: rows.isEmpty ? 1 : rows.length,
-            itemBuilder: (context, index) {
-              if (rows.isEmpty) return empty();
-              return switch (rows[index]) {
-                MobileAgentDashboardGroup group => KeyedSubtree(
-                  key: ValueKey(_dashboardRowKey(group)),
-                  child: header(group, collapse: true),
+            slivers: [
+              SliverList.builder(
+                findChildIndexCallback: (key) =>
+                    key is ValueKey ? rowKeys[key.value] : null,
+                itemCount: rows.isEmpty ? 1 : rows.length,
+                itemBuilder: (context, index) {
+                  if (rows.isEmpty) return empty();
+                  return switch (rows[index]) {
+                    MobileAgentDashboardGroup group => KeyedSubtree(
+                      key: ValueKey(_dashboardRowKey(group)),
+                      child: header(group, collapse: true),
+                    ),
+                    MobileAgentDashboardEntry entry => tile(entry),
+                    _ => const SizedBox.shrink(),
+                  };
+                },
+              ),
+              if (!_needsYou)
+                MobileOtherTerminals(
+                  key: _otherTerminals,
+                  hostId: widget.hostId,
+                  query: query,
+                  shown: {
+                    if (viewKey.isEmpty)
+                      for (final entry in all) entry.presence.tabId
+                    else
+                      for (final group in groups)
+                        for (final entry in group.entries) entry.presence.tabId,
+                  },
+                  actions: this,
                 ),
-                MobileAgentDashboardEntry entry => tile(entry),
-                _ => const SizedBox.shrink(),
-              };
-            },
+              const SliverPadding(
+                padding: EdgeInsets.only(bottom: AleraTokens.space24),
+              ),
+            ],
           ),
         ),
       );
@@ -1140,7 +1171,7 @@ class _MobileAgentDashboardScreenState
 
     return Scaffold(
       appBar: AppBar(
-        title: const MobileText('Agent Dashboard'),
+        title: const MobileText('Agents'),
         actions: [
           if (supportsHistory)
             IconButton(
@@ -1155,25 +1186,13 @@ class _MobileAgentDashboardScreenState
                       ),
                     ),
             ),
-          IconButton(
-            tooltip: mobileText(context, 'Find Existing Tab'),
-            onPressed: _mutating
-                ? null
-                : widget.onFindExistingTab ??
-                      () => Navigator.of(context).push(
-                        MaterialPageRoute<void>(
-                          builder: (_) =>
-                              MobileExistingTabsScreen(hostId: widget.hostId),
-                        ),
-                      ),
-            icon: const Icon(Icons.search),
-          ),
-          IconButton(
-            tooltip: mobileText(context, 'New Agent'),
-            onPressed: canLaunch && !_mutating && _pendingLaunch == null
+          _NewAgentButton(
+            onOpen: canOpenAgents(client) && !_mutating && !changesTabs
+                ? newAgent
+                : null,
+            onLaunch: canLaunch && !_mutating && _pendingLaunch == null
                 ? () => _launchAgent(data)
                 : null,
-            icon: const Icon(Icons.add),
           ),
           IconButton(
             tooltip: mobileText(context, 'Refresh agents'),
@@ -1216,7 +1235,7 @@ class _MobileAgentDashboardScreenState
                     controller: _query,
                     hintText: mobileText(
                       context,
-                      'Search agents, projects, workspaces',
+                      'Search agents, terminals, projects, workspaces',
                     ),
                     dense: true,
                   ),
@@ -1263,7 +1282,7 @@ class _MobileAgentDashboardScreenState
               ],
             ),
             // Overlay progress without pushing the search bar or cards down.
-            if (_mutating || (showList && !verified))
+            if (_mutating || changesTabs || (showList && !verified))
               const Positioned(
                 top: 0,
                 left: 0,
@@ -1277,6 +1296,36 @@ class _MobileAgentDashboardScreenState
           ],
         ),
       ),
+    );
+  }
+}
+
+/// Opens an Agent to talk to in its terminal, or starts one with a profile and
+/// a first message. A Host may offer only one of them.
+class const _NewAgentButton({
+  required final VoidCallback? onOpen,
+  required final VoidCallback? onLaunch,
+}) extends StatelessWidget {
+  @override
+  Widget build(BuildContext context) {
+    if (onOpen == null || onLaunch == null) {
+      return IconButton(
+        tooltip: mobileText(context, 'New Agent'),
+        onPressed: onOpen ?? onLaunch,
+        icon: const Icon(Icons.add),
+      );
+    }
+    return PopupMenuButton<VoidCallback>(
+      tooltip: mobileText(context, 'New Agent'),
+      icon: const Icon(Icons.add),
+      onSelected: (start) => start(),
+      itemBuilder: (_) => [
+        PopupMenuItem(value: onOpen, child: const MobileText('Open Agent')),
+        PopupMenuItem(
+          value: onLaunch,
+          child: const MobileText('Start Agent with Prompt'),
+        ),
+      ],
     );
   }
 }

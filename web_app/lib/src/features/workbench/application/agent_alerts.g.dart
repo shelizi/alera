@@ -168,7 +168,7 @@ final class AgentAlertsProvider
   }
 }
 
-String _$agentAlertsHash() => r'd26ba0ecd7d2a7217fd3c6fd78991c67e52a0f46';
+String _$agentAlertsHash() => r'20d6dbfc353ec20ded6a4154518547f432636e41';
 
 /// Tells the user about the Agents of one Host while they look elsewhere. Its
 /// state is the terminal whose alert was clicked last.

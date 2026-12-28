@@ -20,6 +20,12 @@ class const WorkspaceSummary({
   final bool reusesExistingBranch = false,
   final DateTime? updatedAt,
   final DateTime? archivedAt,
+
+  /// The computer that has it: `local` is the Host itself.
+  final String hostId = 'local',
+
+  /// Tells it from an earlier workspace with the same id.
+  final String? instanceId,
 }) {
   bool get isMain => kind == 'main';
   bool get hasParent => parentWorkspaceId != null;
@@ -47,6 +53,8 @@ class const WorkspaceSummary({
       reusesExistingBranch: json['reusesExistingBranch'] == true,
       updatedAt: json.optionalDateTime('updatedAt'),
       archivedAt: json.optionalDateTime('archivedAt'),
+      hostId: json.optionalString('hostId') ?? 'local',
+      instanceId: json.optionalString('instanceId'),
     );
   }
 }

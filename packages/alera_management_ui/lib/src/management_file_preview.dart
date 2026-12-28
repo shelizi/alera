@@ -275,8 +275,8 @@ class _ManagementFilePreviewState extends State<ManagementFilePreview> {
       if (platform.exportFile case final export?
           when path == null && bytes != null)
         button(
-          Icons.ios_share,
-          'Open in Another App',
+          platform.exportLabel == null ? Icons.ios_share : Icons.download,
+          platform.exportLabel ?? 'Open in Another App',
           () => unawaited(export(widget.item.name, bytes)),
         ),
       if (widget.inDialog)

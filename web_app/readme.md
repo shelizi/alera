@@ -39,8 +39,10 @@ The private cloud's own proxy can serve `build/web` over HTTPS from the same ori
 - Find projects and workspaces in the same sidebar as on the desktop: the same groups, order, icons and menus. Grouping, sorting, filters and the manual order are shared through the Host. Which Agent lists are open is kept in the browser, and an open Not Active or Archived group until the tab is closed.
 - Right-click projects, workspaces, tabs, files and changes for their actions.
 - See every Agent of the Host in one list. What has been read is shared with the desktop and the phone.
-- Chat with Bots from the sidebar, manage their schedules, and open the group chat from the rail, as far as the Management Agent settings on the desktop allow paired devices to.
-- Every open chat has a tab above the page. Closing the tab does not end the chat. Global Agents, in the rail at the far left, lists every Agent that waits or finished.
+- Chat with Bots from the sidebar, rename and pin them, manage their schedules, and open the group chat from the rail, as far as the Management Agent settings on the desktop allow paired devices to.
+- The group chat is pinned before the tabs of the workspace, as on the desktop, and counts new messages or Agents that wait for you. Other chats are chosen in the list beside it. `Ctrl+Alt+M` opens the group chat and leaves it again. Files of messages open in tabs beside it and can be downloaded; a reload does not bring them back.
+- Paste files or a picture into a message or drop them on the page while a chat is open. Drag a project, workspace or Agent from the sidebar into the message of the group chat to choose what it is about or who gets it. Any other path that is dropped there is written into the message. In the chat of a Bot whose worktree was chosen with Choose Worktree, `@` finds its files.
+- Global Agents, in the rail at the far left, lists every Agent that waits or finished.
 - List, run, pause, edit and add automations.
 - Get a system notification when an Agent waits for you or finishes while you look elsewhere. Both are off until you turn them on in Settings. The number of Agents that want attention is in the page title and on the icon of the installed app. Both only work while the page is open and connected to the Host, and only for that Host.
 - Install it from the browser's menu to open it in a window of its own. It needs the network and has no offline mode.
@@ -48,16 +50,21 @@ The private cloud's own proxy can serve `build/web` over HTTPS from the same ori
 - Drag a file or folder from Explorer, a search result, a change or a workspace into a terminal to type its path. Files of the open workspace are typed relative to it.
 - Attach files to a prompt: choose, drop or paste them in a terminal. They are uploaded to the Host and their paths are typed, without Enter. The Host accepts up to 32 MiB per file, 128 MiB together, and removes an upload after a day.
 - Search files by name or content, and edit text files with line numbers, find and replace, go to line, comments, indentation and moving lines. Markdown has a preview. A content match opens the file at its line. A save is refused when the file changed on the Host, until you choose to overwrite it. Line breaks and a byte order mark are kept.
-- Create, upload, copy, move, rename and delete files and folders, and look at pictures. Unsaved edits follow a rename. Deleted items can be restored from Recently Deleted.
+- Create, upload, copy, move, rename and delete files and folders, and look at pictures and PDF files. Unsaved edits follow a rename. Deleted items can be restored from Recently Deleted.
 - Stage, unstage and discard files, folders or everything, as a list or a tree, and commit, fetch, pull, push or do two of these with one button. The commits are below the changes in the same panel, and Open Commit Graph shows them in a tab, as does the history of a file. The tab can be split, moved and closed like any other, and opening it again goes to the one that is open. The graph starts at the commit that is checked out and shows all branches, the favorites or a single one, with or without the names and lanes of branches that are merged into one of your choice. A click on a commit opens everything it changed in a tab, and Compare Branches does the same for what a branch changed since it separated from another one. All of this is still there after a reload. A commit is refused when other files were staged in the meantime.
 - Compare both versions beside each other or in one column, with the changed words marked. Move from difference to difference, show the whole file, wrap lines and ignore white space.
 - Stash changes to tracked files and bring them back. Add an untracked file to `.gitignore`.
 - Merge a branch, or rebase onto one. A merge with conflicts is finished or aborted in Source Control; a rebase with conflicts is undone.
 - Switch, create, rename, pull, push and delete branches from the branch name at the bottom right, keep favorites, and check out a remote one. Only merged branches can be deleted. In a repository with many branches the list opens with their names at once, and the actions that need more follow when the Host has compared the branches.
-- Read the changes of each commit and the history of one file, and create a branch or tag at a commit, cherry-pick, revert or reset to it. Open pull requests on their website.
+- Read the changes of each commit and the history of one file, and create a branch or tag at a commit, cherry-pick, revert or reset to it. Show Blame above a file names the commit of each line.
+- Click the number of a changed line to stage or unstage only that change or that line.
+- Read the changes and the comments of a pull request, answer them, and open it on its website.
+- Go to a definition, an implementation or the references of a symbol with F12, Ctrl+F12 and Shift+F12.
+- Go back and forward between workspaces with Ctrl+Alt+[ and Ctrl+Alt+], and paste a whole path into Quick Open, also with a line, to open that file in its workspace.
+- Search earlier Claude and Codex sessions from All Agents and go on with one in a new terminal.
 - See what is left of the Agent quotas in the status bar, and pin the accounts you want there.
 - Use it in English, Traditional Chinese, Simplified Chinese or Japanese. It follows the browser until you choose a language in Settings.
-- Add projects, by a folder on the Host or by cloning, and create, rename, archive, remove and restore workspaces.
+- Add projects, by a folder on the Host or by cloning, and create, rename, archive, remove and restore workspaces. Removing one keeps its branch and is refused while it has uncommitted changes.
 - Changes made on the Host appear on their own.
 
 ## Managing devices
@@ -95,12 +102,12 @@ Terminals on a touch device use Iosevka Term instead of JetBrains Mono. Its lett
 - Files over 256 KiB, files that are not UTF-8 and files that mix line breaks are read-only. The browser asks before a reload or close with unsaved edits, because it cannot tell the two apart: a reload brings them back, closing the tab does not. A few megabytes of edits are too much to bring back.
 - Code is highlighted on the page's own thread, so opening a file near the 64 KiB highlighting limit can pause it briefly.
 - Content search lists at most 500 lines, and the history ends at 1000 commits. Branches that separated further back than that cannot be compared. With hundreds of branches a Host older than version 1.2.1 can take longer than a request may last to open a commit that the checked out branch does not contain. A commit or comparison lists its first 200 files, and a renamed file appears as a deleted and an added one.
-- Conflicts are resolved in the file editor or a terminal; there is no view that compares both sides. Blame and amending a commit need a terminal or another Alera app.
+- Conflicts are resolved in the file editor or a terminal; there is no view that compares both sides. Amending a commit needs a terminal or another Alera app.
 - A file is moved under its own name, so moving and renaming it takes two steps. An upload is limited to 64 MiB per file and never replaces a file.
 - Scroll positions, the undo history, files attached to an unsent message and searches in the side panel are not kept across a reload.
-- The editor has no language server, so there is no completion or going to a definition. A diff cannot be edited in place; Open File leads to the editor.
+- The editor has no completion. Going to a definition needs a file under 256 KiB and a language server that was approved for the workspace on the Host. Without one the button is not shown. A diff cannot be edited in place; Open File leads to the editor.
 - Source Control lists up to 5000 changed files with a Host from version 1.1.1, and 200 with an older one.
-- Pull requests cannot be reviewed or merged here.
+- Pull requests cannot be approved, merged or given a new comment on a line here.
 - Accounts, credentials, updates and the other settings of the desktop app can only be changed there. Bots and the group chat stay locked until the desktop allows paired devices to use them.
 - Renaming and deleting are refused for a file over 64 MiB and for a folder with more than 4096 entries, and a rename cannot change only upper and lower case. The Host keeps at most 64 deleted items per workspace, 1 GiB together, and restoring is the only way to free that space here.
 - Hosts older than this change disconnect a browser that opens a terminal with a long history. Update the Host together with the web app.

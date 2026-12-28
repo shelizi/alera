@@ -1,8 +1,10 @@
 import 'package:alera_management/alera_management.dart';
+import 'package:alera_mobile/src/features/runtime/domain/host_reachability.dart';
 
 const mobileManagementCapability = 'mobileManagementAgentV1';
 const mobileBotsCapability = 'mobileManagementBotsV1';
 const mobileRoomsCapability = 'mobileManagementRoomsV1';
+const mobileManagementAttentionCapability = 'mobileManagementAttentionV1';
 
 /// What pages may ask for, by the access it needs. The Host decides the same
 /// again; a method missing here fails before it leaves the phone.
@@ -94,6 +96,13 @@ bool mobileManagementAllows(ManagementJson? access, String method) {
   return access['canControl'] == true &&
       mobileManagementControls.contains(method);
 }
+
+/// Whether [error] only means that the Host could not be asked, which says
+/// nothing about access.
+bool mobileManagementUnanswered(Object error) =>
+    isHostReachabilityFailure(normalizeHostConnectionError(error)) ||
+    // The Host has too much to do, and says so before it looks at the device.
+    error.toString().contains('The runtime host is busy.');
 
 /// The Host lists the Agents it can start. An older one lists all it supports
 /// and refuses the others when they are used.

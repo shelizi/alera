@@ -57,8 +57,9 @@ class _Transfer extends Fake implements TerminalTransfer {
   void Function() receive({
     required bool Function() isCurrent,
     required bool Function() acceptsPaste,
-    required void Function(String text) onText,
+    void Function(String text)? onText,
     required void Function(List<LocalFile> files) onFiles,
+    void Function(bool over)? onHover,
   }) => () {};
 }
 

@@ -179,6 +179,85 @@ void main() {
     expect(client.calls, ['pin parent true', 'pin child true']);
   });
 
+  testSidebar('Remove keeps the branch and what is not committed', (
+    tester,
+  ) async {
+    await pump(tester);
+    Future<void> remove() async {
+      await rightClick(tester, find.text('child'));
+      await tester.tap(find.text('Remove'));
+      await settle(tester);
+      expect(
+        find.textContaining('files that Git ignores are permanently deleted'),
+        findsOneWidget,
+      );
+      expect(
+        find.textContaining('The branch feat/child is kept.'),
+        findsOneWidget,
+      );
+      expect(
+        find.textContaining('while it has uncommitted changes'),
+        findsOneWidget,
+      );
+      await tester.tap(find.widgetWithText(FilledButton, 'Remove'));
+      await settle(tester);
+    }
+
+    client.clean = false;
+    await remove();
+    expect(find.textContaining('so it was not removed'), findsOneWidget);
+    expect(client.calls, isEmpty);
+    ScaffoldMessenger.of(tester.element(find.text('child')))
+        .removeCurrentSnackBar();
+    await settle(tester);
+
+    // An Agent may write a file after that check.
+    client
+      ..clean = true
+      ..refusal = 'Worktree has uncommitted or untracked files';
+    await remove();
+    expect(find.textContaining('uncommitted or untracked'), findsOneWidget);
+    ScaffoldMessenger.of(tester.element(find.text('child')))
+        .removeCurrentSnackBar();
+    await settle(tester);
+
+    client.refusal = null;
+    await remove();
+    expect(client.calls, ['remove child, branch too: false']);
+
+    // The Host that has the rule is the one to decide.
+    client
+      ..clean = false
+      ..runtimeCapabilities = const {'workspaceRemovalRequiresCleanV1'};
+    await remove();
+    expect(client.calls, hasLength(2));
+  });
+
+  testSidebar('an archived workspace is only removed by a Host that checks', (
+    tester,
+  ) async {
+    await pump(tester);
+    await tester.tap(find.text('Archived'));
+    await settle(tester);
+    Future<void> remove() async {
+      await rightClick(tester, find.text('old'));
+      await tester.tap(find.text('Remove'));
+      await settle(tester);
+      await tester.tap(find.widgetWithText(FilledButton, 'Remove'));
+      await settle(tester);
+    }
+
+    await remove();
+    expect(find.textContaining('Restore it before'), findsOneWidget);
+    expect(client.calls, isEmpty);
+    client.runtimeCapabilities = const {'workspaceRemovalRequiresCleanV1'};
+    ScaffoldMessenger.of(tester.element(find.text('old')))
+        .removeCurrentSnackBar();
+    await settle(tester);
+    await remove();
+    expect(client.calls, ['remove old, branch too: false']);
+  });
+
   testSidebar('Collapse All closes the projects', (tester) async {
     await pump(tester);
     await tester.tap(find.byTooltip('Collapse All'));

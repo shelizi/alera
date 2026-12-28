@@ -12,7 +12,7 @@ import 'package:alera_mobile/src/features/terminal/domain/terminal_snapshot_deco
 import 'package:alera_mobile/src/features/terminal/presentation/cross_project_tabs_screen.dart';
 import 'package:alera_mobile/src/features/workbench/application/workbench_providers.dart';
 import 'package:alera_mobile/src/features/workbench/domain/mobile_view_prefs.dart';
-import 'package:alera_mobile/src/features/workbench/presentation/mobile_existing_tabs_screen.dart';
+import 'package:alera_mobile/src/features/workbench/presentation/mobile_agent_dashboard_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
@@ -92,10 +92,12 @@ Future<void> _mount(WidgetTester tester, _CrossProjectClient client) async {
       ],
       child: MaterialApp(
         theme: buildAleraMobileDarkTheme(),
-        home: const MobileExistingTabsScreen(hostId: 'host-1'),
+        home: const MobileAgentDashboardScreen(hostId: 'host-1'),
       ),
     ),
   );
+  await tester.pumpAndSettle();
+  await tester.tap(find.byKey(const ValueKey('other-terminals')));
   await tester.pumpAndSettle();
 }
 
@@ -210,7 +212,7 @@ void main() {
   );
 
   testWidgets(
-    'returning to Tabs list refreshes in background without blocking taps',
+    'returning to the Agents page refreshes in background without blocking taps',
     (tester) async {
       final client = _CrossProjectClient()
         ..attachmentSnapshot = ascii.encode('ready\r\n')
@@ -233,7 +235,7 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 350));
 
-      expect(find.byType(MobileExistingTabsScreen), findsOneWidget);
+      expect(find.byType(MobileAgentDashboardScreen), findsOneWidget);
       // Tapping another project's tab works immediately while refreshing.
       await tester.tap(find.text('Codex Beta'));
       await tester.pump();

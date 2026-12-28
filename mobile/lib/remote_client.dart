@@ -23,12 +23,16 @@ export 'package:alera_mobile/src/features/runtime/domain/connection_attempt.dart
 export 'package:alera_mobile/src/features/runtime/domain/host_reachability.dart';
 export 'package:alera_mobile/src/features/runtime/domain/host_retry_policy.dart';
 export 'package:alera_mobile/src/features/runtime/domain/mobile_agent_activity.dart';
+export 'package:alera_mobile/src/features/runtime/domain/mobile_agent_history.dart';
 export 'package:alera_mobile/src/features/runtime/domain/mobile_codex_workspace.dart';
+export 'package:alera_mobile/src/features/runtime/domain/mobile_git_blame.dart';
 export 'package:alera_mobile/src/features/runtime/domain/mobile_git_branch_management.dart';
 export 'package:alera_mobile/src/features/runtime/domain/mobile_git_file_history.dart';
 export 'package:alera_mobile/src/features/runtime/domain/mobile_git_integration.dart';
+export 'package:alera_mobile/src/features/runtime/domain/mobile_git_partial_stage.dart';
 export 'package:alera_mobile/src/features/runtime/domain/mobile_git_read_only_branches.dart';
 export 'package:alera_mobile/src/features/runtime/domain/mobile_hosted_review.dart';
+export 'package:alera_mobile/src/features/runtime/domain/mobile_language_navigation.dart';
 export 'package:alera_mobile/src/features/runtime/domain/mobile_workspace_upload.dart';
 export 'package:alera_mobile/src/features/runtime/domain/project_summary.dart';
 export 'package:alera_mobile/src/features/runtime/domain/runtime_client_surfaces.dart';
@@ -47,6 +51,8 @@ export 'package:alera_mobile/src/features/workbench/application/mobile_agent_act
 export 'package:alera_mobile/src/features/workbench/application/mobile_agent_activity_sort.dart';
 export 'package:alera_mobile/src/features/workbench/application/mobile_agent_feed_rows.dart';
 export 'package:alera_mobile/src/features/workbench/application/mobile_git_graph.dart';
+export 'package:alera_mobile/src/features/workbench/application/mobile_history_resume_tracker.dart';
+export 'package:alera_mobile/src/features/workbench/application/mobile_hosted_review_comment_pager.dart';
 export 'package:alera_mobile/src/features/workbench/application/mobile_list_refresh_gate.dart';
 export 'package:alera_mobile/src/features/workbench/application/mobile_manual_sidebar_order.dart';
 export 'package:alera_mobile/src/features/workbench/application/mobile_workspace_change_observer.dart';

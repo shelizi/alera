@@ -7,7 +7,6 @@ import 'package:alera_mobile/src/features/hosts/application/paired_hosts_control
 import 'package:alera_mobile/src/features/hosts/domain/paired_host_profile.dart';
 import 'package:alera_mobile/src/features/management_agent/domain/mobile_management_policy.dart';
 import 'package:alera_mobile/src/features/runtime/application/host_connection_controller.dart';
-import 'package:alera_mobile/src/features/runtime/domain/host_reachability.dart';
 import 'package:alera_mobile/src/features/runtime/infra/mobile_runtime_client.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -58,6 +57,9 @@ typedef MobileManagementScope = ({
   /// Says that an open Agent does something else.
   Stream<Object?>? agentChanges,
   bool checking,
+
+  /// Whether the Host said that it has no such chat or denies this phone.
+  bool refused,
 
   /// Explains a missing [access].
   String message,
@@ -247,7 +249,7 @@ class MobileManagementGateState extends ConsumerState<MobileManagementGate>
           // A refused check on an otherwise usable transport may be a revoked
           // device. Do not show its previous private cache. A check without
           // an answer is a slow network, which must not cost what was typed.
-          if (_usableClient() != null && !_unanswered(error)) {
+          if (_usableClient() != null && !mobileManagementUnanswered(error)) {
             _access = null;
             widget.memory.clear();
           }
@@ -260,11 +262,6 @@ class MobileManagementGateState extends ConsumerState<MobileManagementGate>
       _schedule();
     }
   }
-
-  static bool _unanswered(Object error) =>
-      isHostReachabilityFailure(normalizeHostConnectionError(error)) ||
-      // The Host has too much to do, and says so before it looks at the device.
-      error.toString().contains('The runtime host is busy.');
 
   bool _allowed(String method) => mobileManagementAllows(_access, method);
 
@@ -367,6 +364,7 @@ class MobileManagementGateState extends ConsumerState<MobileManagementGate>
           : null,
       agentChanges: _agentChanges.stream,
       checking: _checking,
+      refused: _unsupported || _denied,
       message: _unsupported
           ? widget.unsupportedMessage
           : _denied

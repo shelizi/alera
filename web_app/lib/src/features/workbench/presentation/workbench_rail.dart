@@ -1,6 +1,7 @@
 import 'package:alera_mobile/remote_client.dart';
 import 'package:alera_web/src/app/theme/alera_web_tokens.dart';
 import 'package:alera_web/src/features/management/application/open_chats.dart';
+import 'package:alera_web/src/features/management/application/room_status.dart';
 import 'package:alera_web/src/features/workbench/application/agent_activity.dart';
 import 'package:alera_web/src/features/workbench/application/workbench_layout_controller.dart';
 import 'package:alera_web/src/features/workbench/domain/workbench_layout.dart';
@@ -45,6 +46,13 @@ class const WorkbenchRail({
       () => ref.read(currentWorkbenchViewProvider.notifier).show(target),
       selected: view == target,
     );
+    Widget counted(int count, Widget child) => Badge.count(
+      count: count,
+      isLabelVisible: count > 0,
+      backgroundColor: AleraTokens.warning,
+      textColor: AleraTokens.bg,
+      child: child,
+    );
     return Container(
       width: AleraWebTokens.railWidth,
       decoration: const BoxDecoration(
@@ -71,22 +79,22 @@ class const WorkbenchRail({
                 children: [
                   const SizedBox(height: AleraTokens.space4),
                   page('Workspace', LucideIcons.layers, .workspace),
-                  button(
-                    'Group Chat',
-                    LucideIcons.messagesSquare,
-                    () => ref
-                        .read(openChatsProvider(runtimeId).notifier)
-                        .open(OpenChats.roomId),
-                    selected:
-                        ref.watch(shownChatProvider(runtimeId)) ==
-                        OpenChats.roomId,
+                  counted(
+                    ref.watch(roomBadgeProvider(runtimeId)),
+                    button(
+                      'Group Chat',
+                      LucideIcons.messagesSquare,
+                      ref
+                          .read(openChatsProvider(runtimeId).notifier)
+                          .toggleRoom,
+                      selected:
+                          ref.watch(shownChatProvider(runtimeId)) ==
+                          OpenChats.roomId,
+                    ),
                   ),
-                  Badge.count(
-                    count: attention,
-                    isLabelVisible: attention > 0,
-                    backgroundColor: AleraTokens.warning,
-                    textColor: AleraTokens.bg,
-                    child: page('Global Agents', LucideIcons.bell, .agents),
+                  counted(
+                    attention,
+                    page('Global Agents', LucideIcons.bell, .agents),
                   ),
                   page('Automations', LucideIcons.calendarClock, .automations),
                   if (projects case final projects?) ...[

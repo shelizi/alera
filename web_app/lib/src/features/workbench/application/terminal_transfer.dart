@@ -22,12 +22,14 @@ abstract interface class TerminalTransfer {
 
   /// Returns a function that stops receiving. Files go to the receiver that is
   /// current. A paste is only taken while its [acceptsPaste] is true, so other
-  /// text fields keep theirs.
+  /// text fields keep theirs. Without [onText] the browser pastes text itself.
+  /// [onHover] tells when files are dragged over the page and when they left.
   void Function() receive({
     required bool Function() isCurrent,
     required bool Function() acceptsPaste,
-    required void Function(String text) onText,
+    void Function(String text)? onText,
     required void Function(List<LocalFile> files) onFiles,
+    void Function(bool over)? onHover,
   });
 }
 

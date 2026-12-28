@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:math' as math;
 
 import 'package:alera_mobile/remote_client.dart';
 import 'package:alera_web/src/app/localization/web_localizations.dart';
@@ -14,6 +13,7 @@ import 'package:alera_web/src/features/workbench/domain/workbench_place.dart';
 import 'package:alera_web/src/features/workbench/presentation/changed_file_tree.dart';
 import 'package:alera_web/src/features/workbench/presentation/changes_pane.dart';
 import 'package:alera_web/src/features/workbench/presentation/document_pane.dart';
+import 'package:alera_web/src/features/workbench/presentation/files_beside_changes.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
@@ -33,8 +33,6 @@ class const CommittedChangesPane({
 }
 
 class _CommittedChangesPaneState extends ConsumerState<CommittedChangesPane> {
-  static const _besideFrom = 620.0;
-
   late final _store = ref.read(pageStateStoreProvider);
   late final _storeKey = changedFileKey(
     widget.runtimeId,
@@ -201,29 +199,6 @@ class _CommittedChangesPaneState extends ConsumerState<CommittedChangesPane> {
       ),
       onOpen: widget.onOpen,
     );
-    return LayoutBuilder(
-      builder: (context, box) => box.maxWidth < _besideFrom
-          ? Column(
-              children: [
-                SizedBox(
-                  height: math.min(220, box.maxHeight * .45),
-                  child: tree,
-                ),
-                const Divider(height: 1, color: AleraTokens.borderSubtle),
-                Expanded(child: changes),
-              ],
-            )
-          : Row(
-              crossAxisAlignment: .stretch,
-              children: [
-                SizedBox(width: math.min(310, box.maxWidth * .36), child: tree),
-                const VerticalDivider(
-                  width: 1,
-                  color: AleraTokens.borderSubtle,
-                ),
-                Expanded(child: changes),
-              ],
-            ),
-    );
+    return FilesBesideChanges(files: tree, changes: changes);
   }
 }

@@ -21,6 +21,24 @@ class ManagementAttention {
       : _pending.isNotEmpty
       ? _pending.first['managementSessionId'] as String
       : _unread.values.lastOrNull;
+
+  /// How many approvals and new results wait in each conversation.
+  Map<String, ({int pending, int results})> get waiting {
+    if (!fresh) return const {};
+    final results = <String, int>{};
+    for (final id in _unread.values) {
+      results[id] = (results[id] ?? 0) + 1;
+    }
+    final pending = {
+      for (final row in _pending)
+        row['managementSessionId'] as String: row['count'] as int,
+    };
+    return {
+      for (final id in {...pending.keys, ...results.keys})
+        id: (pending: pending[id] ?? 0, results: results[id] ?? 0),
+    };
+  }
+
   String get tooltip =>
       'Management Agent · $pendingCount pending · $unreadCount new results';
   static bool _id(Object? value) => value is String && _uuid.hasMatch(value);

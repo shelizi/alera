@@ -61,6 +61,9 @@ class const DiffView({
   final bool showPaths = false,
   final DiffOptions options = const DiffOptions(sideBySide: false),
   final DiffNavigator? navigator,
+
+  /// Offers what can be done with a changed line, at a global position.
+  final void Function(DiffLine line, Offset position)? onLine,
 }) extends StatefulWidget {
   @override
   State<DiffView> createState() => _DiffViewState();
@@ -89,6 +92,7 @@ class _DiffViewState extends State<DiffView> {
   /// Whether files were only added since the rows were arranged.
   bool _grown = false;
   List<int> _changes = const [];
+  Set<int> _starts = const {};
 
   @override
   void initState() {
@@ -199,6 +203,7 @@ class _DiffViewState extends State<DiffView> {
       );
     }
     _changes = FileDiff.changesIn(_rows);
+    _starts = {..._changes};
     final more = _grown;
     _grown = false;
     // The buttons beside this view are being built as well.
@@ -371,6 +376,10 @@ class _DiffViewState extends State<DiffView> {
           across: wrap ? null : _across,
           marked: marked,
           textWidth: _textWidth,
+          starts: _starts.contains(index),
+          onTap: line == null || line.kind == .context || widget.onLine == null
+              ? null
+              : (position) => widget.onLine!(line, position),
         );
     if (!_sideBySide!) {
       final line = (left?.kind == .removed ? left : right) ?? left!;

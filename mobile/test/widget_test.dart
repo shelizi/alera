@@ -17,7 +17,8 @@ import 'package:alera_mobile/src/features/workbench/application/workbench_provid
 import 'package:alera_mobile/src/features/workbench/application/mobile_view_prefs_controller.dart';
 import 'package:alera_mobile/src/features/workbench/domain/mobile_view_prefs.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/runtime_workspaces_screen.dart';
-import 'package:alera_mobile/src/features/workbench/presentation/mobile_existing_tabs_screen.dart';
+import 'package:alera_mobile/src/app/navigation/last_opened_location.dart';
+import 'package:alera_mobile/src/features/workbench/presentation/mobile_agent_dashboard_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -61,13 +62,18 @@ void main() {
                 .overrideWith((ref) async => client),
             terminalClientProvider(host.id).overrideWith((ref) async => client),
           ],
-          child: MaterialApp(home: RuntimeWorkspacesScreen(host: host)),
+          child: MaterialApp(
+            home: RuntimeWorkspacesScreen(
+              host: host,
+              initialSection: MobileHostSection.workspaces,
+            ),
+          ),
         ),
       );
       await tester.pumpAndSettle();
       for (final tooltip in [
-        'Agent Dashboard',
-        'Find Existing Tab',
+        'Group Chat',
+        'Agents and Terminals',
         'Quotas',
         'Host management',
         'Host Settings',
@@ -106,9 +112,9 @@ void main() {
       );
       expect(find.byTooltip('Group workspaces by section'), findsNothing);
 
-      await tester.tap(find.byTooltip('Find Existing Tab'));
+      await tester.tap(find.byTooltip('Agents and Terminals'));
       await tester.pumpAndSettle();
-      expect(find.byType(MobileExistingTabsScreen), findsOneWidget);
+      expect(find.byType(MobileAgentDashboardScreen), findsOneWidget);
       expect(tester.takeException(), isNull);
     },
   );

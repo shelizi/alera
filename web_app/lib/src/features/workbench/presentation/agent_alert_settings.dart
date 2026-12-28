@@ -32,7 +32,9 @@ class const AgentAlertSettings({super.key}) extends ConsumerWidget {
         SwitchListTile(
           contentPadding: EdgeInsets.zero,
           title: const Tr('Agent Needs You'),
-          subtitle: const Tr('When an agent waits for input or is blocked.'),
+          subtitle: const Tr(
+            'When an agent waits for input, is blocked, or ends without a report.',
+          ),
           value: choice.needsYou,
           onChanged: (on) =>
               unawaited(choose(.new(needsYou: on, finished: choice.finished))),

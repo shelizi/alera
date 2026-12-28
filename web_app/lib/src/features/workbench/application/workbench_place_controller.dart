@@ -91,6 +91,14 @@ class WorkbenchPlaceController extends _$WorkbenchPlaceController {
     if (open >= 0) {
       // The branches may have new commits.
       if (document.isComparison) documents[open] = document;
+      if (document.line != null && document.isFile) {
+        documents[open] = .new(
+          path: document.path,
+          line: document.line,
+          kept: documents[open].kept,
+        );
+        document = documents[open];
+      }
     } else {
       final current = place.document == null
           ? -1
@@ -133,7 +141,6 @@ class WorkbenchPlaceController extends _$WorkbenchPlaceController {
                     area: open.area,
                     commit: open.commit,
                     baseCommit: open.baseCommit,
-                    line: open.line,
                     kept: true,
                   )
                 : open,

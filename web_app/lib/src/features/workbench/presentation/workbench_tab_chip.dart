@@ -86,6 +86,7 @@ class const WorkbenchTabChip({
             switch (document) {
               null => LucideIcons.squareTerminal,
               _ when document.history => LucideIcons.gitGraph,
+              _ when document.review != null => LucideIcons.gitPullRequest,
               _ when document.isComparison => LucideIcons.gitCompareArrows,
               _ when document.isWholeCommit => LucideIcons.gitCommitHorizontal,
               _ => LucideIcons.gitBranch,
