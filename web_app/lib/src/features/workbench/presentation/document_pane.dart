@@ -374,7 +374,8 @@ class _FilePaneState extends ConsumerState<_FilePane> {
                 ),
               ),
             if (_blame ||
-                text != null && (client?.supportsWorkspaceGitBlame ?? false))
+                preview.value?.isText == true &&
+                    (client?.supportsWorkspaceGitBlame ?? false))
               _action(
                 _blame ? 'Hide Blame' : 'Show Blame',
                 LucideIcons.userSearch,

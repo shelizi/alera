@@ -105,7 +105,7 @@ Terminals on a touch device use Iosevka Term instead of JetBrains Mono. Its lett
 - Conflicts are resolved in the file editor or a terminal; there is no view that compares both sides. Amending a commit needs a terminal or another Alera app.
 - A file is moved under its own name, so moving and renaming it takes two steps. An upload is limited to 64 MiB per file and never replaces a file.
 - Scroll positions, the undo history, files attached to an unsent message and searches in the side panel are not kept across a reload.
-- The editor has no completion. Going to a definition needs a language server on the Host and a file under 256 KiB. A diff cannot be edited in place; Open File leads to the editor.
+- The editor has no completion. Going to a definition needs a file under 256 KiB and a language server that was approved for the workspace on the Host. Without one the button is not shown. A diff cannot be edited in place; Open File leads to the editor.
 - Source Control lists up to 5000 changed files with a Host from version 1.1.1, and 200 with an older one.
 - Pull requests cannot be approved, merged or given a new comment on a line here.
 - Accounts, credentials, updates and the other settings of the desktop app can only be changed there. Bots and the group chat stay locked until the desktop allows paired devices to use them.
