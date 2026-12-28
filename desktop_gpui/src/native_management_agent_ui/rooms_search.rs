@@ -1,12 +1,12 @@
 //! Earlier messages by their words, author, project and time, in place of the
 //! messages.
-use super::{rooms_board::RoomPanel, *};
+use super::{rooms_board::RoomPanel, rooms_projects::ProjectList, *};
 use alera_gpui_desktop::{
     management_bot_schedules::local_time,
     management_room_search::{RoomQuery, SearchAuthor, SearchTime},
     management_rooms::{RoomAuthor, RoomMessage, RoomPage},
 };
-use gpui_kit::component::{input::Escape, menu::DropdownMenu as _};
+use gpui_kit::component::{button::Button, input::Escape, menu::DropdownMenu as _};
 
 const TYPING: Duration = Duration::from_millis(250);
 
@@ -26,6 +26,17 @@ pub(super) struct RoomSearch {
     loading: bool,
     /// Only the answer to the last question counts.
     asked: u64,
+}
+
+fn filter_button(id: &'static str, kind: UiIcon, label: String) -> Button {
+    Button::new(id).ghost().xsmall().child(
+        div()
+            .flex()
+            .items_center()
+            .gap_1()
+            .child(icon(kind, 12., MUTED).flex_shrink_0())
+            .child(div().max_w(px(140.)).truncate().child(label)),
+    )
 }
 
 impl NativeManagementPanel {
@@ -53,6 +64,10 @@ impl NativeManagementPanel {
         if search.found.is_none() || search.failed || before != search.query {
             self.search_room(false, cx);
         }
+        self.focus_room_search(window, cx);
+    }
+
+    pub(super) fn focus_room_search(&self, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(text) = &self.rooms.search.text {
             let focus = text.read(cx).focus_handle(cx);
             window.defer(cx, move |window, cx| window.focus(&focus, cx));
@@ -149,17 +164,7 @@ impl NativeManagementPanel {
     ) -> impl gpui::IntoElement {
         let owner = cx.entity().downgrade();
         let label = choices.get(chosen).cloned().unwrap_or_default();
-        gpui_kit::component::button::Button::new(id)
-            .ghost()
-            .xsmall()
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap_1()
-                    .child(icon(kind, 12., MUTED).flex_shrink_0())
-                    .child(div().max_w(px(140.)).truncate().child(label)),
-            )
+        filter_button(id, kind, label)
             .dropdown_menu(move |menu, _, _| {
                 choices.iter().enumerate().fold(menu, |menu, (index, label)| {
                     let (owner, choose) = (owner.clone(), choose.clone());
@@ -217,19 +222,10 @@ impl NativeManagementPanel {
             move |panel, index| panel.rooms.search.query.author = values[index].clone(),
             cx,
         );
-        let rooms = self.rooms.list.iter();
-        let rooms = rooms.map(|room| (room.name.clone(), Some(room.project_id.clone())));
-        let projects = std::iter::once((self.t("All Projects"), None)).chain(rooms);
-        let (names, values): (Vec<_>, Vec<_>) = projects.unzip();
-        let at = values.iter().position(|project| *project == query.project);
-        let project = self.search_filter(
-            "management-room-search-project",
-            UiIcon::Folder,
-            names,
-            at.unwrap_or(0),
-            move |panel, index| panel.rooms.search.query.project = values[index].clone(),
-            cx,
-        );
+        let name = query.project.as_deref().and_then(|id| self.room_name(id));
+        let name = name.unwrap_or_else(|| self.t("All Projects"));
+        let trigger = filter_button("management-room-search-project", UiIcon::Folder, name);
+        let project = self.project_filter(ProjectList::Search, trigger, cx);
         let at = SearchTime::ALL.iter().position(|time| *time == query.time);
         let time = self.search_filter(
             "management-room-search-time",
@@ -288,6 +284,10 @@ impl NativeManagementPanel {
         div()
             .id("management-room-search-panel")
             .capture_action(cx.listener(|panel, _: &Escape, _, cx| {
+                // The list of projects closes first, by itself.
+                if panel.rooms.projects.open.is_some() {
+                    return;
+                }
                 panel.show_room_panel(RoomPanel::Messages, cx);
                 cx.stop_propagation();
             }))

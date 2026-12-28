@@ -336,6 +336,84 @@ void main() {
     await close(tester);
   });
 
+  testWidgets('a project is found by typing, with the keyboard alone', (
+    tester,
+  ) async {
+    final rooms = _Searched()..say('Plan');
+    await _open(tester, rooms);
+    final filter = find.byKey(const Key('management-room-project'));
+    final search = find.byKey(const Key('management-project-search'));
+    Future<void> press(LogicalKeyboardKey key) async {
+      await tester.sendKeyEvent(key);
+      await tester.pumpAndSettle();
+    }
+
+    await tester.tap(filter);
+    await tester.pumpAndSettle();
+    tester.testTextInput.enterText('si');
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('management-project-')), findsOneWidget);
+    expect(find.byKey(const Key('management-project-app')), findsNothing);
+    await tester.testTextInput.receiveAction(TextInputAction.search);
+    await tester.pumpAndSettle();
+    expect(search, findsNothing);
+    expect(
+      find.descendant(of: filter, matching: find.text('SITE')),
+      findsOneWidget,
+    );
+
+    // It goes on from the chosen one.
+    await tester.tap(filter);
+    await tester.pumpAndSettle();
+    await press(LogicalKeyboardKey.arrowUp);
+    await tester.testTextInput.receiveAction(TextInputAction.search);
+    await tester.pumpAndSettle();
+    expect(
+      find.descendant(of: filter, matching: find.text('APP')),
+      findsOneWidget,
+    );
+
+    await tester.tap(filter);
+    await tester.pumpAndSettle();
+    await tester.enterText(search, 'nothing like it');
+    await tester.pumpAndSettle();
+    expect(find.text('No projects match your search.'), findsOneWidget);
+    await press(LogicalKeyboardKey.escape);
+    expect(search, findsNothing);
+    expect(
+      find.descendant(of: filter, matching: find.text('APP')),
+      findsOneWidget,
+    );
+    await close(tester);
+  });
+
+  testWidgets('the keyboard of a phone does not cover the projects', (
+    tester,
+  ) async {
+    final rooms = _Searched()..say('Plan');
+    await _open(tester, rooms, width: 390, height: 740, phone: true);
+    tester.view
+      ..devicePixelRatio = 1
+      ..physicalSize = const Size(390, 740);
+    addTearDown(tester.view.reset);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('management-room-project')));
+    await tester.pumpAndSettle();
+    // The list comes first, the keyboard only with a tap on the field.
+    expect(tester.testTextInput.isVisible, isFalse);
+    tester.view.viewInsets = const FakeViewPadding(bottom: 320);
+    await tester.pumpAndSettle();
+    final list = tester.getRect(
+      find.byKey(const Key('management-project-list')),
+    );
+    expect(list.bottom, lessThanOrEqualTo(420));
+    expect(list.height, greaterThanOrEqualTo(48 * 3));
+    await tester.tap(find.byKey(const Key('management-project-site')));
+    await tester.pumpAndSettle();
+    expect(find.text('SITE'), findsOneWidget);
+    await close(tester);
+  });
+
   testWidgets('messages behind the search stay unread', (tester) async {
     final rooms = _Searched()..say('Plan the release');
     await _open(tester, rooms);

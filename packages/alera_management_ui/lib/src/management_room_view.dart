@@ -16,6 +16,7 @@ import 'management_next_message.dart';
 import 'management_picture_paste.dart';
 import 'management_recall.dart';
 import 'management_room_sent.dart';
+import 'management_project_filter.dart';
 import 'management_room_approval.dart';
 import 'management_room_board.dart';
 import 'management_room_changes_card.dart';
@@ -1203,27 +1204,20 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
                       ),
                     ),
                   Flexible(
-                    child: PopupMenuButton<String>(
+                    child: ManagementProjectFilter(
                       key: const Key('management-room-project'),
                       tooltip: managementText(context, 'Show one project only'),
-                      onSelected: _rooms.open,
-                      itemBuilder: (context) => [
-                        PopupMenuItem(
-                          value: '',
-                          child: ManagementText('All Projects'),
-                        ),
+                      projects: [
                         for (final room in _rooms.rooms)
-                          PopupMenuItem(
-                            value: room.projectId,
-                            child: Row(
-                              children: [
-                                Expanded(child: Text(room.name)),
-                                if (room.unread > 0)
-                                  Badge.count(count: room.unread),
-                              ],
-                            ),
+                          (
+                            id: room.projectId,
+                            name: room.name,
+                            unread: room.unread,
                           ),
                       ],
+                      chosen: _rooms.project ?? '',
+                      touch: widget.touch,
+                      onChosen: _rooms.open,
                       child: button(
                         Icons.filter_list,
                         _rooms.ofProject(_rooms.project)?.name ??

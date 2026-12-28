@@ -91,6 +91,7 @@ pub(super) struct NativeRooms {
     pub(super) panel: RoomPanel,
     pub(super) board: RoomBoard,
     pub(super) search: rooms_search::RoomSearch,
+    pub(super) projects: rooms_projects::ProjectMenu,
     pub(super) pins_open: bool,
     pub(super) diffs: rooms_changes::RoomDiffs,
     /// Waits for the user before it closes an Agent.
@@ -176,6 +177,7 @@ impl Default for NativeRooms {
             panel: RoomPanel::default(),
             board: RoomBoard::default(),
             search: Default::default(),
+            projects: Default::default(),
             pins_open: false,
             diffs: Default::default(),
             closing: None,

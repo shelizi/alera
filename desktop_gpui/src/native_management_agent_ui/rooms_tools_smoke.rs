@@ -705,6 +705,77 @@ fn native_room_search_hidden_window() {
     run_steps("room-search", 7, view("ready"), transcript(), search_step);
 }
 
+fn projects_step(
+    step: usize,
+    page: &Entity<NativeManagementPanel>,
+    window: &mut Window,
+    cx: &mut gpui::App,
+) -> Vec<&'static str> {
+    use rooms_projects::ProjectList;
+    let mut failures = Vec::new();
+    let mut check = |ok: bool, name: &'static str| {
+        if !ok {
+            failures.push(name);
+        }
+    };
+    let press = |window: &mut Window, keys: &[&'static str], cx: &mut gpui::App| {
+        for key in keys {
+            window.dispatch_keystroke(gpui::Keystroke::parse(key).unwrap(), cx);
+        }
+    };
+    let shown = |cx: &gpui::App| page.read(cx).rooms.open.clone().unwrap_or_default();
+    let listed = |cx: &gpui::App| page.read(cx).rooms.projects.open;
+    match step {
+        0 => page.update(cx, |panel, cx| {
+            show_room(panel, json!({"workers":[],"features":["search"]}), cx);
+            panel.open_projects(ProjectList::Room, true, window, cx);
+        }),
+        // Typing reaches the field without a click.
+        1 => press(window, &["s", "i"], cx),
+        2 => {
+            let query = |cx: &gpui::App| {
+                let input = page.read(cx).rooms.projects.input.clone();
+                input.map(|input| input.read(cx).query().to_owned())
+            };
+            check(query(cx).as_deref() == Some("si"), "the field is not ready for typing");
+            press(window, &["enter"], cx);
+            check(shown(cx) == "q", "Enter does not take what was found");
+            check(listed(cx).is_none(), "the list stays open");
+        }
+        3 => page.update(cx, |panel, cx| {
+            panel.open_projects(ProjectList::Room, true, window, cx);
+        }),
+        // From the chosen one, the second project, up to the first.
+        4 => {
+            press(window, &["up", "enter"], cx);
+            check(shown(cx) == "p", "the arrow keys do not move");
+            page.update(cx, |panel, cx| panel.open_room_search(window, cx));
+        }
+        5 => page.update(cx, |panel, cx| {
+            panel.open_projects(ProjectList::Search, true, window, cx);
+        }),
+        6 => {
+            press(window, &["escape"], cx);
+            check(listed(cx).is_none(), "Escape leaves the list open");
+            let panel = page.read(cx);
+            check(
+                panel.room_panel() == rooms_board::RoomPanel::Search,
+                "Escape closes more than the list",
+            );
+        }
+        _ => {}
+    }
+    page.update(cx, |_, cx| cx.notify());
+    window.draw(cx).clear(cx);
+    failures
+}
+
+#[test]
+#[ignore = "requires Windows GPUI; run alone with kit-interaction-smoke"]
+fn native_room_projects_hidden_window() {
+    run_steps("room-projects", 7, view("ready"), transcript(), projects_step);
+}
+
 fn approval_step(
     step: usize,
     page: &Entity<NativeManagementPanel>,

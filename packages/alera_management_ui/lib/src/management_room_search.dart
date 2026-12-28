@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 
 import 'management_bot_labels.dart';
 import 'management_localizations.dart';
+import 'management_project_filter.dart';
 import 'management_room_board.dart';
 import 'management_room_message_line.dart';
 import 'management_rooms_controller.dart';
@@ -264,18 +265,23 @@ class _ManagementRoomSearchState extends State<ManagementRoomSearch> {
                   unawaited(_search());
                 },
               ),
-              _filter<String?>(
-                'project',
-                Icons.tag,
-                [
-                  (managementText(context, 'All Projects'), null),
-                  for (final room in rooms.rooms) (room.name, room.projectId),
+              ManagementProjectFilter(
+                key: const ValueKey('management-room-search-project'),
+                projects: [
+                  for (final room in rooms.rooms)
+                    (id: room.projectId, name: room.name, unread: 0),
                 ],
-                _state.project,
-                (project) {
-                  _state.project = project;
+                chosen: _state.project ?? '',
+                touch: widget.touch,
+                onChosen: (project) {
+                  _state.project = project.isEmpty ? null : project;
                   unawaited(_search());
                 },
+                child: _button(
+                  Icons.tag,
+                  rooms.ofProject(_state.project)?.name ??
+                      managementText(context, 'All Projects'),
+                ),
               ),
               _filter<_Time>(
                 'time',
@@ -355,7 +361,6 @@ class _ManagementRoomSearchState extends State<ManagementRoomSearch> {
     ValueChanged<T> onChosen, {
     String? shown,
   }) {
-    final theme = Theme.of(context);
     final label =
         shown ??
         choices.where((choice) => choice.$2 == chosen).firstOrNull?.$1 ??
@@ -373,27 +378,32 @@ class _ManagementRoomSearchState extends State<ManagementRoomSearch> {
             child: Text(name),
           ),
       ],
-      child: Padding(
-        padding: EdgeInsets.symmetric(
-          horizontal: 6,
-          vertical: widget.touch ? 12 : 6,
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(icon, size: 14, color: theme.colorScheme.onSurfaceVariant),
-            const SizedBox(width: 4),
-            ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 140),
-              child: Text(
-                label,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: theme.textTheme.bodySmall,
-              ),
+      child: _button(icon, label),
+    );
+  }
+
+  Widget _button(IconData icon, String label) {
+    final theme = Theme.of(context);
+    return Padding(
+      padding: EdgeInsets.symmetric(
+        horizontal: 6,
+        vertical: widget.touch ? 12 : 6,
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, size: 14, color: theme.colorScheme.onSurfaceVariant),
+          const SizedBox(width: 4),
+          ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 140),
+            child: Text(
+              label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: theme.textTheme.bodySmall,
             ),
-          ],
-        ),
+          ),
+        ],
       ),
     );
   }
