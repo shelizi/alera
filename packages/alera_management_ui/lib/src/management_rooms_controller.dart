@@ -938,6 +938,7 @@ class ManagementRoomsController extends ChangeNotifier {
     ManagementRoomTarget? target,
     String? replyTo,
     String? startIn,
+    ManagementWorkerChoice choice = (model: null, effort: null),
     ManagementRoomAgent? join,
     List<ManagementAttachment> attachments = const [],
   }) {
@@ -962,6 +963,7 @@ class ManagementRoomsController extends ChangeNotifier {
           ? null
           : (author: answered.authorName, text: answered.text),
       startIn: startIn,
+      choice: choice,
       join: join,
       attachments: attachments,
       sentAt: DateTime.now(),
@@ -1043,6 +1045,7 @@ class ManagementRoomsController extends ChangeNotifier {
               workspaceId: startIn,
               profileId: outgoing.target!.id,
               text: outgoing.text,
+              choice: outgoing.choice,
               attachments: outgoing.attachments,
             ));
       if (outgoing.text.isNotEmpty) _sent.add(outgoing.text);
@@ -1061,7 +1064,9 @@ class ManagementRoomsController extends ChangeNotifier {
     } catch (_) {
       outgoing.problem = startIn == null
           ? 'The message could not be sent. The recipient may be gone.'
-          : 'The Agent could not start. The worktree may be in use.';
+          : outgoing.choice == (model: null, effort: null)
+          ? 'The Agent could not start. The worktree may be in use.'
+          : 'The Agent could not start. The worktree may be in use, or the Agent does not take this model or thinking level.';
     }
     _notify();
   }

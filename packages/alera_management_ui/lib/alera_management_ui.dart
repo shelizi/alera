@@ -2992,6 +2992,14 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
         SelectableText(
           '${targetDetails['profileName']} · ${targetDetails['provider']}',
         ),
+        if (targetDetails['model'] case final String model)
+          SelectableText(
+            managementText(context, 'Model: {name}', {'name': model}),
+          ),
+        if (targetDetails['effort'] case final String effort)
+          SelectableText(
+            managementText(context, 'Thinking level: {name}', {'name': effort}),
+          ),
         const ManagementText('Task (sent once):'),
         SelectableText(action['text'] as String),
         const ManagementText(

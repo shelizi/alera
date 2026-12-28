@@ -293,7 +293,12 @@ impl ServerActor {
                     previous.and_then(super::agent_activity_requests::finished_turn).as_ref()
                         != Some(turn)
                 });
+            let was_open = previous.map(|old| old.state != AgentPresenceState::Done);
+            let open = state != AgentPresenceState::Done;
             self.agent_presence.update_full(handle, presence);
+            if was_open != Some(open) {
+                self.note_agent_turn(handle, open).await;
+            }
             if let Some(turn) = finished {
                 self.record_agent_activity(handle, &agent_type, turn).await;
             }

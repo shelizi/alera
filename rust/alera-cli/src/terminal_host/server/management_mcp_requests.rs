@@ -111,7 +111,11 @@ impl ServerActor {
                     .into_iter().filter_map(|v|serde_json::to_value(v).ok()).collect()
             }
             InventoryKind::AgentProfiles=>super::dispatch_profiles::dispatch_profiles(&self.runtime_store).await?
-                .into_iter().map(|p|json!({"id":p.id,"name":p.name,"agentType":p.agent_type,"launchMode":p.launch_mode,"revision":p.revision})).collect(),
+                .into_iter().map(|p|{
+                    let (model,efforts)=super::worker_choices::launch_choices(&p);
+                    json!({"id":p.id,"name":p.name,"agentType":p.agent_type,"launchMode":p.launch_mode,"revision":p.revision,
+                        "saved":super::dispatch_profiles::is_saved(&p),"choosesModel":model,"efforts":efforts})
+                }).collect(),
             InventoryKind::Terminals=>{
                 self.sessions.iter().map(|(handle,session)|{
                     let presence=self.agent_presence.get(handle);
@@ -155,7 +159,7 @@ mod tests {
             .handle_management_mcp_request(1, "managementMcp.catalog", &proof)
             .await
             .unwrap();
-        assert_eq!(catalog["tools"].as_array().unwrap().len(), 52);
+        assert_eq!(catalog["tools"].as_array().unwrap().len(), 53);
         let mut call = proof.clone();
         call["tool"] = json!("alera.list_projects");
         call["arguments"] = json!({});
