@@ -661,9 +661,13 @@ impl ServerActor {
             .sessions
             .get(handle)
             .ok_or_else(|| HostError::state("Agent Terminal unavailable."))?;
-        if session.portable_prepare.is_some() ||
-            matches!(&session.driver, crate::terminal_host::session::SessionDriver::Mobile { .. }) {
+        if session.portable_prepare.is_some() {
             return Err(HostError::state("Agent Terminal is owned by another input driver."));
+        }
+        if self.phone_is_writing(handle) {
+            return Err(HostError::state(
+                "A phone uses this Terminal and has text there that was not sent. Nothing was sent.",
+            ));
         }
         let presence = self
             .agent_presence

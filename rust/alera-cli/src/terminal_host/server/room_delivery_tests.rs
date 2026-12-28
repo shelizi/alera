@@ -322,6 +322,41 @@ async fn a_busy_worker_gets_a_message_at_once_and_answers_with_its_report() {
 }
 
 #[tokio::test]
+async fn a_phone_holds_a_message_up_only_while_it_has_unsent_text() {
+    use crate::terminal_host::session::SessionDriver;
+    let native = id();
+    let mut fixture = working("claude").await;
+    fixture.actor.rooms.enabled = true;
+    hook(&mut fixture, "claude", &native, "Stop", "Done").await;
+    let session = fixture.actor.sessions.get_mut("recipient").unwrap();
+    session.driver = SessionDriver::Mobile {
+        client_id: 7,
+        device_id: "phone".into(),
+        device_name: "Phone".into(),
+    };
+    let mut typed = session.capture_test_input();
+    let worker = json!({"target":{"kind":"assignment","id":"assignment"}});
+    let warm = &mut fixture.actor.rooms.warm;
+    warm.note_input("recipient", b"Wait", false);
+    let held = post(&mut fixture, "Add a test", worker.clone())
+        .await
+        .unwrap();
+    assert!(typed().is_none());
+    assert_eq!(state(&fixture, &held).await, Some(RoomDelivery::Queued));
+    let shown = page(&mut fixture).await["messages"].clone();
+    let shown = shown.as_array().unwrap().last().unwrap().clone();
+    assert_eq!(shown["problem"], super::room_delivery::PHONE_WRITES);
+
+    // It sent its text and only looks on.
+    let warm = &mut fixture.actor.rooms.warm;
+    warm.note_input("recipient", b"\r", false);
+    fixture.actor.handle_room_tick(Utc::now()).await;
+    let (text, _) = typed().unwrap();
+    assert!(String::from_utf8(text).unwrap().contains("Add a test"));
+    assert_eq!(state(&fixture, &held).await, Some(RoomDelivery::Sending));
+}
+
+#[tokio::test]
 async fn every_message_names_what_it_came_from() {
     let mut fixture = room().await;
     let bot = json!({"target":{"kind":"bot","id":fixture.bot}});

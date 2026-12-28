@@ -29,6 +29,7 @@ const THREAD: usize = 6;
 const NEEDS_YOU: &str = "The Bot waits for your answer in its chat.";
 const BUSY_WORKER: &str = "Waits until the worker is free.";
 pub(super) const OPENING_WORKER: &str = "Waits until the reopened Agent says that it is ready.";
+pub(super) const PHONE_WRITES: &str = "Not sent yet: a phone uses this Terminal and has text there that was not sent. The message goes out when that text is sent or the phone leaves the Terminal.";
 const ASKING_WORKER: &str = "Not sent yet: the worker shows a question or an approval in its Terminal. It is sent after you answered there.";
 
 /// Names a step after its place in the history.
@@ -651,6 +652,8 @@ impl ServerActor {
         let Ok(target) = self.capture_management_agent_input(workspace, tab, session) else {
             let why = if self.agent_presence.asks_the_user(session) {
                 ASKING_WORKER
+            } else if self.phone_is_writing(session) {
+                PHONE_WRITES
             } else {
                 BUSY_WORKER
             };
