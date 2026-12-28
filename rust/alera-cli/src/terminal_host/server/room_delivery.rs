@@ -60,6 +60,7 @@ pub(super) struct RoomCourier {
     pub(super) live: super::room_live_replies::LiveReplies,
     pub(super) begun: super::attachment_content::Begun,
     pub(super) updates: super::room_updates::RoomUpdates,
+    pub(super) files: super::named_file_looks::FileLooks,
     timer: Option<tokio::task::JoinHandle<()>>,
 }
 

@@ -5,20 +5,20 @@
 //! is the guard: anybody who writes into the chat could name any file, so it
 //! gets pictures, and other files only from the folders Alera works in, and
 //! never what looks like a secret or what the user wrote there.
+use super::named_file_looks::{is_picture, look_at, FileLooks, Found};
 use super::room_requests::stored;
-use super::ServerActor;
+use super::{ServerActor, ServerCommand};
 use crate::terminal_host::host_error::HostResult;
 use alera_core::runtime::{RoomAttachment, RoomAuthor, RoomMessage, RuntimeStore};
 use std::collections::{HashMap, HashSet};
 use std::path::{Component, Path, PathBuf};
 use std::time::Duration;
+use tokio::sync::mpsc::UnboundedSender;
 
 const MAX_NAMED: usize = 12;
 const MAX_TRIED: usize = 60;
 const MAX_TEXT: usize = 64 * 1024;
-/// A drive of the network may not answer. The chat comes without its files.
 const DEADLINE: Duration = Duration::from_millis(1500);
-const PICTURES: [&str; 6] = ["png", "jpg", "jpeg", "gif", "webp", "bmp"];
 
 /// What could be a path, longest first where its end is not clear.
 fn candidates(text: &str) -> Vec<String> {
@@ -109,37 +109,22 @@ fn place(name: &str, folder: Option<&Path>) -> Option<PathBuf> {
     (within && named).then(|| folder.map(|folder| folder.join(path)))?
 }
 
-fn is_picture(path: &Path) -> bool {
-    let kind = path.extension().and_then(|kind| kind.to_str());
-    kind.is_some_and(|kind| PICTURES.iter().any(|known| known.eq_ignore_ascii_case(kind)))
+/// Every place the words may mean, whether or not something is there.
+fn places_in(text: &str, folder: Option<&Path>) -> Vec<PathBuf> {
+    let mut seen = HashSet::new();
+    let names = candidates(text);
+    let places = names.iter().filter_map(|name| place(name, folder));
+    let places = places.filter(|path| seen.insert(path.clone()));
+    places.take(MAX_TRIED).collect()
 }
 
-fn named_in(text: &str, folder: Option<&Path>) -> Vec<RoomAttachment> {
-    let mut seen = HashSet::new();
-    let mut files = Vec::new();
-    let mut tried = 0;
-    for path in candidates(text).iter().filter_map(|name| place(name, folder)) {
-        if !seen.insert(path.clone()) {
-            continue;
-        }
-        tried += 1;
-        if tried > MAX_TRIED || files.len() == MAX_NAMED {
-            break;
-        }
-        if !std::fs::metadata(&path).is_ok_and(|found| found.is_file()) {
-            continue;
-        }
-        let Some(name) = path.file_name().and_then(|name| name.to_str()) else {
-            continue;
-        };
-        files.push(RoomAttachment {
-            id: None,
-            name: name.to_owned(),
-            image: is_picture(&path),
-            path: path.to_string_lossy().into_owned(),
-        });
-    }
-    files
+fn attachment(path: &Path) -> Option<RoomAttachment> {
+    Some(RoomAttachment {
+        id: None,
+        name: path.file_name()?.to_str()?.to_owned(),
+        image: is_picture(path),
+        path: path.to_string_lossy().into_owned(),
+    })
 }
 
 /// Keys, passwords and what programs keep for themselves.
@@ -166,113 +151,131 @@ fn is_secret(path: &Path) -> bool {
         .contains(&kind)
 }
 
-/// Whether the content is a picture and not only called one.
-fn holds_picture(path: &Path) -> bool {
-    use std::io::Read;
-    let mut start = [0; 12];
-    let read = std::fs::File::open(path).and_then(|mut file| file.read_exact(&mut start));
-    read.is_ok()
-        && (start.starts_with(b"\x89PNG")
-            || start.starts_with(b"\xff\xd8\xff")
-            || start.starts_with(b"GIF8")
-            || start.starts_with(b"BM")
-            || &start[..4] == b"RIFF" && &start[8..] == b"WEBP")
-}
-
-/// The part below a folder that is meant to be worked in, or all of `path`.
-fn below<'a>(path: &'a Path, folders: &[PathBuf]) -> Option<&'a Path> {
-    folders.iter().find_map(|folder| {
-        let folder = dunce::canonicalize(folder).ok()?;
-        path.strip_prefix(folder).ok()
-    })
-}
-
 /// When a phone may have the file. What lies behind a link counts, whatever
-/// the link is called.
-fn for_phone(file: &RoomAttachment, folders: &[PathBuf]) -> Option<RoomAttachment> {
-    let path = dunce::canonicalize(&file.path).ok()?;
-    if is_secret(Path::new(&file.name)) {
-        return None;
+/// the link is called. `folders` are those meant to be worked in, without links.
+fn for_phone(name: &str, found: &Found, folders: &[PathBuf], temporary: Option<&Path>) -> bool {
+    if is_secret(Path::new(name)) {
+        return false;
     }
-    let allowed = match below(&path, folders) {
+    let path = &found.real;
+    match folders.iter().find_map(|folder| path.strip_prefix(folder).ok()) {
         Some(inside) => !is_secret(inside),
         // Agents leave their screenshots in the temporary folder.
         None => {
-            let temporary = below(&path, &[std::env::temp_dir()]);
-            file.image && !is_secret(temporary.unwrap_or(&path)) && holds_picture(&path)
+            let inside = temporary.and_then(|folder| path.strip_prefix(folder).ok());
+            found.picture && !is_secret(inside.unwrap_or(path))
         }
-    };
-    allowed.then(|| file.clone())
+    }
 }
 
-/// What the words of messages name.
+/// Where a file may lie that a phone gets.
+#[derive(Clone)]
 pub(super) struct Mentions {
+    /// By workspace, as they are written.
     folders: HashMap<String, PathBuf>,
+    looks: FileLooks,
 }
 
 impl Mentions {
-    pub(super) async fn new(store: &RuntimeStore) -> HostResult<Self> {
+    pub(super) async fn new(store: &RuntimeStore, looks: &FileLooks) -> HostResult<Self> {
         let all = store.list_all_workspaces().await.map_err(stored)?;
         let folders = all.into_iter().map(|item| (item.id, item.path.into()));
         Ok(Self {
             folders: folders.collect(),
+            looks: looks.clone(),
         })
     }
 
-    async fn look<T: Send + 'static>(
-        self,
-        work: impl FnOnce(Self) -> T + Send + 'static,
-    ) -> Option<T> {
-        let work = tokio::task::spawn_blocking(move || work(self));
-        tokio::time::timeout(DEADLINE, work).await.ok()?.ok()
-    }
-
-    fn of(&self, message: &RoomMessage) -> Vec<RoomAttachment> {
-        let folder = message.workspace_id.as_ref();
-        let folder = folder.and_then(|id| self.folders.get(id));
-        named_in(&message.text, folder.map(PathBuf::as_path))
-    }
-
-    fn readable(&self, message: &RoomMessage) -> Vec<RoomAttachment> {
-        // A phone could write any path itself.
-        if message.author == RoomAuthor::User {
+    fn places(&self, message: &RoomMessage) -> Vec<PathBuf> {
+        if !message.text.contains(['/', '\\']) {
             return Vec::new();
         }
-        let folders: Vec<_> = self.folders.values().cloned().collect();
-        let files = self.of(message).into_iter();
-        files.filter_map(|file| for_phone(&file, &folders)).collect()
+        let folder = message.workspace_id.as_ref();
+        let folder = folder.and_then(|id| self.folders.get(id));
+        places_in(&message.text, folder.map(PathBuf::as_path))
     }
 
-    /// What a client may read of a message it names.
-    pub(super) async fn readable_in(self, message: RoomMessage) -> Vec<RoomAttachment> {
-        let found = self.look(move |all| all.readable(&message)).await;
-        found.unwrap_or_default()
+    /// What a client may read of a message it names, by the place it means.
+    /// Looked at again, because a file may have become another one.
+    pub(super) async fn readable_in(
+        self,
+        message: &RoomMessage,
+        wanted: impl Fn(&str) -> bool,
+        inbox: &UnboundedSender<ServerCommand>,
+    ) -> Option<RoomAttachment> {
+        // A phone could write any path itself.
+        if message.author == RoomAuthor::User {
+            return None;
+        }
+        let mut places = self.places(message).into_iter();
+        let path = places.find(|path| wanted(&path.to_string_lossy()))?;
+        let file = attachment(&path)?;
+        // A folder on a drive that does not answer must not hold back others.
+        let temporary = std::env::temp_dir();
+        let all = self.folders.values().chain([&temporary]);
+        let known = self.looks.known(all.map(PathBuf::as_path), inbox);
+        let near = self.folders.into_values();
+        let near = near
+            .map(|folder| (known.get(&folder).map(|found| found.real.clone()), folder));
+        let near: Vec<_> = near.collect();
+        let (name, place) = (file.name.clone(), path.clone());
+        let look = move || {
+            let found = look_at(&place).filter(|found| found.file)?;
+            let real = |(known, folder): (Option<PathBuf>, PathBuf)| {
+                let around = || place.starts_with(&folder);
+                known.or_else(|| around().then(|| dunce::canonicalize(&folder).ok())?)
+            };
+            let folders: Vec<_> = near.into_iter().filter_map(real).collect();
+            let temporary = dunce::canonicalize(temporary).ok();
+            for_phone(&name, &found, &folders, temporary.as_deref()).then_some(())
+        };
+        let allowed = self.looks.read(&path, DEADLINE, look).await.flatten();
+        allowed.map(|()| file)
     }
 }
 
 impl ServerActor {
-    /// By message: every file, and those a phone may read.
+    /// By message: every file, and those a phone may read, as far as they are
+    /// known by now. Never waits for a drive.
     pub(super) async fn files_named_in(
         &self,
         messages: &[RoomMessage],
     ) -> HostResult<HashMap<String, (Vec<RoomAttachment>, HashSet<String>)>> {
-        let wanted = messages.iter().filter(|message| message.text.contains(['/', '\\']));
-        let wanted: Vec<RoomMessage> = wanted.cloned().collect();
-        if wanted.is_empty() {
+        if !messages.iter().any(|message| message.text.contains(['/', '\\'])) {
             return Ok(HashMap::new());
         }
-        let look = |all: Mentions| {
-            wanted
-                .into_iter()
-                .filter_map(|message| {
-                    let files = all.of(&message);
-                    let readable = all.readable(&message).into_iter().map(|file| file.path);
-                    (!files.is_empty()).then(|| (message.id, (files, readable.collect())))
-                })
-                .collect()
+        let looks = &self.rooms.files;
+        let all = Mentions::new(&self.runtime_store, looks).await?;
+        let mut named: Vec<_> = messages
+            .iter()
+            .map(|message| (message, all.places(message)))
+            .collect();
+        named.retain(|(_, places)| !places.is_empty());
+        if named.is_empty() {
+            return Ok(HashMap::new());
+        }
+        let temporary = std::env::temp_dir();
+        let folders = all.folders.values().chain([&temporary]);
+        let places = named.iter().flat_map(|(_, places)| places);
+        let known = looks.known(folders.chain(places).map(PathBuf::as_path), &self.inbox);
+        let real = |folder: &PathBuf| known.get(folder).map(|found| found.real.clone());
+        let folders: Vec<_> = all.folders.values().filter_map(real).collect();
+        let temporary = real(&temporary);
+        let show = |(message, places): (&RoomMessage, Vec<PathBuf>)| {
+            let there = places.iter().filter_map(|path| {
+                let found = known.get(path).filter(|found| found.file)?;
+                Some((attachment(path)?, found))
+            });
+            let there: Vec<_> = there.take(MAX_NAMED).collect();
+            let own = message.author == RoomAuthor::User;
+            let readable = there.iter().filter(|(file, found)| {
+                !own && for_phone(&file.name, found, &folders, temporary.as_deref())
+            });
+            let readable = readable.map(|(file, _)| file.path.clone()).collect();
+            let files: Vec<_> = there.into_iter().map(|(file, _)| file).collect();
+            (!files.is_empty()).then(|| (message.id.clone(), (files, readable)))
         };
-        let found = Mentions::new(&self.runtime_store).await?.look(look).await;
-        Ok(found.unwrap_or_default())
+        Ok(named.into_iter().filter_map(show).collect())
     }
 }
 
@@ -281,8 +284,9 @@ mod tests {
     use super::*;
 
     fn names(text: &str, folder: &Path) -> Vec<String> {
-        let files = named_in(text, Some(folder)).into_iter();
-        files.map(|file| file.name).collect()
+        let places = places_in(text, Some(folder)).into_iter();
+        let files = places.filter(|path| look_at(path).is_some_and(|found| found.file));
+        files.filter_map(|path| Some(attachment(&path)?.name)).collect()
     }
 
     #[test]
@@ -325,19 +329,14 @@ mod tests {
     fn a_phone_gets_pictures_and_files_of_the_work_but_no_secrets() {
         let work = tempfile::tempdir().unwrap();
         let other = tempfile::Builder::new().prefix("other").tempdir().unwrap();
-        let folders = [work.path().to_owned()];
+        let folders = [dunce::canonicalize(work.path()).unwrap()];
+        let temporary = dunce::canonicalize(std::env::temp_dir()).unwrap();
         let png = b"\x89PNG\r\n\x1a\n0000";
         std::fs::create_dir(work.path().join(".ssh")).unwrap();
         let may = |folder: &tempfile::TempDir, name: &str, content: &[u8]| {
             let path = folder.path().join(name);
             std::fs::write(&path, content).unwrap();
-            let file = RoomAttachment {
-                id: None,
-                name: name.to_owned(),
-                image: is_picture(&path),
-                path: path.to_string_lossy().into_owned(),
-            };
-            for_phone(&file, &folders).is_some()
+            for_phone(name, &look_at(&path).unwrap(), &folders, Some(&temporary))
         };
         assert!(may(&work, "notes.txt", b"hello"));
         for name in [".env", "server.pem", "id_rsa", ".ssh/config", "credentials.json"] {

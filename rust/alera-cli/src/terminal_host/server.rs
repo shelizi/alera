@@ -200,6 +200,7 @@ mod room_closing_tests;
 mod room_notices;
 #[cfg(test)]
 mod room_notices_tests;
+mod named_file_looks;
 mod room_mentioned_files;
 mod room_updates;
 mod room_page;
@@ -550,6 +551,7 @@ impl ServerActor {
                 self.handle_room_worker_interrupted(&id).await
             }
             ServerCommand::RoomNotice(notice) => self.handle_room_notice(*notice).await,
+            ServerCommand::RoomFilesFound => self.show_found_files(),
             ServerCommand::RoomChangesFound(project) => self.notice_room(Some(&project)),
             ServerCommand::CachesRead(read) => {
                 self.handle_caches_read(read, chrono::Utc::now()).await

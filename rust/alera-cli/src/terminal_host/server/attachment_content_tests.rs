@@ -241,6 +241,8 @@ async fn a_phone_reads_files_an_agent_names_but_none_the_user_names() {
     post(&mut fixture, &words, bot).await.unwrap();
     answer(&mut fixture, 1, Some("room"), &words).await;
 
+    page(&mut fixture).await;
+    fixture.actor.rooms.files.settle().await;
     let shown = page(&mut fixture).await;
     let all = shown["messages"].as_array().unwrap();
     for message in all {
