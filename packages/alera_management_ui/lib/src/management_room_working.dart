@@ -30,8 +30,27 @@ class ManagementRoomWorking extends StatefulWidget {
   State<ManagementRoomWorking> createState() => _ManagementRoomWorkingState();
 }
 
-class _ManagementRoomWorkingState extends State<ManagementRoomWorking> {
+class _ManagementRoomWorkingState extends State<ManagementRoomWorking>
+    with WidgetsBindingObserver {
   bool _open = false;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  /// The keyboard of a phone came or went.
+  @override
+  void didChangeMetrics() {
+    if (_open && widget.touch) setState(() {});
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -67,6 +86,9 @@ class _ManagementRoomWorkingState extends State<ManagementRoomWorking> {
           style: const TextStyle(color: ManagementColors.waiting),
         ),
     ];
+    // The keyboard of a phone leaves little of the chat. The view tells of it
+    // even where a sheet has already made room for it.
+    final typing = widget.touch && View.of(context).viewInsets.bottom > 0;
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 6),
       child: Column(
@@ -75,7 +97,7 @@ class _ManagementRoomWorkingState extends State<ManagementRoomWorking> {
         children: [
           if (_open)
             ConstrainedBox(
-              constraints: const BoxConstraints(maxHeight: 200),
+              constraints: BoxConstraints(maxHeight: typing ? 104 : 200),
               child: ListView(
                 key: const Key('management-room-working-list'),
                 shrinkWrap: true,
@@ -137,10 +159,20 @@ class _ManagementRoomWorkingState extends State<ManagementRoomWorking> {
                               const SizedBox(width: 6),
                               ManagementElapsed(since: since),
                             ],
+                            if (_open) ...[
+                              const SizedBox(width: 8),
+                              ManagementText(
+                                'Collapse',
+                                maxLines: 1,
+                                style: theme.textTheme.labelMedium?.copyWith(
+                                  color: ManagementColors.link,
+                                ),
+                              ),
+                            ],
                             Icon(
                               _open ? Icons.expand_more : Icons.expand_less,
-                              size: 16,
-                              color: muted,
+                              size: widget.touch ? 22 : 16,
+                              color: _open ? ManagementColors.link : muted,
                             ),
                           ],
                         ),

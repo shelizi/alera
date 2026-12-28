@@ -110,6 +110,33 @@ Future<void> _enter(
 }
 
 void main() {
+  testWidgets('the list closes again, and leaves room for the keyboard', (
+    tester,
+  ) async {
+    final rooms = Board();
+    await _enter(tester, rooms, width: 390, phone: true);
+    expect(find.text('Collapse'), findsNothing);
+    await tester.tap(_line);
+    await animate(tester);
+    expect(find.text('Collapse').hitTestable(), findsOneWidget);
+    expect(tester.getSize(_line).height, greaterThanOrEqualTo(40));
+    double most() => tester
+        .widget<ConstrainedBox>(
+          find.ancestor(of: _list, matching: find.byType(ConstrainedBox)).first,
+        )
+        .constraints
+        .maxHeight;
+    final high = most();
+    tester.view.viewInsets = const FakeViewPadding(bottom: 300);
+    await animate(tester);
+    expect(most(), lessThan(high));
+    await tester.tap(find.text('Collapse'));
+    await animate(tester);
+    expect(_list, findsNothing);
+    expect(tester.takeException(), isNull);
+    await close(tester);
+  });
+
   testWidgets('the working list closes an Agent, and asks when it works', (
     tester,
   ) async {

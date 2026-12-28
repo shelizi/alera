@@ -292,7 +292,13 @@ impl NativeManagementPanel {
             )
             .children((!waits).then(|| self.motion.sign(Motion::Dots)))
             .children(time.map(|time| div().flex_shrink_0().child(time)))
-            .child(icon(chevron, 14., MUTED).flex_shrink_0())
+            .children(open.then(|| {
+                div()
+                    .flex_shrink_0()
+                    .text_color(rgb(rooms_view::LINK))
+                    .child(self.t("Collapse"))
+            }))
+            .child(icon(chevron, 14., if open { rooms_view::LINK } else { MUTED }).flex_shrink_0())
             .on_click(cx.listener(|panel, _, _, cx| {
                 panel.rooms.working_open = !panel.rooms.working_open;
                 cx.notify();

@@ -1,7 +1,7 @@
 //! Hidden-window tests of files, of undoing a message, and of the scene that the
 //! Classic app has a picture of.
 use super::{center_tabs::BotChatEvent, chat_smoke::*, rooms_smoke::lead, rooms_tools_smoke::*, *};
-use alera_gpui_desktop::management_rooms::RoomPage;
+use alera_gpui_desktop::management_rooms::{RoomAuthor, RoomPage};
 
 /// A picture and another file of a message, with a click on each.
 fn files_step(
@@ -169,9 +169,15 @@ fn scene_step(
         3 => {
             let (item_ix, offset_in_item) = (1, px(0.));
             panel.rooms.rows.scroll_to(gpui::ListOffset { item_ix, offset_in_item });
+            // An answer has one button more beside the one that sends it.
+            let messages = panel.rooms.page.messages.iter();
+            let own = messages.filter(|message| message.author == RoomAuthor::User);
+            let id = own.map(|message| message.id.clone()).last().unwrap();
+            panel.reply_to(&id, cx);
+            check(panel.rooms.reply.is_some(), "the message cannot be answered");
             cx.notify();
         }
-        4 => {}
+        4 => panel.clear_recipient(),
         5 => {
             check(panel.rooms.narrow.get(), "a narrow chat counts as wide");
             window.resize(gpui::size(px(640.), px(860.)));

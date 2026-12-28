@@ -2999,6 +2999,11 @@
     "Bot 正在它的对话中等你回复。",
     "Bot はチャットで返答を待っています。"
   ],
+  "Not sent yet: a phone uses this Terminal and has text there that was not sent. The message goes out when that text is sent or the phone leaves the Terminal.": [
+    "尚未送出：手機正在使用這個終端機，裡面有還沒送出的文字。送出那段文字，或手機離開這個終端機後，就會送出這則訊息。",
+    "尚未发送：手机正在使用这个终端，里面有还没发送的文字。发送那段文字，或手机离开这个终端后，就会发送这条消息。",
+    "まだ送信していません：スマートフォンがこのターミナルを使用中で、未送信の文字があります。その文字を送信するか、スマートフォンがターミナルを離れると送信されます。"
+  ],
   "Waits until the worker is free.": [
     "等待 worker 空閒。",
     "等待 worker 空闲。",
@@ -3478,6 +3483,11 @@
     "沒有送出回答，Agent 現在可能在詢問別的事。",
     "没有送出回答，Agent 现在可能在询问别的事。",
     "回答できませんでした。Agent は別の許可を求めている可能性があります。"
+  ],
+  "Unread Messages": [
+    "未讀訊息",
+    "未读消息",
+    "未読メッセージ"
   ],
   "New Messages": [
     "有新訊息",

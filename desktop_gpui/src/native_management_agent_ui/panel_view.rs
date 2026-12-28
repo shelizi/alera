@@ -155,6 +155,8 @@ impl Render for NativeManagementPanel {
         if !self.open {
             return div().hidden().into_any_element();
         }
+        self.watch_room();
+        self.find_room_place(cx);
         let viewport = window.viewport_size();
         let w = if self.floating {
             f32::from(viewport.width)

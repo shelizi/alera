@@ -131,6 +131,14 @@ impl ServerActor {
         }
     }
 
+    /// Whether a phone has words in this Terminal that were not sent. One that
+    /// only looks at it holds nothing up.
+    pub(super) fn phone_is_writing(&self, session_id: &str) -> bool {
+        let live = self.sessions.get(session_id);
+        live.is_some_and(|live| matches!(live.driver, SessionDriver::Mobile { .. }))
+            && self.rooms.warm.drafts.contains(session_id)
+    }
+
     pub(super) fn terminal_driver_list_payload(&self) -> Value {
         json!(self
             .sessions

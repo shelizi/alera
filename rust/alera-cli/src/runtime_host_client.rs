@@ -525,12 +525,12 @@ impl RuntimeHostRpcClient {
             if frame.ok == Some(true) {
                 return Ok(frame.payload.unwrap_or(Value::Null));
             }
-            return Err(anyhow!(
-                "{}",
+            return Err(HostRefusal(
                 frame
                     .error
-                    .unwrap_or_else(|| "runtime host request failed".to_string())
-            ));
+                    .unwrap_or_else(|| "runtime host request failed".to_string()),
+            )
+            .into());
         }
     }
 
@@ -551,6 +551,19 @@ impl RuntimeHostRpcClient {
         }
     }
 }
+
+/// The Host answered, and said no. Every other error means that nobody knows
+/// what became of the request.
+#[derive(Debug)]
+pub(crate) struct HostRefusal(pub(crate) String);
+
+impl std::fmt::Display for HostRefusal {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl std::error::Error for HostRefusal {}
 
 impl RuntimeHostControl {
     fn is_protocol_compatible(&self) -> bool {

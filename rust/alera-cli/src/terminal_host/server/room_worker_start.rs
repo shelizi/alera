@@ -13,7 +13,7 @@ use crate::terminal_host::orchestration::agent_prompt_injection::{
     build_agent_prompt_paste_bytes, AGENT_PROMPT_SUBMIT,
 };
 use crate::terminal_host::orchestration::message_delivery::DEFERRED_ENTER_DELAY_MS;
-use crate::terminal_host::session::{PtyWriteCompletion, SessionDriver};
+use crate::terminal_host::session::PtyWriteCompletion;
 use alera_core::agent_descriptor::agent_descriptor;
 use alera_core::runtime::{
     BotAssignment, NewBotAssignment, NewRoomMessage, RoomDelivery, RoomMessage, RoomTarget,
@@ -299,9 +299,13 @@ impl ServerActor {
             session,
             &json!({"expectedWorkspaceId":item.workspace_id,"expectedTabId":tab}),
         )?;
-        let other = self.sessions.get(session).is_none_or(|live| {
-            live.portable_prepare.is_some() || matches!(live.driver, SessionDriver::Mobile { .. })
-        });
+        if self.phone_is_writing(session) {
+            return Err(HostError::state(super::room_delivery::PHONE_WRITES));
+        }
+        let other = self
+            .sessions
+            .get(session)
+            .is_none_or(|live| live.portable_prepare.is_some());
         let free = self
             .mutation_queue
             .permits_workspace_execution(&self.runtime_store, &item.workspace_id, None)

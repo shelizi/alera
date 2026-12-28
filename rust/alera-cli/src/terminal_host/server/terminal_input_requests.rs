@@ -353,7 +353,10 @@ impl ServerActor {
         } else {
             session.queue_write(completion, &bytes)?;
         }
-        if self.agent_presence.get(&session_id).is_some() {
+        // A key that answers a question leaves nothing in the input.
+        if self.agent_presence.get(&session_id).is_some()
+            && (deferred_enter || !self.agent_presence.asks_the_user(&session_id))
+        {
             self.rooms
                 .warm
                 .note_input(&session_id, &bytes, deferred_enter);

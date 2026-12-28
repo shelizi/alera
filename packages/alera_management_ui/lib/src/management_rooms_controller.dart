@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:alera_management/alera_management.dart';
 import 'package:flutter/foundation.dart';
@@ -71,6 +72,10 @@ class ManagementRoomsController extends ChangeNotifier {
   bool _loaded = false;
   bool _supported = true;
   bool _disposed = false;
+  bool _knowsRead = false;
+
+  /// What was shown up to here, by project, until the Host confirms it.
+  final _seen = <String, int>{};
   bool _readingRooms = false;
   bool _roomsAgain = false;
   bool _readingMessages = false;
@@ -467,6 +472,10 @@ class ManagementRoomsController extends ChangeNotifier {
       _notify();
     } finally {
       _readingRooms = false;
+      if (!_knowsRead) {
+        _knowsRead = true;
+        _notify();
+      }
     }
   }
 
@@ -649,19 +658,66 @@ class ManagementRoomsController extends ChangeNotifier {
     _notify();
   }
 
-  /// Remembers that everything on screen was seen.
-  void markRead() {
-    final last = _messages.lastOrNull;
-    if (last == null || _worktree != null) return;
-    final room = ofProject(_project);
-    final (unread, read) = showsAll
-        ? (_state?.unread ?? 0, _state?.readSequence ?? 0)
-        : (room?.unread ?? 0, room?.readSequence ?? 0);
-    if (unread == 0 || last.sequence <= read) return;
+  /// Whether the Host has said which messages are new, or could not.
+  bool get knowsRead => _knowsRead;
+
+  /// Whether that is still missing.
+  bool get missesRead => _state == null && _rooms.isEmpty;
+
+  int get _unreadShown => showsAll ? unread : ofProject(_project)?.unread ?? 0;
+
+  /// What was read in one project alone is not new in the whole either.
+  int _readOf(String project) => [
+    _state?.readSequence ?? 0,
+    ofProject(project)?.readSequence ?? 0,
+    _seen[''] ?? 0,
+    _seen[project] ?? 0,
+  ].reduce(math.max);
+
+  bool _isUnread(ManagementRoomMessage message) =>
+      message.author != ManagementRoomAuthor.user &&
+      message.sequence > _readOf(message.projectId);
+
+  /// The oldest loaded message that nobody has seen.
+  String? get firstUnread =>
+      _unreadShown == 0 ? null : _messages.where(_isUnread).firstOrNull?.id;
+
+  /// Reads back until a message is there that was seen before.
+  Future<void> reachRead() async {
+    if (_unreadShown == 0) return;
+    for (var page = 0; page < 10; page++) {
+      final first = _messages.firstOrNull;
+      if (!_hasMore || _disposed || first == null) return;
+      if (first.sequence <= _readOf(first.projectId)) return;
+      await loadOlder();
+      if (_messages.firstOrNull?.sequence == first.sequence) return;
+    }
+  }
+
+  /// Remembers that everything up to the message [id] was seen, or up to the
+  /// newest one.
+  void markRead([String? id]) {
+    final project = _project;
+    final last = _byId[id] ?? _messages.lastOrNull;
+    if (last == null || project == null || _worktree != null) return;
+    final read = showsAll
+        ? _state?.readSequence ?? 0
+        : ofProject(project)?.readSequence ?? 0;
+    final seen = last.sequence;
+    if (_unreadShown == 0 || seen <= math.max(read, _seen[project] ?? 0)) {
+      return;
+    }
+    _seen[project] = seen;
     unawaited(
       client
-          .markRoomRead(_project!, last.sequence)
-          .then<void>((_) {}, onError: (Object _) {}),
+          .markRoomRead(project, seen)
+          .then<void>(
+            (_) {},
+            // Asked again with the next look.
+            onError: (Object _) {
+              if (_seen[project] == seen) _seen.remove(project);
+            },
+          ),
     );
   }
 
