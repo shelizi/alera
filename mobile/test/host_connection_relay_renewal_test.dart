@@ -158,7 +158,7 @@ void main() {
   });
 
   test(
-    'Permanent grant rejection blocks automatic renewal and reconnect',
+    'A rejected renewal ends that connection and a new one is opened',
     () async {
       final fixture = await _Fixture.start(
         initialGrantSeconds: 31,
@@ -167,13 +167,15 @@ void main() {
             : null,
       );
       final original = await fixture.container.read(_provider.future);
-      await _until(
-        () => fixture.container.read(_provider).error is AleraCloudException,
-      );
+      await _until(() {
+        final state = fixture.container.read(_provider);
+        return !identical(state.value, original) &&
+            state is AsyncData &&
+            !state.isLoading;
+      });
       expect(original.isConnectionUsable, isFalse);
-      await Future<void>.delayed(const Duration(milliseconds: 2300));
-      expect(fixture.relay.grantCalls, 2);
-      expect(fixture.gateway.sockets, hasLength(1));
+      expect(fixture.relay.grantCalls, 3);
+      expect(fixture.gateway.sockets, hasLength(2));
       expect(fixture.gateway.renewalOrder, isEmpty);
     },
   );

@@ -8,26 +8,8 @@ import 'package:alera_mobile/src/features/hosts/domain/pairing_offer.dart';
 import 'package:alera_mobile/src/features/runtime/infra/lan_certificate_trust.dart';
 import 'package:test/test.dart';
 
-// Public, deliberately non-production self-signed test identity.
-const _certificate = '''
------BEGIN CERTIFICATE-----
-MIIBUDCB96ADAgECAhRrqcca28CAYw2Kt5cRqbB0jIndhjAKBggqhkjOPQQDAjAe
-MRwwGgYDVQQDDBNBbGVyYSBMQU4gVEVTVCBPTkxZMB4XDTIwMDEwMTAwMDAwMFoX
-DTQwMDEwMTAwMDAwMFowHjEcMBoGA1UEAwwTQWxlcmEgTEFOIFRFU1QgT05MWTBZ
-MBMGByqGSM49AgEGCCqGSM49AwEHA0IABAQAbhh+8MM7XQ+k1qn6CVsqxn8DUMSz
-86K+YVPUGfmPDxoXJcvp6lhB4b5o8CutfAkGtqPWs2hASds/r5f54umjEzARMA8G
-A1UdEQQIMAaHBH8AAAEwCgYIKoZIzj0EAwIDSAAwRQIgWHtgC1VVR/OMAb6802JW
-EPM3ZqZQUxHMTnYSuqqh57UCIQCQFtJaQJUmkIEVOiIRcbnpkWIGN09XB5Jictvl
-fUZ9Mw==
------END CERTIFICATE-----
-''';
-const _testKey = '''
------BEGIN PRIVATE KEY-----
-MIGHAgEAMBMGByqGSM49AgEGCCqGSM49AwEHBG0wawIBAQQgvQTjeOWocTZkEXef
-IP0vY7QL7mvQYy7SodFstXhhLqyhRANCAAQEAG4YfvDDO10PpNap+glbKsZ/A1DE
-s/OivmFT1Bn5jw8aFyXL6epYQeG+aPArrXwJBraj1rNoQEnbP6+X+eLp
------END PRIVATE KEY-----
-''';
+import 'support/lan_test_certificate.dart';
+
 const _pin = '2e16ad5885051cb461a716d671be9d5f6e2c8eb2e7aaa3df2ec1f7813b4b0d87';
 
 Map<String, Object?> _offer(String endpoint, {String? pin = _pin}) => {
@@ -106,8 +88,8 @@ void main() {
 
   test('real TLS WebSocket accepts exact pin and rejects wrong pin', () async {
     final context = SecurityContext()
-      ..useCertificateChainBytes(utf8.encode(_certificate))
-      ..usePrivateKeyBytes(utf8.encode(_testKey));
+      ..useCertificateChainBytes(utf8.encode(lanTestCertificate))
+      ..usePrivateKeyBytes(utf8.encode(lanTestKey));
     final server = await HttpServer.bindSecure(
       InternetAddress.loopbackIPv4,
       0,
