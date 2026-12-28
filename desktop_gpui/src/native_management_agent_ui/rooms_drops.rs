@@ -11,7 +11,10 @@ impl NativeManagementPanel {
     /// Whether this Host can do what not every one can.
     pub(super) fn room_can(&self, feature: &str) -> bool {
         let state = self.rooms.state.as_ref();
+        // The chat of a Bot does not follow the group chat.
+        let told = self.rooms.peek.as_ref().filter(|_| state.is_none());
         state.is_some_and(|state| state.can(feature))
+            || told.is_some_and(|peek| peek.features.iter().any(|known| known == feature))
     }
 
     /// The conversation that keeps a pasted picture. All of one message have to

@@ -147,6 +147,26 @@ class ManagementRoomChanges {
 }
 
 /// One entry in the group chat.
+/// What a message waits for that another one refers to.
+enum ManagementRoomCitationState {
+  /// A question without an answer.
+  asks,
+
+  /// Work that nobody accepted yet.
+  reported,
+
+  /// It is not stored any more.
+  gone,
+}
+
+/// Another message that one refers to with a link: who wrote it and how it
+/// begins.
+typedef ManagementRoomCitation = ({
+  ManagementRoomCitationState? state,
+  String author,
+  String text,
+});
+
 class ManagementRoomMessage {
   const ManagementRoomMessage({
     required this.sequence,
@@ -173,6 +193,7 @@ class ManagementRoomMessage {
     this.takenBack,
     this.wakes,
     this.terminal,
+    this.citations = const {},
   });
 
   static ManagementRoomMessage? fromJson(ManagementJson json) {
@@ -246,6 +267,7 @@ class ManagementRoomMessage {
         changes: ManagementRoomChanges.fromJson(json['changes']),
         terminal: _terminal(json['opensTerminal']),
         held: json['heldUntil'] != null,
+        citations: _citations(json['citations']),
         takenBack: json['recall'] == null
             ? null
             : ManagementRoomTakeBack.values.firstWhere(
@@ -256,6 +278,22 @@ class ManagementRoomMessage {
     }
     return null;
   }
+
+  /// What it refers to with links, by message. Empty for an older Host.
+  final Map<String, ManagementRoomCitation> citations;
+
+  static Map<String, ManagementRoomCitation> _citations(Object? json) => {
+    if (json is List)
+      for (final cited in json)
+        if (cited case {'messageId': final String id})
+          id: (
+            state: ManagementRoomCitationState.values
+                .where((state) => state.name == cited['state'])
+                .firstOrNull,
+            author: cited['authorName'] as String? ?? '',
+            text: cited['text'] as String? ?? '',
+          ),
+  };
 
   /// Opens in the same way as the Terminal of a worker.
   static ManagementAssignment? _terminal(Object? json) => switch (json) {

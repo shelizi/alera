@@ -4,6 +4,7 @@ use super::{
     rooms_board::{RoomBoard, RoomPanel}, rooms_work::RoomClosing,
     rooms_lead_model::LeadOptions, prompt_queue::PromptRecall, *,
 };
+use alera_gpui_desktop::management_citations::cite;
 use alera_gpui_desktop::management_room_notices::{RoomNotice, RoomNotices};
 use alera_gpui_desktop::{
     management_bot_tabs::ROOM_TAB,
@@ -86,6 +87,8 @@ pub(super) struct NativeRooms {
     pub live: Vec<(RoomLive, Vec<MarkdownBlock>)>,
     /// What belongs to a message, in place of the messages.
     pub relations: Option<RoomRelations>,
+    /// A message shown above everything else.
+    pub(super) peek: Option<rooms_peek::RoomPeek>,
     /// A message that is being looked for.
     pub seek: Option<RoomSeek>,
     /// The message someone was led to, until they scroll themselves.
@@ -178,6 +181,7 @@ impl Default for NativeRooms {
             markdown: HashMap::new(),
             live: Vec::new(),
             relations: None,
+            peek: None,
             seek: None,
             stays: Default::default(),
             working_open: false,
@@ -233,6 +237,13 @@ fn room_row(key: String, layout: u64) -> ManagementHistoryRow {
         members: Vec::new(),
         range: 0..0,
     }
+}
+
+/// The words of a message, with what is known about those it refers to.
+pub(super) fn cited_words(message: &RoomMessage) -> Vec<MarkdownBlock> {
+    let mut words = management_markdown::parse(&message.text);
+    cite(&mut words, &message.citations);
+    words
 }
 
 fn live_key(bot: &str) -> String {
@@ -520,6 +531,7 @@ impl NativeManagementPanel {
         if self.cache_due.passed() {
             cx.notify();
         }
+        self.refresh_peek(cx);
         self.watch_room();
         self.refresh_room_agents(cx);
         let listed = self.spreads() || self.mode == Mode::Sessions;
@@ -762,12 +774,11 @@ impl NativeManagementPanel {
         let known = &mut self.rooms.markdown;
         known.retain(|id, _| page.message(id).is_some());
         for message in &page.messages {
-            // Stored text never changes.
-            if message.target.is_none() && !known.contains_key(&message.id) {
-                known.insert(
-                    message.id.clone(),
-                    management_markdown::parse(&message.text),
-                );
+            // Stored text never changes, but what it refers to does.
+            let shown = self.rooms.page.message(&message.id);
+            let same = shown.is_none_or(|shown| shown.citations == message.citations);
+            if message.target.is_none() && !(same && known.contains_key(&message.id)) {
+                known.insert(message.id.clone(), cited_words(message));
             }
         }
         self.rooms.shown = next;
@@ -848,6 +859,7 @@ impl NativeManagementPanel {
                 panel.rooms.source.version = None;
                 panel.rooms.looked = None;
                 complete(panel, done, cx);
+                panel.load_peek(cx);
                 cx.notify();
                 panel.refresh_rooms(cx);
             });

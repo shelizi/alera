@@ -1,4 +1,5 @@
 //! The group chat, as the Host reports it. A project only filters it.
+use crate::management_citations::{Citation, CitationState};
 use crate::management_room_agents::RoomAgent;
 use crate::management_cache::{Cache, KeepWarm};
 use crate::management_bot_work::{Assignment, AssignmentState};
@@ -226,6 +227,8 @@ pub struct RoomMessage {
     pub wakes: Option<(u64, u64)>,
     /// The worktree and tab of a Terminal it offers to open.
     pub terminal: Option<(String, String)>,
+    /// The messages it refers to with links.
+    pub citations: Vec<Citation>,
 }
 
 /// How far taking back a message came.
@@ -338,6 +341,21 @@ impl RoomQuestions {
     }
 }
 
+fn citation(value: &Value) -> Option<Citation> {
+    let said = [known(value, "authorName"), known(value, "text")];
+    let said = said.into_iter().flatten().collect::<Vec<_>>().join(": ");
+    Some(Citation {
+        id: known(value, "messageId")?,
+        state: match value["state"].as_str() {
+            Some("asks") => Some(CitationState::Asks),
+            Some("reported") => Some(CitationState::Reported),
+            Some("gone") => Some(CitationState::Gone),
+            _ => None,
+        },
+        said: said.lines().next().unwrap_or_default().to_owned(),
+    })
+}
+
 fn wakes(message: &Value) -> Option<(u64, u64)> {
     let wakes = &message["wakes"];
     Some((wakes["used"].as_u64()?, wakes["limit"].as_u64()?))
@@ -390,6 +408,12 @@ impl RoomMessage {
             terminal: known(&value["opensTerminal"], "workspaceId")
                 .zip(known(&value["opensTerminal"], "tabId")),
             held: value["heldUntil"].is_string(),
+            citations: value["citations"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(citation)
+                .collect(),
             taken_back: value["recall"].as_str().map(|state| match state {
                 "delivered" => TakenBack::Delivered,
                 "failed" => TakenBack::Failed,
@@ -625,8 +649,12 @@ impl RoomPage {
     /// Whether this is what its worker reported last. Only this can be
     /// accepted, and only this tells whether it was.
     pub fn is_last_report(&self, message: &RoomMessage) -> bool {
-        let last = message.assignment_id.as_ref().and_then(|id| self.last_report(id));
-        last == Some(message.id.as_str())
+        let Some(id) = &message.assignment_id else {
+            return false;
+        };
+        // The last one may not be on this page.
+        let known = self.workers.get(id).and_then(|worker| worker.report_message.as_deref());
+        known.or_else(|| self.last_report(id)) == Some(message.id.as_str())
     }
 
     fn last_report(&self, worker: &str) -> Option<&str> {
@@ -728,6 +756,7 @@ impl RoomDraft {
             taken_back: None,
             wakes: None,
             terminal: None,
+            citations: Vec::new(),
         }
     }
 

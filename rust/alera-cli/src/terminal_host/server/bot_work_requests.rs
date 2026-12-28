@@ -128,17 +128,21 @@ impl ServerActor {
             .bot_progress(&bot)
             .await
             .map_err(stored)?;
+        let ids: Vec<&str> = all.iter().take(MAX_LISTED).map(|item| &*item.id).collect();
+        let links = self.links_of_work(&ids).await?;
         let items: Vec<_> = all
             .iter()
             .take(MAX_LISTED)
             .map(|item| {
                 let mut value = for_bot(item, false);
                 value["progress"] = json!(progress.get(&item.id));
+                value["link"] = json!(links.get(&item.id));
                 self.show_neighbours(&mut value, item);
                 value
             })
             .collect();
-        Ok(json!({"kind":"assignments","items":items,"total":all.len()}))
+        Ok(json!({"kind":"assignments","items":items,"total":all.len(),
+            "openQuestions":self.asked_by(&bot).await?}))
     }
 
     pub(super) async fn read_own_assignment(
@@ -159,6 +163,7 @@ impl ServerActor {
             .await
             .map_err(stored)?;
         value["requirements"] = json!(requirements(&all));
+        value["link"] = json!(self.link_of_work(id).await?);
         value["progress"] = json!(self.progress(&item).await?);
         self.show_neighbours(&mut value, &item);
         Ok(json!({"kind":"assignment","assignment":value}))
@@ -195,6 +200,7 @@ impl ServerActor {
             .await?;
         let mut value = for_bot(&item, false);
         value["progress"] = json!(self.progress(&item).await?);
+        value["link"] = json!(self.link_of_work(id).await?);
         Ok(json!({"kind":"assignment","assignment":value}))
     }
 

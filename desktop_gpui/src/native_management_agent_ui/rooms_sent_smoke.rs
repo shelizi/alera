@@ -259,7 +259,7 @@ fn undo_step(
             check(panel.undo_setting() == Some(true), "the wait is not on");
             let labels = |id: &str, cx: &mut Context<NativeManagementPanel>| {
                 let message = panel.rooms.page.message(id).unwrap();
-                panel.room_actions(message, cx).len()
+                panel.room_actions(message, false, cx).len()
             };
             check(labels("held", cx) == 1, "a waiting message offers not only its undo");
             check(labels("read", cx) == 1, "a delivered message cannot be taken back");

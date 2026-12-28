@@ -86,6 +86,7 @@ impl NativeManagementPanel {
                 // What the card showed may have been old, also when it worked.
                 panel.show_page(panel.rooms.page.clone());
                 panel.look_again(cx);
+                panel.load_peek(cx);
                 cx.notify();
             });
         })
@@ -97,7 +98,7 @@ impl NativeManagementPanel {
     pub(super) fn not_accepted(&self, message: &RoomMessage) -> Option<&String> {
         let worker = message.assignment_id.as_ref()?;
         let reason = self.rooms.not_accepted.get(worker)?;
-        self.rooms.page.is_last_report(message).then_some(reason)
+        self.rooms.page_with(&message.id).is_last_report(message).then_some(reason)
     }
 
     /// Work that waits to be accepted with the message of its report, the

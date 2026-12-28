@@ -133,7 +133,7 @@ impl NativeManagementPanel {
         if message.delivery.as_deref() == Some("answering") && message.problem.is_none() {
             return (Some(RoomBusy::default()), None);
         }
-        let page = &self.rooms.page;
+        let page = self.rooms.page_with(&message.id);
         let told = message.target.as_ref().filter(|target| !target.bot);
         let told = told
             .filter(|_| page.open_messages().contains(message.id.as_str()))

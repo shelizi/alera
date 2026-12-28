@@ -35,6 +35,7 @@ import 'src/management_queue_cards.dart';
 import 'src/management_room_entrance.dart';
 import 'src/management_recall.dart';
 import 'src/management_room_view.dart';
+import 'src/management_room_peek.dart';
 import 'src/management_rooms_controller.dart';
 import 'src/management_send_button.dart';
 import 'src/management_suggestions.dart';
@@ -4289,9 +4290,34 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
     };
   }
 
+  /// Shows it above the chat. A phone follows no group chat here, so it reads
+  /// the message by itself.
+  Future<void> _peekRoomMessage(String id, ValueChanged<String> jump) async {
+    final own = _rooms == null
+        ? ManagementRoomsController(widget.client, const Stream.empty())
+        : null;
+    final open = widget.platform.openWorker;
+    await showManagementRoomPeek(
+      context,
+      rooms: _rooms ?? own!,
+      memory: _memory,
+      messageId: id,
+      canControl: _canControl,
+      canDecide: !_mobile,
+      touch: _touch,
+      localFiles: !_mobile,
+      openWorker: open == null ? null : (item) => unawaited(open(item)),
+      onJump: jump,
+    );
+    own?.dispose();
+  }
+
   Widget _conversation({bool inlineSessionSelector = false}) =>
       ManagementMessageLinks(
-        onOpen: _openRoomMessage,
+        onOpen: switch (_openRoomMessage) {
+          final jump? => (id) => unawaited(_peekRoomMessage(id, jump)),
+          null => null,
+        },
         child: _chat(inlineSessionSelector: inlineSessionSelector),
       );
 

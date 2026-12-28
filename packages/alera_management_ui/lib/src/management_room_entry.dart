@@ -633,6 +633,7 @@ class ManagementRoomEntry extends StatelessWidget {
         ),
         null => message.text,
       },
+      citations: message.citations,
       mouseOnly: touch,
     ),
   );

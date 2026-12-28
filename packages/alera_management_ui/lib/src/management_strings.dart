@@ -2331,4 +2331,21 @@ const managementStrings = <String, List<String>>{
     '没有匹配的项目。',
     '一致するプロジェクトがありません。',
   ],
+  'Waiting for Your Answer': ['等你回答', '等你回答', '回答待ち'],
+  'Waiting to Be Accepted': ['待你驗收', '待你验收', '承認待ち'],
+  'No Longer There': ['已不在', '已不在', '削除済み'],
+  'Message': ['訊息', '消息', 'メッセージ'],
+  'Referenced Message': ['引用的訊息', '引用的消息', '引用されたメッセージ'],
+  'Jump to This Message': ['跳到這則訊息', '跳到这条消息', 'このメッセージへ移動'],
+  'Back to the Previous Message': ['回到上一則訊息', '返回上一条消息', '前のメッセージに戻る'],
+  'This message no longer exists. It was deleted or is too old to be kept.': [
+    '這則訊息已不存在，可能已刪除，或因太舊而清除。',
+    '这条消息已不存在，可能已删除，或因太旧而被清除。',
+    'このメッセージはもうありません。削除されたか、古いため消去されました。',
+  ],
+  'The message could not be loaded. Try again.': [
+    '無法載入這則訊息，請再試一次。',
+    '无法加载这条消息，请重试。',
+    'メッセージを読み込めませんでした。もう一度お試しください。',
+  ],
 };

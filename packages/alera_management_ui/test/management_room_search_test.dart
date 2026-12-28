@@ -246,12 +246,12 @@ void main() {
       rooms.say('Something else $i');
     }
     rooms.say(
-      'It was [your plan](alera-message:message-1), not '
-      '[that](alera-message:gone).',
+      'It was [your plan](alera-message:message-1).',
       more: {'author': 'bot', 'authorId': bot, 'authorName': 'Scout'},
     );
     rooms.unread = 0;
     final there = find.text('Plan the garden');
+    final jump = find.byKey(const Key('management-peek-jump'));
     // From a chat of a Bot.
     await tester.pumpWidget(rooms.panel());
     await settle(tester);
@@ -267,19 +267,17 @@ void main() {
       'message-1',
     );
     await tester.pumpAndSettle();
+    await tester.tap(jump);
+    await tester.pumpAndSettle();
     expect(there.hitTestable(), findsOneWidget);
 
     // From the group chat itself.
     await tester.tap(find.byTooltip('Jump to latest message'));
     await tester.pumpAndSettle();
     expect(there.hitTestable(), findsNothing);
-    await tester.tapOnText(find.textRange.ofSubstring('that'));
-    await tester.pumpAndSettle();
-    expect(
-      find.text('The message could not be shown. Try again.'),
-      findsOneWidget,
-    );
     await tester.tapOnText(find.textRange.ofSubstring('your plan'));
+    await tester.pumpAndSettle();
+    await tester.tap(jump);
     await tester.pumpAndSettle();
     expect(there.hitTestable(), findsOneWidget);
     expect(

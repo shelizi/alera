@@ -171,6 +171,9 @@ mod bot_wake_limit;
 mod bot_wake_limit_tests;
 mod bot_wake_message;
 mod bot_wake_queue;
+mod room_citations;
+#[cfg(test)]
+mod room_citations_tests;
 mod room_commands;
 #[cfg(test)]
 mod room_commands_tests;

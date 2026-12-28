@@ -75,7 +75,7 @@ impl NativeManagementPanel {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let asked = self.rooms.page.message(message);
+        let asked = self.rooms.page_with(message).message(message);
         let Some(asked) = asked.and_then(|message| message.question.as_ref()) else {
             return;
         };

@@ -1,5 +1,7 @@
 import 'dart:async';
 
+import 'package:alera_management/alera_management.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -20,8 +22,12 @@ class ManagementMarkdown extends StatefulWidget {
     super.key,
     required this.source,
     this.mouseOnly = false,
+    this.citations = const {},
   });
   final String source;
+
+  /// What the Host knows about the messages it links to.
+  final Map<String, ManagementRoomCitation> citations;
 
   /// See [ManagementSelection.mouseOnly].
   final bool mouseOnly;
@@ -88,7 +94,8 @@ class _ManagementMarkdownState extends State<ManagementMarkdown> {
     super.didUpdateWidget(oldWidget);
     if (widget.source != oldWidget.source) _parse();
     if (widget.source != oldWidget.source ||
-        widget.mouseOnly != oldWidget.mouseOnly) {
+        widget.mouseOnly != oldWidget.mouseOnly ||
+        !mapEquals(widget.citations, oldWidget.citations)) {
       _built = null;
     }
   }
@@ -99,6 +106,52 @@ class _ManagementMarkdownState extends State<ManagementMarkdown> {
     _built = null;
   }
 
+  /// Words on a ground of their own, so they look like something to open, and
+  /// whether the message they lead to waits for the user.
+  TextSpan _citation(String id, String words, TextStyle style) {
+    final cited = widget.citations[id];
+    final opens = _opens(id);
+    final gone = cited?.state == ManagementRoomCitationState.gone;
+    final muted = Theme.of(context).colorScheme.onSurfaceVariant;
+    final color = gone ? muted : ManagementColors.link;
+    final said = [
+      ?cited?.author,
+      ?cited?.text.trim().split('\n').first,
+    ].where((part) => part.isNotEmpty).join(': ');
+    final label = words.isNotEmpty
+        ? words
+        : said.isNotEmpty
+        ? said
+        : managementText(context, 'Message');
+    final state = managementCitationState(cited?.state);
+    TextSpan part(String text, TextStyle style) => TextSpan(
+      text: text,
+      style: style,
+      recognizer: opens,
+      mouseCursor: opens == null ? null : SystemMouseCursors.click,
+    );
+    return TextSpan(
+      children: [
+        part(
+          label,
+          opens == null
+              ? style
+              : style.copyWith(
+                  color: color,
+                  backgroundColor: color.withValues(alpha: 0.14),
+                  decoration: TextDecoration.underline,
+                  decorationColor: color,
+                ),
+        ),
+        if (state case (final text, final tint)?)
+          part(
+            ' (${managementText(context, text)})',
+            style.copyWith(color: tint ?? muted),
+          ),
+      ],
+    );
+  }
+
   TextSpan _inline(md.Node node, TextStyle style, int depth) {
     if (depth >= 24 || node is! md.Element) {
       return TextSpan(text: node.textContent, style: style);
@@ -106,18 +159,7 @@ class _ManagementMarkdownState extends State<ManagementMarkdown> {
     final colors = Theme.of(context).colorScheme;
     final href = node.tag == 'a' ? node.attributes['href'] ?? '' : '';
     if (managementLinkedMessage(href) case final id?) {
-      final opens = _opens(id);
-      return TextSpan(
-        text: node.textContent,
-        style: opens == null
-            ? style
-            : style.copyWith(
-                color: ManagementColors.link,
-                decoration: TextDecoration.underline,
-              ),
-        recognizer: opens,
-        mouseCursor: opens == null ? null : SystemMouseCursors.click,
-      );
+      return _citation(id, node.textContent.trim(), style);
     }
     final next = switch (node.tag) {
       'strong' => style.copyWith(fontWeight: FontWeight.w600),

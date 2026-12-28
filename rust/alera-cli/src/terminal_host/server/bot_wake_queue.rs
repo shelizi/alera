@@ -4,6 +4,7 @@ use super::bot_chat_delivery::{waits_for_user, ChatDelivery, DeliveryProgress};
 use super::bot_wake_message::{compose, Update};
 use super::management_bot_requests::can_continue;
 use super::{ServerActor, ServerCommand};
+use crate::management_room_mcp::message_link;
 use crate::terminal_host::protocol::event;
 use alera_core::runtime::{
     BotWake, ManagementBot, ManagementBots, BOT_PAUSED_BY_USER, USER_ASSIGNMENTS,
@@ -280,6 +281,12 @@ impl ServerActor {
                     .runtime_store
                     .user_messages_since_told(&wake.assignment_id)
                     .await?,
+                link: self
+                    .runtime_store
+                    .room_messages_of_work(&[&wake.assignment_id])
+                    .await?
+                    .remove(&wake.assignment_id)
+                    .map(|id| message_link(&id)),
                 project: project.map_or_else(|| "Removed project".into(), |project| project.name),
             });
             current.push(wake.id.clone());

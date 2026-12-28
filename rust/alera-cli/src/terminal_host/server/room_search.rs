@@ -4,7 +4,7 @@
 use super::room_page::{start_of, MAX_START};
 use super::room_requests::{named, parse, stored, MAX_PAGE};
 use super::ServerActor;
-use crate::management_room_mcp::{RoomLookup, MESSAGE_LINK};
+use crate::management_room_mcp::{message_link, RoomLookup};
 use crate::terminal_host::host_error::{HostError, HostResult};
 use alera_core::runtime::{RoomAuthor, RoomSearch};
 use chrono::{DateTime, Utc};
@@ -148,7 +148,7 @@ impl ServerActor {
             .map(|message| {
                 let (text, truncated) = around(&message.text, search.text.as_deref());
                 let id = message.project_id.as_deref();
-                json!({"messageId":message.id,"link":format!("{MESSAGE_LINK}{}", message.id),
+                json!({"messageId":message.id,"link":message_link(&message.id),
                     "author":message.author,"authorName":message.author_name,
                     "to":message.target.as_ref().map(|target| &target.name),
                     "projectId":id,"projectName":id.and_then(project).map(|project| &project.name),

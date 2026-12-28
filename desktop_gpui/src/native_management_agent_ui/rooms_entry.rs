@@ -20,11 +20,23 @@ impl NativeManagementPanel {
         if self.is_folded(message) {
             return self.folded_entry(message, cx);
         }
+        self.message_entry(message, false, cx)
+    }
+
+    /// `peeked` when it is shown above the chat, where only what waits for the
+    /// user can be done.
+    pub(super) fn message_entry(
+        &self,
+        message: &RoomMessage,
+        peeked: bool,
+        cx: &mut Context<Self>,
+    ) -> gpui::AnyElement {
+        let page = self.rooms.page_with(&message.id);
         let mine = message.author == RoomAuthor::User;
         let worker = message
             .assignment_id
             .as_ref()
-            .and_then(|id| self.rooms.page.workers.get(id));
+            .and_then(|id| page.workers.get(id));
         let open = self.worker_link(message);
         let to_worker = |part: &str, line: gpui::Div, cx: &mut Context<Self>| {
             let line = line.id(gpui::SharedString::from(format!(
@@ -40,7 +52,8 @@ impl NativeManagementPanel {
                 .tooltip(move |window, cx| {
                     gpui_kit::component::tooltip::Tooltip::new(label.clone()).build(window, cx)
                 })
-                .on_click(cx.listener(move |_, _, _, cx| {
+                .on_click(cx.listener(move |panel, _, _, cx| {
+                    panel.rooms.peek = None;
                     cx.emit(BotChatEvent::OpenWorker {
                         workspace: workspace.clone(),
                         tab: tab.clone(),
@@ -51,7 +64,7 @@ impl NativeManagementPanel {
         let kind = EntryKind::of(message);
         let tint = match message.event {
             None => kind.tint().unwrap_or(MUTED),
-            _ => event_tint(self.rooms.page.happened(message).and_then(|(_, state)| state)),
+            _ => event_tint(page.happened(message).and_then(|(_, state)| state)),
         };
         let when = local_time(message.created_at.as_deref()).unwrap_or_default();
         let muted = || div().min_w_0().text_xs().text_color(rgb(MUTED));
@@ -61,8 +74,11 @@ impl NativeManagementPanel {
             .flex_col()
             .gap(px(2.));
         let project = self.room_name(&message.project_id);
-        let project = project.filter(|_| self.shows_all_projects()).map(|name| {
+        let project = project.filter(|_| peeked || self.shows_all_projects()).map(|name| {
             let id = message.project_id.clone();
+            if peeked {
+                return muted().truncate().child(format!("# {name}")).into_any_element();
+            }
             muted()
                 .id(gpui::SharedString::from(format!(
                     "room-project-{}",
@@ -75,12 +91,13 @@ impl NativeManagementPanel {
                 .on_click(cx.listener(move |panel, _, _, cx| {
                     panel.open_room(Some(id.clone()), cx);
                 }))
+                .into_any_element()
         });
         // Never cut: without it progress would look like a result.
         let progress = kind == EntryKind::Progress;
         let label = match progress {
             true => Some("Progress, Not the Result"),
-            false => self.rooms.page.happened(message).map(|(label, _)| label),
+            false => page.happened(message).map(|(label, _)| label),
         };
         let label = label.map(|label| {
             let label = muted().text_color(rgb(tint)).child(self.t(label));
@@ -89,7 +106,7 @@ impl NativeManagementPanel {
         // Where there is little room, they get a line of their own.
         let narrow = self.rooms.narrow.get() && label.is_some();
         let about = label.into_iter().map(IntoElement::into_any_element);
-        let about = about.chain(project.map(IntoElement::into_any_element));
+        let about = about.chain(project);
         let about = about.collect::<Vec<_>>();
         let (beside, below) = if narrow { (Vec::new(), about) } else { (about, Vec::new()) };
         let glyph = match message.author {
@@ -126,15 +143,15 @@ impl NativeManagementPanel {
                 .children(beside)
                 .child(div().flex_1())
                 .child(muted().flex_shrink_0().child(when))
-                .child(self.entry_buttons(message, cx))
-                .children(self.fold_button(message, cx)),
+                .child(self.entry_buttons(message, peeked, cx))
+                .children(self.fold_button(message, cx).filter(|_| !peeked)),
         );
         if narrow {
             let line = div().min_w_0().flex().items_center().gap(px(6.));
             entry = entry.child(line.pl(px(20.)).children(below));
         }
         let quote = message.quote.clone().or_else(|| {
-            let answered = self.rooms.page.message(message.reply_to.as_deref()?)?;
+            let answered = page.message(message.reply_to.as_deref()?)?;
             Some((answered.author_name.clone(), answered.text.clone()))
         });
         if let Some((mut author, text)) = quote {
@@ -151,7 +168,7 @@ impl NativeManagementPanel {
                 .truncate()
                 .child(format!("{author}: {}", first_line(&close_question(self.locale, &text))));
             let source = message.reply_to.clone().filter(|id| {
-                self.rooms.page.message(id).is_some() || self.shows_relations()
+                peeked || page.message(id).is_some() || self.shows_relations()
             });
             entry = entry.child(match source {
                 Some(source) => {
@@ -163,7 +180,10 @@ impl NativeManagementPanel {
                                 .build(window, cx)
                         })
                         .on_click(cx.listener(move |panel, _, _, cx| {
-                            panel.go_to_message(source.clone(), cx);
+                            match peeked {
+                                true => panel.peek_message(&source, cx),
+                                false => panel.go_to_message(source.clone(), cx),
+                            }
                         }))
                 }
                 None => line,
@@ -223,7 +243,7 @@ impl NativeManagementPanel {
         let taken_back = taken_back.map(|(label, tint)| {
             muted().text_color(rgb(tint)).child(self.t(label))
         });
-        let actions = self.room_actions(message, cx);
+        let actions = self.room_actions(message, peeked, cx);
         if busy.is_some() || delivery.is_some() || taken_back.is_some() || !actions.is_empty() {
             entry = entry.child(
                 div()
@@ -242,11 +262,24 @@ impl NativeManagementPanel {
             let reason = div().text_xs().text_color(rgb(AGENT_BLOCKED)).child(self.t(reason));
             entry = entry.child(reason.pl(px(20.)));
         }
+        if peeked {
+            let kind = EntryKind::of(message);
+            let padded = entry.w_full().px(px(10.)).py(px(8.));
+            return match kind.tint() {
+                Some(_) => kind.decorate(padded, false).into_any_element(),
+                None => padded.into_any_element(),
+            };
+        }
         column(self.with_menu(message, entry, cx)).into_any_element()
     }
 
     /// Copy and reply, at the end of the heading.
-    fn entry_buttons(&self, message: &RoomMessage, cx: &mut Context<Self>) -> gpui::Div {
+    fn entry_buttons(
+        &self,
+        message: &RoomMessage,
+        peeked: bool,
+        cx: &mut Context<Self>,
+    ) -> gpui::Div {
         let button = |part: &str, kind, label| {
             let id = gpui::SharedString::from(format!("room-{part}-{}", message.id));
             icon_button(id, kind, self.t(label), false).xsmall()
@@ -257,7 +290,7 @@ impl NativeManagementPanel {
                 cx.write_to_clipboard(gpui::ClipboardItem::new_string(text.clone()));
             })
         });
-        let reply = self.can_reply(message).then(|| {
+        let reply = (!peeked && self.can_reply(message)).then(|| {
             let id = message.id.clone();
             button("reply", UiIcon::Reply, "Reply")
                 .on_click(cx.listener(move |panel, _, _, cx| panel.reply_to(&id, cx)))
@@ -385,10 +418,9 @@ impl NativeManagementPanel {
     }
 
     fn room_words(&self, message: &RoomMessage, cx: &mut Context<Self>) -> gpui::AnyElement {
-        if let Some(blocks) = self
-            .rooms
-            .markdown
-            .get(&message.id)
+        let words = self.rooms.markdown.get(&message.id);
+        if let Some(blocks) = words
+            .or_else(|| self.rooms.peek.as_ref()?.words(&message.id))
             .filter(|_| message.author != RoomAuthor::User && message.wakes.is_none())
         {
             let prefix = format!("room-{}", message.id);

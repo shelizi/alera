@@ -1,4 +1,7 @@
+import 'package:alera_management/alera_management.dart';
 import 'package:flutter/widgets.dart';
+
+import 'management_colors.dart';
 
 /// What a Bot writes as the target of a link to a message of the group chat,
 /// in front of its ID.
@@ -11,6 +14,21 @@ String? managementLinkedMessage(String? link) {
   final id = link.substring(_scheme.length);
   return _id.hasMatch(id) ? id : null;
 }
+
+/// What a link says about the message it leads to, after its words.
+(String, Color?)? managementCitationState(ManagementRoomCitationState? state) =>
+    switch (state) {
+      null => null,
+      ManagementRoomCitationState.asks => (
+        'Waiting for Your Answer',
+        ManagementColors.waiting,
+      ),
+      ManagementRoomCitationState.reported => (
+        'Waiting to Be Accepted',
+        ManagementColors.waiting,
+      ),
+      ManagementRoomCitationState.gone => ('No Longer There', null),
+    };
 
 /// Lets the links to messages inside [child] be opened. All other links of an
 /// Agent stay text.

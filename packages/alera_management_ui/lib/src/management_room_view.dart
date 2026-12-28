@@ -27,6 +27,7 @@ import 'management_room_entry.dart';
 import 'management_room_files.dart';
 import 'management_room_message_menu.dart';
 import 'management_room_messages.dart';
+import 'management_room_peek.dart';
 import 'management_room_pins.dart';
 import 'management_room_place.dart';
 import 'management_room_relations.dart';
@@ -678,6 +679,26 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
     await _find(found);
   }
 
+  /// Shows a message above the chat, which stays where it is.
+  void _peek(String id) => unawaited(
+    showManagementRoomPeek(
+      context,
+      rooms: _rooms,
+      memory: widget.memory,
+      messageId: id,
+      canControl: widget.canControl,
+      canDecide: widget.canDecide,
+      touch: widget.touch,
+      localFiles: widget.localFiles ?? !widget.touch,
+      openWorker: widget.openWorker == null
+          ? null
+          : (item) => unawaited(_openWorker(item)),
+      onJump: (id) {
+        if (mounted) unawaited(_openLink(id));
+      },
+    ),
+  );
+
   /// Goes to a message, or shows it beside what belongs to it when it is not
   /// in what is shown.
   Future<void> _goTo(String id) async {
@@ -1107,10 +1128,7 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
           ),
       ],
     );
-    final linked = ManagementMessageLinks(
-      onOpen: (id) => unawaited(_openLink(id)),
-      child: view,
-    );
+    final linked = ManagementMessageLinks(onOpen: _peek, child: view);
     if (!widget.touch) return linked;
     final onScreen =
         Visibility.of(context) && TickerMode.valuesOf(context).enabled;

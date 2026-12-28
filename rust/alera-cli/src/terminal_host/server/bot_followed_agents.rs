@@ -7,6 +7,7 @@ use super::management_action_requests::action_error;
 use super::room_requests::{can_be_told, stored};
 use super::terminal_startup_commands::terminal_session_id;
 use super::ServerActor;
+use crate::management_room_mcp::message_link;
 use crate::terminal_host::host_error::{HostError, HostResult};
 use crate::terminal_host::orchestration::agent_presence::AgentPresenceState;
 use alera_core::agent_descriptor::agent_descriptor;
@@ -362,7 +363,7 @@ impl ServerActor {
                 waits.problem.unwrap_or_else(|| "An earlier message goes first.".into())
             )),
         };
-        Ok(json!({"kind":kind,"assignmentId":id,"messageId":message.id,
+        Ok(json!({"kind":kind,"assignmentId":id,"messageId":message.id,"link":message_link(&message.id),
             "note":format!("{note} Alera sends you a message when the Agent has answered, so end your turn.")}))
     }
 

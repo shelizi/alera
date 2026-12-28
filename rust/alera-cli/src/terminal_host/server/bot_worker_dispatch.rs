@@ -154,9 +154,17 @@ impl ServerActor {
             return failed(&refusal(&error));
         }
         let about = self.message_behind(chat, None).await.unwrap_or_default();
-        let outcome = self
+        let mut outcome = self
             .launch_recorded_worker(Some(client_id), &bot, id, target, &request)
             .await;
+        if let Outcome::Applied(receipt) | Outcome::Failed(receipt) | Outcome::Uncertain(receipt) =
+            &mut outcome
+        {
+            match self.link_of_work(id).await {
+                Ok(link) => receipt["link"] = json!(link),
+                Err(error) => tracing::warn!("a worker start has no link: {error}"),
+            }
+        }
         if let Some(about) = about {
             match self.runtime_store.link_room_start(id, &about).await {
                 Ok(()) => self.notice_room(None),

@@ -127,6 +127,7 @@ pub mod management_room_agents;
 pub mod management_rooms;
 pub mod management_bots;
 pub mod management_floating;
+pub mod management_citations;
 pub mod management_markdown;
 pub mod runtime_catalog;
 pub mod runtime_host_status;

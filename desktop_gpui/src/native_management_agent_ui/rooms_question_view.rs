@@ -23,7 +23,7 @@ impl NativeManagementPanel {
         option: usize,
         cx: &mut Context<Self>,
     ) {
-        let asked = self.rooms.page.message(message);
+        let asked = self.rooms.page_with(message).message(message);
         let Some(asked) = asked.and_then(|message| message.question.as_ref()) else {
             return;
         };
@@ -51,7 +51,7 @@ impl NativeManagementPanel {
     }
 
     pub(super) fn send_room_choices(&mut self, message: &str, cx: &mut Context<Self>) {
-        let asked = self.rooms.page.message(message);
+        let asked = self.rooms.page_with(message).message(message);
         let Some(asked) = asked.and_then(|message| message.question.as_ref()) else {
             return;
         };
@@ -76,7 +76,10 @@ impl NativeManagementPanel {
                     panel.rooms.choices.remove(&id);
                     panel.rooms.question_pages.remove(&id);
                     panel.rooms.own_answers.retain(|(message, _), _| *message != id);
-                    panel.rooms.rows.set_follow_mode(gpui::FollowMode::Tail);
+                    // Above the chat, everything below stays where it is.
+                    if panel.rooms.peek.is_none() {
+                        panel.rooms.rows.set_follow_mode(gpui::FollowMode::Tail);
+                    }
                 }
             },
             cx,

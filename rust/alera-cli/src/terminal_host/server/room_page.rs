@@ -81,6 +81,7 @@ impl ServerActor {
             false => store.attachment_reference_key().await.map_err(stored)?,
         };
         let changes = store.room_changes(&ids).await.map_err(stored)?;
+        let citations = self.citations_in(messages).await?;
         let recalls = store.room_recalls(&ids).await.map_err(stored)?;
         let holds = store.room_holds(Utc::now()).await.map_err(stored)?;
         let limits = store.bot_wake_notices().await.map_err(stored)?;
@@ -109,6 +110,9 @@ impl ServerActor {
                     let path = file["path"].as_str().unwrap_or_default();
                     file["remote"] = json!(readable.contains(path));
                 }
+            }
+            if let Some(cited) = citations.get(&message.id) {
+                value["citations"] = json!(cited);
             }
             if let Some(changes) = changes.get(&message.id) {
                 value["changes"] = json!(changes);

@@ -1,5 +1,6 @@
 //! The text a Bot gets from a group chat, and what it answered.
 use super::keep_warm_asking::{is_all_well, CHECK_TITLE};
+use crate::management_room_mcp::message_link;
 use alera_core::runtime::{RoomAuthor, RoomMessage};
 use serde_json::Value;
 
@@ -62,7 +63,11 @@ pub(super) fn compose(
                 "" => ONLY_FILES,
                 said => said,
             };
-            text.push_str(&format!("{who}:\n{}", quoted(said)));
+            text.push_str(&format!(
+                "{who} ({}):\n{}",
+                message_link(&message.id),
+                quoted(said)
+            ));
         }
     }
     let said = match message.text.as_str() {

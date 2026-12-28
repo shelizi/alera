@@ -742,6 +742,22 @@ class ManagementRoomsController extends ChangeNotifier {
   Future<List<ManagementRoomMessage>> relations(String id) async =>
       (await client.roomRelations(id)).messages;
 
+  /// One message as the Host has it now, with the work it is about. Null when
+  /// it is not stored any more.
+  Future<ManagementRoomMessage?> look(String id) async {
+    try {
+      final page = await client.roomRelations(id);
+      _workers = {
+        ..._workers,
+        for (final worker in page.workers) worker.id: worker,
+      };
+      return page.messages.where((message) => message.id == id).firstOrNull;
+    } catch (error) {
+      if (managementHostReason(error) == 'Message not found.') return null;
+      rethrow;
+    }
+  }
+
   /// Reads back until [id] is there. False when it is too far away, or when
   /// the filter hides it.
   Future<bool> reach(String id) async {
@@ -1129,7 +1145,7 @@ class ManagementRoomsController extends ChangeNotifier {
       return false;
     } finally {
       // What the card showed may have been old, also when it worked.
-      if (!_disposed) await _loadMessages();
+      if (!_disposed && _project != null) await _loadMessages();
       _accepting.remove(item.id);
       _notify();
     }
