@@ -7,6 +7,7 @@
 use std::path::{Path, PathBuf};
 
 use alera_core::runtime::{RuntimeStore, WorkspaceStatus};
+use chrono::{DateTime, Utc};
 use uuid::Uuid;
 
 use crate::agent_history_sync::search_roots;
@@ -68,16 +69,26 @@ fn verified_latest_message(
         .ok()?
 }
 
+/// What the Agent of a Hook said last, and when.
+pub(super) struct AgentWords {
+    pub text: String,
+    pub said_at: Option<DateTime<Utc>>,
+}
+
 /// A newer user message without an assistant reply is not a report.
+#[cfg(test)]
 fn words_of_agent(message: Message) -> Option<String> {
     (message.role == "assistant").then_some(message.text)
 }
 
 /// Only called when a native completed-turn Hook did not provide fresh text.
 /// The Hook already passed the Host's live Terminal/Workspace/Tab check.
+/// `after` is when the turn before ended: what was said until then was already
+/// its report.
 pub(super) async fn completed_hook_report(
     store: &RuntimeStore,
     event: &AgentHookEvent,
+    after: Option<DateTime<Utc>>,
 ) -> Option<String> {
     if event.agent_type == "agy" {
         return super::agent_context_agy::completed_agy_report(store, event).await;
@@ -92,12 +103,18 @@ pub(super) async fn completed_hook_report(
     {
         return None;
     }
-    latest_words(store, event).await
+    let words = latest_words(store, event).await?;
+    let old = matches!((words.said_at, after), (Some(said), Some(after)) if said <= after);
+    (!old).then_some(words.text)
 }
 
 /// The last thing the Agent of a Hook said, also in the middle of a turn.
-pub(super) async fn latest_words(store: &RuntimeStore, event: &AgentHookEvent) -> Option<String> {
-    latest_message(store, event).await.and_then(words_of_agent)
+pub(super) async fn latest_words(store: &RuntimeStore, event: &AgentHookEvent) -> Option<AgentWords> {
+    let message = latest_message(store, event).await?;
+    (message.role == "assistant").then(|| AgentWords {
+        said_at: message.said_at(),
+        text: message.text,
+    })
 }
 
 /// The last message of either side in the conversation of a Hook.

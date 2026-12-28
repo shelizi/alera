@@ -212,6 +212,7 @@ impl ServerActor {
                     super::agent_context_transcript::completed_hook_report(
                         &self.runtime_store,
                         event,
+                        None,
                     )
                     .await
                 }

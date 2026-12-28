@@ -169,6 +169,7 @@ pub enum ServerCommand {
     RoomWorkerStep {
         assignment: String,
         text: String,
+        said_at: chrono::DateTime<chrono::Utc>,
     },
     /// A worker of a Bot has waited for an answer long enough to say so.
     BotWorkerStillWaiting(String),

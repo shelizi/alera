@@ -35,6 +35,12 @@ pub fn hook_event_closes_session(event: &AgentHookEvent) -> bool {
     )
 }
 
+/// Whether the Agent only says that it got a message, and nothing about its
+/// answer yet.
+pub fn hook_event_brings_prompt(event: &AgentHookEvent) -> bool {
+    normalized_event_name(event).as_deref() == Some("UserPromptSubmit")
+}
+
 pub fn hook_event_resets_session(event: &AgentHookEvent) -> bool {
     event.agent_type == "grok" && normalized_event_name(event).as_deref() == Some("SessionStart")
 }

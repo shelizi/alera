@@ -2,7 +2,9 @@
 //! project it is about, so an app can show one project alone. The state of a
 //! worker is never copied: an event names the assignment.
 use super::{
+    agent_activity_store::turn_end,
     bot_assignment_models::{BotAssignment, BotAssignmentState},
+    bot_assignment_store::excerpt,
     bot_requirement_store::add_requirement,
     bot_wake_limit_store::BOT_WAKE_NOTICE_TABLE,
     keep_warm_store::KEEP_WARM_TABLE,
@@ -444,8 +446,15 @@ pub(super) async fn post_assignment_event(
     }
     // What it said last may already be there as one of its steps.
     if item.state == State::Reported && !text.trim().is_empty() {
-        sqlx::query("DELETE FROM roomMessages WHERE event IS NULL AND text=?2 AND sequence=(SELECT MAX(sequence) FROM roomMessages WHERE assignmentId=?1 AND author='worker') AND id NOT IN (SELECT messageId FROM roomQuestions UNION SELECT messageId FROM roomPins)")
-            .bind(&item.id).bind(shorten(&text)).execute(&mut *connection).await?;
+        let last: Option<(String, String)> = sqlx::query_as("SELECT id,text FROM roomMessages WHERE event IS NULL AND sequence=(SELECT MAX(sequence) FROM roomMessages WHERE assignmentId=? AND author='worker') AND id NOT IN (SELECT messageId FROM roomQuestions UNION SELECT messageId FROM roomPins)")
+            .bind(&item.id).fetch_optional(&mut *connection).await?;
+        // A long report keeps less of the text than a step does.
+        if let Some((id, _)) = last.filter(|(_, step)| excerpt(step).0 == text.trim()) {
+            sqlx::query("DELETE FROM roomMessages WHERE id=?")
+                .bind(id)
+                .execute(&mut *connection)
+                .await?;
+        }
     }
     let origin = match answered {
         Some(answered) => Some(answered),
@@ -816,17 +825,31 @@ impl RuntimeStore {
     }
 
     /// Posts what a worker says while it works. False when it is not new.
+    /// `said_at` tells the words of this turn from those of the one before,
+    /// which the transcript still ends with when a turn begins.
     pub async fn post_worker_step(
         &self,
         item: &BotAssignment,
         text: &str,
+        said_at: DateTime<Utc>,
         now: DateTime<Utc>,
     ) -> Result<bool> {
         let text = shorten(text);
         let mut tx = self.pool().begin_with("BEGIN IMMEDIATE").await?;
-        let last: Option<String> = sqlx::query_scalar("SELECT text FROM roomMessages WHERE assignmentId=? AND author='worker' AND text<>'' ORDER BY sequence DESC LIMIT 1")
+        let ended = match &item.tab_id {
+            Some(tab) => turn_end(&mut tx, tab).await?,
+            None => None,
+        };
+        // Older words may already be there as a part of other work.
+        if said_at <= item.created_at || ended.is_some_and(|ended| said_at <= ended) {
+            return Ok(false);
+        }
+        let last: Option<(String, String)> = sqlx::query_as("SELECT text,createdAt FROM roomMessages WHERE assignmentId=? AND author='worker' AND text<>'' ORDER BY sequence DESC LIMIT 1")
             .bind(&item.id).fetch_optional(&mut *tx).await?;
-        if text.is_empty() || last.as_ref() == Some(&text) {
+        // The same words are read again and again. Said once more after they
+        // were posted, they are new.
+        let known = last.is_some_and(|(last, at)| last == text && said_at <= parse_timestamp(&at));
+        if text.is_empty() || known {
             return Ok(false);
         }
         let origin = origin_of(&mut tx, &item.id).await?;

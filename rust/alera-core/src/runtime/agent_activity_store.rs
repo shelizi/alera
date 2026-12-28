@@ -2,8 +2,9 @@
 //! What an Agent does right now is never stored: only live presence knows it.
 use super::RuntimeStore;
 use anyhow::Result;
+use chrono::{DateTime, Utc};
 use serde::Serialize;
-use sqlx::Row;
+use sqlx::{Row, SqliteConnection};
 
 pub(super) const AGENT_ACTIVITY_SCHEMA: &[&str] = &[
     "CREATE TABLE IF NOT EXISTS agentActivity (
@@ -59,6 +60,17 @@ pub enum AgentActivityMark {
     Cleared,
 }
 
+pub(super) async fn turn_end(
+    connection: &mut SqliteConnection,
+    tab: &str,
+) -> Result<Option<DateTime<Utc>>> {
+    let at: Option<i64> = sqlx::query_scalar("SELECT finishedAt FROM agentActivity WHERE tabId=?")
+        .bind(tab)
+        .fetch_optional(connection)
+        .await?;
+    Ok(at.and_then(DateTime::from_timestamp_micros))
+}
+
 impl RuntimeStore {
     /// Returns whether anything changed. A turn the user interrupted and one a
     /// Bot gave out are no news, so they start as read.
@@ -83,6 +95,13 @@ impl RuntimeStore {
         .execute(self.pool())
         .await?;
         Ok(changed.rows_affected() > 0)
+    }
+
+    /// When the Agent of a tab last finished a turn. It outlives the Host, the
+    /// Terminal and any assignment.
+    pub async fn last_turn_end(&self, tab: &str) -> Result<Option<DateTime<Utc>>> {
+        let mut connection = self.pool().acquire().await?;
+        turn_end(&mut connection, tab).await
     }
 
     pub async fn agent_activity(&self) -> Result<Vec<AgentActivity>> {
