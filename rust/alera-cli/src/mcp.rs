@@ -2710,7 +2710,7 @@ fn find_agent<'a>(agents: &'a [Value], handle: &str) -> Result<&'a Value, String
     agents
         .iter()
         .find(|agent| agent["handle"].as_str() == Some(handle))
-        .ok_or_else(|| "Agent is missing or not authorized in this workspace".to_string())
+        .ok_or_else(|| "No Agent has reported from this Terminal yet, or the Terminal is not in this workspace".to_string())
 }
 
 async fn host_array(

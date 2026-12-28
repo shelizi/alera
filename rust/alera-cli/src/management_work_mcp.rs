@@ -7,6 +7,7 @@ use serde_json::{json, Map, Value};
 pub(crate) const CHANGES: &str = "alera.get_assignment_changes";
 pub(crate) const CLOSE: &str = "alera.close_agent";
 pub(crate) const HEALTH: &str = "alera.get_health";
+pub(crate) const MODELS: &str = "alera.list_agent_models";
 const MAX_REORDERED: usize = 50;
 
 #[derive(Debug, PartialEq)]
@@ -36,13 +37,17 @@ pub(crate) enum WorkRequest {
         tab_id: String,
         handle: String,
     },
+    AgentModels {
+        profile_id: String,
+        query: Option<String>,
+    },
     Health,
     SearchRoom(RoomLookup),
 }
 
 /// These read files, so they are answered away from the server actor.
 pub(crate) fn is_lookup(name: &str) -> bool {
-    matches!(name, CHANGES | CLOSE | HEALTH)
+    matches!(name, CHANGES | CLOSE | HEALTH | MODELS)
 }
 
 pub(crate) fn catalog() -> Vec<Value> {
@@ -68,6 +73,8 @@ pub(crate) fn catalog() -> Vec<Value> {
             json!({"assignmentId":id()}),&["assignmentId"],true),
         tool(CLOSE,"Close an Agent the user asked to close: its program ends and its tab goes away, while its files and its conversation stay. Use the exact values from alera.list_agents or alera.list_assignments, and only for an Agent the user named; never decide yourself which one to close, and ask when it is not clear which one is meant. When the Agent still works or waits for an answer, Alera asks the user in the group chat and closes it only after they agreed. Otherwise it is closed at once, also when its worktree has uncommitted changes, which stay as they are: the answer says how many files, so tell the user. Works only in a chat of the group chat. To only interrupt an Agent use alera.propose_terminal_input instead.",
             json!({"workspaceId":name(),"tabId":name(),"handle":name()}),&["workspaceId","tabId","handle"],false),
+        tool(MODELS,"List the models and thinking levels one Agent of alera.list_agent_profiles can be started with, for model and effort of alera.propose_worker. Look here before you name a model, because the lists change. query keeps the models whose id or name contains it. The first look asks the program of the Agent and can take some seconds.",
+            json!({"profileId":name(),"query":name()}),&["profileId"],true),
         tool(HEALTH,"Show how Alera itself is: versions, uptime, relay, connected apps and phones, Terminals and Agents, and recent warnings and errors of the Host without private data.",
             json!({}),&[],true),
         room::definition(),
@@ -83,6 +90,7 @@ pub(crate) fn argument_names(name: &str) -> Option<&'static [&'static str]> {
         CHANGES => &["assignmentId"],
         CLOSE => &["workspaceId", "tabId", "handle"],
         HEALTH => &[],
+        MODELS => &["profileId", "query"],
         room::SEARCH => room::NAMES,
         _ => return None,
     })
@@ -100,6 +108,17 @@ impl WorkRequest {
     /// The names of the arguments were checked before.
     pub(crate) fn parse(name: &str, args: &Map<String, Value>) -> Result<Self, &'static str> {
         let assignment_id = || uuid(args.get("assignmentId"));
+        let exact = |key: &str| {
+            args.get(key)
+                .and_then(Value::as_str)
+                .filter(|value| {
+                    !value.trim().is_empty()
+                        && value.len() <= 256
+                        && !value.chars().any(char::is_control)
+                })
+                .map(str::to_owned)
+                .ok_or("Required exact management identifier is missing")
+        };
         Ok(match name {
             "alera.list_sent_messages" => Self::ListSent {
                 assignment_id: args
@@ -149,24 +168,15 @@ impl WorkRequest {
                     })
                     .transpose()?,
             },
-            CLOSE => {
-                let exact = |key: &str| {
-                    args.get(key)
-                        .and_then(Value::as_str)
-                        .filter(|value| {
-                            !value.trim().is_empty()
-                                && value.len() <= 256
-                                && !value.chars().any(char::is_control)
-                        })
-                        .map(str::to_owned)
-                        .ok_or("Required exact management identifier is missing")
-                };
-                Self::CloseAgent {
-                    workspace_id: exact("workspaceId")?,
-                    tab_id: exact("tabId")?,
-                    handle: exact("handle")?,
-                }
-            }
+            CLOSE => Self::CloseAgent {
+                workspace_id: exact("workspaceId")?,
+                tab_id: exact("tabId")?,
+                handle: exact("handle")?,
+            },
+            MODELS => Self::AgentModels {
+                profile_id: exact("profileId")?,
+                query: args.get("query").map(|_| exact("query")).transpose()?,
+            },
             CHANGES => Self::Changes {
                 assignment_id: assignment_id()?,
             },
@@ -196,6 +206,9 @@ mod tests {
         }
         assert!(ok("alera.list_sent_messages", json!({})));
         assert!(ok(HEALTH, json!({})));
+        assert!(ok(MODELS, json!({"profileId":"p","query":"gpt"})));
+        assert!(!ok(MODELS, json!({"query":"gpt"})));
+        assert!(!ok(MODELS, json!({"profileId":"p","query":""})));
         assert!(ok(CHANGES, json!({"assignmentId":ID})));
         assert!(!ok(room::SEARCH, json!({})));
         assert!(!ok(room::SEARCH, json!({"limit":5})));

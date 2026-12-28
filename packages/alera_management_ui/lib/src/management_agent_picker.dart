@@ -124,8 +124,12 @@ class ManagementAgentPicker extends StatefulWidget {
     required this.touch,
     required this.onAgent,
     required this.onOption,
+    this.takesOtherModels = false,
     this.icon,
   });
+
+  /// Whether a model can be written that is not in the list.
+  final bool takesOtherModels;
 
   /// Providers that can be chosen. Null while they are being read.
   final List<String>? agents;
@@ -168,6 +172,13 @@ class _ManagementAgentPickerState extends State<ManagementAgentPicker> {
         if ('${choice.name} ${choice.value}'.toLowerCase().contains(wanted))
           choice,
     ];
+    final other = _query.trim();
+    final offersOther =
+        widget.takesOtherModels &&
+        other.isNotEmpty &&
+        !other.contains(RegExp(r'\s')) &&
+        model != null &&
+        model.choices.every((choice) => choice.value != other);
     final line = Divider(height: 1, color: colors.outlineVariant);
     final rowHeight = widget.touch ? 44.0 : 32.0;
     return Material(
@@ -182,13 +193,19 @@ class _ManagementAgentPickerState extends State<ManagementAgentPicker> {
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          if ((model?.choices.length ?? 0) > 8) ...[
+          if (model != null &&
+              (model.choices.length > 8 || widget.takesOtherModels)) ...[
             TextField(
               key: const ValueKey('management-model-search'),
               autofocus: !widget.touch,
               style: managementBody(context),
               decoration: InputDecoration(
-                hintText: managementText(context, 'Search models…'),
+                hintText: managementText(
+                  context,
+                  widget.takesOtherModels
+                      ? 'Search or write a model…'
+                      : 'Search models…',
+                ),
                 isDense: true,
                 filled: false,
                 border: InputBorder.none,
@@ -205,8 +222,10 @@ class _ManagementAgentPickerState extends State<ManagementAgentPicker> {
               child: Row(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  _rail(context),
-                  VerticalDivider(width: 1, color: colors.outlineVariant),
+                  if (widget.agents?.isNotEmpty ?? true) ...[
+                    _rail(context),
+                    VerticalDivider(width: 1, color: colors.outlineVariant),
+                  ],
                   Expanded(
                     child: SingleChildScrollView(
                       primary: false,
@@ -214,7 +233,20 @@ class _ManagementAgentPickerState extends State<ManagementAgentPicker> {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
-                          if (model == null || models.isEmpty)
+                          if (offersOther)
+                            _choice(
+                              context,
+                              (
+                                value: other,
+                                name: managementText(context, 'Use {name}', {
+                                  'name': other,
+                                }),
+                                description: '',
+                              ),
+                              model,
+                              rowHeight,
+                            ),
+                          if (model == null || models.isEmpty && !offersOther)
                             Padding(
                               padding: const EdgeInsets.all(8),
                               child: Text(

@@ -48,6 +48,7 @@ fn management_rooms_repeat_only_the_same_message() {
             name: "Codex".into(),
         }),
         start_in: None,
+        choice: Default::default(),
         join: None,
         attachments: Vec::new(),
         undo: false,
@@ -83,6 +84,10 @@ fn management_rooms_repeat_only_the_same_message() {
         start.request(),
         json!({"messageId":"2","projectId":"p","text":"Go","workspaceId":"w","profileId":"a"})
     );
+    let mut chosen = start;
+    chosen.choice.model = Some("opus".into());
+    assert_eq!(chosen.request()["model"], "opus");
+    assert!(chosen.request().get("effort").is_none());
 }
 
 #[test]
@@ -101,6 +106,7 @@ fn management_rooms_send_and_show_files_only_when_there_are_some() {
         reply_to: None,
         target: None,
         start_in: None,
+        choice: Default::default(),
         join: None,
         attachments: Vec::new(),
         undo: false,
@@ -244,6 +250,7 @@ fn management_rooms_ask_to_wait_only_for_messages() {
         reply_to: None,
         target: Some(RoomTarget { bot: true, id: "b".into(), name: "Scout".into() }),
         start_in: None,
+        choice: Default::default(),
         join: None,
         attachments: Vec::new(),
         undo: true,

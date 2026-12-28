@@ -6,6 +6,11 @@ use serde_json::{Map, Value};
 
 #[path = "managed_agent_launch_args.rs"]
 mod managed_agent_launch_args;
+#[path = "managed_agent_launch_choices.rs"]
+mod managed_agent_launch_choices;
+pub use managed_agent_launch_choices::{
+    chooses_launch_model, launch_efforts, valid_launch_model, with_launch_choices,
+};
 use managed_agent_launch_args::{
     bool_value, enum_value, push_enum, push_flag, push_non_negative_integer, push_positive_number,
     push_string, push_string_option, require_known_keys, string_value,

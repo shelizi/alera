@@ -100,6 +100,9 @@ pub enum ServerCommand {
         payload: Value,
         until: tokio::time::Instant,
     },
+    /// The models of the Agent that a worker start named are known now.
+    ReconnectedAgents(Vec<super::reconnected_agents::Reconnected>),
+    HeldWorkerStart(super::worker_choices::HeldStart),
     /// How much in the worktree of an Agent is not committed, or None when Git
     /// could not tell.
     AgentChangesCounted {
