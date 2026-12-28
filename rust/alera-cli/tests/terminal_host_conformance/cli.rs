@@ -1,3 +1,4 @@
+use crate::agent_integration_home_isolation::alera_command;
 use super::*;
 
 
@@ -106,7 +107,7 @@ fn cli_mutations_use_running_runtime_host() {
     let (mut writer, mut reader) = connect(port);
     handshake(&mut writer, &mut reader, token);
 
-    let output = alera_core::child_process::windowless_command(env!("CARGO_BIN_EXE_alera"))
+    let output = alera_command()
         .args([
             "project",
             "--runtime-dir",
@@ -161,7 +162,7 @@ fn cli_mutations_use_alternate_runtime_host_control_after_legacy_host_json() {
     let (mut writer, mut reader) = connect(port);
     handshake(&mut writer, &mut reader, token);
 
-    let output = alera_core::child_process::windowless_command(env!("CARGO_BIN_EXE_alera"))
+    let output = alera_command()
         .args([
             "project",
             "--runtime-dir",
@@ -200,7 +201,7 @@ fn cli_mutations_use_alternate_runtime_host_control_after_legacy_host_json() {
 fn cli_rejects_unknown_tab_kind() {
     let dir = tempfile::tempdir().unwrap();
 
-    let output = alera_core::child_process::windowless_command(env!("CARGO_BIN_EXE_alera"))
+    let output = alera_command()
         .args([
             "tab",
             "--runtime-dir",
@@ -243,7 +244,7 @@ fn cli_rejects_unknown_tab_kind() {
 fn cli_bootstrap_cancel_requires_runtime_host_job() {
     let dir = tempfile::tempdir().unwrap();
 
-    let output = alera_core::child_process::windowless_command(env!("CARGO_BIN_EXE_alera"))
+    let output = alera_command()
         .args([
             "ssh-target",
             "--runtime-dir",
@@ -286,7 +287,7 @@ fn text_actions_cli_real_host_crud_and_stale_revision() {
     let seeded = read_response(&mut reader,1);
     assert_eq!(seeded["ok"],true, "isolated settings seeding failed");
     let cli = |operation: &str, revision: Option<i64>, edit: Option<Value>| {
-        let mut command = alera_core::child_process::windowless_command(env!("CARGO_BIN_EXE_alera"));
+        let mut command = alera_command();
         command.args(["ai-assist","--no-start","--json","--runtime-dir",dir.path().to_str().unwrap(),operation])
             .stdout(Stdio::piped()).stderr(Stdio::piped());
         if let Some(revision) = revision { command.arg("--expected-revision").arg(revision.to_string()); }
@@ -413,7 +414,7 @@ fn native_summary_model_test_real_host_isolated_provider() {
     let revision=seeded["payload"]["revision"].as_i64().unwrap();
     let request=json!({"revision":revision,"agent":"pi","model":"fixture/report","thinking":"low"});
     let test=|request:Value,confirmed:bool|{
-        let mut cmd=alera_core::child_process::windowless_command(env!("CARGO_BIN_EXE_alera"));
+        let mut cmd=alera_command();
         cmd.args(["ai-assist","--no-start","--json","--runtime-dir",dir.path().to_str().unwrap(),"summary-model-test"]);
         if confirmed {cmd.arg("--confirm-test");}
         let mut child=cmd.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().unwrap();
@@ -460,7 +461,7 @@ fn native_ai_assist_cli_real_host_cas_and_readback() {
     let (mut writer, mut reader) = connect(port);
     handshake(&mut writer, &mut reader, token);
     let cli = |operation: &str, revision: Option<i64>, edit: Option<Value>| {
-        let mut command = alera_core::child_process::windowless_command(env!("CARGO_BIN_EXE_alera"));
+        let mut command = alera_command();
         command.args(["ai-assist","--no-start","--json","--runtime-dir",dir.path().to_str().unwrap(),operation])
             .stdout(Stdio::piped()).stderr(Stdio::piped());
         if let Some(revision) = revision { command.arg("--expected-revision").arg(revision.to_string()); }

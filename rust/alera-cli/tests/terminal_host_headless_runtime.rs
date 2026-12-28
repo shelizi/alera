@@ -2,7 +2,9 @@
 
 #![cfg(unix)]
 
-use alera_core::child_process::windowless_command;
+mod agent_integration_home_isolation;
+
+use agent_integration_home_isolation::alera_command;
 use std::io::{BufRead, BufReader, Write};
 use std::net::TcpStream;
 use std::process::Child;
@@ -99,7 +101,7 @@ fn spawn_host_with_worker_mode(
     let control_path = runtime_dir.join("runtime-host.json");
     let test_home = runtime_dir.join("test-home");
     std::fs::create_dir_all(&test_home).unwrap();
-    let child = windowless_command(env!("CARGO_BIN_EXE_alera"))
+    let child = alera_command()
         .args([
             "terminal-host",
             "--runtime-dir",
@@ -113,7 +115,8 @@ fn spawn_host_with_worker_mode(
             "--detached-session-shutdown-delay-seconds",
             "60",
         ])
-        .env("HOME", test_home)
+        .env("HOME", &test_home)
+        .env("ALERA_TEST_HOME", test_home)
         .env("SHELL", "/bin/sh")
         .env(
             "ALERA_TERMINAL_WORKER_PROCESS",

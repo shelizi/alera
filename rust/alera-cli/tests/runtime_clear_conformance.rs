@@ -1,10 +1,12 @@
 #![cfg(unix)]
 
+mod agent_integration_home_isolation;
+
+use agent_integration_home_isolation::alera_command;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Stdio};
 use std::time::{Duration, Instant};
 
-use alera_core::child_process::windowless_command;
 use serde_json::Value;
 
 struct ChildGuard(Option<Child>);
@@ -80,7 +82,7 @@ fn force_clear_recovers_when_the_live_hosts_control_file_is_missing() {
 
 fn spawn_host(runtime_dir: &Path, control_path: &Path, token: &str) -> ChildGuard {
     std::fs::create_dir_all(runtime_dir).unwrap();
-    let child = windowless_command(env!("CARGO_BIN_EXE_alera"))
+    let child = alera_command()
         .args([
             "runtime-host",
             "--runtime-dir",
@@ -104,7 +106,7 @@ fn spawn_host(runtime_dir: &Path, control_path: &Path, token: &str) -> ChildGuar
 }
 
 fn clear_command(runtime_dir: &Path, force: bool) -> std::process::Output {
-    let mut command = windowless_command(env!("CARGO_BIN_EXE_alera"));
+    let mut command = alera_command();
     command.args([
         "runtime",
         "--runtime-dir",

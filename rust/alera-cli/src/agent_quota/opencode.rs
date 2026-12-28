@@ -194,7 +194,7 @@ async fn opencode_data_dirs() -> Vec<PathBuf> {
     let xdg_data_home = shell_environment_value("XDG_DATA_HOME").await;
     let home = home_dir();
     let platform_data = if cfg!(any(target_os = "windows", target_os = "macos")) {
-        dirs::data_local_dir()
+        crate::user_home::data_local_dir()
     } else {
         None
     };

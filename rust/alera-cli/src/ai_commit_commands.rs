@@ -69,7 +69,7 @@ fn home_dir_for(environment: &BTreeMap<String, String>, env_var: &str, dot_dir: 
     let home = env_value(environment, "HOME")
         .or_else(|| env_value(environment, "USERPROFILE"))
         .map(PathBuf::from)
-        .or_else(dirs::home_dir)?;
+        .or_else(crate::user_home::home_dir)?;
     Some(home.join(dot_dir))
 }
 

@@ -28,11 +28,9 @@ pub(crate) fn prepare_enabled_integrations_for_terminal(
     environment: &mut BTreeMap<String, String>,
     verified_grok_home: Option<&Path>,
 ) -> Vec<String> {
-    // The conformance executable runs against a private runtime, but Windows
-    // known-folder APIs can still resolve the real user's profile. Do not
-    // write or clean global agent hooks in that explicitly isolated build.
-    #[cfg(feature = "isolated-host-conformance")]
-    if std::env::var_os("ALERA_TEST_ISOLATED_HOST").as_deref() == Some(std::ffi::OsStr::new("1")) {
+    // A test Host has most of these off and would remove the hooks of a running
+    // Alera. Without a home of its own it leaves all of them alone.
+    if crate::user_home::keeps_agent_settings() {
         tracing::debug!(target: "resource_conformance", "isolated host skipped global integration writes");
         return Vec::new();
     }

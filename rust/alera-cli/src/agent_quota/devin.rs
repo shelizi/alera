@@ -187,7 +187,7 @@ fn parse_devin_cli_version(output: &str) -> Option<String> {
 fn devin_cli_binary_candidates() -> Vec<PathBuf> {
     let binary = if cfg!(windows) { "devin.exe" } else { "devin" };
     let mut candidates = vec![PathBuf::from(binary)];
-    for base in [dirs::data_local_dir(), dirs::data_dir()]
+    for base in [crate::user_home::data_local_dir(), crate::user_home::data_dir()]
         .into_iter()
         .flatten()
     {
@@ -205,8 +205,8 @@ async fn devin_credentials_paths() -> Vec<PathBuf> {
     devin_credentials_path_candidates(
         xdg_data_home.as_deref(),
         home.as_deref(),
-        dirs::data_dir(),
-        dirs::data_local_dir(),
+        crate::user_home::data_dir(),
+        crate::user_home::data_local_dir(),
     )
 }
 

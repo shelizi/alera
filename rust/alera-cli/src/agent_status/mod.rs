@@ -19,7 +19,9 @@ pub use hook_relay::run_hook_relay;
 pub(crate) use human_question::asked_questions;
 pub use identity::{resolve_agent_status_identity, AGENT_STATUS_IDENTITY_STALE_THRESHOLD};
 pub(crate) use integration_config::{agy_cli_history_roots, agy_cli_roots_for_launcher};
-pub use integration_config::{reconcile_agent_integrations, start_agent_integrations};
+pub use integration_config::{
+    claude_hooks_are_missing, reconcile_agent_integrations, start_agent_integrations,
+};
 pub(crate) use launch_environment::prepare_launch_environment_for_terminal;
 pub use background_work::hook_event_background_work;
 pub use normalize::{

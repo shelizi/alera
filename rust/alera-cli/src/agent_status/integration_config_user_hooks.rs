@@ -35,6 +35,20 @@ pub(super) fn install_claude_config_hooks(directory: &Path, script: &Path) -> an
     write_json_object(&path, &updated)
 }
 
+/// Whether an event of Claude has no managed hook any more. Which version of
+/// Alera wrote the others does not matter, so two of them cannot take turns.
+pub(super) fn claude_user_hooks_are_missing(home: &Path) -> bool {
+    let Ok(settings) = read_jsonc_object(&home.join(".claude/settings.json")) else {
+        return false;
+    };
+    let settings = settings.unwrap_or_default();
+    super::CLAUDE_HOOK_EVENTS.iter().any(|(event, _)| {
+        let known = settings.get("hooks").and_then(|hooks| hooks.get(event));
+        let known = known.and_then(Value::as_array).cloned().unwrap_or_default();
+        clean_claude_definitions(Some(Value::Array(known.clone()))) == known
+    })
+}
+
 /// Removes the managed Claude hooks from the user's settings.json. Used when
 /// the Claude toggle is off, and to clear what an older Alera left behind.
 pub(super) fn cleanup_claude_user_hooks(home: &Path) -> anyhow::Result<()> {

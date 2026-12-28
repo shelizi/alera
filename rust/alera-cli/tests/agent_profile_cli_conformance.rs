@@ -1,7 +1,9 @@
+mod agent_integration_home_isolation;
+
+use agent_integration_home_isolation::alera_command;
 use std::path::{Path, PathBuf};
 use std::process::Output;
 
-use alera_core::child_process::windowless_command;
 use serde_json::Value;
 
 struct RuntimeGuard {
@@ -10,7 +12,7 @@ struct RuntimeGuard {
 
 impl Drop for RuntimeGuard {
     fn drop(&mut self) {
-        let _ = windowless_command(env!("CARGO_BIN_EXE_alera"))
+        let _ = alera_command()
             .args([
                 "runtime",
                 "--runtime-dir",
@@ -23,7 +25,7 @@ impl Drop for RuntimeGuard {
 }
 
 fn run(runtime_dir: &Path, args: &[&str]) -> Output {
-    windowless_command(env!("CARGO_BIN_EXE_alera"))
+    alera_command()
         .arg("agent-profile")
         .arg("--runtime-dir")
         .arg(runtime_dir)
@@ -46,7 +48,7 @@ fn success_json(runtime_dir: &Path, args: &[&str]) -> Value {
 /// Start the disposable Host without a captured stdout pipe: on Windows a
 /// detached Host may inherit child handles and block CLI auto-start tests.
 fn start_isolated_runtime(runtime_dir: &Path) {
-    let status = windowless_command(env!("CARGO_BIN_EXE_alera"))
+    let status = alera_command()
         .arg("runtime")
         .arg("--runtime-dir")
         .arg(runtime_dir)
@@ -478,7 +480,7 @@ fn agent_profile_stdin_command_prompt_roundtrip_on_isolated_host() {
     use std::process::Stdio;
 
     fn update_from_stdin(runtime_dir: &Path, id: &str, rev: i64, body: &str) -> Output {
-        let mut child = windowless_command(env!("CARGO_BIN_EXE_alera"))
+        let mut child = alera_command()
             .arg("agent-profile")
             .arg("--runtime-dir")
             .arg(runtime_dir)
@@ -584,7 +586,7 @@ fn agent_profile_managed_selection_stdin_preserves_host_options() {
     use std::process::Stdio;
 
     fn managed_patch(runtime_dir: &Path, id: &str, revision: i64, body: &str) -> Output {
-        let mut child = windowless_command(env!("CARGO_BIN_EXE_alera"))
+        let mut child = alera_command()
             .arg("agent-profile")
             .arg("--runtime-dir")
             .arg(runtime_dir)

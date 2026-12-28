@@ -22,6 +22,7 @@ mod automation_commands;
 mod automation_ssh_precheck;
 mod bot_worker;
 mod cli;
+mod user_home;
 mod cli_async_runtime;
 mod cli_orchestration;
 mod cli_orchestration_runs;

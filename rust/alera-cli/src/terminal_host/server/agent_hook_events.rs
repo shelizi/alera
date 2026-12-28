@@ -17,6 +17,7 @@ impl ServerActor {
             tracing::debug!(provider = %event.agent_type, reason = "unknown_session", "Agent Hook ignored");
             return;
         };
+        self.begin_hook_watch(&event.agent_type);
         let display_workspace_id = session.workspace_id.clone();
         let tab_id = session.tab_id.clone();
         if event.agent_type == "fx" && event.workspace_id.is_empty() && event.tab_id.is_empty() {
