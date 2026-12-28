@@ -9,8 +9,7 @@ import 'package:alera_mobile/src/features/terminal/application/terminal_provider
 import 'package:alera_mobile/src/features/terminal/presentation/workspace_tabs_screen.dart';
 import 'package:alera_mobile/src/features/workbench/application/workbench_providers.dart';
 import 'package:alera_mobile/src/features/workbench/domain/mobile_view_prefs.dart';
-import 'package:alera_mobile/src/features/workbench/presentation/mobile_existing_tabs_screen.dart';
-import 'package:flutter/gestures.dart';
+import 'package:alera_mobile/src/features/workbench/presentation/mobile_agent_dashboard_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
@@ -158,6 +157,21 @@ Future<void> _mountScreen(
     ),
   );
   await tester.pumpAndSettle();
+  if (child is! MobileAgentDashboardScreen) return;
+  expect(
+    client.calls.where((call) => call.startsWith('listTabs')),
+    isEmpty,
+    reason: 'nothing is read before someone looks',
+  );
+  await tester.tap(find.byKey(const ValueKey('other-terminals')));
+  await tester.pumpAndSettle();
+}
+
+Future<void> choose(WidgetTester tester, String tab, String action) async {
+  await tester.tap(find.byKey(ValueKey('existing-tab-actions-$tab')));
+  await tester.pumpAndSettle();
+  await tester.tap(find.text(action));
+  await tester.pumpAndSettle();
 }
 
 void main() {
@@ -176,7 +190,7 @@ void main() {
       await _mountScreen(
         tester,
         client,
-        const MobileExistingTabsScreen(hostId: 'host-1'),
+        const MobileAgentDashboardScreen(hostId: 'host-1'),
       );
       expect(find.text('Editor changes'), findsOneWidget);
       expect(find.text('Runtime optimization'), findsOneWidget);
@@ -233,7 +247,7 @@ void main() {
     },
   );
 
-  testWidgets('close X button confirms and closes a tab across projects', (
+  testWidgets('the menu confirms and closes a tab across projects', (
     tester,
   ) async {
     final client = _CatalogClient()
@@ -244,19 +258,17 @@ void main() {
     await _mountScreen(
       tester,
       client,
-      const MobileExistingTabsScreen(hostId: 'host-1'),
+      const MobileAgentDashboardScreen(hostId: 'host-1'),
     );
 
-    await tester.tap(find.byKey(const ValueKey('existing-tab-close-one')));
-    await tester.pumpAndSettle();
+    await choose(tester, 'one', 'Close Tab');
     expect(find.text('Close Tab'), findsOneWidget);
     await tester.tap(find.text('Cancel'));
     await tester.pumpAndSettle();
     expect(client.removedObservedTabIds, isEmpty);
     expect(find.text('Editor changes'), findsOneWidget);
 
-    await tester.tap(find.byKey(const ValueKey('existing-tab-close-one')));
-    await tester.pumpAndSettle();
+    await choose(tester, 'one', 'Close Tab');
     await tester.tap(find.widgetWithText(FilledButton, 'Close'));
     await tester.pumpAndSettle();
 
@@ -282,10 +294,13 @@ void main() {
       await _mountScreen(
         tester,
         client,
-        const MobileExistingTabsScreen(hostId: 'host-1'),
+        const MobileAgentDashboardScreen(hostId: 'host-1'),
       );
 
-      await tester.tap(find.byKey(const ValueKey('existing-tabs-new-agent')));
+      await tester.tap(find.byTooltip('New Agent'));
+      await tester.pumpAndSettle();
+      expect(find.text('Start Agent with Prompt'), findsOneWidget);
+      await tester.tap(find.text('Open Agent'));
       await tester.pumpAndSettle();
       expect(find.text('New Agent'), findsOneWidget);
 
@@ -320,7 +335,7 @@ void main() {
   );
 
   testWidgets(
-    'long-press and secondary tap on an existing agent tab can open another agent in its worktree',
+    'a plain terminal can get an Agent beside it, and an Agent is not listed twice',
     (tester) async {
       final client = _CatalogClient()
         ..presence = const [
@@ -334,36 +349,35 @@ void main() {
         ]
         ..tabs = [
           fakeTab(id: 'one', title: 'Editor changes', workspaceId: 'a'),
-          fakeTab(id: 'two', title: 'Claude Runtime', workspaceId: 'b'),
+          fakeTab(id: 'two', title: 'Nightly job', workspaceId: 'b'),
         ];
       await _mountScreen(
         tester,
         client,
-        const MobileExistingTabsScreen(hostId: 'host-1'),
+        const MobileAgentDashboardScreen(hostId: 'host-1'),
       );
+      expect(find.text('Other Terminals (1)'), findsOneWidget);
+      expect(find.text('Nightly job'), findsNothing);
 
-      await tester.tap(
-        find.text('Claude Runtime'),
-        buttons: kSecondaryMouseButton,
+      await tester.enterText(find.byType(TextField), 'nightly');
+      await tester.pumpAndSettle();
+      expect(
+        find.text('Nightly job'),
+        findsOneWidget,
+        reason: 'a search that only fits the tab still finds it',
       );
-      await tester.pumpAndSettle();
-      expect(find.text('Open Agent in This Worktree'), findsOneWidget);
-      await tester.binding.handlePopRoute();
+      await tester.enterText(find.byType(TextField), '');
       await tester.pumpAndSettle();
 
-      await tester.longPress(find.text('Claude Runtime'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Open Agent in This Worktree'));
-      await tester.pumpAndSettle();
-      expect(find.text('Alera / Runtime (feat/runtime)'), findsOneWidget);
-
+      await choose(tester, 'one', 'Open Agent in This Worktree');
+      expect(find.text('Alera / Editor (feat/editor)'), findsOneWidget);
       await tester.tap(
         find.byKey(const ValueKey('worktree-agent-choice-installed-codex')),
       );
       await tester.pumpAndSettle();
 
       expect(client.openedAgents, hasLength(1));
-      expect(client.openedAgents.single.workspaceId, 'b');
+      expect(client.openedAgents.single.workspaceId, 'a');
       expect(client.openedAgents.single.choice.id, 'codex');
       expect(find.byType(WorkspaceTabsScreen), findsOneWidget);
       expect(tester.takeException(), isNull);

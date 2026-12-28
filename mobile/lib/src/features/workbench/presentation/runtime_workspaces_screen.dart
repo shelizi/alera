@@ -10,9 +10,9 @@ import 'dart:convert';
 import 'package:alera_management_ui/alera_management_ui.dart';
 import 'package:alera_mobile/src/features/management_agent/application/mobile_management_memories.dart';
 import 'package:alera_mobile/src/features/management_agent/presentation/mobile_bots_screen.dart';
-import 'package:alera_mobile/src/features/management_agent/presentation/mobile_management_agent_sheet.dart';
 import 'package:alera_mobile/src/features/management_agent/presentation/mobile_management_entrance.dart';
-import 'package:alera_mobile/src/features/management_agent/presentation/mobile_worker_route.dart';
+import 'package:alera_mobile/src/features/management_agent/presentation/mobile_management_gate.dart';
+import 'package:alera_mobile/src/features/management_agent/presentation/mobile_management_page.dart';
 
 import 'package:alera_mobile/src/app/theme/alera_tokens.dart';
 import 'package:alera_mobile/src/design_system/buttons/alera_icon_button.dart';
@@ -47,7 +47,6 @@ import 'package:alera_mobile/src/features/workbench/domain/mobile_view_prefs.dar
 import 'package:alera_mobile/src/features/workbench/presentation/create_workspace_screen.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/mobile_agent_dashboard_screen.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/archived_workspaces_screen.dart';
-import 'package:alera_mobile/src/features/workbench/presentation/mobile_existing_tabs_screen.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/mobile_section_header.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_actions_sheet.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_agent_terminal_actions.dart';
@@ -66,23 +65,23 @@ enum _ScreenMenuAction {
 
 extension _MobileHostSectionUi on MobileHostSection {
   String get label => switch (this) {
+    MobileHostSection.chat => 'Group Chat',
     MobileHostSection.workspaces => 'Workspace',
     MobileHostSection.agents => 'Agents',
-    MobileHostSection.tabs => 'Tabs',
     MobileHostSection.quotas => 'Quotas',
   };
 
   String get tooltip => switch (this) {
+    MobileHostSection.chat => 'Group Chat',
     MobileHostSection.workspaces => 'Workspaces',
-    MobileHostSection.agents => 'Agent Dashboard',
-    MobileHostSection.tabs => 'Find Existing Tab',
+    MobileHostSection.agents => 'Agents and Terminals',
     MobileHostSection.quotas => 'Quotas',
   };
 
   IconData get icon => switch (this) {
+    MobileHostSection.chat => Icons.forum_outlined,
     MobileHostSection.workspaces => AleraIcons.workspaces,
     MobileHostSection.agents => Icons.smart_toy_outlined,
-    MobileHostSection.tabs => Icons.tab,
     MobileHostSection.quotas => Icons.speed,
   };
 }
@@ -92,7 +91,7 @@ extension _MobileHostSectionUi on MobileHostSection {
 class const RuntimeWorkspacesScreen({
   super.key,
   required final PairedHostProfile host,
-  final MobileHostSection initialSection = MobileHostSection.workspaces,
+  final MobileHostSection initialSection = MobileHostSection.chat,
   final bool recordInitialLocation = true,
 }) extends ConsumerStatefulWidget {
   @override
@@ -106,6 +105,12 @@ class _RuntimeWorkspacesScreenState
   late final Set<MobileHostSection> _visited;
   late final LastOpenedLocationCoordinator _locationCoordinator;
   ModalRoute<dynamic>? _route;
+
+  /// Nobody chose the chat yet, so a Host without one shows its workspaces.
+  late bool _chatByDefault = widget.initialSection == MobileHostSection.chat;
+
+  /// Another number starts the chat anew, where its memory says.
+  int _chat = 0;
 
   @override
   void initState() {
@@ -149,7 +154,8 @@ class _RuntimeWorkspacesScreenState
   void didUpdateWidget(RuntimeWorkspacesScreen oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.host.id != widget.host.id) {
-      _selected = MobileHostSection.workspaces;
+      _selected = MobileHostSection.chat;
+      _chatByDefault = true;
       _visited
         ..clear()
         ..add(_selected);
@@ -165,10 +171,43 @@ class _RuntimeWorkspacesScreenState
     }
     FocusManager.instance.primaryFocus?.unfocus();
     setState(() {
+      _chatByDefault = false;
       _selected = section;
       _visited.add(section);
     });
     _recordCurrentHost();
+  }
+
+  void _chatAvailable(bool available) {
+    if (!_chatByDefault) return;
+    setState(() {
+      _chatByDefault = false;
+      if (available) return;
+      _selected = MobileHostSection.workspaces;
+      _visited.add(_selected);
+    });
+    if (!available) _recordCurrentHost();
+  }
+
+  /// Leads to the conversation in which something waits. Chosen once more, the
+  /// section goes back from a conversation to the group.
+  void _selectChat(PairedHostProfile host, String? waiting) {
+    if (ModalRoute.of(context)?.isCurrent == false) return;
+    final memory = ref
+        .read(mobileManagementMemoriesProvider)
+        .of(host.id, mobileManagementIdentity(host))
+        .agent;
+    final again = _selected == MobileHostSection.chat;
+    if (waiting != null) {
+      memory
+        ..selectedId = waiting
+        ..selectedRoom = null;
+      setState(() => _chat++);
+    } else if (again && memory.selectedRoom == null) {
+      memory.selectedRoom = '';
+      setState(() => _chat++);
+    }
+    _select(MobileHostSection.chat);
   }
 
   void _swipe(int direction) {
@@ -180,12 +219,13 @@ class _RuntimeWorkspacesScreenState
 
   Widget _page(MobileHostSection section, PairedHostProfile host) =>
       switch (section) {
-        MobileHostSection.workspaces => _WorkspaceOverview(host: host),
-        MobileHostSection.agents => MobileAgentDashboardScreen(
-          hostId: host.id,
-          onFindExistingTab: () => _select(MobileHostSection.tabs),
+        MobileHostSection.chat => MobileManagementPage(
+          key: ValueKey(_chat),
+          host: host,
+          onAvailable: _chatAvailable,
         ),
-        MobileHostSection.tabs => MobileExistingTabsScreen(hostId: host.id),
+        MobileHostSection.workspaces => _WorkspaceOverview(host: host),
+        MobileHostSection.agents => MobileAgentDashboardScreen(hostId: host.id),
         MobileHostSection.quotas => AgentQuotasScreen(host: host),
       };
 
@@ -198,10 +238,14 @@ class _RuntimeWorkspacesScreenState
             ?.where((profile) => profile.id == widget.host.id)
             .firstOrNull ??
         widget.host;
+    final agents = ref.watch(mobileAgentAttentionCountProvider(host.id));
 
     return Scaffold(
       body: WorkspaceTabSwipeRegion(
-        canStart: () => MediaQuery.viewInsetsOf(context).bottom == 0,
+        // In the chat, a finger that moves sideways answers a message.
+        canStart: () =>
+            _selected != MobileHostSection.chat &&
+            MediaQuery.viewInsetsOf(context).bottom == 0,
         onSwitch: _swipe,
         child: DirectionalTabTransition(
           key: ValueKey(host.id),
@@ -216,25 +260,19 @@ class _RuntimeWorkspacesScreenState
       ),
       bottomNavigationBar: SafeArea(
         top: false,
-        child: Row(
-          children: [
-            Expanded(
-              child: _HostSectionBar(
-                selected: _selected,
-                attention: ref.watch(
-                  mobileAgentAttentionCountProvider(host.id),
-                ),
-                onSelected: _select,
-              ),
-            ),
-            MobileManagementEntrance(
-              hostId: host.id,
-              host: host,
-              showWorker: (place) => unawaited(
-                Navigator.of(context).push(mobileWorkerRoute(host.id, place)),
-              ),
-            ),
-          ],
+        child: MobileManagementEntrance.section(
+          host: host,
+          onSelect: (waiting) => _selectChat(host, waiting),
+          builder: (context, waiting, openChat) => _HostSectionBar(
+            selected: _selected,
+            counts: {
+              MobileHostSection.chat: waiting,
+              MobileHostSection.agents: agents,
+            },
+            onSelected: (section) => section == MobileHostSection.chat
+                ? openChat()
+                : _select(section),
+          ),
         ),
       ),
     );
@@ -564,8 +602,9 @@ class _WorkspaceOverviewState extends ConsumerState<_WorkspaceOverview> {
 class const _HostSectionBar({
   required final MobileHostSection selected,
 
-  /// Agents with a question or an unread result.
-  required final int attention,
+  /// What waits in a section, such as Agents with a question or an unread
+  /// result.
+  required final Map<MobileHostSection, int> counts,
   required final ValueChanged<MobileHostSection> onSelected,
 }) extends StatefulWidget {
   @override
@@ -655,10 +694,9 @@ class _HostSectionBarState extends State<_HostSectionBar> {
                             mainAxisSize: MainAxisSize.min,
                             children: [
                               Badge.count(
-                                count: widget.attention,
+                                count: widget.counts[section] ?? 0,
                                 isLabelVisible:
-                                    section == MobileHostSection.agents &&
-                                    widget.attention > 0,
+                                    (widget.counts[section] ?? 0) > 0,
                                 child: Icon(
                                   section.icon,
                                   size: AleraTokens.space20,

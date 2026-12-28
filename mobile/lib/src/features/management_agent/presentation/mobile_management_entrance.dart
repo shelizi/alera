@@ -13,27 +13,50 @@ import 'package:alera_mobile/src/features/runtime/infra/mobile_runtime_client.da
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-/// Leads to the management chat of a Host and counts what waits there.
+/// Leads to the management chat of a Host and counts what waits there. Beside
+/// a terminal it opens a sheet; the page of a Host has the chat as a section.
 class MobileManagementEntrance extends ConsumerStatefulWidget {
   const MobileManagementEntrance({
     super.key,
     required this.hostId,
-    required this.showWorker,
-    this.host,
+    required ValueChanged<MobileWorkerPlace> this.showWorker,
     this.bar = false,
     this.onOpenChanged,
-  });
+  }) : host = null,
+       builder = null,
+       onSelect = null;
+
+  /// The section of a Host, drawn by [builder] and always there.
+  MobileManagementEntrance.section({
+    super.key,
+    required PairedHostProfile this.host,
+    required Widget Function(
+      BuildContext context,
+      int count,
+      VoidCallback onTap,
+    )
+    this.builder,
+    required ValueChanged<String?> this.onSelect,
+  }) : hostId = host.id,
+       showWorker = null,
+       bar = false,
+       onOpenChanged = null;
   final String hostId;
 
-  /// The list of a Host knows it before it is loaded, and always shows the
-  /// button there. Elsewhere it shows only when the Host offers the chat.
+  /// Known before the paired Hosts are loaded. Without it the button shows
+  /// only when the Host offers the chat.
   final PairedHostProfile? host;
+  final Widget Function(BuildContext context, int count, VoidCallback onTap)?
+  builder;
+
+  /// Given the conversation in which something waits, if there is one.
+  final ValueChanged<String?>? onSelect;
 
   /// Draws a line of its own, for a page without one at the bottom.
   final bool bar;
 
   /// Goes to the tab of an Agent after the chat has closed.
-  final ValueChanged<MobileWorkerPlace> showWorker;
+  final ValueChanged<MobileWorkerPlace>? showWorker;
   final ValueChanged<bool>? onOpenChanged;
 
   @override
@@ -102,7 +125,7 @@ class _MobileManagementEntranceState
           final place = client == null
               ? null
               : await findMobileWorker(client, worker);
-          return place == null ? null : () => widget.showWorker(place);
+          return place == null ? null : () => widget.showWorker!(place);
         },
       );
     } finally {
@@ -146,12 +169,14 @@ class _MobileManagementEntranceState
           same();
           return managementJson(result);
         },
-        onTap: (target) => unawaited(_open(host, target)),
+        builder: widget.builder,
+        onTap: widget.onSelect ?? (target) => unawaited(_open(host, target)),
       ),
     );
   }
 
   Widget _frame(Widget? button) {
+    if (widget.builder != null) return button!;
     final sized = button == null
         ? const SizedBox.shrink()
         : SizedBox.square(dimension: AleraTokens.minTapTarget, child: button);

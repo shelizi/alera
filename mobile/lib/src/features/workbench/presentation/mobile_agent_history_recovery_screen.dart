@@ -9,7 +9,7 @@ import 'package:alera_mobile/src/features/runtime/domain/agent_profile_summary.d
 import 'package:alera_mobile/src/features/runtime/domain/runtime_client_surfaces.dart';
 import 'package:alera_mobile/src/features/workbench/application/workbench_providers.dart';
 import 'package:alera_mobile/src/features/workbench/application/mobile_history_resume_tracker.dart';
-import 'package:alera_mobile/src/features/workbench/presentation/mobile_existing_tabs_screen.dart';
+import 'package:alera_mobile/src/features/workbench/presentation/mobile_history_tab_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:logging/logging.dart';
@@ -235,10 +235,8 @@ class _MobileAgentHistoryRecoveryScreenState
     }
     await Navigator.of(context).push(
       MaterialPageRoute<void>(
-        builder: (_) => MobileExistingTabsScreen(
-          hostId: widget.hostId,
-          historyLocation: located,
-        ),
+        builder: (_) =>
+            MobileHistoryTabScreen(hostId: widget.hostId, location: located),
       ),
     );
     if (mounted) await _refresh();

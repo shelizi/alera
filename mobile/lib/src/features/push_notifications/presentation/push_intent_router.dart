@@ -1,12 +1,11 @@
 import 'dart:async';
 
 import 'package:alera_mobile/src/app/app_navigation.dart';
+import 'package:alera_mobile/src/app/navigation/last_opened_location.dart';
 import 'package:alera_mobile/src/features/accounts/application/cloud_accounts_controller.dart';
 import 'package:alera_mobile/src/features/hosts/application/paired_hosts_controller.dart';
-import 'package:alera_mobile/src/features/hosts/domain/paired_host_profile.dart';
 import 'package:alera_mobile/src/features/management_agent/application/mobile_management_memories.dart';
-import 'package:alera_mobile/src/features/management_agent/presentation/mobile_management_agent_sheet.dart';
-import 'package:alera_mobile/src/features/management_agent/presentation/mobile_worker_route.dart';
+import 'package:alera_mobile/src/features/management_agent/presentation/mobile_management_gate.dart';
 import 'package:alera_mobile/src/features/automations/presentation/automations_screen.dart';
 import 'package:alera_mobile/src/features/push_notifications/domain/push_navigation_intent.dart';
 import 'package:alera_mobile/src/features/runtime/application/host_connection_controller.dart';
@@ -44,17 +43,29 @@ Future<void> routePushIntent(WidgetRef ref, PushNavigationIntent intent) async {
     );
     return;
   }
+  final room = intent.eventKind == PushEventKind.roomNotice;
+  if (room) {
+    // Whatever conversation was read last, the notice is about the group.
+    ref
+            .read(mobileManagementMemoriesProvider)
+            .of(host.id, mobileManagementIdentity(host))
+            .agent
+            .selectedRoom =
+        '';
+  }
   unawaited(
     navigator.push<void>(
       MaterialPageRoute<void>(
-        builder: (_) => RuntimeWorkspacesScreen(host: host),
+        builder: (_) => RuntimeWorkspacesScreen(
+          host: host,
+          initialSection: room
+              ? MobileHostSection.chat
+              : MobileHostSection.workspaces,
+        ),
       ),
     ),
   );
-  if (intent.eventKind == PushEventKind.roomNotice) {
-    await _showGroupChat(ref, navigator, host);
-    return;
-  }
+  if (room) return;
   if (intent.workspaceId == null ||
       intent.eventKind == PushEventKind.terminalExit) {
     return;
@@ -96,32 +107,6 @@ Future<void> routePushIntent(WidgetRef ref, PushNavigationIntent intent) async {
   } on Object {
     _showMessage('Open the host to refresh this notification');
   }
-}
-
-Future<void> _showGroupChat(
-  WidgetRef ref,
-  NavigatorState navigator,
-  PairedHostProfile host,
-) {
-  final memory = ref
-      .read(mobileManagementMemoriesProvider)
-      .of(host.id, mobileManagementIdentity(host))
-      .agent;
-  memory.selectedRoom = '';
-  return showMobileManagementAgent(
-    navigator.context,
-    host,
-    memory,
-    openWorker: (worker) async {
-      final client = await ref.read(
-        hostConnectionControllerProvider(host.id).future,
-      );
-      final place = await findMobileWorker(client, worker);
-      return place == null
-          ? null
-          : () => unawaited(navigator.push(mobileWorkerRoute(host.id, place)));
-    },
-  );
 }
 
 void _showMessage(String message) {

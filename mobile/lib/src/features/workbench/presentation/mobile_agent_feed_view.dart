@@ -10,17 +10,24 @@ import 'package:alera_mobile/src/features/runtime/domain/mobile_agent_activity.d
 import 'package:alera_mobile/src/features/workbench/application/mobile_agent_activity_controller.dart';
 import 'package:alera_mobile/src/features/workbench/application/mobile_agent_feed.dart';
 import 'package:alera_mobile/src/features/workbench/application/mobile_search_index.dart';
+import 'package:alera_mobile/src/features/workbench/application/workbench_providers.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/agent_identity_icon.dart';
+import 'package:alera_mobile/src/features/workbench/presentation/mobile_existing_tab_actions.dart';
+import 'package:alera_mobile/src/features/workbench/presentation/mobile_existing_tab_row.dart';
+import 'package:alera_mobile/src/features/workbench/presentation/mobile_other_terminals.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-/// Every Agent of every project on one Host, one row each, whoever started it.
+/// Every Agent of every project on one Host, one row each, whoever started it,
+/// and below them the other terminals.
 class const MobileAgentFeedView({
   super.key,
   required final String hostId,
   required final String query,
   required final ValueChanged<MobileAgentFeedRow> onOpen,
   required final VoidCallback onShowDashboard,
+  required final MobileExistingTabActions actions,
+  required final Key otherTerminalsKey,
   required final Future<void> Function() onRefresh,
 }) extends ConsumerStatefulWidget {
   @override
@@ -62,8 +69,26 @@ class _MobileAgentFeedViewState extends ConsumerState<MobileAgentFeedView> {
     );
   }
 
+  void _act(MobileAgentFeedRow row, Object action) =>
+      unawaited(switch (action) {
+        MobileTabAction.openAgent => widget.actions.openAgentInWorktree(
+          row.workspace,
+          projectName: row.projectName,
+        ),
+        MobileTabAction.close => widget.actions.closeAgentTab(
+          workspace: row.workspace,
+          projectName: row.projectName,
+          tabId: row.tabId,
+          agent: row.presence,
+        ),
+        _ => _mark(action as MobileAgentActivityMark, [row]),
+      });
+
   @override
   Widget build(BuildContext context) {
+    final canOpenAgent = widget.actions.canOpenAgents(
+      ref.watch(workspaceClientProvider(widget.hostId)).value,
+    );
     final all =
         ref.watch(mobileAgentFeedRowsProvider(widget.hostId)) ??
         const <MobileAgentFeedRow>[];
@@ -158,39 +183,64 @@ class _MobileAgentFeedViewState extends ConsumerState<MobileAgentFeedView> {
         Expanded(
           child: RefreshIndicator(
             onRefresh: widget.onRefresh,
-            child: ListView.builder(
+            child: CustomScrollView(
               key: PageStorageKey((widget.hostId, 'agent-feed')),
-              padding: const EdgeInsets.only(bottom: AleraTokens.space24),
               physics: const AlwaysScrollableScrollPhysics(),
-              itemCount: items.isEmpty ? 1 : items.length,
-              itemBuilder: (context, index) => items.isEmpty
-                  ? AleraEmptyState(
-                      title: mobileText(
-                        context,
-                        all.isEmpty
-                            ? 'No Agent activity yet'
-                            : 'No matching agents',
-                      ),
-                      message: mobileText(
-                        context,
-                        all.isEmpty
-                            ? 'Open an agent terminal on the host.'
-                            : 'Change the filter or search.',
-                      ),
-                    )
-                  : switch (items[index]) {
-                      final MobileAgentFeedGroup group => _GroupHeader(
-                        group: group,
-                        count: rows.where((row) => row.group == group).length,
-                      ),
-                      final MobileAgentFeedRow row => _FeedRow(
-                        key: ValueKey(row.tabId),
-                        row: row,
-                        onOpen: () => widget.onOpen(row),
-                        onMark: (mark) => unawaited(_mark(mark, [row])),
-                      ),
-                      _ => const SizedBox.shrink(),
+              slivers: [
+                SliverList.builder(
+                  itemCount: items.isEmpty ? 1 : items.length,
+                  itemBuilder: (context, index) => items.isEmpty
+                      ? AleraEmptyState(
+                          title: mobileText(
+                            context,
+                            all.isEmpty
+                                ? 'No Agent activity yet'
+                                : 'No matching agents',
+                          ),
+                          message: mobileText(
+                            context,
+                            all.isEmpty
+                                ? 'Open an agent terminal on the host.'
+                                : 'Change the filter or search.',
+                          ),
+                        )
+                      : switch (items[index]) {
+                          final MobileAgentFeedGroup group => _GroupHeader(
+                            group: group,
+                            count: rows
+                                .where((row) => row.group == group)
+                                .length,
+                          ),
+                          final MobileAgentFeedRow row => _FeedRow(
+                            key: ValueKey(row.tabId),
+                            row: row,
+                            onOpen: () => widget.onOpen(row),
+                            canOpenAgent: canOpenAgent,
+                            onAction: widget.actions.changesTabs
+                                ? null
+                                : (action) => _act(row, action),
+                          ),
+                          _ => const SizedBox.shrink(),
+                        },
+                ),
+                // Only a finished turn can be unread.
+                if (!_unreadOnly)
+                  MobileOtherTerminals(
+                    key: widget.otherTerminalsKey,
+                    hostId: widget.hostId,
+                    query: widget.query,
+                    projectId: projectId,
+                    // An Agent found only by its branch or its tab is listed
+                    // with the others instead of nowhere.
+                    shown: {
+                      for (final row in terms.isEmpty ? all : rows) row.tabId,
                     },
+                    actions: widget.actions,
+                  ),
+                const SliverPadding(
+                  padding: EdgeInsets.only(bottom: AleraTokens.space24),
+                ),
+              ],
             ),
           ),
         ),
@@ -223,7 +273,10 @@ class const _FeedRow({
   super.key,
   required final MobileAgentFeedRow row,
   required final VoidCallback onOpen,
-  required final ValueChanged<MobileAgentActivityMark> onMark,
+  required final bool canOpenAgent,
+
+  /// Takes a [MobileAgentActivityMark] or a [MobileTabAction].
+  required final ValueChanged<Object>? onAction,
 }) extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
@@ -307,11 +360,13 @@ class const _FeedRow({
                 ],
               ),
             ),
-            if (row.entry != null)
-              PopupMenuButton<MobileAgentActivityMark>(
-                tooltip: mobileText(context, 'Agent actions'),
-                onSelected: onMark,
-                itemBuilder: (_) => [
+            PopupMenuButton<Object>(
+              key: ValueKey('agent-feed-row-actions-${row.tabId}'),
+              tooltip: mobileText(context, 'Agent actions'),
+              enabled: onAction != null,
+              onSelected: onAction,
+              itemBuilder: (_) => [
+                if (row.entry != null)
                   PopupMenuItem(
                     value: row.unread
                         ? MobileAgentActivityMark.read
@@ -320,15 +375,14 @@ class const _FeedRow({
                       row.unread ? 'Mark as read' : 'Mark as unread',
                     ),
                   ),
-                  if (row.clearable)
-                    const PopupMenuItem(
-                      value: MobileAgentActivityMark.clear,
-                      child: MobileText('Clear'),
-                    ),
-                ],
-              )
-            else
-              const SizedBox(width: AleraTokens.space12),
+                if (row.clearable)
+                  const PopupMenuItem(
+                    value: MobileAgentActivityMark.clear,
+                    child: MobileText('Clear'),
+                  ),
+                ...mobileTabActionItems(canOpenAgent: canOpenAgent),
+              ],
+            ),
           ],
         ),
       ),

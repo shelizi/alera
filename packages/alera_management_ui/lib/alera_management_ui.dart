@@ -117,6 +117,7 @@ class ManagementAttentionButton extends StatefulWidget {
     this.open = false,
     this.compact = false,
     this.connectionIdentity,
+    this.builder,
   });
   final Future<ManagementJson> Function() load;
   final void Function(String? target) onTap;
@@ -124,6 +125,10 @@ class ManagementAttentionButton extends StatefulWidget {
   final bool open;
   final bool compact;
   final Object? connectionIdentity;
+
+  /// Draws something else than the button, such as a tab of the app.
+  final Widget Function(BuildContext context, int count, VoidCallback onTap)?
+  builder;
   @override
   State<ManagementAttentionButton> createState() =>
       _ManagementAttentionButtonState();
@@ -225,6 +230,7 @@ class _ManagementAttentionButtonState extends State<ManagementAttentionButton>
       widget.onTap(target);
     }
 
+    if (widget.builder case final builder?) return builder(context, count, tap);
     return widget.compact
         ? Tooltip(
             message: managementText(
@@ -486,6 +492,7 @@ class ManagementAgentPanel extends StatefulWidget {
     this.navigationTarget,
     this.onlySessionId,
     this.page = false,
+    this.leading,
     this.onChoose,
     this.sessionsElsewhere = const {},
     this.onShowElsewhere,
@@ -514,6 +521,10 @@ class ManagementAgentPanel extends StatefulWidget {
 
   /// Fills a page, so it neither floats nor can be collapsed.
   final bool page;
+
+  /// Starts the row at the top of a page that has no bar of its own, such as
+  /// the way back.
+  final Widget? leading;
 
   /// Opens another conversation, or the group chat for null, in place of this
   /// panel. With it, a page of one conversation has the list of all of them.
@@ -554,7 +565,7 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
   /// conversation and the messages get the height.
   bool get _sheet =>
       _mobile &&
-      widget.onToggleSize != null &&
+      (widget.onToggleSize != null || widget.leading != null) &&
       MediaQuery.sizeOf(context).width < _twoPaneWidth;
   bool get _canControl =>
       widget.connected &&
@@ -3122,6 +3133,7 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
         ),
         child: Row(
           children: [
+            if (_sheet) ?widget.leading,
             Expanded(
               child: TextButton.icon(
                 key: const Key('management-session-selector'),
@@ -5296,6 +5308,7 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
                 padding: const EdgeInsets.only(left: 10, right: 2, top: 4),
                 child: Row(
                   children: [
+                    ?widget.leading,
                     Icon(
                       _mobile ? Icons.support_agent : Icons.smart_toy_outlined,
                       size: 18,

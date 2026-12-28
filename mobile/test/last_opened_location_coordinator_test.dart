@@ -97,6 +97,18 @@ void main() {
     );
   });
 
+  test('a place kept in the former Tabs section leads to the Agents', () {
+    expect(
+      LastOpenedLocation.tryFromJson(const {
+        'version': LastOpenedLocation.schemaVersion,
+        'hostId': 'host-1',
+        'runtimeId': 'runtime-1',
+        'section': 'tabs',
+      })!.section,
+      MobileHostSection.agents,
+    );
+  });
+
   test('SharedPreferencesLastOpenedLocationStore round-trips and handles corrupt data', () async {
     SharedPreferencesAsyncPlatform.instance =
         InMemorySharedPreferencesAsync.empty();
@@ -108,7 +120,7 @@ void main() {
     const location = LastOpenedLocation(
       hostId: 'host-1',
       runtimeId: 'runtime-1',
-      section: MobileHostSection.tabs,
+      section: MobileHostSection.chat,
       workspaceId: 'ws-1',
       tabId: 'tab-1',
     );

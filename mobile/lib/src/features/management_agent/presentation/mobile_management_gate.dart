@@ -56,6 +56,9 @@ typedef MobileManagementScope = ({
   Stream<String?>? roomChanges,
   bool checking,
 
+  /// Whether the Host said that it has no such chat or denies this phone.
+  bool refused,
+
   /// Explains a missing [access].
   String message,
   VoidCallback refresh,
@@ -359,6 +362,7 @@ class MobileManagementGateState extends ConsumerState<MobileManagementGate>
           ? _roomChanges.stream
           : null,
       checking: _checking,
+      refused: _unsupported || _denied,
       message: _unsupported
           ? widget.unsupportedMessage
           : _denied

@@ -7,6 +7,7 @@ import 'package:alera_mobile/src/features/hosts/application/host_providers.dart'
 import 'package:alera_mobile/src/features/hosts/domain/paired_host_profile.dart';
 import 'package:alera_mobile/src/features/management_agent/presentation/mobile_management_gate.dart';
 import 'package:alera_mobile/src/features/management_agent/presentation/mobile_management_agent_sheet.dart';
+import 'package:alera_mobile/src/features/management_agent/presentation/mobile_management_page.dart';
 import 'package:alera_mobile/src/features/push_notifications/domain/push_navigation_intent.dart';
 import 'package:alera_mobile/src/features/push_notifications/presentation/push_intent_router.dart';
 import 'package:alera_mobile/src/features/runtime/application/host_connection_controller.dart';
@@ -53,7 +54,7 @@ WorkspaceSummary workspace(String id) => WorkspaceSummary(
 class ChatHost implements MobileRuntimeClient {
   ChatHost({this.offers = true, this.waiting = 0});
   final bool offers;
-  final int waiting;
+  int waiting;
   final asked = <String>[];
   List<WorkspaceTabSummary> tabs = [
     fakeTab(id: 'a', title: 'Codex'),
@@ -579,7 +580,8 @@ void main() {
     unawaited(routePushIntent(appRef, kept));
     await settle(tester);
     expect(find.byType(WorkspaceTabsScreen), findsNothing);
-    expect(find.byType(MobileManagementAgentSheet), findsOneWidget);
+    expect(find.byType(MobileManagementAgentSheet), findsNothing);
+    expect(find.byType(MobileManagementPage), findsOneWidget);
     expect(find.text('Done a'), findsOneWidget);
     await end(tester);
   });
