@@ -69,7 +69,7 @@ class ManagementRoomView extends StatefulWidget {
   final ManagementSessionMemory memory;
   final bool canControl;
 
-  /// Whether results can be accepted and workers stopped from here.
+  /// Whether this is the computer. A phone decides only what the Host offers.
   final bool canDecide;
   final bool touch;
 
@@ -133,6 +133,9 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
   /// Suggested before the last message was sent, so it is out of date.
   String? _oldSuggestion;
   bool _workerGone = false;
+
+  /// Written in this view. A Terminal it asks for opens here and nowhere else.
+  final _sentHere = <String>{};
   int _search = 0;
 
   /// The Host announces every change. This only catches up with what was
@@ -350,6 +353,7 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
     _offer();
     setState(() {});
     _offerLead();
+    _openAskedTerminal();
   }
 
   /// A Host may stop offering what is open.
@@ -520,6 +524,7 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
       attachments: _takesFiles ? _files.items : const [],
     );
     if (!sent) return;
+    if (_rooms.lastSent case final id?) _sentHere.add(id);
     _files.clear();
     _dropped = null;
     _recall.reset();
@@ -611,6 +616,17 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
     ];
   }
 
+  /// Work that waits to be accepted. Each leads to its card.
+  List<ManagementRoomReport> _reports() => [
+    for (final item in _rooms.reported)
+      if (_rooms.reportOf(item) case final message?)
+        (
+          item: item,
+          place: _place(item.projectId, item.workspaceName),
+          open: () => unawaited(_goTo(message)),
+        ),
+  ];
+
   /// A worker with what can be done with it, in the list and on the board.
   ManagementRoomWork _work(ManagementAssignment item) {
     final decide =
@@ -687,9 +703,32 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
     if (mounted) setState(() => _workerGone = !opened);
   }
 
+  /// Whoever went on to something else keeps the button instead.
+  void _openAskedTerminal() {
+    if (_sentHere.isEmpty || widget.openWorker == null) return;
+    final asked = _rooms.messages.reversed
+        .where(
+          (message) =>
+              message.terminal != null && _sentHere.contains(message.replyTo),
+        )
+        .firstOrNull;
+    if (asked == null) return;
+    _sentHere.remove(asked.replyTo);
+    final state = WidgetsBinding.instance.lifecycleState;
+    if (_draft.text.trim().isEmpty &&
+        _files.items.isEmpty &&
+        _panel == null &&
+        (widget.touch || _focus.hasFocus) &&
+        (state == null || state == AppLifecycleState.resumed) &&
+        (ModalRoute.of(context)?.isCurrent ?? true)) {
+      unawaited(_openWorker(asked.terminal!));
+    }
+  }
+
   ManagementRoomEntryActions _actions(
     ManagementRoomMessage message,
     bool newest,
+    bool report,
   ) {
     final control = widget.canControl;
     final worker = _rooms.worker(message.assignmentId);
@@ -714,7 +753,6 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
           ManagementRoomDelivery.answering,
           ManagementRoomDelivery.interrupted,
         }.contains(message.delivery);
-    final decide = control && widget.canDecide && newest;
     final outgoing = _rooms.isOutgoing(message);
     // Nothing can refer to what the Host does not have.
     final answers = control && !outgoing ? _replyTarget(message) : null;
@@ -765,16 +803,31 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
       openChat: stuck && chat != null && widget.onOpenChat != null
           ? () => widget.onOpenChat!(chat)
           : null,
-      openWorker: open(worker ?? told),
-      offersWorker: newest || _mine(message) && told != null,
-      accept: decide && state == ManagementAssignmentState.reported
+      openWorker: open(worker ?? told ?? message.terminal),
+      offersWorker:
+          newest || message.terminal != null || _mine(message) && told != null,
+      accept:
+          control &&
+              report &&
+              (widget.canDecide || _rooms.offers('accept')) &&
+              state == ManagementAssignmentState.reported
           ? () => unawaited(_rooms.accept(worker!))
           : null,
-      stop: decide && (state?.active ?? false)
+      stop:
+          control &&
+              newest &&
+              (widget.canDecide || _rooms.offers('stopWork')) &&
+              (state?.active ?? false)
           ? () => unawaited(_rooms.stop(worker!))
           : null,
       showProject: () => _rooms.open(message.projectId),
-      answer: control ? (choices) => _rooms.answer(message, choices) : null,
+      answer: control
+          ? (choices) async {
+              final sent = await _rooms.answer(message, choices);
+              if (sent) widget.memory.forgetRoomChoices(message.id);
+              return sent;
+            }
+          : null,
       showQuoted: switch (message.replyTo) {
         final id? when _rooms.message(id) != null || _rooms.showsRelations =>
           () => unawaited(_goTo(id)),
@@ -788,6 +841,7 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
     final theme = Theme.of(context);
     final messages = _rooms.messages;
     final busy = _busy(messages);
+    final reports = _reports();
     final panel = switch (_covered) {
       _Panel.board => ManagementRoomBoard(
         rooms: _rooms,
@@ -846,13 +900,37 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
             ],
           ),
         ),
-        if (busy.isNotEmpty)
+        if (busy.isNotEmpty || reports.isNotEmpty)
           ManagementRoomWorking(
             busy: busy,
+            reports: reports,
             touch: widget.touch,
             openBoard: _covered != _Panel.board && _rooms.offers('board')
                 ? () => _show(_Panel.board)
                 : null,
+          ),
+        if (_rooms.leftBehind case (:final name, :final closing))
+          Padding(
+            key: const Key('management-room-left-behind'),
+            padding: const EdgeInsets.only(left: 12),
+            child: Row(
+              children: [
+                Expanded(
+                  child: ManagementText(
+                    closing.unsure
+                        ? '{name} was closed. Git could not tell whether its worktree has uncommitted changes.'
+                        : '{name} was closed. Files with uncommitted changes in its worktree: {count}. They stay as they are.',
+                    values: {'name': name, 'count': closing.changes},
+                    style: theme.textTheme.bodySmall,
+                  ),
+                ),
+                IconButton(
+                  onPressed: _rooms.forgetLeftBehind,
+                  tooltip: managementText(context, 'Dismiss warning'),
+                  icon: const Icon(Icons.close, size: 16),
+                ),
+              ],
+            ),
           ),
         if (problem != null)
           Padding(
@@ -914,7 +992,7 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
   final _opened = <String>{};
 
   Widget _entry(ManagementRoomMessage message, ManagementRoomMessageLook look) {
-    final actions = _actions(message, look.newest);
+    final actions = _actions(message, look.newest, look.report);
     final folds = managementRoomFolds(message);
     // Whoever looks for it wants to read it.
     if (folds && look.marked) _opened.add(message.id);
@@ -946,7 +1024,20 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
           folded: folds && !open,
           onFold: folds ? toggle : null,
           worker: _rooms.worker(message.assignmentId),
+          lastReport: look.report,
+          accepting:
+              look.report && _rooms.isAccepting(message.assignmentId ?? ''),
+          notAccepted: look.report
+              ? _rooms.notAccepted(message.assignmentId ?? '')
+              : null,
           answers: _rooms.message(message.replyTo),
+          choices: switch (message.question) {
+            final asked? => widget.memory.roomChoices(
+              message.id,
+              asked.items.length,
+            ),
+            _ => null,
+          },
           projectName: _rooms.showsAll
               ? _rooms.ofProject(message.projectId)?.name
               : null,

@@ -285,7 +285,10 @@ impl ServerActor {
                     "interrupted": presence.interrupted,
                 })
             });
+            // It is idle, but no turn ended that anyone has to hear of.
+            let awaits_input = entry["awaitsInput"] == true;
             let finished = super::agent_activity_requests::finished_turn(&presence)
+                .filter(|_| !awaits_input)
                 .filter(|turn| {
                     previous.and_then(super::agent_activity_requests::finished_turn).as_ref()
                         != Some(turn)
@@ -297,8 +300,10 @@ impl ServerActor {
             if let Some(change) = presence_change {
                 presence_changes.push(change);
             }
-            self.queue_agent_push(handle, &agent_type, state, started_at, changed)
-                .await;
+            if !awaits_input {
+                self.queue_agent_push(handle, &agent_type, state, started_at, changed)
+                    .await;
+            }
             if let Ok(Some(dispatch)) = self
                 .runtime_store
                 .active_orchestration_dispatch_for_handle(handle)

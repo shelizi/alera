@@ -93,6 +93,13 @@ pub enum ServerCommand {
         lease: crate::management_agent::ManagementSearchLease,
         result: HostResult<Value>,
     },
+    /// Looks again whether the Agent of a held message can take it.
+    HeldAgentMessage {
+        client_id: u64,
+        request_id: i64,
+        payload: Value,
+        until: tokio::time::Instant,
+    },
     /// How much in the worktree of an Agent is not committed, or None when Git
     /// could not tell.
     AgentChangesCounted {
@@ -123,6 +130,13 @@ pub enum ServerCommand {
         session_id: String,
         generation: u64,
     },
+    ClaudeInterruptTick(String),
+    ClaudeInterruptRead {
+        event: AgentHookEvent,
+        instance: u64,
+        since: chrono::DateTime<chrono::Utc>,
+        interrupted: bool,
+    },
     VibeInterruptTick {
         session_id: String,
         instance_id: u64,
@@ -147,6 +161,8 @@ pub enum ServerCommand {
     RoomNotice(Box<super::room_notices::RoomNotice>),
     /// The changes of a report were stored after it. Names the project.
     RoomChangesFound(String),
+    /// Something about the files that messages name is different now.
+    RoomFilesFound,
     /// The usage records of conversations were read, by chat or Terminal.
     CachesRead(Vec<(String, super::agent_cache_reading::CacheSource)>),
     /// A worker said something before the end of its turn.

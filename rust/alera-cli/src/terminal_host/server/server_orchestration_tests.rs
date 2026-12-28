@@ -19,6 +19,7 @@ async fn run_stop_clears_persisted_run_without_in_memory_ticker() {
         .unwrap();
     let (inbox, _rx) = mpsc::unbounded_channel();
     let mut actor = ServerActor {
+        claude_interrupts: Default::default(),
         runtime_dir: dir.path().to_path_buf(),
         control_file_path: dir.path().join("runtime-host.json"),
         token: "token".to_string(),
@@ -124,6 +125,7 @@ async fn terminal_exit_fails_active_orchestration_dispatch() {
         .unwrap();
     let (inbox, _rx) = mpsc::unbounded_channel();
     let mut actor = ServerActor {
+        claude_interrupts: Default::default(),
         runtime_dir: dir.path().to_path_buf(),
         control_file_path: dir.path().join("runtime-host.json"),
         token: "token".to_string(),
@@ -251,6 +253,7 @@ async fn host_dispose_fails_active_orchestration_dispatch() {
     .unwrap();
     let (inbox, _rx) = mpsc::unbounded_channel();
     let mut actor = ServerActor {
+        claude_interrupts: Default::default(),
         runtime_dir: dir.path().to_path_buf(),
         control_file_path: dir.path().join("runtime-host.json"),
         token: "token".to_string(),
@@ -351,6 +354,7 @@ async fn coordinator_does_not_spawn_worker_tab_for_cli_only_client() {
     let (inbox, _rx) = mpsc::unbounded_channel();
     let (handle, _control_out_rx) = ClientHandle::test_channels();
     let mut actor = ServerActor {
+        claude_interrupts: Default::default(),
         runtime_dir: dir.path().to_path_buf(),
         control_file_path: dir.path().join("runtime-host.json"),
         token: "token".to_string(),

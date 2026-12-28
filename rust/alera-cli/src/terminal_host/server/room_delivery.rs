@@ -13,7 +13,7 @@ use super::{ServerActor, ServerCommand};
 use crate::management_actions::Outcome;
 use crate::terminal_host::session::NOT_TYPED;
 use alera_core::runtime::{
-    BotAssignment, BotAssignmentState, ManagementBots, RoomAnswer, RoomChat, RoomDelivery,
+    group_chat_title, BotAssignment, BotAssignmentState, ManagementBots, RoomAnswer, RoomChat, RoomDelivery,
     RoomMessage, RoomTargetKind,
 };
 use anyhow::{Context, Result};
@@ -27,6 +27,7 @@ const WATCH_EVERY: Duration = Duration::from_secs(1);
 const LOOK_AGAIN_AFTER: Duration = Duration::from_secs(30);
 const THREAD: usize = 6;
 const NEEDS_YOU: &str = "The Bot waits for your answer in its chat.";
+const OWN_TURN: &str = "A command runs on its own, so it is sent when the turn is done.";
 const BUSY_WORKER: &str = "Waits until the worker is free.";
 pub(super) const OPENING_WORKER: &str = "Waits until the reopened Agent says that it is ready.";
 pub(super) const PHONE_WRITES: &str = "Not sent yet: a phone uses this Terminal and has text there that was not sent. The message goes out when that text is sent or the phone leaves the Terminal.";
@@ -58,6 +59,8 @@ pub(super) struct RoomCourier {
     pub(super) lead: super::room_lead_presence::LeadPresence,
     pub(super) live: super::room_live_replies::LiveReplies,
     pub(super) begun: super::attachment_content::Begun,
+    pub(super) updates: super::room_updates::RoomUpdates,
+    pub(super) files: super::named_file_looks::FileLooks,
     timer: Option<tokio::task::JoinHandle<()>>,
 }
 
@@ -155,11 +158,16 @@ impl ServerActor {
                 // and decides itself what to do with them.
                 if !busy.contains(&target.id) {
                     let working = self.working_room_bot(&target.id).await?;
-                    let working = match working {
-                        Some((chat, _)) if self.needs_own_turn(&message, &chat).await? => None,
-                        working => working,
-                    };
                     if let Some((chat, generation)) = working {
+                        // It must not hold up what can be sent now.
+                        match self.meaning_of(&message, &chat) {
+                            Meaning::Words => {}
+                            Meaning::Unknown => continue,
+                            Meaning::Command => {
+                                self.explain_room_message(&message, OWN_TURN).await?;
+                                continue;
+                            }
+                        }
                         self.send_to_room_bot(&message, &chat, &generation).await?;
                         let now = store.room_message(&message.id).await?;
                         if now.is_some_and(|m| m.delivery == Some(RoomDelivery::Queued)) {
@@ -169,6 +177,7 @@ impl ServerActor {
                     }
                 }
                 if answering.contains(&target.id) {
+                    self.explain_wait(&message, &target.id).await?;
                     busy.insert(target.id);
                     continue;
                 }
@@ -255,10 +264,20 @@ impl ServerActor {
             }))
     }
 
-    /// The program takes only words while it works.
-    async fn needs_own_turn(&mut self, message: &RoomMessage, chat: &str) -> Result<bool> {
-        Ok(self.meaning_of(message, chat) != Meaning::Words
-            || !self.files_of(&message.id).await?.is_empty())
+    /// Says why a Bot that works does not get the message yet.
+    async fn explain_wait(&mut self, message: &RoomMessage, bot: &str) -> Result<()> {
+        let chats = self.runtime_store.room_chats().await?;
+        let chat = chats.iter().find(|chat| chat.project_id.is_none() && chat.bot_id == bot);
+        let Some(chat) = chat.map(|chat| chat.chat_id.as_str()) else {
+            return Ok(());
+        };
+        let live = self.management_agent.named_status(chat);
+        let why = if live.as_ref().is_some_and(waits_for_user) {
+            NEEDS_YOU
+        } else {
+            self.management_agent.takes_none(chat).unwrap_or_default()
+        };
+        self.explain_room_message(message, why).await
     }
 
     /// Whether an Agent may have said something for the group chat although
@@ -392,7 +411,7 @@ impl ServerActor {
         }
         let chat = uuid::Uuid::new_v4().to_string();
         // Its name tells it from the group chat itself in the list.
-        self.create_room_chat(bot, &chat, format!("{name} in Group Chat"))
+        self.create_room_chat(bot, &chat, group_chat_title(name))
             .await
             .map_err(|error| anyhow::anyhow!("{error}"))?;
         store.set_room_chat(bot, &chat).await?;
@@ -604,10 +623,23 @@ impl ServerActor {
     ) -> Result<()> {
         use RoomDelivery::{Failed, Queued, Sending};
         let store = self.runtime_store.clone();
-        let Some(item) = self.live_room_worker(assignment).await? else {
+        let Some(item) = store.bot_assignment(assignment).await? else {
             return self
                 .settle_room_message(message, Queued, Failed, "The worker is no longer there.")
                 .await;
+        };
+        let session = item.session_id.clone().unwrap_or_default();
+        let item = match self.bring_back_worker(item).await {
+            Ok(item) => item,
+            Err(_) if self.agent_presence.asks_the_user(&session) => {
+                return self.explain_room_message(message, ASKING_WORKER).await;
+            }
+            Err(error) => {
+                let error = error.to_string();
+                return self
+                    .settle_room_message(message, Queued, Failed, &error)
+                    .await;
+            }
         };
         let (Some(tab), Some(session)) = (&item.tab_id, &item.session_id) else {
             return Ok(());

@@ -1,0 +1,217 @@
+//! Reaches an Agent whose Terminal is not open yet, or was only just opened,
+//! without anybody looking at its tab. The Host starts the same tab into its own
+//! conversation and tells no client to show it. The message is held until the
+//! Agent takes one, and is then sent exactly once.
+use std::time::Duration;
+
+use alera_core::runtime::{BotAssignment, BotAssignmentState, WorkspaceTabRecord};
+use chrono::Utc;
+use serde_json::Value;
+use tokio::time::Instant;
+
+use crate::management_actions::TerminalInputMode;
+use crate::management_mcp::ExtraRequest;
+use crate::terminal_host::host_error::{HostError, HostResult};
+use crate::terminal_host::session::Session;
+
+use super::room_closing::{goes_on, OPEN_ELSEWHERE};
+use super::room_requests::stored;
+use super::terminal_spawn::spawns_on_create;
+use super::terminal_startup_commands::{provider_resume_id, terminal_session_id};
+use super::workspace_tab_requests::WorkspaceTabStoreHandler;
+use super::{ServerActor, ServerCommand};
+
+/// Below the shortest limit an Agent sets for a tool, 60 seconds.
+pub(super) const HOLD: Duration = Duration::from_secs(45);
+const LOOK_AGAIN: Duration = Duration::from_millis(300);
+const GONE: &str = "The worker is no longer there.";
+const NOT_READY: &str = "The Terminal of this Agent is open, but the Agent has not said yet that it takes a message. It may ask something there first, or report only after its first prompt. Nothing was sent.";
+
+pub(super) fn can_open_in_background(tab: &WorkspaceTabRecord) -> bool {
+    spawns_on_create(tab) && goes_on(tab)
+}
+
+/// The Terminal a request wants to give a whole message to.
+fn recipient(payload: &Value) -> Option<(String, String, String)> {
+    let request = ExtraRequest::parse(payload["tool"].as_str()?, &payload["arguments"]).ok()?;
+    match request {
+        ExtraRequest::AgentMessage {
+            workspace_id,
+            tab_id,
+            handle,
+            ..
+        } => Some((workspace_id, tab_id, handle)),
+        ExtraRequest::TerminalInput {
+            workspace_id,
+            tab_id,
+            handle,
+            mode: TerminalInputMode::Submit,
+            text,
+        } if !text.trim().is_empty() => Some((workspace_id, tab_id, handle)),
+        _ => None,
+    }
+}
+
+impl ServerActor {
+    fn is_terminal_running(&self, handle: &str) -> bool {
+        self.sessions.get(handle).is_some_and(Session::running)
+    }
+
+    /// Whether a Terminal had to be started. A tab that could not go on in its
+    /// own conversation is left alone.
+    pub(super) async fn open_agent_in_background(
+        &mut self,
+        tab: &WorkspaceTabRecord,
+    ) -> HostResult<bool> {
+        let handle = terminal_session_id(tab);
+        if self.is_terminal_running(&handle) || !can_open_in_background(tab) {
+            return Ok(false);
+        }
+        let store = self.runtime_store.clone();
+        let free = self
+            .mutation_queue
+            .permits_workspace_execution(&store, &tab.workspace_id, None)
+            .await;
+        if !free {
+            return Err(HostError::state("The worktree is being changed."));
+        }
+        let conversation = provider_resume_id(tab).map(|(_, id)| id);
+        let tabs = store.list_workspace_tabs(&tab.workspace_id).await;
+        let elsewhere = tabs.map_err(stored)?.iter().any(|other| {
+            other.id != tab.id
+                && conversation.is_some()
+                && provider_resume_id(other).map(|(_, id)| id) == conversation
+                && self.is_terminal_running(&terminal_session_id(other))
+        });
+        if elsewhere {
+            return Err(HostError::state(OPEN_ELSEWHERE));
+        }
+        self.ensure_spawn_on_create_terminal(tab).await?;
+        self.broadcast_workspace_tabs_changed(Some(&tab.workspace_id));
+        Ok(true)
+    }
+
+    /// The worker with the Terminal it can be reached in. After a restart of
+    /// Alera its tab holds the same conversation in another process.
+    pub(super) async fn bring_back_worker(
+        &mut self,
+        item: BotAssignment,
+    ) -> HostResult<BotAssignment> {
+        use BotAssignmentState as State;
+        if self.can_reach(&item) {
+            return Ok(item);
+        }
+        let gone = || HostError::state(GONE);
+        let (Some(tab), Some(session)) = (&item.tab_id, &item.session_id) else {
+            return Err(gone());
+        };
+        if !matches!(item.state, State::Reported | State::Stopped | State::Lost) {
+            return Err(gone());
+        }
+        let workspace = self.management_workspace_target(&item.workspace_id).await?;
+        let tab = WorkspaceTabStoreHandler::new(&self.runtime_store)
+            .find(tab)
+            .await?
+            .filter(|tab| {
+                can_open_in_background(tab)
+                    && tab.workspace_id == item.workspace_id
+                    && &terminal_session_id(tab) == session
+                    && workspace.instance_id == item.workspace_instance_id
+            })
+            .ok_or_else(gone)?;
+        self.open_agent_in_background(&tab).await?;
+        // The text would become the answer.
+        if self.agent_presence.asks_the_user(session) {
+            return Err(HostError::state(
+                "The Agent shows a question or an approval in its Terminal, which only the user answers. Nothing was sent.",
+            ));
+        }
+        let live = self.sessions.get(session).filter(|live| live.running());
+        let instance = live.map(Session::instance_id).ok_or_else(gone)?;
+        let store = self.runtime_store.clone();
+        store.drop_work_baseline(&item.id).await.map_err(stored)?;
+        let item = store
+            .reopen_bot_assignment(&item.id, session, instance, Utc::now())
+            .await
+            .map_err(stored)?;
+        self.notice_bot_work(&item.bot_id);
+        self.notice_room(Some(&item.project_id));
+        Ok(item)
+    }
+
+    /// Whether the Agent is on its way to taking a message by itself. False
+    /// also means that the request may go on and be refused with its reason.
+    async fn agent_message_waits(
+        &mut self,
+        (workspace, tab, handle): &(String, String, String),
+    ) -> HostResult<bool> {
+        if !self.is_terminal_running(handle) {
+            let tab = WorkspaceTabStoreHandler::new(&self.runtime_store)
+                .find(tab)
+                .await?
+                .filter(|tab| {
+                    &tab.workspace_id == workspace && &terminal_session_id(tab) == handle
+                });
+            return match tab {
+                Some(tab) => self.open_agent_in_background(&tab).await,
+                None => Ok(false),
+            };
+        }
+        if self.agent_presence.asks_the_user(handle) {
+            return Ok(false);
+        }
+        if self.agent_presence.get(handle).is_none() {
+            let session = self.sessions.get(handle);
+            return Ok(session.is_some_and(|live| live.agent_identity.resumed.is_some()));
+        }
+        Ok(!self.is_ready_again(handle) || self.is_being_typed_into(handle))
+    }
+
+    pub(super) async fn send_or_hold_agent_message(
+        &mut self,
+        client_id: u64,
+        request_id: i64,
+        payload: Value,
+        until: Instant,
+    ) {
+        // Whoever asked has gone, or its turn was stopped.
+        if self.require_auth(client_id).is_err() {
+            return;
+        }
+        let allowed = matches!(
+            (payload["generation"].as_str(), payload["capability"].as_str()),
+            (Some(generation), Some(token))
+                if self.management_agent.authorize_mcp(generation, token, true)
+        );
+        let waits = match recipient(&payload).filter(|_| allowed) {
+            Some(recipient) => self.agent_message_waits(&recipient).await,
+            None => Ok(false),
+        };
+        let result = match waits {
+            Ok(true) if Instant::now() < until => {
+                let inbox = self.inbox.clone();
+                tokio::spawn(async move {
+                    tokio::time::sleep(LOOK_AGAIN).await;
+                    let _ = inbox.send(ServerCommand::HeldAgentMessage {
+                        client_id,
+                        request_id,
+                        payload,
+                        until,
+                    });
+                });
+                return;
+            }
+            Ok(true) => Err(HostError::state(NOT_READY)),
+            Ok(false) => {
+                self.handle_management_mcp_request(client_id, "managementMcp.call", &payload)
+                    .await
+            }
+            Err(error) => Err(error),
+        };
+        self.finish_deferred_request(client_id, request_id, result);
+    }
+}
+
+#[cfg(test)]
+#[path = "background_agent_opening_tests.rs"]
+mod tests;

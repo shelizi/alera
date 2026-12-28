@@ -20,7 +20,7 @@ mod multiplexed;
 mod persistence;
 
 pub(crate) use connection_health::{HostConnectFailure, CONNECT_TIMEOUT, REQUEST_TIMEOUT};
-pub(crate) use multiplexed::{ConnectionEvent, SharedHostSession};
+pub(crate) use multiplexed::{ConnectionEvent, MultiplexError, SharedHostSession};
 #[cfg(test)]
 pub(crate) use multiplexed::HeartbeatConfig;
 

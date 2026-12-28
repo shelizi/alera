@@ -104,7 +104,13 @@ impl NativeManagementPanel {
                 }
             )));
         }
-        if let Some(error) = live["error"].as_str() {
+        let lines =
+            self.native_problem_lines(&field(&record, "provider"), &live["nativeProblem"]);
+        if !lines.is_empty() {
+            for line in lines {
+                chat = chat.child(div().px_3().text_xs().child(line));
+            }
+        } else if let Some(error) = live["error"].as_str() {
             chat = chat.child(div().px_3().text_xs().child(error.to_owned()));
         }
         if live["historyError"] == true {

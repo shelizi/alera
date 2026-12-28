@@ -28,7 +28,7 @@ pub(crate) fn explain(error: &anyhow::Error) -> String {
 
 /// The sentence the Host wrote for the caller. Errors of the database, of
 /// files and of other programs reach the same field, and stay inside.
-fn reason(message: &str) -> Option<String> {
+pub(crate) fn reason(message: &str) -> Option<String> {
     let message = message.trim();
     let (text, checked) = match message.strip_prefix("FormatException: ") {
         Some(text) => (text, true),

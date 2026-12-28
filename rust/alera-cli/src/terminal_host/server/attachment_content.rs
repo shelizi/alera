@@ -1,8 +1,10 @@
 //! The content of a file that came with a message. A phone gets no place of a
 //! file, so it names one by a reference that says nothing about the place.
 //! Only what a message or a conversation really holds can be read.
+use super::named_file_looks::FileLooks;
+use super::room_mentioned_files::Mentions;
 use super::room_requests::{parse, stored};
-use super::ServerActor;
+use super::{ServerActor, ServerCommand};
 use crate::terminal_host::host_error::{HostError, HostResult};
 use alera_core::runtime::{RoomAttachment, RuntimeStore};
 use base64::Engine as _;
@@ -15,6 +17,7 @@ use std::future::Future;
 use std::io::{ErrorKind, Read, Seek, SeekFrom};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime};
+use tokio::sync::mpsc::UnboundedSender;
 
 /// With base64 below the 1 MiB that one message of the relay may have.
 const PART: u64 = 512 * 1024;
@@ -139,11 +142,23 @@ async fn recorded(
     store: &RuntimeStore,
     request: &Request,
     live: Vec<Value>,
+    looks: &FileLooks,
+    inbox: &UnboundedSender<ServerCommand>,
 ) -> HostResult<RoomAttachment> {
+    let key = store.attachment_reference_key().await.map_err(stored)?;
     let (scope, files) = match (&request.message_id, &request.management_session_id) {
         (Some(message), None) => {
             let mut found = store.room_attachments(&[message]).await.map_err(stored)?;
-            (message, found.remove(message.as_str()).unwrap_or_default())
+            let mut files = found.remove(message.as_str()).unwrap_or_default();
+            let wanted = |path: &str| reference(&key, message, path) == request.reference;
+            if !files.iter().any(|file| wanted(&file.path)) {
+                let named = store.room_messages_named(&[message]).await;
+                if let Some(named) = named.map_err(stored)?.remove(message.as_str()) {
+                    let all = Mentions::new(store, looks).await?;
+                    files.extend(all.readable_in(&named, wanted, inbox).await);
+                }
+            }
+            (message, files)
         }
         (None, Some(session)) => {
             let saved = store.management_history_attachments(session).await;
@@ -157,7 +172,6 @@ async fn recorded(
         }
         _ => return Err(HostError::format("Name one message or one conversation.")),
     };
-    let key = store.attachment_reference_key().await.map_err(stored)?;
     files
         .into_iter()
         .find(|file| reference(&key, scope, &file.path) == request.reference)
@@ -183,14 +197,14 @@ impl ServerActor {
         let live = request.management_session_id.as_deref();
         let live = live.map_or_else(Vec::new, |id| self.management_agent.live_attachments(id));
         let (store, begun) = (self.runtime_store.clone(), self.rooms.begun.clone());
+        let (looks, inbox) = (self.rooms.files.clone(), self.inbox.clone());
         Ok(async move {
-            let file = recorded(&store, &request, live).await?;
-            let read =
-                tokio::task::spawn_blocking(move || read_part(&file, &begun, client_id, &request));
-            tokio::time::timeout(DEADLINE, read)
+            let file = recorded(&store, &request, live, &looks, &inbox).await?;
+            let path = std::path::PathBuf::from(&file.path);
+            let read = move || read_part(&file, &begun, client_id, &request);
+            looks
+                .read(&path, DEADLINE, read)
                 .await
-                .ok()
-                .and_then(Result::ok)
                 .unwrap_or(Err(UNREADABLE))
                 .map_err(HostError::state)
         })

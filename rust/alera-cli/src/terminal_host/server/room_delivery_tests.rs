@@ -691,3 +691,62 @@ async fn an_agent_gets_messages_while_it_works() {
     assert_eq!(told[2]["message"], next["id"]);
     assert_ne!(told[2]["turnId"], told[0]["turnId"]);
 }
+
+#[tokio::test]
+async fn a_command_waits_for_its_own_turn_and_holds_up_nothing() {
+    let mut fixture = room().await;
+    let agents = &fixture.actor.management_agent;
+    agents.test_connect_native(&fixture.generation);
+    agents.test_commands(&fixture.generation, &["compact"]);
+    let bot = json!({"target":{"kind":"bot","id":fixture.bot}});
+    let mut sent = Vec::new();
+    for text in ["Do the work", "/compact", "And then?"] {
+        sent.push(post(&mut fixture, text, bot.clone()).await.unwrap());
+    }
+    let now = [
+        state(&fixture, &sent[0]).await,
+        state(&fixture, &sent[1]).await,
+        state(&fixture, &sent[2]).await,
+    ];
+    use RoomDelivery::{Answering, Queued};
+    assert_eq!(now, [Some(Answering), Some(Queued), Some(Answering)]);
+    let page = call(&mut fixture, "roomMessages", json!({})).await.unwrap();
+    let why = page["messages"][1]["problem"].as_str().unwrap();
+    assert!(why.starts_with("A command runs on its own"), "{why}");
+}
+
+#[tokio::test]
+async fn an_agent_that_takes_nothing_while_it_works_says_so() {
+    let mut fixture = room().await;
+    let bot = json!({"target":{"kind":"bot","id":fixture.bot}});
+    post(&mut fixture, "Do the work", bot.clone()).await.unwrap();
+    let next = post(&mut fixture, "And then?", bot).await.unwrap();
+    assert_eq!(state(&fixture, &next).await, Some(RoomDelivery::Queued));
+    let page = call(&mut fixture, "roomMessages", json!({})).await.unwrap();
+    let why = page["messages"][1]["problem"].as_str().unwrap();
+    assert!(why.starts_with("This Agent takes no message while it works"), "{why}");
+}
+
+#[tokio::test]
+async fn a_chat_of_a_bot_takes_what_the_user_writes_while_it_works() {
+    let mut fixture = room().await;
+    let bot = json!({"target":{"kind":"bot","id":fixture.bot}});
+    post(&mut fixture, "Do the work", bot).await.unwrap();
+    let request = json!({"managementSessionId":fixture.chat,"generation":fixture.generation,
+        "text":"Also this","meanwhile":true});
+    assert!(call(&mut fixture, "prompt", request.clone()).await.is_err());
+    let agents = &fixture.actor.management_agent;
+    agents.test_connect_native(&fixture.generation);
+    assert_eq!(agents.named_status(&fixture.chat).unwrap()["takesMore"], true);
+    let told = call(&mut fixture, "prompt", request).await.unwrap();
+    assert_eq!(told["accepted"], true);
+    let agents = &fixture.actor.management_agent;
+    let live = agents.named_status(&fixture.chat).unwrap();
+    assert_eq!(live["unread"][0]["text"], "Also this");
+    assert_eq!(live["unread"][0]["id"], told["waitingId"]);
+    agents.test_join(&fixture.generation);
+    assert_eq!(agents.named_status(&fixture.chat).unwrap()["unread"], json!([]));
+    let read = prompts(&fixture).pop().unwrap();
+    assert_eq!((&read["text"], &read["joined"]), (&json!("Also this"), &json!(true)));
+    assert!(read["origin"].is_null() && read["message"].is_null());
+}

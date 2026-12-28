@@ -2740,8 +2740,8 @@ fn host_error(error: anyhow::Error) -> String {
         "Requested Workbench window is not connected." => {
             "Alera Workbench window is not connected (ui_not_connected); retry after the window reconnects."
         }
-        "No unique Workbench window is connected. Specify windowId." => {
-            "Alera has no unique registered Workbench window (ui_window_required); open a Workbench or specify windowId."
+        "No Workbench window is connected." => {
+            "No Alera window is open on the computer (ui_window_required)."
         }
         "Workbench UI command could not be delivered." => {
             "Alera could not deliver the UI command (ui_delivery_failed); verify the window connection."
@@ -3162,7 +3162,7 @@ mod tests {
                 "ui_not_connected",
             ),
             (
-                "No unique Workbench window is connected. Specify windowId.",
+                "No Workbench window is connected.",
                 "ui_window_required",
             ),
             (

@@ -1,7 +1,7 @@
 use super::bot_worker_tracking_tests::working;
-use super::room_delivery_tests::{call, post, room};
+use super::room_delivery_tests::{add_phone, call, from_phone, let_phone, post, room};
 use alera_core::runtime::{
-    BotAssignmentAccepter, BotAssignmentEvent, NewBotAssignment, NewRoomMessage, Project, ProjectKind, USER_ASSIGNMENTS,
+    BotAssignmentAccepter, BotAssignmentEvent, ManagementMobileAccess, NewBotAssignment, NewRoomMessage, Project, ProjectKind, USER_ASSIGNMENTS,
 };
 use chrono::Utc;
 use serde_json::{json, Value};
@@ -134,4 +134,51 @@ async fn the_board_shows_all_work_with_the_newest_change_first() {
     let other = json!({"projectId":"other"});
     let board = call(&mut fixture, "roomBoard", other).await.unwrap();
     assert!(ids(&board).is_empty());
+}
+
+/// Prints how much is sent, for comparing with the whole answers.
+#[tokio::test]
+async fn an_app_that_goes_on_reads_only_what_changed() {
+    let mut fixture = room().await;
+    add_phone(&mut fixture).await;
+    let_phone(&fixture, ManagementMobileAccess::Control).await;
+    let words = "It moves the check of the token before the request. ".repeat(8);
+    for n in 0..70 {
+        let note = json!({"messageId":uuid::Uuid::new_v4().to_string(),"projectId":"project",
+            "text":format!("{n} {words}"),"note":true});
+        call(&mut fixture, "postRoomMessage", note).await.unwrap();
+    }
+    let size = |value: &Value| value.to_string().len();
+    for phone in [false, true] {
+        let mut ask = async |method: &str, have: Option<&str>| {
+            let payload = have.map_or(json!({}), |have| json!({"have":have}));
+            match phone {
+                false => call(&mut fixture, method, payload).await.unwrap(),
+                true => from_phone(&mut fixture, method, payload).await.unwrap(),
+            }
+        };
+        for method in ["rooms", "roomMessages"] {
+            let whole = ask(method, None).await;
+            assert!(whole.get("version").is_none());
+            let first = ask(method, Some("")).await;
+            let version = first["version"].as_str().unwrap().to_owned();
+            let same = ask(method, Some(&version)).await;
+            assert_eq!(same, json!({"version":version,"base":version}), "{method}");
+            println!("{method} phone={phone}: {} whole, {} unchanged", size(&whole), size(&same));
+        }
+    }
+    let have = call(&mut fixture, "roomMessages", json!({"have":""})).await.unwrap();
+    let whole = size(&have);
+    let have = have["version"].clone();
+    let note = json!({"messageId":uuid::Uuid::new_v4().to_string(),"projectId":"project",
+        "text":format!("new {words}"),"note":true});
+    call(&mut fixture, "postRoomMessage", note).await.unwrap();
+    let next = call(&mut fixture, "roomMessages", json!({"have":have})).await.unwrap();
+    let messages = &next["change"]["keys"]["messages"];
+    assert_eq!(messages["items"].as_array().unwrap().len(), 1);
+    assert_eq!(messages["order"].as_array().unwrap().len(), 60);
+    println!("one new message: {whole} whole, {} changed", size(&next));
+    // Only reading the chat knows about versions.
+    let refused = call(&mut fixture, "roomBoard", json!({"have":""})).await;
+    assert!(refused.is_err());
 }

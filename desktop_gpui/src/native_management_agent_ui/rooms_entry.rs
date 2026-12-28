@@ -1,6 +1,7 @@
 //! How one message of the group chat looks. Everything about it lies in its
 //! card: the heading, the words, the files, and then what became of it.
 use super::{
+    rooms_close_question::{asks_to_close, close_question},
     center_tabs::BotChatEvent, markdown_view::markdown_blocks, rooms_kinds::EntryKind,
     rooms_undo::taken_back_label,
     rooms_view::{event_tint, first_line, LINK}, selectable_text::selectable,
@@ -33,7 +34,7 @@ impl NativeManagementPanel {
             let Some((workspace, tab)) = open.clone() else {
                 return line;
             };
-            let label = self.t("Open Agent");
+            let label = self.t(super::rooms_view::link_label(message));
             line.cursor_pointer()
                 .hover(|style| style.text_color(rgb(TEXT)))
                 .tooltip(move |window, cx| {
@@ -50,7 +51,7 @@ impl NativeManagementPanel {
         let kind = EntryKind::of(message);
         let tint = match message.event {
             None => kind.tint().unwrap_or(MUTED),
-            event => event_tint(event),
+            _ => event_tint(self.rooms.page.happened(message).and_then(|(_, state)| state)),
         };
         let when = local_time(message.created_at.as_deref()).unwrap_or_default();
         let muted = || div().min_w_0().text_xs().text_color(rgb(MUTED));
@@ -79,7 +80,7 @@ impl NativeManagementPanel {
         let progress = kind == EntryKind::Progress;
         let label = match progress {
             true => Some("Progress, Not the Result"),
-            false => message.event_label(),
+            false => self.rooms.page.happened(message).map(|(label, _)| label),
         };
         let label = label.map(|label| {
             let label = muted().text_color(rgb(tint)).child(self.t(label));
@@ -148,7 +149,7 @@ impl NativeManagementPanel {
                 .border_l_2()
                 .border_color(rgb(BORDER_ACTIVE))
                 .truncate()
-                .child(format!("{author}: {}", first_line(&text)));
+                .child(format!("{author}: {}", first_line(&close_question(self.locale, &text))));
             let source = message.reply_to.clone().filter(|id| {
                 self.rooms.page.message(id).is_some() || self.shows_relations()
             });
@@ -182,7 +183,7 @@ impl NativeManagementPanel {
         // The start only repeats the title above.
         let started = message.event == Some(AssignmentState::Running) && worker.is_some();
         let key = format!("room-{}", message.id);
-        let files = self.sent_files(&self.rooms.files, &key, &message.attachments, cx);
+        let files = self.sent_files(&self.rooms.files, &key, &message.files(), cx);
         // The words of the question are in its card.
         if let Some(asked) = &message.question {
             entry = entry.child(self.room_question(message, asked, cx));
@@ -236,6 +237,10 @@ impl NativeManagementPanel {
                     .children(taken_back)
                     .children(actions),
             );
+        }
+        if let Some(reason) = self.not_accepted(message) {
+            let reason = div().text_xs().text_color(rgb(AGENT_BLOCKED)).child(self.t(reason));
+            entry = entry.child(reason.pl(px(20.)));
         }
         column(self.with_menu(message, entry, cx)).into_any_element()
     }
@@ -363,7 +368,11 @@ impl NativeManagementPanel {
     /// What the Host writes itself is written here again in the own language.
     fn said(&self, message: &RoomMessage) -> String {
         let Some((used, limit)) = message.wakes else {
-            return message.text.clone();
+            let asked = message.quote.as_ref().filter(|_| message.mine());
+            return match asked.is_some_and(|(_, text)| asks_to_close(text)) {
+                true => self.t(&message.text),
+                false => message.text.clone(),
+            };
         };
         let text = if used < limit {
             "{name} has used {used} of {limit} automatic turns for today. When they are used up, reports of its Agents wait until tomorrow or until you raise the limit in the settings of the group chat."

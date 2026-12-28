@@ -237,9 +237,40 @@ void main() {
       ..refuseOptions = true;
     await tap(tester, find.byKey(pill));
     expect(
-      find.text('The models could not be loaded. Try again.'),
+      find.text('The models could not be loaded. Alera tries again by itself.'),
       findsOneWidget,
     );
+    await close(tester);
+  });
+
+  testWidgets('models of an Agent without an account come after signing in', (
+    tester,
+  ) async {
+    final rooms = withLead();
+    final known = rooms.options.remove('claude')!;
+    rooms
+      ..leadSettings!['signedOut'] = true
+      ..signedOut = true;
+    await open(tester, rooms);
+    Finder inPill(String text) =>
+        find.descendant(of: find.byKey(pill), matching: find.text(text));
+    expect(inPill('Not Signed In'), findsOneWidget);
+    // What the Agent named meanwhile is not shown as if it were right.
+    expect(inPill('Opus'), findsNothing);
+    await tap(tester, find.byKey(pill));
+    expect(find.textContaining('Claude Code is not signed in'), findsOneWidget);
+    rooms
+      ..leadSettings!['signedOut'] = false
+      ..signedOut = false
+      ..options['claude'] = known;
+    await tester.pump(const Duration(seconds: 10));
+    await settle(tester);
+    expect(find.text('Haiku'), findsOneWidget);
+    expect(rooms.chosen, isEmpty);
+    // It worked, so nobody asks any more.
+    final asked = rooms.asked.length;
+    await tester.pump(const Duration(minutes: 2));
+    expect(rooms.asked, hasLength(asked));
     await close(tester);
   });
 

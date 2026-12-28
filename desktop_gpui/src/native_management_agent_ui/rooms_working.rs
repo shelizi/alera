@@ -237,10 +237,11 @@ impl NativeManagementPanel {
 
     /// Everyone who works, above the composer, so a silent Agent does not look
     /// like one that got nothing. One line until it is opened, however many
-    /// there are. Only the button of a row leaves the chat.
+    /// there are. What waits to be accepted follows, and keeps the line there
+    /// when nobody works. Only the button of a row leaves the chat.
     pub(super) fn room_working(&self, cx: &mut Context<Self>) -> Option<gpui::Div> {
-        let busy = self.room_busy();
-        if busy.is_empty() {
+        let (busy, reports) = (self.room_busy(), self.room_reports());
+        if busy.is_empty() && reports.is_empty() {
             return None;
         }
         let open = self.rooms.working_open;
@@ -251,10 +252,18 @@ impl NativeManagementPanel {
                 .id("management-room-working-list")
                 .max_h(px(200.))
                 .overflow_y_scroll()
+                .children((!busy.is_empty() && !reports.is_empty()).then(|| self.list_heading("Working")))
                 .children(rows.collect::<Vec<_>>())
+                .children((!reports.is_empty()).then(|| self.list_heading("Not Accepted Yet")))
+                .children(reports.iter().map(|one| self.report_row(one, cx)).collect::<Vec<_>>())
         });
         let (mut text, mut marks) = (String::new(), Vec::new());
-        for (part, color) in self.working_summary(&busy) {
+        let waiting = (!reports.is_empty()).then(|| {
+            let count = reports.len().to_string();
+            (self.tf("{count} Not Accepted Yet", &[("count", &count)]), AGENT_DONE)
+        });
+        let summary = self.working_summary(&busy).into_iter().chain(waiting);
+        for (part, color) in summary {
             if !text.is_empty() {
                 text.push_str(" · ");
             }
@@ -283,7 +292,10 @@ impl NativeManagementPanel {
             .text_color(rgb(MUTED))
             .cursor_pointer()
             .hover(|style| style.bg(rgb(ELEVATED)))
-            .child(self.busy_sign(waits))
+            .child(match busy.is_empty() {
+                true => icon(UiIcon::Checks, 14., AGENT_DONE).flex_shrink_0().into_any_element(),
+                false => self.busy_sign(waits),
+            })
             .child(
                 div()
                     .min_w_0()
@@ -319,7 +331,7 @@ impl NativeManagementPanel {
             .children(board.map(|board| board.flex_shrink_0()));
         Some(column(
             self.motion
-                .ground(waits)
+                .ground(waits, busy.is_empty())
                 .w_full()
                 .min_w_0()
                 .px(px(6.))

@@ -2053,4 +2053,174 @@ const managementStrings = <String, List<String>>{
         '{name} 今天的 {limit} 次自动通知已用完。Agent 的新汇报会等到明天，或等你在群聊设置中调高上限。',
         '{name} は本日の自動通知 {limit} 回をすべて使いました。Agent の新しい報告は翌日まで、またはグループチャットの設定で上限を上げるまで待ちます。',
       ],
+  'Close {name} "{title}"?': [
+    '要關閉 {name}「{title}」嗎？',
+    '要关闭 {name}“{title}”吗？',
+    '{name}「{title}」を閉じますか？',
+  ],
+  'It is still working.': ['它還在工作。', '它还在工作。', 'まだ作業中です。'],
+  'It waits for an answer in its Terminal.': [
+    '它正在終端機等待回答。',
+    '它正在终端等待回答。',
+    'ターミナルで回答を待っています。',
+  ],
+  'Its worktree has {count} changes that are not committed.': [
+    '它的工作樹有 {count} 項修改還沒提交。',
+    '它的工作树有 {count} 项修改还没提交。',
+    'ワークツリーに未コミットの変更が {count} 件あります。',
+  ],
+  'Git could not tell whether its worktree has open changes.': [
+    'Git 無法判斷它的工作樹是否還有未提交的修改。',
+    'Git 无法判断它的工作树是否还有未提交的修改。',
+    'ワークツリーに未コミットの変更があるか Git で確認できませんでした。',
+  ],
+  'Keep': ['保留', '保留', '閉じない'],
+  'Ends the Agent and closes its tab. Files and the conversation stay.': [
+    '結束這個 Agent 並關閉它的分頁，檔案和對話都會保留。',
+    '结束这个 Agent 并关闭它的标签页，文件和对话都会保留。',
+    'Agent を終了してタブを閉じます。ファイルと会話は残ります。',
+  ],
+  'Nothing changes.': ['不做任何變更。', '不做任何更改。', '何も変わりません。'],
+  'This Agent has already ended, so nothing was closed.': [
+    '這個 Agent 已經結束，沒有關閉任何東西。',
+    '这个 Agent 已经结束，没有关闭任何东西。',
+    'この Agent はすでに終了しているため、何も閉じませんでした。',
+  ],
+  'This Agent has started other work since it was asked about, so it was not closed.':
+      [
+        '詢問之後這個 Agent 又開始了別的工作，所以沒有關閉。',
+        '询问之后这个 Agent 又开始了别的工作，所以没有关闭。',
+        '確認した後にこの Agent が別の作業を始めたため、閉じませんでした。',
+      ],
+  'This Terminal was moved from another worktree. Close its tab instead.': [
+    '這個終端機是從別的工作樹移過來的，請改為關閉它的分頁。',
+    '这个终端是从别的工作树移过来的，请改为关闭它的标签页。',
+    'このターミナルは別のワークツリーから移動されています。代わりにタブを閉じてください。',
+  ],
+  'The worktree is being changed.': [
+    '這個工作樹正在變更中，請稍後再試。',
+    '这个工作树正在更改中，请稍后再试。',
+    'ワークツリーは変更中です。後でもう一度お試しください。',
+  ],
+  'The question is no longer open': [
+    '這個問題已經結束。',
+    '这个问题已经结束。',
+    'この質問はすでに終了しています。',
+  ],
+  'An Agent can only be closed on the computer.': [
+    'Host 版本較舊，只能在電腦上關閉 Agent。',
+    'Host 版本较旧，只能在电脑上关闭 Agent。',
+    'Host が古いため、Agent はパソコンでのみ閉じられます。',
+  ],
+  'Not Signed In': ['尚未登入', '尚未登录', '未ログイン'],
+  'The models could not be loaded. Alera tries again by itself.': [
+    '無法取得模型，Alera 會自動再試。',
+    '无法获取模型，Alera 会自动重试。',
+    'モデルを取得できませんでした。Alera が自動で再試行します。',
+  ],
+  '{agent} is not signed in on the computer. Its models appear here after you sign in.':
+      [
+        '電腦上的 {agent} 尚未登入，登入後這裡會顯示它的模型。',
+        '电脑上的 {agent} 尚未登录，登录后这里会显示它的模型。',
+        'パソコンの {agent} にログインしていません。ログインするとモデルがここに表示されます。',
+      ],
+  '{name} in Group Chat': ['{name}（群組聊天室）', '{name}（群聊）', '{name}（グループチャット）'],
+  'Pinned': ['已釘選', '已置顶', 'ピン留め済み'],
+  'Reported': ['已回報', '已回报', '報告済み'],
+  'Accepting…': ['驗收中…', '验收中…', '承認中…'],
+  'Not Accepted Yet': ['尚未驗收', '尚未验收', '未承認'],
+  '{count} Not Accepted Yet': [
+    '{count} 項尚未驗收',
+    '{count} 项尚未验收',
+    '{count} 件未承認',
+  ],
+  'Show in Chat': ['在聊天室顯示', '在聊天室显示', 'チャットで表示'],
+  'The Agent works on this again. Accept it after its next report.': [
+    'Agent 又在處理這件事了，請等它下一次回報後再驗收。',
+    'Agent 又在处理这件事了，请等它下一次回报后再验收。',
+    'エージェントが再び作業中です。次の報告の後に承認してください。',
+  ],
+  'This work was stopped, so there is nothing to accept.': [
+    '這件工作已停止，沒有可以驗收的結果。',
+    '这件工作已停止，没有可以验收的结果。',
+    'この作業は停止されたため、承認する結果がありません。',
+  ],
+  'This work ended without a result that can be accepted.': [
+    '這件工作沒有留下可以驗收的結果就結束了。',
+    '这件工作没有留下可以验收的结果就结束了。',
+    'この作業は承認できる結果がないまま終了しました。',
+  ],
+  'Given to the Agent, Not Read Yet': [
+    '已交給 Agent，等它讀取',
+    '已交给 Agent，等它读取',
+    'エージェントに渡し済み、未読',
+  ],
+  'A command runs on its own, so it is sent when the turn is done.': [
+    '指令要單獨執行，這一輪結束後就會送出。',
+    '指令要单独执行，这一轮结束后就会发送。',
+    'コマンドは単独で実行されるため、このターンの終了後に送信されます。',
+  ],
+  'This Agent takes no message while it works. It is sent when the turn is done.':
+      [
+        '這個 Agent 工作中不能收訊息，這一輪結束後就會送出。',
+        '这个 Agent 工作中不能接收消息，这一轮结束后就会发送。',
+        'このエージェントは作業中にメッセージを受け取れません。ターンの終了後に送信されます。',
+      ],
+  'The Agent runs a command. The message is sent when that is done.': [
+    'Agent 正在執行指令，結束後就會送出這則訊息。',
+    'Agent 正在执行指令，结束后就会发送这条消息。',
+    'エージェントがコマンドを実行中です。終了後に送信されます。',
+  ],
+  'The Agent has not read the messages before this one yet.': [
+    'Agent 還沒讀完前面的訊息，讀了就會送出這一則。',
+    'Agent 还没读完前面的消息，读了就会发送这一条。',
+    'エージェントは前のメッセージをまだ読んでいません。',
+  ],
+  '{agent} was not found on this computer.': [
+    '這台電腦上找不到 {agent}。',
+    '这台电脑上找不到 {agent}。',
+    'このコンピューターに {agent} が見つかりません。',
+  ],
+  '{agent} {found} is too old. Version {needed} or newer is needed.': [
+    '{agent} {found} 版本太舊，需要 {needed} 以上。',
+    '{agent} {found} 版本太旧，需要 {needed} 或更高版本。',
+    '{agent} {found} は古すぎます。{needed} 以降が必要です。',
+  ],
+  '{agent} did not say its version in time. Alera asks it again by itself.': [
+    '{agent} 沒有及時回報版本，Alera 會自動再試。',
+    '{agent} 没有及时报告版本，Alera 会自动重试。',
+    '{agent} がバージョンを時間内に返しませんでした。Alera が自動で再試行します。',
+  ],
+  'Update it with: {command}': [
+    '更新指令：{command}',
+    '更新命令：{command}',
+    '更新コマンド：{command}',
+  ],
+  'Install it with: {command}': [
+    '安裝指令：{command}',
+    '安装命令：{command}',
+    'インストールコマンド：{command}',
+  ],
+  'not ready': ['尚未就緒', '尚未就绪', '準備ができていません'],
+  '{name} was closed. Files with uncommitted changes in its worktree: {count}. They stay as they are.':
+      [
+        '已關閉 {name}。worktree 有 {count} 個檔案尚未提交，內容都保持原樣。',
+        '已关闭 {name}。worktree 有 {count} 个文件尚未提交，内容都保持原样。',
+        '{name} を閉じました。worktree に未コミットのファイルが {count} 件あります。内容はそのままです。',
+      ],
+  '{name} was closed. Git could not tell whether its worktree has uncommitted changes.':
+      [
+        '已關閉 {name}。無法確認它的 worktree 有沒有未提交的變更。',
+        '已关闭 {name}。无法确认它的 worktree 有没有未提交的更改。',
+        '{name} を閉じました。worktree に未コミットの変更があるかどうかは確認できませんでした。',
+      ],
+  'Next': ['下一題', '下一题', '次へ'],
+  'Review': ['確認', '确认', '確認'],
+  'Question {number}': ['第 {number} 題', '第 {number} 题', '質問 {number}'],
+  'Not answered yet': ['尚未回答', '尚未回答', '未回答'],
+  'Check your answers before you send them.': [
+    '送出前請確認你的答案。',
+    '发送前请确认你的答案。',
+    '送信する前に回答を確認してください。',
+  ],
 };

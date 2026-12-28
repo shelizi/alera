@@ -73,8 +73,10 @@ impl ServerActor {
             .collect();
         let named = store.room_attachments(&wordless).await.map_err(stored)?;
         let questions = store.room_questions_of(&ids).await.map_err(stored)?;
+        let terminals = store.room_terminals(&ids).await.map_err(stored)?;
         let files = store.room_attachments(&ids).await.map_err(stored)?;
-        let key = match files.is_empty() {
+        let named_files = self.files_named_in(messages).await?;
+        let key = match files.is_empty() && named_files.is_empty() {
             true => String::new(),
             false => store.attachment_reference_key().await.map_err(stored)?,
         };
@@ -100,6 +102,14 @@ impl ServerActor {
                 value["attachments"] = json!(files);
                 add_references(&key, &message.id, &mut value["attachments"]);
             }
+            if let Some((named, readable)) = named_files.get(&message.id) {
+                value["namedFiles"] = json!(named);
+                add_references(&key, &message.id, &mut value["namedFiles"]);
+                for file in value["namedFiles"].as_array_mut().into_iter().flatten() {
+                    let path = file["path"].as_str().unwrap_or_default();
+                    file["remote"] = json!(readable.contains(path));
+                }
+            }
             if let Some(changes) = changes.get(&message.id) {
                 value["changes"] = json!(changes);
             }
@@ -115,6 +125,9 @@ impl ServerActor {
             }
             if let Some(question) = questions.get(&message.id) {
                 value["question"] = json!(question);
+            }
+            if let Some(terminal) = terminals.get(&message.id) {
+                value["opensTerminal"] = json!(terminal);
             }
             value
         };
@@ -163,7 +176,13 @@ impl ServerActor {
         let ids: Vec<&str> = found.iter().map(|item| item.id.as_str()).collect();
         let closed = self.runtime_store.closed_tabs(&ids).await;
         let closed = closed.map_err(stored)?;
-        let show = |item: &BotAssignment| self.show_assignment(item, closed.get(&item.id));
+        let reports = self.runtime_store.latest_room_reports(&ids).await;
+        let reports = reports.map_err(stored)?;
+        let show = |item: &BotAssignment| {
+            let mut shown = self.show_assignment(item, closed.get(&item.id));
+            shown["reportMessageId"] = json!(reports.get(&item.id));
+            shown
+        };
         Ok(found.iter().map(show).collect())
     }
 

@@ -31,6 +31,7 @@ async fn mobile_gateway_rebinds_same_port_after_releasing_old_listener() {
         ..MobileAccessSettings::default()
     };
     let mut actor = ServerActor {
+        claude_interrupts: Default::default(),
         runtime_dir: dir.path().to_path_buf(),
         control_file_path: dir.path().join("runtime-host.json"),
         token: "token".to_string(),

@@ -42,7 +42,7 @@ impl NativeManagementPanel {
 
     fn load_agent_choices(&mut self, cx: &mut Context<Self>) {
         self.quick_agent_choices = None;
-        self.remember_missing(Vec::new());
+        self.remember_missing(Vec::new(), cx);
         let source = self.selected.clone();
         let relay = self.relay.clone();
         cx.spawn(async move |owner, cx| {
@@ -73,7 +73,7 @@ impl NativeManagementPanel {
                 if panel.selected == source && panel.config_menu == Some(ConfigMenu::Model) {
                     let (choices, missing) = result.unwrap_or_default();
                     panel.quick_agent_choices = Some(choices);
-                    panel.remember_missing(missing);
+                    panel.remember_missing(missing, cx);
                     cx.notify();
                 }
             });

@@ -125,6 +125,8 @@ pub struct RoomLead {
     pub models: HashMap<String, String>,
     /// An older Host does not know its models.
     pub chooses_model: bool,
+    /// Its Agent runs without an account, so its models say nothing.
+    pub signed_out: bool,
     /// What it uses now, or from its next start on.
     pub model_name: Option<String>,
     pub effort_name: Option<String>,
@@ -154,6 +156,7 @@ impl RoomLead {
                 .filter_map(|(agent, model)| Some((agent.clone(), model.as_str()?.to_owned())))
                 .collect(),
             chooses_model: value["choosesModel"] == true,
+            signed_out: value["signedOut"] == true,
             model_name: known(value, "modelName"),
             effort_name: known(value, "effortName"),
             works: matches!(value["phase"].as_str(), Some("running" | "queued")),
@@ -210,6 +213,8 @@ pub struct RoomMessage {
     /// Who wrote the message it answers, and how that begins.
     pub quote: Option<(String, String)>,
     pub attachments: Vec<ManagementAttachment>,
+    /// Files the words name, which the Host has found.
+    pub named_files: Vec<ManagementAttachment>,
     /// What the work behind a report did to its worktree.
     pub changes: Option<RoomChanges>,
     /// Waits a moment before it leaves, so it can still be undone.
@@ -218,6 +223,8 @@ pub struct RoomMessage {
     pub taken_back: Option<TakenBack>,
     /// How many automatic turns its Bot used today, and how many it may.
     pub wakes: Option<(u64, u64)>,
+    /// The worktree and tab of a Terminal it offers to open.
+    pub terminal: Option<(String, String)>,
 }
 
 /// How far taking back a message came.
@@ -256,7 +263,21 @@ impl RoomChanges {
     }
 }
 
+fn files(value: &Value) -> Vec<ManagementAttachment> {
+    let rows = value.as_array().into_iter().flatten();
+    rows.filter_map(ManagementAttachment::from_value).collect()
+}
+
 impl RoomMessage {
+    /// Everything to show below the words, each file once.
+    pub fn files(&self) -> Vec<ManagementAttachment> {
+        let known = |file: &ManagementAttachment| {
+            self.attachments.iter().any(|sent| sent.path.is_some() && sent.path == file.path)
+        };
+        let named = self.named_files.iter().filter(|file| !known(file));
+        self.attachments.iter().chain(named).cloned().collect()
+    }
+
     pub fn confirmed(&self) -> bool {
         self.sequence != UNCONFIRMED
     }
@@ -358,14 +379,12 @@ impl RoomMessage {
                     text,
                 )
             }),
-            attachments: value["attachments"]
-                .as_array()
-                .into_iter()
-                .flatten()
-                .filter_map(ManagementAttachment::from_value)
-                .collect(),
+            attachments: files(&value["attachments"]),
+            named_files: files(&value["namedFiles"]),
             changes: RoomChanges::read(&value["changes"]),
             wakes: wakes(value),
+            terminal: known(&value["opensTerminal"], "workspaceId")
+                .zip(known(&value["opensTerminal"], "tabId")),
             held: value["heldUntil"].is_string(),
             taken_back: value["recall"].as_str().map(|state| match state {
                 "delivered" => TakenBack::Delivered,
@@ -599,6 +618,47 @@ impl RoomPage {
                 .is_some_and(|newest| newest.id == message.id)
     }
 
+    /// Whether this is what its worker reported last. Only this can be
+    /// accepted, and only this tells whether it was.
+    pub fn is_last_report(&self, message: &RoomMessage) -> bool {
+        let last = message.assignment_id.as_ref().and_then(|id| self.last_report(id));
+        last == Some(message.id.as_str())
+    }
+
+    fn last_report(&self, worker: &str) -> Option<&str> {
+        let mut messages = self.messages.iter().rev();
+        let last = messages.find(|message| {
+            message.assignment_id.as_deref() == Some(worker)
+                && message.event == Some(AssignmentState::Reported)
+        });
+        last.map(|message| message.id.as_str())
+    }
+
+    /// The message with the last report. An older Host does not name it.
+    pub fn report_of(&self, worker: &Assignment) -> Option<String> {
+        let known = worker.report_message.clone();
+        known.or_else(|| self.last_report(&worker.id).map(str::to_owned))
+    }
+
+    /// What became of the work a message is about, and how that looks. The
+    /// message itself never changes.
+    pub fn happened(
+        &self,
+        message: &RoomMessage,
+    ) -> Option<(&'static str, Option<AssignmentState>)> {
+        use AssignmentState as State;
+        let event = message.event?;
+        if event != State::Reported {
+            return Some((message.event_label()?, Some(event)));
+        }
+        let worker = message.assignment_id.as_ref();
+        let worker = worker.filter(|_| self.is_last_report(message));
+        match worker.and_then(|id| self.workers.get(id)).map(|worker| worker.state) {
+            Some(state @ (State::Reported | State::Accepted)) => Some((state.label(), Some(state))),
+            _ => Some(("Reported", None)),
+        }
+    }
+
     /// Worktrees of the workers in the project.
     pub fn worktrees(&self, project: &str) -> Vec<(String, String)> {
         let mut found = self
@@ -654,10 +714,12 @@ impl RoomDraft {
             question: None,
             quote: None,
             attachments: self.attachments.clone(),
+            named_files: Vec::new(),
             changes: None,
             held: false,
             taken_back: None,
             wakes: None,
+            terminal: None,
         }
     }
 

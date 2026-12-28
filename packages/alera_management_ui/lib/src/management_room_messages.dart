@@ -17,6 +17,9 @@ typedef ManagementRoomMessageLook = ({
   /// The last entry of its worker, which offers what can be done with it now.
   bool newest,
 
+  /// The last report of its worker.
+  bool report,
+
   /// Its worker works on it.
   bool open,
 
@@ -156,6 +159,13 @@ class ManagementRoomMessagesState extends State<ManagementRoomMessages> {
       _arriving = _blank = _follows = true;
       _held = false;
       _left = _known = _unreadFrom = null;
+      // What was there before shows until the new messages are read. They must
+      // not move it before it is known where reading goes on.
+      if (_rooms.messages.lastOrNull case final last?
+          when !_rooms.loaded && widget.places[_view] == null) {
+        _blank = _follows = false;
+        _left = _known = last.id;
+      }
     }
     attend();
     setState(() {});
@@ -360,6 +370,12 @@ class ManagementRoomMessagesState extends State<ManagementRoomMessages> {
       for (final message in messages)
         if (message.assignmentId case final worker?) worker: message.id,
     };
+    final reports = <String, String>{
+      for (final message in messages)
+        if (message.assignmentId case final worker?
+            when message.event == ManagementAssignmentState.reported)
+          worker: message.id,
+    };
     final open = managementRoomOpenMessages(messages);
 
     Widget row(int index) {
@@ -389,6 +405,7 @@ class ManagementRoomMessagesState extends State<ManagementRoomMessages> {
                           )
                         : widget.builder(message, (
                             newest: newest[message.assignmentId] == key,
+                            report: reports[message.assignmentId] == key,
                             open: open.contains(key),
                             marked: key == _marked,
                           )),

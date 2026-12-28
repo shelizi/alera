@@ -175,6 +175,13 @@ pub(super) fn usage(result: &Value, model: &str) -> Option<Value> {
     })
 }
 
+/// An older program says nothing about its account, which proves nothing.
+pub(super) fn signed_out(account: &Value) -> bool {
+    account["apiProvider"] == "firstParty"
+        && account["tokenSource"] == "none"
+        && sign_in(account).is_none()
+}
+
 pub(super) fn sign_in(account: &Value) -> Option<&'static str> {
     let named = |key: &str| {
         account[key]

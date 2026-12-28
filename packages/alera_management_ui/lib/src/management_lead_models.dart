@@ -13,6 +13,9 @@ enum ManagementLeadModelsState {
   ready,
 
   failed,
+
+  /// The Agent runs without an account, so what it offers says nothing.
+  signedOut,
 }
 
 /// What can be chosen for the Agent of the lead. It asks again while the Agent
@@ -36,7 +39,8 @@ class ManagementLeadModels extends ChangeNotifier {
     ManagementLeadModelsState.loading => 'Loading models…',
     ManagementLeadModelsState.ready => 'Model: no options reported',
     ManagementLeadModelsState.failed =>
-      'The models could not be loaded. Try again.',
+      'The models could not be loaded. Alera tries again by itself.',
+    ManagementLeadModelsState.signedOut => '{agent} is not signed in on the computer. Its models appear here after you sign in.',
   };
 
   Future<void> show() async {
@@ -79,7 +83,7 @@ class ManagementLeadModels extends ChangeNotifier {
       if (load &&
           answer.current &&
           !answer.loading &&
-          answer.configOptions.isEmpty) {
+          (answer.configOptions.isEmpty || answer.signedOut)) {
         answer = await read(load: true);
         if (asked != _asked) return;
       }
@@ -89,12 +93,15 @@ class ManagementLeadModels extends ChangeNotifier {
       // Known choices stay, and choosing one tells what is wrong.
       if (_options.isEmpty) _state = ManagementLeadModelsState.failed;
       notifyListeners();
+      _askAgain(asked, _retry);
     }
   }
 
   void _take(int asked, ManagementRoomLeadOptions answer) {
     _options = ManagementAgentOption.listFrom(answer.configOptions);
-    _state = _options.isNotEmpty
+    _state = answer.signedOut
+        ? ManagementLeadModelsState.signedOut
+        : _options.isNotEmpty
         ? ManagementLeadModelsState.ready
         : answer.loading
         ? ManagementLeadModelsState.loading
@@ -103,8 +110,19 @@ class ManagementLeadModels extends ChangeNotifier {
         : ManagementLeadModelsState.failed;
     notifyListeners();
     if (answer.loading || answer.changePending) {
-      _again = Timer(const Duration(seconds: 1), () => unawaited(_read(asked)));
+      _askAgain(asked, const Duration(seconds: 1));
+    } else if (_state == ManagementLeadModelsState.failed ||
+        _state == ManagementLeadModelsState.signedOut) {
+      _askAgain(asked, _retry);
     }
+  }
+
+  /// Only asks the Host, which starts the Agent again more and more rarely.
+  static const _retry = Duration(seconds: 10);
+
+  void _askAgain(int asked, Duration wait) {
+    _again?.cancel();
+    _again = Timer(wait, () => unawaited(_read(asked)));
   }
 
   @override

@@ -36,6 +36,8 @@ fn reading_step(
                 panel.center = true;
                 window.resize(gpui::size(px(1200.), px(760.)));
                 panel.open_room(None, cx);
+                // As if it was never opened before.
+                panel.rooms.source = Default::default();
                 panel.open_room(everything, cx);
                 if !panel.room_place_is_open() {
                     failures.push("something is shown before its place is known");
@@ -70,8 +72,10 @@ fn reading_step(
                     failures.push("a single new message is not at the end");
                 }
                 take(panel, read(42, 0), page(11..43, "accepted"), cx);
+                let messages = &mut panel.rooms.page.messages.iter();
+                let item_ix = messages.position(|message| message.sequence == 20).unwrap();
                 panel.rooms.rows.scroll_to(gpui::ListOffset {
-                    item_ix: 9,
+                    item_ix,
                     offset_in_item: px(14.),
                 });
             }

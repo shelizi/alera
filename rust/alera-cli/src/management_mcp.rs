@@ -221,6 +221,10 @@ pub(crate) enum ExtraRequest {
         assignment_id: String,
         text: String,
     },
+    ShowTerminal {
+        workspace_id: String,
+        tab_id: String,
+    },
     AskUser {
         questions: Vec<alera_core::runtime::RoomQuestion>,
     },
@@ -288,6 +292,8 @@ fn extra_catalog() -> Vec<Value> {
         schema("alera.message_worker","Give a worker or a followed Agent of this Bot another instruction. It is typed at once, also while the Agent works, and is shown in the group chat. Pass the words of the user on unchanged, followed by a short summary if the Agent needs one. While the Agent shows an approval or a question it waits, and the answer says so. Not for answering a question the Agent shows in its Terminal. Each message becomes a requirement of the assignment, and so does what the user writes to the worker directly. alera.list_sent_messages shows whether it arrived.",
             json!({"assignmentId":{"type":"string","format":"uuid"},"text":{"type":"string","minLength":1,"maxLength":4096}}),
             &["assignmentId","text"],false),
+        schema("alera.show_terminal","Open a Terminal for the user of the group chat, with exact values from alera.list_agents, alera.list_tabs or alera.list_terminals. Use it whenever the user asks to open or see a Terminal or an Agent. It opens on the device where the user asked, also on a phone, and a message with a button to open it appears in the group chat. alera.select_tab only moves a desktop window.",
+            json!({"workspaceId":string(),"tabId":string()}),&["workspaceId","tabId"],false),
         schema("alera.ask_user","Ask the user of the group chat to choose, with buttons instead of text. Use it whenever the answer is one or several of a few options. multiple allows several. The user can also answer in words. End your turn afterwards: the answer arrives as the next message.",
             json!({"questions":{"type":"array","minItems":1,"maxItems":4,"items":{"type":"object","properties":{
                 "question":{"type":"string","minLength":1,"maxLength":1000},
@@ -341,6 +347,7 @@ impl ExtraRequest {
             "alera.follow_agent" => &["workspaceId", "tabId", "handle", "title"],
             "alera.unfollow_agent" => &["assignmentId"],
             "alera.message_worker" => &["assignmentId", "text"],
+            "alera.show_terminal" => &["workspaceId", "tabId"],
             "alera.ask_user" => &["questions"],
             "alera.list_assignments" => &[],
             "alera.get_assignment" => &["assignmentId"],
@@ -560,6 +567,10 @@ impl ExtraRequest {
             "alera.message_worker" => Self::MessageWorker {
                 assignment_id: uuid("assignmentId")?,
                 text: instruction()?,
+            },
+            "alera.show_terminal" => Self::ShowTerminal {
+                workspace_id: required("workspaceId")?,
+                tab_id: required("tabId")?,
             },
             "alera.ask_user" => {
                 let questions = args.get("questions").cloned().ok_or("Missing questions")?;
@@ -933,6 +944,8 @@ async fn call_host_once(
             Some(name) if name.starts_with("alera.propose_") => 180_000,
             Some("alera.search_agent_sessions") => 60_000,
             Some(name) if crate::management_work_mcp::is_lookup(name) => 30_000,
+            // It may have to open the Terminal of the Agent first.
+            Some("alera.message_worker") => 30_000,
             _ => 3_000,
         };
         connected.request_value_with_deadline(method,&json!({"generation":auth.generation,"capability":auth.token.as_str(),"tool":tool,"arguments":args}), deadline).await
@@ -1112,7 +1125,7 @@ mod tests {
     fn catalog_has_only_inventory_and_reviewed_actions() {
         let tools = catalog();
         let tools = tools["tools"].as_array().unwrap();
-        assert_eq!(tools.len(), 50);
+        assert_eq!(tools.len(), 51);
         for tool in tools {
             let name = tool["name"].as_str().unwrap();
             if name.starts_with("alera.propose_")
@@ -1123,6 +1136,7 @@ mod tests {
                         | "alera.unfollow_agent"
                         | "alera.message_worker"
                         | "alera.ask_user"
+                        | "alera.show_terminal"
                         | "alera.cancel_sent_message"
                         | "alera.reorder_sent_messages"
                         | "alera.set_requirement_state"

@@ -3,8 +3,10 @@ import 'package:flutter/material.dart';
 
 import 'management_assignment_card.dart';
 import 'management_attachments.dart';
+import 'management_close_question.dart';
 import 'management_colors.dart';
 import 'management_localizations.dart';
+import 'management_main_button.dart';
 import 'management_markdown.dart';
 import 'management_room_question.dart';
 import 'management_room_sent.dart';
@@ -55,8 +57,12 @@ class ManagementRoomEntry extends StatelessWidget {
     required this.actions,
     this.worker,
     this.answers,
+    this.choices,
     this.projectName,
     this.told,
+    this.lastReport = false,
+    this.accepting = false,
+    this.notAccepted,
     this.marked = false,
     this.localFiles = false,
     this.changes,
@@ -71,6 +77,17 @@ class ManagementRoomEntry extends StatelessWidget {
 
   /// The message this one replies to.
   final ManagementRoomMessage? answers;
+
+  /// What is chosen so far when it is a question.
+  final ManagementRoomChoices? choices;
+
+  /// Whether this is what [worker] reported last. Only this can be accepted,
+  /// and only this tells whether it was.
+  final bool lastReport;
+  final bool accepting;
+
+  /// Why the result could not be accepted.
+  final String? notAccepted;
 
   /// The worker that has this message right now.
   final ManagementAssignment? told;
@@ -104,6 +121,29 @@ class ManagementRoomEntry extends StatelessWidget {
     return (author, text.trim().split('\n').first);
   }
 
+  /// What became of the report. The message itself never changes.
+  (String, ManagementAssignmentState)? get _happened => switch (message.event) {
+    null => null,
+    ManagementAssignmentState.running => (
+      'Started Working',
+      ManagementAssignmentState.running,
+    ),
+    ManagementAssignmentState.reported => switch (lastReport
+        ? worker?.state
+        : null) {
+      ManagementAssignmentState.reported => (
+        'Reported, Not Checked',
+        ManagementAssignmentState.reported,
+      ),
+      ManagementAssignmentState.accepted => (
+        'Accepted',
+        ManagementAssignmentState.accepted,
+      ),
+      _ => ('Reported', ManagementAssignmentState.running),
+    },
+    final event => (managementAssignmentLook(event).$1, event),
+  };
+
   bool get _mine => message.author == ManagementRoomAuthor.user;
 
   @override
@@ -118,11 +158,10 @@ class ManagementRoomEntry extends StatelessWidget {
     final buttons = [
       ('Open Chat', actions.openChat),
       (
-        'Open Agent',
+        message.terminal == null ? 'Open Agent' : 'Open Terminal',
         actions.offersWorker && onFold == null ? actions.openWorker : null,
       ),
       ('Automatic Checks', actions.checks),
-      ('Accept', actions.accept),
       ('Stop', actions.stop),
       ('Undo', actions.undo),
       ('Take Back', actions.takeBack),
@@ -255,13 +294,11 @@ class ManagementRoomEntry extends StatelessWidget {
         Flexible(
           flex: 3,
           child: ManagementText(
-            event == ManagementAssignmentState.running
-                ? 'Started Working'
-                : managementAssignmentLook(event).$1,
+            _happened!.$1,
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
             style: muted?.copyWith(
-              color: managementAssignmentTint(colors, event),
+              color: managementAssignmentTint(colors, _happened!.$2),
             ),
           ),
         ),
@@ -345,7 +382,7 @@ class ManagementRoomEntry extends StatelessWidget {
                         author == 'You'
                             ? managementText(context, author)
                             : author,
-                        text,
+                        managementCloseQuestion(context, text),
                       ].where((part) => part.isNotEmpty).join(': '),
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
@@ -392,16 +429,21 @@ class ManagementRoomEntry extends StatelessWidget {
             ),
           // The words of the question are in its card.
           if (message.question case final asked?)
-            ManagementRoomQuestionCard(asked: asked, onAnswer: actions.answer)
+            ManagementRoomQuestionCard(
+              asked: asked,
+              choices: choices ?? ManagementRoomChoices(asked.items.length),
+              onAnswer: actions.answer,
+              touch: touch,
+            )
           // The start only repeats the title above.
           else if (message.text.isNotEmpty &&
               !(event == ManagementAssignmentState.running && worker != null))
             _mine ? _own(context) : _words(context),
-          if (message.attachments.isNotEmpty)
+          if (message.files case final files when files.isNotEmpty)
             Padding(
               padding: EdgeInsets.only(left: _mine ? 0 : 20, top: 4),
               child: ManagementAttachmentChips(
-                items: message.attachments,
+                items: files,
                 localFiles: localFiles,
               ),
             ),
@@ -443,42 +485,60 @@ class ManagementRoomEntry extends StatelessWidget {
             child: ManagementText(problem, style: muted),
           ),
         if (_mine && (busy ?? delivery ?? takenBack) != null ||
+            actions.accept != null ||
             buttons.isNotEmpty)
-          Wrap(
-            crossAxisAlignment: WrapCrossAlignment.center,
-            spacing: 4,
-            children: [
-              if (_mine) ?busy,
-              if (delivery case final delivery? when _mine)
-                Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 4),
-                  child: ManagementText(delivery, style: muted),
-                ),
-              if (takenBack case final takenBack?)
-                Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 4),
-                  child: ManagementText(
-                    takenBack,
-                    style: muted?.copyWith(
-                      color: message.takenBack == ManagementRoomTakeBack.failed
-                          ? colors.error
-                          : ManagementColors.waiting,
+          Padding(
+            padding: actions.accept == null
+                ? EdgeInsets.zero
+                : const EdgeInsets.only(left: 20, top: 8),
+            child: Wrap(
+              crossAxisAlignment: WrapCrossAlignment.center,
+              spacing: 4,
+              children: [
+                if (actions.accept case final accept?)
+                  ManagementMainButton.accept(
+                    onPressed: accepting ? null : accept,
+                    touch: touch,
+                    busy: accepting,
+                  ),
+                if (_mine) ?busy,
+                if (delivery case final delivery? when _mine)
+                  Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 4),
+                    child: ManagementText(delivery, style: muted),
+                  ),
+                if (takenBack case final takenBack?)
+                  Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 4),
+                    child: ManagementText(
+                      takenBack,
+                      style: muted?.copyWith(
+                        color:
+                            message.takenBack == ManagementRoomTakeBack.failed
+                            ? colors.error
+                            : ManagementColors.waiting,
+                      ),
                     ),
                   ),
-                ),
-              for (final (label, action) in buttons)
-                TextButton(
-                  style: TextButton.styleFrom(
-                    visualDensity: VisualDensity.compact,
-                    padding: const EdgeInsets.symmetric(horizontal: 8),
-                    minimumSize: const Size(0, 26),
-                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                    textStyle: theme.textTheme.labelMedium,
+                for (final (label, action) in buttons)
+                  TextButton(
+                    style: TextButton.styleFrom(
+                      visualDensity: VisualDensity.compact,
+                      padding: const EdgeInsets.symmetric(horizontal: 8),
+                      minimumSize: const Size(0, 26),
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      textStyle: theme.textTheme.labelMedium,
+                    ),
+                    onPressed: action,
+                    child: ManagementText(label),
                   ),
-                  onPressed: action,
-                  child: ManagementText(label),
-                ),
-            ],
+              ],
+            ),
+          ),
+        if (notAccepted case final problem?)
+          Padding(
+            padding: const EdgeInsets.only(left: 20, top: 4),
+            child: ManagementNotAccepted(problem),
           ),
       ],
     );
@@ -541,7 +601,11 @@ class ManagementRoomEntry extends StatelessWidget {
                 text: '@${target.name} ',
                 style: const TextStyle(color: ManagementColors.link),
               ),
-            TextSpan(text: message.text),
+            TextSpan(
+              text: managementAsksToClose(_quote?.$2 ?? '')
+                  ? managementText(context, message.text)
+                  : message.text,
+            ),
           ],
         ),
         style: managementBody(context),

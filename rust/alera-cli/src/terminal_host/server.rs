@@ -57,6 +57,7 @@ mod agent_history_transcript;
 mod agent_hook_events;
 mod agent_hook_settings;
 mod agent_identity_probe;
+mod claude_interrupt;
 mod agent_profile_catalog_requests;
 mod agent_profile_launch_requests;
 mod agent_prompt_composition;
@@ -159,6 +160,7 @@ mod management_agent_requests;
 mod management_mobile_requests;
 mod management_history_requests;
 mod management_session_requests;
+mod management_session_names;
 mod management_bot_requests;
 mod management_branch_requests;
 mod management_action_requests;
@@ -198,6 +200,9 @@ mod room_closing_tests;
 mod room_notices;
 #[cfg(test)]
 mod room_notices_tests;
+mod named_file_looks;
+mod room_mentioned_files;
+mod room_updates;
 mod room_page;
 #[cfg(test)]
 mod room_page_tests;
@@ -217,6 +222,12 @@ mod keep_warm_asking;
 mod keep_warm_plan;
 #[cfg(test)]
 mod keep_warm_tests;
+mod resumed_bot_work;
+#[cfg(test)]
+mod resumed_bot_work_tests;
+mod room_terminals;
+#[cfg(test)]
+mod room_terminals_tests;
 mod room_undo;
 #[cfg(test)]
 mod room_undo_tests;
@@ -372,6 +383,8 @@ mod wire_fixture_tests_requests;
 mod wire_fixture_tests_requests_workspace;
 #[cfg(test)]
 mod wire_fixture_tests_stream;
+mod resumed_agent_ready;
+mod background_agent_opening;
 mod vibe_title_interrupt;
 mod workbench_view_prefs_requests;
 mod workspace_activity_requests;
@@ -486,6 +499,7 @@ struct ServerActor {
     coordinators: HashMap<String, CoordinatorHandle>,
     resources: ResourceMonitorState,
     agent_identity_probe: agent_identity_probe::AgentIdentityProbe,
+    claude_interrupts: claude_interrupt::ClaudeInterrupts,
     terminal_pulses: terminal_pulse::TerminalPulseManager,
     codex: Option<codex_app_server::CodexAppServer>,
     codex_starting: Option<codex_server_startup::CodexServerStartup>,
@@ -537,6 +551,7 @@ impl ServerActor {
                 self.handle_room_worker_interrupted(&id).await
             }
             ServerCommand::RoomNotice(notice) => self.handle_room_notice(*notice).await,
+            ServerCommand::RoomFilesFound => self.show_found_files(),
             ServerCommand::RoomChangesFound(project) => self.notice_room(Some(&project)),
             ServerCommand::CachesRead(read) => {
                 self.handle_caches_read(read, chrono::Utc::now()).await
@@ -596,6 +611,9 @@ impl ServerActor {
             ServerCommand::ManagementLookupFinished { client_id, request_id, lease, result } => {
                 self.finish_management_lookup(client_id, request_id, lease, result);
             }
+            ServerCommand::HeldAgentMessage { client_id, request_id, payload, until } => {
+                self.send_or_hold_agent_message(client_id, request_id, payload, until).await;
+            }
             ServerCommand::AgentChangesCounted { client_id, request_id, closing, changes } => {
                 self.finish_closing(client_id, request_id, closing, changes).await;
             }
@@ -631,6 +649,18 @@ impl ServerActor {
                 session_id,
                 generation,
             } => self.handle_durable_output_batch_tick(session_id, generation),
+            ServerCommand::ClaudeInterruptTick(session) => {
+                self.handle_claude_interrupt_tick(session)
+            }
+            ServerCommand::ClaudeInterruptRead {
+                event,
+                instance,
+                since,
+                interrupted,
+            } => {
+                self.handle_claude_interrupt_read(event, instance, since, interrupted)
+                    .await
+            }
             ServerCommand::VibeInterruptTick {
                 session_id,
                 instance_id,
@@ -880,7 +910,8 @@ impl ServerActor {
             }
             ServerCommand::AgentIdentityProbeTick => self.handle_agent_identity_probe_tick(),
             ServerCommand::AgentIdentityProbeReady { observed } => {
-                self.handle_agent_identity_probe_ready(observed)
+                self.handle_agent_identity_probe_ready(observed);
+                self.report_resumed_agents().await;
             }
             ServerCommand::AutomationTick { completed } => {
                 self.handle_automation_tick().await;

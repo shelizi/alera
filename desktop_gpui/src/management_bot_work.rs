@@ -111,6 +111,8 @@ pub struct Assignment {
     pub silent: bool,
     pub updated_at: Option<String>,
     pub reported_at: Option<String>,
+    /// The message of the group chat with its last report.
+    pub report_message: Option<String>,
     pub ended_at: Option<String>,
     /// Whether its Agent can be ended together with its tab, or opened again.
     pub can_close: bool,
@@ -175,6 +177,7 @@ impl Assignment {
             error: known("lastError"),
             updated_at: known("updatedAt"),
             reported_at: known("reportedAt"),
+            report_message: known("reportMessageId"),
             ended_at: known("endedAt"),
             can_close: value["canClose"] == true,
             can_reopen: value["canReopen"] == true,

@@ -10,6 +10,7 @@ abstract final class ManagementColors {
   static const waiting = Color(0xFFF59E0B);
   static const onWaiting = Color(0xFF101010);
   static const done = Color(0xFF22C55E);
+  static const onBright = Color(0xFF101010);
   static const mine = Color(0xFF60A5FA);
   static const answer = Color(0xFFA78BFA);
   static const report = Color(0xFF2DD4BF);

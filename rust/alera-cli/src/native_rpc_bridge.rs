@@ -704,22 +704,21 @@ mod tests {
             false,
             event_tx,
         ));
-        let slow_session = session.clone();
-        let slow = tokio::spawn(async move {
-            slow_session
-                .request("slow", json!({}), Duration::from_secs(2))
-                .await
-                .unwrap()
-        });
-        tokio::time::sleep(Duration::from_millis(15)).await;
-        let started = tokio::time::Instant::now();
-        let fast = session
-            .request("fast", json!({}), Duration::from_secs(2))
-            .await
-            .unwrap();
-        assert_eq!(fast["which"], "fast");
-        assert!(started.elapsed() < Duration::from_millis(100));
-        assert_eq!(slow.await.unwrap()["which"], "slow");
+        // The order counts, not the time: a busy computer is slow as a whole.
+        let (answered, mut answers) = mpsc::unbounded_channel();
+        for method in ["slow", "fast"] {
+            let (session, answered) = (session.clone(), answered.clone());
+            tokio::spawn(async move {
+                let answer = session
+                    .request(method, json!({}), Duration::from_secs(10))
+                    .await
+                    .unwrap();
+                let _ = answered.send(answer["which"].clone());
+            });
+            tokio::time::sleep(Duration::from_millis(15)).await;
+        }
+        assert_eq!(answers.recv().await.unwrap(), "fast");
+        assert_eq!(answers.recv().await.unwrap(), "slow");
         assert_eq!(accepts.load(std::sync::atomic::Ordering::SeqCst), 1);
     }
 }

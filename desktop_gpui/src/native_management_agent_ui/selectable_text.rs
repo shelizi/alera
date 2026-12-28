@@ -7,6 +7,16 @@ use gpui::{
 };
 use gpui_kit::base::{TextSelectionHandle, TextSelectionRegistration, TextSelectionRun};
 
+#[cfg(all(test, windows, feature = "kit-interaction-smoke"))]
+thread_local! {
+    /// Where each text was drawn last.
+    pub(super) static DRAWN: std::cell::RefCell<HashMap<String, Bounds<Pixels>>> =
+        Default::default();
+    /// What was marked in it then.
+    pub(super) static MARKED: std::cell::RefCell<HashMap<String, std::ops::Range<usize>>> =
+        Default::default();
+}
+
 pub(super) struct SelectableStyledText {
     id: ElementId,
     text: gpui::SharedString,
@@ -86,9 +96,14 @@ impl Element for SelectableStyledText {
     ) -> (LayoutId, TextSelectionHandle) {
         let handle = window.with_element_state(
             id.expect("selectable text has an ID"),
-            |known: Option<TextSelectionHandle>, _| {
-                let handle = known.unwrap_or_else(|| TextSelectionHandle::new(self.text.clone(), cx));
-                (handle.clone(), handle)
+            |known: Option<(TextSelectionHandle, gpui::Subscription)>, window| {
+                let kept = known.unwrap_or_else(|| {
+                    let handle = TextSelectionHandle::new(self.text.clone(), cx);
+                    // Messages are only drawn again when something changed.
+                    let marked = handle.refresh_window_on_change(window, cx);
+                    (handle, marked)
+                });
+                (kept.0.clone(), kept)
             },
         );
         let (layout, ()) = self.styled.request_layout(id, inspector, window, cx);
@@ -124,11 +139,18 @@ impl Element for SelectableStyledText {
         window: &mut Window,
         cx: &mut App,
     ) {
+        #[cfg(all(test, windows, feature = "kit-interaction-smoke"))]
+        DRAWN.with_borrow_mut(|drawn| drawn.insert(self.text.to_string(), bounds));
         window.set_cursor_style(gpui::CursorStyle::IBeam, hitbox);
         let layout = self.styled.layout().clone();
         let run = TextSelectionRun::new(self.text.clone(), layout.clone(), bounds);
         let shown = handle.update_runs(&[run], cx);
         let color = gpui_kit::base::Theme::global(cx).tokens.colors.selection;
+        #[cfg(all(test, windows, feature = "kit-interaction-smoke"))]
+        MARKED.with_borrow_mut(|marked| {
+            let range = shown.ranges().iter().flatten().next().cloned();
+            marked.insert(self.text.to_string(), range.unwrap_or_default());
+        });
         for range in shown.ranges().iter().flatten() {
             let ends = (
                 layout.position_for_index(range.start),

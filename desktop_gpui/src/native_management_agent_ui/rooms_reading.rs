@@ -47,6 +47,13 @@ impl RoomReading {
         self.unread_from = None;
     }
 
+    /// What was shown before is on screen again, and not yet up to date.
+    pub fn go_on(&mut self, ended: bool) {
+        self.restart();
+        self.arriving = ended;
+        self.blank = false;
+    }
+
     /// Whether older messages are needed to find the place.
     pub fn reaches(&self) -> bool {
         self.arriving && self.pages > 0

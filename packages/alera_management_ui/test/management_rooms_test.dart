@@ -181,6 +181,7 @@ class Rooms {
   bool choosesModel = true;
   bool refuseOptions = false;
   bool loading = false;
+  bool signedOut = false;
   final asked = <ManagementJson>[];
   final chosen = <ManagementJson>[];
 
@@ -196,6 +197,7 @@ class Rooms {
       'phase': current ? (loading ? 'starting' : 'stopped') : null,
       'loading': current && loading && known.isEmpty,
       'changePending': false,
+      if (signedOut) 'signedOut': true,
       'configOptions': known,
     };
   }
@@ -239,6 +241,7 @@ class Rooms {
   Widget panel({
     bool expanded = true,
     bool phone = false,
+    bool readOnly = false,
     List<String> providers = const [],
     Set<String> elsewhere = const {},
     Future<bool> Function(ManagementAssignment worker)? openWorker,
@@ -255,12 +258,12 @@ class Rooms {
           client: host.client,
           memory: host.memory,
           expanded: expanded,
-          mobileAccess: phone
+          mobileAccess: phone || readOnly
               ? {
                   'providers': providers,
                   'enabled': true,
-                  'mode': 'control',
-                  'canControl': true,
+                  'mode': readOnly ? 'readOnly' : 'control',
+                  'canControl': !readOnly,
                   'canReview': false,
                 }
               : null,
@@ -1045,9 +1048,18 @@ void main() {
   const saveButton = Key('management-lead-save');
   String textOf(WidgetTester tester, Key key) =>
       tester.widget<TextField>(find.byKey(key)).controller!.text;
-  Future<void> openRoom(WidgetTester tester, Rooms rooms) async {
+  Future<void> openRoom(
+    WidgetTester tester,
+    Rooms rooms, {
+    Locale? locale,
+  }) async {
     rooms.host.memory.selectedRoom = '';
-    await tester.pumpWidget(rooms.panel());
+    final panel = rooms.panel();
+    await tester.pumpWidget(
+      locale == null
+          ? panel
+          : ManagementLocaleScope(locale: locale, child: panel),
+    );
     await settle(tester);
   }
 
@@ -1134,82 +1146,279 @@ void main() {
     await close(tester);
   });
 
-  testWidgets('a question is answered with its choices', (tester) async {
+  for (final phone in [false, true]) {
+    testWidgets('questions are answered one at a time, phone $phone', (
+      tester,
+    ) async {
+      final rooms = Rooms()..unread = 0;
+      final question = <String, Object?>{
+        'open': true,
+        'answers': null,
+        'items': [
+          {
+            'question': 'Which database?',
+            'multiple': false,
+            'options': [
+              {'label': 'SQLite', 'description': 'One file'},
+              {'label': 'Postgres', 'description': ''},
+            ],
+          },
+          {
+            'question': 'Which tests?',
+            'multiple': true,
+            'options': [
+              {'label': 'Unit', 'description': ''},
+              {'label': 'Window', 'description': ''},
+            ],
+          },
+        ],
+      };
+      rooms.say(
+        'As text',
+        id: 'ask',
+        more: {
+          'author': 'bot',
+          'authorId': bot,
+          'authorName': 'Scout',
+          'question': question,
+        },
+      );
+      final answers = <ManagementJson>[];
+      rooms.host.answers['answerRoomQuestion'] = (request) {
+        answers.add(request);
+        if (rooms.refuse) throw StateError('closed');
+        question['open'] = false;
+        question['answers'] = request['choices'];
+        return {'message': rooms.messages.last};
+      };
+      rooms.host.memory.selectedRoom = '';
+      Future<void> show() async {
+        await tester.pumpWidget(rooms.panel(expanded: !phone, phone: phone));
+        await settle(tester);
+      }
+
+      await show();
+      expect(find.text('As text'), findsNothing);
+      expect(find.text('One file'), findsOneWidget);
+      expect(find.text('Which tests?'), findsNothing);
+      Finder option(int question, int option) =>
+          find.byKey(ValueKey('management-room-choice-$question-$option'));
+      Finder tab(int page) =>
+          find.byKey(ValueKey('management-room-question-tab-$page'));
+      Finder done(int page) => find.descendant(
+        of: tab(page),
+        matching: find.byIcon(Icons.check_circle),
+      );
+      final send = find.byKey(const Key('management-room-answer'));
+      final next = find.byKey(const Key('management-room-next-question'));
+      Future<void> tap(Finder what) async {
+        await tester.ensureVisible(what);
+        await tester.pump();
+        await tester.tap(what);
+        await tester.pump();
+      }
+
+      // Nothing is chosen, so Next does nothing, but every tab can be opened.
+      await tap(next);
+      expect(option(0, 0), findsOneWidget);
+      await tap(tab(2));
+      expect(find.text('Not answered yet'), findsNWidgets(2));
+      await tap(send);
+      expect(answers, isEmpty);
+      await tap(tab(1));
+      expect(next, findsOneWidget);
+      await tap(tab(0));
+      await tap(option(0, 0));
+      expect(done(0), findsOneWidget);
+      expect(done(1), findsNothing);
+      await tap(next);
+      await tap(option(1, 1));
+      await tap(option(1, 0));
+
+      // Another chat takes its place, and new messages arrive meanwhile.
+      rooms.say('Something else');
+      rooms.changes.add('app');
+      await settle(tester);
+      await tester.pumpWidget(const SizedBox());
+      await show();
+      expect(option(1, 0), findsOneWidget);
+      expect(find.byIcon(Icons.check_box), findsNWidgets(2));
+      await tap(next);
+      expect(find.text('SQLite'), findsOneWidget);
+      expect(find.text('Unit, Window'), findsOneWidget);
+      // An answer leads back to its question, which can still be changed.
+      await tap(find.byKey(const ValueKey('management-room-answer-0')));
+      await tap(option(0, 1));
+      await tap(tab(2));
+      expect(find.text('Postgres'), findsOneWidget);
+      rooms.refuse = true;
+      await tap(send);
+      await settle(tester);
+      expect(
+        find.text('The answer could not be sent. The question may be closed.'),
+        findsOneWidget,
+      );
+      rooms.refuse = false;
+      await tap(send);
+      rooms.changes.add('app');
+      await settle(tester);
+      expect(answers.last['questionId'], 'ask');
+      expect(answers.last['choices'], [
+        [1],
+        [0, 1],
+      ]);
+      // Only the questions and the answers are left of it.
+      expect(send, findsNothing);
+      expect(tab(0), findsNothing);
+      expect(find.text('One file'), findsNothing);
+      expect(find.text('Postgres'), findsOneWidget);
+      expect(find.text('Unit, Window'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+      await close(tester);
+    });
+  }
+
+  for (final questions in [1, 3]) {
+    testWidgets('what is chosen stays until it is sent, $questions', (
+      tester,
+    ) async {
+      final rooms = Rooms()..unread = 0;
+      rooms.host.memory.selectedRoom = '';
+      final question = <String, Object?>{
+        'open': true,
+        'answers': null,
+        'items': [
+          for (var at = 0; at < questions; at++)
+            {
+              'question': 'Question about $at?',
+              'multiple': false,
+              'options': [
+                {'label': 'Yes', 'description': ''},
+                {'label': 'No', 'description': ''},
+              ],
+            },
+        ],
+      };
+      rooms.say(
+        'As text',
+        id: 'ask',
+        more: {
+          'author': 'bot',
+          'authorId': bot,
+          'authorName': 'Scout',
+          'question': question,
+        },
+      );
+      Future<void> show() async {
+        await tester.pumpWidget(rooms.panel());
+        await settle(tester);
+      }
+
+      await show();
+      final last = questions - 1;
+      if (questions > 1) {
+        await tester.tap(
+          find.byKey(ValueKey('management-room-question-tab-$last')),
+        );
+        await tester.pump();
+      }
+      final option = find.byKey(ValueKey('management-room-choice-$last-1'));
+      await tester.tap(option);
+      await tester.pump();
+      final marked = find.descendant(
+        of: option,
+        matching: find.byIcon(Icons.radio_button_checked),
+      );
+      expect(marked, findsOneWidget);
+
+      // The page is read again, first without and then with something new.
+      rooms.changes.add('app');
+      await settle(tester);
+      expect(marked, findsOneWidget);
+      // So much that the question leaves the screen, and back to it.
+      for (var at = 0; at < 30; at++) {
+        rooms.say('Note $at\n\nwith a second line');
+      }
+      rooms.changes.add('app');
+      await settle(tester);
+      expect(option, findsNothing);
+      for (var at = 0; at < 40 && option.evaluate().isEmpty; at++) {
+        await tester.dragFrom(const Offset(500, 250), const Offset(0, 300));
+        await settle(tester);
+      }
+      expect(marked, findsOneWidget);
+      // Another project, then a new connection.
+      rooms.host.memory.selectedRoom = 'app';
+      await tester.pumpWidget(const SizedBox());
+      await show();
+      rooms.host.memory.selectedRoom = '';
+      await tester.pumpWidget(const SizedBox());
+      await show();
+      for (var at = 0; at < 40 && option.evaluate().isEmpty; at++) {
+        await tester.dragFrom(const Offset(500, 250), const Offset(0, 300));
+        await settle(tester);
+      }
+      expect(marked, findsOneWidget);
+      await close(tester);
+    });
+  }
+
+  testWidgets('closing an Agent is asked in the language of the app', (
+    tester,
+  ) async {
+    const asked =
+        'Close Claude "Fix CI"? It is still working. '
+        'Its worktree has 2 changes that are not committed.';
+    const shown = '要關閉 Claude「Fix CI」嗎？ 它還在工作。 它的工作樹有 2 項修改還沒提交。';
     final rooms = Rooms()..unread = 0;
-    final question = <String, Object?>{
-      'open': true,
-      'answers': null,
-      'items': [
-        {
-          'question': 'Which database?',
-          'multiple': false,
-          'options': [
-            {'label': 'SQLite', 'description': 'One file'},
-            {'label': 'Postgres', 'description': ''},
-          ],
-        },
-        {
-          'question': 'Which tests?',
-          'multiple': true,
-          'options': [
-            {'label': 'Unit', 'description': ''},
-            {'label': 'Window', 'description': ''},
-          ],
-        },
-      ],
-    };
     rooms.say(
-      'As text',
-      id: 'ask',
+      asked,
+      id: 'close',
       more: {
         'author': 'bot',
         'authorId': bot,
         'authorName': 'Scout',
-        'question': question,
+        'question': {
+          'open': true,
+          'answers': null,
+          'items': [
+            {
+              'question': asked,
+              'multiple': false,
+              'options': [
+                {
+                  'label': 'Close',
+                  'description':
+                      'Ends the Agent and closes its tab. '
+                      'Files and the conversation stay.',
+                },
+                {'label': 'Keep', 'description': 'Nothing changes.'},
+              ],
+            },
+          ],
+        },
       },
     );
-    final answers = <ManagementJson>[];
-    rooms.host.answers['answerRoomQuestion'] = (request) {
-      answers.add(request);
-      if (rooms.refuse) throw StateError('closed');
-      question['open'] = false;
-      question['answers'] = request['choices'];
-      return {'message': rooms.messages.last};
-    };
-    await openRoom(tester, rooms);
-    expect(find.text('As text'), findsNothing);
-    expect(find.text('One file'), findsOneWidget);
-    Finder option(int question, int option) =>
-        find.byKey(ValueKey('management-room-choice-$question-$option'));
-    final send = find.byKey(const Key('management-room-answer'));
-    await tester.tap(option(0, 0));
-    await tester.tap(option(0, 1));
-    await tester.pump();
-    await tester.tap(send);
-    await settle(tester);
-    expect(answers, isEmpty);
-    await tester.tap(option(1, 1));
-    await tester.tap(option(1, 0));
-    await tester.pump();
-    rooms.refuse = true;
-    await tester.tap(send);
-    await settle(tester);
-    expect(
-      find.text('The answer could not be sent. The question may be closed.'),
-      findsOneWidget,
+    var refusal = 'This Agent has already ended, so nothing was closed.';
+    rooms.host.answers['answerRoomQuestion'] = (_) => throw StateError(refusal);
+    await openRoom(
+      tester,
+      rooms,
+      locale: const Locale.fromSubtags(languageCode: 'zh', scriptCode: 'Hant'),
     );
-    rooms.refuse = false;
-    await tester.tap(send);
-    rooms.changes.add('app');
+    expect(find.text(shown), findsOneWidget);
+    expect(find.text('保留'), findsOneWidget);
+    expect(find.text('結束這個 Agent 並關閉它的分頁，檔案和對話都會保留。'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('management-room-choice-0-0')));
+    await tester.pump();
+    await tester.tap(find.byKey(const Key('management-room-answer')));
     await settle(tester);
-    expect(answers.last['questionId'], 'ask');
-    expect(answers.last['choices'], [
-      [1],
-      [0, 1],
-    ]);
-    expect(send, findsNothing);
-    expect(find.byIcon(Icons.radio_button_checked), findsOneWidget);
-    expect(find.byIcon(Icons.check_box), findsNWidgets(2));
+    expect(find.text('這個 Agent 已經結束，沒有關閉任何東西。'), findsOneWidget);
+    // What is inside the Host is nothing to read.
+    refusal = r'database is locked at C:\data';
+    await tester.tap(find.byKey(const Key('management-room-answer')));
+    await settle(tester);
+    expect(find.text('無法送出回答，這個問題可能已結束。'), findsOneWidget);
     await close(tester);
   });
 

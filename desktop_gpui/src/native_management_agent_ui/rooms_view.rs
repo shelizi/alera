@@ -11,7 +11,6 @@ use alera_gpui_desktop::{
 use gpui_kit::component::input::{Escape, IndentInline, MoveDown, MoveRight, MoveUp};
 use gpui_kit::component::menu::DropdownMenu as _;
 
-const NOT_ACCEPTED: &str = "The result could not be accepted. Its state may have changed.";
 const NOT_STOPPED: &str = "The worker could not be stopped. Open its Terminal to check it.";
 /// Below this a heading has no room for a second label.
 const NARROW: f32 = 520.;
@@ -32,6 +31,14 @@ pub(super) fn event_tint(event: Option<AssignmentState>) -> u32 {
         Some(State::NeedsInput | State::Reported) => AGENT_WAITING,
         Some(State::Accepted) => AGENT_DONE,
         _ => MUTED,
+    }
+}
+
+/// What the button to a worker, or to a Terminal, says.
+pub(super) fn link_label(message: &RoomMessage) -> &'static str {
+    match message.terminal {
+        Some(_) => "Open Terminal",
+        None => "Open Agent",
     }
 }
 
@@ -118,6 +125,7 @@ impl NativeManagementPanel {
                 (None, RoomPanel::Messages) => self.room_messages(cx),
             })
             .children(self.closing_question(cx))
+            .children(self.left_behind(cx))
             .children(self.room_approval(cx))
             .children(error.map(|error| {
                 div()
@@ -125,7 +133,10 @@ impl NativeManagementPanel {
                     .py_1()
                     .text_xs()
                     .text_color(rgb(AGENT_BLOCKED))
-                    .child(self.t(error))
+                    .child(match &self.rooms.reason {
+                        Some((of, reason)) if *of == error => self.t(reason),
+                        _ => self.t(error),
+                    })
             }))
             .children(self.room_working(cx))
             .children(self.room_composer(cx))
@@ -180,6 +191,8 @@ impl NativeManagementPanel {
         );
         div()
             .id("management-room-messages")
+            // Ctrl+C copies what is marked here, not in the composer.
+            .track_focus(&self.chat_focus)
             .relative()
             .flex_1()
             .min_h_0()
@@ -345,6 +358,9 @@ impl NativeManagementPanel {
     /// Where the worker of this entry runs: the one it is about, or the one
     /// it was written to.
     pub(super) fn worker_link(&self, message: &RoomMessage) -> Option<(String, String)> {
+        if message.terminal.is_some() {
+            return message.terminal.clone();
+        }
         let told = message.target.as_ref().filter(|target| !target.bot);
         let id = message
             .assignment_id
@@ -392,10 +408,10 @@ impl NativeManagementPanel {
         let own = message.author == RoomAuthor::User;
         let tab = self
             .worker_link(message)
-            .filter(|_| worker.is_some() || own);
+            .filter(|_| worker.is_some() || own || message.terminal.is_some());
         if let Some((workspace, tab)) = tab {
             buttons.push(
-                button("Open Agent").on_click(cx.listener(move |_, _, _, cx| {
+                button(link_label(message)).on_click(cx.listener(move |_, _, _, cx| {
                     cx.emit(BotChatEvent::OpenWorker {
                         workspace: workspace.clone(),
                         tab: tab.clone(),
@@ -409,6 +425,12 @@ impl NativeManagementPanel {
                     .on_click(cx.listener(|panel, _, _, cx| panel.open_checks(cx))),
             );
         }
+        let reported = message.assignment_id.as_ref();
+        let reported = reported.filter(|_| page.is_last_report(message));
+        let reported = reported.and_then(|id| page.workers.get(id));
+        if let Some(item) = reported.filter(|item| item.state == AssignmentState::Reported) {
+            buttons.insert(0, self.accept_button(message, item, cx));
+        }
         let mut change = |label: &'static str,
                           method: &'static str,
                           payload: Value,
@@ -419,11 +441,6 @@ impl NativeManagementPanel {
             })));
         };
         if let Some(item) = worker {
-            if item.state == AssignmentState::Reported {
-                let payload =
-                    json!({"assignmentId":item.id,"evidence":"Accepted by the user in Alera."});
-                change("Accept", "acceptAssignment", payload, NOT_ACCEPTED, cx);
-            }
             if item.state.is_active() {
                 let payload = json!({"assignmentId":item.id});
                 change("Stop", "stopAssignment", payload, NOT_STOPPED, cx);

@@ -3,6 +3,8 @@ import 'dart:async';
 import 'package:alera_management/alera_management.dart';
 import 'package:flutter/foundation.dart';
 
+import 'management_host_reason.dart';
+
 /// Follows the workers of the Bots on screen. The Host announces every change,
 /// so nothing is polled.
 class ManagementBotWorkController extends ChangeNotifier {
@@ -102,10 +104,33 @@ class ManagementBotWorkController extends ChangeNotifier {
     if (!_disposed) notifyListeners();
   }
 
-  Future<void> accept(ManagementAssignment item) => _act(
-    () => _client.acceptAssignment(item.id, 'Accepted by the user in Alera.'),
-    'The result could not be accepted. Its state may have changed.',
-  );
+  final _accepting = <String>{};
+  final _notAccepted = <String, String>{};
+  bool isAccepting(String worker) => _accepting.contains(worker);
+
+  /// Why its result could not be accepted, for its card.
+  String? notAccepted(String worker) => _notAccepted[worker];
+
+  Future<void> accept(ManagementAssignment item) async {
+    if (!_accepting.add(item.id)) return;
+    _notAccepted.remove(item.id);
+    notifyListeners();
+    try {
+      final work = await _client.acceptAssignment(
+        item.id,
+        'Accepted by the user in Alera.',
+      );
+      if (_watched.contains(work.botId)) _work[work.botId] = work;
+    } catch (error) {
+      _notAccepted[item.id] =
+          managementHostReason(error) ??
+          'The result could not be accepted. Its state may have changed.';
+      _watched.forEach(_reload);
+    }
+    _accepting.remove(item.id);
+    if (!_disposed) notifyListeners();
+  }
+
   Future<void> stop(ManagementAssignment item) => _act(
     () => _client.stopAssignment(item.id),
     'The worker could not be stopped. Open its Terminal to check it.',

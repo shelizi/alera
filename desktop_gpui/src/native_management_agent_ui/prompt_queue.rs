@@ -14,6 +14,14 @@ impl Prompt {
     pub fn is_empty(&self) -> bool {
         self.text.trim().is_empty() && self.files.is_empty()
     }
+    pub fn request(&self) -> serde_json::Value {
+        let mut payload = serde_json::json!({"text":self.text});
+        if !self.files.is_empty() {
+            let files = self.files.iter().filter_map(ManagementAttachment::request);
+            payload["attachments"] = files.collect();
+        }
+        payload
+    }
     /// One line is enough to recognize it.
     pub fn preview(&self) -> &str {
         let text = self.text.trim().lines().next().unwrap_or_default();
@@ -72,6 +80,19 @@ impl PromptQueue {
             self.items.push_front(prompt);
             self.steering = Some(turn);
         }
+    }
+    /// What a working Agent can get right now. A command has to wait, because
+    /// among other messages the Agent would not see that it is one.
+    pub fn take_for_now(&mut self) -> Option<Prompt> {
+        if self.paused || self.steering.is_some() {
+            return None;
+        }
+        let at = self.items.iter().position(|item| !item.text.starts_with('/'))?;
+        self.remove(at)
+    }
+    /// It was refused before it was sent, so the order goes on.
+    pub fn refused(&mut self, prompt: Prompt) {
+        self.items.push_front(prompt);
     }
     pub fn steering(&self) -> Option<&str> {
         self.steering.as_deref()
@@ -237,5 +258,20 @@ mod tests {
         assert_eq!(recall.step(&prompts, "newest", false).as_deref(), Some(""));
         recall.step(&prompts, "", true);
         assert_eq!(recall.step(&prompts, "newest but edited", true), None);
+    }
+
+    #[test]
+    fn management_queue_gives_a_working_agent_all_but_commands() {
+        let mut queue = PromptQueue::default();
+        for text in ["/compact", "one", "two"] {
+            queue.push(Prompt { text: text.into(), files: Vec::new() });
+        }
+        let text = |prompt: Option<Prompt>| prompt.map(|prompt| prompt.text);
+        assert_eq!(text(queue.take_for_now()).as_deref(), Some("one"));
+        assert_eq!(text(queue.take_for_now()).as_deref(), Some("two"));
+        assert_eq!(text(queue.take_for_now()), None);
+        queue.steer(0, "turn".into());
+        queue.push(Prompt { text: "three".into(), files: Vec::new() });
+        assert_eq!(text(queue.take_for_now()), None);
     }
 }

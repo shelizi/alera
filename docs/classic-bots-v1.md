@@ -20,17 +20,20 @@ A Bot is a persistent assistant with its own name, picture, purpose, Agent and c
 
 **Group Chat** in the icon bar at the far left opens the group chat in the main work area. The same entry is above the session list of Management Agent. It is one chat for all projects: you write, hand out work and get reports in the same place. Choose a project at the top to show only the messages about it. **Open in a Tab** moves the chat to the main work area. What a Bot tells an Agent is folded into one line with the Agent, the start of the message, its state and the way to its session. A click shows all of it. Paired phones show the same chat when the desktop gives them access to Management Agent.
 
+* The list of conversations beside it names the Home Chat of each Bot after the Bot. A conversation can be renamed and pinned there.
+* A picture or file whose path a Bot or a worker wrote opens like an attachment.
+* Closing an Agent asks first only while it works. Afterwards Alera says how many files are not committed. They stay as they are.
 * `@` lists the Bots, the workers that can go on, and the Agent profiles, in every project. A profile starts a new Agent with the message as its task. If several worktrees are free, one has to be chosen first.
 * `#` lists the projects and says which one a message is about, whatever the filter shows. It also narrows where a new Agent starts. A worker always stays in the project of its work.
 * **Reply** writes to the author of a message. A message that names nobody goes to the **Lead**, or stays a note when there is none.
-* There is one lead. **Set Up Lead** at the top creates it, and **Lead: ...** opens its settings: name, instructions, Agent, model and **Ask Before Starting Workers**, which is an instruction and not a lock. Claude Code and Codex are recommended, other Agents are not fully tested in this role.
+* There is one lead. Alera creates it when it starts, and **Set Up Lead** at the top brings back an archived one, and **Lead: ...** opens its settings: name, instructions, Agent, model and **Ask Before Starting Workers**, which is an instruction and not a lock. Claude Code and Codex are recommended, other Agents are not fully tested in this role.
 * Another Agent takes over the instructions, memory, conversation and running work of the lead, and the model last used with that Agent comes back. The models of another Agent that was never used load after saving. **Open Lead Chat** shows the chat in which the lead answers.
 * While a message goes to the lead, the button beside **Send** names its model and changes the Agent, model, effort and other options at once, like in a chat with a Bot. If the lead never ran, opening it starts the Agent without a message, so it reports its models. The lead cannot be changed while it is answering.
 * With an older Host the lead is only named and cannot be changed, or its model can only be chosen in its own chat.
-* A Bot or a worker can ask with choices. Choose one or several options and press **Send Answer**, or use **Reply** to answer in your own words. Answering a worker interrupts what it shows in its Terminal and types the answer.
+* A Bot or a worker can ask with choices. Several questions have a tab each and are shown one at a time. Every tab can be opened and every answer changed until they are sent, and **Review** lists all of them before **Send Answer**. What is chosen stays when the chat is read again, scrolled away or left. Choose one or several options and press **Send Answer**, or use **Reply** to answer in your own words. Answering a worker interrupts what it shows in its Terminal and types the answer.
 * The lead knows all Agents, also those you started. Ask it to follow one, and it hears when that Agent finishes, needs an answer or fails, and can give it another instruction.
 * A message to a busy worker waits. **Send Now** interrupts the worker and gives it the message.
-* A worker that reports shows **Accept**, because a report is not yet a checked result.
+* A worker that reports shows **Accept**, because a report is not yet a checked result. The line above the message box lists the work that nobody accepted yet, and each entry leads to its card. Paired phones that may control Management Agent can accept too.
 
 ## Purpose and memory
 

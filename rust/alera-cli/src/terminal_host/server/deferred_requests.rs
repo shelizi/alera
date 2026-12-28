@@ -114,6 +114,17 @@ impl ServerActor {
             self.start_management_lookup(client_id, request_id, payload).await?;
             return Ok(true);
         }
+        if request_type == "managementMcp.call"
+            && matches!(
+                payload["tool"].as_str(),
+                Some("alera.propose_agent_message" | "alera.propose_terminal_input")
+            )
+        {
+            let until = tokio::time::Instant::now() + super::background_agent_opening::HOLD;
+            self.send_or_hold_agent_message(client_id, request_id, payload.clone(), until)
+                .await;
+            return Ok(true);
+        }
         if request_type == "managementAgent.closeRoomWorker" && payload["confirmed"] != true {
             self.start_closing(client_id, request_id, payload).await?;
             return Ok(true);

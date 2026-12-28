@@ -41,7 +41,7 @@ pub(super) fn sample_page(state: &str) -> RoomPage {
     .unwrap()
 }
 
-fn question_page(answers: Value) -> RoomPage {
+pub(super) fn question_page(answers: Value) -> RoomPage {
     let item = |multiple: bool| {
         json!({"question":"Which database fits this project, and why does it?","multiple":multiple,
             "options":[{"label":"SQLite","description":"One file"},{"label":"Postgres"}]})
@@ -468,6 +468,12 @@ fn check_step(
                 .map(|marked| marked.iter().copied().collect())
                 .collect();
             check(chosen == [vec![1], vec![1]], "the choices are wrong");
+            // Any tab at any time, and what was chosen stays.
+            for page in [2, 0, 1, 2] {
+                panel.show_question("ask", page, cx);
+            }
+            panel.show_page(question_page(json!(null)));
+            check(panel.rooms.question_pages["ask"] == 2, "the tab is lost");
             panel.send_room_choices("ask", cx);
             check(panel.rooms.busy, "the answer was not sent");
         }),
@@ -497,7 +503,7 @@ fn check_step(
             let look = RoomLook {
                 rooms: panel.rooms.list.clone(),
                 state: RoomState::read(&room),
-                page: Some(Ok(told(json!({"state":"working"})))),
+                page: Some(Ok((Some(told(json!({"state":"working"}))), None))),
                 board: None,
                 ended: Vec::new(),
             };

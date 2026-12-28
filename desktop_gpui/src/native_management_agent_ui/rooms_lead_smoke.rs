@@ -157,19 +157,11 @@ pub(super) fn lead_step(
                 check(draft.query() == "half", "a poll replaced the message");
                 let values = ["low".to_owned(), "high".to_owned()];
                 let choose: Choose = Rc::new(NativeManagementPanel::set_lead_option);
-                for (stop, option, changes) in [
-                    (0, "other", false),
-                    (1, "effort", false),
-                    (0, "effort", true),
-                ] {
+                for (stop, option) in [(0, "other"), (1, "effort")] {
                     panel.effort_drag = Some(("effort".into(), stop));
                     panel.drop_effort(&choose, option, &values, 1, cx);
-                    check(
-                        panel.rooms.busy == changes,
-                        "the slider changed the wrong thing",
-                    );
+                    check(!panel.rooms.busy, "the slider changed the wrong thing");
                 }
-                panel.rooms.busy = false;
                 panel.switch_lead_agent("claude".into(), cx);
                 check(!panel.rooms.busy, "the same Agent was chosen again");
                 panel.switch_lead_agent("codex".into(), cx);
@@ -185,8 +177,12 @@ pub(super) fn lead_step(
             let provider = panel.known_lead().unwrap().provider.as_deref();
             check(provider == Some("claude"), "a refused switch looks done");
             panel.set_lead_menu(true, cx);
-            panel.set_lead_option("model".into(), "m1".into(), cx);
-            check(panel.rooms.busy, "the model was not changed");
+            // One change at a time: two answers could come in any order.
+            let values = ["low".to_owned(), "high".to_owned()];
+            let choose: Choose = Rc::new(NativeManagementPanel::set_lead_option);
+            panel.effort_drag = Some(("effort".into(), 0));
+            panel.drop_effort(&choose, "effort", &values, 1, cx);
+            check(panel.rooms.busy, "the slider changed nothing");
         }),
         6 => page.update(cx, |panel, cx| {
             check(

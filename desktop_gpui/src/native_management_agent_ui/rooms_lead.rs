@@ -24,6 +24,10 @@ fn first_choice(agents: &[String]) -> Option<String> {
         .or_else(|| agents.first().cloned())
 }
 
+fn lead_wait(looks: u32) -> Duration {
+    Duration::from_secs(if looks < 4 { 15 } else { 300 })
+}
+
 /// The Host counts the same way.
 fn fits(instructions: &str) -> bool {
     instructions.trim().encode_utf16().count() <= MAX_INSTRUCTIONS
@@ -68,6 +72,7 @@ impl NativeManagementPanel {
     /// The group chat always has a lead, unless the user archived it.
     pub(super) fn ensure_lead(&mut self, cx: &mut Context<Self>) {
         if self.rooms.lead_ensured
+            || self.room_can("ensureLead")
             || !self.in_room()
             || !self.can_set_lead()
             || self.known_lead().is_some()
@@ -77,6 +82,34 @@ impl NativeManagementPanel {
         self.rooms.lead_ensured = true;
         self.rooms.lead_missing = true;
         self.load_lead_agents(cx);
+    }
+
+    /// The Host chooses the Agent and makes only one lead, even when two apps
+    /// ask at once. Nobody has to open the chat for it.
+    pub(super) fn ask_for_lead(&mut self, cx: &mut Context<Self>) {
+        let (again, looks) = self.rooms.lead_asked;
+        if !self.room_can("ensureLead")
+            || self.known_lead().is_some()
+            || again.is_some_and(|again| Instant::now() < again)
+        {
+            return;
+        }
+        // No Agent may be installed yet, which is no error.
+        self.rooms.lead_asked = (Some(Instant::now() + lead_wait(looks)), looks + 1);
+        let payload = json!({"name":self.t("Lead"),"instructions":self.t(DEFAULT_INSTRUCTIONS)});
+        let relay = self.relay.clone();
+        cx.spawn(async move |owner, cx| {
+            let answer = cx
+                .background_spawn(async move { relay.request("ensureRoomLead", payload) })
+                .await;
+            let _ = owner.update(cx, |panel, cx| {
+                if let Some(answer) = answer.ok().filter(|answer| answer["lead"].is_object()) {
+                    panel.take_lead(&answer["lead"]);
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
     }
 
     pub(super) fn take_lead_agents(&mut self, agents: Vec<String>, cx: &mut Context<Self>) {
@@ -246,6 +279,12 @@ mod tests {
         assert_eq!(choose(&["pi", "codex"]).as_deref(), Some("codex"));
         assert_eq!(choose(&["pi", "devin"]).as_deref(), Some("pi"));
         assert_eq!(choose(&[]), None);
+    }
+
+    #[test]
+    fn management_room_lead_is_looked_for_less_and_less() {
+        assert!([0, 3].map(lead_wait).iter().all(|wait| wait.as_secs() == 15));
+        assert!([4, 90].map(lead_wait).iter().all(|wait| wait.as_secs() == 300));
     }
 
     #[test]

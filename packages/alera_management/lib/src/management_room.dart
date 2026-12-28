@@ -2,6 +2,7 @@ import 'management_agent_client.dart';
 import 'management_assignment.dart';
 import 'management_cache.dart';
 import 'management_lead_approval.dart';
+import 'management_room_updates.dart';
 
 enum ManagementRoomAuthor { user, bot, worker }
 
@@ -41,6 +42,16 @@ typedef ManagementRoomQuestion = ({
   bool multiple,
   List<ManagementRoomOption> options,
 });
+
+/// What is chosen so far for a [ManagementRoomQuestions], and which question is
+/// on screen. The page after the last one shows all answers.
+class ManagementRoomChoices {
+  ManagementRoomChoices(int questions)
+    : chosen = [for (var at = 0; at < questions; at++) <int>{}];
+
+  final List<Set<int>> chosen;
+  int page = 0;
+}
 
 /// The choices a Bot or a worker offers. The text of the message says the same.
 class ManagementRoomQuestions {
@@ -140,10 +151,12 @@ class ManagementRoomMessage {
     this.quote,
     this.question,
     this.attachments = const [],
+    this.namedFiles = const [],
     this.changes,
     this.held = false,
     this.takenBack,
     this.wakes,
+    this.terminal,
   });
 
   static ManagementRoomMessage? fromJson(ManagementJson json) {
@@ -210,7 +223,12 @@ class ManagementRoomMessage {
           json['attachments'],
           messageId: json['id'] as String?,
         ),
+        namedFiles: ManagementAttachment.listFrom(
+          json['namedFiles'],
+          messageId: json['id'] as String?,
+        ),
         changes: ManagementRoomChanges.fromJson(json['changes']),
+        terminal: _terminal(json['opensTerminal']),
         held: json['heldUntil'] != null,
         takenBack: json['recall'] == null
             ? null
@@ -222,6 +240,27 @@ class ManagementRoomMessage {
     }
     return null;
   }
+
+  /// Opens in the same way as the Terminal of a worker.
+  static ManagementAssignment? _terminal(Object? json) => switch (json) {
+    {
+      'projectId': final String project,
+      'workspaceId': final String workspace,
+      'tabId': final String tab,
+    } =>
+      ManagementAssignment(
+        id: '',
+        title: json['title'] as String? ?? '',
+        state: ManagementAssignmentState.running,
+        chatId: '',
+        projectId: project,
+        workspaceId: workspace,
+        workspaceInstanceId: json['workspaceInstanceId'] as String? ?? '',
+        workspaceName: json['workspaceName'] as String? ?? '',
+        tabId: tab,
+      ),
+    _ => null,
+  };
 
   final int sequence;
   final String id;
@@ -256,7 +295,23 @@ class ManagementRoomMessage {
   final ({String author, String text})? quote;
   final ManagementRoomQuestions? question;
   final List<ManagementAttachment> attachments;
+
+  /// Files the words name and this app may show. The Host has looked for them.
+  final List<ManagementAttachment> namedFiles;
   final ManagementRoomChanges? changes;
+
+  /// Everything to show below the words, each file once.
+  List<ManagementAttachment> get files => [
+    ...attachments,
+    for (final file in namedFiles)
+      if (!attachments.any(
+        (sent) => sent.path != null && sent.path == file.path,
+      ))
+        file,
+  ];
+
+  /// A Terminal the user asked a Bot to open.
+  final ManagementAssignment? terminal;
 }
 
 /// What the user sent and the Host has not confirmed yet. It is shown at once,
@@ -437,6 +492,7 @@ class ManagementRoomLead {
     this.choosesModel = false,
     this.modelName,
     this.effortName,
+    this.signedOut = false,
     this.phase,
     this.suggestion,
     this.usage,
@@ -462,6 +518,7 @@ class ManagementRoomLead {
       choosesModel: json['choosesModel'] == true,
       modelName: json['modelName'] as String?,
       effortName: json['effortName'] as String?,
+      signedOut: json['signedOut'] == true,
       phase: json['phase'] as String?,
       suggestion: json['suggestion'] as String?,
       usage: json['usage'] is Map ? managementJson(json['usage']) : null,
@@ -474,6 +531,9 @@ class ManagementRoomLead {
   final String name;
   final String instructions;
   final String? provider;
+
+  /// Its Agent runs without an account, so its models are not known.
+  final bool signedOut;
 
   /// Whether it is told to ask before it starts a worker.
   final bool asksFirst;
@@ -514,6 +574,7 @@ class ManagementRoomLeadOptions {
     this.phase,
     this.loading = false,
     this.changePending = false,
+    this.signedOut = false,
     this.configOptions = const [],
   });
 
@@ -523,6 +584,7 @@ class ManagementRoomLeadOptions {
         phase: json['phase'] as String?,
         loading: json['loading'] == true,
         changePending: json['changePending'] == true,
+        signedOut: json['signedOut'] == true,
         configOptions: managementItems(json['configOptions']),
       );
 
@@ -531,6 +593,9 @@ class ManagementRoomLeadOptions {
   final String? phase;
   final bool loading;
   final bool changePending;
+
+  /// Its Agent runs without an account. The Host looks again by itself.
+  final bool signedOut;
 
   /// As the Agent last reported them, or empty when it never did.
   final List<ManagementJson> configOptions;
@@ -665,9 +730,12 @@ bool managementSameJson(Object? a, Object? b) => switch ((a, b)) {
 
 extension ManagementRoomRequests on ManagementAgentClient {
   /// The projects to filter by, and the chat itself. An older Host, which has
-  /// a group for each project instead, does not send the latter.
-  Future<(List<ManagementRoom>, ManagementRoomState?)> rooms() async {
-    final json = await request('rooms');
+  /// a group for each project instead, does not send the latter. With [copies]
+  /// only what changed is sent.
+  Future<(List<ManagementRoom>, ManagementRoomState?)> rooms([
+    ManagementRoomCopies? copies,
+  ]) async {
+    final json = await (copies?.read(this, 'rooms') ?? request('rooms'));
     return (
       [
         for (final room in managementItems(json['rooms']))
@@ -687,13 +755,18 @@ extension ManagementRoomRequests on ManagementAgentClient {
     String? projectId,
     String? workspaceId,
     int? before,
-  }) async => ManagementRoomPage.fromJson(
-    await request('roomMessages', {
+    ManagementRoomCopies? copies,
+  }) async {
+    final payload = {
       'projectId': ?projectId,
       'workspaceId': ?workspaceId,
       'beforeSequence': ?before,
-    }),
-  );
+    };
+    return ManagementRoomPage.fromJson(
+      await (copies?.read(this, 'roomMessages', payload) ??
+          request('roomMessages', payload)),
+    );
+  }
 
   /// What led to a message and what came of it, oldest first.
   Future<ManagementRoomPage> roomRelations(String id) async =>
@@ -802,6 +875,22 @@ extension ManagementRoomRequests on ManagementAgentClient {
     'asksFirst': asksFirst,
     'model': ?model,
   }, const Duration(seconds: 60));
+
+  /// Makes a lead when there is none, with Claude Code if it is there. Null
+  /// while no Agent can be used.
+  Future<ManagementRoomLead?> ensureRoomLead({
+    required String name,
+    required String instructions,
+  }) async {
+    final answer = await request('ensureRoomLead', {
+      'name': name,
+      'instructions': instructions,
+    }, const Duration(seconds: 60));
+    final lead = answer['lead'];
+    return lead is Map
+        ? ManagementRoomLead.fromJson(managementJson(lead))
+        : null;
+  }
 
   /// Without [provider], for the Agent of the lead. [load] starts that Agent
   /// without a message, so it reports what can be chosen.

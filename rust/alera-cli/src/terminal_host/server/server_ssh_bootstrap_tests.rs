@@ -13,6 +13,7 @@ async fn stale_ssh_bootstrap_progress_is_not_broadcast() {
     let (inbox, _rx) = mpsc::unbounded_channel();
     let (handle, mut out_rx) = ClientHandle::test_channels();
     let mut actor = ServerActor {
+        claude_interrupts: Default::default(),
         runtime_dir: dir.path().to_path_buf(),
         control_file_path: dir.path().join("runtime-host.json"),
         token: "token".to_string(),

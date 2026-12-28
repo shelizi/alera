@@ -61,6 +61,7 @@ class ManagementAssignment {
     this.reportsActivity = true,
     this.updatedAt,
     this.reportedAt,
+    this.reportMessageId,
     this.canClose = false,
     this.canReopen = false,
     this.approval,
@@ -109,6 +110,7 @@ class ManagementAssignment {
       reportsActivity: activity != null || !json.containsKey('activity'),
       updatedAt: time('updatedAt'),
       reportedAt: time('reportedAt'),
+      reportMessageId: json['reportMessageId'] as String?,
       canClose: json['canClose'] == true,
       canReopen: json['canReopen'] == true,
       approval: switch (json['approval']) {
@@ -127,6 +129,9 @@ class ManagementAssignment {
   /// When something about it changed last.
   final DateTime? updatedAt;
   final DateTime? reportedAt;
+
+  /// The message of the group chat with its last report.
+  final String? reportMessageId;
 
   /// Whether its Agent can be ended with its tab, or opened again.
   final bool canClose;

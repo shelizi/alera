@@ -228,6 +228,20 @@ impl ServerActor {
             .map(|_| ())
     }
 
+    /// Every chat that already exists. One that cannot be told is no reason to
+    /// undo a saved edit.
+    pub(super) async fn instruct_chats(&mut self, bot: &ManagementBot) {
+        for session in &bot.session_ids {
+            let record = self.runtime_store.management_session(session).await;
+            if !matches!(record, Ok(Some(record)) if !record.archived) {
+                continue;
+            }
+            if let Err(error) = self.instruct(bot, session).await {
+                tracing::warn!("Bot instructions were not updated: {error}");
+            }
+        }
+    }
+
     /// Creates a chat that belongs to the Bot from the start.
     /// The choice for the Bot or of the user comes first. Without one, the
     /// Bot keeps the Agent of its latest chat, or gets any that is installed,

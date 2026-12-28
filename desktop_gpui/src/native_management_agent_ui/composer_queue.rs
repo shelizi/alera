@@ -1,6 +1,6 @@
 //! What waits above the composer: the tasks of the Agent and queued messages,
 //! in one frame that is tucked against the box.
-use super::*;
+use super::{rooms_view::first_line, *};
 
 const CORNER: f32 = 14.;
 
@@ -12,8 +12,9 @@ impl NativeManagementPanel {
     ) -> Option<gpui::Div> {
         let tasks = self.tasks_tray(local, cx);
         let queue = self.queue_tray(local, cx);
-        let divided = tasks.is_some() && queue.is_some();
-        if tasks.is_none() && queue.is_none() {
+        let unread = self.unread_tray();
+        let divided = tasks.is_some() && (queue.is_some() || unread.is_some());
+        if tasks.is_none() && queue.is_none() && unread.is_none() {
             return None;
         }
         Some(
@@ -32,7 +33,34 @@ impl NativeManagementPanel {
                 .when(divided, |tray| {
                     tray.child(div().h(px(1.)).bg(rgb(BORDER_ACTIVE)))
                 })
+                .children(unread)
                 .children(queue),
+        )
+    }
+
+    /// What the Agent has and did not read yet. It cannot be taken back.
+    fn unread_tray(&self) -> Option<gpui::Div> {
+        let unread = self.view["live"]["unread"].as_array()?;
+        if unread.is_empty() {
+            return None;
+        }
+        let texts = unread.iter().map(|item| {
+            let text = field(item, "text");
+            div().min_w_0().truncate().child(first_line(&text))
+        });
+        Some(
+            div()
+                .px_3()
+                .py(px(6.))
+                .flex()
+                .flex_col()
+                .gap_1()
+                .child(
+                    div()
+                        .text_color(rgb(MUTED))
+                        .child(self.t("Given to the Agent, Not Read Yet")),
+                )
+                .children(texts),
         )
     }
 

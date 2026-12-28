@@ -207,6 +207,7 @@ impl ServerActor {
                 let title = input(payload, "title")?;
                 let pinned = flag(payload, "pinned", None)?;
                 let archived = flag(payload, "archived", None)?;
+                let changes_bot = self.check_bot_chat(id, title, pinned).await?;
                 if archived {
                     self.management_agent.close_for_archive(id).map_err(|_| {
                         HostError::state(
@@ -232,6 +233,9 @@ impl ServerActor {
                             HostError::state("Management session update failed.")
                         }
                     })?;
+                if changes_bot {
+                    self.change_bot_of(id, title, pinned).await?;
+                }
                 Ok(view(&record, self.management_agent.named_status(id), false))
             }
             "managementAgent.sessionStatus" => {

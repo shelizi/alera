@@ -623,3 +623,39 @@ fn real_host_terminal_list_and_incremental_read_never_autostart() {
         .unwrap();
     assert!(!post.status.success());
 }
+
+/// What the app does when it opens, by two apps at the same moment.
+#[test]
+#[ignore = "requires ALERA_GPUI_TEST_CLI and ALERA_TEST_ISOLATED_HOST=1"]
+fn an_opening_app_starts_one_host_and_joins_a_running_one() {
+    assert_eq!(std::env::var("ALERA_TEST_ISOLATED_HOST").as_deref(), Ok("1"));
+    let cli = std::path::PathBuf::from(std::env::var_os("ALERA_GPUI_TEST_CLI").unwrap());
+    let temp = tempfile::tempdir().unwrap();
+    let runtime = temp.path().join("runtime");
+    let bridge = RuntimeCliBridge::new(&cli, &runtime);
+    let stopped = bridge.runtime_host_snapshot(None);
+    assert!(!stopped.running && stopped.error.is_none(), "{stopped:?}");
+
+    std::thread::scope(|scope| {
+        let starts = [(); 2].map(|()| scope.spawn(|| bridge.start_runtime_host_explicitly()));
+        for start in starts {
+            start.join().unwrap().unwrap();
+        }
+    });
+    let control = || -> Value {
+        serde_json::from_slice(&std::fs::read(runtime.join("runtime-host.json")).unwrap()).unwrap()
+    };
+    let first = control()["pid"].clone();
+    assert!(bridge.runtime_host_snapshot(None).running);
+    bridge.start_runtime_host_explicitly().unwrap();
+    assert_eq!(control()["pid"], first);
+    bridge.stop_runtime_host(true).unwrap();
+    assert!(!bridge.runtime_host_snapshot(None).running);
+}
+
+#[test]
+fn a_failed_start_says_why() {
+    let temp = tempfile::tempdir().unwrap();
+    let missing = RuntimeCliBridge::new(temp.path().join("no-cli"), temp.path().join("runtime"));
+    assert!(missing.start_runtime_host_explicitly().is_err());
+}

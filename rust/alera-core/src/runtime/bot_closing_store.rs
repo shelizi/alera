@@ -22,6 +22,7 @@ pub(super) const BOT_CLOSING_SCHEMA: &[&str] = &[
         messageId TEXT PRIMARY KEY REFERENCES roomMessages(id) ON DELETE CASCADE,
         agent TEXT NOT NULL
     );",
+    super::resumed_assignment_store::ASSIGNMENT_CONVERSATION_TABLE,
 ];
 
 /// The exact Terminal process a question is about, and what its Agent did.

@@ -3,7 +3,13 @@ import 'management_assignment.dart';
 import 'management_room.dart';
 
 /// Whether an Agent was closed, and what the user has to confirm if not.
-typedef ManagementRoomClosing = ({bool closed, bool working, int changes});
+/// [unsure] when Git could not tell what a closed one left behind.
+typedef ManagementRoomClosing = ({
+  bool closed,
+  bool working,
+  int changes,
+  bool unsure,
+});
 
 /// Whose messages are looked for: of one Bot, or of the workers of one kind of
 /// Agent, or of all of the kind.
@@ -21,7 +27,8 @@ extension ManagementRoomToolRequests on ManagementAgentClient {
   Future<Object?> roomCommands(String botId) async =>
       (await request('roomCommands', {'botId': botId}))['commands'];
 
-  /// The Host asks back when the Agent works or has uncommitted changes.
+  /// The Host asks back when the Agent works. An older one also does for
+  /// uncommitted changes, which are only told about now.
   Future<ManagementRoomClosing> closeRoomWorker(
     String assignmentId, {
     required bool confirmed,
@@ -34,6 +41,7 @@ extension ManagementRoomToolRequests on ManagementAgentClient {
       closed: json['closed'] == true,
       working: json['working'] == true,
       changes: json['changes'] as int? ?? 0,
+      unsure: json.containsKey('changes') && json['changes'] == null,
     );
   }
 

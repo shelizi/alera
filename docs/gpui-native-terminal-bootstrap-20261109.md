@@ -18,7 +18,9 @@ registered workspace, so it could not create the first terminal.
 - At startup, Native discovers a same-build \`alera.exe\` next to its own
   executable, or an explicitly configured absolute \`ALERA_CLI_PATH\`.
   Passive session listing, reading, input and viewport resize always use
-  \`terminal --no-start\`. Opening a Native window never starts a Host.
+  \`terminal --no-start\`. Reading never starts a Host. The app itself
+  does so once when it opens, after the status said that none is running
+  (`HostStartup`), and never again after a stop.
 - On explicit **+ > New Terminal** only, Native uses the existing CLI to
   start the Runtime Host when offline. The Host and the CLI retain all PTY
   ownership, authentication and session identity validation.

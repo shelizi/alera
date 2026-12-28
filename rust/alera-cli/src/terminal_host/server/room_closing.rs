@@ -1,6 +1,7 @@
 //! Closes an Agent together with its tab, and opens it again later. Only what
-//! the user named is closed, and work that is under way or not committed is
-//! only left behind after the user agreed to it.
+//! the user named is closed, and work that is under way only ends after the user
+//! agreed to it. What is not committed stays in the worktree, so that is only
+//! told afterwards.
 use super::management_action_requests::action_error;
 use super::room_requests::{check_text, stored};
 use super::runtime_mutations::RuntimeMutationEffect;
@@ -29,6 +30,7 @@ use std::time::Duration;
 
 const COUNT_DEADLINE: Duration = Duration::from_secs(10);
 const MAX_NAME_CHARS: usize = 80;
+pub(super) const OPEN_ELSEWHERE: &str = "This conversation is already open in another tab.";
 const STARTING: &str = "The Agent is still starting. Try again in a moment.";
 const ENDED: &str = "This Agent has already ended, so nothing was closed.";
 const BUSY_ELSEWHERE: &str =
@@ -62,7 +64,7 @@ pub(crate) enum Closing {
 
 /// Whether the saved tab goes on in its own conversation. A launch that could
 /// not would give the Agent its first task again.
-fn goes_on(tab: &WorkspaceTabRecord) -> bool {
+pub(super) fn goes_on(tab: &WorkspaceTabRecord) -> bool {
     if !user_agent_recovery_allowed(tab) || has_transfer_recovery_evidence(tab) {
         return false;
     }
@@ -102,13 +104,23 @@ fn short(text: &str) -> String {
     line.chars().take(MAX_NAME_CHARS).collect()
 }
 
-fn question(name: &str, title: &str, working: bool, changes: Option<usize>) -> RoomQuestion {
+/// The apps translate these sentences, so they know each of them by heart, see
+/// `management_close_question.dart` and `rooms_close_question.rs`.
+fn question(
+    name: &str,
+    title: &str,
+    working: bool,
+    waiting: bool,
+    changes: Option<usize>,
+) -> RoomQuestion {
     let mut text = if title.is_empty() {
         format!("Close {name}?")
     } else {
         format!("Close {name} \"{title}\"?")
     };
-    if working {
+    if waiting {
+        text.push_str(" It waits for an answer in its Terminal.");
+    } else if working {
         text.push_str(" It is still working.");
     }
     match changes {
@@ -133,6 +145,18 @@ fn question(name: &str, title: &str, working: bool, changes: Option<usize>) -> R
                 description: "Nothing changes.".into(),
             },
         ],
+    }
+}
+
+/// What the lead tells the user after it closed an Agent.
+fn left_behind(changes: Option<usize>) -> String {
+    match changes {
+        Some(0) => String::new(),
+        Some(1) => " 1 file in its worktree is not committed and stays as it is. Tell the user.".into(),
+        Some(n) => {
+            format!(" {n} files in its worktree are not committed and stay as they are. Tell the user.")
+        }
+        None => " Git could not tell whether its worktree has uncommitted changes. Tell the user.".into(),
     }
 }
 
@@ -365,11 +389,12 @@ impl ServerActor {
         let session = item.session_id.as_deref().filter(|_| there);
         let working =
             session.is_some_and(|session| self.working_on(session, Some(item.state)).is_some());
-        if there && (working || changes != Some(0)) {
-            return Ok(json!({"closed":false,"working":working,"changes":changes.unwrap_or(0)}));
+        if working {
+            return Ok(json!({"closed":false,"working":true,"changes":changes.unwrap_or(0)}));
         }
         self.close_worker(&item).await?;
-        Ok(json!({"closed":true}))
+        // Not known is different from none.
+        Ok(json!({"closed":true,"changes":changes}))
     }
 
     /// The user already agreed to leave open changes and running work behind.
@@ -418,10 +443,11 @@ impl ServerActor {
             .map_err(stored)?
             .preferences
             .mcp_auto_approve;
-        if agent.working_on.is_none() && changes == Some(0) && !reviews {
+        if agent.working_on.is_none() && !reviews {
             self.close_agent_tab(&agent).await?;
+            let note = "The Agent has ended and its tab is closed. Its conversation stays.";
             return Ok(json!({"kind":"agentClosed","tabId":agent.tab_id,
-                "note":"The Agent has ended and its tab is closed. Its conversation stays."}));
+                "uncommittedFiles":changes,"note":format!("{note}{}", left_behind(changes))}));
         }
         let title = work.map(|item| item.title.clone());
         let title = title.unwrap_or_else(|| tab.as_ref().map_or_else(String::new, |tab| tab.title.clone()));
@@ -436,6 +462,7 @@ impl ServerActor {
             &short(&name),
             &short(&title),
             agent.working_on.is_some(),
+            self.agent_presence.asks_the_user(&agent.session_id),
             changes,
         );
         let bots = self.bots().await?;
@@ -452,7 +479,7 @@ impl ServerActor {
         }
         self.notice_room(None);
         Ok(json!({"kind":"closeQuestionAsked","questionId":id,
-            "note":"The Agent works or its worktree has open changes, so Alera asked the user in the group chat whether to close it. Only the user can answer, and Alera then closes it itself. End your turn without repeating the question."}))
+            "note":"The Agent still works, waits for the user, or every action needs an approval, so Alera asked the user in the group chat whether to close it. Only the user can answer, and Alera then closes it itself. End your turn without repeating the question."}))
     }
 
     /// None when the session has no tab left.
@@ -635,9 +662,7 @@ impl ServerActor {
                 || conversation.is_some()
                     && provider_resume_id(other).map(|(_, id)| id) == conversation
         }) {
-            return Err(HostError::state(
-                "This conversation is already open in another tab.",
-            ));
+            return Err(HostError::state(OPEN_ELSEWHERE));
         }
         let session = terminal_session_id(&tab);
         self.upsert_workspace_tab_and_spawn(tab).await?;
