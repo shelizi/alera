@@ -330,8 +330,9 @@ impl WorktreeManager {
             ));
         }
         let clean = self.git_in(&target, &["status", "--porcelain", "--untracked-files=all"])?;
-        if !clean.trim().is_empty() {
-            return Err(forbidden("Worktree has uncommitted or untracked files"));
+        let count = clean.lines().filter(|line| !line.is_empty()).count();
+        if count > 0 {
+            return Err(forbidden(&format!("Worktree has uncommitted or untracked files ({count}). Commit or discard them, then remove it again.")));
         }
         Ok(target)
     }

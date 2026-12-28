@@ -101,6 +101,11 @@ pub struct ManagedWorkspaceRemoveRequest {
     /// The user explicitly confirmed deletion of a registered external worktree.
     #[serde(default)]
     pub allow_external_worktree_removal: bool,
+    /// Removes the worktree despite uncommitted changes, and its branch when
+    /// `delete_branch` asks for it. Only the explicit `--delete-branch` of the
+    /// CLI and the cleanup after an automation may set this.
+    #[serde(default)]
+    pub force_delete_branch: bool,
 }
 
 #[derive(Debug, Clone, Deserialize)]

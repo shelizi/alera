@@ -1024,6 +1024,7 @@ async fn run_workspace_command(command: WorkspaceCommand) -> i32 {
             let payload = json!({
                 "id": args.id,
                 "deleteBranch": delete_branch,
+                "forceDeleteBranch": args.delete_branch,
                 "expectedCleanPath": args.expected_clean_path,
                 "closeSessions": args.close_sessions,
             });

@@ -21,7 +21,31 @@ const List<String> workspaceRemovalReasons = <String>[
   'Workspace path is not a registered Git worktree',
   'Worktree contains the running Runtime Host or its working directory',
   'Another program still uses the worktree folder',
+  'Worktree is locked by Git',
+  // Hosts from before 1.10.0 do not say how many files there are.
+  'Worktree has uncommitted or untracked files',
 ];
+
+const String _unsavedWorktreeFiles =
+    'Worktree has uncommitted or untracked files ({count}). '
+    'Commit or discard them, then remove it again.';
+final RegExp _unsavedWorktreeFilesPattern = RegExp(
+  RegExp.escape(_unsavedWorktreeFiles).replaceFirst(r'\{count\}', r'(\d+)'),
+);
+
+extension WorkspaceRemovalReasonLocalization on AleraLocalizations {
+  /// Translates every reason inside [text], which may be a longer error.
+  String translateWorkspaceRemovalReason(String text) =>
+      workspaceRemovalReasons.fold(
+        text.replaceAllMapped(
+          _unsavedWorktreeFilesPattern,
+          (match) => translateTemplate(_unsavedWorktreeFiles, <String, String>{
+            'count': match.group(1)!,
+          }),
+        ),
+        (text, reason) => text.replaceAll(reason, translate(reason)),
+      );
+}
 
 const Map<String, String>
 _traditionalChineseWorkspaceRemoval = <String, String>{
@@ -36,13 +60,15 @@ _traditionalChineseWorkspaceRemoval = <String, String>{
   'External Git worktree: {path}': '外部 Git Worktree：{path}',
   'This directory is outside Alera-managed storage. Confirm its permanent deletion.':
       '此資料夾不在 Alera 管理的位置。請確認是否要永久刪除。',
-  'This permanently deletes the worktree folder of "{name}", including uncommitted changes and files ignored by Git.':
-      '這會永久刪除「{name}」的 Worktree 資料夾，包含未提交的變更與被 Git 忽略的檔案。',
-  'It also deletes the local branch "{branch}", even if its commits are not merged or pushed.':
-      '本機分支「{branch}」也會刪除，即使其中的提交尚未合併或推送。',
+  'This permanently deletes the worktree folder of "{name}", including files ignored by Git. A worktree with uncommitted or untracked files is not deleted.':
+      '這會永久刪除「{name}」的 Worktree 資料夾，包含被 Git 忽略的檔案。若有未提交或未追蹤的檔案則不會刪除。',
   'The branch "{branch}" and its commits are kept.': '分支「{branch}」與其中的提交會保留。',
   'All tabs will close and running terminals, agents, and their child processes will stop. Unsaved edits will be lost. If removal fails, stopped sessions will not restart automatically.':
       '所有分頁都會關閉，執行中的終端機、Agent 與其子程序都會停止，尚未儲存的編輯內容會遺失。若移除失敗，已停止的工作階段不會自動重新啟動。',
+  'Worktree has uncommitted or untracked files ({count}). Commit or discard them, then remove it again.':
+      'Worktree 有 {count} 個未提交或未追蹤的檔案。請先提交或捨棄，再重新移除。',
+  'Worktree has uncommitted or untracked files': 'Worktree 有未提交的變更或未追蹤的檔案',
+  'Worktree is locked by Git': 'Worktree 已被 Git 鎖定',
   'Workspace removed': '已移除工作區',
   'The main workspace is a source repository': '主要工作區是原始儲存庫',
   'The main workspace cannot be removed': '無法移除主要工作區',
@@ -92,13 +118,15 @@ const Map<String, String> _simplifiedChineseWorkspaceRemoval = <String, String>{
   'External Git worktree: {path}': '外部 Git Worktree：{path}',
   'This directory is outside Alera-managed storage. Confirm its permanent deletion.':
       '此文件夹不在 Alera 管理的位置。请确认是否要永久删除。',
-  'This permanently deletes the worktree folder of "{name}", including uncommitted changes and files ignored by Git.':
-      '这会永久删除“{name}”的 Worktree 文件夹，包含未提交的更改与被 Git 忽略的文件。',
-  'It also deletes the local branch "{branch}", even if its commits are not merged or pushed.':
-      '本地分支“{branch}”也会删除，即使其中的提交尚未合并或推送。',
+  'This permanently deletes the worktree folder of "{name}", including files ignored by Git. A worktree with uncommitted or untracked files is not deleted.':
+      '这会永久删除“{name}”的 Worktree 文件夹，包含被 Git 忽略的文件。若有未提交或未跟踪的文件则不会删除。',
   'The branch "{branch}" and its commits are kept.': '分支“{branch}”与其中的提交会保留。',
   'All tabs will close and running terminals, agents, and their child processes will stop. Unsaved edits will be lost. If removal fails, stopped sessions will not restart automatically.':
       '所有标签页都会关闭，运行中的终端、Agent 与其子进程都会停止，尚未保存的编辑内容会丢失。若移除失败，已停止的会话不会自动重新启动。',
+  'Worktree has uncommitted or untracked files ({count}). Commit or discard them, then remove it again.':
+      'Worktree 有 {count} 个未提交或未跟踪的文件。请先提交或放弃，再重新移除。',
+  'Worktree has uncommitted or untracked files': 'Worktree 有未提交的更改或未跟踪的文件',
+  'Worktree is locked by Git': 'Worktree 已被 Git 锁定',
   'Workspace removed': '已移除工作区',
   'The main workspace is a source repository': '主要工作区是原始仓库',
   'The main workspace cannot be removed': '无法移除主要工作区',
@@ -148,13 +176,15 @@ const Map<String, String> _japaneseWorkspaceRemoval = <String, String>{
   'External Git worktree: {path}': '外部の Git Worktree: {path}',
   'This directory is outside Alera-managed storage. Confirm its permanent deletion.':
       'このフォルダーは Alera が管理する保存先の外にあります。完全に削除してよいか確認してください。',
-  'This permanently deletes the worktree folder of "{name}", including uncommitted changes and files ignored by Git.':
-      '「{name}」の Worktree フォルダーを、未コミットの変更と Git が無視するファイルも含めて完全に削除します。',
-  'It also deletes the local branch "{branch}", even if its commits are not merged or pushed.':
-      'ローカルブランチ「{branch}」も、コミットが未マージまたは未プッシュであっても削除されます。',
+  'This permanently deletes the worktree folder of "{name}", including files ignored by Git. A worktree with uncommitted or untracked files is not deleted.': '「{name}」の Worktree フォルダーを、Git が無視するファイルも含めて完全に削除します。未コミットまたは未追跡のファイルがある場合は削除されません。',
   'The branch "{branch}" and its commits are kept.':
       'ブランチ「{branch}」とそのコミットは残ります。',
   'All tabs will close and running terminals, agents, and their child processes will stop. Unsaved edits will be lost. If removal fails, stopped sessions will not restart automatically.': 'すべてのタブが閉じ、実行中のターミナル、Agent、その子プロセスは停止します。未保存の編集内容は失われます。削除に失敗しても、停止したセッションは自動では再開されません。',
+  'Worktree has uncommitted or untracked files ({count}). Commit or discard them, then remove it again.':
+      'Worktree に未コミットまたは未追跡のファイルが {count} 個あります。コミットするか破棄してから、もう一度削除してください。',
+  'Worktree has uncommitted or untracked files':
+      'Worktree に未コミットの変更または未追跡のファイルがあります',
+  'Worktree is locked by Git': 'Worktree は Git によってロックされています',
   'Workspace removed': 'ワークスペースを削除しました',
   'The main workspace is a source repository': 'メインワークスペースは元のリポジトリです',
   'The main workspace cannot be removed': 'メインワークスペースは削除できません',

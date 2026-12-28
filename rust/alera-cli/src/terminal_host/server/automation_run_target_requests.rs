@@ -173,6 +173,7 @@ impl ServerActor {
                         active_workspace_id: None,
                         close_sessions: false,
                         allow_external_worktree_removal: false,
+                        force_delete_branch: true,
                     },
                 )
                 .await;

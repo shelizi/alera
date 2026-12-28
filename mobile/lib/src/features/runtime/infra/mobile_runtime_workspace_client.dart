@@ -566,10 +566,12 @@ mixin MobileRuntimeWorkspaceClient
   Future<void> removeManagedWorkspace(
     String workspaceId, {
     bool? deleteBranch,
+    String? expectedCleanPath,
   }) async {
     await request('workspace.removeManaged', <String, Object?>{
       'id': workspaceId,
       'deleteBranch': ?deleteBranch,
+      'expectedCleanPath': ?expectedCleanPath,
     }, _managedWorkspaceRemoveTimeout);
   }
 

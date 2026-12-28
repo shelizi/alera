@@ -67,9 +67,10 @@ abstract interface class ManagedWorkspaceRuntime {
     required String branch,
   });
 
+  /// Removes the worktree folder only: the branch stays, and a worktree with
+  /// uncommitted or untracked files is refused.
   Future<void> removeWorkspace({
     required Workspace workspace,
-    bool? deleteBranch,
     String? activeWorkspaceId,
     bool allowExternalWorktreeRemoval = false,
   });

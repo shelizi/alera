@@ -9,6 +9,7 @@ import 'package:alera_mobile/src/features/runtime/domain/runtime_client_surfaces
 import 'package:alera_mobile/src/features/workbench/application/workspace_list_controller.dart';
 import 'package:alera_mobile/src/features/workbench/application/workspace_listing_tree.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/delete_workspace_dialog.dart';
+import 'package:alera_mobile/src/features/workbench/presentation/workspace_removal_error_text.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/parent_picker_sheet.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/sleep_workspace_dialog.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_tags_sheet.dart';
@@ -401,7 +402,7 @@ Future<void> showWorkspaceActionsSheet(
         SnackBar(
           content: MobileText(
             'Workspace action failed: {error}',
-            values: {'error': error},
+            values: {'error': workspaceRemovalErrorText(context, error)},
           ),
         ),
       );
@@ -518,14 +519,14 @@ Future<void> _confirmAndDelete(
   if (!context.mounted) {
     return;
   }
-  final decision = data.confirmWorkspaceRemoval
+  final confirmed = data.confirmWorkspaceRemoval
       ? await showDeleteWorkspaceDialog(
           context,
           workspace: workspace,
           cascadeCount: cascadeCount,
         )
-      : DeleteWorkspaceDecision(deleteBranch: !workspace.reusesExistingBranch);
-  if (decision == null || !context.mounted) {
+      : true;
+  if (confirmed != true || !context.mounted) {
     return;
   }
   final messenger = ScaffoldMessenger.of(context);
@@ -534,10 +535,7 @@ Future<void> _confirmAndDelete(
       content: MobileText('Removing {name}', values: {'name': workspace.name}),
     ),
   );
-  await controller.deleteWorkspace(
-    workspace.id,
-    deleteBranch: decision.deleteBranch,
-  );
+  await controller.deleteWorkspace(workspace);
   messenger.showSnackBar(
     SnackBar(
       content: MobileText('Removed {name}', values: {'name': workspace.name}),

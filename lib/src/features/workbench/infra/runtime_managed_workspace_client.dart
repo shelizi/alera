@@ -91,7 +91,6 @@ class RuntimeManagedWorkspaceClient(
   @override
   Future<void> removeWorkspace({
     required Workspace workspace,
-    bool? deleteBranch,
     String? activeWorkspaceId,
     bool allowExternalWorktreeRemoval = false,
   }) async {
@@ -99,13 +98,14 @@ class RuntimeManagedWorkspaceClient(
     final request = <String, Object?>{
       'id': workspace.id,
       'closeSessions': true,
+      // The runtime host enforces both rules by itself. A host from before that
+      // still needs to be asked, and knows no clean check for external paths.
+      'deleteBranch': false,
+      if (!allowExternalWorktreeRemoval) 'expectedCleanPath': workspace.path,
       if (allowExternalWorktreeRemoval) 'allowExternalWorktreeRemoval': true,
     };
     if (activeWorkspaceId != null) {
       request['activeWorkspaceId'] = activeWorkspaceId;
-    }
-    if (deleteBranch != null) {
-      request['deleteBranch'] = deleteBranch;
     }
     await _client.runtimeRequest(
       'workspace.removeManaged',

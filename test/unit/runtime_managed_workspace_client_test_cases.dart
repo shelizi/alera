@@ -57,7 +57,6 @@ void _registerRuntimeManagedWorkspaceClientTests() {
       );
       await repository.removeWorkspace(
         workspace: _workspace(id: 'workspace-1', projectId: 'project-1'),
-        deleteBranch: true,
         activeWorkspaceId: 'workspace-2',
       );
 
@@ -72,8 +71,12 @@ void _registerRuntimeManagedWorkspaceClientTests() {
         <String, Object?>{
           'id': 'workspace-1',
           'activeWorkspaceId': 'workspace-2',
-          'deleteBranch': true,
           'closeSessions': true,
+          'deleteBranch': false,
+          'expectedCleanPath': _workspace(
+            id: 'workspace-1',
+            projectId: 'project-1',
+          ).path,
         },
       );
     },

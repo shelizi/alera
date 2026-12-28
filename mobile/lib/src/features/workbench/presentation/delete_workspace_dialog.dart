@@ -4,16 +4,14 @@ import 'package:alera_mobile/src/design_system/layout/alera_dialog.dart';
 import 'package:alera_mobile/src/features/runtime/domain/workspace_summary.dart';
 import 'package:flutter/material.dart';
 
-class const DeleteWorkspaceDecision({required final bool deleteBranch});
-
 /// Destructive confirmation for removing a managed workspace. [cascadeCount]
 /// is the subtree size from `workspaceCascade.preview` (1 = no descendants).
-Future<DeleteWorkspaceDecision?> showDeleteWorkspaceDialog(
+Future<bool?> showDeleteWorkspaceDialog(
   BuildContext context, {
   required WorkspaceSummary workspace,
   required int cascadeCount,
 }) {
-  return showDialog<DeleteWorkspaceDecision>(
+  return showDialog<bool>(
     context: context,
     builder: (context) => _DeleteWorkspaceDialog(
       workspace: workspace,
@@ -30,7 +28,6 @@ class const _DeleteWorkspaceDialog({
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final descendants = cascadeCount - 1;
-    final deleteBranch = !workspace.reusesExistingBranch;
     return AleraDialog(
       maxWidth: 420,
       child: Padding(
@@ -69,9 +66,7 @@ class const _DeleteWorkspaceDialog({
             ],
             const SizedBox(height: AleraTokens.spaceMd),
             MobileText(
-              deleteBranch
-                  ? 'The Alera-created branch will also be deleted.'
-                  : 'The existing branch will be preserved.',
+              'The worktree folder is deleted, including files ignored by Git. The branch and its commits are kept. A worktree with uncommitted or untracked files is not deleted.',
               style: theme.textTheme.bodyMedium?.copyWith(
                 color: AleraTokens.foregroundMuted,
               ),
@@ -92,9 +87,7 @@ class const _DeleteWorkspaceDialog({
                       backgroundColor: AleraTokens.error,
                       foregroundColor: AleraTokens.onError,
                     ),
-                    onPressed: () => Navigator.of(
-                      context,
-                    ).pop(DeleteWorkspaceDecision(deleteBranch: deleteBranch)),
+                    onPressed: () => Navigator.of(context).pop(true),
                     child: const MobileText('Delete'),
                   ),
                 ),

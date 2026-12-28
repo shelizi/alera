@@ -49,13 +49,11 @@ mixin _WorkbenchControllerProjects
   Future<void> deleteWorkspace({
     required Project project,
     required Workspace workspace,
-    bool deleteBranch = true,
     String? activeWorkspaceId,
     bool allowExternalWorktreeRemoval = false,
   }) => _catalogOwner.deleteWorkspace(
     project: project,
     workspace: workspace,
-    deleteBranch: deleteBranch,
     allowExternalWorktreeRemoval: allowExternalWorktreeRemoval,
     activeWorkspaceId: activeWorkspaceId,
   );

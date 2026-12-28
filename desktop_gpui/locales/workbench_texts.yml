@@ -5496,6 +5496,11 @@ _version: 2
   zh-TW: "只能移除位於專案 .worktrees 資料夾中、由 Alera 管理的 Worktree"
   zh-CN: "只能移除位于项目 .worktrees 文件夹中、由 Alera 管理的 Worktree"
   ja: "削除できるのは、プロジェクトの .worktrees フォルダーにある Alera 管理の Worktree だけです"
+"Worktree is locked by Git":
+  en: "Worktree is locked by Git"
+  zh-TW: "Worktree 已被 Git 鎖定"
+  zh-CN: "Worktree 已被 Git 锁定"
+  ja: "Worktree は Git によってロックされています"
 "Worktree has uncommitted or untracked files":
   en: "Worktree has uncommitted or untracked files"
   zh-TW: "Worktree 有未提交的變更或未追蹤的檔案"

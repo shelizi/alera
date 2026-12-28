@@ -281,11 +281,13 @@ class WorkspaceListController extends _$WorkspaceListController {
     }
   }
 
-  Future<void> deleteWorkspace(String workspaceId, {bool? deleteBranch}) async {
+  /// Removes the worktree only: its branch and commits stay.
+  Future<void> deleteWorkspace(WorkspaceSummary workspace) async {
     final client = await ref.read(workspaceClientProvider(hostId).future);
     await client.removeManagedWorkspace(
-      workspaceId,
-      deleteBranch: deleteBranch,
+      workspace.id,
+      deleteBranch: false,
+      expectedCleanPath: workspace.path.isEmpty ? null : workspace.path,
     );
     _invalidateIfMounted();
   }

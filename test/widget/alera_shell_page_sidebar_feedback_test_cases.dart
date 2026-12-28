@@ -157,6 +157,16 @@ void _registerAleraShellSidebarFeedbackTests() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('Remove'));
     await tester.pumpAndSettle();
+    expect(
+      find.textContaining(
+        'The branch "feature/login" and its commits are kept.',
+      ),
+      findsOneWidget,
+    );
+    expect(
+      find.textContaining('uncommitted or untracked files is not deleted'),
+      findsOneWidget,
+    );
     await tester.tap(find.widgetWithText(FilledButton, 'Remove Worktree'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 300));

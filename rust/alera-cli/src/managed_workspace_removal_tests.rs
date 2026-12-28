@@ -16,6 +16,7 @@ use crate::managed_workspace::{
 };
 
 mod automation_tests;
+mod project_worktree_tests;
 
 #[tokio::test]
 async fn rejects_main_workspace_during_removal_validation() {
@@ -60,6 +61,7 @@ async fn rejects_main_workspace_during_removal_validation() {
             active_workspace_id: None,
             close_sessions: false,
             allow_external_worktree_removal: false,
+            force_delete_branch: false,
         },
     )
     .await
@@ -177,6 +179,7 @@ async fn confirmed_external_registered_worktree_can_be_removed() {
             active_workspace_id: None,
             close_sessions: true,
             allow_external_worktree_removal: true,
+            force_delete_branch: false,
         },
     )
     .await
@@ -317,10 +320,11 @@ async fn a_folder_in_use_can_be_removed_again_later() {
             id: fixture.workspace_id.clone(),
             expected_clean_path: clean_only
                 .then(|| fixture.worktree_path.to_string_lossy().into_owned()),
-            delete_branch: Some(false),
+            delete_branch: Some(!clean_only),
             active_workspace_id: None,
             close_sessions: false,
             allow_external_worktree_removal: false,
+            force_delete_branch: !clean_only,
         };
         let busy = std::fs::OpenOptions::new()
             .read(true)
@@ -341,7 +345,7 @@ async fn a_folder_in_use_can_be_removed_again_later() {
             .unwrap();
         assert!(!fixture.worktree_path.exists());
         assert!(fixture.workspace_record().await.is_none());
-        assert!(fixture.branch_exists());
+        assert_eq!(fixture.branch_exists(), clean_only);
     }
 }
 
@@ -417,7 +421,7 @@ impl RemovalFixture {
     }
 
     async fn remove_managed_workspace(&self) -> anyhow::Result<alera_core::runtime::Workspace> {
-        self.remove_managed_workspace_with(None).await
+        self.remove_managed_workspace_with(Some(true)).await
     }
 
     async fn remove_managed_workspace_with(
@@ -433,6 +437,7 @@ impl RemovalFixture {
                 active_workspace_id: None,
                 close_sessions: false,
                 allow_external_worktree_removal: false,
+                force_delete_branch: delete_branch == Some(true),
             },
         )
         .await

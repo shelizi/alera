@@ -1,5 +1,6 @@
 use alera_core::runtime::AutomationDefinition;
 
+use super::super::ClientKind;
 use super::*;
 
 #[tokio::test]
@@ -283,4 +284,88 @@ async fn active_automation_preflight_keeps_sessions_running() {
     assert!(fixture.actor.sessions["terminal"].running());
     assert!(std::path::Path::new(&fixture.workspace.path).exists());
     assert!(!fixture.actor.mutation_queue.has_runtime_mutations());
+}
+
+/// Older phones, browsers and desktops still ask to delete the branch and know
+/// nothing about uncommitted changes. The Host decides for all of them.
+#[tokio::test]
+async fn an_older_app_can_neither_delete_the_branch_nor_unsaved_work() {
+    // Newer apps learn from this that they need no check of their own.
+    assert!(crate::terminal_host::server::mobile_gateway_surface::MOBILE_HELLO_CAPABILITIES
+        .contains(&"workspaceRemovalRequiresCleanV1"));
+    for (kind, payload) in [
+        (ClientKind::Mobile, json!({"id": "workspace", "deleteBranch": true})),
+        (
+            ClientKind::Mobile,
+            json!({"id": "workspace", "deleteBranch": true, "forceDeleteBranch": true}),
+        ),
+        (
+            ClientKind::Local,
+            json!({"id": "workspace", "deleteBranch": true, "closeSessions": true}),
+        ),
+        (ClientKind::Local, json!({"id": "workspace", "closeSessions": true})),
+    ] {
+        let mut fixture = Fixture::new().await;
+        // An older phone never asks to close sessions, so none may be open.
+        if payload.get("closeSessions").is_none() {
+            fixture.actor.sessions.remove("terminal");
+        }
+        fixture.actor.clients.get_mut(&1).unwrap().kind = kind;
+        let unsaved = std::path::Path::new(&fixture.workspace.path).join("unsaved.txt");
+        std::fs::write(&unsaved, "keep").unwrap();
+        let response = fixture.request("workspace.removeManaged", payload.clone()).await;
+        assert_eq!(response["ok"], false, "{payload}: {response}");
+        assert_eq!(
+            response["error"],
+            "Worktree has uncommitted or untracked files (1). Commit or discard them, then remove it again."
+        );
+        assert!(unsaved.exists());
+        assert!(fixture.actor.sessions.values().all(|session| session.running()));
+
+        std::fs::remove_file(unsaved).unwrap();
+        let response = fixture.request("workspace.removeManaged", payload.clone()).await;
+        assert_eq!(response["ok"], true, "{payload}: {response}");
+        assert!(!std::path::Path::new(&fixture.workspace.path).exists());
+        let repo = git2::Repository::open(fixture._root.path().join("repo")).unwrap();
+        assert!(repo.find_branch("feature/remove", git2::BranchType::Local).is_ok());
+    }
+}
+
+/// `alera workspace remove --delete-branch` keeps doing what it says.
+#[tokio::test]
+async fn an_explicit_cli_request_still_deletes_the_branch() {
+    let mut fixture = Fixture::new().await;
+    std::fs::write(std::path::Path::new(&fixture.workspace.path).join("unsaved.txt"), "").unwrap();
+    let response = fixture
+        .request(
+            "workspace.removeManaged",
+            json!({"id": "workspace", "closeSessions": true, "deleteBranch": true, "forceDeleteBranch": true}),
+        )
+        .await;
+    assert_eq!(response["ok"], true, "{response}");
+    let repo = git2::Repository::open(fixture._root.path().join("repo")).unwrap();
+    assert!(repo.find_branch("feature/remove", git2::BranchType::Local).is_err());
+}
+
+/// Work saved by an Agent while its session closes must survive the removal.
+#[tokio::test]
+async fn work_that_appears_while_sessions_close_is_kept() {
+    let mut fixture = Fixture::new().await;
+    fixture.actor.handle_line(1, json!({"id": 1, "type": "workspace.removeManaged", "payload": {"id": "workspace", "closeSessions": true}}).to_string()).await;
+    let late = std::path::Path::new(&fixture.workspace.path).join("late.txt");
+    loop {
+        let command = fixture.commands.recv().await.unwrap();
+        let prepares = matches!(command, ServerCommand::PrepareRuntimeMutation { .. });
+        if prepares {
+            std::fs::write(&late, "late").unwrap();
+        }
+        fixture.actor.handle(command).await;
+        if prepares {
+            break;
+        }
+    }
+    let response = fixture.wait_for_response(1).await;
+    assert_eq!(response["ok"], false, "{response}");
+    assert!(response["error"].as_str().unwrap().contains("untracked files (1)"));
+    assert!(late.exists());
 }

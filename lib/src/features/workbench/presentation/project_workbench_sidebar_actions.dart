@@ -141,7 +141,6 @@ mixin _ProjectWorkbenchSidebarActions
       return;
     }
     final branch = workspace.branch;
-    final deleteBranch = !workspace.reusesExistingBranch;
     final managedRuntime = ref.read(managedWorkspaceRuntimeProvider);
     WorkspaceStorageImpact? impact;
     if (managedRuntime is WorkspaceStorageRuntime) {
@@ -212,14 +211,12 @@ mixin _ProjectWorkbenchSidebarActions
         '${context.trTemplate('External Git worktree: {path}', <String, String>{'path': workspace.path})}\n'
             '${context.tr('This directory is outside Alera-managed storage. Confirm its permanent deletion.')}',
       context.trTemplate(
-        'This permanently deletes the worktree folder of "{name}", including uncommitted changes and files ignored by Git.',
+        'This permanently deletes the worktree folder of "{name}", including files ignored by Git. A worktree with uncommitted or untracked files is not deleted.',
         <String, String>{'name': workspace.name},
       ),
       if (hasBranch)
         context.trTemplate(
-          deleteBranch
-              ? 'It also deletes the local branch "{branch}", even if its commits are not merged or pushed.'
-              : 'The branch "{branch}" and its commits are kept.',
+          'The branch "{branch}" and its commits are kept.',
           <String, String>{'branch': branch},
         ),
       context.tr(
@@ -250,7 +247,6 @@ mixin _ProjectWorkbenchSidebarActions
             .deleteWorkspace(
               project: project,
               workspace: workspace,
-              deleteBranch: deleteBranch,
               allowExternalWorktreeRemoval: externalOnly,
               activeWorkspaceId: ref
                   .read(workbenchControllerProvider)
@@ -340,12 +336,8 @@ mixin _ProjectWorkbenchSidebarActions
     );
   }
 
-  /// The host reports its reasons in English, also inside a longer error.
   String _translatedRemovalReason(BuildContext context, String text) =>
-      workspaceRemovalReasons.fold(
-        text,
-        (text, reason) => text.replaceAll(reason, context.tr(reason)),
-      );
+      context.aleraLocalizations.translateWorkspaceRemovalReason(text);
 
   String _workspaceStorageTimestamp(DateTime value) {
     final local = value.toLocal();

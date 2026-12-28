@@ -188,7 +188,7 @@ This command is the same from Bash, PowerShell, and CMD:
 alera workspace remove --id <workspace-id>
 ```
 
-By default, Alera deletes the branch only when Alera created it. Override that behavior explicitly:
+Alera keeps the branch and refuses a worktree with uncommitted or untracked files. `--delete-branch` also deletes the branch, and deletes the worktree even with uncommitted files, so use it only when the user asked for exactly that:
 
 These commands are the same from Bash, PowerShell, and CMD:
 

@@ -8000,15 +8000,22 @@ const mobileStrings = <String, List<String>>{
         '此工作区有 {count} 个已关联的下层工作区，将解除关联并保留。',
         'このワークスペースには関連付けられた子孫が {count} 件あります。関連付けを解除し、削除はしません。',
       ],
-  'The Alera-created branch will also be deleted.': [
-    'Alera 建立的分支也會刪除。',
-    'Alera 创建的分支也会删除。',
-    'Alera が作成したブランチも削除されます。',
-  ],
-  'The existing branch will be preserved.': [
-    '現有分支會保留。',
-    '现有分支会保留。',
-    '既存ブランチは保持されます。',
+  'The worktree folder is deleted, including files ignored by Git. The branch and its commits are kept. A worktree with uncommitted or untracked files is not deleted.':
+      [
+        'Worktree 資料夾會刪除，包含被 Git 忽略的檔案。分支與其中的提交會保留。若有未提交或未追蹤的檔案則不會刪除。',
+        'Worktree 文件夹会删除，包含被 Git 忽略的文件。分支与其中的提交会保留。若有未提交或未跟踪的文件则不会删除。',
+        'Worktree フォルダーを、Git が無視するファイルも含めて削除します。ブランチとそのコミットは残ります。未コミットまたは未追跡のファイルがある場合は削除されません。',
+      ],
+  'Worktree has uncommitted or untracked files ({count}). Commit or discard them, then remove it again.':
+      [
+        'Worktree 有 {count} 個未提交或未追蹤的檔案。請先提交或捨棄，再重新刪除。',
+        'Worktree 有 {count} 个未提交或未跟踪的文件。请先提交或放弃，再重新删除。',
+        'Worktree に未コミットまたは未追跡のファイルが {count} 個あります。コミットするか破棄してから、もう一度削除してください。',
+      ],
+  'Worktree is locked by Git': [
+    'Worktree 已被 Git 鎖定',
+    'Worktree 已被 Git 锁定',
+    'Worktree は Git によってロックされています',
   ],
   'Order not confirmed. Reopen the editor to load the latest Host order.': [
     '尚未確認排序結果，請重新開啟排序介面以載入主機最新順序。',

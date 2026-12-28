@@ -33,10 +33,8 @@ void main() {
 
   test('names stay as they are inside the translated sentences', () {
     const templates = <String, String>{
-      'This permanently deletes the worktree folder of "{name}", including uncommitted changes and files ignored by Git.':
+      'This permanently deletes the worktree folder of "{name}", including files ignored by Git. A worktree with uncommitted or untracked files is not deleted.':
           'name',
-      'It also deletes the local branch "{branch}", even if its commits are not merged or pushed.':
-          'branch',
       'The branch "{branch}" and its commits are kept.': 'branch',
       'External Git worktree: {path}': 'path',
       'Last activity: {time}.': 'time',
@@ -48,6 +46,24 @@ void main() {
         expect(shown, contains('feat/{x}'));
         expect(shown, isNot(source.replaceAll('{$name}', 'feat/{x}')));
       }
+    }
+  });
+
+  test('a refusal says how many files are unsaved, also inside an error', () {
+    const reason =
+        'Bad state: Worktree has uncommitted or untracked files (12). '
+        'Commit or discard them, then remove it again.';
+    expect(
+      const AleraLocalizations(Locale('en'))
+          .translateWorkspaceRemovalReason(reason),
+      reason,
+    );
+    for (final locale in locales) {
+      final shown = AleraLocalizations(locale)
+          .translateWorkspaceRemovalReason(reason);
+      expect(shown, startsWith('Bad state: '));
+      expect(shown, contains(' 12 '));
+      expect(shown, isNot(contains('uncommitted')));
     }
   });
 }

@@ -921,7 +921,14 @@ abstract interface class MobileWorkspaceClient {
     String? name,
     String? parentWorkspaceId,
   });
-  Future<void> removeManagedWorkspace(String workspaceId, {bool? deleteBranch});
+  /// The runtime keeps the branch and refuses a worktree with uncommitted
+  /// files, whatever [deleteBranch] says. A runtime from before that rule only
+  /// does so for [deleteBranch] false and a given [expectedCleanPath].
+  Future<void> removeManagedWorkspace(
+    String workspaceId, {
+    bool? deleteBranch,
+    String? expectedCleanPath,
+  });
   Future<List<String>> cascadePreview(String workspaceId);
   Future<void> removeTab(String tabId);
   Future<WorkspaceTabSummary> renameTab(String tabId, String title);

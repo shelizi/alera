@@ -156,8 +156,8 @@ void main() {
     await notifier.sleepWorkspace('a');
     expect(client.calls, contains('sleep a'));
 
-    await notifier.deleteWorkspace('a', deleteBranch: true);
-    expect(client.calls, contains('remove a true'));
+    await notifier.deleteWorkspace(_workspace('a'));
+    expect(client.calls, contains('remove a false ${_workspace('a').path}'));
 
     final result = await notifier.createWorkspace(
       projectId: 'p1',
@@ -409,8 +409,9 @@ class _FakeWorkspaceClient() implements MobileWorkspaceClient {
   Future<void> removeManagedWorkspace(
     String workspaceId, {
     bool? deleteBranch,
+    String? expectedCleanPath,
   }) async {
-    calls.add('remove $workspaceId $deleteBranch');
+    calls.add('remove $workspaceId $deleteBranch $expectedCleanPath');
   }
 
   @override

@@ -168,6 +168,7 @@ async fn managed_workspace_git_failure_retires_stopped_tabs_and_notifies_clients
             "workspace.removeManaged",
             json!({
                 "id": "workspace", "closeSessions": true,
+                "deleteBranch": true, "forceDeleteBranch": true,
             }),
         )
         .await;

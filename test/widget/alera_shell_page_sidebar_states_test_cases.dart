@@ -356,7 +356,7 @@ void _registerAleraShellSidebarStateTests() {
       ),
       findsOneWidget,
     );
-    expect(find.textContaining('the local branch'), findsNothing);
+    expect(find.textContaining('and its commits are kept'), findsNothing);
   });
 
   testWidgets('workspace branch metadata omits base branch labels', (
