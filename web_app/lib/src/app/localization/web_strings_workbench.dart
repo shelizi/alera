@@ -266,11 +266,6 @@ const workbenchStrings = <String, List<String>>{
     'ここで削除された項目はありません。',
   ],
   'Notifications in This Browser': ['這個瀏覽器的通知', '此浏览器的通知', 'このブラウザーの通知'],
-  'Only text and pictures can be shown here.': [
-    '這裡只能顯示文字和圖片。',
-    '这里只能显示文本和图片。',
-    'ここで表示できるのはテキストと画像だけです。',
-  ],
   'Only the beginning of this large file is shown.': [
     '檔案過大，只顯示開頭部分。',
     '文件过大，仅显示开头部分。',
@@ -700,4 +695,32 @@ const workbenchStrings = <String, List<String>>{
     '在对话中可以用 @ 提到此工作树的文件。',
     'チャットでこのワークツリーのファイルを @ で参照できます。',
   ],
+  'Only text, pictures and PDF files can be shown here.': [
+    '這裡只能顯示文字、圖片和 PDF 檔案。',
+    '此处只能显示文本、图片和 PDF 文件。',
+    'ここで表示できるのはテキスト、画像、PDF だけです。',
+  ],
+  'This file is too large to show here.': [
+    '這個檔案太大，無法在這裡顯示。',
+    '此文件太大，无法在此处显示。',
+    'このファイルは大きすぎて表示できません。',
+  ],
+  'This file changed while it was read. Try again.': [
+    '讀取時檔案有變更，請再試一次。',
+    '读取时文件已更改，请重试。',
+    '読み込み中にファイルが変更されました。もう一度お試しください。',
+  ],
+  'This PDF cannot be opened.': ['無法開啟這個 PDF。', '无法打开此 PDF。', 'この PDF を開けません。'],
+  'Zoom In': ['放大', '放大', '拡大'],
+  'Zoom Out': ['縮小', '缩小', '縮小'],
+  'Go to Symbol': ['跳到符號', '跳转到符号', 'シンボルへ移動'],
+  'Go to Definition': ['跳到定義', '转到定义', '定義へ移動'],
+  'Find References': ['尋找參照', '查找引用', '参照を検索'],
+  'Go to Implementation': ['跳到實作', '转到实现', '実装へ移動'],
+  'Nothing was found for this symbol.': [
+    '找不到這個符號的結果。',
+    '找不到此符号的结果。',
+    'このシンボルの結果は見つかりませんでした。',
+  ],
+  'Search these places': ['搜尋這些位置', '搜索这些位置', 'これらの場所を検索'],
 };

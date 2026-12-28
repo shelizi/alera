@@ -1,8 +1,12 @@
+import 'package:alera_management_ui/alera_management_ui.dart';
 import 'package:alera_mobile/remote_client.dart';
 import 'package:alera_web/src/app/localization/web_localizations.dart';
 import 'package:alera_web/src/app/prompt_dialogs.dart';
 import 'package:alera_web/src/features/workbench/application/hosted_reviews.dart';
+import 'package:alera_web/src/features/workbench/application/host_connection.dart';
+import 'package:alera_web/src/features/workbench/domain/workbench_place.dart';
 import 'package:alera_web/src/features/workbench/presentation/icon_action.dart';
+import 'package:alera_web/src/features/workbench/presentation/review_discussion.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
@@ -12,6 +16,7 @@ class const PullRequestsPanel({
   super.key,
   required final String runtimeId,
   required final String workspaceId,
+  required final ValueChanged<WorkbenchDocument> onOpen,
   required final ValueChanged<Uri> onOpenLink,
 }) extends ConsumerStatefulWidget {
   @override
@@ -127,6 +132,11 @@ class _PullRequestsPanelState extends ConsumerState<PullRequestsPanel> {
     final value = detail.value;
     if (value == null) return const Center(child: CircularProgressIndicator());
     final review = value.review;
+    final client = ref.watch(hostConnectionProvider(widget.runtimeId)).value;
+    // Without its first commit GitHub cannot say what a request changes.
+    final readable =
+        review.baseSha != null &&
+        (client?.supportsWorkspaceGitHostedReviewContent ?? false);
     final text = Theme.of(context).textTheme;
     return ListView(
       padding: const EdgeInsets.all(AleraTokens.space12),
@@ -156,16 +166,28 @@ class _PullRequestsPanelState extends ConsumerState<PullRequestsPanel> {
             style: text.bodySmall?.copyWith(color: AleraTokens.warning),
           ),
         const SizedBox(height: AleraTokens.space12),
-        Align(
-          alignment: .centerLeft,
-          child: OutlinedButton.icon(
-            onPressed: () => widget.onOpenLink(.parse(review.url)),
-            icon: const Icon(
-              LucideIcons.externalLink,
-              size: AleraTokens.space16,
+        Wrap(
+          spacing: AleraTokens.space8,
+          runSpacing: AleraTokens.space8,
+          children: [
+            if (readable)
+              FilledButton.icon(
+                onPressed: () => widget.onOpen(.changesOfReview(number)),
+                icon: const Icon(
+                  LucideIcons.fileDiff,
+                  size: AleraTokens.space16,
+                ),
+                label: const Tr('View Changes'),
+              ),
+            OutlinedButton.icon(
+              onPressed: () => widget.onOpenLink(.parse(review.url)),
+              icon: const Icon(
+                LucideIcons.externalLink,
+                size: AleraTokens.space16,
+              ),
+              label: const Tr('Open on GitHub'),
             ),
-            label: const Tr('Open on GitHub'),
-          ),
+          ],
         ),
         if (value.checks.isNotEmpty) ...[
           const SizedBox(height: AleraTokens.space16),
@@ -199,12 +221,43 @@ class _PullRequestsPanelState extends ConsumerState<PullRequestsPanel> {
           const SizedBox(height: AleraTokens.space16),
           Tr('Description', style: text.labelLarge),
           const SizedBox(height: AleraTokens.space4),
-          SelectableText(value.body, style: text.bodySmall),
+          ManagementMarkdown(source: value.body),
           if (value.bodyTruncated)
             Tr('The rest is on GitHub.', style: text.labelSmall),
         ],
+        if (readable) ...[
+          const SizedBox(height: AleraTokens.space16),
+          _discussion(client!, review),
+        ],
       ],
     );
+  }
+
+  Widget _discussion(MobileRuntimeClient client, MobileHostedReview review) {
+    final comments = hostedReviewContentProvider(
+      widget.runtimeId,
+      widget.workspaceId,
+      review.number,
+      .comments,
+    );
+    final reviews = ref.watch(_provider).value;
+    return switch (ref.watch(comments)) {
+      AsyncValue(isLoading: false, error: final error?) => Tr(
+        errorText(error),
+        style: const TextStyle(color: AleraTokens.error),
+      ),
+      AsyncValue(value: final content?) when reviews != null =>
+        ReviewDiscussion(
+          key: ValueKey(review.number),
+          client: client,
+          reviews: reviews,
+          review: review,
+          content: content,
+          onOpen: widget.onOpen,
+          onChanged: () => ref.invalidate(comments),
+        ),
+      _ => const Center(child: CircularProgressIndicator()),
+    };
   }
 
   Widget _icon(String state) => Icon(

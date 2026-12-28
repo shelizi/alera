@@ -117,6 +117,28 @@ void main() {
     expect(open(), ['a']);
   });
 
+  test('an open file takes the line it is opened at again', () {
+    final container = ProviderContainer(
+      overrides: [workbenchPlaceStoreProvider.overrideWithValue(store)],
+    );
+    addTearDown(container.dispose);
+    final provider = workbenchPlaceControllerProvider;
+    WorkbenchPlace place() => container.read(provider)!;
+    final controller = container.read(provider.notifier)
+      ..openHost('host')
+      ..openWorkspace('workspace')
+      ..openDocument('workspace', const .new(path: 'a', line: 3))
+      ..openDocument('workspace', const .new(path: 'a', line: 9));
+    expect(place().documents.single.line, 9);
+    expect(place().document!.line, 9);
+    // Keeping its tab does not move the cursor back there.
+    controller.keepDocument(const .new(path: 'a'));
+    final kept = place().documents.single;
+    expect((kept.line, kept.kept), (null, true));
+    controller.openDocument('workspace', const .new(path: 'a', line: 4));
+    expect((place().document!.line, place().document!.kept), (4, true));
+  });
+
   test('a list of commits is not replaced and comes back after a reload', () {
     const graph = WorkbenchDocument.commitGraph;
     const history = WorkbenchDocument.historyOf('a');

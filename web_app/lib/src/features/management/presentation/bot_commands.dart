@@ -127,6 +127,9 @@ class const BotCommands({
           LucideIcons.plus,
           () => _open(bot, () => controller.newChat(bot.id)),
         ),
+        // The only chat has no row of its own.
+        if (bot.sessionIds.length == 1)
+          ..._worktreeEntries(bot, bot.sessionIds.single),
         _entry('Schedules', LucideIcons.clock, () => _schedules(bot)),
         _entry('Edit Bot', LucideIcons.pencil, () => edit(bot)),
         _entry(
@@ -173,17 +176,7 @@ class const BotCommands({
             () => _changeAgent(known),
           ),
         ],
-        _entry(
-          'Choose Worktree',
-          LucideIcons.gitBranch,
-          () => _chooseWorktree(bot, chat),
-        ),
-        if (_worktreeOf(bot, chat) case final workspace?)
-          .new(
-            label: 'Go to Worktree',
-            icon: LucideIcons.externalLink,
-            onSelected: () => _goTo(workspace),
-          ),
+        ..._worktreeEntries(bot, chat),
         _entry('Remove Chat', LucideIcons.trash2, () => removeChat(bot, chat)),
       ]),
     );
@@ -204,6 +197,20 @@ class const BotCommands({
         ? workspace
         : null;
   }
+
+  List<MenuEntry> _worktreeEntries(ManagementBot bot, String chat) => [
+    _entry(
+      'Choose Worktree',
+      LucideIcons.gitBranch,
+      () => _chooseWorktree(bot, chat),
+    ),
+    if (_worktreeOf(bot, chat) case final workspace?)
+      .new(
+        label: 'Go to Worktree',
+        icon: LucideIcons.externalLink,
+        onSelected: () => _goTo(workspace),
+      ),
+  ];
 
   void _goTo(WorkspaceSummary workspace) {
     ref

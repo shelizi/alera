@@ -122,6 +122,12 @@ class _WorkbenchPageState extends ConsumerState<WorkbenchPage> {
     final place = ref.read(workbenchPlaceControllerProvider);
     if (place?.documents.contains(document) ?? false) {
       ref.read(panes.notifier).open(.document(document));
+      // Goes to its line.
+      if (document.line != null) {
+        ref
+            .read(workbenchPlaceControllerProvider.notifier)
+            .openDocument(workspaceId, document);
+      }
       return;
     }
     final layout = ref.read(panes);

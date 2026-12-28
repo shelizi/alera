@@ -387,4 +387,22 @@ const gitStrings = <String, List<String>>{
   'Hide Blame': ['隱藏每行的提交', '隐藏每行的提交', '各行のコミットを隠す'],
   'Not Committed': ['尚未提交', '尚未提交', '未コミット'],
   'This file is empty.': ['這個檔案是空的。', '此文件为空。', 'このファイルは空です。'],
+  'GitHub does not send the changes of this file. It may be binary or too large.':
+      [
+        'GitHub 沒有提供這個檔案的變更，可能是二進位檔或太大。',
+        'GitHub 没有提供此文件的更改，可能是二进制文件或太大。',
+        'GitHub はこのファイルの変更を返しません。バイナリか、大きすぎる可能性があります。',
+      ],
+  'View Changes': ['檢視變更', '查看更改', '変更を表示'],
+  'Comments': ['留言', '评论', 'コメント'],
+  'No comments yet.': ['還沒有留言。', '还没有评论。', 'まだコメントはありません。'],
+  'Reply to {author}': ['回覆 {author}', '回复 {author}', '{author} に返信'],
+  'Cancel Reply': ['取消回覆', '取消回复', '返信をやめる'],
+  'Reply': ['回覆', '回复', '返信'],
+  'Write a comment': ['撰寫留言', '撰写评论', 'コメントを書く'],
+  'Comment on GitHub': ['留言到 GitHub', '评论到 GitHub', 'GitHub にコメント'],
+  'This comment is too long.': ['這則留言太長。', '此评论太长。', 'コメントが長すぎます。'],
+  'Approved': ['已核准', '已批准', '承認済み'],
+  'Changes Requested': ['要求修改', '要求更改', '変更を要求'],
+  'Dismissed': ['已撤銷', '已驳回', '却下済み'],
 };

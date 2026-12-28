@@ -50,10 +50,11 @@ List<PaletteEntry> matchingEntries(List<PaletteEntry> entries, String query) {
 class const CommandPalette({
   super.key,
   required final List<PaletteEntry> entries,
+  final String hint = 'Type a command or a workspace',
 }) extends StatelessWidget {
   @override
   Widget build(BuildContext context) => _Palette(
-    hint: 'Type a command or a workspace',
+    hint: hint,
     empty: 'Nothing matches.',
     results: (_, query) => AsyncData(matchingEntries(entries, query)),
   );

@@ -30,6 +30,11 @@ class const ChangesPane({
   required final String workspaceId,
   required final WorkbenchDocument document,
   required final ValueChanged<WorkbenchDocument> onOpen,
+
+  /// The changes when they do not come from the repository, and how to read
+  /// them again.
+  final PatchList? patches,
+  final VoidCallback? onRefresh,
 }) extends ConsumerStatefulWidget {
   @override
   ConsumerState<ChangesPane> createState() => _ChangesPaneState();
@@ -113,13 +118,17 @@ class _ChangesPaneState extends ConsumerState<ChangesPane> {
       workbenchLayoutControllerProvider.select((layout) => layout.diff),
     );
     final client = ref.watch(hostConnectionProvider(widget.runtimeId)).value;
+    final given = widget.patches;
     final canShowFile =
+        given == null &&
         (document.commit != null ||
             (client?.supportsWorkspaceGitDiffArea ?? false)) &&
         (client?.supportsWorkspaceGitFullContext ?? false);
     final wholeFile = canShowFile && options.wholeFile;
-    final all = document.isWholeCommit;
-    final (value, refresh) = all
+    final all = document.path.isEmpty;
+    final (value, refresh) = given != null
+        ? (AsyncData(given), widget.onRefresh ?? () {})
+        : all
         ? _allFiles(wholeFile: wholeFile)
         : _oneFile(wholeFile: wholeFile);
     void show(DiffOptions options) =>
@@ -137,6 +146,7 @@ class _ChangesPaneState extends ConsumerState<ChangesPane> {
             },
             WorkbenchDocument(:final area?) => context.tr(area.label),
             WorkbenchDocument(:final commit?) => commit.substring(0, 7),
+            WorkbenchDocument(:final review?) => '#$review',
             _ => null,
           },
           actions: [
@@ -217,11 +227,10 @@ class _ChangesPaneState extends ConsumerState<ChangesPane> {
               options: options,
               navigator: _navigator,
               onLine:
-                  client != null &&
+                  (document.area == .unstaged || document.area == .staged) &&
+                      client != null &&
                       client.supportsWorkspaceGitPartialStage &&
                       client.supportsWorkspaceGitDiffArea &&
-                      (document.area == .unstaged ||
-                          document.area == .staged) &&
                       !changes.files.single.truncated
                   ? (line, position) => _chooseLine(
                       client,

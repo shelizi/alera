@@ -131,6 +131,7 @@ class _WorkspaceSidePanelState extends State<WorkspaceSidePanel> {
       .pullRequests => PullRequestsPanel(
         runtimeId: runtimeId,
         workspaceId: workspace.id,
+        onOpen: onOpen,
         onOpenLink: widget.onOpenLink,
       ),
     };

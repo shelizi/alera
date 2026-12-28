@@ -52,6 +52,7 @@ export 'package:alera_mobile/src/features/workbench/application/mobile_agent_act
 export 'package:alera_mobile/src/features/workbench/application/mobile_agent_feed_rows.dart';
 export 'package:alera_mobile/src/features/workbench/application/mobile_git_graph.dart';
 export 'package:alera_mobile/src/features/workbench/application/mobile_history_resume_tracker.dart';
+export 'package:alera_mobile/src/features/workbench/application/mobile_hosted_review_comment_pager.dart';
 export 'package:alera_mobile/src/features/workbench/application/mobile_list_refresh_gate.dart';
 export 'package:alera_mobile/src/features/workbench/application/mobile_manual_sidebar_order.dart';
 export 'package:alera_mobile/src/features/workbench/application/mobile_workspace_change_observer.dart';

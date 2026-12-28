@@ -333,6 +333,10 @@ class TerminalAreaState extends ConsumerState<TerminalArea> {
                   'base': comparedBase,
                   'head': comparedHead,
                 }),
+              WorkbenchDocument(:final review?) => context.tr(
+                'Pull request #{number}',
+                {'number': review},
+              ),
               WorkbenchDocument(isWholeCommit: true, :final commit?) =>
                 context.tr('Commit {id}', {'id': commit.substring(0, 7)}),
               _ => modified(open) ? '${open.name} *' : open.name,
