@@ -19,16 +19,16 @@ use crate::agent_status::AgentHookEvent;
 
 use super::agent_history_transcript::Message;
 
-type ReadMessage = fn(&Path, &str, &str) -> std::io::Result<Option<Message>>;
+type Read<T> = fn(&Path, &str, &str) -> std::io::Result<Option<T>>;
 
-fn verified_message(
-    read: ReadMessage,
+fn verified_message<T>(
+    read: Read<T>,
     provider: &str,
     native: &str,
     claimed_path: &Path,
     roots: &[ProviderHistoryRoot],
     workspace: &RegisteredHistoryWorkspace,
-) -> Option<Message> {
+) -> Option<T> {
     if !matches!(provider, "claude" | "codex")
         || Uuid::parse_str(native).ok()?.to_string() != native
         || !claimed_path.is_absolute()
@@ -137,11 +137,21 @@ pub(super) async fn first_message(store: &RuntimeStore, event: &AgentHookEvent) 
     message_of(read, store, event).await
 }
 
-async fn message_of(
-    read: ReadMessage,
+/// What was typed to Claude Code while it worked and waits for its next turn.
+/// Other Agents do not write that down.
+pub(super) async fn waiting_prompts(store: &RuntimeStore, event: &AgentHookEvent) -> Vec<String> {
+    if event.agent_type != "claude" {
+        return Vec::new();
+    }
+    let waiting = message_of(super::agent_waiting_prompts::read, store, event).await;
+    waiting.unwrap_or_default()
+}
+
+async fn message_of<T: Send + 'static>(
+    read: Read<T>,
     store: &RuntimeStore,
     event: &AgentHookEvent,
-) -> Option<Message> {
+) -> Option<T> {
     if !matches!(event.agent_type.as_str(), "claude" | "codex") {
         return None;
     }

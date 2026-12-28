@@ -241,9 +241,9 @@ fn room_row(key: String, layout: u64) -> ManagementHistoryRow {
     }
 }
 
-/// The words of a message, with what is known about those it refers to.
-pub(super) fn cited_words(message: &RoomMessage) -> Vec<MarkdownBlock> {
-    let mut words = management_markdown::parse(&message.text);
+/// The words of a message as `text` puts them, with what is known about those it refers to.
+pub(super) fn cited_words(message: &RoomMessage, text: &str) -> Vec<MarkdownBlock> {
+    let mut words = management_markdown::parse(text);
     cite(&mut words, &message.citations);
     words
 }
@@ -792,7 +792,7 @@ impl NativeManagementPanel {
             let shown = self.rooms.page.message(&message.id);
             let same = shown.is_none_or(|shown| shown.citations == message.citations);
             if message.target.is_none() && !(same && known.contains_key(&message.id)) {
-                known.insert(message.id.clone(), cited_words(message));
+                known.insert(message.id.clone(), cited_words(message, &message.text));
             }
         }
         self.rooms.shown = next;

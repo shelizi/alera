@@ -82,6 +82,9 @@ fn section(update: &Update) -> String {
         BotWakeCause::Uncertain => "unknown, it may or may not have started; do not start it again",
         BotWakeCause::Stalled => "working, but silent for long",
         BotWakeCause::Shared => "working, and not alone in its worktree",
+        BotWakeCause::Answered => {
+            "it answered your message; work it had started still ran in the background, so it is not done"
+        }
         BotWakeCause::Interrupted => {
             "stopped before its work was done, by an error, an interruption or a closed Terminal"
         }
@@ -114,6 +117,9 @@ fn section(update: &Update) -> String {
         )),
         _ => {}
     }
+    if update.cause == BotWakeCause::Answered {
+        text.push_str("\nThis is only the answer and no report. Do not accept the work or call it done because of it. Alera tells you again when the Agent has finished, so do not wait for that.\n");
+    }
     text.push_str(&from_user(&update.from_user));
     if update.cause == BotWakeCause::Reported && !item.background.is_empty() {
         let mut kinds: Vec<_> = item.background.iter().map(|task| line(&task.kind)).collect();
@@ -125,8 +131,13 @@ fn section(update: &Update) -> String {
             kinds.join(", ")
         ));
     }
-    if matches!(update.cause, BotWakeCause::Reported | BotWakeCause::Interrupted) {
-        match &item.report {
+    let said = match update.cause {
+        BotWakeCause::Answered => Some(Some(&update.detail)),
+        BotWakeCause::Reported | BotWakeCause::Interrupted => Some(item.report.as_ref()),
+        _ => None,
+    };
+    if let Some(said) = said {
+        match said {
             Some(report) => text.push_str(&format!(
                 "\n{REPORT_HEAD}\n<worker-report>\n{}\n</worker-report>\n",
                 quoted(report)

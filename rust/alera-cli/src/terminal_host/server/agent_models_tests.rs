@@ -29,6 +29,11 @@ fn every_way_to_list_models_is_read() {
     ] {
         assert_eq!(ids(&parse(agent, output)), expected, "{agent}");
     }
+    // Since 1.6 agy says the name behind a tab.
+    let agy = "Fetching available models...\r\ngemini-4-neon-high\tGemini Neon (High)\r\nclaude-opus-5-5-low\tClaude Opus 5.5 (Low)\r\n";
+    let agy = parse("agy", agy);
+    assert_eq!(ids(&agy), ["gemini-4-neon-high", "claude-opus-5-5-low"]);
+    assert_eq!(agy[0].name, "Gemini Neon (High)");
     assert_eq!(parse("cursor", "auto - Auto (default)")[0].name, "Auto");
 }
 

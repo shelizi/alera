@@ -427,7 +427,7 @@ class _AiAssistSettingsPaneState extends ConsumerState<AiAssistSettingsPane> {
         : _choiceForPersistedAgent(promptSettings.agent);
     final effectivePromptModel = usesReadingDiffFallback
         ? null
-        : promptSettings.model;
+        : settings.promptModelFor(operation);
     final inheritedModel = agentType == null
         ? const AiAssistModel(id: 'custom', label: 'Custom')
         : modelForAgentType(

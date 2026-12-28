@@ -167,7 +167,7 @@ impl NativeManagementPanel {
                 peek.found = match page.message(peek.id()) {
                     Some(message) => {
                         if peek.page.message(&message.id) != Some(message) {
-                            peek.words = cited_words(message);
+                            peek.words = cited_words(message, &message.text);
                         }
                         Found::Yes
                     }

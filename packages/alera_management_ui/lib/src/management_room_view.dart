@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 import 'management_attachments.dart';
 import 'management_cache_time.dart';
 import 'management_check_settings.dart';
+import 'management_close_question.dart';
 import 'management_colors.dart';
 import 'management_composer_editor.dart';
 import 'management_lead_pill.dart';
@@ -1248,7 +1249,7 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
     // Whoever looks for it wants to read it.
     if (folds && look.marked) _opened.add(message.id);
     return ManagementRoomMessageMenu(
-      text: message.text,
+      text: managementHostWords(context, message.text),
       touch: widget.touch,
       reply: actions.reply,
       showRelations: _rooms.showsRelations && !_rooms.isOutgoing(message)

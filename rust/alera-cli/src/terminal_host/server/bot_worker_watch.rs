@@ -217,6 +217,16 @@ impl ServerActor {
                     .collect();
                 Ok(Some(names.join(", ")))
             }
+            BotWakeCause::Answered => {
+                let answer = match &wake.message_id {
+                    Some(id) => store.room_message(id).await?,
+                    None => None,
+                };
+                if answer.is_none() {
+                    store.consume_bot_wake(&wake.id).await?;
+                }
+                Ok(answer.map(|answer| answer.text))
+            }
             _ => Ok(Some(String::new())),
         }
     }

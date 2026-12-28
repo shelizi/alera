@@ -11,6 +11,16 @@ final _closing = RegExp(
   r'|(Git could not tell whether its worktree has open changes\.)))?$',
 );
 
+/// Posted by the Host for a lead whose turn ended without words.
+const _noAnswer = 'This turn ended without an answer.';
+
+/// What the Host wrote into a message, in the language of the app. The words
+/// of anyone else stay as they are.
+String managementHostWords(BuildContext context, String text) =>
+    text.trim() == _noAnswer
+    ? managementText(context, _noAnswer)
+    : managementCloseQuestion(context, text);
+
 bool managementAsksToClose(String text) => _closing.hasMatch(text);
 
 /// The question in the language of the app. Anything else stays as it is.

@@ -171,3 +171,47 @@ async fn a_turn_that_ends_without_words_reports_none_of_the_turn_before() {
     worker.hook("Stop", json!({})).await;
     assert_eq!((item().await.turn_sequence, item().await.report), (2, None));
 }
+
+#[tokio::test]
+async fn a_message_the_agent_has_not_read_is_not_answered_yet() {
+    use alera_core::runtime::{BotWakeCause, RoomDelivery};
+    let mut worker = Worker::new().await;
+    let store = worker.fixture.actor.runtime_store.clone();
+    worker.is_asked("Fix CI").await;
+    worker.hook("UserPromptSubmit", json!({"prompt":"Fix CI"})).await;
+    let item = store.bot_assignment("assignment").await.unwrap().unwrap();
+    let sent = store.post_bot_instruction("Lead", &item, "Which  port?\nTell me.", None, Utc::now());
+    let sent = sent.await.unwrap().id;
+    for (from, to) in [
+        (RoomDelivery::Queued, RoomDelivery::Sending),
+        (RoomDelivery::Sending, RoomDelivery::Delivered),
+    ] {
+        store.move_room_message(&sent, from, to, None).await.unwrap();
+    }
+    let queue = |operation: &str, content: Value| {
+        let line = json!({"type":"queue-operation","operation":operation,"sessionId":worker.native,"content":content});
+        let mut file = std::fs::OpenOptions::new().append(true).open(&worker.file).unwrap();
+        writeln!(file, "{line}").unwrap();
+    };
+    queue("enqueue", json!("Which port?\nTell me."));
+    let tests = json!({"last_assistant_message":"The tests run.","background_tasks":[
+        {"id":"tests","type":"shell","status":"running","command":"cargo test"}]});
+    worker.says("The tests run.").await;
+    worker.hook("Stop", tests.clone()).await;
+    let state = store.room_message(&sent).await.unwrap().unwrap().delivery;
+    assert_eq!(state, Some(RoomDelivery::Delivered));
+    assert!(store.queued_bot_wakes().await.unwrap().is_empty());
+
+    let line = json!({"type":"queue-operation","operation":"dequeue","sessionId":worker.native});
+    let mut file = std::fs::OpenOptions::new().append(true).open(&worker.file).unwrap();
+    writeln!(file, "{line}").unwrap();
+    worker.is_asked("Which port?\nTell me.").await;
+    worker.hook("UserPromptSubmit", json!({"prompt":"Which port?\nTell me."})).await;
+    worker.says("Port 8080.").await;
+    let mut answers = tests;
+    answers["last_assistant_message"] = json!("Port 8080.");
+    worker.hook("Stop", answers).await;
+    let wakes = store.queued_bot_wakes().await.unwrap();
+    assert_eq!(wakes.len(), 1);
+    assert_eq!(wakes[0].cause, BotWakeCause::Answered);
+}

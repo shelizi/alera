@@ -127,3 +127,20 @@ async fn text_actions_are_optional_and_round_trip_through_runtime_metadata() {
         1
     );
 }
+
+#[tokio::test]
+async fn a_model_that_was_saved_with_its_name_is_read_as_its_id() {
+    let directory = tempfile::tempdir().unwrap();
+    let store = RuntimeStore::open(directory.path()).await.unwrap();
+    let saved = r#"{"enabled":true,"agent":"agy","selectedModelByAgent":{"agy":"a-high\tA (High)"},"promptSettingsByOperation":{"commitMessage":{"model":"b-low\tB (Low)"}}}"#;
+    let key = "settings.aiTextGeneration";
+    store.set_metadata(key, saved).await.unwrap();
+    let settings = store.effective_ai_assist_settings().await.unwrap();
+    assert_eq!(settings.selected_model_by_agent["agy"], "a-high");
+    let commit = &settings.prompt_settings_by_operation["commitMessage"];
+    assert_eq!(commit.model.as_deref(), Some("b-low"));
+    assert_eq!(
+        store.get_metadata(key).await.unwrap().as_deref(),
+        Some(saved)
+    );
+}

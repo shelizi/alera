@@ -26,7 +26,7 @@ impl NativeManagementPanel {
         let line = if open {
             self.t("Pinned Messages")
         } else {
-            rooms_view::first_line(&newest.text)
+            rooms_view::first_line(&super::rooms_close_question::host_words(self.locale, &newest.text))
         };
         let count = (state.pins.len() > 1).then(|| state.pins.len().to_string());
         let chevron = if open {

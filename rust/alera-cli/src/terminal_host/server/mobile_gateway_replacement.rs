@@ -130,6 +130,8 @@ impl ServerActor {
             None
         };
         let bind_address = display_socket_address(&settings.bind_host, port);
+        #[cfg(any(test, feature = "isolated-host-conformance"))]
+        refuse_outside_address(&settings.bind_host, port).await?;
         let listener = TcpListener::bind((settings.bind_host.as_str(), port))
             .await
             .map_err(|error| {
@@ -190,4 +192,23 @@ impl ServerActor {
             let _ = handle.await;
         }
     }
+}
+
+/// Lets a test that is started by hand listen on more than this computer.
+#[cfg(any(test, feature = "isolated-host-conformance"))]
+pub(super) const LISTEN_OUTSIDE: &str = "ALERA_TEST_LISTEN_OUTSIDE";
+
+/// Windows asks the user about each new program that listens for others, and
+/// a test program has a new name after each build.
+#[cfg(any(test, feature = "isolated-host-conformance"))]
+async fn refuse_outside_address(host: &str, port: u16) -> HostResult<()> {
+    let inside = tokio::net::lookup_host((host, port))
+        .await
+        .is_ok_and(|mut addresses| addresses.all(|address| address.ip().is_loopback()));
+    if inside || std::env::var_os(LISTEN_OUTSIDE).is_some() {
+        return Ok(());
+    }
+    Err(HostError::state(format!(
+        "A test Host listens only on this computer, not on {host}."
+    )))
 }

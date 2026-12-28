@@ -1,5 +1,8 @@
 //! Finding the message another one is about, and everything that belongs to it.
-use super::{center_tabs::BotChatEvent, rooms::cited_words, markdown_view::markdown_blocks, transcript_view::column, *};
+use super::{
+    center_tabs::BotChatEvent, markdown_view::markdown_blocks, rooms::cited_words,
+    rooms_close_question::host_words, transcript_view::column, *,
+};
 use alera_gpui_desktop::{
     management_bot_schedules::local_time,
     management_rooms::{RoomAuthor, RoomMessage, RoomPage},
@@ -396,7 +399,7 @@ impl NativeManagementPanel {
             .child(head)
             .child(markdown_blocks(
                 self.locale,
-                &cited_words(message),
+                &cited_words(message, host_words(self.locale, &message.text).trim()),
                 &format!("room-related-text-{}", message.id),
                 cx,
             ));

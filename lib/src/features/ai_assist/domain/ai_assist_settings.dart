@@ -1,4 +1,5 @@
 import 'package:alera/src/features/agent_status/domain/agent_status.dart';
+import 'package:alera/src/features/ai_assist/domain/listed_model.dart';
 import 'package:dart_mappable/dart_mappable.dart';
 
 part 'ai_assist_settings.mapper.dart';
@@ -139,8 +140,11 @@ class const AiAssistSettings({
 
   bool get usesCustomAgent => isCustomAiAssistAgentId(agent);
 
+  static String? _modelId(String? saved) =>
+      saved == null ? null : listedModelId(saved);
+
   String? modelForType(AgentType agentType) {
-    final value = selectedModelByAgent[agentType.key]?.trim();
+    final value = _modelId(selectedModelByAgent[agentType.key]);
     return value == null || value.isEmpty ? null : value;
   }
 
@@ -173,14 +177,17 @@ class const AiAssistSettings({
         const AiAssistPromptSettings();
   }
 
+  /// The model of this prompt itself, without the one it inherits.
+  String? promptModelFor(AiAssistOperation operation) =>
+      _modelId(promptSettingsFor(operation).model);
+
   AgentType? agentTypeFor(AiAssistOperation operation) {
     final override = promptSettingsFor(operation).agent;
     return override == null ? agentType : aiAssistAgentTypeForId(override);
   }
 
   String? modelForOperation(AiAssistOperation operation) {
-    final promptSettings = promptSettingsFor(operation);
-    final override = promptSettings.model?.trim();
+    final override = promptModelFor(operation);
     if (override != null && override.isNotEmpty) {
       return override;
     }
@@ -194,7 +201,7 @@ class const AiAssistSettings({
   }
 
   String? discoveredDefaultModelForType(AgentType agentType) {
-    final value = discoveredDefaultModelByAgent[agentType.key]?.trim();
+    final value = _modelId(discoveredDefaultModelByAgent[agentType.key]);
     return value == null || value.isEmpty ? null : value;
   }
 

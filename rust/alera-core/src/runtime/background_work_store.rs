@@ -16,6 +16,8 @@ use chrono::{DateTime, Duration, Utc};
 pub struct HeldTurn<'a> {
     pub tasks: &'a [BackgroundTask],
     pub until: DateTime<Utc>,
+    /// Messages its Agent has not read yet.
+    pub waiting: &'a [String],
 }
 
 impl RuntimeStore {
@@ -28,7 +30,7 @@ impl RuntimeStore {
             self.ensure_column("botAssignments", column, definition)
                 .await?;
         }
-        Ok(())
+        self.ensure_column("botWakes", "messageId", "TEXT").await
     }
 
     /// Remembers what runs, as ID and kind, and since when each was seen. What
@@ -71,11 +73,13 @@ impl RuntimeStore {
     }
 
     /// Keeps the work running and posts what the Agent said as a step of it.
-    /// False when the work is not under way.
+    /// `waiting` is what its Agent has not read yet. False when the work is not
+    /// under way.
     pub async fn hold_bot_report(
         &self,
         id: &str,
         report: Option<&str>,
+        waiting: &[String],
         until: DateTime<Utc>,
         now: DateTime<Utc>,
     ) -> Result<bool> {
@@ -97,7 +101,7 @@ impl RuntimeStore {
             .bind(id)
             .execute(&mut *tx)
             .await?;
-        post_progress(&mut tx, &item, words, now).await?;
+        post_progress(&mut tx, &item, id, words, waiting, now).await?;
         tx.commit().await?;
         Ok(true)
     }

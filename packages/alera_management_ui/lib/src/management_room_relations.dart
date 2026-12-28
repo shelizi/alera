@@ -4,6 +4,7 @@ import 'package:alera_management/alera_management.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import 'management_close_question.dart';
 import 'management_localizations.dart';
 import 'management_markdown.dart';
 import 'management_room_board.dart';
@@ -149,7 +150,7 @@ class _ManagementRoomRelationsState extends State<ManagementRoomRelations> {
                     marked: message.id == widget.messageId,
                     onTap: () => widget.onOpen(message),
                     body: ManagementMarkdown(
-                      source: message.text.trim(),
+                      source: managementHostWords(context, message.text.trim()),
                       citations: message.citations,
                       mouseOnly: widget.touch,
                     ),

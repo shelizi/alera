@@ -392,7 +392,7 @@ class ManagementRoomEntry extends StatelessWidget {
                         author == 'You'
                             ? managementText(context, author)
                             : author,
-                        managementCloseQuestion(context, text),
+                        managementHostWords(context, text),
                       ].where((part) => part.isNotEmpty).join(': '),
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
@@ -637,7 +637,7 @@ class ManagementRoomEntry extends StatelessWidget {
               : '{name} has used all {limit} automatic turns for today. New reports of its Agents wait until tomorrow or until you raise the limit in the settings of the group chat.',
           {'name': message.authorName, 'used': used, 'limit': limit},
         ),
-        null => message.text,
+        null => managementHostWords(context, message.text),
       },
       citations: message.citations,
       mouseOnly: touch,
