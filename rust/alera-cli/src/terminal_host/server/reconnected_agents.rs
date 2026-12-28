@@ -59,7 +59,10 @@ fn time(record: &Value) -> Option<DateTime<Utc>> {
 }
 
 fn claude_turn(record: &Value) -> Option<Turn> {
-    if record["isSidechain"] == true || record["isMeta"] == true {
+    // Claude Code also shortens a conversation while it waits, and writes the
+    // summary as if the user had said it. What came before tells how it stands.
+    let not_said = ["isSidechain", "isMeta", "isCompactSummary"];
+    if not_said.iter().any(|mark| record[*mark] == true) {
         return None;
     }
     let message = &record["message"];

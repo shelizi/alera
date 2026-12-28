@@ -164,6 +164,8 @@ fn the_end_of_a_transcript_tells_whether_a_turn_is_open() {
     let codex = |kind: &str| json!({"type":"event_msg","payload":{"type":kind}});
     let side = json!({"type":"user","isSidechain":true,"message":{"content":"x"}});
     let note = json!({"type":"system","subtype":"turn_duration"});
+    let summary = json!({"type":"user","isCompactSummary":true,
+        "message":{"content":"This session is being continued"}});
     for (agent, lines, turn) in [
         (
             "claude",
@@ -177,6 +179,16 @@ fn the_end_of_a_transcript_tells_whether_a_turn_is_open() {
                 user("<command-name>/model</command-name>"),
             ],
             Some(Turn::Finished),
+        ),
+        (
+            "claude",
+            vec![says("end_turn"), summary.clone()],
+            Some(Turn::Finished),
+        ),
+        (
+            "claude",
+            vec![says("tool_use"), summary],
+            Some(Turn::Open),
         ),
         (
             "claude",
