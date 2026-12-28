@@ -370,3 +370,25 @@ async fn a_result_is_accepted_from_its_card_also_on_a_phone() {
     // Somebody else was faster, which is no error.
     assert!(from_phone(&mut fixture, "acceptAssignment", request).await.is_ok());
 }
+
+#[tokio::test]
+async fn a_phone_interrupts_a_worker_whose_terminal_stays() {
+    let mut fixture = led("claude").await;
+    add_phone(&mut fixture).await;
+    let request = json!({"assignmentId":WORKER});
+    let_phone(&fixture, ManagementMobileAccess::ReadOnly).await;
+    assert!(from_phone(&mut fixture, "stopAssignment", request.clone()).await.is_err());
+    assert_eq!(item(&fixture).await.state, State::Running);
+    let_phone(&fixture, ManagementMobileAccess::Control).await;
+    let rooms = from_phone(&mut fixture, "rooms", json!({})).await.unwrap();
+    let features = rooms["room"]["features"].as_array().unwrap();
+    assert!(features.contains(&json!("stopWork")));
+    // Not the other work of the Bot.
+    let stopped = from_phone(&mut fixture, "stopAssignment", request).await;
+    assert_eq!(stopped.unwrap(), json!({}));
+    assert_eq!(item(&fixture).await.state, State::Stopped);
+    assert!(fixture.actor.sessions["recipient"].running());
+    for (_, mut session) in fixture.actor.sessions.drain() {
+        session.terminate(true, &fixture.actor.history, 1024).await;
+    }
+}

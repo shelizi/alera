@@ -68,7 +68,7 @@ class ManagementRoomView extends StatefulWidget {
   final ManagementSessionMemory memory;
   final bool canControl;
 
-  /// Whether results can be accepted and workers stopped from here.
+  /// Whether this is the computer. A phone decides only what the Host offers.
   final bool canDecide;
   final bool touch;
 
@@ -748,7 +748,6 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
           ManagementRoomDelivery.answering,
           ManagementRoomDelivery.interrupted,
         }.contains(message.delivery);
-    final decide = control && widget.canDecide && newest;
     final outgoing = _rooms.isOutgoing(message);
     // Nothing can refer to what the Host does not have.
     final answers = control && !outgoing ? _replyTarget(message) : null;
@@ -809,7 +808,11 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
               state == ManagementAssignmentState.reported
           ? () => unawaited(_rooms.accept(worker!))
           : null,
-      stop: decide && (state?.active ?? false)
+      stop:
+          control &&
+              newest &&
+              (widget.canDecide || _rooms.offers('stopWork')) &&
+              (state?.active ?? false)
           ? () => unawaited(_rooms.stop(worker!))
           : null,
       showProject: () => _rooms.open(message.projectId),

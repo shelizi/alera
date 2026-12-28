@@ -65,6 +65,56 @@ void main() {
     });
   }
 
+  for (final (name, phone, features, shown) in [
+    ('a computer', false, <String>[], true),
+    ('a phone', true, ['stopWork'], true),
+    ('a phone of an older Host', true, ['accept'], false),
+  ]) {
+    testWidgets('$name interrupts a worker: $shown', (tester) async {
+      rooms
+        ..extra = {'features': features}
+        ..state = 'running';
+      final stopped = <Object?>[];
+      // A phone is told nothing else.
+      rooms.host.answers['stopAssignment'] = (request) {
+        stopped.add(request['assignmentId']);
+        rooms.state = 'stopped';
+        rooms.changes.add(null);
+        return const <String, Object?>{};
+      };
+      await open(tester, phone: phone);
+      final stop = find.widgetWithText(TextButton, 'Stop');
+      expect(stop, shown ? findsOneWidget : findsNothing);
+      if (shown) {
+        await tester.ensureVisible(stop);
+        await tester.tap(stop);
+        await settle(tester);
+        expect(stopped, [worker]);
+        expect(stop, findsNothing);
+        expect(find.textContaining('could not be stopped'), findsNothing);
+      }
+      expect(tester.takeException(), isNull);
+      await close(tester);
+    });
+  }
+
+  testWidgets('a phone that only reads neither accepts nor interrupts', (
+    tester,
+  ) async {
+    rooms.extra = {
+      'features': ['accept', 'stopWork'],
+    };
+    for (final state in ['reported', 'running']) {
+      rooms.state = state;
+      rooms.host.memory.selectedRoom = '';
+      await tester.pumpWidget(rooms.panel(expanded: false, readOnly: true));
+      await settle(tester);
+      expect(accept, findsNothing);
+      expect(find.text('Stop'), findsNothing);
+      await close(tester);
+    }
+  });
+
   testWidgets('a refused result says why on its card', (tester) async {
     rooms.host.answers['acceptAssignment'] = (_) => throw StateError(
       'The Agent works on this again. Accept it when it reports the next time.',

@@ -241,6 +241,7 @@ class Rooms {
   Widget panel({
     bool expanded = true,
     bool phone = false,
+    bool readOnly = false,
     List<String> providers = const [],
     Set<String> elsewhere = const {},
     Future<bool> Function(ManagementAssignment worker)? openWorker,
@@ -257,12 +258,12 @@ class Rooms {
           client: host.client,
           memory: host.memory,
           expanded: expanded,
-          mobileAccess: phone
+          mobileAccess: phone || readOnly
               ? {
                   'providers': providers,
                   'enabled': true,
-                  'mode': 'control',
-                  'canControl': true,
+                  'mode': readOnly ? 'readOnly' : 'control',
+                  'canControl': !readOnly,
                   'canReview': false,
                 }
               : null,

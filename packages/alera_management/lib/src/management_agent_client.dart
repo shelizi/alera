@@ -149,6 +149,10 @@ class ManagementAgentClient {
         await request('stopAssignment', {'assignmentId': id}),
       );
 
+  /// The same from the group chat, see [acceptRoomWork].
+  Future<void> stopRoomWork(String id) =>
+      request('stopAssignment', {'assignmentId': id});
+
   /// The next Agent starts fresh and reads the conversation so far.
   Future<ManagementJson> switchAgent({
     required String id,
