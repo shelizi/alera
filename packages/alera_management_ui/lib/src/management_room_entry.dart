@@ -6,6 +6,7 @@ import 'management_attachments.dart';
 import 'management_close_question.dart';
 import 'management_colors.dart';
 import 'management_localizations.dart';
+import 'management_main_button.dart';
 import 'management_markdown.dart';
 import 'management_room_question.dart';
 import 'management_room_sent.dart';
@@ -393,7 +394,11 @@ class ManagementRoomEntry extends StatelessWidget {
             ),
           // The words of the question are in its card.
           if (message.question case final asked?)
-            ManagementRoomQuestionCard(asked: asked, onAnswer: actions.answer)
+            ManagementRoomQuestionCard(
+              asked: asked,
+              onAnswer: actions.answer,
+              touch: touch,
+            )
           // The start only repeats the title above.
           else if (message.text.isNotEmpty &&
               !(event == ManagementAssignmentState.running && worker != null))
@@ -466,15 +471,17 @@ class ManagementRoomEntry extends StatelessWidget {
                           : ManagementColors.waiting,
                     ),
                   ),
-                ),
-              for (final (label, action) in buttons)
-                TextButton(
-                  style: TextButton.styleFrom(
-                    visualDensity: VisualDensity.compact,
-                    padding: const EdgeInsets.symmetric(horizontal: 8),
-                    minimumSize: const Size(0, 26),
-                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                    textStyle: theme.textTheme.labelMedium,
+                for (final (label, action) in buttons)
+                  TextButton(
+                    style: TextButton.styleFrom(
+                      visualDensity: VisualDensity.compact,
+                      padding: const EdgeInsets.symmetric(horizontal: 8),
+                      minimumSize: const Size(0, 26),
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      textStyle: theme.textTheme.labelMedium,
+                    ),
+                    onPressed: action,
+                    child: ManagementText(label),
                   ),
                   onPressed: action,
                   child: ManagementText(label),

@@ -2,7 +2,9 @@ import 'package:alera_management/alera_management.dart';
 import 'package:flutter/material.dart';
 
 import 'management_close_question.dart';
+import 'management_colors.dart';
 import 'management_localizations.dart';
+import 'management_main_button.dart';
 import 'management_transcript_line.dart';
 
 /// A question with choices in the group chat. [onAnswer] gets the chosen
@@ -12,9 +14,11 @@ class ManagementRoomQuestionCard extends StatefulWidget {
     super.key,
     required this.asked,
     this.onAnswer,
+    this.touch = false,
   });
   final ManagementRoomQuestions asked;
   final Future<bool> Function(List<List<int>> choices)? onAnswer;
+  final bool touch;
 
   @override
   State<ManagementRoomQuestionCard> createState() =>
@@ -87,13 +91,16 @@ class _ManagementRoomQuestionCardState
               alignment: AlignmentDirectional.centerStart,
               child: Padding(
                 padding: const EdgeInsets.only(top: 8),
-                child: FilledButton(
+                child: ManagementMainButton(
                   key: const Key('management-room-answer'),
+                  label: _sending ? 'Sending…' : 'Send Answer',
+                  icon: Icons.arrow_upward,
+                  color: ManagementColors.mine,
+                  touch: widget.touch,
                   onPressed:
                       open && _chosen.every((marked) => marked.isNotEmpty)
                       ? _send
                       : null,
-                  child: ManagementText('Send Answer'),
                 ),
               ),
             )
@@ -139,7 +146,7 @@ class _ManagementRoomQuestionCardState
                           ? Icons.radio_button_checked
                           : Icons.radio_button_unchecked),
                 size: 18,
-                color: marked ? colors.primary : colors.onSurfaceVariant,
+                color: marked ? ManagementColors.mine : colors.onSurfaceVariant,
               ),
               const SizedBox(width: 8),
               Expanded(

@@ -1,6 +1,6 @@
 //! A question with choices in the group chat.
 use super::rooms_close_question::{asks_to_close, close_question};
-use super::*;
+use super::{rooms_accept::main_button, *};
 use alera_gpui_desktop::management_rooms::{RoomMessage, RoomQuestions};
 use std::collections::BTreeSet;
 
@@ -110,14 +110,14 @@ impl NativeManagementPanel {
                     .items_center()
                     .justify_center()
                     .border_1()
-                    .border_color(rgb(if marked { TEXT } else { BORDER_ACTIVE }))
+                    .border_color(rgb(if marked { AGENT_WORKING } else { BORDER_ACTIVE }))
                     .map(|mark| {
                         if item.multiple {
                             mark.rounded(px(3.))
-                                .when(marked, |mark| mark.child(icon(UiIcon::Check, 10., TEXT)))
+                                .when(marked, |mark| mark.child(icon(UiIcon::Check, 10., AGENT_WORKING)))
                         } else {
                             mark.rounded_full().when(marked, |mark| {
-                                mark.child(div().size(px(6.)).rounded_full().bg(rgb(TEXT)))
+                                mark.child(div().size(px(6.)).rounded_full().bg(rgb(AGENT_WORKING)))
                             })
                         }
                     });
@@ -159,13 +159,14 @@ impl NativeManagementPanel {
             let id = message.id.clone();
             card = card.child(
                 div().flex().child(
-                    localized_action(
-                        self.locale,
+                    main_button(
                         gpui::SharedString::from(format!("room-answer-{id}")),
-                        "Send Answer",
+                        self.t("Send Answer"),
+                        UiIcon::ArrowUp,
+                        AGENT_WORKING,
                         ready,
+                        cx,
                     )
-                    .xsmall()
                     .on_click(cx.listener(move |panel, _, _, cx| panel.send_room_choices(&id, cx))),
                 ),
             );
