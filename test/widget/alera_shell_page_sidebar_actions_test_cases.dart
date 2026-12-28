@@ -469,7 +469,7 @@ void _registerAleraShellSidebarActionTests() {
     await tester.pumpAndSettle();
     expect(find.textContaining('All tabs will close'), findsOneWidget);
     expect(harness.runtime.closedWorkspaceIds, isEmpty);
-    await tester.tap(find.widgetWithText(FilledButton, 'Clean Up'));
+    await tester.tap(find.widgetWithText(FilledButton, 'Remove Worktree'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 300));
 

@@ -303,6 +303,48 @@ async fn successful_cleanup_after_safe_impact_removes_worktree_and_record() {
     assert!(!fixture.branch_exists());
 }
 
+/// A program keeps a file open: Git forgets the worktree but the folder stays.
+/// The same removal, asked again, must finish it.
+#[cfg(windows)]
+#[tokio::test]
+async fn a_folder_in_use_can_be_removed_again_later() {
+    use std::os::windows::fs::OpenOptionsExt;
+    for clean_only in [true, false] {
+        let fixture = RemovalFixture::new(if clean_only { "busy-clean" } else { "busy" }).await;
+        let file = fixture.worktree_path.join("readme.md");
+        assert!(file.exists());
+        let request = || ManagedWorkspaceRemoveRequest {
+            id: fixture.workspace_id.clone(),
+            expected_clean_path: clean_only
+                .then(|| fixture.worktree_path.to_string_lossy().into_owned()),
+            delete_branch: Some(false),
+            active_workspace_id: None,
+            close_sessions: false,
+            allow_external_worktree_removal: false,
+        };
+        let busy = std::fs::OpenOptions::new()
+            .read(true)
+            .share_mode(1)
+            .open(&file)
+            .unwrap();
+        let error = remove_managed_workspace(&fixture.store, request())
+            .await
+            .unwrap_err();
+        assert!(
+            format!("{error:#}").contains("Another program still uses"),
+            "{error:#}"
+        );
+        assert!(fixture.worktree_path.exists() && fixture.workspace_record().await.is_some());
+        drop(busy);
+        remove_managed_workspace(&fixture.store, request())
+            .await
+            .unwrap();
+        assert!(!fixture.worktree_path.exists());
+        assert!(fixture.workspace_record().await.is_none());
+        assert!(fixture.branch_exists());
+    }
+}
+
 struct RemovalFixture {
     _root: tempfile::TempDir,
     repo: std::path::PathBuf,

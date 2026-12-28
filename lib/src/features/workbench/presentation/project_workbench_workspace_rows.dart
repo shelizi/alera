@@ -338,6 +338,9 @@ class _WorkspaceRowState extends State<_WorkspaceRow> {
                             ),
                           ),
                         ),
+                        _WorkspaceOperationLabel(
+                          workspaceId: widget.workspace.id,
+                        ),
                         if (widget.visibleChildCount > 0 &&
                             widget.onToggleChildren != null) ...<Widget>[
                           const SizedBox(width: AleraTokens.space8),
@@ -373,6 +376,65 @@ class _WorkspaceRowState extends State<_WorkspaceRow> {
               ),
             ),
           ),
+        ),
+      ),
+    );
+  }
+}
+
+/// The running removal or sleep of this workspace, or why the last one failed.
+class const _WorkspaceOperationLabel({required final String workspaceId})
+    extends ConsumerWidget {
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final progress = ref.watch(
+      workspaceOperationProgressControllerProvider.select(
+        (running) => running[workspaceId],
+      ),
+    );
+    if (progress == null) return const SizedBox.shrink();
+    final removing = progress.operation == WorkspaceOperation.remove;
+    final failure = progress.failure;
+    final place = progress.place;
+    final step = progress.step.label;
+    final label = failure != null
+        ? context.tr(removing ? 'Removal Failed' : 'Sleep Failed')
+        : <String>[
+            context.tr(removing ? 'Removing' : 'Sleeping'),
+            if (place != null) ' ${place.$1}/${place.$2}',
+            if (step != null) ' · ${context.tr(step)}',
+          ].join();
+    return Padding(
+      padding: const EdgeInsets.only(left: AleraTokens.space8),
+      child: Tooltip(
+        message: failure == null ? label : '$label\n$failure',
+        child: Row(
+          key: const Key('workspace-operation-progress'),
+          mainAxisSize: .min,
+          children: <Widget>[
+            if (failure == null)
+              const SizedBox.square(
+                dimension: 12,
+                child: CircularProgressIndicator(
+                  strokeWidth: AleraTokens.strokeThin,
+                ),
+              )
+            else
+              const Icon(
+                AleraIcons.warning,
+                size: 12,
+                color: AleraTokens.error,
+              ),
+            const SizedBox(width: AleraTokens.space4),
+            Text(
+              label,
+              style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                color: failure == null
+                    ? AleraTokens.foregroundMuted
+                    : AleraTokens.error,
+              ),
+            ),
+          ],
         ),
       ),
     );

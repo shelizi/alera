@@ -157,7 +157,7 @@ void _registerAleraShellSidebarFeedbackTests() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('Remove'));
     await tester.pumpAndSettle();
-    await tester.tap(find.widgetWithText(FilledButton, 'Clean Up'));
+    await tester.tap(find.widgetWithText(FilledButton, 'Remove Worktree'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 300));
 
@@ -182,6 +182,19 @@ void _registerAleraShellSidebarFeedbackTests() {
     await tester.tap(find.widgetWithText(FilledButton, 'Close'));
     await tester.pumpAndSettle();
     expect(find.text('Worktree removal failed'), findsNothing);
+    // The row keeps the failure, and the removal can be tried again.
+    expect(find.text('Removal Failed'), findsOneWidget);
+    await tester.tapAt(
+      tester.getCenter(find.text('Feature login').first),
+      buttons: kSecondaryMouseButton,
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Remove'));
+    await tester.pumpAndSettle();
+    expect(
+      find.widgetWithText(FilledButton, 'Remove Worktree'),
+      findsOneWidget,
+    );
     expect(find.text('Feature login'), findsWidgets);
     final log = await _readWorkspaceRemovalLog(tester, directory);
     expect(log['level'], 'SEVERE');

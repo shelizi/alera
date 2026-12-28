@@ -145,6 +145,12 @@ Mobile push has a separate explicit runtime opt-in. The default category setting
 
 Firebase delivers notifications while the mobile app is backgrounded or closed. A tap resolves the account, runtime, workspace, tab, and terminal identifiers and falls back to the runtime list when local pairing state is unavailable. Android wiring is implemented but an end-to-end release test requires the production Firebase client file and deployed cloud credentials. iOS wiring is prepared but remains unverified until Apple signing, provisioning, and an APNs key are available.
 
+## Progress Of Worktree Removal
+
+A removal reports the steps it really begins as `workspaceRemovalProgress` events (`workspaceId`, `step`), sent only to the client that asked: `checking`, `closingSessions`, `removingFolder`, `updatingList`. The event is additive and does not bump `aleraTerminalHostProtocolVersion`. A Host that sends none leaves the row at "Removing" without a step; no client may guess one. The CLI prints the same steps as `{"progress": ...}` lines when `ALERA_WORKSPACE_PROGRESS` is set, which is how the GPUI app reads them; it is a variable and not a flag so that an older CLI ignores it.
+
+When Git gives up a worktree but cannot delete its folder, usually because a program still uses a file, the Host retries for about two seconds, then fails with the reason and keeps the workspace. It remembers that folder in memory, so removing the workspace again finishes the job. That memory ends with the Host.
+
 ## Resource Manager
 
 The Resource Manager reports how much CPU and memory Alera and the processes it spawns are using. It is monitoring and cleanup only: it never throttles, queues, or caps anything.

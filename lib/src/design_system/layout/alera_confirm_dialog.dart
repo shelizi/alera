@@ -37,10 +37,15 @@ class const AleraConfirmDialog({
           children: <Widget>[
             Text(context.tr(title), style: theme.textTheme.titleMedium),
             const SizedBox(height: AleraTokens.space12),
-            Text(
-              context.tr(message),
-              style: theme.textTheme.bodyMedium?.copyWith(
-                color: AleraTokens.foregroundMuted,
+            // A long explanation scrolls; the actions stay reachable.
+            Flexible(
+              child: SingleChildScrollView(
+                child: Text(
+                  context.tr(message),
+                  style: theme.textTheme.bodyMedium?.copyWith(
+                    color: AleraTokens.foregroundMuted,
+                  ),
+                ),
               ),
             ),
             const SizedBox(height: AleraTokens.space20),

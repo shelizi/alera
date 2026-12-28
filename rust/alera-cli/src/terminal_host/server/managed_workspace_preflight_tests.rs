@@ -22,6 +22,14 @@ async fn managed_workspace_preflight_does_not_block_status_or_stop_sessions() {
         .expect("the mutation worker should reach the removal preflight");
     assert!(fixture.actor.mutation_queue.has_runtime_mutations());
     assert!(fixture.actor.sessions["terminal"].running());
+    // Only the check was announced; nothing asks to close sessions yet.
+    assert!(matches!(
+        fixture.commands.try_recv(),
+        Ok(ServerCommand::WorkspaceRemovalProgress {
+            step: "checking",
+            ..
+        })
+    ));
     assert!(fixture.commands.try_recv().is_err());
 
     fixture

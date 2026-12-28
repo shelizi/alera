@@ -50,6 +50,9 @@ pub struct RuntimeSection {
 pub struct RuntimeCatalog {
     pub projects: Vec<RuntimeProject>,
     pub workspaces: Vec<RuntimeWorkspace>,
+    /// Registered folders that Git does not list, such as one that a removal
+    /// left behind. Never shown unless the user is removing them.
+    pub unlisted: Vec<RuntimeWorkspace>,
     pub tags: Vec<RuntimeTag>,
     pub sections: Vec<RuntimeSection>,
     /// Authoritative Host update timestamps, in Unix milliseconds.
@@ -236,6 +239,7 @@ pub(crate) fn parse_runtime_catalog_with_snapshot(
         // A managed checkout can live outside the primary root; a registered
         // workspace is accepted only if it is that project's Git checkout.
         // Folder projects may have a plain primary directory instead.
+        let mut listed = true;
         if path != project.root {
             let recognized = project_checkouts
                 .entry(project.id.clone())
@@ -245,17 +249,15 @@ pub(crate) fn parse_runtime_catalog_with_snapshot(
                         .and_then(|manager| snapshot.list(&manager).ok())
                         .map(|entries| entries.iter().map(|entry| entry.path.clone()).collect())
                 });
-            if !recognized
-                .as_ref()
-                .is_some_and(|paths| paths.contains(&path))
-            {
+            let Some(paths) = recognized.as_ref() else {
                 continue;
-            }
+            };
+            listed = paths.contains(&path);
         }
         let Some(name) = display_text(value.get("name"), 256) else {
             continue;
         };
-        if !workspace_ids.insert(id.clone()) {
+        if listed && !workspace_ids.insert(id.clone()) {
             continue;
         }
         let tags = value
@@ -266,10 +268,11 @@ pub(crate) fn parse_runtime_catalog_with_snapshot(
             .filter_map(|name| display_text(Some(name), 64))
             .take(MAX_TAGS)
             .collect();
-        if let Some(at) = timestamp_ms(value.get("updatedAt")) {
+        if let Some(at) = timestamp_ms(value.get("updatedAt")).filter(|_| listed) {
             catalog.workspace_updated_ms.insert(id.clone(), at);
         }
-        if unique_projects.contains(project_id.as_str())
+        if listed
+            && unique_projects.contains(project_id.as_str())
             && unique_workspaces.contains(id.as_str())
             && value["status"] == "active"
             && value["hostId"] == "local"
@@ -284,7 +287,8 @@ pub(crate) fn parse_runtime_catalog_with_snapshot(
                 });
             }
         }
-        catalog.workspaces.push(RuntimeWorkspace {
+        let rows = if listed { &mut catalog.workspaces } else { &mut catalog.unlisted };
+        rows.push(RuntimeWorkspace {
             id,
             project_id,
             name,
@@ -742,6 +746,29 @@ mod tests {
         assert_eq!(parsed.workspaces[0].tag_names, ["daily", "review"]);
         assert_eq!(parsed.workspaces[0].section_id.as_deref(), Some("frontend"));
         assert!(parsed.workspaces[1].is_archived);
+    }
+
+    #[test]
+    fn a_registered_folder_that_git_does_not_list_is_kept_apart() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dunce::canonicalize(dir.path()).unwrap();
+        git2::Repository::init(&root).unwrap();
+        let left = root.join(".worktrees/left");
+        std::fs::create_dir_all(&left).unwrap();
+        let catalog = parse_runtime_catalog(
+            &json!({"kind":"projects","items":[{"id":"p","name":"P","repoPath":root}]}),
+            &json!({"kind":"workspaces","items":[
+                {"id":"main","projectId":"p","name":"main","path":root},
+                {"id":"left","projectId":"p","name":"left","path":left,"status":"active",
+                 "hostId":"local","instanceId":"i","updatedAt":"2026-01-01T00:00:00Z"}
+            ]}),
+        )
+        .unwrap();
+        let ids = |rows: &[RuntimeWorkspace]| rows.iter().map(|row| row.id.clone()).collect::<Vec<_>>();
+        assert_eq!(ids(&catalog.workspaces), ["main"]);
+        assert_eq!(ids(&catalog.unlisted), ["left"]);
+        assert!(catalog.workspace_updated_ms.is_empty());
+        assert!(catalog.workspace_navigation_identity.is_empty());
     }
 
     #[test]

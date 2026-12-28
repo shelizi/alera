@@ -50,6 +50,10 @@ mixin _ProjectWorkbenchSidebarActions
   }
 
   Future<void> _openWorkspace(Project project, Workspace workspace) async {
+    if (_workspaceIsLeaving(workspace)) return;
+    ref
+        .read(workspaceOperationProgressControllerProvider.notifier)
+        .settle(workspace.id);
     final controller = ref.read(workbenchControllerProvider.notifier);
     await controller.selectWorkspace(project: project, workspace: workspace);
   }
@@ -133,7 +137,7 @@ mixin _ProjectWorkbenchSidebarActions
   }
 
   Future<void> _deleteWorkspace(Project project, Workspace workspace) async {
-    if (workspace.isMain) {
+    if (workspace.isMain || _workspaceIsLeaving(workspace)) {
       return;
     }
     final branch = workspace.branch;
@@ -167,9 +171,8 @@ mixin _ProjectWorkbenchSidebarActions
             builder: (_) => AleraConfirmDialog(
               title: 'Cleanup Unavailable',
               message:
-                  'Alera measured ${formatResourceMemory(measuredImpact.sizeBytes)} across '
-                  '${measuredImpact.entryCount} entries. Cleanup is blocked:\n\n'
-                  '${measuredImpact.blockers.map((blocker) => '• $blocker').join('\n')}',
+                  '${context.trTemplate('Alera measured {size} across {count} entries. Cleanup is blocked:', <String, String>{'size': formatResourceMemory(measuredImpact.sizeBytes), 'count': '${measuredImpact.entryCount}'})}\n\n'
+                  '${measuredImpact.blockers.map((blocker) => '• ${_translatedRemovalReason(context, blocker)}').join('\n')}',
               confirmLabel: 'Close',
               cancelLabel: 'Cancel',
             ),
@@ -196,29 +199,49 @@ mixin _ProjectWorkbenchSidebarActions
         ref.read(workspaceActivityControllerProvider)[workspace.id] ??
         impact?.lastActivityAt ??
         workspace.updatedAt;
-    final impactSummary = impact == null
-        ? ''
-        : 'Measured size: ${formatResourceMemory(impact.sizeBytes)} '
-              'across ${impact.entryCount} entries.\n'
-              'Last activity: ${_workspaceStorageTimestamp(lastActivity)}.\n\n';
     final externalOnly =
         impact?.blockers.length == 1 &&
         impact?.blockers.single ==
             'Workspace path is outside Alera-managed storage';
+    final hasBranch = branch != null && branch.isNotEmpty;
+    final message = <String>[
+      if (impact != null)
+        '${context.trTemplate('Measured size: {size} across {count} entries.', <String, String>{'size': formatResourceMemory(impact.sizeBytes), 'count': '${impact.entryCount}'})}\n'
+            '${context.trTemplate('Last activity: {time}.', <String, String>{'time': _workspaceStorageTimestamp(lastActivity)})}',
+      if (externalOnly)
+        '${context.trTemplate('External Git worktree: {path}', <String, String>{'path': workspace.path})}\n'
+            '${context.tr('This directory is outside Alera-managed storage. Confirm its permanent deletion.')}',
+      context.trTemplate(
+        'This permanently deletes the worktree folder of "{name}", including uncommitted changes and files ignored by Git.',
+        <String, String>{'name': workspace.name},
+      ),
+      if (hasBranch)
+        context.trTemplate(
+          deleteBranch
+              ? 'It also deletes the local branch "{branch}", even if its commits are not merged or pushed.'
+              : 'The branch "{branch}" and its commits are kept.',
+          <String, String>{'branch': branch},
+        ),
+      context.tr(
+        'All tabs will close and running terminals, agents, and their child processes will stop. Unsaved edits will be lost. If removal fails, stopped sessions will not restart automatically.',
+      ),
+    ].join('\n\n');
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (_) => AleraConfirmDialog(
         title: impact == null ? 'Remove Workspace?' : 'Clean Up Workspace?',
-        message:
-            '$impactSummary${externalOnly ? 'External Git worktree: ${workspace.path}\nThis directory is outside Alera-managed storage. Confirm its permanent deletion.\n\n' : ''}${!deleteBranch || branch == null || branch.isEmpty ? 'This removes the worktree for "${workspace.name}".' : 'This removes the worktree for "${workspace.name}" and deletes branch "$branch".'}'
-            '\n\nAll tabs will close and running terminals, agents, and their child processes will stop. Unsaved changes will be lost. If removal fails, stopped sessions will not restart automatically.',
-        confirmLabel: impact == null ? 'Remove' : 'Clean Up',
+        message: message,
+        confirmLabel: 'Remove Worktree',
         destructive: true,
       ),
     );
-    if (confirmed != true || !mounted) {
+    if (confirmed != true || !mounted || _workspaceIsLeaving(workspace)) {
       return;
     }
+    final progress = ref.read(
+      workspaceOperationProgressControllerProvider.notifier,
+    );
+    progress.beginRemoval(workspace.id);
     await _runWorkbenchSidebarMutation(
       mutation: .removeWorkspace,
       execute: () async {
@@ -233,16 +256,22 @@ mixin _ProjectWorkbenchSidebarActions
                   .read(workbenchControllerProvider)
                   .activeWorkspaceId,
             );
+        progress.finish(workspace.id);
         return _WorkbenchSidebarMutationResult.applied;
       },
       onError: (error, stackTrace) async {
+        final stoppedAt = progress.fail(workspace.id, error.toString());
         _logWorkspaceRemovalFailure(
           workspace,
           stage: 'removeWorkspace',
           error: error,
           stackTrace: stackTrace,
         );
-        await _showWorkspaceRemovalError(workspace, error);
+        await _showWorkspaceRemovalError(
+          workspace,
+          error,
+          stoppedAt: stoppedAt,
+        );
       },
     );
   }
@@ -266,10 +295,11 @@ mixin _ProjectWorkbenchSidebarActions
 
   Future<void> _showWorkspaceRemovalError(
     Workspace workspace,
-    Object error,
-  ) async {
+    Object error, {
+    WorkspaceOperationProgress? stoppedAt,
+  }) async {
     if (!mounted) return;
-    final details = error.toString();
+    final details = _translatedRemovalReason(context, error.toString());
     await showDialog<void>(
       context: context,
       barrierDismissible: false,
@@ -290,7 +320,8 @@ mixin _ProjectWorkbenchSidebarActions
               Flexible(
                 child: SingleChildScrollView(
                   child: SelectableText(
-                    '${workspace.name}\n${workspace.path}\n\n$details',
+                    '${workspace.name}\n${workspace.path}\n\n$details'
+                    '${stoppedAt == null ? '' : '\n\n${dialogContext.tr(stoppedAt.removalLeft)}'}',
                   ),
                 ),
               ),
@@ -308,6 +339,13 @@ mixin _ProjectWorkbenchSidebarActions
       ),
     );
   }
+
+  /// The host reports its reasons in English, also inside a longer error.
+  String _translatedRemovalReason(BuildContext context, String text) =>
+      workspaceRemovalReasons.fold(
+        text,
+        (text, reason) => text.replaceAll(reason, context.tr(reason)),
+      );
 
   String _workspaceStorageTimestamp(DateTime value) {
     final local = value.toLocal();

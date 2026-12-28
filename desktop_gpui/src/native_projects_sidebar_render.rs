@@ -399,7 +399,10 @@ impl Workbench {
                                             || self.expanded_sidebar_folds.contains(&(group.root.clone(), fold)),
                                         |row| {
                                             let registered = sidebar_catalog_index.workspaces_at(&row.entry.path);
-                                            if registered.first().is_some_and(|workspace| workspace.is_archived) {
+                                            // Its progress or failure must stay in sight.
+                                            if self.worktree_progress.contains_key(&row.entry.path) {
+                                                SidebarRowState::Active
+                                            } else if registered.first().is_some_and(|workspace| workspace.is_archived) {
                                                 SidebarRowState::Archived
                                             } else if !sidebar_terminals_known
                                                 || row.entry.is_primary
@@ -614,7 +617,8 @@ impl Workbench {
                                                 let workspace_drop_visible = visible_worktree_ids.clone();
                                                 let workspace_pinned = metadata.is_some_and(|workspace| workspace.is_pinned);
                                                 let workspace_archived = metadata.is_some_and(|workspace| workspace.is_archived);
-                                                let pr_badge = (!workspace_archived).then(|| this.render_workspace_pull_request_badge(&target, entry.branch.as_deref())).flatten();
+                                                let progress = this.render_worktree_progress(&target, agent_ui_locale);
+                                                let pr_badge = (!workspace_archived && progress.is_none()).then(|| this.render_workspace_pull_request_badge(&target, entry.branch.as_deref())).flatten();
                                                 let label = metadata.map(|workspace| workspace.name.clone())
                                                     .unwrap_or_else(|| entry.branch.unwrap_or_else(|| {
                                                         if entry.detached { "Detached HEAD".into() } else { tr(agent_ui_locale, "Unnamed") }
@@ -674,6 +678,7 @@ impl Workbench {
                                                             )
                                                             .child(label))
                                                         .children(pr_badge)
+                                                        .children(progress)
                                                         .when(workspace_pinned, |row| row.child(icon(UiIcon::Pin, 12.0, MUTED)))
                                                         .child(icon(if is_primary_workspace { UiIcon::Folder } else { UiIcon::Branch }, 12.0, MUTED)),
                                                 )
@@ -1033,7 +1038,8 @@ impl Workbench {
                         let open_path = target.clone();
                         let remove_path = target.clone();
                         let is_active = workspace_root == target;
-                        let removing = self.worktree_removals.contains(&target);
+                        let removing = self.worktree_operation_running(&target);
+                        let progress = self.render_worktree_progress(&target, locale);
                         let removable = !entry.is_primary && !entry.locked && !entry.prunable && !is_active;
                         let is_confirm = worktree_delete_pending.as_deref() == Some(target.as_path());
                         let label = entry.branch.unwrap_or_else(|| {
@@ -1065,7 +1071,7 @@ impl Workbench {
                                             ("worktree-remove", index),
                                             if removing { tr(locale, "Removing...") } else if is_confirm { tr(locale, "Confirm") } else { tr(locale, "Remove") },
                                             false, is_confirm,
-                                        ).disabled(removing || worktree_busy || self.mcp_workspace_create_busy)
+                                        ).loading(removing).disabled(removing || worktree_busy || self.mcp_workspace_create_busy)
                                             .on_click(cx.listener(move |this, _, _, cx| {
                                                 this.remove_worktree(remove_path.clone(), cx);
                                             }))
@@ -1076,6 +1082,7 @@ impl Workbench {
                                             .into_any_element()
                                     }),
                             )
+                            .children(progress)
                             .child(div().text_xs().text_color(rgb(MUTED)).child(target.display().to_string()))
                     })),
             )

@@ -1028,10 +1028,19 @@ async fn run_workspace_command(command: WorkspaceCommand) -> i32 {
                 "closeSessions": args.close_sessions,
             });
             let value: Value = match runtime_host_required(&runtime).await {
-                Ok(mut client) => match client.request_value(request_type, &payload).await {
-                    Ok(value) => value,
-                    Err(error) => return print_error(error),
-                },
+                Ok(mut client) => {
+                    // An environment variable and not a flag: the desktop may
+                    // run an older CLI, which would refuse an unknown flag.
+                    if std::env::var_os("ALERA_WORKSPACE_PROGRESS").is_some() {
+                        client.on_removal_progress(|step| {
+                            println!("{}", json!({ "progress": step }))
+                        });
+                    }
+                    match client.request_value(request_type, &payload).await {
+                        Ok(value) => value,
+                        Err(error) => return print_error(error),
+                    }
+                }
                 Err(error) => return print_error(error),
             };
             print_value(&value, json_output, "workspace removed");

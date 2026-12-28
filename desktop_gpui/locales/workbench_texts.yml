@@ -5601,3 +5601,73 @@ _version: 2
   zh-TW: "此路徑不是已登錄的 Git Worktree"
   zh-CN: "此路径不是已注册的 Git Worktree"
   ja: "このパスは登録済みの Git Worktree ではありません"
+"Closing Sessions":
+  en: "Closing Sessions"
+  zh-TW: "關閉對話"
+  zh-CN: "关闭对话"
+  ja: "セッションを閉じています"
+"Removing Folder":
+  en: "Removing Folder"
+  zh-TW: "移除資料夾"
+  zh-CN: "移除文件夹"
+  ja: "フォルダーを削除しています"
+"Updating List":
+  en: "Updating List"
+  zh-TW: "更新清單"
+  zh-CN: "更新列表"
+  ja: "一覧を更新しています"
+"Removing":
+  en: "Removing"
+  zh-TW: "刪除中"
+  zh-CN: "删除中"
+  ja: "削除中"
+"Sleeping":
+  en: "Sleeping"
+  zh-TW: "休眠中"
+  zh-CN: "休眠中"
+  ja: "スリープ中"
+"Removal Failed":
+  en: "Removal Failed"
+  zh-TW: "刪除失敗"
+  zh-CN: "删除失败"
+  ja: "削除に失敗"
+"Sleep Failed":
+  en: "Sleep Failed"
+  zh-TW: "休眠失敗"
+  zh-CN: "休眠失败"
+  ja: "スリープに失敗"
+"Try Removing Again…":
+  en: "Try Removing Again…"
+  zh-TW: "重試移除…"
+  zh-CN: "重试移除…"
+  ja: "もう一度削除…"
+"This Worktree is going to sleep":
+  en: "This Worktree is going to sleep"
+  zh-TW: "此 Worktree 正在休眠"
+  zh-CN: "此 Worktree 正在休眠"
+  ja: "この Worktree はスリープ中です"
+"Nothing was deleted or closed. You can try again.":
+  en: "Nothing was deleted or closed. You can try again."
+  zh-TW: "沒有刪除或關閉任何內容，可以重試。"
+  zh-CN: "没有删除或关闭任何内容，可以重试。"
+  ja: "何も削除も終了もしていません。もう一度試せます。"
+"The Host did not report how far it came. Check the folder and its terminals, then try again.":
+  en: "The Host did not report how far it came. Check the folder and its terminals, then try again."
+  zh-TW: "Host 沒有回報進行到哪一步。請檢查資料夾與終端機後再重試。"
+  zh-CN: "Host 没有回报进行到哪一步。请检查文件夹与终端后再重试。"
+  ja: "Host から進み具合の報告がありません。フォルダーとターミナルを確認してからもう一度試してください。"
+"Stopped while closing sessions: some may already be closed. The folder was not touched. You can try again.":
+  en: "Stopped while closing sessions: some may already be closed. The folder was not touched. You can try again."
+  zh-TW: "停在「關閉對話」：部分對話可能已關閉，資料夾沒有變更，可以重試。"
+  zh-CN: "停在“关闭对话”：部分对话可能已关闭，文件夹没有更改，可以重试。"
+  ja: "「セッションを閉じる」で停止しました。一部は既に閉じている可能性があります。フォルダーは変更していません。もう一度試せます。"
+"Stopped while removing the folder: its sessions are closed and part of the folder may already be deleted. Try again to finish.":
+  en: "Stopped while removing the folder: its sessions are closed and part of the folder may already be deleted. Try again to finish."
+  zh-TW: "停在「移除資料夾」：對話已關閉，資料夾可能已刪除一部分。請重試以完成刪除。"
+  zh-CN: "停在“移除文件夹”：对话已关闭，文件夹可能已删除一部分。请重试以完成删除。"
+  ja: "「フォルダーの削除」で停止しました。セッションは閉じており、フォルダーの一部は既に削除されている可能性があります。もう一度試して完了してください。"
+"The folder is deleted, but the list could not be updated. Refresh the projects.":
+  en: "The folder is deleted, but the list could not be updated. Refresh the projects."
+  zh-TW: "資料夾已刪除，但清單無法更新，請重新整理專案。"
+  zh-CN: "文件夹已删除，但列表无法更新，请刷新项目。"
+  ja: "フォルダーは削除しましたが、一覧を更新できませんでした。プロジェクトを更新してください。"

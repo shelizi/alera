@@ -1,6 +1,7 @@
 //! Optional bridge to the *existing* Alera CLI Runtime Host.
 //! No RPC token parsing, direct SQLite access, host startup, or PTY spawning.
 //! The CLI owns authentication, version negotiation and request semantics.
+use crate::worktree_progress::WorktreeStep;
 use crate::host_tab_pins::{parse_pin_readback, parse_pin_snapshot, parse_title_readback, parse_title_generation_readback, valid_host_title, HostTabPinSnapshot};
 use crate::sidebar_manual_order::SidebarOrderPrefs;
 use alera_core::child_process::windowless_command;
@@ -2418,12 +2419,20 @@ impl RuntimeCliBridge {
         workspace_id: &str,
         project_root: &Path,
         target: &Path,
+        continued: bool,
+        mut on_step: impl FnMut(WorktreeStep),
     ) -> io::Result<()> {
         validate_catalog_identifier(workspace_id)?;
         let manager = crate::worktree_manager::WorktreeManager::discover(project_root)?;
         // Require the exact managed checkout under primary/.worktrees, a clean
         // status, and no locked/stale checkout, without deleting anything yet.
-        let target = manager.preflight_remove(target)?;
+        let target = if continued && !manager.list()?.iter().any(|entry| entry.path == target) {
+            // Git gave this folder up in an earlier attempt. Only the Host
+            // knows whether it may finish the rest.
+            target.to_path_buf()
+        } else {
+            manager.preflight_remove(target)?
+        };
         // Never remove the checkout that hosts this UI or its CLI binary.
         for location in [std::env::current_exe(), dunce::canonicalize(&self.executable)] {
             if let Ok(path) = location.and_then(|path| dunce::canonicalize(path)) {
@@ -2436,7 +2445,9 @@ impl RuntimeCliBridge {
             &self.catalog_list_json("project")?,
             &self.catalog_list_json("workspace")?,
         )?;
-        let mut matches = catalog.workspaces.iter().filter(|entry| entry.path == target);
+        let mut matches = catalog.workspaces.iter()
+            .chain(catalog.unlisted.iter().filter(|_| continued))
+            .filter(|entry| entry.path == target);
         let workspace = matches.next().ok_or_else(|| io::Error::other("Worktree registration changed"))?;
         if workspace.id != workspace_id || matches.next().is_some() {
             return Err(io::Error::other("Worktree registration is ambiguous or changed"));
@@ -2458,12 +2469,25 @@ impl RuntimeCliBridge {
             .arg("--expected-clean-path")
             .arg(&target)
             .arg("--close-sessions")
+            .env("ALERA_WORKSPACE_PROGRESS", "1")
             .stdin(Stdio::null())
-            .stdout(Stdio::null())
+            .stdout(Stdio::piped())
             .stderr(Stdio::piped());
+        on_step(WorktreeStep::Asked);
         // A dedicated deletion worker owns this wait. Do not kill the CLI
         // and release the local target fence while the Host still removes files.
-        let output = command.output()?;
+        // The CLI writes only one short reason to stderr, so it cannot fill up.
+        let mut child = command.spawn()?;
+        if let Some(stdout) = child.stdout.take() {
+            for line in io::BufRead::lines(io::BufReader::new(stdout)) {
+                let progress = serde_json::from_str::<Value>(&line?).ok()
+                    .and_then(|line| WorktreeStep::from_host(line["progress"].as_str()?));
+                if let Some(step) = progress {
+                    on_step(step);
+                }
+            }
+        }
+        let output = child.wait_with_output()?;
         if !output.status.success() {
             let reason = String::from_utf8_lossy(&output.stderr);
             let reason: String = reason.trim().chars().take(1024).collect();

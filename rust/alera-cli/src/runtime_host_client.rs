@@ -41,6 +41,7 @@ pub(crate) struct RuntimeHostRpcClient {
     writer: OwnedWriteHalf,
     next_request_id: i64,
     pending_ui_events: VecDeque<Value>,
+    removal_progress: Option<fn(&str)>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -405,6 +406,7 @@ impl RuntimeHostRpcClient {
             writer: write_half,
             next_request_id: 1,
             pending_ui_events: VecDeque::new(),
+            removal_progress: None,
         };
         let mut hello = control_hello_payload(control);
         if native_ui_app {
@@ -485,6 +487,11 @@ impl RuntimeHostRpcClient {
         }
     }
 
+    /// Told each step the Host reports while it removes a workspace.
+    pub(crate) fn on_removal_progress(&mut self, report: fn(&str)) {
+        self.removal_progress = Some(report);
+    }
+
     pub(crate) async fn request_value<P>(
         &mut self,
         request_type: &str,
@@ -513,6 +520,16 @@ impl RuntimeHostRpcClient {
                 if self.pending_ui_events.len() < MAX_PENDING_UI_EVENTS {
                     self.pending_ui_events
                         .push_back(frame.payload.unwrap_or(Value::Null));
+                }
+                continue;
+            }
+            if frame.event.as_deref() == Some("workspaceRemovalProgress") {
+                let step = frame
+                    .payload
+                    .as_ref()
+                    .and_then(|payload| payload["step"].as_str());
+                if let (Some(report), Some(step)) = (self.removal_progress, step) {
+                    report(step);
                 }
                 continue;
             }

@@ -1876,3 +1876,18 @@ _version: 2
   zh-TW: "Git 拒絕清理 Worktree：{0}"
   zh-CN: "Git 拒绝清理 Worktree：{0}"
   ja: "Git が Worktree の削除を拒否しました: {0}"
+"Worktree {name} removed; its branch is kept":
+  en: "Worktree {name} removed; its branch is kept"
+  zh-TW: "已刪除 Worktree {name}，分支已保留"
+  zh-CN: "已删除 Worktree {name}，分支已保留"
+  ja: "Worktree {name} を削除しました。ブランチは残っています"
+"{done} of {total} slept":
+  en: "{done} of {total} slept"
+  zh-TW: "已休眠 {done}/{total}"
+  zh-CN: "已休眠 {done}/{total}"
+  ja: "{total} 件中 {done} 件をスリープ"
+"Another program still uses the worktree folder. Close it and remove the worktree again: {error}":
+  en: "Another program still uses the worktree folder. Close it and remove the worktree again: {error}"
+  zh-TW: "還有其他程式正在使用 Worktree 資料夾。請關閉該程式後再移除一次：{error}"
+  zh-CN: "还有其他程序正在使用 Worktree 文件夹。请关闭该程序后再移除一次：{error}"
+  ja: "別のプログラムが Worktree フォルダーを使用中です。閉じてからもう一度削除してください: {error}"

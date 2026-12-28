@@ -75,6 +75,7 @@ mod native_workbench_window_setup;
 mod native_project_sidebar_ui;
 mod native_project_sidebar_modal_ui;
 mod native_sidebar_sleep_ui;
+mod native_worktree_progress_ui;
 mod native_sidebar_agent_icons;
 mod native_spinner;
 mod native_sidebar_tab_order_ui;
@@ -1045,7 +1046,7 @@ struct Workbench {
     worktree_loading: bool,
     worktree_busy: bool,
     // Checkout-specific deletion state survives workspace switches.
-    worktree_removals: HashSet<PathBuf>,
+    worktree_progress: HashMap<PathBuf, alera_gpui_desktop::worktree_progress::WorktreeProgress>,
     worktree_create_input: Option<Entity<QuickOpenInput>>,
     worktree_create_root: Option<PathBuf>,
     worktree_create_from_existing: bool,
@@ -1843,7 +1844,8 @@ impl Workbench {
                     return;
                 }
                 match runtime_result {
-                    Some(Ok(catalog)) => {
+                    Some(Ok(mut catalog)) => {
+                        view.keep_leaving_workspaces(&mut catalog);
                         view.runtime_catalog = Some(Arc::new(catalog));
                         view.runtime_catalog_error = None;
                     }
@@ -1859,6 +1861,7 @@ impl Workbench {
                 if let Some(Ok(prefs)) = order_result {
                     view.accept_sidebar_order_prefs(prefs);
                 }
+                view.keep_leaving_worktrees(&mut groups);
                 order_project_groups(
                     &mut groups,
                     view.runtime_catalog.as_deref(),
@@ -6418,130 +6421,6 @@ impl Workbench {
         self.create_workspace_for_branch(root, branch, source, dialog, cx);
     }
 
-    fn remove_worktree(&mut self, target: PathBuf, cx: &mut Context<Self>) {
-        if self.worktree_busy || self.mcp_workspace_create_busy || self.worktree_removals.contains(&target) {
-            return;
-        }
-        if self.worktree_delete_pending.as_deref() != Some(target.as_path()) {
-            self.worktree_delete_pending = Some(target);
-            self.model.set_status(
-                "Removing this Worktree closes its terminals and Agents and permanently deletes its folder, including files ignored by Git. The branch and its commits are kept. A folder with uncommitted changes is not deleted. Choose Remove again to confirm.",
-            );
-            cx.notify();
-            return;
-        }
-        self.worktree_delete_pending = None;
-        // Raw Git cannot prove that a background checkout has no Host PTY.
-        let registered = self.runtime_catalog.as_ref().and_then(|catalog| {
-            let mut matches = catalog.workspaces.iter().filter(|workspace| workspace.path == target);
-            let workspace = matches.next()?;
-            if matches.next().is_some() {
-                return None;
-            }
-            let project = catalog.projects.iter().find(|project| project.id == workspace.project_id)?;
-            Some((workspace.id.clone(), project.root.clone()))
-        });
-        let Some((id, root)) = registered else {
-            self.model.set_status("Worktree must have a unique Host registration before removal");
-            cx.notify();
-            return;
-        };
-        self.begin_registered_worktree_removal(id, root, target, cx);
-    }
-
-    fn begin_registered_worktree_removal(
-        &mut self,
-        id: String,
-        root: PathBuf,
-        target: PathBuf,
-        cx: &mut Context<Self>,
-    ) {
-        if self.worktree_busy || self.mcp_workspace_create_busy {
-            return;
-        }
-        let target = match dunce::canonicalize(&target) {
-            Ok(target) => target,
-            Err(error) => {
-                self.model.set_status(format!("Cannot inspect Worktree: {error}"));
-                cx.notify();
-                return;
-            }
-        };
-        if self.model.root().starts_with(&target) {
-            self.model.set_status("Cannot remove the active Worktree; switch Workspace first");
-            cx.notify();
-            return;
-        }
-        let Some(bridge) = self.runtime_bridge.clone() else {
-            self.model.set_status("Classic Host unavailable; Worktree removal refused");
-            cx.notify();
-            return;
-        };
-        if self.worktree_removals.len() >= 4 {
-            self.model.set_status("Four Worktree removals are already pending");
-            cx.notify();
-            return;
-        }
-        if !self.worktree_removals.insert(target.clone()) {
-            return;
-        }
-        let generation = self.workspace_generation;
-        let completed_target = target.clone();
-        let (sender, receiver) = std::sync::mpsc::sync_channel(1);
-        let worker = std::thread::Builder::new()
-            .name("alera-worktree-removal".into())
-            .spawn(move || {
-                let _ = sender.send(bridge.remove_registered_worktree(&id, &root, &target));
-            });
-        if let Err(error) = worker {
-            self.worktree_removals.remove(&completed_target);
-            self.model.set_status(format!("Cannot start Worktree removal: {error}"));
-            cx.notify();
-            return;
-        }
-        self.model.set_status("Removing selected Worktree...");
-        cx.notify();
-        cx.spawn(async move |view, cx| {
-            // No blocking Git/CLI wait on the executor that drives other
-            // background services such as Terminal output and search.
-            let result = loop {
-                match receiver.try_recv() {
-                    Ok(result) => break result,
-                    Err(std::sync::mpsc::TryRecvError::Disconnected) => {
-                        break Err(std::io::Error::other("Worktree removal worker exited"));
-                    }
-                    Err(std::sync::mpsc::TryRecvError::Empty) => {
-                        cx.background_executor().timer(Duration::from_millis(100)).await;
-                    }
-                }
-            };
-            view.update(cx, |view, cx| {
-                // A workspace switch never cancels or forgets this operation.
-                view.worktree_removals.remove(&completed_target);
-                match result {
-                    Ok(()) => {
-                        view.explorer_warm_cache.forget(&completed_target);
-                        if view.workspace_generation == generation {
-                            view.model.set_status("Worktree folder removed; its branch is kept");
-                        }
-                        view.refresh_worktrees(cx);
-                        view.refresh_project_tree(cx);
-                    }
-                    Err(error) => {
-                        if view.workspace_generation == generation {
-                            view.worktree_error = Some(error.to_string());
-                        }
-                        view.model.set_status(format!("Worktree removal refused: {error}"));
-                        view.refresh_project_tree(cx);
-                    }
-                }
-                cx.notify();
-            })
-            .ok();
-        })
-        .detach();
-    }
-
     fn switch_workspace(&mut self, root: PathBuf, cx: &mut Context<Self>) {
         self.switch_workspace_with_history(root, None, true, cx);
     }
@@ -6605,11 +6484,15 @@ impl Workbench {
                 return;
             }
         };
-        if self.worktree_removals.iter().any(|target| canonical.starts_with(target)) {
-            self.model.set_status("This Worktree is being removed");
+        if let Some(operation) = self.worktree_leaving(&canonical) {
+            self.model.set_status(match operation {
+                alera_gpui_desktop::worktree_progress::WorktreeOperation::Remove => "This Worktree is being removed",
+                alera_gpui_desktop::worktree_progress::WorktreeOperation::Sleep => "This Worktree is going to sleep",
+            });
             cx.notify();
             return;
         }
+        self.forget_settled_failure(&canonical);
         if canonical == self.model.root() {
             self.uncover_workspace();
             self.initial_terminal_pending = initialize_empty_terminal;
@@ -16386,7 +16269,7 @@ fn main() {
                             worktree_error: None,
                             worktree_loading: false,
                             worktree_busy: false,
-                            worktree_removals: HashSet::new(),
+                            worktree_progress: HashMap::new(),
                             worktree_create_input: None,
                             worktree_create_root: None,
                             worktree_create_from_existing: false,

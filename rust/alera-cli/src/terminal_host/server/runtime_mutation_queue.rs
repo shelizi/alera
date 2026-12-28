@@ -255,7 +255,25 @@ impl ServerActor {
     fn spawn_runtime_mutation(&self, request: QueuedMutation) {
         let runtime_store = self.runtime_store.clone();
         let inbox = self.inbox.clone();
+        // Additive event: a client that does not know it ignores it, and an
+        // older host sends none, so no step may be assumed without one.
+        let removal = match &request.mutation {
+            RuntimeMutationRequest::RemoveManagedWorkspace { request } => Some(request.id.clone()),
+            _ => None,
+        };
+        let client_id = request.client_id;
+        let progress = inbox.clone();
+        let report = move |step: &'static str| {
+            if let Some(workspace_id) = removal.clone() {
+                let _ = progress.send(ServerCommand::WorkspaceRemovalProgress {
+                    client_id,
+                    workspace_id,
+                    step,
+                });
+            }
+        };
         tokio::spawn(async move {
+            report("checking");
             let prepared = match preflight_runtime_mutation(&runtime_store, &request.mutation).await
             {
                 Ok(()) => match &request.mutation {
@@ -267,6 +285,7 @@ impl ServerActor {
                     | RuntimeMutationRequest::RemoveWorkspaceTabs { .. }
                     | RuntimeMutationRequest::SleepWorkspace { .. }
                     | RuntimeMutationRequest::ArchiveWorkspace { .. } => {
+                        report("closingSessions");
                         let (completion, receiver) = tokio::sync::oneshot::channel();
                         let _ = inbox.send(ServerCommand::PrepareRuntimeMutation {
                             client_id: request.client_id,
@@ -300,7 +319,14 @@ impl ServerActor {
                 Err(error) => Err(error),
             };
             let mut outcome = match prepared {
-                Ok(()) => run_runtime_mutation(runtime_store, request.mutation).await,
+                Ok(()) => {
+                    report("removingFolder");
+                    let outcome = run_runtime_mutation(runtime_store, request.mutation).await;
+                    if outcome.result.is_ok() {
+                        report("updatingList");
+                    }
+                    outcome
+                }
                 Err(error) => RuntimeMutationOutcome {
                     result: Err(error),
                     ended_pointer_tab_ids: Vec::new(),

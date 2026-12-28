@@ -2,6 +2,7 @@
 //! confirmation, and a refusal shows the reason the Host gave.
 use super::*;
 use alera_gpui_desktop::terminal::TerminalSession;
+use alera_gpui_desktop::worktree_progress::{WorktreeOperation, WorktreeProgress, WorktreeStep};
 use gpui_kit::component::button::ButtonVariant;
 
 const SHOWN_AGENTS: usize = 8;
@@ -98,7 +99,7 @@ impl Workbench {
         cx: &mut Context<Self>,
     ) {
         let locale = self.settings_menu_locale;
-        if self.worktree_busy {
+        if self.sleep_paths(&workspaces).iter().any(|(_, path)| self.worktree_operation_running(path)) {
             self.model.set_info_status(tr(locale, "Another Worktree operation is already running"));
             cx.notify();
             return;
@@ -175,6 +176,14 @@ impl Workbench {
         });
     }
 
+    /// The rows of these workspaces, by the path the Host registered.
+    fn sleep_paths(&self, workspaces: &[(String, String)]) -> Vec<(String, PathBuf)> {
+        self.runtime_catalog.iter().flat_map(|catalog| &catalog.workspaces)
+            .filter(|known| workspaces.iter().any(|(id, _)| *id == known.id))
+            .map(|known| (known.id.clone(), known.path.clone()))
+            .collect()
+    }
+
     fn run_sidebar_sleep(
         &mut self,
         scope: SleepScope,
@@ -182,37 +191,78 @@ impl Workbench {
         cx: &mut Context<Self>,
     ) {
         let locale = self.settings_menu_locale;
-        let Some(bridge) = self.runtime_bridge.clone().filter(|_| !self.worktree_busy) else {
+        let paths: HashMap<String, PathBuf> = self.sleep_paths(&workspaces).into_iter().collect();
+        let free = !paths.values().any(|path| self.worktree_operation_running(path));
+        let Some(bridge) = self.runtime_bridge.clone().filter(|_| free) else {
             self.model.set_info_status(tr(locale, "Another Worktree operation is already running"));
             cx.notify();
             return;
         };
-        self.worktree_busy = true;
+        let total = workspaces.len();
+        for (index, (id, _)) in workspaces.iter().enumerate() {
+            if let Some(path) = paths.get(id) {
+                let mut progress = WorktreeProgress::new(WorktreeOperation::Sleep, WorktreeStep::Waiting);
+                progress.place = (total > 1).then_some((index + 1, total));
+                self.worktree_progress.insert(path.clone(), progress);
+            }
+        }
         cx.notify();
         cx.spawn(async move |view, cx| {
-            let failures = cx.background_spawn(async move {
-                let several = workspaces.len() > 1;
-                workspaces.iter().filter_map(|(id, name)| {
-                    let error = bridge.sleep_registered_workspace(id).err()?;
-                    Some(if several { format!("{name}: {error}") } else { error.to_string() })
-                }).collect::<Vec<_>>()
-            }).await;
+            let mut failures = Vec::new();
+            for (id, name) in &workspaces {
+                let path = paths.get(id).cloned().unwrap_or_default();
+                let _ = view.update(cx, |view, cx| {
+                    view.set_worktree_step(&path, WorktreeStep::ClosingSessions);
+                    cx.notify();
+                });
+                let (bridge, id) = (bridge.clone(), id.clone());
+                let result = cx.background_spawn(async move { bridge.sleep_registered_workspace(&id) }).await;
+                let _ = view.update(cx, |view, cx| {
+                    match result {
+                        Ok(()) => view.set_worktree_step(&path, WorktreeStep::UpdatingList),
+                        Err(error) => {
+                            let reason = tr_message(locale, &error.to_string());
+                            view.fail_worktree_operation(&path, reason.clone());
+                            failures.push(if total > 1 { format!("{name}: {reason}") } else { reason });
+                        }
+                    }
+                    cx.notify();
+                });
+            }
             let _ = view.update(cx, |view, cx| {
-                view.worktree_busy = false;
-                if failures.is_empty() {
-                    view.model.set_success_status(tr(locale, match scope {
-                        SleepScope::Workspace => "Workspace slept",
-                        SleepScope::Project => "Project slept",
-                    }));
-                } else {
-                    view.report_sleep_failure(scope, &failures.join("; "), cx);
-                }
                 // A session list that was requested before the sleep still
                 // names the ended terminals, so it must be read again.
                 view.agent_presence_event_generation = view.agent_presence_event_generation.wrapping_add(1);
                 view.refresh_terminals(cx);
                 view.refresh_project_tree(cx);
                 view.refresh_worktrees(cx);
+            });
+            for _ in 0..100 {
+                cx.background_executor().timer(Duration::from_millis(100)).await;
+                if !matches!(view.update(cx, |view, _| view.terminal_list_loading || view.project_tree_loading), Ok(true)) {
+                    break;
+                }
+            }
+            let _ = view.update(cx, |view, cx| {
+                for path in paths.values() {
+                    if view.worktree_operation_running(path) {
+                        view.worktree_progress.remove(path);
+                    }
+                }
+                if failures.is_empty() {
+                    view.model.set_success_status(tr(locale, match scope {
+                        SleepScope::Workspace => "Workspace slept",
+                        SleepScope::Project => "Project slept",
+                    }));
+                } else {
+                    let mut reason = failures.join("; ");
+                    if total > 1 {
+                        reason = format!("{reason} ({})", tr(locale, "{done} of {total} slept")
+                            .replace("{done}", &(total - failures.len()).to_string())
+                            .replace("{total}", &total.to_string()));
+                    }
+                    view.report_sleep_failure(scope, &reason, cx);
+                }
                 cx.notify();
             });
         }).detach();

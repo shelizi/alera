@@ -6,6 +6,7 @@ class _WorkbenchSidebarRowBuilder(
   required final Map<String, TerminalAgentIdentity> agentIdentities,
   required final Map<String, DateTime> lastActivityByWorkspaceId,
   required final Map<String, DateTime> acknowledgedCompletions,
+  required final Set<String> leavingWorkspaceIds,
   required final DateTime now,
   required final WorkspaceAgentRunProjectionCache? agentRunCache,
 }) {

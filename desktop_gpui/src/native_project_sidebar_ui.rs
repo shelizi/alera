@@ -1316,12 +1316,20 @@ impl Workbench {
                         },
                     ));
                 }
+                let failed = owner.upgrade().is_some_and(|view| {
+                    view.read(cx).worktree_progress.get(&target)
+                        .is_some_and(|progress| progress.failure.is_some())
+                });
+                let busy = owner.upgrade()
+                    .is_some_and(|view| view.read(cx).worktree_operation_running(&target));
                 let armed =
                     confirmation.as_deref() == Some(remove_confirmation_key(id, &target).as_str());
                 menu = menu.item(
                     action_item(
                         if armed {
                             "Confirm Close Sessions & Remove"
+                        } else if failed {
+                            "Try Removing Again…"
                         } else {
                             "Remove…"
                         },
@@ -1331,7 +1339,7 @@ impl Workbench {
                             target: target.clone(),
                         },
                     )
-                    .disabled(is_primary || is_active),
+                    .disabled(is_primary || is_active || busy),
                 );
             }
             menu.scrollable(true).max_h(px(360.0))
