@@ -265,6 +265,47 @@ void main() {
     expect((client.bots.single! as Map)['pinned'], isTrue);
   });
 
+  _testPage('the home chat has the name of its Bot and renames it', (
+    tester,
+  ) async {
+    final client = _Client('control');
+    await _pump(tester, client, page);
+    final home = find.byKey(const ValueKey('bot-chat-$_home'));
+    expect(home, findsNothing);
+    await tester.tap(_bot);
+    await _settle(tester);
+    // It is listed although it is the only chat.
+    expect(
+      find.descendant(of: home, matching: find.text('Scout')),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(of: home, matching: find.byTooltip('Home Chat · Codex')),
+      findsOneWidget,
+    );
+    await tester.tap(home, buttons: kSecondaryButton);
+    await _settle(tester);
+    await tester.tap(find.text('Rename Chat'));
+    await _settle(tester);
+    final field = find.descendant(
+      of: find.byType(Dialog),
+      matching: find.byType(TextField),
+    );
+    expect(tester.widget<TextField>(field).controller!.text, 'Scout');
+    await tester.enterText(field, 'Ranger');
+    await tester.testTextInput.receiveAction(.done);
+    await _settle(tester);
+    expect((client.bots.single! as Map)['name'], 'Ranger');
+    // A Host before this keeps the old title of the chat itself.
+    for (final row in [_bot, home]) {
+      expect(
+        find.descendant(of: row, matching: find.text('Ranger')),
+        findsOneWidget,
+      );
+    }
+    expect(client.calls, isNot(contains('updateSession')));
+  });
+
   _testPage('reading alone changes nothing', (tester) async {
     final client = _Client('readOnly');
     await _pump(tester, client, page);

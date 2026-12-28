@@ -39,7 +39,7 @@ The private cloud's own proxy can serve `build/web` over HTTPS from the same ori
 - Find projects and workspaces in the same sidebar as on the desktop: the same groups, order, icons and menus. Grouping, sorting, filters and the manual order are shared through the Host. Which Agent lists are open is kept in the browser, and an open Not Active or Archived group until the tab is closed.
 - Right-click projects, workspaces, tabs, files and changes for their actions.
 - See every Agent of the Host in one list. What has been read is shared with the desktop and the phone.
-- Chat with Bots from the sidebar, manage their schedules, and open the group chat from the rail, as far as the Management Agent settings on the desktop allow paired devices to.
+- Chat with Bots from the sidebar, rename and pin them, manage their schedules, and open the group chat from the rail, as far as the Management Agent settings on the desktop allow paired devices to.
 - The group chat is pinned before the tabs of the workspace, as on the desktop, and counts new messages or Agents that wait for you. Other chats are chosen in the list beside it. `Ctrl+Alt+M` opens the group chat and leaves it again. Files of messages open in tabs beside it and can be downloaded; a reload does not bring them back.
 - Paste files or a picture into a message or drop them on the page while a chat is open. Drag a project, workspace or Agent from the sidebar into the message of the group chat to choose what it is about or who gets it. Any other path that is dropped there is written into the message. In the chat of a Bot whose worktree was chosen with Choose Worktree, `@` finds its files.
 - Global Agents, in the rail at the far left, lists every Agent that waits or finished.

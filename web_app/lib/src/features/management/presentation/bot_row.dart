@@ -20,6 +20,9 @@ class const BotRow({
 
   /// Null without anything to choose from.
   required final ValueChanged<Offset>? onMenu,
+
+  /// What the title leaves out.
+  final String tooltip = '',
   final bool busy = false,
   final bool pinned = false,
   final bool muted = false,
@@ -60,14 +63,17 @@ class const BotRow({
                 leading,
                 const SizedBox(width: AleraTokens.space8),
                 Expanded(
-                  child: Text(
-                    title,
-                    maxLines: 1,
-                    overflow: .ellipsis,
-                    style: text.bodyMedium?.copyWith(
-                      color: muted
-                          ? AleraTokens.foregroundFaint
-                          : AleraTokens.foreground,
+                  child: Tooltip(
+                    message: tooltip,
+                    child: Text(
+                      title,
+                      maxLines: 1,
+                      overflow: .ellipsis,
+                      style: text.bodyMedium?.copyWith(
+                        color: muted
+                            ? AleraTokens.foregroundFaint
+                            : AleraTokens.foreground,
+                      ),
                     ),
                   ),
                 ),

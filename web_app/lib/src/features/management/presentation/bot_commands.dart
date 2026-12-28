@@ -127,9 +127,6 @@ class const BotCommands({
           LucideIcons.plus,
           () => _open(bot, () => controller.newChat(bot.id)),
         ),
-        // The only chat has no row of its own.
-        if (bot.sessionIds.length == 1)
-          ..._worktreeEntries(bot, bot.sessionIds.single),
         _entry('Schedules', LucideIcons.clock, () => _schedules(bot)),
         _entry('Edit Bot', LucideIcons.pencil, () => edit(bot)),
         _entry(
@@ -165,11 +162,14 @@ class const BotCommands({
     unawaited(
       showContextMenu(context, position, [
         if (known != null) ...[
-          if (chat != bot.homeSessionId)
-            _entry('Rename Chat', LucideIcons.pencil, () async {
-              final title = await showMobileBotChatRename(context, known.title);
-              if (title != null) await controller.renameChat(chat, title);
-            }),
+          _entry('Rename Chat', LucideIcons.pencil, () async {
+            // The home chat goes by the name of its Bot.
+            final title = await showMobileBotChatRename(
+              context,
+              chat == bot.homeSessionId ? bot.name : known.title,
+            );
+            if (title != null) await controller.renameChat(chat, title);
+          }),
           _entry(
             'Change Agent',
             LucideIcons.arrowLeftRight,
@@ -183,7 +183,7 @@ class const BotCommands({
   }
 
   /// The workspace a chat works in, as long as it still exists.
-  WorkspaceSummary? _worktreeOf(ManagementBot bot, String chat) {
+  WorkspaceSummary? worktreeOf(ManagementBot bot, String chat) {
     final target = bot.worktreesBySession[chat];
     final workspace = ref
         .read(hostCatalogProvider(runtimeId))
@@ -204,7 +204,7 @@ class const BotCommands({
       LucideIcons.gitBranch,
       () => _chooseWorktree(bot, chat),
     ),
-    if (_worktreeOf(bot, chat) case final workspace?)
+    if (worktreeOf(bot, chat) case final workspace?)
       .new(
         label: 'Go to Worktree',
         icon: LucideIcons.externalLink,
@@ -229,7 +229,7 @@ class const BotCommands({
         title: 'Choose a Project and Worktree',
         message:
             'The files of this worktree can be mentioned with @ in the chat.',
-        current: _worktreeOf(bot, chat),
+        current: worktreeOf(bot, chat),
         choices: [
           if (bot.worktreesBySession.containsKey(chat))
             const .new(null, 'Clear Worktree'),
