@@ -6,80 +6,86 @@ use anyhow::Result;
 use chrono::{DateTime, Utc};
 
 use super::{agent_title_state::AgentTitleState, ServerActor};
+use crate::agent_status::AgentHookEvent;
 
 impl ServerActor {
     /// Call when a Terminal names its conversation. Only work that came from a
     /// chat is found; an Agent the user opened and nobody follows stays private.
     /// Codex may name it only at the end of its first turn, so `mid_turn` says
-    /// that there is news to tell.
+    /// that there is news to tell. Returns whether work was found just now.
     pub(super) async fn take_up_bot_work(
-        &self,
-        session: &str,
-        agent: &str,
+        &mut self,
+        event: &AgentHookEvent,
         conversation: &str,
         mid_turn: bool,
         now: DateTime<Utc>,
-    ) {
-        if let Err(error) = self
-            .find_bot_work(session, agent, conversation, mid_turn, now)
+    ) -> bool {
+        self.find_bot_work(event, conversation, mid_turn, now)
             .await
-        {
-            tracing::warn!("the work of a resumed Agent was not found: {error}");
-        }
+            .unwrap_or_else(|error| {
+                tracing::warn!("the work of a resumed Agent was not found: {error}");
+                false
+            })
     }
 
     async fn find_bot_work(
-        &self,
-        session: &str,
-        agent: &str,
+        &mut self,
+        event: &AgentHookEvent,
         conversation: &str,
         mid_turn: bool,
         now: DateTime<Utc>,
-    ) -> Result<()> {
+    ) -> Result<bool> {
+        let session = event.terminal_session_id.as_str();
+        let agent = event.agent_type.as_str();
         let Some(live) = self.sessions.get(session) else {
-            return Ok(());
+            return Ok(false);
         };
-        let store = &self.runtime_store;
+        let (workspace, tab, instance) = (
+            live.workspace_id.clone(),
+            live.tab_id.clone(),
+            live.instance_id(),
+        );
+        let store = self.runtime_store.clone();
         if let Some(item) = self.bot_worker(session).await? {
             // A Terminal the Host resumed starts in the conversation it had.
             if item.conversation_id.is_none() && live.agent_identity.resumed.is_some() {
                 store.bind_bot_assignment(&item.id, conversation).await?;
             }
-            return Ok(());
+            return Ok(false);
         }
         let Some(native) = self
             .native_conversation(session, agent, conversation)
             .await?
         else {
-            return Ok(());
+            return Ok(false);
         };
-        let found = store.bot_assignment_of_conversation(agent, conversation, &native);
-        let Some(item) = found.await?.filter(|item| {
-            matches!(item.state, State::Reported | State::Stopped | State::Lost)
-                && item.workspace_id == live.workspace_id
+        let mut found = store
+            .bot_assignment_of_conversation(agent, conversation, &native)
+            .await?;
+        if found.is_none() {
+            found = self.work_of_first_message(event, conversation).await?;
+        }
+        let Some(item) = found.filter(|item| {
+            matches!(
+                item.state,
+                State::Reported | State::Stopped | State::Lost | State::Accepted
+            ) && item.workspace_id == workspace
                 && !self.has_terminal(item)
         }) else {
-            return Ok(());
+            return Ok(false);
         };
         let moved = store
-            .move_bot_assignment(
-                &item.id,
-                &live.tab_id,
-                session,
-                live.instance_id(),
-                conversation,
-                now,
-            )
+            .move_bot_assignment(&item.id, &tab, session, instance, conversation, now)
             .await?;
         if moved {
-            if mid_turn {
+            if mid_turn && item.state != State::Accepted {
                 let event = BotAssignmentEvent::Resumed;
                 store.advance_bot_assignment(&item.id, event, now).await?;
             }
             self.notice_bot_work(&item.bot_id);
             self.notice_room(Some(&item.project_id));
         }
-        Ok(())
+        Ok(moved)
     }
 
     /// Call after the work was bound, so that a later Terminal finds it.
@@ -113,7 +119,7 @@ impl ServerActor {
         }
     }
 
-    async fn native_conversation(
+    pub(super) async fn native_conversation(
         &self,
         session: &str,
         agent: &str,

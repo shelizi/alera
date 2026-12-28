@@ -55,7 +55,8 @@ pub fn hook_event_awaits_input(event: &AgentHookEvent, resumed: bool) -> bool {
     }
     match event.agent_type.as_str() {
         "claude" | "grok" | "vibe" => match event.payload["source"].as_str() {
-            Some(source) => matches!(source, "resume" | "clear"),
+            // Grok calls a reopened conversation `load`.
+            Some(source) => matches!(source, "resume" | "load" | "clear"),
             None => resumed,
         },
         // Its own Hook comes with the first prompt, see `resumed_agent_ready`.

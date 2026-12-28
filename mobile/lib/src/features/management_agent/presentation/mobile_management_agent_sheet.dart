@@ -112,6 +112,7 @@ class _MobileManagementAgentSheetState
               exportFile: exportManagementFile,
               agentIcon: mobileAgentIcon,
               roomChanges: scope.roomChanges,
+              agentChanges: scope.agentChanges,
               openWorker: widget.openWorker == null ? null : _openWorker,
             ),
             onClose: () => Navigator.of(context).pop(),

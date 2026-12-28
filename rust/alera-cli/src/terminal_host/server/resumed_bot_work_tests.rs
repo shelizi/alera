@@ -16,13 +16,19 @@ async fn wakes(fixture: &Fixture) -> usize {
     store.queued_bot_wakes().await.unwrap().len()
 }
 
-fn close(fixture: &mut Fixture) {
+pub(super) fn close(fixture: &mut Fixture) {
     fixture.actor.sessions.remove("recipient");
     fixture.actor.agent_presence.remove("recipient");
 }
 
 /// Any Hook of an Agent in the Terminal `terminal`.
-async fn says(fixture: &mut Fixture, terminal: &str, agent: &str, native: &str, name: &str) {
+pub(super) async fn says(
+    fixture: &mut Fixture,
+    terminal: &str,
+    agent: &str,
+    native: &str,
+    name: &str,
+) {
     let tab = fixture.actor.sessions[terminal].tab_id.clone();
     // Codex names its conversation only once it has written it down.
     let transcript = fixture
@@ -49,7 +55,7 @@ async fn says(fixture: &mut Fixture, terminal: &str, agent: &str, native: &str, 
 }
 
 /// As from the list of past conversations: another tab and another process.
-async fn open_elsewhere(fixture: &mut Fixture) {
+pub(super) async fn open_elsewhere(fixture: &mut Fixture) {
     let session = Session::driver_test_stub("later", 80, 24);
     let now = Utc::now();
     let tab = WorkspaceTabRecord {

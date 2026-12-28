@@ -16,6 +16,7 @@ import 'management_next_message.dart';
 import 'management_picture_paste.dart';
 import 'management_recall.dart';
 import 'management_room_sent.dart';
+import 'management_room_agents_panel.dart';
 import 'management_room_approval.dart';
 import 'management_room_board.dart';
 import 'management_room_changes_card.dart';
@@ -37,11 +38,16 @@ import 'management_transcript_line.dart';
 import 'management_turn_status.dart';
 
 /// Someone to write to, or a project to write about. A new Agent has the ID of
-/// its profile.
-typedef _Offer = ({ManagementRoomTarget target, bool starts, bool project});
+/// its profile, and one that is not in the chat yet that of its tab.
+typedef _Offer = ({
+  ManagementRoomTarget target,
+  bool starts,
+  bool project,
+  ManagementRoomAgent? join,
+});
 
 /// What takes the place of the messages.
-enum _Panel { board, search }
+enum _Panel { board, search, agents }
 
 /// The group chat: everything that is said and done, or only what is about
 /// one project.
@@ -114,6 +120,12 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
   bool _starts = false;
   String? _startIn;
 
+  /// The recipient is added to the chat with this message.
+  ManagementRoomAgent? _join;
+
+  /// Whether the open Agents are followed, for the suggestions.
+  bool _looksForAgents = false;
+
   /// The project chosen after a `#`.
   String? _about;
   ManagementRoomMessage? _replyTo;
@@ -177,6 +189,7 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
     }
     if (identical(old.controller, widget.controller)) return;
     old.controller.removeListener(_changed);
+    _forgetAgents(old.controller);
     _rooms.addListener(_changed);
     _enter();
     _offerLead();
@@ -185,6 +198,7 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
   @override
   void dispose() {
     _rooms.removeListener(_changed);
+    _forgetAgents(_rooms);
     _catchUp?.cancel();
     _lifecycle.dispose();
     _draft.dispose();
@@ -241,10 +255,10 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
     final choice = _choiceOf(place);
     if (choice == null) return;
     if (choice.target case final target?) {
-      _take((target: target, starts: false, project: false));
+      _take((target: target, starts: false, project: false, join: null));
     } else if (choice.project case final project?) {
       final target = (bot: false, id: project.projectId, name: project.name);
-      _take((target: target, starts: false, project: true));
+      _take((target: target, starts: false, project: true, join: null));
       _dropped = place.workspaceId;
       if (choice.startIn case final worktree?) {
         setState(() {
@@ -284,6 +298,7 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
     _replyTo = null;
     _starts = false;
     _startIn = null;
+    _join = null;
   }
 
   /// Whether the message being written goes to the lead, which may still have
@@ -321,12 +336,14 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
   }
 
   /// What the message will be about.
-  String get _project => _rooms.projectOf(
-    target: _starts ? null : _target,
-    reply: _replyTo,
-    startIn: _starts ? _startIn : null,
-    chosen: _about,
-  );
+  String get _project =>
+      _join?.projectId ??
+      _rooms.projectOf(
+        target: _starts ? null : _target,
+        reply: _replyTo,
+        startIn: _starts ? _startIn : null,
+        chosen: _about,
+      );
 
   /// Where a new Agent can start, those of the chosen project first.
   List<ManagementRoomStartWorktree> get _worktrees {
@@ -355,6 +372,7 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
   _Panel? get _covered => switch (_panel) {
     _Panel.board when !_rooms.offers('board') => null,
     _Panel.search when !_rooms.offers('search') => null,
+    _Panel.agents when !_rooms.offers('followAgents') => null,
     final panel => panel,
   };
 
@@ -394,21 +412,25 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
               target: (bot: false, id: room.projectId, name: room.name),
               starts: false,
               project: true,
+              join: null,
             ),
       ];
     } else if (_dismissed || place == null || place.command) {
       _offered = const [];
     } else {
+      _lookForAgents();
       final query = place.query.toLowerCase();
       _offered = [
         for (final offer in <_Offer>[
           for (final target in _rooms.targets)
-            (target: target, starts: false, project: false),
+            (target: target, starts: false, project: false, join: null),
+          ..._joining(query),
           for (final agent in _rooms.agents)
             (
               target: (bot: false, id: agent.id, name: agent.name),
               starts: true,
               project: false,
+              join: null,
             ),
         ])
           if (offer.target.name.toLowerCase().contains(query) ||
@@ -420,7 +442,47 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
     _selected = kept < 0 ? 0 : kept;
   }
 
+  /// Kept up to date from the first time somebody is named.
+  void _lookForAgents() {
+    if (_looksForAgents || !_rooms.offers('followAgents')) return;
+    _looksForAgents = true;
+    _rooms.openAgents.addListener(_agentsChanged);
+  }
+
+  void _agentsChanged() {
+    if (mounted) setState(_offer);
+  }
+
+  void _forgetAgents(ManagementRoomsController rooms) {
+    if (_looksForAgents) rooms.openAgents.removeListener(_agentsChanged);
+    _looksForAgents = false;
+  }
+
+  /// Agents nobody added yet. The list stays short until a name is written.
+  Iterable<_Offer> _joining(String query) {
+    if (!_rooms.offers('followAgents')) return const [];
+    final found = [
+      for (final agent
+          in _rooms.openAgents.items ?? const <ManagementRoomAgent>[])
+        if (agent.canJoin)
+          (
+            target: (bot: false, id: agent.tabId, name: agent.name),
+            starts: false,
+            project: false,
+            join: agent,
+          ),
+    ];
+    return query.isEmpty ? found.take(3) : found;
+  }
+
   String _detail(_Offer offer) {
+    if (offer.join case final agent?) {
+      return [
+        managementText(context, 'Not in the chat yet, added when you send'),
+        agent.agentName,
+        agent.place,
+      ].where((part) => part.isNotEmpty).join(' · ');
+    }
     final target = offer.target;
     if (offer.project) return '';
     if (offer.starts) return managementText(context, 'Start a New Agent');
@@ -445,6 +507,7 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
       _clearRecipient();
       _target = offer.target;
       _starts = offer.starts;
+      _join = offer.join;
       if (!_starts && !_target!.bot) _about = null;
     }
     final chosen = _startWorktree?.projectId;
@@ -516,6 +579,7 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
       target: _target,
       replyTo: _replyTo?.id,
       startIn: _starts ? _startIn : null,
+      join: _join,
       attachments: _takesFiles ? _files.items : const [],
     );
     if (!sent) return;
@@ -853,6 +917,15 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
               ? _showRelations(message.id)
               : _goTo(message.id),
         ),
+        onClose: () => _show(null),
+      ),
+      _Panel.agents => ManagementRoomAgentsPanel(
+        agents: _rooms.openAgents,
+        touch: widget.touch,
+        canControl: widget.canControl,
+        project: _rooms.showsAll ? null : _rooms.project,
+        worktree: _rooms.worktree,
+        agentIcon: widget.agentIcon,
         onClose: () => _show(null),
       ),
       null => null,
@@ -1197,6 +1270,13 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
                 _Panel.board,
                 Icons.view_column_outlined,
                 'Board',
+              ),
+            if (_rooms.offers('followAgents'))
+              _panelButton(
+                context,
+                _Panel.agents,
+                Icons.group_add_outlined,
+                'Agents in the Chat',
               ),
             if (_rooms.showsLive case final live? when widget.canControl)
               PopupMenuButton<VoidCallback>(
@@ -1644,7 +1724,11 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
               ? managementText(context, 'Note: nobody is asked to act')
               : managementText(
                   context,
-                  _starts ? 'New: {name}' : 'To: {name}',
+                  _starts
+                      ? 'New: {name}'
+                      : _join != null
+                      ? 'Add to Chat and Send to: {name}'
+                      : 'To: {name}',
                   {'name': name},
                 ),
           maxLines: 1,

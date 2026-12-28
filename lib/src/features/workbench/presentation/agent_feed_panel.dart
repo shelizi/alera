@@ -11,11 +11,15 @@ import 'package:alera/src/design_system/forms/alera_dropdown_field.dart';
 import 'package:alera/src/features/agent_status/application/agent_activity_controller.dart';
 import 'package:alera/src/features/agent_status/domain/agent_activity.dart';
 import 'package:alera/src/features/agent_status/presentation/agent_identity_icon.dart';
+import 'package:alera/src/features/management_agent/application/management_open_agents.dart';
+import 'package:alera/src/features/management_agent/presentation/management_agent_link.dart';
 import 'package:alera/src/features/workbench/application/agent_feed_projection.dart';
 import 'package:alera/src/features/workbench/application/global_agent_dashboard_navigation.dart';
 import 'package:alera/src/features/workbench/application/global_agent_live_projection.dart';
 import 'package:alera/src/features/workbench/application/workbench_controller.dart';
 import 'package:alera/src/features/workbench/presentation/git_history_relative_time.dart';
+import 'package:alera_management_ui/alera_management_ui.dart'
+    show managementText;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -84,6 +88,9 @@ class _AgentFeedPanelState extends ConsumerState<AgentFeedPanel> {
   Future<void> _showMenu(AgentFeedRow row, Offset position) async {
     final overlay =
         Overlay.of(context).context.findRenderObject()! as RenderBox;
+    final agents = ref.read(managementOpenAgentsProvider);
+    final agent = agents?.of(row.tab.id);
+    final chatLabel = managementAgentLinkLabel(context, agent);
     final action = await showMenu<AgentActivityMark?>(
       context: context,
       position: RelativeRect.fromRect(
@@ -103,6 +110,13 @@ class _AgentFeedPanelState extends ConsumerState<AgentFeedPanel> {
           value: AgentActivityMark.clear,
           child: Text(context.tr('Clear')),
         ),
+        if (chatLabel != null)
+          PopupMenuItem(
+            onTap: () => unawaited(
+              toggleManagementAgentLink(this.context, agents!, agent!),
+            ),
+            child: Text(chatLabel),
+          ),
       ],
     );
     if (action != null && mounted) await _mark(action, [row]);
@@ -110,6 +124,7 @@ class _AgentFeedPanelState extends ConsumerState<AgentFeedPanel> {
 
   @override
   Widget build(BuildContext context) {
+    final agents = ref.watch(managementOpenAgentsProvider);
     final all = ref.watch(agentFeedRowsProvider) ?? const <AgentFeedRow>[];
     final projects = {for (final row in all) row.project.id: row.project.name};
     final projectId = projects.containsKey(_projectId) ? _projectId : '';
@@ -195,11 +210,16 @@ class _AgentFeedPanelState extends ConsumerState<AgentFeedPanel> {
                       group: group,
                       count: rows.where((row) => row.group == group).length,
                     ),
-                    final AgentFeedRow row => _FeedRow(
+                    final AgentFeedRow row => ListenableBuilder(
                       key: ValueKey(row.tab.id),
-                      row: row,
-                      onOpen: () => unawaited(_open(row)),
-                      onMenu: (position) => unawaited(_showMenu(row, position)),
+                      listenable: agents ?? const AlwaysStoppedAnimation(0),
+                      builder: (context, _) => _FeedRow(
+                        row: row,
+                        inChat: agents?.of(row.tab.id)?.followed ?? false,
+                        onOpen: () => unawaited(_open(row)),
+                        onMenu: (position) =>
+                            unawaited(_showMenu(row, position)),
+                      ),
                     ),
                     _ => const SizedBox.shrink(),
                   },
@@ -231,8 +251,8 @@ class const _GroupHeader({
 }
 
 class const _FeedRow({
-  super.key,
   required final AgentFeedRow row,
+  required final bool inChat,
   required final VoidCallback onOpen,
   required final ValueChanged<Offset> onMenu,
 }) extends StatelessWidget {
@@ -292,6 +312,12 @@ class const _FeedRow({
                         if (row.entry?.assigned ?? false) ...[
                           const SizedBox(width: AleraTokens.space8),
                           AleraBadge(label: context.tr('Assigned')),
+                        ],
+                        if (inChat) ...[
+                          const SizedBox(width: AleraTokens.space8),
+                          AleraBadge(
+                            label: managementText(context, 'In the Chat'),
+                          ),
                         ],
                         if (row.interrupted) ...[
                           const SizedBox(width: AleraTokens.space8),

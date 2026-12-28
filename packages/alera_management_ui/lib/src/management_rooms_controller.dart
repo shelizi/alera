@@ -7,6 +7,7 @@ import 'package:uuid/uuid.dart';
 
 import 'management_host_reason.dart';
 import 'management_available_agents.dart';
+import 'management_room_agents_controller.dart';
 import 'management_suggestions.dart';
 
 /// What a lead starts with, in the language of the user.
@@ -35,7 +36,9 @@ class ManagementRoomsController extends ChangeNotifier {
     this._client,
     Stream<String?> changes, {
     Future<List<String>> Function()? agents,
-  }) : _agents = agents {
+    Stream<Object?>? agentChanges,
+  }) : _agents = agents,
+       openAgents = ManagementRoomAgents(_client, agentChanges) {
     _changes = changes.listen((project) {
       _supported = true;
       _revision++;
@@ -59,9 +62,12 @@ class ManagementRoomsController extends ChangeNotifier {
   set client(ManagementAgentClient value) {
     if (identical(value, _client)) return;
     _client = value;
+    openAgents.client = value;
     _copies.forget();
   }
 
+  /// Those that are open somewhere, in the chat or not.
+  final ManagementRoomAgents openAgents;
   final Future<List<String>> Function()? _agents;
   late final StreamSubscription<String?> _changes;
   List<ManagementRoom> _rooms = const [];
@@ -853,13 +859,14 @@ class ManagementRoomsController extends ChangeNotifier {
   /// Shows the message at once and sends it. False when it cannot be sent at
   /// all, so the text stays where it was written. With [startIn], a new Agent
   /// of the profile [target] starts in that worktree and gets the text as its
-  /// task.
+  /// task. The Agent [join] is added to the chat before it gets the text.
   bool post(
     String text, {
     required String project,
     ManagementRoomTarget? target,
     String? replyTo,
     String? startIn,
+    ManagementRoomAgent? join,
     List<ManagementAttachment> attachments = const [],
   }) {
     if (project.isEmpty && _state == null && _rooms.isNotEmpty) {
@@ -874,13 +881,16 @@ class ManagementRoomsController extends ChangeNotifier {
       text: text,
       projectId: project,
       workspaceId:
-          startIn ?? (worker == null && project == _project ? _worktree : null),
+          startIn ??
+          join?.workspaceId ??
+          (worker == null && project == _project ? _worktree : null),
       target: target,
       replyTo: replyTo,
       quote: answered == null
           ? null
           : (author: answered.authorName, text: answered.text),
       startIn: startIn,
+      join: join,
       attachments: attachments,
       sentAt: DateTime.now(),
     );
@@ -927,6 +937,21 @@ class ManagementRoomsController extends ChangeNotifier {
     } catch (_) {
       outgoing.problem = 'The files could not be sent. Try again.';
       return _notify();
+    }
+    if (outgoing.join case final join?) {
+      final added = await openAgents.follow(join);
+      if (added == null) {
+        outgoing.problem =
+            openAgents.error ??
+            'The Agent could not be added. It may be closed.';
+        return _notify();
+      }
+      outgoing.join = null;
+      outgoing.target = (
+        bot: false,
+        id: added.assignmentId!,
+        name: outgoing.target!.name,
+      );
     }
     try {
       final stored = await (startIn == null
@@ -1237,6 +1262,7 @@ class ManagementRoomsController extends ChangeNotifier {
     _leadAgain?.cancel();
     _finishedAgain?.cancel();
     unawaited(_changes.cancel());
+    openAgents.dispose();
     super.dispose();
   }
 }

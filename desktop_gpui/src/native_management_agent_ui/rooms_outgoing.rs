@@ -1,16 +1,28 @@
 //! What the user sent in the group chat and the Host has not confirmed yet. It
 //! shows at once, so nothing has to wait for the Host.
 use super::{rooms::NOT_SENT, *};
-use alera_gpui_desktop::management_rooms::{RoomDraft, RoomMessage, RoomPage};
+use alera_gpui_desktop::{
+    management_room_agents::{read_room_agents, RoomAgent},
+    management_rooms::{RoomDraft, RoomMessage, RoomPage},
+};
 use std::{
     cell::RefCell,
     collections::{HashSet, VecDeque},
     rc::Rc,
 };
 
+const NOT_JOINED: &str = "The Agent could not be added. It may be closed.";
 const NOT_STARTED: &str = "The Agent could not start. The worktree may be in use.";
 /// More are not waiting at the same time.
 const MAX_HELD: usize = 20;
+
+/// The ID that messages to the Agent need.
+fn joined(relay: &ManagementRelay, agent: &RoomAgent) -> Option<String> {
+    let answer = relay.request("followRoomAgent", agent.follow_request()).ok()?;
+    let agents = read_room_agents(&answer)?.into_iter();
+    let mut agents = agents.filter(|one| one.tab_id == agent.tab_id);
+    agents.next()?.assignment_id
+}
 
 struct Outgoing {
     draft: RoomDraft,
@@ -121,9 +133,20 @@ impl NativeManagementPanel {
                 line.borrow_mut().moving = false;
                 return;
             };
-            let (relay, method, request) = (relay.clone(), draft.method(), draft.request());
+            let (relay, mut telling) = (relay.clone(), draft.clone());
             let answer = cx
-                .background_spawn(async move { relay.request(method, request).ok() })
+                .background_spawn(async move {
+                    // Adding it again changes nothing, so a retry may do both.
+                    if let Some(agent) = telling.join.take() {
+                        let id = joined(&relay, &agent).ok_or(NOT_JOINED)?;
+                        if let Some(target) = &mut telling.target {
+                            target.id = id;
+                        }
+                    }
+                    let failed = if telling.start_in.is_some() { NOT_STARTED } else { NOT_SENT };
+                    let sent = relay.request(telling.method(), telling.request());
+                    sent.map_err(|_| failed)
+                })
                 .await;
             let _ = owner.update(cx, |panel, cx| panel.outgoing_answered(&draft, answer, cx));
         })
@@ -133,20 +156,19 @@ impl NativeManagementPanel {
     fn outgoing_answered(
         &mut self,
         draft: &RoomDraft,
-        answer: Option<Value>,
+        answer: Result<Value, &'static str>,
         cx: &mut Context<Self>,
     ) {
         let rooms = &mut self.rooms;
-        let Some(answer) = answer else {
-            let sent = rooms.outgoing.messages.iter_mut();
-            for sent in sent.filter(|sent| sent.draft.id == draft.id) {
-                sent.problem = Some(if draft.start_in.is_some() {
-                    NOT_STARTED
-                } else {
-                    NOT_SENT
-                });
+        let answer = match answer {
+            Ok(answer) => answer,
+            Err(problem) => {
+                let sent = rooms.outgoing.messages.iter_mut();
+                for sent in sent.filter(|sent| sent.draft.id == draft.id) {
+                    sent.problem = Some(problem);
+                }
+                return self.show_outgoing(cx);
             }
-            return self.show_outgoing(cx);
         };
         let stored = RoomMessage::read(&answer["message"]);
         let mut page = rooms.page.clone();

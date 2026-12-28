@@ -12,6 +12,7 @@ pub(super) enum RoomPanel {
     Messages,
     Board,
     Search,
+    Agents,
 }
 
 #[derive(Default)]
@@ -29,6 +30,7 @@ impl NativeManagementPanel {
         match self.rooms.panel {
             RoomPanel::Board if !self.room_can("board") => RoomPanel::Messages,
             RoomPanel::Search if !self.room_can("search") => RoomPanel::Messages,
+            RoomPanel::Agents if !self.room_can("followAgents") => RoomPanel::Messages,
             panel => panel,
         }
     }
@@ -191,7 +193,7 @@ impl NativeManagementPanel {
         let (label, tint) = if works {
             busy_label(one.waits)
         } else {
-            (item.state.label(), rooms_view::event_tint(Some(item.state)))
+            (item.label(), rooms_view::event_tint(Some(item.state)))
         };
         let sign = if works {
             self.busy_sign(one.waits)

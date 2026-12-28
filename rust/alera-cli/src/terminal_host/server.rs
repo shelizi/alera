@@ -52,6 +52,7 @@ mod agent_activity_requests_tests;
 mod agent_context_transcript;
 mod agent_context_checkpoint;
 mod agent_context_agy;
+mod agent_context_copilot;
 mod agent_history_resume;
 mod agent_history_transcript;
 mod agent_hook_events;
@@ -223,6 +224,12 @@ mod keep_warm_plan;
 #[cfg(test)]
 mod keep_warm_tests;
 mod resumed_bot_work;
+mod legacy_bot_work;
+#[cfg(test)]
+mod continued_bot_work_tests;
+mod room_agents;
+#[cfg(test)]
+mod room_agents_tests;
 #[cfg(test)]
 mod resumed_bot_work_tests;
 mod room_terminals;

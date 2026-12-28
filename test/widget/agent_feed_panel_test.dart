@@ -2,6 +2,7 @@ import 'package:alera/src/features/agent_status/application/agent_activity_contr
 import 'package:alera/src/features/agent_status/application/agent_status_controller.dart';
 import 'package:alera/src/features/agent_status/domain/agent_activity.dart';
 import 'package:alera/src/features/agent_status/domain/agent_status.dart';
+import 'package:alera/src/features/management_agent/application/management_open_agents.dart';
 import 'package:alera/src/features/projects/domain/project.dart';
 import 'package:alera/src/features/workbench/application/agent_feed_projection.dart';
 import 'package:alera/src/features/workbench/application/global_agent_dashboard_navigation.dart';
@@ -15,6 +16,8 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+
+import 'management_agent_link_test.dart' show RoomAgentsHost;
 
 final _now = DateTime.now().toUtc().subtract(const Duration(minutes: 5));
 
@@ -201,6 +204,35 @@ void main() {
     expect(sent.last.$2, hasLength(2));
     expect(find.text('Tab one'), findsNothing);
     expect(find.text('Tab waiting'), findsOneWidget);
+  });
+
+  testWidgets('an Agent is added to the group chat from its row', (
+    tester,
+  ) async {
+    await pump(
+      tester,
+      state: _workbench([], ['ended', 'other']),
+      activity: [_finished('ended'), _finished('other')],
+    );
+    final host = RoomAgentsHost(['ended', 'other']);
+    container.read(managementOpenAgentsProvider.notifier).follow(host.agents);
+    addTearDown(host.agents.dispose);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Tab ended'), buttons: kSecondaryButton);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Add to Chat'));
+    await tester.pumpAndSettle();
+    expect(host.asked.last, {'workspaceId': 'workspace', 'tabId': 'ended'});
+    expect(find.text('In the Chat'), findsOneWidget);
+    // Nothing else was chosen in the same menu.
+    expect(sent, isEmpty);
+    await tester.tap(find.text('Tab ended'), buttons: kSecondaryButton);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Remove from Chat'));
+    await tester.pumpAndSettle();
+    expect(find.text('In the Chat'), findsNothing);
+    await tester.pump(const Duration(seconds: 10));
+    await tester.pumpAndSettle();
   });
 
   testWidgets('filters by project and by unread', (tester) async {

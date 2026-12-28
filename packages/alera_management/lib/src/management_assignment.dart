@@ -64,6 +64,8 @@ class ManagementAssignment {
     this.reportMessageId,
     this.canClose = false,
     this.canReopen = false,
+    this.continues,
+    this.followed = false,
     this.approval,
     this.cache,
   });
@@ -113,6 +115,8 @@ class ManagementAssignment {
       reportMessageId: json['reportMessageId'] as String?,
       canClose: json['canClose'] == true,
       canReopen: json['canReopen'] == true,
+      continues: json['continues'] as String?,
+      followed: json['followed'] == true,
       approval: switch (json['approval']) {
         {
           'id': final String id,
@@ -129,6 +133,12 @@ class ManagementAssignment {
   /// When something about it changed last.
   final DateTime? updatedAt;
   final DateTime? reportedAt;
+
+  /// The accepted work this is new progress of.
+  final String? continues;
+
+  /// Whether the Agent was added to the chat, not started from it.
+  final bool followed;
 
   /// The message of the group chat with its last report.
   final String? reportMessageId;

@@ -75,6 +75,7 @@ mod next_message;
 mod prompt_queue;
 mod rooms;
 mod rooms_accept;
+mod rooms_agents;
 mod rooms_approval;
 mod rooms_board;
 mod rooms_changes;
@@ -88,6 +89,8 @@ mod rooms_search;
 mod rooms_kept;
 mod rooms_lead;
 mod rooms_lead_model;
+#[cfg(all(test, windows, feature = "kit-interaction-smoke"))]
+mod rooms_agents_smoke;
 #[cfg(all(test, windows, feature = "kit-interaction-smoke"))]
 mod rooms_lead_smoke;
 mod rooms_outgoing;

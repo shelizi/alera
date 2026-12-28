@@ -4013,5 +4013,115 @@
     "送出前請確認你的答案。",
     "发送前请确认你的答案。",
     "送信する前に回答を確認してください。"
+  ],
+  "Agents in the Chat": [
+    "納入聊天室的 Agent",
+    "纳入聊天室的 Agent",
+    "チャットに参加するエージェント"
+  ],
+  "Not in the Chat": [
+    "尚未納入",
+    "尚未纳入",
+    "未参加"
+  ],
+  "In the Chat": [
+    "已納入",
+    "已纳入",
+    "参加中"
+  ],
+  "Add to Chat": [
+    "納入聊天室",
+    "纳入聊天室",
+    "チャットに追加"
+  ],
+  "Remove from Chat": [
+    "取消納入",
+    "取消纳入",
+    "チャットから外す"
+  ],
+  "Does Not Report to the Chat": [
+    "不會回報到聊天室",
+    "不会回报到聊天室",
+    "チャットに報告しません"
+  ],
+  "An Agent you add tells the chat when it finishes, asks or stops. It stays added when its conversation is resumed.": [
+    "納入的 Agent 做完、提問或停止時，會回報到聊天室。之後重新開啟同一個對話，仍然保持納入。",
+    "纳入的 Agent 做完、提问或停止时，会回报到聊天室。之后重新打开同一个对话，仍然保持纳入。",
+    "追加したエージェントは、完了・質問・停止したときにチャットへ報告します。同じ会話を再開しても追加されたままです。"
+  ],
+  "Status Hooks are off for this Agent. Turn them on in Settings to add it.": [
+    "這個 Agent 的狀態 Hook 已關閉。請先在設定裡開啟，才能納入。",
+    "这个 Agent 的状态 Hook 已关闭。请先在设置里开启，才能纳入。",
+    "このエージェントの状態 Hook はオフです。追加するには設定でオンにしてください。"
+  ],
+  "This Agent reports no status, so it cannot be added.": [
+    "這個 Agent 不會回報狀態，無法納入。",
+    "这个 Agent 不会回报状态，无法纳入。",
+    "このエージェントは状態を報告しないため、追加できません。"
+  ],
+  "The Agents could not be loaded. Try again.": [
+    "無法載入 Agent 清單，請再試一次。",
+    "无法加载 Agent 列表，请再试一次。",
+    "エージェントを読み込めませんでした。もう一度お試しください。"
+  ],
+  "No other Agent is open.": [
+    "沒有其他開啟中的 Agent。",
+    "没有其他打开的 Agent。",
+    "ほかに開いているエージェントはありません。"
+  ],
+  "Tab Closed": [
+    "分頁已關閉",
+    "标签页已关闭",
+    "タブは閉じています"
+  ],
+  "Tells {name}": [
+    "通知 {name}",
+    "通知 {name}",
+    "{name} に通知"
+  ],
+  "Not in the chat yet, added when you send": [
+    "尚未納入，送出時一併納入",
+    "尚未纳入，发送时一并纳入",
+    "未参加・送信時に追加"
+  ],
+  "Add to Chat and Send to: {name}": [
+    "納入聊天室並傳給：{name}",
+    "纳入聊天室并发给：{name}",
+    "チャットに追加して送信：{name}"
+  ],
+  "New Progress After Acceptance": [
+    "驗收後新進度",
+    "验收后又有新进度",
+    "承認後の新しい進捗"
+  ],
+  "The Agent could not be added. It may be closed.": [
+    "無法納入這個 Agent，它可能已經關閉。",
+    "无法纳入这个 Agent，它可能已经关闭。",
+    "エージェントを追加できませんでした。閉じられている可能性があります。"
+  ],
+  "The Agent could not be taken out. Try again.": [
+    "無法取消納入，請再試一次。",
+    "无法取消纳入，请再试一次。",
+    "エージェントを外せませんでした。もう一度お試しください。"
+  ],
+  "This Agent is no longer open.": [
+    "這個 Agent 已經關閉。",
+    "这个 Agent 已经关闭。",
+    "このエージェントはもう開いていません。"
+  ],
+  "20 Agents can be followed at the same time. Stop following one of them first": [
+    "最多同時納入 20 個 Agent，請先取消其中一個。",
+    "最多同时纳入 20 个 Agent，请先取消其中一个。",
+    "同時に追加できるエージェントは 20 件までです。先に 1 件外してください。"
+  ],
+  "The Agent no longer reports to the chat.": [
+    "這個 Agent 不再回報到聊天室。",
+    "这个 Agent 不再回报到聊天室。",
+    "このエージェントはチャットに報告しなくなりました。"
+  ],
+  "The Agent reports to the chat from now on.": [
+    "這個 Agent 從現在起會回報到聊天室。",
+    "这个 Agent 从现在起会回报到聊天室。",
+    "このエージェントは今後チャットに報告します。"
   ]
 }

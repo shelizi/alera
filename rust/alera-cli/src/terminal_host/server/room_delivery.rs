@@ -53,6 +53,12 @@ pub(super) struct RoomCourier {
     pub(super) opening: HashMap<String, ChatDelivery>,
     /// Reopened Agents, and since when each one said that it is there.
     pub(super) reopened: HashMap<String, Option<tokio::time::Instant>>,
+    /// Terminals whose Agent said that it went on with an earlier conversation.
+    pub(super) resumed: std::collections::HashSet<String>,
+    /// What an Agent said in the turn that still runs.
+    pub(super) said: HashMap<String, String>,
+    /// Conversations whose first message was compared with older work.
+    pub(super) read_beginnings: std::collections::HashSet<String>,
     /// Agents that did not name their commands yet, and since when.
     pub(super) unnamed: HashMap<String, tokio::time::Instant>,
     pub(super) warm: super::keep_warm::KeepWarm,

@@ -183,6 +183,7 @@ extension _MobileExistingTabsActions on _MobileExistingTabsScreenState {
                   onTap: () =>
                       Navigator.of(sheetContext).pop('openAgentInWorktree'),
                 ),
+              MobileAgentLinkTile(hostId: hostId, tabId: entry.tab.id),
               ListTile(
                 leading: const Icon(Icons.close),
                 title: const MobileText('Close Tab'),

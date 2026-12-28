@@ -2,7 +2,9 @@
 //! too, so the Bot is told about them and can write to them the same way. They
 //! take no slot and keep no worktree busy, because the user runs them.
 use super::{
-    bot_assignment_models::{BotAssignment, BotAssignmentState, NewBotAssignment},
+    bot_assignment_models::{
+        BotAssignment, BotAssignmentState, NewBotAssignment, USER_ASSIGNMENTS,
+    },
     bot_assignment_store::{excerpt, find, insert},
     bot_requirement_store::add_requirement,
     bot_wake_store::to_column,
@@ -24,8 +26,20 @@ pub struct FollowedTerminal {
     pub tab_id: String,
     pub session_id: String,
     pub session_instance: u64,
-    /// The last answer of an Agent that is idle now.
-    pub finished: Option<Option<String>>,
+    /// The conversation in this Terminal, and the ID the Agent itself gave it.
+    /// With both it is still followed after it was closed and opened again.
+    pub conversation_id: Option<String>,
+    pub native_id: Option<String>,
+    pub activity: FollowedActivity,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum FollowedActivity {
+    Working,
+    /// Idle, with its last answer.
+    Finished(Option<String>),
+    /// It has not said anything in this Terminal yet.
+    Silent,
 }
 
 impl BotAssignment {
@@ -36,7 +50,8 @@ impl BotAssignment {
 
 impl RuntimeStore {
     /// Nothing is posted and nobody is told, because the Bot asked for it in
-    /// its own turn. Following the same Agent again changes nothing.
+    /// its own turn, or the user did. Following the same Agent again changes
+    /// nothing, except that a Bot may take over what the user follows.
     pub async fn follow_agent(
         &self,
         new: NewBotAssignment,
@@ -44,63 +59,95 @@ impl RuntimeStore {
         now: DateTime<Utc>,
     ) -> Result<BotAssignment> {
         let mut tx = self.pool().begin_with("BEGIN IMMEDIATE").await?;
+        let by_user = new.bot_id == USER_ASSIGNMENTS;
         let bots = bots_in(&mut tx).await?;
-        if !bots
-            .bot(&new.bot_id)
-            .is_some_and(|bot| !bot.archived && bot.session_ids.contains(&new.chat_id))
+        if !by_user
+            && !bots
+                .bot(&new.bot_id)
+                .is_some_and(|bot| !bot.archived && bot.session_ids.contains(&new.chat_id))
         {
             bail!("Bot not found");
         }
-        let known: Option<String> = sqlx::query_scalar("SELECT id FROM botAssignments WHERE sessionId=? AND sessionInstance=? AND state IN ('preparing','running','needsInput','reported','stopped','uncertain') ORDER BY createdAt DESC LIMIT 1")
+        // Another conversation in the same Terminal is other work.
+        let known: Option<String> = sqlx::query_scalar("SELECT id FROM botAssignments WHERE sessionId=?1 AND sessionInstance=?2 AND state IN ('preparing','running','needsInput','reported','stopped','uncertain','accepted') AND (conversationId IS NULL OR ?3 IS NULL OR conversationId=?3) ORDER BY createdAt DESC,rowid DESC LIMIT 1")
             .bind(&terminal.session_id).bind(terminal.session_instance as i64)
+            .bind(&terminal.conversation_id)
             .fetch_optional(&mut *tx).await?;
         if let Some(known) = known {
             let known = find(&mut tx, &known)
                 .await?
                 .context("Assignment not found")?;
-            if known.bot_id == new.bot_id {
+            // The user only asks to hear of it, which is so already.
+            if by_user || known.bot_id == new.bot_id {
                 return Ok(known);
+            }
+            if known.bot_id == USER_ASSIGNMENTS && known.is_followed() {
+                sqlx::query("UPDATE botAssignments SET botId=?,chatId=? WHERE id=?")
+                    .bind(&new.bot_id)
+                    .bind(&new.chat_id)
+                    .bind(&known.id)
+                    .execute(&mut *tx)
+                    .await?;
+                let taken = find(&mut tx, &known.id)
+                    .await?
+                    .context("Assignment not found")?;
+                tx.commit().await?;
+                return Ok(taken);
             }
             bail!("Another Bot or the user already gave this Agent its work");
         }
         let count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM botAssignments WHERE botId=? AND profileId=? AND state IN ('running','needsInput','reported')")
             .bind(&new.bot_id).bind(FOLLOWED_AGENT).fetch_one(&mut *tx).await?;
         if count >= MAX_FOLLOWED {
-            bail!("A Bot can follow {MAX_FOLLOWED} Agents. Stop following one of them first");
+            bail!("{MAX_FOLLOWED} Agents can be followed at the same time. Stop following one of them first");
         }
         let new = NewBotAssignment {
             profile_id: FOLLOWED_AGENT.into(),
             ..new
         };
         let id = insert(&mut tx, &new, now).await?.id;
-        let (state, report) = match &terminal.finished {
-            None => (BotAssignmentState::Running, None),
-            Some(report) => (BotAssignmentState::Reported, report.as_deref()),
+        let (state, report) = match &terminal.activity {
+            FollowedActivity::Working => (BotAssignmentState::Running, None),
+            FollowedActivity::Finished(report) => (BotAssignmentState::Reported, report.as_deref()),
+            FollowedActivity::Silent => (BotAssignmentState::Stopped, None),
         };
         let (report, truncated) = excerpt(report.unwrap_or_default());
-        sqlx::query("UPDATE botAssignments SET tabId=?,sessionId=?,sessionInstance=?,state=?,report=?,reportTruncated=? WHERE id=?")
+        sqlx::query("UPDATE botAssignments SET tabId=?,sessionId=?,sessionInstance=?,conversationId=?,state=?,report=?,reportTruncated=? WHERE id=?")
             .bind(&terminal.tab_id).bind(&terminal.session_id)
-            .bind(terminal.session_instance as i64).bind(to_column(state)?)
+            .bind(terminal.session_instance as i64).bind(&terminal.conversation_id)
+            .bind(to_column(state)?)
             .bind(Some(report).filter(|text| !text.is_empty())).bind(truncated).bind(&id)
             .execute(&mut *tx).await?;
+        if let Some(native) = &terminal.native_id {
+            sqlx::query("INSERT INTO assignmentConversations(assignmentId,nativeId) VALUES(?,?)")
+                .bind(&id)
+                .bind(native)
+                .execute(&mut *tx)
+                .await?;
+        }
         let stored = find(&mut tx, &id).await?.context("Assignment not found")?;
         tx.commit().await?;
         Ok(stored)
     }
 
     /// The Agent itself goes on. What was posted about it stays.
-    pub async fn unfollow_agent(&self, bot: &str, id: &str) -> Result<bool> {
+    /// `bot` is None for the user, who may end what any Bot follows.
+    pub async fn unfollow_agent(&self, bot: Option<&str>, id: &str) -> Result<bool> {
         let mut tx = self.pool().begin_with("BEGIN IMMEDIATE").await?;
-        let removed =
-            sqlx::query("DELETE FROM botAssignments WHERE id=? AND botId=? AND profileId=?")
+        // What was accepted before goes too, or the next turn would be told.
+        let gone: Vec<String> = sqlx::query_scalar("WITH RECURSIVE earlier(id) AS (SELECT id FROM botAssignments WHERE id=?1 AND profileId=?3 AND (?2 IS NULL OR botId=?2) UNION SELECT previousId FROM assignmentContinuations JOIN earlier ON assignmentId=earlier.id) SELECT id FROM earlier")
+            .bind(id)
+            .bind(bot)
+            .bind(FOLLOWED_AGENT)
+            .fetch_all(&mut *tx)
+            .await?;
+        let removed = !gone.is_empty();
+        for id in &gone {
+            sqlx::query("DELETE FROM botAssignments WHERE id=? AND profileId=?")
                 .bind(id)
-                .bind(bot)
                 .bind(FOLLOWED_AGENT)
                 .execute(&mut *tx)
-                .await?
-                .rows_affected()
-                == 1;
-        if removed {
+                .await?;
             sqlx::query(
                 "UPDATE roomQuestions SET closedAt=? WHERE assignmentId=? AND closedAt IS NULL",
             )

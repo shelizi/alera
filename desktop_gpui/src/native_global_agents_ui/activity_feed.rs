@@ -6,7 +6,9 @@ use alera_gpui_desktop::{
         mark_batches, mark_payload, project_agent_feed, AgentActivityMark, AgentActivityStore,
         AgentFeedGroup, AgentFeedRow, AgentTurn,
     },
+    management_room_agents::RoomAgentLink,
     management_runtime_bridge::ManagementRelay,
+    native_i18n::management_tr,
 };
 use std::rc::Rc;
 
@@ -46,6 +48,7 @@ pub(crate) struct AgentActivityUi {
     project: String,
     unread_only: bool,
     lane: std::cell::RefCell<MeasuredLane<FeedKey, ()>>,
+    pub(crate) rooms: crate::native_room_agents_ui::RoomAgentsUi,
 }
 
 impl AgentActivityUi {
@@ -59,6 +62,7 @@ impl AgentActivityUi {
             project: String::new(),
             unread_only: false,
             lane: std::cell::RefCell::new(MeasuredLane::new()),
+            rooms: crate::native_room_agents_ui::RoomAgentsUi::new(),
         }
     }
 
@@ -71,7 +75,9 @@ impl AgentActivityUi {
     }
 
     pub(crate) fn refresh_soon(&mut self) {
-        self.next_poll = self.next_poll.min(Instant::now() + AFTER_STATUS_CHANGE);
+        let soon = Instant::now() + AFTER_STATUS_CHANGE;
+        self.next_poll = self.next_poll.min(soon);
+        self.rooms.next_poll = self.rooms.next_poll.min(soon);
     }
 }
 
@@ -80,7 +86,10 @@ impl Workbench {
         cx.spawn(async move |owner, cx| loop {
             cx.background_executor().timer(Duration::from_secs(1)).await;
             if owner
-                .update(cx, |view, cx| view.poll_agent_activity(cx))
+                .update(cx, |view, cx| {
+                    view.poll_agent_activity(cx);
+                    view.poll_room_agents(cx);
+                })
                 .is_err()
             {
                 break;
@@ -89,7 +98,7 @@ impl Workbench {
         .detach();
     }
 
-    fn agent_activity_relay(&mut self) -> Option<ManagementRelay> {
+    pub(crate) fn agent_activity_relay(&mut self) -> Option<ManagementRelay> {
         let bridge = self.runtime_bridge.as_ref()?;
         if !self
             .agent_activity
@@ -352,7 +361,10 @@ impl Workbench {
         &mut Context<gpui_kit::component::menu::PopupMenu>,
     ) -> gpui_kit::component::menu::PopupMenu
            + 'static {
-        move |menu, _, _| {
+        move |menu, _, cx| {
+            let chat = owner.upgrade().and_then(|view| {
+                view.read(cx).tab_agent_item(&row.tab_id, owner.clone())
+            });
             let item = |label: &str, mark: AgentActivityMark, turn: Option<AgentTurn>| {
                 let owner = owner.clone();
                 PopupMenuItem::new(tr(locale, label))
@@ -370,6 +382,7 @@ impl Workbench {
                 item("Mark as Unread", AgentActivityMark::Unread, row.turn())
             })
             .item(item("Clear", AgentActivityMark::Clear, row.clearable()))
+            .when_some(chat, |menu, chat| menu.item(chat))
         }
     }
 }
@@ -539,7 +552,7 @@ pub(super) fn feed(
         let items = Rc::new(items);
         gpui::list(
             state,
-            cx.processor(move |_, index: usize, _, cx| match items.get(index) {
+            cx.processor(move |view, index: usize, _, cx| match items.get(index) {
                 Some(FeedItem::Group(group, count)) => div()
                     .pt_3()
                     .pb_1()
@@ -548,7 +561,11 @@ pub(super) fn feed(
                     .text_color(rgb(MUTED))
                     .child(format!("{} ({count})", tr(locale, group.label())))
                     .into_any_element(),
-                Some(FeedItem::Row(row)) => feed_row(row, locale, cx),
+                Some(FeedItem::Row(row)) => {
+                    let agent = view.agent_activity.rooms.of(&row.tab_id);
+                    let in_chat = agent.is_some_and(|agent| agent.link == RoomAgentLink::Followed);
+                    feed_row(row, in_chat, locale, cx)
+                }
                 None => div().into_any_element(),
             }),
         )
@@ -570,7 +587,12 @@ pub(super) fn feed(
         .into_any_element()
 }
 
-fn feed_row(row: &AgentFeedRow, locale: UiLocale, cx: &mut Context<Workbench>) -> gpui::AnyElement {
+fn feed_row(
+    row: &AgentFeedRow,
+    in_chat: bool,
+    locale: UiLocale,
+    cx: &mut Context<Workbench>,
+) -> gpui::AnyElement {
     let wants = row.wants_attention();
     let dot = match row.group {
         AgentFeedGroup::NeedsYou => AGENT_WAITING,
@@ -636,6 +658,10 @@ fn feed_row(row: &AgentFeedRow, locale: UiLocale, cx: &mut Context<Workbench>) -
                                         .child(row.title.clone()),
                                 )
                                 .when(row.assigned, |line| line.child(tag("Assigned")))
+                                .when(in_chat, |line| {
+                                    let label = management_tr(locale, "In the Chat");
+                                    line.child(native_components::status_tag(label, ELEVATED, MUTED))
+                                })
                                 .when(row.interrupted, |line| line.child(tag("Interrupted"))),
                         )
                         .child(

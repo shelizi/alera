@@ -132,7 +132,9 @@ class ManagementRoomEntry extends StatelessWidget {
         ? worker?.state
         : null) {
       ManagementAssignmentState.reported => (
-        'Reported, Not Checked',
+        worker?.continues == null
+            ? 'Reported, Not Checked'
+            : 'New Progress After Acceptance',
         ManagementAssignmentState.reported,
       ),
       ManagementAssignmentState.accepted => (

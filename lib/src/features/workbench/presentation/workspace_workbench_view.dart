@@ -23,6 +23,8 @@ import 'package:alera/src/features/agent_status/domain/agent_status.dart';
 import 'package:alera/src/features/agent_status/presentation/agent_identity_icon.dart';
 import 'package:alera/src/features/workbench/presentation/widgets/agent_session_presentation.dart';
 import 'package:alera/src/design_system/feedback/alera_status_dot.dart';
+import 'package:alera/src/features/management_agent/application/management_open_agents.dart';
+import 'package:alera/src/features/management_agent/presentation/management_agent_link.dart';
 import 'package:alera/src/features/projects/domain/project.dart';
 import 'package:alera/src/features/workbench/application/workbench_tab_acknowledgements.dart';
 import 'package:alera/src/features/workbench/application/detached_tab_window_service.dart';

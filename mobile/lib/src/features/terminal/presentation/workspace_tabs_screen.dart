@@ -5,6 +5,7 @@ import 'dart:async';
 import 'dart:math';
 
 import 'package:alera_mobile/src/design_system/layout/workspace_panel_scope.dart';
+import 'package:alera_mobile/src/features/management_agent/presentation/mobile_agent_link.dart';
 import 'package:alera_mobile/src/features/management_agent/presentation/mobile_management_entrance.dart';
 import 'package:alera_mobile/src/features/management_agent/presentation/mobile_worker_route.dart';
 import 'package:alera_mobile/src/features/quotas/presentation/agent_quotas_panel.dart';
@@ -316,58 +317,63 @@ class _WorkspaceTabsScreenState extends ConsumerState<WorkspaceTabsScreen>
       hostId: scope.$1,
       tabId: tab.id,
       active: active,
-      child: TerminalTabView(
-        key: ValueKey((scope, tab.id)),
+      child: MobileAgentLinkNotice(
         hostId: scope.$1,
-        workspaceId: tab.workspaceId,
         tabId: tab.id,
-        expectedSessionId: tab.terminalSessionId,
         active: active,
-        deferAttachment: deferAttachment,
-        chatEntrance: _chatEntrance,
-        onSwipeTab: onSwipe,
-        replayCache: _replayCache,
-        replayCacheKey: _cacheKey(tab.id),
-        onEvictWarm: () {
-          if (!_sameScope(scope, epoch) ||
-              _selectedTabId == tab.id ||
-              !_warmTabs.containsKey(tab.id)) {
-            return;
-          }
-          setState(() => _warmTabs.remove(tab.id));
-        },
-        initialDraft: client == null
-            ? null
-            : _visits.draftFor(scope, tab, client),
-        draftModel: _drafts.putIfAbsent(
-          tab.id,
-          () => TerminalComposeDraft(
-            client == null ? null : _visits.draftFor(scope, tab, client),
+        child: TerminalTabView(
+          key: ValueKey((scope, tab.id)),
+          hostId: scope.$1,
+          workspaceId: tab.workspaceId,
+          tabId: tab.id,
+          expectedSessionId: tab.terminalSessionId,
+          active: active,
+          deferAttachment: deferAttachment,
+          chatEntrance: _chatEntrance,
+          onSwipeTab: onSwipe,
+          replayCache: _replayCache,
+          replayCacheKey: _cacheKey(tab.id),
+          onEvictWarm: () {
+            if (!_sameScope(scope, epoch) ||
+                _selectedTabId == tab.id ||
+                !_warmTabs.containsKey(tab.id)) {
+              return;
+            }
+            setState(() => _warmTabs.remove(tab.id));
+          },
+          initialDraft: client == null
+              ? null
+              : _visits.draftFor(scope, tab, client),
+          draftModel: _drafts.putIfAbsent(
+            tab.id,
+            () => TerminalComposeDraft(
+              client == null ? null : _visits.draftFor(scope, tab, client),
+            ),
           ),
+          onDraftChanged: (draft) {
+            if (!_sameScope(scope, epoch)) return;
+            final current = ref.read(terminalClientProvider(scope.$1));
+            final confirmed = ref.read(tabsProvider);
+            if (current is! AsyncData ||
+                current.isLoading ||
+                confirmed is! AsyncData ||
+                confirmed.isLoading) {
+              return;
+            }
+            final source = current.value;
+            if (source == null ||
+                !confirmed.requireValue.any(
+                  (item) =>
+                      item.workspaceId == scope.$2 &&
+                      item.isTerminal &&
+                      item.id == tab.id &&
+                      item.terminalSessionId == tab.terminalSessionId,
+                )) {
+              return;
+            }
+            _visits.rememberDraft(scope, tab, source, draft);
+          },
         ),
-        onDraftChanged: (draft) {
-          if (!_sameScope(scope, epoch)) return;
-          final current = ref.read(terminalClientProvider(scope.$1));
-          final confirmed = ref.read(tabsProvider);
-          if (current is! AsyncData ||
-              current.isLoading ||
-              confirmed is! AsyncData ||
-              confirmed.isLoading) {
-            return;
-          }
-          final source = current.value;
-          if (source == null ||
-              !confirmed.requireValue.any(
-                (item) =>
-                    item.workspaceId == scope.$2 &&
-                    item.isTerminal &&
-                    item.id == tab.id &&
-                    item.terminalSessionId == tab.terminalSessionId,
-              )) {
-            return;
-          }
-          _visits.rememberDraft(scope, tab, source, draft);
-        },
       ),
     );
   }
@@ -1000,6 +1006,8 @@ class _WorkspaceTabsScreenState extends ConsumerState<WorkspaceTabsScreen>
                     enabled: tab.payload['agentTitleStatus'] != 'generating',
                     onTap: () => Navigator.of(context).pop('generateTitle'),
                   ),
+                if (tab.isTerminal)
+                  MobileAgentLinkTile(hostId: widget.hostId, tabId: tab.id),
                 ListTile(
                   leading: const Icon(Icons.close),
                   title: const MobileText('Close Tab'),

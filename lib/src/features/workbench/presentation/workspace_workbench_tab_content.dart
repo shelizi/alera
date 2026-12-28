@@ -48,7 +48,12 @@ class const _WorkspaceTabContent({
               (sessionId) => sessionId == tab.terminalSessionId,
             ),
           );
-          return borrowed ? const SizedBox.expand() : _buildTerminal();
+          return borrowed
+              ? const SizedBox.expand()
+              : ManagementAgentLinkNotice(
+                  tabId: tab.id,
+                  child: _buildTerminal(),
+                );
         },
       ),
       WorkspaceTabKind.editor => _WorkspaceFileTabContent(

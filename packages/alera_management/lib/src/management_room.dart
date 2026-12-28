@@ -2,6 +2,7 @@ import 'management_agent_client.dart';
 import 'management_assignment.dart';
 import 'management_cache.dart';
 import 'management_lead_approval.dart';
+import 'management_room_agent.dart';
 import 'management_room_updates.dart';
 
 enum ManagementRoomAuthor { user, bot, worker }
@@ -326,6 +327,7 @@ class ManagementRoomOutgoing {
     this.replyTo,
     this.quote,
     this.startIn,
+    this.join,
     this.attachments = const [],
     required this.sentAt,
   });
@@ -335,9 +337,12 @@ class ManagementRoomOutgoing {
   final String text;
   final String projectId;
   final String? workspaceId;
-  final ManagementRoomTarget? target;
+  ManagementRoomTarget? target;
   final String? replyTo;
   final ({String author, String text})? quote;
+
+  /// The Agent that is added to the chat first. It is the [target] then.
+  ManagementRoomAgent? join;
 
   /// Where a new Agent of the profile [target] starts with this message.
   final String? startIn;

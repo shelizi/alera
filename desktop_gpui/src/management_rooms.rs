@@ -1,4 +1,5 @@
 //! The group chat, as the Host reports it. A project only filters it.
+use crate::management_room_agents::RoomAgent;
 use crate::management_cache::{Cache, KeepWarm};
 use crate::management_bot_work::{Assignment, AssignmentState};
 use crate::management_center::{ManagementAttachment, ManagementFileChange};
@@ -653,8 +654,10 @@ impl RoomPage {
         }
         let worker = message.assignment_id.as_ref();
         let worker = worker.filter(|_| self.is_last_report(message));
-        match worker.and_then(|id| self.workers.get(id)).map(|worker| worker.state) {
-            Some(state @ (State::Reported | State::Accepted)) => Some((state.label(), Some(state))),
+        match worker.and_then(|id| self.workers.get(id)) {
+            Some(worker) if matches!(worker.state, State::Reported | State::Accepted) => {
+                Some((worker.label(), Some(worker.state)))
+            }
             _ => Some(("Reported", None)),
         }
     }
@@ -688,6 +691,8 @@ pub struct RoomDraft {
     pub target: Option<RoomTarget>,
     /// The target is an Agent profile that starts in this worktree.
     pub start_in: Option<String>,
+    /// The target is an Agent that is added to the chat before it is told.
+    pub join: Option<RoomAgent>,
     pub attachments: Vec<ManagementAttachment>,
     /// Asks the Host to wait a moment before it leaves.
     pub undo: bool,

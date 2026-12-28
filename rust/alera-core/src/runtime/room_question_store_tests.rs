@@ -48,7 +48,9 @@ fn follow(bot: u32, n: u32) -> (NewBotAssignment, FollowedTerminal) {
         tab_id: format!("tab-{n}"),
         session_id: format!("own-{n}"),
         session_instance: 1,
-        finished: None,
+        conversation_id: None,
+        native_id: None,
+        activity: FollowedActivity::Working,
     };
     (new, terminal)
 }
@@ -134,9 +136,9 @@ async fn followed_agents_take_no_slot_and_have_one_bot() {
         .await
         .unwrap();
 
-    assert!(!store.unfollow_agent(&id(2), &id(1001)).await.unwrap());
-    assert!(!store.unfollow_agent(&id(1), &id(2001)).await.unwrap());
-    assert!(store.unfollow_agent(&id(1), &id(1001)).await.unwrap());
+    assert!(!store.unfollow_agent(Some(&id(2)), &id(1001)).await.unwrap());
+    assert!(!store.unfollow_agent(Some(&id(1)), &id(2001)).await.unwrap());
+    assert!(store.unfollow_agent(Some(&id(1)), &id(1001)).await.unwrap());
 }
 
 #[tokio::test]

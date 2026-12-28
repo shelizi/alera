@@ -141,6 +141,8 @@ extension _CrossProjectTabsActions on _CrossProjectTabsScreenState {
                     onTap: () =>
                         Navigator.of(sheetContext).pop('generateTitle'),
                   ),
+                if (tab.isTerminal)
+                  MobileAgentLinkTile(hostId: hostId, tabId: tab.id),
                 ListTile(
                   leading: const Icon(Icons.folder_outlined),
                   title: const MobileText('Open Workspace'),
