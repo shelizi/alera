@@ -27,6 +27,7 @@ final class RelayRuntimeGateway {
     bool ignoreStatusOnFirstConnection = false,
     List<String> runtimeCapabilities = const [],
     Map<String, Object?>? Function(String, Map<String, Object?>)? onRequest,
+    bool keepsOnlyNewest = false,
   }) async {
     final identity = await RelayIdentityKeyPair.generate();
     final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
@@ -36,6 +37,12 @@ final class RelayRuntimeGateway {
         request,
         protocolSelector: (_) => relayControlProtocol,
       );
+      if (keepsOnlyNewest) {
+        // The real relay does this for two connections of one phone.
+        for (final older in gateway._sockets) {
+          unawaited(older.close(4001));
+        }
+      }
       gateway._sockets.add(socket);
       gateway._served.add(gateway._serve(socket, gateway._sockets.length));
     });

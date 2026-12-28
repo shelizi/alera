@@ -10,6 +10,7 @@ import 'package:alera_mobile/src/features/hosts/application/host_providers.dart'
 import 'package:alera_mobile/src/features/hosts/application/paired_hosts_controller.dart';
 import 'package:alera_mobile/src/features/hosts/domain/paired_host_profile.dart';
 import 'package:alera_mobile/src/features/runtime/application/host_connection_controller.dart';
+import 'package:alera_mobile/src/features/runtime/domain/host_reachability.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -119,6 +120,69 @@ void main() {
         () => _isReady(container, anything),
         within: const Duration(seconds: 2),
       );
+    });
+  });
+
+  group('A connection replaced by a newer one of the same phone', () {
+    test('stays away until someone returns to it or retries', () async {
+      final relayGateway = await RelayRuntimeGateway.start(
+        keepsOnlyNewest: true,
+      );
+      addTearDown(relayGateway.dispose);
+      final endpoint = 'ws://127.0.0.1:${await _unusedPort()}';
+      final lifecycle = ControlledAppLifecycle(AppLifecycleState.resumed);
+      final older = await _container(
+        endpoint,
+        relay: RelayCloudFixture(relayGateway),
+        lifecycle: lifecycle,
+      );
+      await older.read(_provider.future);
+      final newer = await _container(
+        endpoint,
+        relay: RelayCloudFixture(relayGateway),
+      );
+      await newer.read(_provider.future);
+      await _until(
+        () => older.read(_provider).error is RuntimeConnectionReplaced,
+      );
+      // Longer than the first two delays after a refusal.
+      await Future<void>.delayed(const Duration(seconds: 8));
+      expect(relayGateway.sockets, hasLength(2));
+      expect(_isReady(newer, anything), isTrue);
+
+      lifecycle.setLifecycleState(AppLifecycleState.paused);
+      lifecycle.setLifecycleState(AppLifecycleState.resumed);
+      await _until(() => _isReady(older, anything));
+      await _until(
+        () => newer.read(_provider).error is RuntimeConnectionReplaced,
+      );
+
+      await newer.read(_provider.notifier).reconnectNow();
+      expect(_isReady(newer, anything), isTrue);
+      expect(relayGateway.sockets, hasLength(4));
+    });
+
+    test('is not tried again when that happens while opening', () async {
+      late final RelayRuntimeGateway relayGateway;
+      relayGateway = await RelayRuntimeGateway.start(
+        onRequest: (type, _) {
+          if (type == 'mobile.hello') {
+            unawaited(relayGateway.sockets.last.close(4001));
+          }
+          return null;
+        },
+      );
+      addTearDown(relayGateway.dispose);
+      final container = await _container(
+        'ws://127.0.0.1:${await _unusedPort()}',
+        relay: RelayCloudFixture(relayGateway),
+      );
+      await expectLater(
+        container.read(_provider.future),
+        throwsA(isA<RuntimeConnectionReplaced>()),
+      );
+      await Future<void>.delayed(const Duration(seconds: 6));
+      expect(relayGateway.sockets, hasLength(1));
     });
   });
 

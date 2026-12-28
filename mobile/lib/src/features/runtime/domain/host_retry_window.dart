@@ -28,6 +28,11 @@ final class HostRetryWindow {
 
   void failed(Object failure, {bool immediate = false}) {
     error = failure;
+    if (failure is RuntimeConnectionReplaced) {
+      // Nothing to wait for: only a person decides which connection stays.
+      _retryAt = null;
+      return;
+    }
     final now = _elapsed();
     _retryAt = now + hostRetryDelay(_index, failure, immediate: immediate);
     if (_index < 5) _index++;

@@ -69,7 +69,6 @@ void main() {
       StateError('revoked'),
       const FormatException('version'),
       const AleraCloudException('cloud', statusCode: 403),
-      const RuntimeConnectionReplaced(),
     ]) {
       for (final (attempt, cap) in [5, 10, 20, 40, 60, 60, 60].indexed) {
         final delay = hostRetryDelay(attempt, refusal, immediate: true);

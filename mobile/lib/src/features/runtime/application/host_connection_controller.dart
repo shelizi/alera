@@ -282,6 +282,7 @@ class HostConnectionController extends _$HostConnectionController {
     // This Host had accepted the phone, so why the connection ended says
     // nothing about the next one. A real refusal shows when it is opened.
     // Only a newer connection of this phone must not be fought over.
+    // Coming back to the app or pressing Retry takes it over.
     final failure =
         isRetryableHostFailure(error) || error is RuntimeConnectionReplaced
         ? error
@@ -504,6 +505,10 @@ class HostConnectionController extends _$HostConnectionController {
     _retryTimer?.cancel();
     _retryTimer = null;
     _refusal = isRetryableHostFailure(error) ? null : hostFailureCause(error);
+    if (error is RuntimeConnectionReplaced) {
+      _health(HostConnectionHealth(phase: 'blocked', error: _refusal));
+      return;
+    }
     _armRetryTimer();
   }
 
@@ -512,7 +517,7 @@ class HostConnectionController extends _$HostConnectionController {
       return;
     }
     final error = _retryWindow.error;
-    if (error == null) return;
+    if (error == null || error is RuntimeConnectionReplaced) return;
     _retryTimer?.cancel();
     final delay = _retryWindow.remaining;
     _health(
