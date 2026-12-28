@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:alera_management/alera_management.dart';
@@ -151,5 +152,65 @@ void main() {
       );
       await close(tester);
     }
+  });
+
+  testWidgets('files named in the words are shown below them on a phone', (
+    tester,
+  ) async {
+    final rooms = room();
+    // One transparent pixel.
+    const pixel =
+        'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==';
+    final asked = <ManagementJson>[];
+    rooms.host.answers['attachmentContent'] = (request) {
+      asked.add(request);
+      final data = request['ref'] == 'shot'
+          ? pixel
+          : base64Encode(utf8.encode('all is well'));
+      return {'size': base64Decode(data).length, 'data': data, 'next': null};
+    };
+    rooms.say(
+      r'See C:\work\shot.png, C:\work\log.txt and C:\gone.png',
+      more: {
+        'author': 'bot',
+        'authorId': bot,
+        'authorName': 'Lead',
+        'namedFiles': [
+          {'name': 'shot.png', 'image': true, 'ref': 'shot'},
+          {'name': 'log.txt', 'image': false, 'ref': 'log'},
+        ],
+      },
+    );
+    rooms.host.memory.selectedRoom = '';
+    await tester.pumpWidget(rooms.panel(expanded: false, phone: true));
+    await settle(tester);
+    // The words stay, and a file that is gone is only words.
+    expect(find.textContaining('gone.png', findRichText: true), findsOneWidget);
+    expect(find.text('gone.png'), findsNothing);
+    expect(find.bySemanticsLabel('shot.png'), findsOneWidget);
+    expect(asked.single, containsPair('messageId', 'message-1'));
+    await tester.tap(find.text('log.txt'));
+    await settle(tester);
+    expect(find.textContaining('all is well'), findsOneWidget);
+    await close(tester);
+  });
+
+  test('a file that was sent and is named is shown once', () {
+    final message = ManagementRoomMessage.fromJson({
+      'sequence': 1,
+      'id': 'one',
+      'projectId': '',
+      'author': 'bot',
+      'authorName': 'Lead',
+      'text': '/work/a.png and /work/b.png',
+      'attachments': [
+        {'name': 'a.png', 'path': '/work/a.png', 'image': true},
+      ],
+      'namedFiles': [
+        {'name': 'a.png', 'path': '/work/a.png', 'image': true},
+        {'name': 'b.png', 'path': '/work/b.png', 'image': true},
+      ],
+    })!;
+    expect(message.files.map((file) => file.name), ['a.png', 'b.png']);
   });
 }

@@ -16,13 +16,15 @@ use crate::agent_session_history_scan::{
 };
 use crate::agent_status::AgentHookEvent;
 
-fn verified_latest_report(
+use super::agent_history_transcript::Message;
+
+fn verified_latest_message(
     provider: &str,
     native: &str,
     claimed_path: &Path,
     roots: &[ProviderHistoryRoot],
     workspace: &RegisteredHistoryWorkspace,
-) -> Option<String> {
+) -> Option<Message> {
     if !matches!(provider, "claude" | "codex")
         || Uuid::parse_str(native).ok()?.to_string() != native
         || !claimed_path.is_absolute()
@@ -62,11 +64,13 @@ fn verified_latest_report(
     }) {
         return None;
     }
-    // A newer user message without an assistant reply is not a report.
     super::agent_history_transcript::read_latest_visible_message(&canonical, provider, native)
         .ok()?
-        .filter(|message| message.role == "assistant")
-        .map(|message| message.text)
+}
+
+/// A newer user message without an assistant reply is not a report.
+fn words_of_agent(message: Message) -> Option<String> {
+    (message.role == "assistant").then_some(message.text)
 }
 
 /// Only called when a native completed-turn Hook did not provide fresh text.
@@ -93,6 +97,14 @@ pub(super) async fn completed_hook_report(
 
 /// The last thing the Agent of a Hook said, also in the middle of a turn.
 pub(super) async fn latest_words(store: &RuntimeStore, event: &AgentHookEvent) -> Option<String> {
+    latest_message(store, event).await.and_then(words_of_agent)
+}
+
+/// The last message of either side in the conversation of a Hook.
+pub(super) async fn latest_message(
+    store: &RuntimeStore,
+    event: &AgentHookEvent,
+) -> Option<Message> {
     if !matches!(event.agent_type.as_str(), "claude" | "codex") {
         return None;
     }
@@ -127,7 +139,7 @@ pub(super) async fn latest_words(store: &RuntimeStore, event: &AgentHookEvent) -
     let native = native.to_owned();
     let path = PathBuf::from(path);
     tokio::task::spawn_blocking(move || {
-        verified_latest_report(&provider, &native, &path, &roots, &known)
+        verified_latest_message(&provider, &native, &path, &roots, &known)
     })
     .await
     .ok()
@@ -138,6 +150,16 @@ pub(super) async fn latest_words(store: &RuntimeStore, event: &AgentHookEvent) -
 mod tests {
     use super::*;
     use serde_json::json;
+
+    fn verified_latest_report(
+        provider: &str,
+        native: &str,
+        path: &Path,
+        roots: &[ProviderHistoryRoot],
+        workspace: &RegisteredHistoryWorkspace,
+    ) -> Option<String> {
+        verified_latest_message(provider, native, path, roots, workspace).and_then(words_of_agent)
+    }
 
     #[test]
     fn registered_codex_native_answer_filters_tool_output_and_foreign_paths() {

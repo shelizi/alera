@@ -45,9 +45,17 @@ impl NativeManagementPanel {
         cx: &mut Context<Self>,
     ) {
         self.rooms.closing = None;
+        self.rooms.left_behind = None;
         let request = json!({"assignmentId":id,"confirmed":confirmed});
         let (id, name) = (id.to_owned(), name.to_owned());
         let done = move |panel: &mut Self, answer: Option<Value>, _: &mut Context<Self>| {
+            let changes = answer.as_ref().and_then(|answer| answer.get("changes"));
+            let changes = changes.map(Value::as_u64);
+            if answer.as_ref().is_some_and(|answer| answer["closed"] == true) {
+                panel.rooms.left_behind =
+                    changes.filter(|left| *left != Some(0)).map(|left| (name, left));
+                return;
+            }
             let answer = answer.filter(|answer| answer["closed"] == false);
             panel.rooms.closing = answer.map(|answer| RoomClosing {
                 id,
@@ -113,6 +121,36 @@ impl NativeManagementPanel {
     }
 
     /// Asks before work ends or changes are left behind.
+    /// Closing never touches the files, so this only tells about them.
+    pub(super) fn left_behind(&self, cx: &mut Context<Self>) -> Option<gpui::Div> {
+        let (name, changes) = self.rooms.left_behind.as_ref()?;
+        let text = match changes {
+            Some(count) => self.tf(
+                "{name} was closed. Files with uncommitted changes in its worktree: {count}. They stay as they are.",
+                &[("name", name), ("count", &count.to_string())],
+            ),
+            None => self.tf(
+                "{name} was closed. Git could not tell whether its worktree has uncommitted changes.",
+                &[("name", name)],
+            ),
+        };
+        let close = action("room-left-behind-close", self.t("Close"), true).xsmall();
+        Some(
+            div()
+                .px_3()
+                .py_1()
+                .flex()
+                .items_center()
+                .gap_2()
+                .text_xs()
+                .child(div().flex_1().min_w_0().child(text))
+                .child(close.on_click(cx.listener(|panel, _, _, cx| {
+                    panel.rooms.left_behind = None;
+                    cx.notify();
+                }))),
+        )
+    }
+
     pub(super) fn closing_question(&self, cx: &mut Context<Self>) -> Option<gpui::Div> {
         let closing = self.rooms.closing.clone()?;
         let line = |text: String| div().text_xs().text_color(rgb(MUTED)).child(text);

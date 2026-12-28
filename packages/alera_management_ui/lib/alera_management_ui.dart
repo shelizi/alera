@@ -17,6 +17,8 @@ import 'src/management_composer_editor.dart';
 import 'src/management_available_agents.dart';
 import 'src/management_changed_files.dart';
 import 'src/management_chat_find.dart';
+import 'src/management_chat_name.dart';
+export 'src/management_chat_name.dart';
 import 'src/management_chat_platform.dart';
 import 'src/management_file_access.dart';
 import 'src/management_empty_chat.dart';
@@ -25,6 +27,8 @@ import 'src/management_message_rows.dart';
 import 'src/management_next_message.dart';
 import 'src/management_permission_card.dart';
 import 'src/management_picture_paste.dart';
+import 'src/management_host_reason.dart';
+import 'src/management_native_problem.dart';
 import 'src/management_queue_cards.dart';
 import 'src/management_room_entrance.dart';
 import 'src/management_recall.dart';
@@ -51,6 +55,7 @@ export 'src/management_composer_editor.dart'
         ManagementRoomPlace;
 export 'src/management_empty_chat.dart' show ManagementChatIdentity;
 export 'src/management_picture_paste.dart' show managementPicture;
+export 'src/management_lead_starter.dart';
 export 'src/management_room_view.dart';
 export 'src/management_rooms_controller.dart';
 export 'src/management_suggestions.dart' show ManagementSuggestion;
@@ -682,11 +687,15 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
   ManagementScope? get _scope => _sessionId == null || _generation == null
       ? null
       : ManagementScope(_sessionId!, _generation!);
-  ManagementJson? get _record {
-    if (_view['record'] is Map) return managementJson(_view['record']);
+  ManagementJson? get _record => switch (_recordRow) {
+    final row? => managementJson(row['record']),
+    null => null,
+  };
+
+  ManagementJson? get _recordRow {
+    if (_view['record'] is Map) return _view;
     for (final row in _sessions) {
-      final record = managementJson(row['record']);
-      if (record['id'] == _sessionId) return record;
+      if (managementJson(row['record'])['id'] == _sessionId) return row;
     }
     return null;
   }
@@ -1293,10 +1302,7 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
       final row = _sessions
           .where((row) => managementJson(row['record'])['id'] == id)
           .firstOrNull;
-      return choose(
-        id,
-        row == null ? '' : _displayTitle(managementJson(row['record'])),
-      );
+      return choose(id, row == null ? '' : managementChatName(context, row));
     }
     if (_single && id != widget.onlySessionId) return;
     if (id != null && widget.sessionsElsewhere.contains(id)) {
@@ -1440,17 +1446,20 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
         p['probe'] is Map && managementJson(p['probe'])['status'] == 'checking',
   );
 
+  bool get _hasUnansweredProgram =>
+      _providers.any(ManagementNativeProblem.passing);
+
   void _scheduleProbePoll() {
     _probeTimer?.cancel();
     if (!mounted ||
         !_settings ||
         _mobile ||
         !_canControl ||
-        !_hasCheckingProbe ||
+        !(_hasCheckingProbe || _hasUnansweredProgram) ||
         _probePolls >= 30)
       return;
     _probeTimer = Timer(
-      const Duration(seconds: 2),
+      Duration(seconds: _hasCheckingProbe ? 2 : 10),
       () => unawaited(_pollProbe()),
     );
   }
@@ -1486,7 +1495,11 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
   }
 
   Future<void> _pollProbe() async {
-    if (!mounted || !_settings || _mobile || !_canControl || !_hasCheckingProbe)
+    if (!mounted ||
+        !_settings ||
+        _mobile ||
+        !_canControl ||
+        !(_hasCheckingProbe || _hasUnansweredProgram))
       return;
     if (_busy || _refreshing || _loadingOlder || _probePolling) {
       _scheduleProbePoll();
@@ -2169,6 +2182,7 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
       _submitMessage(id, message);
     } else {
       setState(() => queue.add(message));
+      unawaited(_handOver(id));
     }
   }
 
@@ -2222,8 +2236,49 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
     return true;
   }
 
+  bool _handingOver = false;
+
+  /// Gives a working Agent what waits here, when it takes that. It decides
+  /// itself when it reads a message.
+  Future<void> _handOver(String id) async {
+    if (_handingOver) return;
+    _handingOver = true;
+    final epoch = _selectionEpoch;
+    final queue = _memory.queue(id);
+    try {
+      while (_isCurrent(id, epoch) &&
+          _canControl &&
+          _phase == 'running' &&
+          _status['takesMore'] == true) {
+        final scope = _scope;
+        final message = scope == null ? null : queue.takeForNow();
+        if (message == null) return;
+        try {
+          final files = [
+            for (final file in message.attachments)
+              file.ready
+                  ? file
+                  : await widget.client.upload(id, const Uuid().v4(), file),
+          ];
+          await widget.client.promptMeanwhile(scope!, message.text, files);
+          _listDirty = true;
+        } catch (error) {
+          // Without an answer it may have arrived, so nobody sends it again
+          // but the user.
+          queue.restore(message, pause: managementHostReason(error) == null);
+          return;
+        } finally {
+          if (mounted) setState(() {});
+        }
+      }
+    } finally {
+      _handingOver = false;
+    }
+  }
+
   void _sendNextQueued(String id) {
     final queue = _memory.queue(id);
+    unawaited(_handOver(id));
     if (_editing != null) return;
     if (queue.isEmpty || queue.paused || _memory.outgoing(id) != null) return;
     if (_phase == 'failed' || _phase == 'stopped') {
@@ -2411,7 +2466,7 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
                 (p) => DropdownMenuItem(
                   value: p['provider'] as String,
                   child: Text(
-                    '${_providerName(p['provider'])}${p['available'] == true ? '' : ' (${managementText(context, 'adapter not found')})'}',
+                    '${_providerName(p['provider'])}${p['available'] == true ? '' : ' (${managementText(context, ManagementNativeProblem.of(p) == null ? 'adapter not found' : 'not ready')})'}',
                   ),
                 ),
               )
@@ -2448,7 +2503,12 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
             }
             case final String signIn)
           ManagementText(signIn),
-        if (provider?['available'] == false) ...[
+        if (ManagementNativeProblem.of(provider) case final problem?)
+          ManagementNativeProblem(
+            problem: problem,
+            agent: _providerName(_prefProvider),
+          )
+        else if (provider?['available'] == false) ...[
           ManagementText(switch (discovery['status']) {
             'cliOnly' => 'CLI found, but its separate ACP adapter is missing.',
             'configuredPathUnavailable' => 'The saved ACP adapter path is unavailable. Correct it or clear it to use PATH.',
@@ -3042,7 +3102,7 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
         ? managementText(context, 'Group Chat')
         : _record == null
         ? managementText(context, 'Choose session')
-        : _displayTitle(_record!);
+        : managementChatName(context, _recordRow!);
     return Padding(
       padding: EdgeInsets.symmetric(
         horizontal: _mobile ? 8 : 4,
@@ -3114,18 +3174,10 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
     );
   }
 
-  String _displayTitle(ManagementJson record) {
-    final title = record['title']?.toString() ?? '';
-    return title == 'New session' && record['revision'] == 0
-        ? managementText(context, 'New session')
-        : title;
-  }
-
   String _sessionLabel(ManagementJson row) {
-    final record = managementJson(row['record']);
     final live = managementJson(row['live']);
     final pending = live['pendingApprovals'] as int? ?? 0;
-    return "${record['pinned'] == true ? '★ ' : ''}${_displayTitle(record)}${pending > 0 ? ' · ${managementText(context, '{count} pending', {'count': pending})}' : ''}";
+    return "${managementChatName(context, row)}${pending > 0 ? ' · ${managementText(context, '{count} pending', {'count': pending})}' : ''}";
   }
 
   Widget _sessionMenu(ManagementJson? record) {
@@ -3252,6 +3304,14 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
         overlay.size,
       ),
       items: [
+        for (final (value, label) in [
+          ('pin', record['pinned'] == true ? 'Unpin' : 'Pin'),
+          ('rename', 'Rename'),
+        ])
+          PopupMenuItem(
+            value: value,
+            child: Text(managementText(context, label)),
+          ),
         PopupMenuItem(
           value: 'archive',
           enabled: archived || inactive,
@@ -3264,7 +3324,7 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
         ),
       ],
     );
-    if (!mounted || !_fresh || !_canControl || _busy || operation != 'archive')
+    if (!mounted || !_fresh || !_canControl || _busy || operation == null)
       return;
     final latest = _sessions
         .where((row) => managementJson(row['record'])['id'] == id)
@@ -3274,21 +3334,22 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
     if (current['revision'] != record['revision'] ||
         current['archived'] != record['archived'])
       return;
-    if (!archived &&
+    if (operation == 'archive' &&
+        !archived &&
         !const [
           'stopped',
           'failed',
           'ready',
         ].contains(managementJson(latest['live'])['phase']))
       return;
-    await _run(() => _editSession(current, 'archive'));
+    await _run(() => _editSession(current, operation));
   }
 
   Widget _sidebar({bool compact = false}) {
     final query = _search.text.toLowerCase().trim();
     final rows = _sessions.where((row) {
       final record = managementJson(row['record']);
-      return "${_displayTitle(record)} ${record['title']} ${_providerName(record['provider'])} ${record['provider']} ${record['id']}"
+      return "${managementChatName(context, row)} ${record['title']} ${_providerName(record['provider'])} ${record['provider']} ${record['id']}"
           .toLowerCase()
           .contains(query);
     }).toList();
@@ -3401,13 +3462,31 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
                             borderRadius: BorderRadius.circular(8),
                           ),
                           key: ValueKey(id),
-                          title: Text(
-                            _sessionLabel(row),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
+                          title: Row(
+                            children: [
+                              if (record['pinned'] == true)
+                                Padding(
+                                  padding: const EdgeInsets.only(right: 4),
+                                  child: Icon(
+                                    Icons.push_pin,
+                                    size: 13,
+                                    semanticLabel: managementText(
+                                      context,
+                                      'Pinned',
+                                    ),
+                                  ),
+                                ),
+                              Flexible(
+                                child: Text(
+                                  _sessionLabel(row),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ),
+                            ],
                           ),
                           subtitle: Text(
-                            "${_providerName(record['provider'])} · ${managementText(context, _phaseLabel(live['phase']?.toString()))}${record['archived'] == true ? ' · ${managementText(context, 'archived')}' : ''}",
+                            "${managementRowBot(row)['home'] == true ? '${managementText(context, 'Home Chat')} · ' : ''}${_providerName(record['provider'])} · ${managementText(context, _phaseLabel(live['phase']?.toString()))}${record['archived'] == true ? ' · ${managementText(context, 'archived')}' : ''}",
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                           ),
@@ -3529,6 +3608,9 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
                 ? _remember(_openReports, item.id)
                 : _openReports.remove(item.id);
           }),
+          touch: _mobile,
+          accepting: _work!.isAccepting(item.id),
+          notAccepted: _work!.notAccepted(item.id),
           actions: (
             open: widget.platform.openWorker == null || item.tabId == null
                 ? null
@@ -4383,6 +4465,13 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
           open: _tasksOpen,
           onToggle: () => setState(() => _tasksOpen = !_tasksOpen),
         ),
+      if (_status['unread'] case final List<Object?> unread
+          when unread.isNotEmpty)
+        ManagementUnreadMessages(
+          texts: [
+            for (final item in unread) '${managementJson(item)['text'] ?? ''}',
+          ],
+        ),
       if (!_memory.queue(id).isEmpty)
         ListenableBuilder(
           listenable: _draft,
@@ -4617,7 +4706,15 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
                         : 'The original session is retained. Try Again retries only that conversation.',
                   ),
                 ),
-              if (_status['error'] is String)
+              if (ManagementNativeProblem.of(_status) case final problem?)
+                Padding(
+                  padding: const EdgeInsets.all(8),
+                  child: ManagementNativeProblem(
+                    problem: problem,
+                    agent: _providerName(_record?['provider']),
+                  ),
+                )
+              else if (_status['error'] is String)
                 Padding(
                   padding: const EdgeInsets.all(8),
                   child: Text(_status['error'] as String),

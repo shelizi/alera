@@ -98,6 +98,11 @@ impl ManagementAgent {
     }
 
     #[cfg(test)]
+    pub(crate) fn sign_out_for_test(&self, id: &str) {
+        state(&self.named[id].shared).signed_out = true;
+    }
+
+    #[cfg(test)]
     pub(crate) fn use_context_for_test(&self, id: &str, used: u64, size: u64) {
         state(&self.named[id].shared).reported.usage = json!({"used":used,"size":size});
     }

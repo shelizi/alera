@@ -1,10 +1,6 @@
-# Written by the group chat and Bots, which translate through their own tables. `bot_text`, `chat_text` and `management_tr` have their own tests.
-@management_
-@native_chat
-@native_management_agent_ui
-
-# The entry of the group chat, translated with `management_tr`.
-"Group Chat"
+# The tables of the group chat and Bots themselves. The compiler asks for all languages.
+@native_management_agent_ui/bots_strings.rs
+@native_management_agent_ui/chat_strings.rs
 
 # Text documents and patches read like Git output, so they stay English.
 @git_branch_compare.rs
@@ -253,3 +249,31 @@
 "{command} 'Dispatched Prompt'"
 "{command} '{option}=Dispatched Prompt'"
 "{command} -- 'Dispatched Prompt'"
+
+# The group chat and Bots: names of files and shortcuts, commands, contexts of key bindings,
+# patterns that match a text of the Host, and causes that a translated sentence replaces.
+"npm install -g {package}"
+"Dockerfile"
+"Makefile"
+"Pi Agent"
+"[Image: {}]"
+"⌘ Enter"
+"Ctrl+Enter"
+"AleraManagementAgent > Input"
+"AleraBotChatFind > Input"
+" in Group Chat"
+"Notice"
+"page {payload}"
+"^Close (.+?)(?: \"(.*)\")?\\?"
+"(?: (It is still working\\.|It waits for an answer in its Terminal\\.))?"
+"(?: (?:Its worktree has (\\d+) changes? that (?:is|are) not committed\\."
+"|(Git could not tell whether its worktree has open changes\\.)))?$"
+"Invalid Bots"
+"Invalid management history or session identity"
+"Management request failed or outcome unknown; refresh before retrying"
+"Management relay disconnected"
+"Management relay frame error"
+
+# English joins its clauses this way; the other languages have a branch of their own.
+"{first} and {second}"
+"{}, and {last}"

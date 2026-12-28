@@ -2,7 +2,7 @@
 //! process owners. No Terminal handle or Workspace identity is manufactured.
 use crate::management_acp_transport::{AcpError, AcpEvent, AcpProcess, AcpSession};
 use crate::management_actions::{ActionBook, Decision, ManagementAction, Outcome};
-use crate::management_native::{resolve_launch, Launch};
+use crate::management_native::{find_launch, Launch, NativeProblem, Patience};
 use crate::management_permission_review::{self, ToolReviewCache};
 use alera_core::management_acp::{
     self as acp, ManagementConfigOption, ManagementConnection, ManagementProvider,
@@ -121,6 +121,7 @@ struct State {
     phase: Phase,
     native_session_id: Option<String>,
     config_options: Vec<ManagementConfigOption>,
+    signed_out: bool,
     config_change_pending: bool,
     config_change_error: Option<std::borrow::Cow<'static, str>>,
     load_session: bool,
@@ -141,6 +142,7 @@ struct State {
     /// Until when the Agent may still say what the user could write next.
     suggests_until: Option<tokio::time::Instant>,
     error: Option<String>,
+    native_problem: Option<NativeProblem>,
     stage: &'static str,
     remote_error_code: Option<i64>,
     shutdown_outcome: Option<&'static str>,
@@ -176,6 +178,7 @@ impl State {
             phase: Phase::Starting,
             native_session_id: None,
             config_options: Vec::new(),
+            signed_out: false,
             config_change_pending: false,
             config_change_error: None,
             load_session: false,
@@ -191,6 +194,7 @@ impl State {
             suggests_until: None,
             turn_started: None,
             error: None,
+            native_problem: None,
             stage: "adapterInitialize",
             remote_error_code: None,
             shutdown_outcome: None,
@@ -242,11 +246,13 @@ impl State {
             "historyError": self.history_error,
             "phase": self.phase.wire(), "sessionId": self.native_session_id,
             "configOptions": self.config_options,
+            "signedOut": self.signed_out,
+            "takesMore": self.takes_more(), "unread": self.unread(),
             "configChangePending": self.config_change_pending,
             "configChangeError": self.config_change_error,
             "loadSession": self.load_session, "turnId": self.turn,
             "turnElapsedMs": self.turn_elapsed_ms(),
-            "error": self.error, "failureStage": if self.phase == Phase::Failed { Some(self.stage) } else { None },
+            "error": self.error, "nativeProblem": self.native_problem.map(NativeProblem::details), "failureStage": if self.phase == Phase::Failed { Some(self.stage) } else { None },
             "remoteErrorCode": self.remote_error_code, "shutdownOutcome": self.shutdown_outcome, "latestCursor": self.cursor,
             "firstCursor": self.events.front().map_or(self.cursor+1, |e| e.cursor),
             "permissions": self.pending.iter().map(|p| json!({
@@ -386,6 +392,7 @@ enum Command {
     /// A message for an Agent that is still working.
     Join {
         text: String,
+        attached: Vec<attachments::Attachment>,
     },
     Cancel {
         turn: String,
@@ -566,8 +573,9 @@ impl ManagementAgent {
             let directory = cwd.clone();
             let resolved = tokio::task::spawn_blocking(move || {
                 alera_core::runtime::prepare_private_runtime_directory(&directory)?;
-                let launch =
-                    resolve_launch(provider, path_override, None).ok_or(AcpError::InvalidLaunch)?;
+                let launch = find_launch(provider, path_override, None, Patience::Start)
+                    .launch
+                    .ok_or(AcpError::InvalidLaunch)?;
                 let stamp =
                     AdapterFileStamp::read(&launch.executable).ok_or(AcpError::InvalidLaunch)?;
                 Ok::<_, AcpError>((launch, stamp))
@@ -1347,7 +1355,9 @@ async fn run_process(
         let (resume, kept) = resume.unzip();
         let launch: Launch = tokio::task::spawn_blocking(move || {
             alera_core::runtime::prepare_private_runtime_directory(&path)?;
-            resolve_launch(provider, executable, kept).ok_or(AcpError::InvalidLaunch)
+            let found = find_launch(provider, executable, kept, Patience::Start);
+            let why = found.problem.map_or(AcpError::InvalidLaunch, AcpError::NoProgram);
+            found.launch.ok_or(why)
         })
         .await
         .map_err(|_| AcpError::Failed)??;
@@ -1423,7 +1433,8 @@ async fn run_process(
                 s.last_activity = tokio::time::Instant::now();
                 s.native_session_id = process.session.session_id().map(str::to_owned);
                 s.config_options = process.session.config_options().to_vec();
-                if let Some(p) = &persistence {
+                s.signed_out = process.session.signed_out();
+                if let Some(p) = persistence.as_ref().filter(|_| !s.signed_out) {
                     known_options::remember(p, provider, s.config_options.clone(), true);
                 }
                 s.native_bound = persistence.is_some();
@@ -1498,6 +1509,7 @@ fn revoke_run_admission(s: &mut State) {
     }
     s.config_change_pending = false;
     s.config_options.clear();
+    s.signed_out = false;
     if let Some(turn) = s.turn.take() {
         s.push(json!({"kind":"turnInterrupted","turnId":turn,"outcome":"unknown"}));
     }
@@ -1515,6 +1527,9 @@ fn close_run_admission(shared: &Shared, result: &Result<(), AcpError>) {
         s.phase = Phase::Stopped;
     } else if s.phase.active() {
         if let Err(error) = result {
+            if let AcpError::NoProgram(problem) = &error {
+                s.native_problem = Some(*problem);
+            }
             s.error = Some(error.to_string());
             s.remote_error_code = match error {
                 AcpError::Remote(code) => Some(*code),
@@ -1776,7 +1791,7 @@ async fn drive<R: AsyncRead + Unpin, W: AsyncWrite + Unpin>(
                         if s.phase==Phase::Stopping {continue}
                         s.last_activity=tokio::time::Instant::now();
                         s.config_options=session.config_options().to_vec();
-                        if let Some(p)=persistence {known_options::remember(p,s.provider,s.config_options.clone(),false);}
+                        if let Some(p)=persistence.filter(|_| !s.signed_out) {known_options::remember(p,s.provider,s.config_options.clone(),false);}
                         s.config_change_pending=false;
                         s.config_change_error=if confirmed {None}else{Some("Agent did not confirm the configuration change.".into())};
                         for update in updates {
@@ -1798,8 +1813,9 @@ async fn drive<R: AsyncRead + Unpin, W: AsyncWrite + Unpin>(
                         let mut s=state(shared);
                         if s.phase==Phase::Queued{s.phase=Phase::Running;}
                     }
-                    Command::Join{text}=>{
-                        timeout(WRITE_TIMEOUT,session.join_prompt(&text)).await.map_err(|_|AcpError::Timeout)??;
+                    Command::Join{text,attached}=>{
+                        let extra=attachments::blocks(&attached,session.capabilities.images).await;
+                        timeout(WRITE_TIMEOUT,session.join_prompt(&text,extra)).await.map_err(|_|AcpError::Timeout)??;
                     }
                     Command::Cancel{turn}=>{
                         if state(shared).turn.as_deref()!=Some(turn.as_str()){continue}
@@ -1839,7 +1855,7 @@ async fn drive<R: AsyncRead + Unpin, W: AsyncWrite + Unpin>(
                         let mut s=state(shared);
                         if acp::is_management_config_update(&update) {
                             s.config_options=session.config_options().to_vec();
-                            if let Some(p)=persistence {known_options::remember(p,s.provider,s.config_options.clone(),false);}
+                            if let Some(p)=persistence.filter(|_| !s.signed_out) {known_options::remember(p,s.provider,s.config_options.clone(),false);}
                             continue;
                         }
                         s.observe_tool_review(&update);
@@ -2078,7 +2094,7 @@ mod tests {
     async fn management_installed_adapter_initialize_probe() {
         let dir = tempfile::tempdir().unwrap();
         for provider in ManagementProvider::ALL {
-            let result = match resolve_launch(provider, None, None) {
+            let result = match crate::management_native::resolve_launch(provider, None, None) {
                 Some(launch) => {
                     crate::management_acp_transport::probe_initialized_adapter(
                         provider,

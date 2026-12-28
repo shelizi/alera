@@ -228,7 +228,7 @@ impl NativeManagementPanel {
                 });
         }
         if tool.raw_output_reported {
-            details = details.child(self.t("Raw result reported; content not retained."));
+            details = details.child(chat_text(self.locale, "Raw result reported; content not retained."));
         }
         if let Some(call_id) = &tool.id {
             let copy = call_id.clone();
@@ -252,7 +252,7 @@ impl NativeManagementPanel {
             );
         }
         details.child(muted(
-            self.t("Raw input and output are not retained in chat history."),
+            chat_text(self.locale, "Raw input and output are not retained in chat history."),
         ))
     }
 }

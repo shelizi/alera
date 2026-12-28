@@ -18,6 +18,13 @@ class LongRoom extends Rooms {
     host.answers['rooms'] = (request) {
       final answer = rooms(request) as Map<String, Object?>;
       (answer['room'] as Map<String, Object?>).addAll({
+        'readSequence': readUpTo,
+        'unread': [
+          for (final message in messages)
+            if (message['author'] != 'user' &&
+                (message['sequence']! as int) > readUpTo)
+              message,
+        ].length,
         'liveReplies': true,
         'live': [
           if (live case final text?)
@@ -26,12 +33,22 @@ class LongRoom extends Rooms {
       });
       return answer;
     };
+    host.answers['markRoomRead'] = (request) {
+      readUpTo = math.max(readUpTo, request['sequence']! as int);
+      changes.add(null);
+      return {'saved': true};
+    };
     host.memory.selectedRoom = '';
     for (var i = 0; i < count; i++) {
       add('Entry $i', lines: i % 4);
     }
+    readUpTo = count;
   }
   String? live;
+
+  /// The newest message that was seen.
+  @override
+  int readUpTo = 0;
 
   void add(String text, {int lines = 0, bool mine = false}) => say(
     [text, for (var i = 0; i < lines; i++) 'and more'].join('\n\n'),
@@ -293,6 +310,7 @@ void main() {
           ? rooms.add('Question $i', mine: true)
           : rooms.add('Entry $i', lines: i % 5);
     }
+    rooms.readUpTo = 60;
     // The list of conversations takes a part of the width.
     tester.view.physicalSize = const Size(1200, 700);
     tester.view.devicePixelRatio = 1;

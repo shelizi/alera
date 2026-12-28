@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 
 import 'management_colors.dart';
 import 'management_localizations.dart';
+import 'management_main_button.dart';
 import 'management_transcript_line.dart';
 
 /// What a person can do with a worker. Anything left out is hidden.
@@ -46,6 +47,9 @@ class ManagementAssignmentCard extends StatelessWidget {
     required this.expanded,
     required this.onExpanded,
     this.waitingReason,
+    this.touch = false,
+    this.accepting = false,
+    this.notAccepted,
   });
   final ManagementAssignment item;
   final ManagementAssignmentActions actions;
@@ -54,6 +58,11 @@ class ManagementAssignmentCard extends StatelessWidget {
 
   /// Why the Bot does not know about this yet.
   final String? waitingReason;
+  final bool touch;
+  final bool accepting;
+
+  /// Why the result could not be accepted.
+  final String? notAccepted;
 
   @override
   Widget build(BuildContext context) {
@@ -72,7 +81,6 @@ class ManagementAssignmentCard extends StatelessWidget {
     final buttons = [
       ('Open Agent', actions.open),
       ('Reply', actions.reply),
-      ('Accept', actions.accept),
       ('Stop', actions.stop),
     ];
     return Container(
@@ -141,12 +149,24 @@ class ManagementAssignmentCard extends StatelessWidget {
               padding: const EdgeInsets.only(left: 20, top: 4),
               child: Text(note, style: muted),
             ),
-          if (buttons.any((button) => button.$2 != null))
+          if (actions.accept != null ||
+              buttons.any((button) => button.$2 != null))
             Padding(
-              padding: const EdgeInsets.only(left: 12, top: 4),
+              padding: EdgeInsets.only(
+                left: actions.accept == null ? 12 : 20,
+                top: actions.accept == null ? 4 : 8,
+              ),
               child: Wrap(
                 spacing: 4,
+                runSpacing: 4,
+                crossAxisAlignment: WrapCrossAlignment.center,
                 children: [
+                  if (actions.accept case final accept?)
+                    ManagementMainButton.accept(
+                      onPressed: accepting ? null : accept,
+                      touch: touch,
+                      busy: accepting,
+                    ),
                   for (final (label, action) in buttons)
                     if (action != null)
                       TextButton(
@@ -160,6 +180,11 @@ class ManagementAssignmentCard extends StatelessWidget {
                       ),
                 ],
               ),
+            ),
+          if (notAccepted case final problem?)
+            Padding(
+              padding: const EdgeInsets.only(left: 20, top: 4),
+              child: ManagementNotAccepted(problem),
             ),
         ],
       ),

@@ -3,8 +3,9 @@
 //! This never starts a Host, accepts arbitrary RPCs or retries mutations.
 use crate::{
     cli::RuntimeDirArgs,
+    management_mcp_errors::reason,
     mcp::{read_mcp_line, McpLine},
-    runtime_host_client::{ConnectionEvent, SharedHostSession, REQUEST_TIMEOUT},
+    runtime_host_client::{ConnectionEvent, MultiplexError, SharedHostSession, REQUEST_TIMEOUT},
 };
 use anyhow::{anyhow, Result};
 use serde_json::{json, Value};
@@ -146,6 +147,7 @@ fn validate(value: &Value) -> Result<(u64, &str, &Value)> {
         "setBotWakesADay" => (&["limit"], false, false),
         "setRoomKeepWarm" => (&["enabled", "idleHours", "silentMinutes", "agents"], false, false),
         "setRoomLead" => (&["projectId", "botId"], false, false),
+        "ensureRoomLead" => (&["name", "instructions"], false, false),
         "saveRoomLead" => (
             &["name", "instructions", "provider", "asksFirst", "model"],
             false,
@@ -362,9 +364,15 @@ async fn run_checked(args: RuntimeDirArgs) -> Result<()> {
                     } else {
                         "Management request rejected or outcome unknown"
                     };
+                    // Only a sentence the Host wrote for the user passes.
+                    let reason = match &error {
+                        MultiplexError::HostRejected { message, .. } => reason(message),
+                        _ => None,
+                    };
                     json!({
                         "id": id,
                         "error": message,
+                        "reason": reason,
                         "errorKind": error_kind,
                         "elapsedMs": elapsed_ms,
                     })

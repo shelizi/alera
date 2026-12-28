@@ -138,11 +138,20 @@ class ManagementAgentClient {
     }),
   );
 
+  /// The same from the group chat, where a phone may do it too. It is not told
+  /// about the other work of the Bot.
+  Future<void> acceptRoomWork(String id, String evidence) =>
+      request('acceptAssignment', {'assignmentId': id, 'evidence': evidence});
+
   /// Interrupts the worker and leaves its Terminal open.
   Future<ManagementBotWork> stopAssignment(String id) async =>
       ManagementBotWork.fromJson(
         await request('stopAssignment', {'assignmentId': id}),
       );
+
+  /// The same from the group chat, see [acceptRoomWork].
+  Future<void> stopRoomWork(String id) =>
+      request('stopAssignment', {'assignmentId': id});
 
   /// The next Agent starts fresh and reads the conversation so far.
   Future<ManagementJson> switchAgent({
@@ -204,9 +213,25 @@ class ManagementAgentClient {
     ManagementScope scope,
     String text, [
     List<ManagementAttachment> attachments = const [],
-  ]) => request('prompt', {
+  ]) => _prompt(scope, text, attachments);
+
+  /// The same while the Agent works, which reads it when it wants to. Only
+  /// where the status says `takesMore`.
+  Future<ManagementJson> promptMeanwhile(
+    ManagementScope scope,
+    String text,
+    List<ManagementAttachment> attachments,
+  ) => _prompt(scope, text, attachments, meanwhile: true);
+
+  Future<ManagementJson> _prompt(
+    ManagementScope scope,
+    String text,
+    List<ManagementAttachment> attachments, {
+    bool meanwhile = false,
+  }) => request('prompt', {
     ...scope.fields,
     'text': text,
+    if (meanwhile) 'meanwhile': true,
     if (attachments.isNotEmpty)
       'attachments': [for (final item in attachments) item.toRequest()],
   });

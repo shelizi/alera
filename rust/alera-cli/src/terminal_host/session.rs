@@ -149,6 +149,8 @@ pub(crate) struct SessionAgentIdentity {
     pub(crate) declared: Option<String>,
     /// The Agent process last observed below this session's shell.
     pub(crate) detected: Option<&'static str>,
+    /// The Agent the Host relaunched into its saved conversation here.
+    pub(crate) resumed: Option<&'static str>,
 }
 
 /// A hosted terminal session. The PTY is read on a dedicated OS thread; other

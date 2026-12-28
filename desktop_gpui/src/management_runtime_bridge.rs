@@ -83,12 +83,32 @@ fn read_frame(reader: &mut impl BufRead) -> io::Result<Option<Value>> {
         .map_err(io::Error::other)
 }
 
+/// Why the Host refused, in a sentence it wrote for the user.
+#[derive(Debug)]
+pub struct HostReason(pub String);
+
+impl fmt::Display for HostReason {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl std::error::Error for HostReason {}
+
+pub fn host_reason(error: &io::Error) -> Option<&str> {
+    let reason = error.get_ref()?.downcast_ref::<HostReason>()?;
+    Some(&reason.0)
+}
+
 fn error_from_response(response: &Value) -> io::Error {
     let kind = match response["errorKind"].as_str() {
         Some("timeout") => ErrorKind::TimedOut,
         Some("not_running" | "disconnected" | "heartbeat_exhausted") => ErrorKind::NotConnected,
         _ => ErrorKind::Other,
     };
+    if let Some(reason) = response["reason"].as_str() {
+        return io::Error::new(kind, HostReason(reason.to_owned()));
+    }
     let message = response["error"]
         .as_str()
         .unwrap_or("Management request failed or outcome unknown; refresh before retrying");
@@ -326,6 +346,16 @@ impl ManagementRelay {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn only_a_reason_of_the_host_is_a_reason() {
+        let refused = |response| response_value(response, 1).unwrap_err();
+        let told = refused(json!({"id":1,"error":"x","errorKind":"host_error",
+            "reason":"The worktree is being changed."}));
+        assert_eq!(host_reason(&told), Some("The worktree is being changed."));
+        let silent = refused(json!({"id":1,"error":"x","reason":null}));
+        assert_eq!(host_reason(&silent), None);
+    }
+
     #[test]
     fn management_relay_frames_are_bounded_and_exact() {
         let mut reader = io::Cursor::new(b"{\"id\":1,\"result\":{}}\n".to_vec());

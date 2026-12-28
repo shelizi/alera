@@ -176,6 +176,34 @@ async fn keep(
     Ok(())
 }
 
+/// What a Bot shows while it works on a message, as an answer to it.
+pub(super) async fn post_in_turn(
+    connection: &mut SqliteConnection,
+    chat: &RoomChat,
+    bot_name: &str,
+    text: &str,
+    now: DateTime<Utc>,
+) -> Result<(String, Option<String>)> {
+    let about: Option<String> = sqlx::query_scalar("SELECT id FROM roomMessages WHERE chatId=? AND delivery IN ('sending','answering') ORDER BY sequence DESC LIMIT 1")
+        .bind(&chat.chat_id).fetch_optional(&mut *connection).await?;
+    let about = match about {
+        Some(id) => find(connection, &id).await?,
+        None => None,
+    };
+    let project = match &about {
+        Some(about) => about.project_id.clone(),
+        None => chat.project_id.clone(),
+    };
+    let id = Uuid::new_v4().to_string();
+    sqlx::query("INSERT INTO roomMessages(id,projectId,workspaceId,author,authorId,authorName,text,replyTo,createdAt) VALUES(?,?,?,'bot',?,?,?,?,?)")
+        .bind(&id).bind(&project)
+        .bind(about.as_ref().and_then(|about| about.workspace_id.as_ref()))
+        .bind(&chat.bot_id).bind(bot_name).bind(text)
+        .bind(about.as_ref().map(|about| &about.id)).bind(format_timestamp(now))
+        .execute(&mut *connection).await?;
+    Ok((id, project))
+}
+
 impl RuntimeStore {
     pub async fn room_questions(&self, message: &str) -> Result<Option<RoomQuestions>> {
         read(&mut *self.pool().acquire().await?, message).await
@@ -191,23 +219,8 @@ impl RuntimeStore {
     ) -> Result<String> {
         check_room_questions(items)?;
         let mut tx = self.pool().begin_with("BEGIN IMMEDIATE").await?;
-        let about: Option<String> = sqlx::query_scalar("SELECT id FROM roomMessages WHERE chatId=? AND delivery IN ('sending','answering') ORDER BY sequence DESC LIMIT 1")
-            .bind(&chat.chat_id).fetch_optional(&mut *tx).await?;
-        let about = match about {
-            Some(id) => find(&mut tx, &id).await?,
-            None => None,
-        };
-        let project = match &about {
-            Some(about) => about.project_id.clone(),
-            None => chat.project_id.clone(),
-        };
-        let id = Uuid::new_v4().to_string();
-        sqlx::query("INSERT INTO roomMessages(id,projectId,workspaceId,author,authorId,authorName,text,replyTo,createdAt) VALUES(?,?,?,'bot',?,?,?,?,?)")
-            .bind(&id).bind(&project)
-            .bind(about.as_ref().and_then(|about| about.workspace_id.as_ref()))
-            .bind(&chat.bot_id).bind(bot_name).bind(written(items))
-            .bind(about.as_ref().map(|about| &about.id)).bind(format_timestamp(now))
-            .execute(&mut *tx).await?;
+        let text = written(items);
+        let (id, project) = post_in_turn(&mut tx, chat, bot_name, &text, now).await?;
         keep(&mut tx, &id, None, items).await?;
         prune(&mut tx, project.as_deref()).await?;
         tx.commit().await?;

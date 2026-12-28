@@ -1,6 +1,6 @@
 //! What the dock knows about the group chat, and what it asks the Host.
 use super::{
-    center_tabs::BotChatEvent, rooms_outgoing::RoomOutgoing, rooms_relations::RoomRelations, chat_list::{adjacent, at_end, keep_place}, chat_completion::CompletionChoice, rooms_lead::LeadForm,
+    center_tabs::BotChatEvent, rooms_outgoing::RoomOutgoing, rooms_relations::RoomRelations, chat_list::{adjacent, at_end, keep_place}, chat_completion::CompletionChoice, rooms_kept::{ask_page, ask_rooms}, rooms_lead::LeadForm,
     rooms_board::{RoomBoard, RoomPanel}, rooms_work::RoomClosing,
     rooms_lead_model::LeadOptions, prompt_queue::PromptRecall, *,
 };
@@ -58,13 +58,24 @@ pub(super) struct NativeRooms {
     /// A missing lead is set up once by itself.
     pub lead_ensured: bool,
     pub lead_missing: bool,
+    /// When a Host that sets up the lead by itself is asked again, and how
+    /// often it was.
+    pub(super) lead_asked: (Option<Instant>, u32),
     /// What is chosen in the open questions, by message.
     pub choices: HashMap<String, Vec<BTreeSet<usize>>>,
+    /// Which of several questions is on screen, by message. The page after the
+    /// last one shows all answers.
+    pub(super) question_pages: HashMap<String, usize>,
     pub lead_options: LeadOptions,
     /// None until the Host has answered.
     pub lead_agents: Option<Vec<String>>,
     pub error: Option<&'static str>,
+    /// Why the Host refused what led to the first text, when it said so.
+    pub reason: Option<(&'static str, String)>,
     pub busy: bool,
+    /// Workers whose result is being accepted, and why it was not.
+    pub(super) accepting: std::collections::HashSet<String>,
+    pub(super) not_accepted: HashMap<String, String>,
     pub rows: gpui::ListState,
     pub(super) markdown: HashMap<String, Vec<MarkdownBlock>>,
     /// What the Bots are saying, below the messages.
@@ -82,6 +93,9 @@ pub(super) struct NativeRooms {
     pub(super) diffs: rooms_changes::RoomDiffs,
     /// Waits for the user before it closes an Agent.
     pub(super) closing: Option<RoomClosing>,
+    /// Who was closed last, and how many files it left uncommitted. None when
+    /// Git could not tell.
+    pub(super) left_behind: Option<(String, Option<u64>)>,
     /// The request on screen, and since when.
     pub(super) asked: Option<(String, Instant)>,
     notices: RoomNotices,
@@ -92,7 +106,8 @@ pub(super) struct NativeRooms {
     /// Whether the messages have little room, as in the smallest dock.
     pub(super) narrow: Rc<std::cell::Cell<bool>>,
     /// The rows that the list shows.
-    shown: Vec<ManagementHistoryRow>,
+    pub(super) shown: Vec<ManagementHistoryRow>,
+    pub(super) source: rooms_kept::RoomSource,
     /// The newest message that was on screen.
     pub(super) seen: std::cell::Cell<i64>,
     pub choice: CompletionChoice,
@@ -102,10 +117,15 @@ pub(super) struct NativeRooms {
     pub focus: bool,
     /// Suggested before the last message was sent, so it is out of date.
     pub old_suggestion: Option<String>,
+    /// Where reading goes on.
+    pub(super) reading: rooms_reading::RoomReading,
+    /// What was written here, so a Terminal it asks for opens here.
+    pub sent_here: Vec<String>,
+    pub(super) terminals_seen: BTreeSet<String>,
     /// Grows with every change, so an answer that started before is dropped.
     epoch: u64,
     polling: bool,
-    looked: Option<Instant>,
+    pub(super) looked: Option<Instant>,
     unsupported: Option<Instant>,
 }
 
@@ -114,6 +134,8 @@ impl Default for NativeRooms {
         Self {
             list: Vec::new(),
             state: None,
+            accepting: Default::default(),
+            not_accepted: HashMap::new(),
             open: None,
             worktree: None,
             page: RoomPage::default(),
@@ -134,10 +156,13 @@ impl Default for NativeRooms {
             lead_menu: false,
             lead_ensured: false,
             lead_missing: false,
+            lead_asked: (None, 0),
             choices: HashMap::new(),
+            question_pages: HashMap::new(),
             lead_options: LeadOptions::default(),
             lead_agents: None,
             error: None,
+            reason: None,
             busy: false,
             rows: new_rows(),
             markdown: HashMap::new(),
@@ -151,17 +176,22 @@ impl Default for NativeRooms {
             pins_open: false,
             diffs: Default::default(),
             closing: None,
+            left_behind: None,
             asked: None,
             notices: RoomNotices::default(),
             marked: None,
             unfolded: Default::default(),
             narrow: Default::default(),
             shown: Vec::new(),
+            source: Default::default(),
             seen: Default::default(),
             choice: CompletionChoice::default(),
             commands: (None, Value::Null),
             focus: false,
             old_suggestion: None,
+            reading: Default::default(),
+            sent_here: Vec::new(),
+            terminals_seen: BTreeSet::new(),
             epoch: 0,
             polling: false,
             looked: None,
@@ -177,7 +207,7 @@ impl NativeRooms {
     }
 }
 
-fn new_rows() -> gpui::ListState {
+pub(super) fn new_rows() -> gpui::ListState {
     let rows = gpui::ListState::new(0, gpui::ListAlignment::Bottom, px(96.));
     rows.set_follow_mode(gpui::FollowMode::Tail);
     rows
@@ -218,10 +248,23 @@ impl gpui::EventEmitter<RoomNotice> for NativeManagementPanel {}
 pub(super) struct RoomLook {
     pub rooms: Vec<Room>,
     pub state: Option<RoomState>,
-    pub page: Option<std::io::Result<RoomPage>>,
+    /// The newest page and its version. The page itself is missing when it is
+    /// the one on screen.
+    pub page: Option<std::io::Result<(Option<RoomPage>, Option<String>)>>,
     pub board: Option<std::io::Result<Vec<Assignment>>>,
     /// The newest messages, read when a worker is gone.
     pub ended: Vec<(String, AssignmentState)>,
+}
+
+fn page_of(room: &str, worktree: Option<&str>) -> Value {
+    let mut payload = json!({});
+    if !room.is_empty() {
+        payload["projectId"] = json!(room);
+    }
+    if let Some(worktree) = worktree {
+        payload["workspaceId"] = json!(worktree);
+    }
+    payload
 }
 
 fn read_page(
@@ -230,13 +273,7 @@ fn read_page(
     worktree: Option<&str>,
     before: Option<i64>,
 ) -> std::io::Result<RoomPage> {
-    let mut payload = json!({});
-    if !room.is_empty() {
-        payload["projectId"] = json!(room);
-    }
-    if let Some(worktree) = worktree {
-        payload["workspaceId"] = json!(worktree);
-    }
+    let mut payload = page_of(room, worktree);
     if let Some(before) = before {
         payload["beforeSequence"] = json!(before);
     }
@@ -380,6 +417,8 @@ impl NativeManagementPanel {
         if id.is_some() {
             self.keep_dock_place(ROOM_TAB);
         }
+        self.remember_room_place();
+        self.keep_room();
         self.rooms.open = id;
         self.rooms.worktree = None;
         self.rooms.error = None;
@@ -432,6 +471,8 @@ impl NativeManagementPanel {
 
     pub(super) fn filter_room(&mut self, worktree: Option<String>, cx: &mut Context<Self>) {
         if self.rooms.worktree != worktree {
+            self.remember_room_place();
+            self.keep_room();
             self.rooms.worktree = worktree;
             self.restart_room(cx);
         }
@@ -445,13 +486,17 @@ impl NativeManagementPanel {
         rooms.rows = new_rows();
         rooms.shown.clear();
         rooms.seen.set(0);
+        rooms.reading.restart();
         rooms.markdown.clear();
         rooms.live.clear();
+        rooms.source.version = None;
+        rooms.source.saying = Default::default();
         rooms.relations = None;
         rooms.board = RoomBoard::default();
         rooms.closing = None;
         rooms.seek = None;
         rooms.looked = None;
+        self.bring_back_room();
         cx.notify();
         self.refresh_rooms(cx);
     }
@@ -461,10 +506,14 @@ impl NativeManagementPanel {
         if self.cache_due.passed() {
             cx.notify();
         }
+        self.watch_room();
         let listed = self.spreads() || self.mode == Mode::Sessions;
         // The dock counts what is new for the tab, also while it is closed.
         let counts = !self.open && !self.center && !self.hub;
-        let shown = self.open && self.in_room() && self.mode == Mode::Chat;
+        let shown = self.open
+            && self.in_room()
+            && self.mode == Mode::Chat
+            && self.room_window_visible();
         let interval = if shown { SHOWN_INTERVAL } else { LIST_INTERVAL };
         let recent = |at: Option<Instant>, time| at.is_some_and(|at| at.elapsed() < time);
         if self.center && !shown
@@ -482,11 +531,13 @@ impl NativeManagementPanel {
         let open = shown.then(|| self.rooms.open.clone()).flatten();
         let worktree = self.rooms.worktree.clone();
         let notices = self.rooms.notices.clone();
+        let copies = self.rooms.source.copies.clone();
+        let on_screen = self.rooms.source.version.clone();
         let boards = shown && self.room_panel() == RoomPanel::Board;
         cx.spawn(async move |owner, cx| {
             let look = cx
                 .background_spawn(async move {
-                    let answer = relay.request("rooms", json!({}))?;
+                    let answer = ask_rooms(&relay, &copies)?;
                     let rooms = read_rooms(&answer).ok_or_else(|| {
                         std::io::Error::new(std::io::ErrorKind::InvalidData, "not rooms")
                     })?;
@@ -499,7 +550,10 @@ impl NativeManagementPanel {
                         let answer = relay.request("roomBoard", of)?;
                         read_board(&answer).ok_or_else(|| std::io::ErrorKind::InvalidData.into())
                     });
-                    let page = open.map(|room| read_page(&relay, &room, worktree.as_deref(), None));
+                    let page = open.map(|room| {
+                        let of = page_of(&room, worktree.as_deref());
+                        ask_page(&relay, &copies, of, on_screen.as_deref())
+                    });
                     let workers = state.as_ref().map_or(&[][..], |state| &state.workers);
                     let ended = notices.misses(workers);
                     let ended = ended.then(|| read_page(&relay, "", None, None).ok()).flatten();
@@ -519,6 +573,10 @@ impl NativeManagementPanel {
             let _ = owner.update(cx, |panel, cx| {
                 panel.rooms.polling = false;
                 if panel.rooms.epoch == epoch {
+                    let page = look.as_ref().ok().and_then(|look| look.page.as_ref());
+                    if let Some(Ok((_, version))) = page {
+                        panel.rooms.source.version.clone_from(version);
+                    }
                     panel.take_rooms(look, cx);
                 } else {
                     panel.rooms.looked = None;
@@ -563,6 +621,7 @@ impl NativeManagementPanel {
                 cx.emit(notice);
             }
         }
+        self.ask_for_lead(cx);
         // Nothing else is asked for before somebody looks.
         if !self.open {
             return;
@@ -574,25 +633,40 @@ impl NativeManagementPanel {
         self.note_ask(cx);
         // Which project the words will belong to is known when they are posted.
         let shown = self.rooms.state.iter().filter(|_| self.shows_all_projects());
-        let live = shown.flat_map(|state| &state.live);
-        self.rooms.live = live
-            .map(|said| (said.clone(), management_markdown::parse(&said.text)))
-            .collect();
+        let told = shown.flat_map(|state| state.live.clone()).collect::<Vec<_>>();
+        let newest = look.page.as_ref().and_then(|page| page.as_ref().ok()?.0.as_ref());
+        let newest = newest.unwrap_or(&self.rooms.page);
+        let live = self.rooms.source.saying.shown(&told, newest, Instant::now());
+        // Reading the same words again would cost time with every look.
+        let mut known = std::mem::take(&mut self.rooms.live);
+        for said in live {
+            let at = known.iter().position(|(known, _)| *known == said);
+            changed |= at.is_none();
+            let blocks = at.map(|at| known.swap_remove(at).1);
+            let blocks = blocks.unwrap_or_else(|| management_markdown::parse(&said.text));
+            self.rooms.live.push((said, blocks));
+        }
+        changed |= !known.is_empty();
         // The time that someone works goes on between two answers.
         changed |= self.in_room() && !self.room_busy().is_empty();
         if let Some(board) = look.board {
             changed |= self.take_board(board);
         }
         match look.page {
-            Some(Ok(page)) => {
+            Some(Ok((page, _))) => {
                 let mut next = self.rooms.page.clone();
-                next.renew(page);
+                match page {
+                    Some(page) => next.renew(page),
+                    None => next.messages.retain(RoomMessage::confirmed),
+                }
                 changed |= !self.rooms.loaded || next != self.rooms.page;
                 self.rooms.loaded = true;
                 if self.rooms.error == Some(NOT_LOADED) {
                     self.rooms.error = None;
                 }
+                self.open_asked_terminal(&next, cx);
                 self.show_page(next);
+                self.rooms.reading.stale = !self.room_window_visible();
             }
             Some(Err(_)) if !self.rooms.loaded => {
                 self.rooms.error.get_or_insert(NOT_LOADED);
@@ -604,6 +678,8 @@ impl NativeManagementPanel {
         if self.in_room() && !self.shows_all_projects() && self.room().is_none() {
             return self.open_room(Some(String::new()), cx);
         }
+        self.watch_room();
+        changed |= self.find_room_place(cx);
         self.mark_room_read(cx);
         self.load_older(cx);
         self.seek_message(cx);
@@ -615,6 +691,7 @@ impl NativeManagementPanel {
     /// What is read right now is older than what just changed.
     pub(super) fn look_again(&mut self, cx: &mut Context<Self>) {
         self.rooms.epoch = self.rooms.epoch.wrapping_add(1);
+        self.rooms.source.version = None;
         self.rooms.looked = None;
         self.refresh_rooms(cx);
     }
@@ -636,6 +713,8 @@ impl NativeManagementPanel {
                     worker.and_then(|id| page.workers.get(id)),
                     worker.is_some_and(|id| page.reachable.contains(id)),
                     page.is_newest_of_worker(message),
+                    page.happened(message),
+                    self.not_accepted(message),
                     given.contains(message.id.as_str()),
                 ));
                 room_row(message.id.clone(), layout)
@@ -650,7 +729,7 @@ impl NativeManagementPanel {
             }
         }
         let rows = &self.rooms.rows;
-        if !rows.is_following_tail() && at_end(rows) {
+        if !rows.is_following_tail() && !self.rooms.reading.arriving && at_end(rows) {
             rows.set_follow_mode(gpui::FollowMode::Tail);
         }
         for changed in adjacent(keep_place(rows, &self.rooms.shown, &next)) {
@@ -678,7 +757,7 @@ impl NativeManagementPanel {
         let first = first.sequence;
         let near_top = self.rooms.rows.logical_scroll_top().item_ix < 5
             && !self.rooms.rows.is_following_tail();
-        let wanted = near_top || self.rooms.seek.is_some();
+        let wanted = near_top || self.rooms.seek.is_some() || self.rooms.reading.reaches();
         if !self.rooms.page.has_more || !wanted || self.rooms.polling {
             return;
         }
@@ -699,54 +778,11 @@ impl NativeManagementPanel {
                     let mut next = panel.rooms.page.clone();
                     next.add_older(page);
                     panel.show_page(next);
+                    panel.find_room_place(cx);
                     panel.seek_message(cx);
                     cx.notify();
                 }
             });
-        })
-        .detach();
-    }
-
-    /// Only a person at the newest message has seen everything.
-    fn mark_room_read(&mut self, cx: &mut Context<Self>) {
-        // The settings of the lead or a conversation cover the messages.
-        if self.rooms.lead_form.is_some()
-            || self.rooms.checks.is_some()
-            || self.beside.is_some()
-            || self.room_panel() != RoomPanel::Messages
-        {
-            return;
-        }
-        let mut stored = self.rooms.page.messages.iter().rev();
-        let last = stored.find(|m| m.confirmed()).map(|m| m.sequence);
-        let (Some(last), Some(open)) = (last, self.rooms.open.clone()) else {
-            return;
-        };
-        let shown = if open.is_empty() {
-            let state = self.rooms.state.as_mut();
-            state.map(|state| (&mut state.unread, &mut state.read_sequence))
-        } else {
-            let mut list = self.rooms.list.iter_mut();
-            let room = list.find(|room| room.project_id == open);
-            room.map(|room| (&mut room.unread, &mut room.read_sequence))
-        };
-        let Some((unread, read)) = shown else {
-            return;
-        };
-        if *unread == 0
-            || last <= *read
-            || self.rooms.worktree.is_some()
-            || !self.rooms.rows.is_following_tail()
-        {
-            return;
-        }
-        *unread = 0;
-        *read = last;
-        let payload = json!({"projectId":open,"sequence":last});
-        let relay = self.relay.clone();
-        cx.background_spawn(async move {
-            // Asked again with the next look when it fails.
-            let _ = relay.request("markRoomRead", payload);
         })
         .detach();
     }
@@ -767,12 +803,18 @@ impl NativeManagementPanel {
         let relay = self.relay.clone();
         cx.spawn(async move |owner, cx| {
             let done = cx
-                .background_spawn(async move { relay.request(method, payload).ok() })
+                .background_spawn(async move { relay.request(method, payload) })
                 .await;
+            let reason = done.as_ref().err().and_then(host_reason).map(str::to_owned);
+            let done = done.ok();
             let _ = owner.update(cx, |panel, cx| {
                 panel.rooms.busy = false;
                 panel.rooms.error = done.is_none().then_some(failure);
+                panel.rooms.reason = reason
+                    .filter(|_| method == "answerRoomQuestion")
+                    .map(|reason| (failure, reason));
                 panel.rooms.epoch = panel.rooms.epoch.wrapping_add(1);
+                panel.rooms.source.version = None;
                 panel.rooms.looked = None;
                 complete(panel, done, cx);
                 cx.notify();
@@ -816,12 +858,15 @@ impl NativeManagementPanel {
             attachments: std::mem::take(&mut self.rooms.files.ready),
             undo: self.undo_setting() == Some(true),
         };
+        self.rooms.sent_here.push(message.id.clone());
         self.rooms.panel = RoomPanel::Messages;
         let lead = self.rooms.state.as_ref().and_then(|room| room.lead.as_ref());
         self.rooms.old_suggestion = lead.and_then(|lead| lead.suggestion.clone());
         draft.update(cx, |input, cx| input.set_query("", cx));
         self.clear_recipient();
         self.rooms.about = None;
+        self.rooms.reading.arrive();
+        self.rooms.reading.unread_from = None;
         self.rooms.rows.set_follow_mode(gpui::FollowMode::Tail);
         self.send_outgoing(message, cx);
     }

@@ -32,8 +32,10 @@ pub(super) fn mobile_fields(method: &str) -> Option<(&'static [&'static str], bo
             false,
         ),
         "deleteBotSchedule" | "runBotSchedule" => (&["id"], false, false),
-        "rooms" => (&[], false, false),
+        "rooms" => (&["have"], false, false),
         "roomBoard" => (&["projectId"], false, false),
+        "acceptAssignment" => (&["assignmentId", "evidence"], false, false),
+        "stopAssignment" => (&["assignmentId"], false, false),
         "stopRoomAnswer" => (&["botId"], false, false),
         "searchRoomMessages" => (
             &["text", "author", "projectId", "from", "until", "beforeSequence", "limit"],
@@ -45,7 +47,7 @@ pub(super) fn mobile_fields(method: &str) -> Option<(&'static [&'static str], bo
         "roomCommands" => (&["botId"], false, false),
         "roomRelations" => (&["messageId"], false, false),
         "roomMessages" => (
-            &["projectId", "workspaceId", "beforeSequence", "limit"],
+            &["projectId", "workspaceId", "beforeSequence", "limit", "have"],
             false,
             false,
         ),
@@ -79,6 +81,7 @@ pub(super) fn mobile_fields(method: &str) -> Option<(&'static [&'static str], bo
         "setBotWakesADay" => (&["limit"], false, false),
         "setRoomKeepWarm" => (&["enabled", "idleHours", "silentMinutes", "agents"], false, false),
         "setRoomLead" => (&["projectId", "botId"], false, false),
+        "ensureRoomLead" => (&["name", "instructions"], false, false),
         "saveRoomLead" => (
             &["name", "instructions", "provider", "asksFirst", "model"],
             false,
@@ -168,7 +171,7 @@ pub(super) fn mobile_fields(method: &str) -> Option<(&'static [&'static str], bo
             true,
         ),
         "prompt" => (
-            &["managementSessionId", "generation", "text", "attachments"],
+            &["managementSessionId", "generation", "text", "attachments", "meanwhile"],
             true,
             true,
         ),
@@ -235,9 +238,9 @@ fn permitted(mode: ManagementMobileAccess, method: &str) -> bool {
         | "flushHistory" | "setConfigOption" | "saveBots" | "createBotSession"
         | "saveBotSchedule" | "deleteBotSchedule" | "runBotSchedule" | "switchAgent"
         | "rewindSession" | "forkBotSession" | "uploadAttachment" | "postRoomMessage"
-        | "answerRoomQuestion" | "pinRoomMessage"
+        | "answerRoomQuestion" | "pinRoomMessage" | "acceptAssignment" | "stopAssignment"
         | "startRoomWorker" | "sendRoomMessageNow" | "cancelRoomMessage" | "retryRoomMessage"
-        | "markRoomRead" | "setRoomLiveReplies" | "setRoomUndo" | "setBotWakesADay" | "setRoomKeepWarm" | "recallRoomMessage" | "setRoomLead" | "saveRoomLead" | "roomLeadOptions"
+        | "markRoomRead" | "setRoomLiveReplies" | "setRoomUndo" | "setBotWakesADay" | "setRoomKeepWarm" | "recallRoomMessage" | "setRoomLead" | "ensureRoomLead" | "saveRoomLead" | "roomLeadOptions"
         | "setRoomLeadOption" => matches!(mode, Control | Review),
         _ => false,
     }
@@ -306,7 +309,7 @@ const INSTALLED_FOR: std::time::Duration = std::time::Duration::from_secs(60);
 
 impl ServerActor {
     /// Offering an Agent that cannot start only leads to an error.
-    async fn installed_providers(
+    pub(super) async fn installed_providers(
         &mut self,
         revision: u64,
         preferences: &ManagementPreferences,
@@ -437,16 +440,9 @@ impl ServerActor {
                 .dispatch_management_action_decision(client_id, payload)
                 .await;
         }
-        // Agents are closed at the computer, also when the lead asks about it.
-        if method == "answerRoomQuestion" && payload["choices"] == json!([[0]]) {
-            let question = payload["questionId"].as_str().unwrap_or_default();
-            let closing = self.runtime_store.closing_agent(question).await;
-            if closing.map_err(super::room_requests::stored)?.is_some() {
-                return Err(HostError::unauthorized(
-                    "An Agent can only be closed on the computer.",
-                ));
-            }
-        }
+        // What it has is compared with what a phone may see.
+        let (payload, have) = super::room_updates::take_have(method, payload);
+        let payload = &payload;
         let mut result = self
             .dispatch_management_agent(&format!("managementAgent.{method}"), payload)
             .await?;
@@ -462,6 +458,8 @@ impl ServerActor {
             | "switchAgent" | "rewindSession" | "forkBotSession" => {
                 project_status(&mut result, review)
             }
+            // All work of the Bot, which only the desktop shows.
+            "acceptAssignment" | "stopAssignment" => result = json!({}),
             "rooms" => {
                 // Its own chat shows it to a phone that may answer.
                 if let Some(lead) = result["room"]["lead"].as_object_mut() {
@@ -493,7 +491,7 @@ impl ServerActor {
             }
             _ => {}
         }
-        Ok(result)
+        Ok(self.rooms.updates.since(have, result))
     }
 }
 #[cfg(test)]

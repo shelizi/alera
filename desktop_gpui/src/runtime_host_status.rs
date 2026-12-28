@@ -15,6 +15,8 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 const VERSION_TIMEOUT: Duration = Duration::from_secs(5);
+/// How long the Host of another app may take until it answers.
+const JOIN_TIMEOUT: Duration = Duration::from_secs(15);
 const STOP_TIMEOUT: Duration = Duration::from_secs(15);
 /// Classic waits the same time for the old Host to disappear.
 const STOP_SETTLE_TIMEOUT: Duration = Duration::from_secs(8);
@@ -82,6 +84,27 @@ impl RuntimeHostSnapshot {
         self.host_version
             .as_deref()
             .filter(|version| self.running && !version.is_empty())
+    }
+}
+
+/// Whether the app still owes the user a Host. It is asked for once, when the
+/// app starts. A Host that stops later, or was stopped by the user, stays so.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum HostStartup {
+    #[default]
+    Settled,
+    Wanted,
+}
+
+impl HostStartup {
+    /// True when the Host has to be started now. An unclear status, such as a
+    /// slow answer, is no proof that there is none. While the user quits, none
+    /// is started either, because the quit may be what stopped it.
+    pub fn take(&mut self, snapshot: &RuntimeHostSnapshot, quitting: bool) -> bool {
+        if quitting || (snapshot.error.is_some() && !snapshot.running) {
+            return false;
+        }
+        std::mem::take(self) == Self::Wanted && !snapshot.running
     }
 }
 
@@ -275,7 +298,22 @@ impl RuntimeCliBridge {
     }
 
     pub fn start_runtime_host_explicitly(&self) -> io::Result<()> {
-        self.restore_saved_host_tabs_explicitly()
+        let Err(error) = self.restore_saved_host_tabs_explicitly() else {
+            return Ok(());
+        };
+        // Another app may start one at the same moment. It holds the lock
+        // before it answers, and only the first of them gets it.
+        if !error.to_string().contains("ownership lock is held") {
+            return Err(error);
+        }
+        let deadline = Instant::now() + JOIN_TIMEOUT;
+        while Instant::now() < deadline {
+            thread::sleep(Duration::from_millis(200));
+            if self.runtime_host_snapshot(None).running {
+                return Ok(());
+            }
+        }
+        Err(error)
     }
 
     /// The reply may be lost while the Host tears its sessions down, so the
@@ -375,6 +413,23 @@ mod tests {
             host_commit: Some("aaaaaaaa1".into()),
             ..Default::default()
         }
+    }
+
+    #[test]
+    fn the_host_is_started_once_and_only_when_there_is_none() {
+        let stopped = RuntimeHostSnapshot::default();
+        let unclear = RuntimeHostSnapshot { error: Some("x".into()), ..Default::default() };
+        let mut startup = HostStartup::Wanted;
+        assert!(!startup.take(&unclear, false));
+        // The user quits before it was started, then stays after all.
+        assert!(!startup.take(&stopped, true));
+        assert!(startup.take(&stopped, false));
+        assert!(!startup.take(&stopped, false));
+        let mut startup = HostStartup::Wanted;
+        assert!(!startup.take(&running("0.91.2", "0.91.2"), false));
+        // The user stopped it, or it ended by itself.
+        assert!(!startup.take(&stopped, false));
+        assert!(!HostStartup::default().take(&stopped, false));
     }
 
     #[test]

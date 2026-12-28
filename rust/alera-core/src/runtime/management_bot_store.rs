@@ -55,7 +55,19 @@ pub struct ManagementBot {
     pub shares_purpose: Option<bool>,
 }
 
+/// What a Bot can be called, in the units of the apps.
+pub const MAX_BOT_NAME: usize = 80;
+
 impl ManagementBot {
+    /// The main chat: the one chosen, or else the first one.
+    pub fn home(&self) -> Option<&str> {
+        let chosen = self.home_session_id.as_ref();
+        chosen
+            .filter(|id| self.session_ids.contains(id))
+            .or(self.session_ids.first())
+            .map(String::as_str)
+    }
+
     /// The purpose as its Agent may read it.
     pub fn shared_purpose(&self) -> &str {
         if self.shares_purpose == Some(true) {
@@ -137,6 +149,12 @@ impl ManagementBots {
         self.bots.iter().find(|bot| bot.id == id)
     }
 
+    /// The Bot a conversation belongs to.
+    pub fn owner(&self, chat: &str) -> Option<&ManagementBot> {
+        let mut bots = self.bots.iter();
+        bots.find(|bot| bot.session_ids.iter().any(|id| id == chat))
+    }
+
     /// Reserves a conversation for a Bot.
     pub fn link(&mut self, bot: &str, session: &str) -> Result<()> {
         if self
@@ -192,7 +210,7 @@ impl ManagementBots {
             && self.bots.iter().all(|bot| {
                 canonical(&bot.id)
                     && ids.insert(bot.id.as_str())
-                    && text(&bot.name, 80)
+                    && text(&bot.name, MAX_BOT_NAME)
                     && !bot.name.chars().any(char::is_control)
                     && bot.purpose.encode_utf16().count() <= 500
                     && bot
@@ -248,6 +266,41 @@ pub(super) async fn bots_in(connection: &mut SqliteConnection) -> Result<Managem
     )
 }
 
+/// What the chat of a Bot in the group chat is called by default.
+pub fn group_chat_title(bot: &str) -> String {
+    format!("{bot} in Group Chat")
+}
+
+/// The main chat has the name and the pin of its Bot. An app that still knows
+/// the old ones cannot bring them back, because the revision of the chat
+/// changes too.
+async fn follow_bots(
+    connection: &mut SqliteConnection,
+    before: &ManagementBots,
+    after: &ManagementBots,
+) -> Result<()> {
+    for bot in &after.bots {
+        let Some(old) = before.bot(&bot.id) else {
+            continue;
+        };
+        if (&old.name, old.pinned) == (&bot.name, bot.pinned) {
+            continue;
+        }
+        for chat in &bot.session_ids {
+            if bot.home() == Some(chat) {
+                sqlx::query("UPDATE managementSessions SET title=?1,pinned=?2,revision=revision+1 WHERE id=?3 AND (title<>?1 OR pinned<>?2)")
+                    .bind(&bot.name).bind(bot.pinned).bind(chat)
+                    .execute(&mut *connection).await?;
+            } else if old.name != bot.name {
+                sqlx::query("UPDATE managementSessions SET title=?,revision=revision+1 WHERE id=? AND title=?")
+                    .bind(group_chat_title(&bot.name)).bind(chat).bind(group_chat_title(&old.name))
+                    .execute(&mut *connection).await?;
+            }
+        }
+    }
+    Ok(())
+}
+
 impl RuntimeStore {
     pub async fn management_bots(&self) -> Result<ManagementBots> {
         self.get_metadata(KEY).await?.map_or_else(
@@ -300,6 +353,7 @@ impl RuntimeStore {
         forget_bots(&mut tx, removed.filter(|id| !kept.contains(*id))).await?;
         sqlx::query("INSERT INTO runtimeMetadata (key,value,updatedAt) VALUES (?,?,strftime('%Y-%m-%dT%H:%M:%fZ','now')) ON CONFLICT(key) DO UPDATE SET value=excluded.value,updatedAt=excluded.updatedAt")
             .bind(KEY).bind(raw).execute(&mut *tx).await?;
+        follow_bots(&mut tx, &current, &next).await?;
         tx.commit().await?;
         Ok(next)
     }

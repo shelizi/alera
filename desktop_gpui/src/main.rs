@@ -16491,7 +16491,14 @@ fn main() {
                             detached_host_window: None,
                             detached_host_ticket: 0,
                             runtime_bridge,
-                            runtime_host_ui: Default::default(),
+                            // Tests of the input share the desktop of the user.
+                            runtime_host_ui: if graph_smoke
+                                || std::env::var_os("ALERA_GPUI_ISOLATED_INPUT_MARKER").is_some()
+                            {
+                                Default::default()
+                            } else {
+                                native_runtime_host_ui::RuntimeHostUi::starting_the_host()
+                            },
                             quota_snapshots: Vec::new(),
                             quota_loading: false,
                             quota_error: None,

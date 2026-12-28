@@ -109,7 +109,7 @@ impl NativeManagementPanel {
                     .filter(|_| listed)
                     .map(|chat| {
                         let title = if bot.home() == Some(chat.as_str()) {
-                            bot_text(self.locale, "Home Chat")
+                            bot.name.clone()
                         } else {
                             self.bot_chat_title(chat)
                                 .unwrap_or_else(|| bot_text(self.locale, "New Chat"))

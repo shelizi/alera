@@ -39,7 +39,11 @@ class ManagementLeadPill extends StatelessWidget {
       key: const Key('management-lead-pill'),
       agent: agent,
       icon: provider == null ? null : agentIcon?.call(provider, 12),
-      model: next == null ? lead?.modelName : null,
+      model: next != null
+          ? null
+          : lead?.signedOut ?? false
+          ? managementText(context, 'Not Signed In')
+          : lead?.modelName,
       effort: next == null ? lead?.effortName : null,
       tooltip: managementText(context, 'Agent: {agent}', {'agent': agent}),
       touch: touch,
@@ -106,7 +110,7 @@ class _LeadPickerState extends State<_LeadPicker> {
     if (lead == null || lead.archived || !lead.choosesModel) {
       return;
     }
-    final chosen = (lead.modelName, lead.effortName);
+    final chosen = (lead.modelName, lead.effortName ?? '${lead.signedOut}');
     if (lead.provider != _shown) {
       _shown = lead.provider;
       unawaited(_models.show());
@@ -149,6 +153,7 @@ class _LeadPickerState extends State<_LeadPicker> {
               : lead.choosesModel
               ? _models.problem
               : 'Model: no options reported',
+          {'agent': managementBotProviderName(lead?.provider ?? '')},
         ),
         touch: widget.touch,
         onAgent: (agent) {

@@ -1896,3 +1896,18 @@ _version: 2
   zh-TW: "Worktree 有 {count} 個未提交或未追蹤的檔案。請先提交或捨棄，再重新移除。"
   zh-CN: "Worktree 有 {count} 个未提交或未跟踪的文件。请先提交或放弃，再重新移除。"
   ja: "Worktree に未コミットまたは未追跡のファイルが {count} 個あります。コミットするか破棄してから、もう一度削除してください。"
+"{count} pending":
+  en: "{count} pending"
+  zh-TW: "{count} 個待處理"
+  zh-CN: "{count} 个待处理"
+  ja: "{count} 件が保留中"
+"{count} unread":
+  en: "{count} unread"
+  zh-TW: "{count} 則未讀"
+  zh-CN: "{count} 条未读"
+  ja: "{count} 件が未読"
+"{label} · {pending} pending · {unread} unread":
+  en: "{label} · {pending} pending · {unread} unread"
+  zh-TW: "{label} · {pending} 個待處理 · {unread} 則未讀"
+  zh-CN: "{label} · {pending} 个待处理 · {unread} 条未读"
+  ja: "{label} · {pending} 件が保留中 · {unread} 件が未読"

@@ -2,7 +2,7 @@
 use crate::management_agent::{
     adapter_discovery_details, AdapterFileStamp, ManagerError,
 };
-use crate::management_native::resolve_launch;
+use crate::management_native::{find_launch, Patience};
 use crate::terminal_host::host_error::{HostError, HostResult};
 use alera_core::management_acp::ManagementProvider;
 use alera_core::runtime::ManagementPreferences;
@@ -97,9 +97,12 @@ impl ServerActor {
         payload: &Value,
     ) -> HostResult<Value> {
         if super::management_session_requests::is_session_request(request_type) {
-            let answer = self
+            let mut answer = self
                 .handle_management_session_request(request_type, payload)
                 .await;
+            if let Ok(answer) = &mut answer {
+                self.name_bot_chats(answer).await?;
+            }
             if request_type == "managementAgent.switchAgent" && answer.is_ok() {
                 self.follow_lead_change();
             }
@@ -109,7 +112,10 @@ impl ServerActor {
             return self.handle_bot_work_request(request_type, payload).await;
         }
         if super::room_requests::is_room_request(request_type) {
-            return self.handle_room_request(request_type, payload).await;
+            let method = request_type.trim_start_matches("managementAgent.");
+            let (payload, have) = super::room_updates::take_have(method, payload);
+            let answer = self.handle_room_request(request_type, &payload).await?;
+            return Ok(self.rooms.updates.since(have, answer));
         }
         if super::management_bot_requests::is_bot_request(request_type) {
             return self
@@ -192,7 +198,10 @@ impl ServerActor {
                                 .adapter_paths
                                 .get(&provider)
                                 .map(PathBuf::from);
-                            let launch = resolve_launch(provider, configured.clone(), None);
+                            let found =
+                                find_launch(provider, configured.clone(), None, Patience::Look);
+                            let problem = found.problem.map(|problem| problem.details());
+                            let launch = found.launch;
                             let connection = launch.as_ref().map(|launch| launch.connection);
                             let resolved = launch.map(|launch| launch.executable);
                             let stamp = resolved.as_deref().and_then(AdapterFileStamp::read);
@@ -203,7 +212,7 @@ impl ServerActor {
                                 json!({"provider":provider,"executableName":preset.executable,
                         "arguments":preset.arguments,"primary":preset.primary,
                         "configuredPath":configured,"resolvedPath":resolved,
-                        "available":resolved.is_some(),"connection":connection,"handshakeVerified":false,
+                        "available":resolved.is_some(),"connection":connection,"nativeProblem":problem,"handshakeVerified":false,
                         "discovery":adapter_discovery_details(provider, configured.is_some(), resolved.is_some())}),
                             )
                         })
@@ -366,6 +375,12 @@ impl ServerActor {
                     true => required(payload, "text")?,
                     false => payload["text"].as_str().unwrap_or_default(),
                 };
+                if payload["meanwhile"] == true {
+                    return self
+                        .management_agent
+                        .tell_meanwhile(required(payload, "generation")?, text.to_owned(), attached)
+                        .map_err(|error| HostError::state(error.to_string()));
+                }
                 self.management_agent.prompt_with(
                     required(payload, "generation")?,
                     text.to_owned(),

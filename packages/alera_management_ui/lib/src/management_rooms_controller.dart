@@ -1,9 +1,11 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:alera_management/alera_management.dart';
 import 'package:flutter/foundation.dart';
 import 'package:uuid/uuid.dart';
 
+import 'management_host_reason.dart';
 import 'management_available_agents.dart';
 import 'management_suggestions.dart';
 
@@ -18,13 +20,19 @@ typedef ManagementRoomAsked = ({
   int count,
 });
 
+typedef _KeptRoom = ({
+  List<ManagementRoomMessage> messages,
+  ManagementRoomPage page,
+  bool hasMore,
+});
+
 /// Follows the group chat. The Host announces every change, so nothing is
 /// polled.
 class ManagementRoomsController extends ChangeNotifier {
   /// [changes] names the project a changed message is about, or null when any
   /// may have changed. [agents] is needed where [client] cannot list them.
   ManagementRoomsController(
-    this.client,
+    this._client,
     Stream<String?> changes, {
     Future<List<String>> Function()? agents,
   }) : _agents = agents {
@@ -46,7 +54,14 @@ class ManagementRoomsController extends ChangeNotifier {
   int _revision = 0;
 
   /// A phone gets a new one with every connection.
-  ManagementAgentClient client;
+  ManagementAgentClient get client => _client;
+  ManagementAgentClient _client;
+  set client(ManagementAgentClient value) {
+    if (identical(value, _client)) return;
+    _client = value;
+    _copies.forget();
+  }
+
   final Future<List<String>> Function()? _agents;
   late final StreamSubscription<String?> _changes;
   List<ManagementRoom> _rooms = const [];
@@ -63,14 +78,30 @@ class ManagementRoomsController extends ChangeNotifier {
   /// What was last read of the messages shown.
   ManagementRoomPage? _page;
 
-  /// Bots that finished while their message was not read yet. Their words stay
-  /// until then, so they never vanish for a moment.
+  /// Words of Bots whose message was not read yet. They stay until then, so
+  /// they never vanish for a moment.
   List<ManagementRoomLiveReply> _finished = const [];
+
+  /// Words that never become a message, as of a stopped answer, go away after
+  /// this many more looks.
+  static const _maxLooks = 8;
+  int _looks = 0;
+  Timer? _finishedAgain;
+
+  /// Only what changed is read again.
+  final _copies = ManagementRoomCopies();
+
+  /// What was shown of other projects and worktrees.
+  final _kept = <(String, String?), _KeptRoom>{};
   bool _hasMore = false;
   bool _loadingOlder = false;
   bool _loaded = false;
   bool _supported = true;
   bool _disposed = false;
+  bool _knowsRead = false;
+
+  /// What was shown up to here, by project, until the Host confirms it.
+  final _seen = <String, int>{};
   bool _readingRooms = false;
   bool _roomsAgain = false;
   bool _readingMessages = false;
@@ -80,6 +111,7 @@ class ManagementRoomsController extends ChangeNotifier {
   String? _leadGoesTo;
   final _sent = <String>[];
   bool _leadOffered = false;
+  Timer? _leadAgain;
 
   /// In the order in which they were sent.
   List<ManagementRoomOutgoing> _outgoing = [];
@@ -154,11 +186,12 @@ class ManagementRoomsController extends ChangeNotifier {
   /// The Agent that is taking over the lead right now.
   String? get leadGoesTo => _leadGoesTo;
 
-  /// The group chat has a lead from the start. Asked for only once, so a
-  /// failure is not repeated with every change.
+  /// The group chat has a lead from the start. A failure is not repeated with
+  /// every change, only a while later.
   Future<void> offerLead(ManagementLeadDefaults defaults) async {
     if (_leadOffered || !canSaveLead || lead != null) return;
     _leadOffered = true;
+    if (offers('ensureLead')) return _ensureLead(defaults);
     final agents = await leadAgents();
     // Another app may have been faster.
     if (_disposed || lead != null) return;
@@ -167,9 +200,36 @@ class ManagementRoomsController extends ChangeNotifier {
       'codex',
     ].where(agents.contains).followedBy(agents).firstOrNull;
     if (provider != null) return switchLead(provider, defaults);
-    _error = 'No Agent is ready to use. Install and sign in to one first.';
+    _error = _noAgent;
     _notify();
   }
+
+  /// The Host chooses the Agent, so two apps never make two leads.
+  Future<void> _ensureLead(ManagementLeadDefaults defaults) async {
+    ManagementRoomLead? made;
+    try {
+      made = await client.ensureRoomLead(
+        name: defaults.name,
+        instructions: defaults.instructions,
+      );
+    } catch (_) {
+      // Tried again below, like without an Agent.
+    }
+    if (_disposed) return;
+    if (made != null || lead != null) {
+      if (_error == _noAgent) _error = null;
+      return _loadRooms();
+    }
+    _error = _noAgent;
+    _leadAgain = Timer(const Duration(seconds: 30), () {
+      _leadOffered = false;
+      _notify();
+    });
+    _notify();
+  }
+
+  static const _noAgent =
+      'No Agent is ready to use. Install and sign in to one first.';
 
   /// Leaves everything but the Agent as it is. Without a lead it creates one,
   /// and an archived lead comes back.
@@ -384,6 +444,7 @@ class ManagementRoomsController extends ChangeNotifier {
 
   void open(String? project) {
     if (project == _project) return;
+    _keep();
     _project = project;
     _worktree = null;
     _restart();
@@ -391,22 +452,39 @@ class ManagementRoomsController extends ChangeNotifier {
 
   void filter(String? worktree) {
     if (worktree == _worktree) return;
+    _keep();
     _worktree = worktree;
     _restart();
   }
 
+  /// Coming back starts with what was there, not with nothing.
+  void _keep() {
+    final (project, page) = (_project, _page);
+    if (project == null || page == null) return;
+    final key = (project, _worktree);
+    _kept.remove(key);
+    _kept[key] = (messages: _messages, page: page, hasMore: _hasMore);
+    if (_kept.length > 4) _kept.remove(_kept.keys.first);
+  }
+
   void _restart() {
     _epoch++;
-    _messages = const [];
+    final kept = _kept.remove((_project ?? '', _worktree));
+    _messages = kept?.messages ?? const [];
     _workers = {
       for (final worker in _state?.people.workers ?? const [])
         worker.id: worker,
     };
+    for (final worker in kept?.page.workers ?? const <ManagementAssignment>[]) {
+      _workers.putIfAbsent(worker.id, () => worker);
+    }
     _reachable = _state?.people.reachable ?? const {};
-    _chats = const {};
+    _chats = kept?.page.chats ?? const {};
     _page = null;
     _finished = const [];
-    _hasMore = _loaded = _loadingOlder = false;
+    _finishedAgain?.cancel();
+    _hasMore = kept?.hasMore ?? false;
+    _loaded = _loadingOlder = false;
     _error = null;
     _notify();
     if (_project != null) unawaited(_loadMessages());
@@ -423,7 +501,7 @@ class ManagementRoomsController extends ChangeNotifier {
       do {
         _roomsAgain = false;
         final ((rooms, state), bots) = await (
-          client.rooms(),
+          client.rooms(_copies),
           client.bots(),
         ).wait;
         if (state != null &&
@@ -438,11 +516,17 @@ class ManagementRoomsController extends ChangeNotifier {
           final finished = [
             for (final reply in _state?.live ?? const [])
               if (reply.text.trim().isNotEmpty &&
-                  state?.live.any((now) => now.botId == reply.botId) != true)
+                  state?.live.any(
+                        (now) =>
+                            now.botId == reply.botId &&
+                            now.text.startsWith(reply.text),
+                      ) !=
+                      true)
                 reply,
           ];
           if (finished.isNotEmpty) {
             _finished = [..._finished, ...finished];
+            _looks = 0;
             unawaited(_loadMessages());
           }
         }
@@ -467,6 +551,10 @@ class ManagementRoomsController extends ChangeNotifier {
       _notify();
     } finally {
       _readingRooms = false;
+      if (!_knowsRead) {
+        _knowsRead = true;
+        _notify();
+      }
     }
   }
 
@@ -474,6 +562,7 @@ class ManagementRoomsController extends ChangeNotifier {
     projectId: showsAll ? null : _project,
     workspaceId: _worktree,
     before: before,
+    copies: before == null ? _copies : null,
   );
 
   Future<void> _loadMessages() async {
@@ -535,8 +624,19 @@ class ManagementRoomsController extends ChangeNotifier {
         }
         _finished = [
           for (final reply in _finished)
-            if (!finished.contains(reply)) reply,
+            if (!_said(reply) &&
+                (_looks < _maxLooks || !finished.contains(reply)))
+              reply,
         ];
+        _finishedAgain?.cancel();
+        if (_finished.isNotEmpty) {
+          _looks++;
+          // The Host tells when it is stored, but that may be missed.
+          _finishedAgain = Timer(
+            const Duration(seconds: 1),
+            () => unawaited(_loadMessages()),
+          );
+        }
         _notify();
       } while (_messagesAgain && !_disposed);
     } finally {
@@ -546,10 +646,26 @@ class ManagementRoomsController extends ChangeNotifier {
 
   /// Null for an older Host, which only shows answers.
   bool? get showsLive => _state?.showsLive;
-  List<ManagementRoomLiveReply> get live => [
-    for (final reply in [..._finished, ...?_state?.live])
-      if (!_said(reply)) reply,
-  ];
+
+  /// One for each Bot: what it said before, then what it says now.
+  List<ManagementRoomLiveReply> get live {
+    final shown = <String, ManagementRoomLiveReply>{};
+    for (final reply in [..._finished, ...?_state?.live]) {
+      if (_said(reply)) continue;
+      final before = shown[reply.botId];
+      shown[reply.botId] = before == null
+          ? reply
+          : (
+              botId: reply.botId,
+              name: reply.name,
+              text: reply.text.trim().isEmpty
+                  ? before.text
+                  : '${before.text}\n\n${reply.text}',
+              tool: reply.tool,
+            );
+    }
+    return [...shown.values];
+  }
 
   /// Whether its message is there already.
   bool _said(ManagementRoomLiveReply reply) {
@@ -649,19 +765,66 @@ class ManagementRoomsController extends ChangeNotifier {
     _notify();
   }
 
-  /// Remembers that everything on screen was seen.
-  void markRead() {
-    final last = _messages.lastOrNull;
-    if (last == null || _worktree != null) return;
-    final room = ofProject(_project);
-    final (unread, read) = showsAll
-        ? (_state?.unread ?? 0, _state?.readSequence ?? 0)
-        : (room?.unread ?? 0, room?.readSequence ?? 0);
-    if (unread == 0 || last.sequence <= read) return;
+  /// Whether the Host has said which messages are new, or could not.
+  bool get knowsRead => _knowsRead;
+
+  /// Whether that is still missing.
+  bool get missesRead => _state == null && _rooms.isEmpty;
+
+  int get _unreadShown => showsAll ? unread : ofProject(_project)?.unread ?? 0;
+
+  /// What was read in one project alone is not new in the whole either.
+  int _readOf(String project) => [
+    _state?.readSequence ?? 0,
+    ofProject(project)?.readSequence ?? 0,
+    _seen[''] ?? 0,
+    _seen[project] ?? 0,
+  ].reduce(math.max);
+
+  bool _isUnread(ManagementRoomMessage message) =>
+      message.author != ManagementRoomAuthor.user &&
+      message.sequence > _readOf(message.projectId);
+
+  /// The oldest loaded message that nobody has seen.
+  String? get firstUnread =>
+      _unreadShown == 0 ? null : _messages.where(_isUnread).firstOrNull?.id;
+
+  /// Reads back until a message is there that was seen before.
+  Future<void> reachRead() async {
+    if (_unreadShown == 0) return;
+    for (var page = 0; page < 10; page++) {
+      final first = _messages.firstOrNull;
+      if (!_hasMore || _disposed || first == null) return;
+      if (first.sequence <= _readOf(first.projectId)) return;
+      await loadOlder();
+      if (_messages.firstOrNull?.sequence == first.sequence) return;
+    }
+  }
+
+  /// Remembers that everything up to the message [id] was seen, or up to the
+  /// newest one.
+  void markRead([String? id]) {
+    final project = _project;
+    final last = _byId[id] ?? _messages.lastOrNull;
+    if (last == null || project == null || _worktree != null) return;
+    final read = showsAll
+        ? _state?.readSequence ?? 0
+        : ofProject(project)?.readSequence ?? 0;
+    final seen = last.sequence;
+    if (_unreadShown == 0 || seen <= math.max(read, _seen[project] ?? 0)) {
+      return;
+    }
+    _seen[project] = seen;
     unawaited(
       client
-          .markRoomRead(_project!, last.sequence)
-          .then<void>((_) {}, onError: (Object _) {}),
+          .markRoomRead(project, seen)
+          .then<void>(
+            (_) {},
+            // Asked again with the next look.
+            onError: (Object _) {
+              if (_seen[project] == seen) _seen.remove(project);
+            },
+          ),
     );
   }
 
@@ -683,6 +846,9 @@ class ManagementRoomsController extends ChangeNotifier {
       reply?.projectId ??
       _project ??
       '';
+
+  /// The newest message written on this device.
+  String? lastSent;
 
   /// Shows the message at once and sends it. False when it cannot be sent at
   /// all, so the text stays where it was written. With [startIn], a new Agent
@@ -719,6 +885,7 @@ class ManagementRoomsController extends ChangeNotifier {
       sentAt: DateTime.now(),
     );
     _outgoing.add(outgoing);
+    lastSent = outgoing.id;
     _send(outgoing);
     return true;
   }
@@ -824,6 +991,7 @@ class ManagementRoomsController extends ChangeNotifier {
           choices: choices,
         ),
         'The answer could not be sent. The question may be closed.',
+        reasons: true,
       );
   Future<bool> retry(ManagementRoomMessage message) async {
     for (final outgoing in _outgoing) {
@@ -837,12 +1005,59 @@ class ManagementRoomsController extends ChangeNotifier {
     );
   }
 
-  Future<bool> accept(ManagementAssignment item) => _act(
-    () => client.acceptAssignment(item.id, 'Accepted by the user in Alera.'),
-    'The result could not be accepted. Its state may have changed.',
-  );
+  final _accepting = <String>{};
+  final _notAccepted = <String, String>{};
+
+  bool isAccepting(String worker) => _accepting.contains(worker);
+
+  /// Why its result could not be accepted. It belongs to the card, because the
+  /// line above the composer may be far from it.
+  String? notAccepted(String worker) => _notAccepted[worker];
+
+  Future<bool> accept(ManagementAssignment item) async {
+    if (!_accepting.add(item.id)) return false;
+    _notAccepted.remove(item.id);
+    _notify();
+    try {
+      await client.acceptRoomWork(item.id, 'Accepted by the user in Alera.');
+      return true;
+    } catch (error) {
+      _notAccepted[item.id] =
+          managementHostReason(error) ??
+          'The result could not be accepted. Its state may have changed.';
+      return false;
+    } finally {
+      // What the card showed may have been old, also when it worked.
+      if (!_disposed) await _loadMessages();
+      _accepting.remove(item.id);
+      _notify();
+    }
+  }
+
+  /// Work that waits for the user to accept it, the oldest first.
+  List<ManagementAssignment> get reported => [
+    for (final worker in workers)
+      if (worker.state == ManagementAssignmentState.reported &&
+          (_worktree == null || worker.workspaceId == _worktree))
+        worker,
+  ]..sort((a, b) => _reportedAt(a).compareTo(_reportedAt(b)));
+
+  static DateTime _reportedAt(ManagementAssignment item) =>
+      item.reportedAt ?? item.updatedAt ?? DateTime(0);
+
+  /// The card with its last report. An older Host does not name it.
+  String? reportOf(ManagementAssignment item) =>
+      item.reportMessageId ??
+      _messages.reversed
+          .where(
+            (message) =>
+                message.assignmentId == item.id &&
+                message.event == ManagementAssignmentState.reported,
+          )
+          .firstOrNull
+          ?.id;
   Future<bool> stop(ManagementAssignment item) => _act(
-    () => client.stopAssignment(item.id),
+    () => client.stopRoomWork(item.id),
     'The worker could not be stopped. Open its Terminal to check it.',
   );
 
@@ -929,18 +1144,32 @@ class ManagementRoomsController extends ChangeNotifier {
     return done;
   }
 
+  /// The last closed Agent, when it left something uncommitted behind.
+  ({String name, ManagementRoomClosing closing})? get leftBehind => _leftBehind;
+  ({String name, ManagementRoomClosing closing})? _leftBehind;
+
+  void forgetLeftBehind() {
+    if (_leftBehind == null) return;
+    _leftBehind = null;
+    _notify();
+  }
+
   /// Null when it failed. Not closed means that the user has to confirm.
   Future<ManagementRoomClosing?> close(
     ManagementAssignment item, {
     bool confirmed = false,
   }) async {
     ManagementRoomClosing? answer;
-    await _change(
-      item,
-      () async =>
-          answer = await client.closeRoomWorker(item.id, confirmed: confirmed),
-      'The Agent could not be closed. Open its Terminal to check it.',
-    );
+    _leftBehind = null;
+    await _change(item, () async {
+      final closing = answer = await client.closeRoomWorker(
+        item.id,
+        confirmed: confirmed,
+      );
+      if (closing.closed && (closing.changes > 0 || closing.unsure)) {
+        _leftBehind = (name: item.profileName, closing: closing);
+      }
+    }, 'The Agent could not be closed. Open its Terminal to check it.');
     return answer;
   }
 
@@ -980,13 +1209,18 @@ class ManagementRoomsController extends ChangeNotifier {
     return asked && stopped;
   }
 
-  Future<bool> _act(FutureOr<void> Function() action, String failure) async {
+  /// With [reasons] a refusal of the Host is shown in its own words.
+  Future<bool> _act(
+    FutureOr<void> Function() action,
+    String failure, {
+    bool reasons = false,
+  }) async {
     _error = null;
     try {
       await action();
       return true;
-    } catch (_) {
-      _error = failure;
+    } catch (error) {
+      _error = (reasons ? managementHostReason(error) : null) ?? failure;
       return false;
     } finally {
       _notify();
@@ -1000,6 +1234,8 @@ class ManagementRoomsController extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
+    _leadAgain?.cancel();
+    _finishedAgain?.cancel();
     unawaited(_changes.cancel());
     super.dispose();
   }

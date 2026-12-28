@@ -94,6 +94,10 @@ impl Workbench {
         .into_any_element()
     }
 
+    pub(super) fn runtime_quit_under_way(&self) -> bool {
+        self.runtime_quit.stage != QuitStage::Idle
+    }
+
     fn commit_runtime_quit(&mut self, cx: &mut Context<Self>) {
         self.runtime_quit.stage = QuitStage::Committed;
         #[cfg(windows)]
@@ -178,6 +182,11 @@ impl Workbench {
         let forced = force.is_some();
         cx.notify();
         cx.spawn_in(window, async move |owner, cx| {
+            // A Host that is just being started or restarted would come up after
+            // the check and outlive the app.
+            while owner.read_with(cx, |view, _| view.runtime_host_ui.is_busy()).unwrap_or(false) {
+                cx.background_executor().timer(std::time::Duration::from_millis(100)).await;
+            }
             let result = cx.background_spawn(async move { bridge.prepare_runtime_quit(force.as_deref()) }).await;
             let _ = owner.update_in(cx, |view, window, cx| {
                 if !matches!(view.runtime_quit.stage, QuitStage::Checking | QuitStage::Stopping) { return; }

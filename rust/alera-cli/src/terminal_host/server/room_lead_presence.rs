@@ -22,6 +22,11 @@ pub(super) struct LeadPresence {
     /// Its conversation was given up, and the new one has not opened yet.
     renewed: bool,
     not_before: Option<Instant>,
+    /// How often the Agent was started again to look for an account.
+    account_looks: u32,
+    look_for_account: Option<Instant>,
+    /// Since when a lead is wanted and Claude Code is not there.
+    pub(super) without_claude: Option<Instant>,
     /// The Agent and model the apps were told about last.
     pub(super) shown: Option<Value>,
 }
@@ -43,12 +48,25 @@ fn wait_after(failures: u32) -> Duration {
     })
 }
 
+/// Until the user has signed in. Every look starts the Agent again.
+fn next_account_look(looks: u32) -> Duration {
+    Duration::from_secs(60 * [1, 2, 5, 10][looks.min(3) as usize])
+}
+
 impl LeadPresence {
     /// A change by the user is worth another try right away.
     pub(super) fn forget_failures(&mut self) {
         self.failures = 0;
         self.renewed = false;
         self.not_before = None;
+    }
+
+    /// Somebody opened the choice of models. Another click changes nothing.
+    pub(super) fn look_for_account_now(&mut self) {
+        let last = self.not_before;
+        if last.is_none_or(|last| last + START_SPACING < Instant::now()) {
+            self.look_for_account = Some(Instant::now());
+        }
     }
 
     fn started(&mut self, now: Instant) {
@@ -164,6 +182,13 @@ impl ServerActor {
                         self.notice_room(None);
                     }
                     let live = live.as_ref();
+                    if live.is_some_and(|live| live["signedOut"] == true) {
+                        let idle = live.is_some_and(is_idle);
+                        self.look_for_lead_account(&chat, now, idle).await?;
+                        return Ok(());
+                    }
+                    self.rooms.lead.account_looks = 0;
+                    self.rooms.lead.look_for_account = None;
                     if live.is_some_and(|live| live["configChangePending"] == true) {
                         self.look_at_lead_in(CONFIRM);
                     } else {
@@ -205,6 +230,32 @@ impl ServerActor {
 }
 
 impl ServerActor {
+    /// An Agent that runs does not notice that the user signed in, so it is
+    /// started again now and then. What the user chose is kept with the chat.
+    async fn look_for_lead_account(&mut self, chat: &str, now: Instant, idle: bool) -> Result<()> {
+        let lead = &mut self.rooms.lead;
+        let wait = next_account_look(lead.account_looks);
+        let due = *lead.look_for_account.get_or_insert(now + wait);
+        if due > now {
+            self.look_at_lead_in(due - now);
+            return Ok(());
+        }
+        if !idle {
+            self.look_at_lead_in(WAIT_FOR_SLOT);
+            return Ok(());
+        }
+        lead.account_looks += 1;
+        lead.look_for_account = None;
+        lead.not_before = None;
+        let live = self.management_agent.named_status(chat).unwrap_or_default();
+        let stop = serde_json::json!({"managementSessionId":chat,"generation":live["generation"]});
+        Box::pin(self.dispatch_management_agent("managementAgent.stop", &stop))
+            .await
+            .map_err(|error| anyhow::anyhow!("{error}"))?;
+        self.look_at_lead_in(WATCH_EVERY);
+        Ok(())
+    }
+
     /// The Agent no longer has the conversation. It would never open again, so
     /// the lead goes on in a new one that knows what was said.
     async fn renew_lead_conversation(&mut self, chat: &str) -> Result<()> {
@@ -217,6 +268,12 @@ impl ServerActor {
         }
         Ok(())
     }
+}
+
+fn is_idle(live: &Value) -> bool {
+    live["phase"] == "ready"
+        && live["turnId"].is_null()
+        && live["permissions"].as_array().is_none_or(Vec::is_empty)
 }
 
 /// The Agent runs and answered, unlike one that is missing or hangs.

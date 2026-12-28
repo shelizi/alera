@@ -10,17 +10,29 @@ import 'management_markdown.dart';
 import 'management_room_work.dart';
 import 'management_transcript_line.dart';
 
+/// A finished work the user has not accepted yet.
+typedef ManagementRoomReport = ({
+  ManagementAssignment item,
+  String place,
+
+  /// Shows its card in the chat.
+  VoidCallback open,
+});
+
 /// Everyone who works, above the composer, so a silent Agent does not look
 /// like one that got nothing. One line until it is opened, however many there
-/// are. Only the button of a row leaves the chat.
+/// are. What still waits to be accepted follows, and keeps the line there when
+/// nobody works. Only the button of a row leaves the chat.
 class ManagementRoomWorking extends StatefulWidget {
   const ManagementRoomWorking({
     super.key,
     required this.busy,
+    this.reports = const [],
     this.openBoard,
     this.touch = false,
   });
   final List<ManagementRoomWork> busy;
+  final List<ManagementRoomReport> reports;
 
   /// Shows all work. Null while it is shown, and for an older Host.
   final VoidCallback? openBoard;
@@ -30,8 +42,27 @@ class ManagementRoomWorking extends StatefulWidget {
   State<ManagementRoomWorking> createState() => _ManagementRoomWorkingState();
 }
 
-class _ManagementRoomWorkingState extends State<ManagementRoomWorking> {
+class _ManagementRoomWorkingState extends State<ManagementRoomWorking>
+    with WidgetsBindingObserver {
   bool _open = false;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  /// The keyboard of a phone came or went.
+  @override
+  void didChangeMetrics() {
+    if (_open && widget.touch) setState(() {});
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -39,6 +70,7 @@ class _ManagementRoomWorkingState extends State<ManagementRoomWorking> {
     final small = theme.textTheme.bodySmall;
     final muted = theme.colorScheme.onSurfaceVariant;
     // Those who need the user come first.
+    final reports = widget.reports;
     final busy = [
       ...widget.busy.where((one) => one.waits),
       ...widget.busy.where((one) => !one.waits),
@@ -66,7 +98,17 @@ class _ManagementRoomWorkingState extends State<ManagementRoomWorking> {
                 }),
           style: const TextStyle(color: ManagementColors.waiting),
         ),
+      if (reports.isNotEmpty)
+        TextSpan(
+          text: managementText(context, '{count} Not Accepted Yet', {
+            'count': reports.length,
+          }),
+          style: const TextStyle(color: ManagementColors.done),
+        ),
     ];
+    // The keyboard of a phone leaves little of the chat. The view tells of it
+    // even where a sheet has already made room for it.
+    final typing = widget.touch && View.of(context).viewInsets.bottom > 0;
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 6),
       child: Column(
@@ -75,21 +117,37 @@ class _ManagementRoomWorkingState extends State<ManagementRoomWorking> {
         children: [
           if (_open)
             ConstrainedBox(
-              constraints: const BoxConstraints(maxHeight: 200),
+              constraints: BoxConstraints(maxHeight: typing ? 104 : 200),
               child: ListView(
                 key: const Key('management-room-working-list'),
                 shrinkWrap: true,
                 padding: EdgeInsets.zero,
                 children: [
+                  if (busy.isNotEmpty && reports.isNotEmpty)
+                    const _Section('Working'),
                   for (final one in busy)
                     ManagementRoomWorkRow(work: one, touch: widget.touch),
+                  if (reports.isNotEmpty) const _Section('Not Accepted Yet'),
+                  for (final report in reports)
+                    _ReportRow(
+                      key: ValueKey('management-room-report-${report.item.id}'),
+                      report: report,
+                      touch: widget.touch,
+                      onTap: () {
+                        // The list would cover the card on a phone.
+                        if (widget.touch) setState(() => _open = false);
+                        report.open();
+                      },
+                    ),
                 ],
               ),
             ),
           ManagementBusyGround(
             color: working > 0
                 ? ManagementColors.working
-                : ManagementColors.waiting,
+                : waiting > 0
+                ? ManagementColors.waiting
+                : ManagementColors.done,
             moves: working > 0,
             child: Row(
               children: [
@@ -108,7 +166,14 @@ class _ManagementRoomWorkingState extends State<ManagementRoomWorking> {
                         ),
                         child: Row(
                           children: [
-                            ManagementBusySign(waits: working == 0),
+                            if (busy.isEmpty)
+                              const Icon(
+                                Icons.fact_check_outlined,
+                                size: 14,
+                                color: ManagementColors.done,
+                              )
+                            else
+                              ManagementBusySign(waits: working == 0),
                             const SizedBox(width: 6),
                             Flexible(
                               child: Text.rich(
@@ -137,10 +202,20 @@ class _ManagementRoomWorkingState extends State<ManagementRoomWorking> {
                               const SizedBox(width: 6),
                               ManagementElapsed(since: since),
                             ],
+                            if (_open) ...[
+                              const SizedBox(width: 8),
+                              ManagementText(
+                                'Collapse',
+                                maxLines: 1,
+                                style: theme.textTheme.labelMedium?.copyWith(
+                                  color: ManagementColors.link,
+                                ),
+                              ),
+                            ],
                             Icon(
                               _open ? Icons.expand_more : Icons.expand_less,
-                              size: 16,
-                              color: muted,
+                              size: widget.touch ? 22 : 16,
+                              color: _open ? ManagementColors.link : muted,
                             ),
                           ],
                         ),
@@ -165,6 +240,99 @@ class _ManagementRoomWorkingState extends State<ManagementRoomWorking> {
             ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+class _Section extends StatelessWidget {
+  const _Section(this.label);
+  final String label;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.fromLTRB(6, 6, 6, 2),
+    child: Semantics(
+      header: true,
+      child: ManagementText(
+        label,
+        style: Theme.of(context).textTheme.labelSmall
+            ?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant),
+      ),
+    ),
+  );
+}
+
+/// One finished work. The whole line leads to its card.
+class _ReportRow extends StatelessWidget {
+  const _ReportRow({
+    super.key,
+    required this.report,
+    required this.touch,
+    required this.onTap,
+  });
+  final ManagementRoomReport report;
+  final bool touch;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final muted = theme.textTheme.bodySmall?.copyWith(
+      color: theme.colorScheme.onSurfaceVariant,
+    );
+    final item = report.item;
+    return Tooltip(
+      message: managementText(context, 'Show in Chat'),
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(6),
+        child: ConstrainedBox(
+          constraints: BoxConstraints(minHeight: touch ? 48 : 30),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
+            child: Row(
+              children: [
+                const Icon(
+                  Icons.fact_check_outlined,
+                  size: 14,
+                  color: ManagementColors.done,
+                ),
+                const SizedBox(width: 6),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        [
+                          item.profileName,
+                          item.title,
+                        ].where((part) => part.isNotEmpty).join(' · '),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: theme.textTheme.bodySmall,
+                      ),
+                      if (report.place.isNotEmpty)
+                        Text(
+                          report.place,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: muted,
+                        ),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 6),
+                Icon(
+                  Icons.chevron_right,
+                  size: touch ? 20 : 16,
+                  color: theme.colorScheme.onSurfaceVariant,
+                ),
+              ],
+            ),
+          ),
+        ),
       ),
     );
   }

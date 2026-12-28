@@ -3,7 +3,7 @@
 use super::{
     bounded,
     choices::{Choices, Model},
-    claude_tools as tools, initialized, parts, Outbox, Part, Translator,
+    claude_tools as tools, initialized, parts, Outbox, Part, Translator, SIGNED_OUT,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -78,6 +78,9 @@ pub(super) struct Claude {
     speaking: Option<String>,
     /// The model of the last answer, which may be another than the chosen one.
     answering: String,
+    /// Without an account it still lists models, but not those of the user.
+    #[serde(default)]
+    signed_out: bool,
 }
 
 impl Claude {
@@ -125,7 +128,8 @@ impl Claude {
         if let Some(id) = self.opening.take() {
             out.reply(
                 &id,
-                json!({"sessionId":self.session,"configOptions":self.choices.options()}),
+                json!({"sessionId":self.session,"configOptions":self.choices.options(),
+                    "_meta":{SIGNED_OUT:self.signed_out}}),
             );
         }
     }
@@ -226,6 +230,7 @@ impl Claude {
                     }
                     return;
                 }
+                self.signed_out = tools::signed_out(&result["account"]);
                 self.choices.models = models(&result["models"]);
                 if self.choices.current().is_none() {
                     if let Some(first) = self.choices.models.first() {

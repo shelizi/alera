@@ -95,3 +95,23 @@ _version: 2
   zh-TW: "讓這台電腦與螢幕保持喚醒"
   zh-CN: "让这台电脑和屏幕保持唤醒"
   ja: "このコンピューターとディスプレイのスリープを防止"
+"Starting":
+  en: "Starting"
+  zh-TW: "啟動中"
+  zh-CN: "启动中"
+  ja: "開始中"
+"Starting Runtime":
+  en: "Starting Runtime"
+  zh-TW: "正在啟動執行環境"
+  zh-CN: "正在启动运行时"
+  ja: "Runtime を開始中"
+"Runtime Not Started":
+  en: "Runtime Not Started"
+  zh-TW: "執行環境未啟動"
+  zh-CN: "运行时未启动"
+  ja: "Runtime は未開始"
+"Try Again":
+  en: "Try Again"
+  zh-TW: "再試一次"
+  zh-CN: "重试"
+  ja: "再試行"

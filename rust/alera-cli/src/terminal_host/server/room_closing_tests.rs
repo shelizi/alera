@@ -2,10 +2,12 @@ use super::agent_title_state::AgentTitleState;
 use super::bot_worker_dispatch_tests::Fixture;
 use super::bot_worker_tracking_tests::{hook, working};
 use super::room_closing::resumable;
-use super::room_delivery_tests::{call, page};
+use super::room_delivery_tests::{add_phone, call, from_phone, let_phone, page};
 use super::ServerCommand;
 use crate::terminal_host::host_error::HostResult;
-use alera_core::runtime::{BotAssignment, BotAssignmentState as State, WorkspaceTabRecord};
+use alera_core::runtime::{
+    BotAssignment, BotAssignmentState as State, ManagementMobileAccess, WorkspaceTabRecord,
+};
 use serde_json::{json, Value};
 
 const WORKER: &str = "assignment";
@@ -97,12 +99,9 @@ async fn a_report_nobody_checked_is_closed_too() {
     let mut fixture = led("claude").await;
     hook(&mut fixture, "claude", NATIVE, "Stop", "Done").await;
     assert_eq!(item(&fixture).await.state, State::Reported);
-    let open = fixture.actor.close_for_user(WORKER, Some(3)).await.unwrap();
-    assert_eq!(open, json!({"closed":false,"working":false,"changes":3}));
-    assert_eq!(
-        close(&mut fixture, false).await.unwrap(),
-        json!({"closed":true})
-    );
+    // What is not committed stays, so nobody is asked about it.
+    let closed = fixture.actor.close_for_user(WORKER, Some(3)).await.unwrap();
+    assert_eq!(closed, json!({"closed":true,"changes":3}));
     assert_eq!(item(&fixture).await.state, State::Stopped);
     assert!(no_tab_left(&fixture).await);
     let store = &fixture.actor.runtime_store;
@@ -114,9 +113,8 @@ async fn a_report_whose_terminal_is_gone_leaves_without_touching_other_tabs() {
     let mut fixture = led("claude").await;
     hook(&mut fixture, "claude", NATIVE, "Stop", "Done").await;
     fixture.actor.sessions.clear();
-    // Open changes do not matter, because nothing is ended.
     let closed = fixture.actor.close_for_user(WORKER, None).await.unwrap();
-    assert_eq!(closed, json!({"closed":true}));
+    assert_eq!(closed, json!({"closed":true,"changes":null}));
     assert_eq!(item(&fixture).await.state, State::Stopped);
     let store = &fixture.actor.runtime_store;
     let tabs = store.list_workspace_tabs("workspace").await.unwrap();
@@ -169,9 +167,34 @@ async fn the_lead_closes_an_idle_agent_and_asks_about_a_busy_one() {
     assert!(choose(&mut fixture, &asked["questionId"], 0).await.is_err());
 
     hook(&mut fixture, "claude", NATIVE, "Stop", "Done").await;
-    let closed = lead_closes(&mut fixture, Some(0)).await.unwrap();
+    let closed = lead_closes(&mut fixture, Some(2)).await.unwrap();
     assert_eq!(closed["kind"], "agentClosed");
+    assert_eq!(closed["uncommittedFiles"], 2);
+    assert!(closed["note"].as_str().unwrap().contains("2 files in its worktree are not committed"));
     assert!(no_tab_left(&fixture).await);
+}
+
+#[tokio::test]
+async fn an_agent_is_closed_also_when_git_says_nothing() {
+    let mut fixture = led("claude").await;
+    hook(&mut fixture, "claude", NATIVE, "Stop", "Done").await;
+    let closed = lead_closes(&mut fixture, None).await.unwrap();
+    assert_eq!(closed["kind"], "agentClosed");
+    assert!(closed["uncommittedFiles"].is_null());
+    assert!(closed["note"].as_str().unwrap().contains("Git could not tell"));
+    assert!(no_tab_left(&fixture).await);
+}
+
+#[tokio::test]
+async fn an_agent_that_waits_for_the_user_is_asked_about() {
+    let mut fixture = led("claude").await;
+    hook(&mut fixture, "claude", NATIVE, "PermissionRequest", "").await;
+    let asked = lead_closes(&mut fixture, Some(0)).await.unwrap();
+    assert_eq!(asked["kind"], "closeQuestionAsked");
+    let messages = page(&mut fixture).await["messages"].clone();
+    let question = &messages.as_array().unwrap().last().unwrap()["question"];
+    let text = question["items"][0]["question"].as_str().unwrap();
+    assert!(text.contains("waits for an answer in its Terminal"), "{text}");
 }
 
 #[tokio::test]
@@ -186,8 +209,38 @@ async fn a_yes_closes_the_agent_that_was_meant() {
 }
 
 #[tokio::test]
+async fn a_phone_with_control_answers_the_question() {
+    let mut fixture = led("claude").await;
+    add_phone(&mut fixture).await;
+    let asked = lead_closes(&mut fixture, Some(0)).await.unwrap();
+    for (access, choice) in [
+        (ManagementMobileAccess::ReadOnly, 0),
+        (ManagementMobileAccess::Control, 0),
+    ] {
+        let_phone(&fixture, access).await;
+        let request =
+            json!({"messageId":id(),"questionId":asked["questionId"],"choices":[[choice]]});
+        let answered = from_phone(&mut fixture, "answerRoomQuestion", request).await;
+        let closed = access == ManagementMobileAccess::Control;
+        assert_eq!(answered.is_ok(), closed, "{answered:?}");
+        assert_eq!(no_tab_left(&fixture).await, closed);
+    }
+    // Without the question a phone still closes nothing.
+    let request = json!({"assignmentId":WORKER,"confirmed":true});
+    assert!(from_phone(&mut fixture, "closeRoomWorker", request).await.is_err());
+}
+
+#[tokio::test]
 async fn a_late_yes_does_no_harm() {
     let mut fixture = led("claude").await;
+    // With approvals the user is asked about an idle Agent too.
+    let store = fixture.actor.runtime_store.clone();
+    let mut prefs = store.management_preferences().await.unwrap();
+    prefs.preferences.mcp_auto_approve = false;
+    store
+        .compare_and_set_management_preferences(prefs.revision, prefs.preferences)
+        .await
+        .unwrap();
     hook(&mut fixture, "claude", NATIVE, "Stop", "Done").await;
     let asked = lead_closes(&mut fixture, Some(1)).await.unwrap();
     hook(&mut fixture, "claude", NATIVE, "UserPromptSubmit", "").await;
@@ -286,6 +339,61 @@ async fn a_closed_agent_goes_on_in_its_own_conversation() {
     assert!(!fixture.actor.is_ready_again("recipient"));
     tokio::time::sleep(std::time::Duration::from_millis(1600)).await;
     assert!(fixture.actor.is_ready_again("recipient"));
+    for (_, mut session) in fixture.actor.sessions.drain() {
+        session.terminate(true, &fixture.actor.history, 1024).await;
+    }
+}
+
+#[tokio::test]
+async fn a_result_is_accepted_from_its_card_also_on_a_phone() {
+    let mut fixture = led("claude").await;
+    add_phone(&mut fixture).await;
+    let request = json!({"assignmentId":WORKER,"evidence":"Accepted by the user in Alera."});
+    let_phone(&fixture, ManagementMobileAccess::Control).await;
+    let early = from_phone(&mut fixture, "acceptAssignment", request.clone()).await;
+    let early = early.unwrap_err();
+    assert!(early.contains("works on this again"), "{early}");
+    hook(&mut fixture, "claude", NATIVE, "Stop", "All green").await;
+    let rooms = from_phone(&mut fixture, "rooms", json!({})).await.unwrap();
+    let worker = rooms["room"]["workers"][0].clone();
+    let page = from_phone(&mut fixture, "roomMessages", json!({})).await.unwrap();
+    let last = page["messages"].as_array().unwrap().last().unwrap().clone();
+    assert_eq!(worker["state"], "reported");
+    assert_eq!((&last["event"], &worker["reportMessageId"]), (&json!("reported"), &last["id"]));
+    let_phone(&fixture, ManagementMobileAccess::ReadOnly).await;
+    assert!(from_phone(&mut fixture, "acceptAssignment", request.clone()).await.is_err());
+    let_phone(&fixture, ManagementMobileAccess::Control).await;
+    // Not the other work of the Bot.
+    let accepted = from_phone(&mut fixture, "acceptAssignment", request.clone()).await;
+    assert_eq!(accepted.unwrap(), json!({}));
+    assert_eq!(item(&fixture).await.state, State::Accepted);
+    // Somebody else was faster, which is no error.
+    assert!(from_phone(&mut fixture, "acceptAssignment", request).await.is_ok());
+}
+
+#[tokio::test]
+async fn a_phone_interrupts_a_worker_whose_terminal_stays() {
+    let mut fixture = led("claude").await;
+    add_phone(&mut fixture).await;
+    let session = fixture.actor.sessions.get_mut("recipient").unwrap();
+    let mut typed = session.capture_test_input();
+    let request = json!({"assignmentId":WORKER});
+    let_phone(&fixture, ManagementMobileAccess::ReadOnly).await;
+    assert!(from_phone(&mut fixture, "stopAssignment", request.clone()).await.is_err());
+    assert_eq!(item(&fixture).await.state, State::Running);
+    assert!(typed().is_none());
+    let_phone(&fixture, ManagementMobileAccess::Control).await;
+    let rooms = from_phone(&mut fixture, "rooms", json!({})).await.unwrap();
+    let features = rooms["room"]["features"].as_array().unwrap();
+    assert!(features.contains(&json!("stopWork")));
+    // Not the other work of the Bot.
+    let stopped = from_phone(&mut fixture, "stopAssignment", request).await;
+    assert_eq!(stopped.unwrap(), json!({}));
+    assert_eq!(item(&fixture).await.state, State::Stopped);
+    // One key for what it does now, and no end of its Terminal.
+    assert!(typed().is_some_and(|(key, _)| key.len() == 1));
+    assert!(typed().is_none());
+    assert!(fixture.actor.sessions["recipient"].running());
     for (_, mut session) in fixture.actor.sessions.drain() {
         session.terminate(true, &fixture.actor.history, 1024).await;
     }

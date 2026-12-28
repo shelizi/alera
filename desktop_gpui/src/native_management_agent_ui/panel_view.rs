@@ -104,7 +104,13 @@ impl NativeManagementPanel {
                 }
             )));
         }
-        if let Some(error) = live["error"].as_str() {
+        let lines =
+            self.native_problem_lines(&field(&record, "provider"), &live["nativeProblem"]);
+        if !lines.is_empty() {
+            for line in lines {
+                chat = chat.child(div().px_3().text_xs().child(line));
+            }
+        } else if let Some(error) = live["error"].as_str() {
             chat = chat.child(div().px_3().text_xs().child(error.to_owned()));
         }
         if live["historyError"] == true {
@@ -155,6 +161,8 @@ impl Render for NativeManagementPanel {
         if !self.open {
             return div().hidden().into_any_element();
         }
+        self.watch_room();
+        self.find_room_place(cx);
         let viewport = window.viewport_size();
         let w = if self.floating {
             f32::from(viewport.width)

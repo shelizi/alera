@@ -507,6 +507,7 @@ impl ServerActor {
         } else {
             delivery.as_ref().zip(prompt.as_deref())
         };
+        let mut resumes = exact_recovery;
         let command = if let Some(mut launch) = managed_launch {
             if descriptor.is_some_and(|item| item.id == "opencode2") {
                 launch.ensure_opencode2_isolation();
@@ -568,6 +569,7 @@ impl ServerActor {
                     }
                 }
                 prompt_arguments = None;
+                resumes = true;
             }
             if let Some((mechanism, prompt)) = prompt_arguments {
                 append_initial_prompt_argument_for(mechanism, &mut launch.arguments, prompt);
@@ -603,6 +605,7 @@ impl ServerActor {
                     })
                 });
                 if resumed.is_some() {
+                    resumes = true;
                     prompt_arguments = None;
                 }
                 let command = resumed.or(bare_grok_bootstrap).unwrap_or_else(|| isolate_codex_command(command));
@@ -623,6 +626,13 @@ impl ServerActor {
                 }
             })
         };
+        if resumes {
+            // A text typed before it is there could land in the shell.
+            self.rooms.reopened.insert(session_id.clone(), None);
+        }
+        if let Some(session) = self.sessions.get_mut(&session_id) {
+            session.agent_identity.resumed = descriptor.filter(|_| resumes).map(|item| item.id);
+        }
         let command = match (prompt_arguments, command) {
             (Some((AgentInitialDeliveryMechanismV1::StdinScript, prompt)), Some(command)) => {
                 Some(self.stdin_prompt_command(&session_id, &command, prompt))

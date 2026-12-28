@@ -237,9 +237,40 @@ void main() {
       ..refuseOptions = true;
     await tap(tester, find.byKey(pill));
     expect(
-      find.text('The models could not be loaded. Try again.'),
+      find.text('The models could not be loaded. Alera tries again by itself.'),
       findsOneWidget,
     );
+    await close(tester);
+  });
+
+  testWidgets('models of an Agent without an account come after signing in', (
+    tester,
+  ) async {
+    final rooms = withLead();
+    final known = rooms.options.remove('claude')!;
+    rooms
+      ..leadSettings!['signedOut'] = true
+      ..signedOut = true;
+    await open(tester, rooms);
+    Finder inPill(String text) =>
+        find.descendant(of: find.byKey(pill), matching: find.text(text));
+    expect(inPill('Not Signed In'), findsOneWidget);
+    // What the Agent named meanwhile is not shown as if it were right.
+    expect(inPill('Opus'), findsNothing);
+    await tap(tester, find.byKey(pill));
+    expect(find.textContaining('Claude Code is not signed in'), findsOneWidget);
+    rooms
+      ..leadSettings!['signedOut'] = false
+      ..signedOut = false
+      ..options['claude'] = known;
+    await tester.pump(const Duration(seconds: 10));
+    await settle(tester);
+    expect(find.text('Haiku'), findsOneWidget);
+    expect(rooms.chosen, isEmpty);
+    // It worked, so nobody asks any more.
+    final asked = rooms.asked.length;
+    await tester.pump(const Duration(minutes: 2));
+    expect(rooms.asked, hasLength(asked));
     await close(tester);
   });
 
@@ -351,6 +382,55 @@ void main() {
     expect(find.text('Lead: Scout'), findsOneWidget);
     await close(tester);
   });
+
+  for (final (width, author) in [
+    for (final width in [336.0, 360.0, 411.0, 600.0])
+      for (final author in ['bot', 'user']) (width, author),
+  ]) {
+    testWidgets('an answer to a $author fits a phone of $width', (
+      tester,
+    ) async {
+      tester.view.physicalSize = Size(width, 700);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final rooms = withLead()
+        ..leadSettings!['modelName'] = 'A Model with a Very Long Name'
+        ..leadSettings!['effortName'] = 'Extra High'
+        ..leadSettings!['usage'] = {'used': 90000, 'size': 200000}
+        ..leadSettings!['cache'] = {
+          'expiresAt': DateTime.now()
+              .toUtc()
+              .add(const Duration(minutes: 59))
+              .toIso8601String(),
+          'basis': 'estimated',
+          'contextTokens': 186000,
+          'keeping': true,
+        };
+      await open(tester, rooms, phone: true);
+      rooms.say(
+        'All done',
+        id: 'answered',
+        more: {
+          'author': author,
+          'authorName': author,
+          if (author == 'bot') 'authorId': bot,
+        },
+      );
+      rooms.changes.add(null);
+      await settle(tester);
+      await tap(tester, find.byIcon(Icons.reply).first);
+      await tester.enterText(input, 'And then?');
+      await settle(tester);
+      expect(tester.takeException(), isNull);
+      final send = find.byKey(const Key('management-room-send'));
+      final clear = find.byTooltip('Remove Recipient');
+      expect(tester.getRect(send).right, lessThanOrEqualTo(width));
+      expect(clear.hitTestable(), findsOneWidget);
+      await tap(tester, send.hitTestable());
+      expect(rooms.posted.single, containsPair('replyTo', 'answered'));
+      await close(tester);
+    });
+  }
 
   testWidgets('everything fits a narrow phone', (tester) async {
     tester.view.physicalSize = const Size(360, 640);

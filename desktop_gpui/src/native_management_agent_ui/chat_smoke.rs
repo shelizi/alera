@@ -299,6 +299,7 @@ fn picker_step(
                     alera_gpui_desktop::management_bot_chats::missing_adapters(&json!({"items":[{
                         "provider":"claude","available":false,"discovery":{"status":"cliOnly",
                         "cliAvailable":true,"adapterPackage":"@agentclientprotocol/claude-agent-acp"}}]})),
+                    cx,
                 );
             }
             1 => {
@@ -306,7 +307,7 @@ fn picker_step(
                     failures.push("an Agent without its adapter is not offered");
                 }
                 page.quick_agent_choices = None;
-                page.remember_missing(Vec::new());
+                page.remember_missing(Vec::new(), cx);
             }
             _ => {
                 if page.config_menu.is_none() {

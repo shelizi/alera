@@ -58,6 +58,8 @@ pub(super) struct ChatState {
     pub all_changes: HashSet<String>,
     /// Workers whose whole report is shown.
     pub open_reports: HashSet<String>,
+    /// Why the result of a worker was not accepted.
+    pub not_accepted: HashMap<String, String>,
     /// Finished actions that show what was asked for.
     pub open_actions: HashSet<String>,
     pub tasks_open: bool,
@@ -143,6 +145,7 @@ impl NativeManagementPanel {
         match route {
             SubmitRoute::Queue => {
                 chat.queue.push(prompt);
+                self.hand_over(cx);
             }
             SubmitRoute::Send => self.begin_send(prompt, cx),
         }
@@ -330,16 +333,7 @@ impl NativeManagementPanel {
         {
             return;
         }
-        let mut payload = json!({"text":outgoing.prompt.text});
-        if !outgoing.prompt.files.is_empty() {
-            payload["attachments"] = outgoing
-                .prompt
-                .files
-                .iter()
-                .filter_map(management_center::ManagementAttachment::request)
-                .collect();
-        }
-        let payload = scope.payload(payload);
+        let payload = scope.payload(outgoing.prompt.request());
         let id = scope.session_id;
         self.set_stage(&id, SendStage::Handing);
         self.request(

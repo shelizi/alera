@@ -11,6 +11,12 @@ use std::{collections::{HashMap, HashSet}, path::Path};
 const EXCEPTIONS: &str = include_str!("untranslated_texts.txt");
 const LANGUAGES: [&str; 3] = ["zh-TW", "zh-CN", "ja"];
 const TRANSLATE: [&str; 3] = ["tr", "tr_message", "with_placeholder"];
+/// The group chat and Bots also have tables of their own, and the catalog that
+/// they share with the phone.
+const SHARED: [&str; 5] = ["management_tr", "management_template", ".t", ".tf", ".status_text"];
+const FILLED_IN: [&str; 3] = ["management_template", ".tf", "chat_template"];
+const CHAT: [&str; 2] = ["chat_text", "chat_template"];
+const BOT: [&str; 1] = ["bot_text"];
 /// Calls that draw their text as it is.
 const DRAWN: [&str; 20] = [
     ".child", ".label", ".title", ".tooltip", ".description", ".placeholder", ".ok_text", ".cancel_text",
@@ -28,6 +34,7 @@ const NOT_DRAWN: [&str; 52] = [
     "fail", "now", "trim_start_matches", "match_indices", "is_some_and", "[]",
 ];
 
+#[derive(Clone, Default)]
 struct Catalog {
     keys: HashSet<String>,
     shapes: HashSet<String>,
@@ -56,6 +63,14 @@ impl Catalog {
         Self { keys: languages.into_keys().collect(), shapes }
     }
 
+    fn with(mut self, texts: impl IntoIterator<Item = String>) -> Self {
+        for text in texts {
+            self.shapes.insert(shape(&text));
+            self.keys.insert(text);
+        }
+        self
+    }
+
     fn knows(&self, text: &str) -> bool {
         self.keys.contains(text) || self.keys.contains(text.trim()) || self.shapes.contains(&shape(text))
     }
@@ -75,6 +90,42 @@ fn shape(text: &str) -> String {
     }
     out.push_str(rest);
     out.replace("{}/{}", "{}").replace('\u{1}', "{").replace('\u{2}', "}")
+}
+
+/// Which words each translating function finds.
+struct Catalogs {
+    own: Catalog,
+    shared: Catalog,
+    chat: Catalog,
+    bot: Catalog,
+    any: Catalog,
+}
+
+impl Catalogs {
+    fn read(root: &Path) -> Self {
+        let own = Catalog::read(&root.join("locales"));
+        let words = std::fs::read_to_string(root.join("../packages/alera_management_ui/l10n/management_strings.json")).unwrap();
+        let words: HashMap<String, [String; 3]> = serde_json::from_str(&words).unwrap();
+        let shared = Catalog::default().with(words.into_keys());
+        // The patterns of their `match`; the compiler checks the languages.
+        let table = |file: &str| {
+            let source = std::fs::read_to_string(root.join("src/native_management_agent_ui").join(file)).unwrap();
+            literals(&source).into_iter().filter(|literal| literal.compared).map(|literal| literal.value).collect::<Vec<_>>()
+        };
+        let chat = shared.clone().with(table("chat_strings.rs"));
+        let bot = own.clone().with(table("bots_strings.rs"));
+        let any = Catalog {
+            keys: chat.keys.union(&bot.keys).cloned().collect(),
+            shapes: chat.shapes.union(&bot.shapes).cloned().collect(),
+        };
+        Self { own, shared, chat, bot, any }
+    }
+
+    fn of(&self, call: &str) -> Option<&Catalog> {
+        [(&TRANSLATE[..], &self.own), (&SHARED[..], &self.shared), (&CHAT[..], &self.chat), (&BOT[..], &self.bot)]
+            .into_iter()
+            .find_map(|(calls, catalog)| calls.contains(&call).then_some(catalog))
+    }
 }
 
 fn has_word(text: &str, letters: usize) -> bool {
@@ -116,7 +167,7 @@ impl Exceptions {
 }
 
 /// Why this literal is a gap, if it is one.
-fn gap(literal: &Literal, catalog: &Catalog, exceptions: &Exceptions) -> Option<&'static str> {
+fn gap(literal: &Literal, catalogs: &Catalogs, exceptions: &Exceptions) -> Option<&'static str> {
     let text = literal.value.as_str();
     if literal.compared || exceptions.texts.contains(&shape(text)) {
         return None;
@@ -125,13 +176,17 @@ fn gap(literal: &Literal, catalog: &Catalog, exceptions: &Exceptions) -> Option<
     if call == "format!" {
         call = literal.around[at + 1..].iter().map(String::as_str).find(|name| !matches!(*name, "{" | "")).unwrap_or("");
     }
-    if TRANSLATE.contains(&call) {
+    if let Some(catalog) = catalogs.of(call) {
+        // The name of a value that is filled in, not a text.
+        if FILLED_IN.contains(&call) && text.chars().all(|ch| ch.is_ascii_lowercase()) {
+            return None;
+        }
         return (has_word(text, 3) && !catalog.knows(text)).then_some("has no translation");
     }
     if !reads_like_text(text) || literal.around.iter().take(3).any(|name| NOT_DRAWN.contains(&name.trim_start_matches('.'))) {
         return None;
     }
-    if !catalog.knows(text) {
+    if !catalogs.any.knows(text) {
         return Some("has no translation");
     }
     DRAWN.contains(&call).then_some("is drawn without tr")
@@ -143,7 +198,7 @@ fn sources(folder: &Path, root: &Path, found: &mut Vec<(String, String)>) {
             sources(&path, root, found);
         } else if path.extension().is_some_and(|kind| kind == "rs") {
             let name = path.strip_prefix(root).unwrap().to_string_lossy().replace('\\', "/");
-            if !name.ends_with("tests.rs") && !name.contains("smoke") {
+            if !name.ends_with("tests.rs") && !name.ends_with("_test.rs") && !name.contains("smoke") {
                 found.push((name, std::fs::read_to_string(&path).unwrap()));
             }
         }
@@ -153,12 +208,12 @@ fn sources(folder: &Path, root: &Path, found: &mut Vec<(String, String)>) {
 #[test]
 fn every_text_of_the_interface_is_translated() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));
-    let catalog = Catalog::read(&root.join("locales"));
+    let catalogs = Catalogs::read(root);
     let exceptions = Exceptions::read(EXCEPTIONS);
     let mut files = Vec::new();
     sources(&root.join("src"), &root.join("src"), &mut files);
     files.sort();
-    assert!(files.len() > 200 && catalog.keys.len() > 3000);
+    assert!(files.len() > 200 && catalogs.own.keys.len() > 3000);
     for listed in &exceptions.files {
         assert!(files.iter().any(|(name, _)| name.starts_with(listed.as_str())), "{listed} is gone");
     }
@@ -168,7 +223,7 @@ fn every_text_of_the_interface_is_translated() {
             continue;
         }
         for literal in literals(source) {
-            if let Some(why) = gap(&literal, &catalog, &exceptions) {
+            if let Some(why) = gap(&literal, &catalogs, &exceptions) {
                 gaps.push(format!("{name}:{} {why}: {:?}", literal.line, literal.value));
             }
         }
@@ -200,13 +255,16 @@ fn every_reason_against_removing_a_worktree_is_translated() {
 
 #[test]
 fn a_new_text_without_translation_is_reported() {
-    let catalog = Catalog {
+    let own = Catalog {
         keys: ["Known text".to_owned()].into(),
         shapes: ["Known text".to_owned(), "Saved {} of {}".to_owned()].into(),
     };
+    let shared = Catalog::default().with(["Chat text".to_owned()]);
+    let any = own.clone().with(["Chat text".to_owned()]);
+    let catalogs = Catalogs { chat: shared.clone(), bot: own.clone(), own, shared, any };
     let exceptions = Exceptions::read("# a name\n\"Some Product\"\n");
     let found = |source: &str| -> Vec<&'static str> {
-        literals(source).iter().filter_map(|literal| gap(literal, &catalog, &exceptions)).collect()
+        literals(source).iter().filter_map(|literal| gap(literal, &catalogs, &exceptions)).collect()
     };
     let missing = "has no translation";
     assert_eq!(found(r#"fn a() { row.child(tr(locale, "New text")); }"#), [missing]);
@@ -215,6 +273,10 @@ fn a_new_text_without_translation_is_reported() {
     assert_eq!(found(r#"fn a() { row.child(tr_message(locale, &format!("Lost {n} rows"))); }"#), [missing]);
     assert_eq!(found(r#"fn a() { row.child("Known text"); }"#), ["is drawn without tr"]);
     assert_eq!(found(r#"fn a() { Button::new("x").label(format!("Saved {a} of {}", b)); }"#), ["is drawn without tr"]);
+    // A word of the chat is not known to the rest of the interface.
+    assert_eq!(found(r#"fn a() { row.child(tr(locale, "Chat text")); }"#), [missing]);
+    assert_eq!(found(r#"fn a() { row.child(self.t("Known text")); }"#), [missing]);
+    assert!(found(r#"fn a() { row.child(self.t("Chat text")).child(bot_text(locale, "Known text")); }"#).is_empty());
     // Fine, or never shown.
     assert!(found(r##"
         // "Commented text"

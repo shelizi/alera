@@ -14,15 +14,14 @@ class _Harness {
     WidgetTester tester, {
     EdgeInsets systemGestureInsets = EdgeInsets.zero,
     Widget? page,
+    TargetPlatform platform = TargetPlatform.android,
   }) async {
     await tester.pumpWidget(
       ProviderScope(
         child: MaterialApp(
           navigatorKey: navigator,
           navigatorObservers: [observer],
-          theme: buildAleraMobileDarkTheme().copyWith(
-            platform: TargetPlatform.android,
-          ),
+          theme: buildAleraMobileDarkTheme().copyWith(platform: platform),
           builder: (context, child) => MediaQuery(
             data: MediaQuery.of(context)
                 .copyWith(systemGestureInsets: systemGestureInsets),
@@ -63,6 +62,26 @@ Future<void> _swipe(
     const Duration(milliseconds: 500),
   );
   await tester.pumpAndSettle();
+}
+
+class _FolderPage extends StatefulWidget {
+  const _FolderPage();
+
+  @override
+  State<_FolderPage> createState() => _FolderPageState();
+}
+
+class _FolderPageState extends State<_FolderPage> {
+  bool _inFolder = true;
+
+  @override
+  Widget build(BuildContext context) => PopScope(
+    canPop: !_inFolder,
+    onPopInvokedWithResult: (popped, _) {
+      if (!popped) setState(() => _inFolder = false);
+    },
+    child: _page(_inFolder ? 'Folder' : 'Root'),
+  );
 }
 
 void main() {
@@ -325,6 +344,24 @@ void main() {
     tester.view.resetViewInsets();
     await tester.pumpAndSettle();
     await _swipe(tester);
+    expect(find.text('Host list'), findsOneWidget);
+  });
+
+  testWidgets('ios edge back lets a guarded page go up one level first', (
+    tester,
+  ) async {
+    final app = _Harness();
+    await app.mount(
+      tester,
+      platform: TargetPlatform.iOS,
+      page: const _FolderPage(),
+    );
+    await _swipe(tester, right: true);
+    expect(find.text('Folder'), findsOneWidget);
+    await _swipe(tester);
+    expect(find.text('Root'), findsOneWidget);
+    // Without a guard the gesture of iOS itself leaves the page, once.
+    await _swipe(tester, distance: 600);
     expect(find.text('Host list'), findsOneWidget);
   });
 

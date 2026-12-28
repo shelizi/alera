@@ -1,0 +1,5 @@
+"NSCameraUsageDescription" = "掃描 Alera 配對碼。";
+"NSLocalNetworkUsageDescription" = "連線至區域網路上的 Alera 主機。";
+"NSMicrophoneUsageDescription" = "錄製語音以進行 AI 聽寫。";
+"NSPhotoLibraryUsageDescription" = "選擇要加入工作區提示的圖片。";
+"NSSpeechRecognitionUsageDescription" = "將你的語音轉換為文字以進行 AI 聽寫。";

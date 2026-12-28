@@ -57,6 +57,11 @@ fn reviewed(told: &[Value], question: &Value) -> (Value, Option<String>) {
 }
 
 fn codex() -> codex::Codex {
+    codex_of(json!({"type":"chatgpt"}))
+}
+
+fn codex_of(account: Value) -> codex::Codex {
+    let signed_out = account.is_null();
     let mut codex = codex::Codex::new("1.0");
     let out = host(&mut codex, json!({"id":1,"method":"initialize"}));
     assert_eq!(out.launch, Some(vec!["app-server".to_owned()]));
@@ -66,7 +71,11 @@ fn codex() -> codex::Codex {
     assert_eq!(out.to_client[0]["result"]["protocolVersion"], 1);
     let open =
         json!({"id":2,"method":"session/new","params":{"cwd":"C:/x","mcpServers":servers()}});
-    host(&mut codex, open);
+    let out = host(&mut codex, open);
+    assert_eq!(out.to_agent[0]["method"], "account/read");
+    let account = json!({"account":account,"requiresOpenaiAuth":true});
+    let out = program(&mut codex, json!({"id":2,"result":account}));
+    assert_eq!(out.to_agent[0]["method"], "model/list");
     let model = |id: &str, efforts: &[&str]| {
         let efforts: Vec<Value> = efforts
             .iter()
@@ -76,7 +85,7 @@ fn codex() -> codex::Codex {
             "supportedReasoningEfforts":efforts})
     };
     let list = json!([model("a", &["low", "xhigh"]), model("b", &["low"])]);
-    let out = program(&mut codex, json!({"id":2,"result":{"data":list}}));
+    let out = program(&mut codex, json!({"id":3,"result":{"data":list}}));
     let start = &out.to_agent[0];
     assert_eq!(start["method"], "thread/start");
     assert_eq!(start["params"]["sandbox"], "workspace-write");
@@ -85,8 +94,10 @@ fn codex() -> codex::Codex {
         json!({"TOKEN":"secret"})
     );
     let opened = json!({"thread":{"id":"t"},"model":"a","reasoningEffort":"xhigh"});
-    let out = program(&mut codex, json!({"id":3,"result":opened}));
+    let out = program(&mut codex, json!({"id":4,"result":opened}));
     assert_eq!(out.to_client[0]["result"]["sessionId"], "t");
+    let told = &out.to_client[0]["result"]["_meta"][SIGNED_OUT];
+    assert_eq!(told, &json!(signed_out));
     assert_eq!(
         out.to_client[0]["result"]["configOptions"][1]["options"][1]["name"],
         "Extra High"
@@ -94,7 +105,7 @@ fn codex() -> codex::Codex {
     assert_eq!(out.to_agent[0]["params"]["cwds"], json!(["C:/x"]));
     let skills = json!([{"name":"one","enabled":true,"description":"d"},
         {"name":"two","enabled":false}]);
-    let skills = json!({"id":4,"result":{"data":[{"skills":skills}]}});
+    let skills = json!({"id":5,"result":{"data":[{"skills":skills}]}});
     let out = program(&mut codex, skills);
     let commands = &out.to_client[0]["params"]["update"]["availableCommands"];
     assert_eq!(commands[1]["name"], "$one");
@@ -102,13 +113,23 @@ fn codex() -> codex::Codex {
     codex
 }
 
-/// Request 5 is the turn.
+#[test]
+fn an_agent_without_an_account_says_so() {
+    codex_of(Value::Null);
+    let account = |account: Value| claude_tools::signed_out(&account);
+    assert!(account(json!({"tokenSource":"none","apiProvider":"firstParty"})));
+    assert!(!account(json!({"email":"a@b.c","subscriptionType":"max"})));
+    assert!(!account(json!({"tokenSource":"none","apiProvider":"bedrock"})));
+    assert!(!account(Value::Null));
+}
+
+/// Request 6 is the turn.
 fn codex_turn() -> codex::Codex {
     let mut codex = codex();
     let out = host(&mut codex, prompt("Hello"));
     assert_eq!(out.to_agent[0]["params"]["effort"], "xhigh");
     assert_eq!(out.to_client[0]["params"]["update"]["title"], "Hello");
-    program(&mut codex, json!({"id":5,"result":{"turn":{"id":"u"}}}));
+    program(&mut codex, json!({"id":6,"result":{"turn":{"id":"u"}}}));
     codex
 }
 
@@ -175,7 +196,7 @@ fn codex_stops_a_turn_it_has_not_named_yet_and_tells_what_failed() {
     host(&mut codex, prompt("Hello"));
     let out = host(&mut codex, json!({"method":"session/cancel"}));
     assert!(out.to_agent.is_empty());
-    let out = program(&mut codex, json!({"id":5,"result":{"turn":{"id":"u"}}}));
+    let out = program(&mut codex, json!({"id":6,"result":{"turn":{"id":"u"}}}));
     assert_eq!(out.to_agent[0]["method"], "turn/interrupt");
     assert_eq!(out.to_agent[0]["params"]["turnId"], "u");
     let out = program(&mut codex, done("interrupted", Value::Null));
@@ -572,10 +593,10 @@ fn claude_gets_a_refusal_when_nobody_can_answer() {
 
 #[test]
 fn versions_links_and_long_texts() {
-    assert_eq!(parse_version("codex-cli 0.178.0\n"), Some([0, 178, 0]));
-    assert_eq!(parse_version("2.1.358 (Claude Code)"), Some([2, 1, 358]));
-    assert_eq!(parse_version("codex 0.179.0-alpha.1"), Some([0, 179, 0]));
-    assert_eq!(parse_version("unknown"), None);
+    assert_eq!(super::installed::parse_version("codex-cli 0.178.0\n"), Some([0, 178, 0]));
+    assert_eq!(super::installed::parse_version("2.1.358 (Claude Code)"), Some([2, 1, 358]));
+    assert_eq!(super::installed::parse_version("codex 0.179.0-alpha.1"), Some([0, 179, 0]));
+    assert_eq!(super::installed::parse_version("unknown"), None);
     let long = "é".repeat(MAX_TEXT);
     let short = bounded(&long);
     assert!(short.len() <= MAX_TEXT + 8 && short.contains('…'));
@@ -620,7 +641,7 @@ fn codex_skills_and_compaction_start_from_the_chat() {
     let mut codex = self::codex();
     let out = host(&mut codex, prompt("/compact"));
     assert_eq!(out.to_agent[0]["method"], "thread/compact/start");
-    program(&mut codex, json!({"id":5,"result":{}}));
+    program(&mut codex, json!({"id":6,"result":{}}));
     host(&mut codex, json!({"method":"session/cancel"}));
     let started = notice("turn/started", json!({"turn":{"id":"u"}}));
     let out = program(&mut codex, started);

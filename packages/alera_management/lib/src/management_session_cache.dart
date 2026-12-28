@@ -833,6 +833,15 @@ class ManagementPromptQueue {
 
   List<ManagementDraftMessage> get items => List.unmodifiable(_items);
   bool get isEmpty => _items.isEmpty;
+
+  /// What a working Agent can get right now. A command has to wait, because
+  /// among other messages the Agent would not see that it is one.
+  ManagementDraftMessage? takeForNow() {
+    if (paused || interrupting) return null;
+    final at = _items.indexWhere((item) => !item.text.startsWith('/'));
+    return at < 0 ? null : removeAt(at);
+  }
+
   bool get isFull => _items.length >= limit;
 
   void add(ManagementDraftMessage message) {
@@ -842,9 +851,9 @@ class ManagementPromptQueue {
   void moveToFront(int index) => _items.insert(0, _items.removeAt(index));
 
   /// Puts a message that could not be sent back where it came from.
-  void restore(ManagementDraftMessage message) {
+  void restore(ManagementDraftMessage message, {bool pause = true}) {
     _items.insert(0, message);
-    paused = true;
+    paused = pause;
     interrupting = false;
   }
 
@@ -862,6 +871,8 @@ class ManagementPromptQueue {
   }
 }
 
+typedef ManagementRoomPlaceSeen = ({String id, double bottom});
+
 class _Conversations {
   List<ManagementJson> summaries = const [];
   bool includeArchived = false;
@@ -878,6 +889,7 @@ class _Conversations {
   final readingBack = <String>{};
   String roomDraft = '';
   List<ManagementAttachment> roomAttachments = const [];
+  final roomChoices = <String, ManagementRoomChoices>{};
   final roomOutgoing = <ManagementRoomOutgoing>[];
 }
 
@@ -911,8 +923,22 @@ class ManagementSessionMemory {
 
   /// The group on screen instead of a chat. Empty for all groups.
   String? selectedRoom;
+
+  /// Where someone read further up in the group chat, by what was shown: the
+  /// uppermost message and how far below the upper edge it ended. Whoever was
+  /// at the end has none.
+  final roomPlaces = <String, ManagementRoomPlaceSeen>{};
   String get roomDraft => _conversations.roomDraft;
   set roomDraft(String value) => _conversations.roomDraft = value;
+
+  /// What is chosen for a question of the group chat and not sent yet.
+  ManagementRoomChoices roomChoices(String message, int questions) =>
+      _conversations.roomChoices.putIfAbsent(
+        message,
+        () => ManagementRoomChoices(questions),
+      );
+  void forgetRoomChoices(String message) =>
+      _conversations.roomChoices.remove(message);
   List<ManagementAttachment> get roomAttachments =>
       _conversations.roomAttachments;
   set roomAttachments(List<ManagementAttachment> value) =>
@@ -1030,6 +1056,8 @@ class ManagementSessionMemory {
     _outgoing.clear();
     _queues.clear();
     _readingBack.clear();
+    roomPlaces.clear();
+    _conversations.roomChoices.clear();
     selectedId = null;
     sessionSummaries = const [];
     includeArchived = false;

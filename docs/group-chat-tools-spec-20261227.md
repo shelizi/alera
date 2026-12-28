@@ -31,7 +31,7 @@ The event `roomNotice` tells about what no Agent status reports: `{"kind":"faile
 
 ## Rules
 
-- Only what the user named is closed. The lead has `alera.close_agent` for it. When the Agent is working, or its worktree has uncommitted changes, the Host itself puts the question with the choices Close and Keep into the group chat, and closes only on the answer of the user. The lead cannot confirm.
+- Only what the user named is closed. The lead has `alera.close_agent` for it. When the Agent is working or waits for an answer in its Terminal, the Host itself puts the question with the choices Close and Keep into the group chat, and closes only on the answer of the user. The lead cannot confirm. An idle Agent is closed at once, also with uncommitted changes in its worktree: they stay, and the lead tells the user how many files that are.
 - Closing ends the Agent and its tab. The conversation stays in the history of the Agent and can be opened again.
 - An approval is decided by a person only. No MCP tool may answer it, and an answer to a request that is no longer the current one is refused. Nothing is typed into a Terminal whose prompt is not known for certain.
 - A message to a Bot that starts with `/` and a command its Agent reported is given to the Agent exactly as written, without the words that otherwise come before a message, and always as a turn of its own. Any other text that starts with `/` is a normal message. A Terminal gets every message as written, but its commands are not known, so there is no list for it.

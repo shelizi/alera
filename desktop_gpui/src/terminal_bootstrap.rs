@@ -102,9 +102,8 @@ impl RuntimeCliBridge {
         self.ensure_host_workspace_for_explicit_terminal(root)
     }
 
-    /// Explicit user action from Native's New Tab menu. Passive app startup
-    /// remains no-start; opening a saved layout never silently launches every
-    /// persisted Host PTY. Host reconciliation will reuse the existing tab IDs
+    /// Explicit user action from Native's New Tab menu or the Runtime panel, and
+    /// once when the app starts. Reading anything remains no-start. Host reconciliation will reuse the existing tab IDs
     /// and invoke each provider's exact-session resume logic.
     pub fn restore_saved_host_tabs_explicitly(&self) -> io::Result<()> {
         if self.probe()? != RuntimeStatus::Stopped {
@@ -165,18 +164,27 @@ impl RuntimeCliBridge {
     /// after the parent CLI exits: that deadlocks even though Host is ready.
     fn start_runtime_host(&self, args: &[OsString]) -> io::Result<()> {
         let (exe, _) = self.agent_cli_paths();
+        // Not a pipe: the Host inherits it and would keep it open for good.
+        let mut reason = tempfile::tempfile()?;
         let mut child = windowless_command(exe)
             .args(args)
             .env_remove("ALERA_WORKSPACE_ID")
             .stdin(Stdio::null())
             .stdout(Stdio::null())
-            .stderr(Stdio::null())
+            .stderr(reason.try_clone()?)
             .spawn()?;
         let status = wait_with_timeout(&mut child, HOST_START_TIMEOUT)?;
         if !status.success() {
-            return Err(io::Error::other(format!(
-                "Alera Runtime Host could not start ({status})"
-            )));
+            use std::io::{Read, Seek};
+            let mut bytes = Vec::new();
+            let _ = reason.rewind();
+            let _ = reason.take(4096).read_to_end(&mut bytes);
+            let told = String::from_utf8_lossy(&bytes).trim().to_owned();
+            return Err(io::Error::other(if told.is_empty() {
+                format!("Alera Runtime Host could not start ({status})")
+            } else {
+                format!("Alera Runtime Host could not start: {told}")
+            }));
         }
         Ok(())
     }

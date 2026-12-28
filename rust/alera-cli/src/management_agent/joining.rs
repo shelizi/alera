@@ -1,7 +1,7 @@
 //! Messages for an Agent that is still working. The program of the vendor
 //! takes them at once and decides itself when it reads them: within the running
 //! turn, or as the next one. ACP has no such thing, so other Agents wait.
-use super::{attachments::Attachment, json, state, Command, ManagementAgent, ManagerError, Phase, State};
+use super::{attachments::{listed, Attachment}, json, state, Command, ManagementAgent, ManagerError, Phase, State};
 use alera_core::management_acp::{ManagementConnection, MAX_PROMPT_BYTES};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -13,15 +13,50 @@ const MAX_WAITING: usize = 8;
 pub(super) struct Waiting {
     turn: String,
     text: String,
+    /// Of the group chat. Empty for what the user wrote in this chat itself.
     pub(super) message: String,
+    #[serde(default)]
+    files: Value,
 }
 
-fn event(turn: Option<&str>, text: &str, message: &str) -> Value {
-    json!({"kind":"userPrompt","turnId":turn,"text":text,"origin":"room","message":message})
+impl Waiting {
+    fn event(&self, turn: Option<&str>) -> Value {
+        let mut event = json!({"kind":"userPrompt","turnId":turn,"text":self.text});
+        if !self.message.is_empty() {
+            event["origin"] = json!("room");
+            event["message"] = json!(self.message);
+        }
+        if self.files.is_array() {
+            event["attachments"] = self.files.clone();
+        }
+        event
+    }
 }
 
 impl State {
-    fn takes_more(&self) -> bool {
+    /// Why a message has to wait, when it does not start a turn of its own.
+    fn takes_none(&self) -> Option<&'static str> {
+        if self.takes_more() || self.phase == Phase::Ready {
+            None
+        } else if self.connection != Some(ManagementConnection::Native) {
+            Some("This Agent takes no message while it works. It is sent when the turn is done.")
+        } else if self.alone {
+            Some("The Agent runs a command. The message is sent when that is done.")
+        } else if self.waiting.len() >= MAX_WAITING {
+            Some("The Agent has not read the messages before this one yet.")
+        } else {
+            None
+        }
+    }
+
+    /// What the user wrote in this chat and the Agent has not read yet.
+    pub(super) fn unread(&self) -> Vec<Value> {
+        let own = self.waiting.iter().filter(|waiting| waiting.message.is_empty());
+        own.map(|waiting| json!({"id":waiting.turn,"text":waiting.text,"attachments":waiting.files}))
+            .collect()
+    }
+
+    pub(super) fn takes_more(&self) -> bool {
         self.connection == Some(ManagementConnection::Native)
             && matches!(self.phase, Phase::Queued | Phase::Running)
             && self.turn.is_some()
@@ -54,7 +89,7 @@ impl State {
     /// The program read a waiting message without ending its turn.
     pub(super) fn joined(&mut self, at: usize) {
         if let Some(read) = self.waiting.remove(at) {
-            let mut event = event(self.turn.as_deref(), &read.text, &read.message);
+            let mut event = read.event(self.turn.as_deref());
             event["joined"] = json!(true);
             self.push(event);
         }
@@ -71,10 +106,10 @@ impl State {
         let Some(next) = self.waiting.pop_front() else {
             return;
         };
-        self.push(event(Some(&next.turn), &next.text, &next.message));
+        self.push(next.event(Some(&next.turn)));
         self.forget_suggestion();
         self.turn = Some(next.turn);
-        self.answers = Some(next.message);
+        self.answers = Some(next.message).filter(|message| !message.is_empty());
         self.turn_started = Some(tokio::time::Instant::now());
         self.phase = Phase::Running;
     }
@@ -104,6 +139,10 @@ impl ManagementAgent {
         self.named
             .get(id)
             .is_some_and(|run| state(&run.shared).takes_more())
+    }
+
+    pub(crate) fn takes_none(&self, id: &str) -> Option<&'static str> {
+        state(&self.named.get(id)?.shared).takes_none()
     }
 
     /// What the Agent offers, once it said so. None while it does not run.
@@ -178,11 +217,33 @@ impl ManagementAgent {
             state(&run.shared).alone = command;
             return Ok(());
         }
-        // The program takes only words while it works.
-        if command || !attached.is_empty() {
+        // Among other messages the program would not see that it is a command.
+        if command {
             return Err(ManagerError::State);
         }
-        if text.trim().is_empty() || text.len() > MAX_PROMPT_BYTES {
+        self.join(generation, text, attached, message).map(|_| ())
+    }
+
+    /// Hands over what the user wrote in this chat although the Agent works.
+    pub(crate) fn tell_meanwhile(
+        &self,
+        generation: &str,
+        text: String,
+        attached: Vec<Attachment>,
+    ) -> Result<Value, ManagerError> {
+        let id = self.join(generation, text, attached, "")?;
+        Ok(json!({"accepted":true,"waitingId":id}))
+    }
+
+    fn join(
+        &self,
+        generation: &str,
+        text: String,
+        attached: Vec<Attachment>,
+        message: &str,
+    ) -> Result<String, ManagerError> {
+        let run = self.exact(generation)?;
+        if text.trim().is_empty() && attached.is_empty() || text.len() > MAX_PROMPT_BYTES {
             return Err(ManagerError::Input);
         }
         let mut s = state(&run.shared);
@@ -190,14 +251,22 @@ impl ManagementAgent {
             return Err(ManagerError::State);
         }
         run.commands
-            .try_send(Command::Join { text: text.clone() })
+            .try_send(Command::Join {
+                text: text.clone(),
+                attached: attached.clone(),
+            })
             .map_err(|_| ManagerError::Queue)?;
         // In the order of the commands, which is that of the program.
+        let turn = uuid::Uuid::new_v4().to_string();
         s.waiting.push_back(Waiting {
-            turn: uuid::Uuid::new_v4().to_string(),
+            turn: turn.clone(),
             text,
             message: message.to_owned(),
+            files: match attached.is_empty() {
+                true => Value::Null,
+                false => listed(&attached),
+            },
         });
-        Ok(())
+        Ok(turn)
     }
 }

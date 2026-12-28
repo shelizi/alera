@@ -20,7 +20,52 @@ impl LocalSession {
 }
 
 impl NativeManagementPanel {
+    /// Gives a working Agent what waits here, when it takes that. It decides
+    /// itself when it reads a message.
+    pub(super) fn hand_over(&mut self, cx: &mut Context<Self>) {
+        let takes = self.phase() == "running" && self.view["live"]["takesMore"] == true;
+        let Some(scope) = self.scope().filter(|_| takes && !self.handing_over) else {
+            return;
+        };
+        let Some(local) = self.local.get_mut(&scope.session_id) else {
+            return;
+        };
+        let Some(prompt) = local.chat.queue.take_for_now() else {
+            return;
+        };
+        self.handing_over = true;
+        let id = scope.session_id.clone();
+        let mut payload = prompt.request();
+        payload["meanwhile"] = json!(true);
+        let payload = scope.payload(payload);
+        let relay = self.relay.clone();
+        cx.spawn(async move |owner, cx| {
+            let answer = cx
+                .background_spawn(async move { relay.request("prompt", payload) })
+                .await;
+            let _ = owner.update(cx, |panel, cx| {
+                panel.handing_over = false;
+                if let Err(error) = answer {
+                    if let Some(local) = panel.local.get_mut(&id) {
+                        // Without an answer it may have arrived, so nobody
+                        // sends it again but the user.
+                        match host_reason(&error) {
+                            Some(_) => local.chat.queue.refused(prompt),
+                            None => local.chat.queue.restore(prompt),
+                        }
+                    }
+                } else {
+                    panel.hand_over(cx);
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+        cx.notify();
+    }
+
     pub(super) fn send_next_queued(&mut self, cx: &mut Context<Self>) {
+        self.hand_over(cx);
         if turn_active(self.phase()) {
             self.make_way(cx);
         }

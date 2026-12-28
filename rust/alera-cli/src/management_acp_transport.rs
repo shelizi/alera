@@ -17,6 +17,7 @@ use std::{
     sync::Arc,
     time::Duration,
 };
+use crate::management_native::NativeProblem;
 use tokio::{
     io::{AsyncBufReadExt, AsyncRead, AsyncWrite, AsyncWriteExt, BufReader},
     process::{Child, Command},
@@ -50,6 +51,8 @@ pub enum AcpError {
     ReplayLimit,
     #[error("ACP executable and working directory must be explicit absolute local paths")]
     InvalidLaunch,
+    #[error("{0}")]
+    NoProgram(NativeProblem),
     #[error("Management session storage could not confirm the native conversation or history")]
     Storage,
 }
@@ -164,6 +167,7 @@ pub struct AcpSession<R, W> {
     session_id: Option<String>,
     provider: Option<ManagementProvider>,
     config_options: Vec<ManagementConfigOption>,
+    signed_out: bool,
     legacy_model: Option<ManagementConfigOption>,
     prompt_id: Option<u64>,
     /// Prompts sent while another one ran, oldest first.
@@ -187,6 +191,8 @@ struct SavedSession {
     capabilities: NegotiatedCapabilities,
     session_id: Option<String>,
     config_options: Vec<ManagementConfigOption>,
+    #[serde(default)]
+    signed_out: bool,
     legacy_model: Option<ManagementConfigOption>,
     prompt_id: Option<u64>,
     waiting: VecDeque<u64>,
@@ -227,6 +233,7 @@ impl<R: AsyncRead + Unpin, W: AsyncWrite + Unpin> AcpSession<R, W> {
             session_id: None,
             provider: None,
             config_options: Vec::new(),
+            signed_out: false,
             legacy_model: None,
             prompt_id: None,
             waiting: VecDeque::new(),
@@ -271,6 +278,7 @@ impl<R: AsyncRead + Unpin, W: AsyncWrite + Unpin> AcpSession<R, W> {
                 capabilities: self.capabilities.clone(),
                 session_id: self.session_id.clone(),
                 config_options: self.config_options.clone(),
+                signed_out: self.signed_out,
                 legacy_model: self.legacy_model.clone(),
                 prompt_id: self.prompt_id,
                 waiting: self.waiting.clone(),
@@ -301,6 +309,11 @@ impl<R: AsyncRead + Unpin, W: AsyncWrite + Unpin> AcpSession<R, W> {
         &self.config_options
     }
 
+    /// The Agent has no account, so what it offers is not what the user has.
+    pub(crate) fn signed_out(&self) -> bool {
+        self.signed_out
+    }
+
     fn refresh_legacy_model(&mut self) {
         self.config_options
             .retain(|option| option.id != acp::MANAGEMENT_LEGACY_MODEL_ID);
@@ -328,6 +341,9 @@ impl<R: AsyncRead + Unpin, W: AsyncWrite + Unpin> AcpSession<R, W> {
         if let Some(options) = result.get("configOptions").filter(|v| v.is_array()) {
             self.config_options =
                 acp::management_config_options_for_provider(options, self.provider);
+        }
+        if let Some(signed_out) = result["_meta"][management_native::SIGNED_OUT].as_bool() {
+            self.signed_out = signed_out;
         }
         if let Some(models) = result.get("models") {
             self.legacy_model = acp::management_legacy_model(models);
@@ -573,13 +589,13 @@ impl<R: AsyncRead + Unpin, W: AsyncWrite + Unpin> AcpSession<R, W> {
 
     /// Only for a program that takes a message while it works. Without a
     /// running turn the message starts one.
-    pub async fn join_prompt(&mut self, text: &str) -> Result<(), AcpError> {
+    pub async fn join_prompt(&mut self, text: &str, extra: Vec<Value>) -> Result<(), AcpError> {
         if self.failed || !self.native {
             return Err(AcpError::InvalidState);
         }
         let id = self.request_id()?;
         let session = self.session_id.as_deref().ok_or(AcpError::InvalidState)?;
-        let request = acp::prompt(id, session, text, Vec::new())?;
+        let request = acp::prompt(id, session, text, extra)?;
         self.failed = true;
         self.wire.send(&request).await?;
         if self.prompt_id.is_some() {
@@ -1002,6 +1018,7 @@ impl AcpProcess {
             session_id: saved.session_id,
             provider: Some(restored.provider),
             config_options: saved.config_options,
+            signed_out: saved.signed_out,
             legacy_model: saved.legacy_model,
             prompt_id: saved.prompt_id,
             waiting: saved.waiting,
@@ -1089,7 +1106,7 @@ pub(crate) async fn probe_initialized_adapter(
         }
         Err(error) => {
             let (status, code) = match error {
-                AcpError::InvalidLaunch => ("adapterUnavailable", None),
+                AcpError::InvalidLaunch | AcpError::NoProgram(_) => ("adapterUnavailable", None),
                 AcpError::Timeout => ("timeout", None),
                 AcpError::Remote(code) => ("remoteError", Some(code)),
                 AcpError::Protocol(acp::ProtocolError::UnsupportedVersion) => {

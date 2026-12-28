@@ -3,7 +3,7 @@
 use alera_gpui_desktop::workbench_toast::ToastTone;
 use super::*;
 use alera_gpui_desktop::runtime_host_status::{
-    build_label, chip_label, chip_tone, version_label, RuntimeHostSnapshot, RuntimeHostStop,
+    build_label, chip_label, chip_tone, version_label, HostStartup, RuntimeHostSnapshot, RuntimeHostStop,
     RuntimeHostTone,
 };
 use alera_gpui_desktop::visual_tokens::{ACCENT, FAINT};
@@ -28,6 +28,22 @@ pub(super) struct RuntimeHostUi {
     hovered: bool,
     action_error: Option<String>,
     last_refresh: Option<Instant>,
+    startup: HostStartup,
+    starting: bool,
+    /// The last start failed, so the panel offers another try.
+    start_failed: bool,
+}
+
+impl RuntimeHostUi {
+    /// A start or stop that is under way.
+    pub(super) fn is_busy(&self) -> bool {
+        self.busy
+    }
+
+    /// For an app the user opened, which needs a Host for nearly everything.
+    pub(super) fn starting_the_host() -> Self {
+        Self { startup: HostStartup::Wanted, ..Default::default() }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -128,16 +144,59 @@ impl Workbench {
                         elapsed_ms,
                     );
                 }
+                let quitting = view.runtime_quit_under_way();
                 let ui = &mut view.runtime_host_ui;
                 ui.loading = false;
                 ui.last_refresh = Some(Instant::now());
                 let changed = ui.snapshot.as_ref() != Some(&snapshot);
+                if snapshot.running && std::mem::take(&mut ui.start_failed) {
+                    ui.action_error = None;
+                }
+                let start = ui.startup.take(&snapshot, quitting);
                 ui.snapshot = Some(snapshot);
                 if changed || ui.pinned || ui.hovered {
                     cx.notify();
                 }
+                if start {
+                    view.start_runtime_host_with_app(cx);
+                }
             });
         }).detach();
+    }
+
+    /// The failure opens the panel, which has the reason and another try.
+    fn start_runtime_host_with_app(&mut self, cx: &mut Context<Self>) {
+        let Some(bridge) = self.runtime_bridge.clone().filter(|_| !self.runtime_host_ui.busy)
+        else {
+            return;
+        };
+        self.runtime_host_ui.busy = true;
+        self.runtime_host_ui.starting = true;
+        cx.notify();
+        cx.spawn(async move |owner, cx| {
+            let started = cx
+                .background_spawn(async move { RuntimeHostAction::Start.run(&bridge) })
+                .await;
+            let _ = owner.update(cx, |view, cx| {
+                view.runtime_host_ui.busy = false;
+                view.runtime_host_ui.pinned |= started.is_err();
+                view.runtime_host_start_finished(started.err(), cx);
+                view.refresh_runtime_host(cx);
+                cx.notify();
+            });
+        }).detach();
+    }
+
+    fn runtime_host_start_finished(
+        &mut self, failure: Option<std::io::Error>, cx: &mut Context<Self>,
+    ) {
+        self.runtime_host_ui.starting = false;
+        self.runtime_host_ui.start_failed = failure.is_some();
+        self.runtime_host_ui.action_error = failure.map(|error| error.to_string());
+        if !self.runtime_host_ui.start_failed {
+            // The Host brings back its tabs, and the saved layout waits for them.
+            self.refresh_terminals(cx);
+        }
     }
 
     fn run_runtime_host_action(
@@ -148,6 +207,9 @@ impl Workbench {
         }
         let Some(bridge) = self.runtime_bridge.clone() else { return; };
         self.runtime_host_ui.busy = true;
+        self.runtime_host_ui.startup = HostStartup::Settled;
+        self.runtime_host_ui.starting = action == RuntimeHostAction::Start;
+        self.runtime_host_ui.start_failed = false;
         self.runtime_host_ui.action_error = None;
         cx.notify();
         let window_handle = window.window_handle();
@@ -155,6 +217,11 @@ impl Workbench {
             let result = cx.background_spawn(async move { action.run(&bridge) }).await;
             let confirm = owner.update(cx, |view, cx| {
                 view.runtime_host_ui.busy = false;
+                if std::mem::take(&mut view.runtime_host_ui.starting) {
+                    let failure = result.as_ref().err();
+                    let failure = failure.map(|error| std::io::Error::other(error.to_string()));
+                    view.runtime_host_start_finished(failure, cx);
+                }
                 let reason = match result {
                     Ok(reason) => reason,
                     Err(error) => {
@@ -211,8 +278,14 @@ impl Workbench {
     pub(super) fn render_runtime_host_chip(&self, cx: &mut Context<Self>) -> gpui::AnyElement {
         let ui = &self.runtime_host_ui;
         let snapshot = ui.snapshot.as_ref();
-        let label = tr(self.settings_menu_locale, &chip_label(snapshot));
-        let color = tone_color(chip_tone(snapshot));
+        let (label, tone) = if ui.starting {
+            (tr(self.settings_menu_locale, "Starting Runtime"), RuntimeHostTone::Muted)
+        } else if ui.start_failed {
+            (tr(self.settings_menu_locale, "Runtime Not Started"), RuntimeHostTone::Error)
+        } else {
+            (tr(self.settings_menu_locale, &chip_label(snapshot)), chip_tone(snapshot))
+        };
+        let color = tone_color(tone);
         let trigger = Button::new("runtime-host-chip")
             .ghost().compact().rounded(px(0.0))
             .h(px(STATUS_BAR_HEIGHT)).flex_shrink_0().px(px(8.0)).py_0()
@@ -273,7 +346,7 @@ impl Workbench {
                 .child(div().flex_1().min_w_0().truncate().font_family("JetBrains Mono")
                     .text_size(px(11.0)).text_color(rgb(color)).child(value))
         };
-        let state = if ui.loading { "Checking" } else if running { "Running" } else { "Stopped" };
+        let state = if ui.starting { "Starting" } else if ui.loading { "Checking" } else if running { "Running" } else { "Stopped" };
         let state_color = if running && !ui.loading { AGENT_DONE } else { MUTED };
         let enabled = !ui.busy;
         let action = |id: &'static str, label: &str| {
@@ -309,7 +382,7 @@ impl Workbench {
                             view.refresh_runtime_host(cx);
                         })))
                     .when(!running, |row| row.child(
-                        action("runtime-host-start", "Start").bg(rgb(ACCENT)).text_color(rgb(BG))
+                        action("runtime-host-start", if ui.start_failed { "Try Again" } else { "Start" }).bg(rgb(ACCENT)).text_color(rgb(BG))
                             .on_click(cx.listener(|view, _, window, cx| {
                                 view.run_runtime_host_action(RuntimeHostAction::Start, window, cx);
                             }))))

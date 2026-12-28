@@ -119,6 +119,9 @@ impl Workbench {
         cx.observe_window_activation(window, |view, window, cx| {
             if window.is_window_active() {
                 view.retry_management_shortcut(cx);
+                if let Some(bridge) = view.mcp_ui_bridge.as_mut() {
+                    let _ = bridge.came_to_front();
+                }
             }
             view.follow_front_window(cx);
         })

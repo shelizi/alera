@@ -59,6 +59,14 @@ pub(super) fn for_a_bot(files: Vec<RoomAttachment>) -> Vec<Attachment> {
 
 /// Where a file lies on the computer is of no use to a phone.
 pub(super) fn hide_message_paths(message: &mut Value) {
+    // Only what a phone may read is a file there, and the rest stays words.
+    if let Some(files) = message.get_mut("namedFiles").and_then(Value::as_array_mut) {
+        files.retain(|file| file["remote"] == true);
+        for file in files.iter_mut().filter_map(Value::as_object_mut) {
+            file.remove("path");
+            file.remove("remote");
+        }
+    }
     let files = message.get_mut("attachments").and_then(Value::as_array_mut);
     for file in files.into_iter().flatten() {
         if let Some(file) = file.as_object_mut() {

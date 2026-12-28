@@ -7,6 +7,8 @@ pub(super) const NOT_CHANGED: &str =
 const MODEL_NOT_CHANGED: &str =
     "The model could not be changed. Wait until the lead has answered, then try again.";
 const POLL_INTERVAL: Duration = Duration::from_secs(1);
+/// Only asks the Host, which starts the Agent again more and more rarely.
+const RETRY_INTERVAL: Duration = Duration::from_secs(10);
 
 /// What an Agent offers to the lead, as far as the Host knows.
 #[derive(Default)]
@@ -18,6 +20,7 @@ pub(super) struct LeadOptions {
     pub loading: bool,
     pub failed: bool,
     pub answered: bool,
+    pub signed_out: bool,
     changing: bool,
     /// The Agent was started for its options, which happens once.
     started: bool,
@@ -27,10 +30,10 @@ pub(super) struct LeadOptions {
     turn: u64,
 }
 
-type Seen = (Option<String>, Option<String>);
+type Seen = (Option<String>, Option<String>, bool);
 
 fn seen(lead: Option<&RoomLead>) -> Seen {
-    lead.map(|lead| (lead.model_name.clone(), lead.effort_name.clone()))
+    lead.map(|lead| (lead.model_name.clone(), lead.effort_name.clone(), lead.signed_out))
         .unwrap_or_default()
 }
 
@@ -39,6 +42,8 @@ enum Next {
     Done,
     Start,
     AskAgain,
+    /// It may work later, so the menu need not be opened again.
+    Later,
 }
 
 impl LeadOptions {
@@ -47,18 +52,19 @@ impl LeadOptions {
         self.loading = false;
         let Some(answer) = answer else {
             self.failed = true;
-            return Next::Done;
+            return Next::Later;
         };
         let options = answer["configOptions"].as_array();
         self.options = options.cloned().unwrap_or_default();
         self.current = answer["current"] == true;
         self.changing = answer["changePending"] == true;
         self.failed = false;
+        self.signed_out = answer["signedOut"] == true;
         if answer["loading"] == true || self.changing {
             self.loading = self.options.is_empty();
             return Next::AskAgain;
         }
-        if !self.options.is_empty() || !self.current {
+        if (!self.options.is_empty() && !self.signed_out) || !self.current {
             return Next::Done;
         }
         if !self.started {
@@ -67,8 +73,12 @@ impl LeadOptions {
             return Next::Start;
         }
         // An Agent that runs and offers nothing is no failure.
-        self.failed = answer["phase"] != "ready";
-        Next::Done
+        self.failed = !self.signed_out && answer["phase"] != "ready";
+        if self.failed || self.signed_out {
+            Next::Later
+        } else {
+            Next::Done
+        }
     }
 
     pub(super) fn model(&self) -> Option<&Value> {
@@ -124,7 +134,7 @@ impl NativeManagementPanel {
             let _ = owner.update(cx, |panel, cx| {
                 let (agents, missing) = choices.unwrap_or_default();
                 panel.take_lead_agents(agents, cx);
-                panel.remember_missing(missing);
+                panel.remember_missing(missing, cx);
                 cx.notify();
             });
         })
@@ -199,10 +209,10 @@ impl NativeManagementPanel {
         if next == Next::Done || !self.rooms.lead_menu {
             return;
         }
-        let wait = if next == Next::Start {
-            Duration::ZERO
-        } else {
-            POLL_INTERVAL
+        let wait = match next {
+            Next::Start => Duration::ZERO,
+            Next::Later => RETRY_INTERVAL,
+            _ => POLL_INTERVAL,
         };
         self.ask_lead_options(next, wait, cx);
     }
@@ -286,19 +296,22 @@ impl NativeManagementPanel {
     /// Why there are no models to choose from.
     pub(super) fn no_lead_models(&self, cx: &mut Context<Self>) -> Option<gpui::Div> {
         let options = &self.rooms.lead_options;
-        if !self.lead_chooses_model() || options.model().is_some() {
+        if !self.lead_chooses_model() || options.model().is_some() && !options.signed_out {
             return None;
         }
-        let text = if options.loading || !options.answered {
+        let agent = provider_label(options.provider.as_deref().unwrap_or_default());
+        let text = if options.signed_out {
+            "{agent} is not signed in on the computer. Its models appear here after you sign in."
+        } else if options.loading || !options.answered {
             "Loading models…"
         } else if options.failed {
-            "The models could not be loaded. Try again."
+            "The models could not be loaded. Alera tries again by itself."
         } else {
             "Model: no options reported"
         };
-        let again = options.failed && !options.loading;
+        let again = (options.failed || options.signed_out) && !options.loading;
         let row = div().flex().flex_wrap().items_center().gap_2();
-        Some(row.child(menu_caption(self.t(text))).when(again, |row| {
+        Some(row.child(menu_caption(self.tf(text, &[("agent", agent)]))).when(again, |row| {
             row.child(
                 action("management-lead-models-retry", self.t("Retry"), true)
                     .xsmall()
@@ -327,9 +340,11 @@ impl NativeManagementPanel {
         let pill = ModelPill {
             prefix: "management-lead",
             provider,
-            label: own
-                .and_then(|lead| lead.model_name.clone())
-                .unwrap_or(agent),
+            label: match own {
+                Some(lead) if lead.signed_out => format!("{agent} · {}", self.t("Not Signed In")),
+                Some(lead) => lead.model_name.clone().unwrap_or(agent),
+                None => agent,
+            },
             effort: own.and_then(|lead| lead.effort_name.clone()),
             open,
             disabled: self.rooms.busy || unknown,
@@ -405,7 +420,7 @@ mod tests {
         );
         assert!(!options.loading && options.model().is_some());
         // Started and gone again.
-        assert_eq!(options.take(Some(&empty)), Next::Done);
+        assert_eq!(options.take(Some(&empty)), Next::Later);
         assert!(options.failed && !options.loading);
         // It runs and has nothing to choose.
         let ready = answer(true, "ready", false, &[]);
@@ -419,8 +434,21 @@ mod tests {
         let other = answer(false, "ready", false, &[]);
         assert_eq!(options.take(Some(&other)), Next::Done);
         assert!(!options.loading && !options.failed && !options.current);
-        assert_eq!(options.take(None), Next::Done);
+        assert_eq!(options.take(None), Next::Later);
         assert!(options.failed);
+    }
+
+    #[test]
+    fn management_room_lead_waits_for_an_account() {
+        let mut options = LeadOptions::default();
+        let mut without = answer(true, "ready", false, &["default"]);
+        without["signedOut"] = json!(true);
+        assert_eq!(options.take(Some(&without)), Next::Start);
+        assert_eq!(options.take(Some(&without)), Next::Later);
+        assert!(options.signed_out && !options.failed && !options.loading);
+        let signed_in = answer(true, "ready", false, &["opus"]);
+        assert_eq!(options.take(Some(&signed_in)), Next::Done);
+        assert!(!options.signed_out);
     }
 
     #[test]

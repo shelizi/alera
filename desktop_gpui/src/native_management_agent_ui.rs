@@ -9,7 +9,7 @@ use alera_gpui_desktop::management_center::{
 use alera_gpui_desktop::management_markdown::{
     self, Block as MarkdownBlock, Inline as MarkdownInline,
 };
-use alera_gpui_desktop::management_runtime_bridge::ManagementRelay;
+use alera_gpui_desktop::management_runtime_bridge::{host_reason, ManagementRelay};
 use alera_gpui_desktop::visual_tokens::AGENT_WORKING;
 use alera_gpui_desktop::native_i18n::{management_template, management_tr};
 use serde_json::{json, Value};
@@ -74,6 +74,7 @@ mod permission_view;
 mod next_message;
 mod prompt_queue;
 mod rooms;
+mod rooms_accept;
 mod rooms_approval;
 mod rooms_board;
 mod rooms_changes;
@@ -84,15 +85,21 @@ mod rooms_folded;
 mod rooms_kinds;
 mod rooms_pins;
 mod rooms_search;
+mod rooms_kept;
 mod rooms_lead;
 mod rooms_lead_model;
 #[cfg(all(test, windows, feature = "kit-interaction-smoke"))]
 mod rooms_lead_smoke;
 mod rooms_outgoing;
+mod rooms_close_question;
 mod rooms_question_view;
 mod effort_slider;
+mod rooms_reading;
+#[cfg(all(test, windows, feature = "kit-interaction-smoke"))]
+mod rooms_reading_smoke;
 mod rooms_recipient;
 mod rooms_relations;
+mod rooms_terminal;
 mod rooms_undo;
 mod rooms_view;
 mod rooms_work;
@@ -103,6 +110,10 @@ mod rooms_smoke;
 mod dock_place_smoke;
 #[cfg(all(test, windows, feature = "kit-interaction-smoke"))]
 mod rooms_scroll_smoke;
+#[cfg(all(test, windows, feature = "kit-interaction-smoke"))]
+mod rooms_steady_smoke;
+#[cfg(all(test, windows, feature = "kit-interaction-smoke"))]
+mod rooms_select_smoke;
 #[cfg(all(test, windows, feature = "kit-interaction-smoke"))]
 mod rooms_sent_smoke;
 #[cfg(all(test, windows, feature = "kit-interaction-smoke"))]
@@ -298,8 +309,12 @@ pub(super) struct NativeManagementPanel {
     copied: Option<String>,
     quick_agent_choices: Option<Vec<String>>,
     missing_adapters: Vec<alera_gpui_desktop::management_bot_chats::MissingAdapter>,
+    /// Which look at the Agents it is from.
+    missing_turn: u64,
     copied_adapter: Option<String>,
     rename: Option<Value>,
+    /// A message for a working Agent is on its way to the Host.
+    handing_over: bool,
     error: Option<String>,
     sync_warning: Option<&'static str>,
     last_sync_failure: Option<Instant>,
@@ -584,8 +599,10 @@ impl NativeManagementPanel {
             copied: None,
             quick_agent_choices: None,
             missing_adapters: Vec::new(),
+            missing_turn: 0,
             copied_adapter: None,
             rename: None,
+            handing_over: false,
             error: None,
             sync_warning: None,
             last_sync_failure: None,
@@ -692,11 +709,33 @@ impl NativeManagementPanel {
         self.t(source)
     }
     fn display_title(&self, record: &Value) -> String {
+        let row = self.sessions.iter().find(|row| row["record"]["id"] == record["id"]);
         let title = field(record, "title");
-        if title == "New session" && record["revision"] == 0 {
-            self.t("New session")
+        let bot = row.map(|row| &row["bot"]).filter(|bot| bot["name"].is_string());
+        let Some(bot) = bot else {
+            return if title == "New session" && record["revision"] == 0 {
+                self.t("New session")
+            } else {
+                title
+            };
+        };
+        // Every chat of a Bot tells whose it is, and the main chat goes by the
+        // name of the Bot.
+        let name = field(bot, "name");
+        if bot["home"] == true {
+            return name;
+        }
+        let own = self.bot_title(&name, &title);
+        if title.starts_with(&name) { own } else { format!("{name} · {own}") }
+    }
+    /// Titles the Host gives by itself are shown in the language of the app.
+    fn bot_title(&self, bot: &str, title: &str) -> String {
+        if title.is_empty() || title == "New session" {
+            self.t("New Chat")
+        } else if title.strip_prefix(bot) == Some(" in Group Chat") {
+            self.tf("{name} in Group Chat", &[("name", bot)])
         } else {
-            title
+            title.to_owned()
         }
     }
     fn ensure_local(&mut self, id: &str, cx: &mut Context<Self>) {
@@ -983,15 +1022,16 @@ impl NativeManagementPanel {
         }
     }
     fn refresh_probe(&mut self, cx: &mut Context<Self>) -> bool {
+        let any = |wanted: &dyn Fn(&Value) -> bool| self.providers.iter().any(wanted);
+        let checking = any(&|row| row["probe"]["status"] == "checking");
+        let unanswered = any(&|row| row["nativeProblem"]["problem"] == "unanswered");
+        let pause = Duration::from_secs(if checking { 2 } else { 10 });
         if self.mode != Mode::Settings
             || self.probe_polls >= 30
-            || !self
-                .providers
-                .iter()
-                .any(|p| p["probe"]["status"] == "checking")
+            || !(checking || unanswered)
             || self
                 .last_probe_poll
-                .is_some_and(|at| at.elapsed() < Duration::from_secs(2))
+                .is_some_and(|at| at.elapsed() < pause)
         {
             return false;
         }
@@ -2095,7 +2135,7 @@ impl Workbench {
         let total = pending.saturating_add(unread as u64);
         let label = management_tr(self.settings_menu_locale, "Management Agent");
         let tooltip = if total > 0 {
-            format!("{label} · {pending} pending · {unread} unread")
+            tr_message(self.settings_menu_locale, &format!("{label} · {pending} pending · {unread} unread"))
         } else {
             label.clone()
         };

@@ -110,6 +110,33 @@ Future<void> _enter(
 }
 
 void main() {
+  testWidgets('the list closes again, and leaves room for the keyboard', (
+    tester,
+  ) async {
+    final rooms = Board();
+    await _enter(tester, rooms, width: 390, phone: true);
+    expect(find.text('Collapse'), findsNothing);
+    await tester.tap(_line);
+    await animate(tester);
+    expect(find.text('Collapse').hitTestable(), findsOneWidget);
+    expect(tester.getSize(_line).height, greaterThanOrEqualTo(40));
+    double most() => tester
+        .widget<ConstrainedBox>(
+          find.ancestor(of: _list, matching: find.byType(ConstrainedBox)).first,
+        )
+        .constraints
+        .maxHeight;
+    final high = most();
+    tester.view.viewInsets = const FakeViewPadding(bottom: 300);
+    await animate(tester);
+    expect(most(), lessThan(high));
+    await tester.tap(find.text('Collapse'));
+    await animate(tester);
+    expect(_list, findsNothing);
+    expect(tester.takeException(), isNull);
+    await close(tester);
+  });
+
   testWidgets('the working list closes an Agent, and asks when it works', (
     tester,
   ) async {
@@ -142,6 +169,39 @@ void main() {
     expect(rooms.closed.last, {'assignmentId': 'works', 'confirmed': true});
     await close(tester);
   });
+
+  for (final (changes, says) in [
+    (3, 'worktree: 3.'),
+    (null, 'Git could not tell'),
+    (0, null),
+  ]) {
+    testWidgets('a closed Agent tells what it left behind: $changes', (
+      tester,
+    ) async {
+      final rooms = Board(closes: {'closed': true, 'changes': changes});
+      await _enter(tester, rooms);
+      await tester.tap(_line);
+      await settle(tester);
+      await tester.tap(_in(_list, 'Close').last);
+      await animate(tester);
+      expect(find.byType(AlertDialog), findsNothing);
+      const note = Key('management-room-left-behind');
+      if (says == null) {
+        expect(find.byKey(note), findsNothing);
+      } else {
+        expect(find.textContaining(says), findsOneWidget);
+        await tester.tap(
+          find.descendant(
+            of: find.byKey(note),
+            matching: find.byType(IconButton),
+          ),
+        );
+        await settle(tester);
+        expect(find.byKey(note), findsNothing);
+      }
+      await close(tester);
+    });
+  }
 
   testWidgets('each work names its project and worktree', (tester) async {
     final rooms = Board();

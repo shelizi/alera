@@ -44,7 +44,7 @@ pub(super) fn take(
     let look = RoomLook {
         rooms: rooms.unwrap(),
         state: RoomState::read(&json!({"room":room})),
-        page: Some(Ok(page)),
+        page: Some(Ok((Some(page), None))),
         board: None,
         ended: Vec::new(),
     };
@@ -469,6 +469,8 @@ fn board_step(
         }
         2 => {
             panel.rooms.closing = None;
+            // The picture of this step shows what a closed one left behind.
+            panel.rooms.left_behind = Some(("Codex".into(), Some(3)));
             panel.show_room_panel(rooms_board::RoomPanel::Board, cx);
             let card = |id: &str, state: &str, more: Value| {
                 let mut card = worker(id, "");
