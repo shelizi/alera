@@ -51,6 +51,16 @@ class PairedHostsController extends _$PairedHostsController {
 @riverpod
 class AvailableHosts extends _$AvailableHosts {
   final Map<String, List<PairedHostProfile>> _remoteHosts = {};
+  bool _discoveryFailed = false;
+
+  /// Asks the cloud again if it could not be reached the last time.
+  Future<List<PairedHostProfile>> completeDiscovery() {
+    if (_discoveryFailed) {
+      _discoveryFailed = false;
+      ref.invalidateSelf();
+    }
+    return future;
+  }
 
   @override
   Future<List<PairedHostProfile>> build() async {
@@ -117,6 +127,7 @@ class AvailableHosts extends _$AvailableHosts {
             error,
             stackTrace,
           );
+          _discoveryFailed = true;
           // A temporary discovery outage does not revoke a known host or its connection.
           return (_remoteHosts[accountId] ?? <PairedHostProfile>[])
               .map((host) => host.withDiscovery(stale: true))

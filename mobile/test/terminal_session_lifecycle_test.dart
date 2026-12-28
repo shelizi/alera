@@ -339,6 +339,86 @@ void main() {
     expect(first.attachments, hasLength(1));
   });
 
+  group('An attach that is lost with the network', () {
+    test('keeps the last frame and waits for the next connection', () async {
+      final clients = [
+        for (var i = 0; i < 3; i++)
+          FakeTerminalClient()..tabs = [fakeTab(id: 'tab-1', title: 'One')],
+      ];
+      Object? hostFailure;
+      var current = 0;
+      final container = ProviderContainer(
+        overrides: [
+          terminalClientProvider('host-1').overrideWith((ref) async {
+            if (hostFailure case final failure?) throw failure;
+            return clients[current];
+          }),
+        ],
+      );
+      addTearDown(container.dispose);
+      for (final client in clients) {
+        addTearDown(client.dispose);
+      }
+      final provider = terminalSessionControllerProvider('host-1', 'tab-1');
+      final states = <AsyncValue<TerminalTabSession>>[];
+      final subscription = container.listen(
+        provider,
+        (_, next) => states.add(next),
+      );
+      addTearDown(subscription.close);
+      await container.read(provider.future);
+      states.clear();
+
+      final answer = Completer<void>();
+      clients[1]
+        ..attachCompletion = answer.future
+        ..attachErrors.add(const RuntimeConnectionLost());
+      current = 1;
+      container.invalidate(terminalClientProvider('host-1'));
+      await _waitUntil(() => clients[1].attachments.length == 1);
+      hostFailure = const RuntimeConnectionLost();
+      container.invalidate(terminalClientProvider('host-1'));
+      await pumpEventQueue();
+      answer.complete();
+      await pumpEventQueue();
+      expect(container.read(provider), isA<AsyncData<TerminalTabSession>>());
+
+      hostFailure = null;
+      current = 2;
+      container.invalidate(terminalClientProvider('host-1'));
+      await _waitUntil(() => clients[2].attachments.length == 1);
+      await pumpEventQueue();
+      expect(states, everyElement(isA<AsyncData<TerminalTabSession>>()));
+    });
+
+    test('is repeated on a connection that stays', () async {
+      final first = FakeTerminalClient()
+        ..tabs = [fakeTab(id: 'tab-1', title: 'One')];
+      final second = FakeTerminalClient()
+        ..tabs = [fakeTab(id: 'tab-1', title: 'One')]
+        ..attachErrors.add(TimeoutException('no answer'));
+      var client = first;
+      final container = ProviderContainer(
+        overrides: [
+          terminalClientProvider('host-1').overrideWith((ref) async => client),
+        ],
+      );
+      addTearDown(container.dispose);
+      addTearDown(first.dispose);
+      addTearDown(second.dispose);
+      final provider = terminalSessionControllerProvider('host-1', 'tab-1');
+      final subscription = container.listen(provider, (_, _) {});
+      addTearDown(subscription.close);
+      await container.read(provider.future);
+      client = second;
+      container.invalidate(terminalClientProvider('host-1'));
+      await _waitUntil(() => second.attachments.length == 2);
+      await pumpEventQueue();
+      expect(container.read(provider), isA<AsyncData<TerminalTabSession>>());
+      expect(container.read(provider).requireValue.replaySource, same(second));
+    });
+  });
+
   test(
     'A lost connection reattaches when the app returns to foreground',
     () async {

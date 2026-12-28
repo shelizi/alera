@@ -7,6 +7,7 @@ import 'package:alera_mobile/src/features/hosts/application/paired_hosts_control
 import 'package:alera_mobile/src/features/hosts/domain/paired_host_profile.dart';
 import 'package:alera_mobile/src/features/management_agent/domain/mobile_management_policy.dart';
 import 'package:alera_mobile/src/features/runtime/application/host_connection_controller.dart';
+import 'package:alera_mobile/src/features/runtime/domain/host_reachability.dart';
 import 'package:alera_mobile/src/features/runtime/infra/mobile_runtime_client.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -180,6 +181,11 @@ class MobileManagementGateState extends ConsumerState<MobileManagementGate>
     _checking = true;
     final epoch = _epoch;
     try {
+      if (ref.read(pairedHostsControllerProvider).hasError) {
+        // Unreadable storage says nothing about the pairing.
+        setState(() => _authorizedClient = null);
+        return;
+      }
       if (!_profileMatches()) {
         if (mounted) {
           setState(() {
@@ -229,12 +235,13 @@ class MobileManagementGateState extends ConsumerState<MobileManagementGate>
         _denied = access['enabled'] != true;
         if (_denied) widget.memory.clear();
       });
-    } catch (_) {
+    } catch (error) {
       if (mounted && epoch == _epoch) {
         setState(() {
-          // A failed authorization check on an otherwise usable transport
-          // may be a revoked device. Do not show its previous private cache.
-          if (_usableClient() != null) {
+          // A refused check on an otherwise usable transport may be a revoked
+          // device. Do not show its previous private cache. A check without
+          // an answer is a slow network, which must not cost what was typed.
+          if (_usableClient() != null && !_unanswered(error)) {
             _access = null;
             widget.memory.clear();
           }
@@ -247,6 +254,11 @@ class MobileManagementGateState extends ConsumerState<MobileManagementGate>
       _schedule();
     }
   }
+
+  static bool _unanswered(Object error) =>
+      isHostReachabilityFailure(normalizeHostConnectionError(error)) ||
+      // The Host has too much to do, and says so before it looks at the device.
+      error.toString().contains('The runtime host is busy.');
 
   bool _allowed(String method) => mobileManagementAllows(_access, method);
 

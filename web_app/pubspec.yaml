@@ -45,10 +45,6 @@ dependency_overrides:
 
 flutter:
   uses-material-design: true
-  fonts:
-    - family: Inter
-      fonts:
-        - asset: assets/fonts/Inter-Variable.ttf
-    - family: JetBrains Mono
-      fonts:
-        - asset: assets/fonts/JetBrainsMono-Variable.ttf
+  # Not under `fonts:`. The app loads them itself, see web_fonts.dart.
+  assets:
+    - assets/fonts/

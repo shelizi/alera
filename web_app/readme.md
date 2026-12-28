@@ -31,6 +31,7 @@ The private cloud's own proxy can serve `build/web` over HTTPS from the same ori
 ## What it can do
 
 - The window is arranged like the desktop app: a rail, the projects sidebar with sections, tags, pins and nested workspaces, tabs, a side panel and a status bar. Widths, collapsed sides and the order of tabs are kept in this browser; how the sidebar is sorted and grouped is shared with the Host.
+- On a phone, or in a window narrower than 600 pixels, it shows one thing at a time: the projects, quotas and branch are in a drawer at the left, files and changes in one at the right, and the pages along the bottom. Split panes are shown as one, with the tabs of all of them. On a touch device, hold a row or a tab where a mouse would right-click, and use the keys below a terminal for what the keyboard of a phone lacks. A tap on the terminal shows that keyboard.
 - Split the middle into up to four panes from a menu, a shortcut or by dropping a tab at the side of a pane. Every pane has its own tabs, which can be dragged to another place or pane.
 - Reload the page and go on: the page, workspace, tabs, splits, open chats, open folders, unsaved edits, the commit message and unsent chat text come back. This is kept per browser tab and goes away when the tab is closed or you sign out.
 - A file opened from a side panel takes the place of the last one, whose title is in italics, until it is edited, double-clicked in the tab strip or kept with Keep Open.
@@ -78,11 +79,19 @@ Only an approved desktop approves devices: Alera on the desktop asks about each 
 
 The English text is the source and the key. Wrap it with `Tr('...')` or `context.tr('...', {...})` and add its translations to `lib/src/app/localization/web_strings_*.dart`; words shared with the Bots pages come from `alera_management_ui`. `test/web_strings_test.dart` fails for a label without translations.
 
+## Fonts
+
+The app loads its fonts itself (`lib/src/app/fonts/web_fonts.dart`). Flutter would ask for every font of every package once before the first frame, about 7 MB, and draw boxes for the ones that did not arrive. Here the page starts with the icons and Inter, waits at most six seconds for them, and asks again for whatever is missing until it is there. `web/assets/FontManifest.json` is empty so that Flutter leaves them alone; it replaces the generated one in a release build.
+
+The files in `assets/fonts/` only hold what is drawn. After using another Lucide icon, run `tool/subset_fonts.py`; `test/web_fonts_test.dart` fails until then.
+
+Terminals on a touch device use Iosevka Term instead of JetBrains Mono. Its letters are half an em wide, so a Chinese character fills exactly two columns without gaps, and a phone fits about a fifth more columns. Its letters, digits and punctuation are also part of the program, so a terminal keeps its columns while no font arrives.
+
 ## Known gaps
 
 - Two tabs of one browser share a device id, so opening the same Host in the second replaces the first.
 - A browser needs an approved desktop of the same account. Phones do not show their key fingerprint yet, so approving one relies on recognizing the sign-in.
-- Flutter downloads fallback glyphs, including Chinese, from `fonts.gstatic.com`.
+- Flutter downloads fallback glyphs, including Chinese and what `tool/subset_fonts.py` leaves out, from `fonts.gstatic.com`.
 - Files over 256 KiB, files that are not UTF-8 and files that mix line breaks are read-only. The browser asks before a reload or close with unsaved edits, because it cannot tell the two apart: a reload brings them back, closing the tab does not. A few megabytes of edits are too much to bring back.
 - Code is highlighted on the page's own thread, so opening a file near the 64 KiB highlighting limit can pause it briefly.
 - Content search lists at most 500 lines, and the history ends at 1000 commits. Branches that separated further back than that cannot be compared. With hundreds of branches a Host older than version 1.2.1 can take longer than a request may last to open a commit that the checked out branch does not contain. A commit or comparison lists its first 200 files, and a renamed file appears as a deleted and an added one.

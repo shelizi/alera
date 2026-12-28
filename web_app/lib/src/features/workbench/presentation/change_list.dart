@@ -2,11 +2,11 @@ import 'package:alera_mobile/remote_client.dart';
 import 'package:alera_web/src/app/hover_builder.dart';
 import 'package:alera_web/src/app/localization/web_localizations.dart';
 import 'package:alera_web/src/app/theme/alera_web_tokens.dart';
+import 'package:alera_web/src/app/touch_device.dart';
 import 'package:alera_web/src/features/workbench/domain/source_control.dart';
 import 'package:alera_web/src/features/workbench/presentation/file_icon.dart';
 import 'package:alera_web/src/features/workbench/presentation/icon_action.dart';
 import 'package:alera_web/src/features/workbench/presentation/path_drag.dart';
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
@@ -53,10 +53,6 @@ class const ChangeList({
   required final List<ChangeRow> changes,
 }) extends StatelessWidget {
   static const _rowHeight = 26.0;
-
-  /// A finger cannot rest on a row to find its buttons.
-  static bool get _touch =>
-      defaultTargetPlatform == .android || defaultTargetPlatform == .iOS;
 
   @override
   Widget build(BuildContext context) => ListView.builder(
@@ -178,7 +174,7 @@ class const ChangeList({
                 style: Theme.of(context).textTheme.bodySmall,
               ),
             ),
-            if (hovered || _touch)
+            if (hovered || isTouchDevice)
               ..._actions(_below(line.area, line.row.path), of: ' Folder'),
           ],
         ),
@@ -201,7 +197,7 @@ class const ChangeList({
           message: '$path - ${context.tr(area.label)}',
           child: InkWell(
             onTap: () => onOpen(line.change),
-            onLongPress: _touch
+            onLongPress: isTouchDevice
                 ? () {
                     final box = context.findRenderObject()! as RenderBox;
                     onMenu(line.change, box.localToGlobal(.zero));
@@ -236,7 +232,7 @@ class const ChangeList({
                         style: text,
                       ),
                     ),
-                    if (hovered || _touch) ..._actions([line.change]),
+                    if (hovered || isTouchDevice) ..._actions([line.change]),
                     ChangeStatus(status),
                   ],
                 ),

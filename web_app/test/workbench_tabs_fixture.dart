@@ -41,6 +41,17 @@ class TabsClient(final List<WorkspaceTabSummary> tabs)
   @override
   Stream<MobileTerminalOutputEvent> get terminalOutput => const .empty();
 
+  /// What was typed into any terminal.
+  final written = <String>[];
+
+  @override
+  Future<void> writeTerminal(
+    String sessionId,
+    List<int> bytes, {
+    bool bracketedPaste = false,
+    bool deferredEnter = false,
+  }) async => written.add(String.fromCharCodes(bytes));
+
   /// Which commits were asked for.
   final scopes = <MobileGitBranchScope>[];
 

@@ -1,6 +1,7 @@
 import 'package:alera_web/src/app/localization/web_localizations.dart';
 import 'package:alera_mobile/remote_client.dart';
 import 'package:alera_web/src/app/theme/alera_web_tokens.dart';
+import 'package:alera_web/src/app/touch_device.dart';
 import 'package:alera_web/src/features/workbench/application/sidebar_agents.dart';
 import 'package:alera_web/src/features/workbench/domain/pane_layout.dart';
 import 'package:alera_web/src/features/workbench/presentation/file_icon.dart';
@@ -49,11 +50,16 @@ class const WorkbenchTabChip({
 
   @override
   Widget build(BuildContext context) {
-    final chip = GestureDetector(
-      onSecondaryTapDown: (tap) => onContextMenu(tap.globalPosition),
-      onTertiaryTapUp: (_) => onClose?.call(),
-      child: _chip(context),
+    final chip = HoldForMenu(
+      onMenu: onContextMenu,
+      child: GestureDetector(
+        onSecondaryTapDown: (tap) => onContextMenu(tap.globalPosition),
+        onTertiaryTapUp: (_) => onClose?.call(),
+        child: _chip(context),
+      ),
     );
+    // A finger scrolls the strip.
+    if (isTouchDevice) return chip;
     return Draggable<WorkbenchTab>(
       data: tab,
       dragAnchorStrategy: pointerDragAnchorStrategy,
@@ -105,65 +111,79 @@ class const WorkbenchTabChip({
         onTap: onSelect,
         borderRadius: radius,
         child: Padding(
-          padding: const EdgeInsets.all(AleraTokens.space6),
+          padding: isTouchDevice
+              ? const EdgeInsets.symmetric(horizontal: AleraTokens.space8)
+              : const EdgeInsets.all(AleraTokens.space6),
           child: Tooltip(
             message: tab.tooltip(context.tr),
             constraints: const BoxConstraints(
               maxWidth: AleraWebTokens.tooltipMaxWidth,
             ),
-            child: Row(
-              mainAxisSize: .min,
-              spacing: AleraTokens.space4,
-              children: [
-                _icon(color),
-                SizedBox.square(
-                  dimension: _dotSize,
-                  child: agent == null
-                      ? null
-                      : AleraStatusDot(
-                          active: true,
-                          size: _dotSize,
-                          color: _dotColor(agent.state),
-                        ),
-                ),
-                ConstrainedBox(
-                  constraints: BoxConstraints(
-                    maxWidth: tab.terminal != null && agent == null
-                        ? AleraTokens.tabTitleMaxWidthTerminal
-                        : AleraTokens.tabTitleMaxWidthEditor,
+            child: SizedBox(
+              height: isTouchDevice ? AleraTokens.space32 : null,
+              child: Row(
+                mainAxisSize: .min,
+                spacing: AleraTokens.space4,
+                children: [
+                  _icon(color),
+                  SizedBox.square(
+                    dimension: _dotSize,
+                    child: agent == null
+                        ? null
+                        : AleraStatusDot(
+                            active: true,
+                            size: _dotSize,
+                            color: _dotColor(agent.state),
+                          ),
                   ),
-                  child: Text(
-                    tab.title,
-                    maxLines: 1,
-                    softWrap: false,
-                    overflow: .ellipsis,
-                    style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                      color: color,
-                      fontStyle: tab.preview ? .italic : null,
+                  ConstrainedBox(
+                    constraints: BoxConstraints(
+                      maxWidth: isTouchDevice
+                          ? AleraWebTokens.touchTabTitleWidth
+                          : tab.terminal != null && agent == null
+                          ? AleraTokens.tabTitleMaxWidthTerminal
+                          : AleraTokens.tabTitleMaxWidthEditor,
+                    ),
+                    child: Text(
+                      tab.title,
+                      maxLines: 1,
+                      softWrap: false,
+                      overflow: .ellipsis,
+                      style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                        color: color,
+                        fontStyle: tab.preview ? .italic : null,
+                      ),
                     ),
                   ),
-                ),
-                if (tab.pinned)
-                  Icon(
-                    LucideIcons.pin,
-                    semanticLabel: context.tr('Pinned Tab'),
-                    size: AleraTokens.iconSm,
-                    color: AleraTokens.foregroundMuted,
-                  ),
-                InkWell(
-                  onTap: onClose,
-                  borderRadius: .circular(AleraTokens.radiusSm),
-                  child: Padding(
-                    padding: const EdgeInsets.all(AleraTokens.space2),
-                    child: Icon(
-                      LucideIcons.x,
-                      semanticLabel: context.tr('Close Tab'),
+                  if (tab.pinned)
+                    Icon(
+                      LucideIcons.pin,
+                      semanticLabel: context.tr('Pinned Tab'),
                       size: AleraTokens.iconSm,
                       color: AleraTokens.foregroundMuted,
                     ),
-                  ),
-                ),
-              ],
+                  // Only where it was looked at first, so that no finger closes
+                  // a tab it meant to open.
+                  if (!isTouchDevice || active)
+                    InkWell(
+                      onTap: onClose,
+                      borderRadius: .circular(AleraTokens.radiusSm),
+                      child: Padding(
+                        padding: EdgeInsets.all(
+                          isTouchDevice
+                              ? AleraTokens.space6
+                              : AleraTokens.space2,
+                        ),
+                        child: Icon(
+                          LucideIcons.x,
+                          semanticLabel: context.tr('Close Tab'),
+                          size: AleraTokens.iconSm,
+                          color: AleraTokens.foregroundMuted,
+                        ),
+                      ),
+                    ),
+                ],
+              ),
             ),
           ),
         ),

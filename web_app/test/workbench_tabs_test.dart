@@ -1,4 +1,5 @@
 import 'package:alera_mobile/remote_client.dart';
+import 'package:alera_web/src/app/theme/alera_web_theme.dart';
 import 'package:alera_web/src/features/workbench/application/workbench_panes.dart';
 import 'package:alera_web/src/features/workbench/application/workbench_place_controller.dart';
 import 'package:alera_web/src/features/workbench/domain/pane_layout.dart';
@@ -34,17 +35,22 @@ Finder _chip(String title) => find.ancestor(
 ProviderContainer _container(WidgetTester tester) =>
     ProviderScope.containerOf(tester.element(find.byType(TerminalArea)));
 
+/// The tests run as on a computer. A phone is another matter.
+final _computer = TargetPlatformVariant.only(TargetPlatform.windows);
+
 Future<TabsClient> _open(
   WidgetTester tester, {
   List<String> tabs = const ['one', 'two', 'three'],
+  Size window = const Size(1200, 700),
+  ThemeData? theme,
 }) async {
   tester.view
-    ..physicalSize = const Size(1200, 700)
+    ..physicalSize = window
     ..devicePixelRatio = 1;
   addTearDown(tester.view.reset);
   final client = TabsClient([for (final tab in tabs) terminalTab(tab)]);
   await tester.pumpWidget(
-    tabsApp(client, agents: [agent('two', tabsWorkspace)]),
+    tabsApp(client, agents: [agent('two', tabsWorkspace)], theme: theme),
   );
   _container(tester).read(workbenchPlaceControllerProvider.notifier)
     ..openHost(fixtureHost)
@@ -117,7 +123,7 @@ void main() {
     ]);
     expect(_active(tester), ['three']);
     expect(tester.takeException(), isNull);
-  });
+  }, variant: _computer);
 
   testWidgets('closing the last tab of a pane closes the pane', (tester) async {
     final client = await _open(tester);
@@ -136,7 +142,7 @@ void main() {
     expect(_strips(tester), [
       ['one', 'two', 'three'],
     ]);
-  });
+  }, variant: _computer);
 
   testWidgets('a file stays in its pane and is replaced until it is kept', (
     tester,
@@ -189,7 +195,7 @@ void main() {
       ['two'],
     ]);
     expect(container.read(panes).focused, 1);
-  });
+  }, variant: _computer);
 
   testWidgets('the commit graph is a tab that opens once and can be split', (
     tester,
@@ -244,7 +250,7 @@ void main() {
     await _menu(tester, 'Commit Graph', 'Close');
     expect(_strips(tester), hasLength(1));
     expect(tester.takeException(), isNull);
-  });
+  }, variant: _computer);
 
   testWidgets('tabs that do not fit can be scrolled to', (tester) async {
     await _open(
@@ -269,5 +275,44 @@ void main() {
       tester.getRect(_chip('tab 39')).right,
       lessThan(tester.getRect(scroll).right),
     );
+  }, variant: _computer);
+
+  testWidgets('a phone shows one pane with every tab and keys below', (
+    tester,
+  ) async {
+    final client = await _open(
+      tester,
+      window: const Size(390, 700),
+      theme: buildAleraWebTheme(),
+    );
+    _container(tester)
+        .read(workbenchPanesProvider(fixtureHost, tabsWorkspace).notifier)
+        .put(
+          const .terminal('three'),
+          side: .right,
+          items: {for (final tab in client.tabs) .terminal(tab.id)},
+        );
+    await _settle(tester);
+    expect(_strips(tester), [
+      ['one', 'two', 'three'],
+    ]);
+    expect(_active(tester), ['three']);
+    expect(find.byTooltip('Scroll Tabs Right'), findsNothing);
+    // Only the open tab can be closed with one tap.
+    expect(find.byIcon(LucideIcons.x), findsOneWidget);
+
+    await tester.tap(find.text('one'));
+    await _settle(tester);
+    expect(_active(tester), ['one']);
+    await tester.tap(find.text('Esc'));
+    await tester.tap(find.text('↑'));
+    await _settle(tester);
+    expect(client.written, ['\x1b', '\x1b[A']);
+
+    await tester.longPress(find.text('two'));
+    await _settle(tester);
+    expect(find.text('Close Others'), findsOneWidget);
+    expect(find.text('Split Right'), findsNothing);
+    expect(tester.takeException(), isNull);
   });
 }

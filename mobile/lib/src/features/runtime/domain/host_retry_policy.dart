@@ -7,8 +7,14 @@ import 'package:alera_mobile/src/features/runtime/infra/relay_crypto.dart';
 
 const _seconds = [1, 2, 4, 8, 16, 30];
 
+/// What looks permanent often is not: the Host was being replaced, or another
+/// network answered for its address. It is asked again, only more rarely.
+const _reviewSeconds = [5, 10, 20, 40, 60, 60];
+
+/// Whether the path to the Host failed, and not the Host or the pairing.
 bool isRetryableHostFailure(Object error) {
   if (error is http.ClientException) {
+    if (looksLikeTransportLoss(error.message)) return true;
     final message = error.message.toLowerCase();
     return !message.contains('certificate') && !message.contains('handshake');
   }
@@ -40,8 +46,10 @@ String hostFailureCause(Object error) {
 }
 
 Duration hostRetryDelay(int attempt, Object error, {bool immediate = false}) {
-  final milliseconds = _seconds[attempt.clamp(0, _seconds.length - 1)] * 1000;
-  var delay = immediate && attempt == 0
+  final retryable = isRetryableHostFailure(error);
+  final seconds = retryable ? _seconds : _reviewSeconds;
+  final milliseconds = seconds[attempt.clamp(0, seconds.length - 1)] * 1000;
+  var delay = immediate && retryable && attempt == 0
       ? Duration.zero
       : Duration(
           milliseconds:

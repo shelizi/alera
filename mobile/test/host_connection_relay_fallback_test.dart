@@ -66,13 +66,8 @@ void main() {
 
     await expectLater(
       container.read(hostConnectionControllerProvider('runtime-1').future),
-      throwsA(
-        isA<StateError>().having(
-          (error) => error.message,
-          'message',
-          'relay fallback reached',
-        ),
-      ),
+      // The refused detour does not hide that the direct path may return.
+      throwsA(isA<HostUnreachableException>()),
     );
     expect(relayApi.discoveryCalls, 1);
     expect(relayApi.registrationCalls, 1);

@@ -1,0 +1,245 @@
+import 'dart:math' as math;
+
+import 'package:alera_mobile/remote_client.dart';
+import 'package:alera_web/src/app/localization/web_localizations.dart';
+import 'package:alera_web/src/app/theme/alera_web_tokens.dart';
+import 'package:alera_web/src/features/management/application/open_chats.dart';
+import 'package:alera_web/src/features/quotas/presentation/quota_bar.dart';
+import 'package:alera_web/src/features/workbench/application/agent_activity.dart';
+import 'package:alera_web/src/features/workbench/application/workbench_layout_controller.dart';
+import 'package:alera_web/src/features/workbench/domain/workbench_layout.dart';
+import 'package:alera_web/src/features/workbench/presentation/branch_control.dart';
+import 'package:alera_web/src/features/workbench/presentation/icon_action.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
+
+/// A side of the workbench on a phone, which leaves a strip of the page to tap
+/// for closing it.
+class const PhoneDrawer({super.key, required final Widget child})
+    extends StatelessWidget {
+  @override
+  Widget build(BuildContext context) => Drawer(
+    width: math.min(
+      AleraWebTokens.phoneDrawerWidth,
+      MediaQuery.sizeOf(context).width - AleraWebTokens.phoneDrawerMargin,
+    ),
+    child: SafeArea(child: child),
+  );
+}
+
+/// The top of the workbench on a phone: where the user is, and the two sides
+/// that a wide window shows beside the page.
+class const PhoneHeader({
+  super.key,
+  required final String title,
+  required final String? subtitle,
+  required final VoidCallback onProjects,
+
+  /// Null where there are no files to show.
+  required final VoidCallback? onFiles,
+  required final void Function(BuildContext button) onMore,
+}) extends StatelessWidget {
+  static Widget _button(
+    String tooltip,
+    IconData icon,
+    VoidCallback onPressed,
+  ) => IconAction(
+    tooltip: tooltip,
+    icon: icon,
+    size: AleraWebTokens.phoneButtonSize,
+    iconSize: AleraTokens.space20,
+    onPressed: onPressed,
+  );
+
+  @override
+  Widget build(BuildContext context) {
+    final text = Theme.of(context).textTheme;
+    return Container(
+      height: AleraWebTokens.phoneHeaderHeight,
+      padding: const EdgeInsets.symmetric(horizontal: AleraTokens.space4),
+      decoration: const BoxDecoration(
+        color: AleraTokens.surface,
+        border: Border(bottom: BorderSide(color: AleraTokens.borderSubtle)),
+      ),
+      child: Row(
+        children: [
+          _button('Projects', LucideIcons.panelLeft, onProjects),
+          Expanded(
+            child: InkWell(
+              onTap: onProjects,
+              borderRadius: .circular(AleraTokens.radiusMd),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: AleraTokens.space8,
+                ),
+                child: Column(
+                  mainAxisAlignment: .center,
+                  crossAxisAlignment: .stretch,
+                  children: [
+                    Text(
+                      title,
+                      maxLines: 1,
+                      overflow: .ellipsis,
+                      style: text.titleSmall,
+                    ),
+                    if (subtitle case final subtitle? when subtitle.isNotEmpty)
+                      Text(
+                        subtitle,
+                        maxLines: 1,
+                        overflow: .ellipsis,
+                        style: text.labelSmall?.copyWith(
+                          color: AleraTokens.foregroundMuted,
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+          if (onFiles case final onFiles?)
+            _button('Changes and Files', LucideIcons.panelRight, onFiles),
+          Builder(
+            builder: (button) => _button(
+              'More Actions',
+              LucideIcons.ellipsisVertical,
+              () => onMore(button),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// The pages of the workbench along the bottom, where a thumb reaches them. A
+/// wide window lists them in its rail.
+class const PhoneNavigation({super.key, required final String runtimeId})
+    extends ConsumerWidget {
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final view = ref.watch(currentWorkbenchViewProvider);
+    final attention = ref.watch(agentAttentionCountProvider(runtimeId));
+    void show(WorkbenchView target) =>
+        ref.read(currentWorkbenchViewProvider.notifier).show(target);
+    return Container(
+      height: AleraWebTokens.phoneNavigationHeight,
+      decoration: const BoxDecoration(
+        color: AleraTokens.surface,
+        border: Border(top: BorderSide(color: AleraTokens.borderSubtle)),
+      ),
+      child: Row(
+        crossAxisAlignment: .stretch,
+        children: [
+          _Destination(
+            label: context.tr('Workspace'),
+            icon: LucideIcons.squareTerminal,
+            selected: view == .workspace,
+            onTap: () => show(.workspace),
+          ),
+          _Destination(
+            label: context.tr('Chats'),
+            icon: LucideIcons.messagesSquare,
+            selected: view == .chats,
+            onTap: () {
+              final chats = ref.read(openChatsProvider(runtimeId));
+              // Back to the chat that was open last, or to the group chat.
+              ref
+                  .read(openChatsProvider(runtimeId).notifier)
+                  .open(chats.active ?? OpenChats.roomId);
+            },
+          ),
+          _Destination(
+            label: context.tr('Agents'),
+            icon: LucideIcons.bell,
+            selected: view == .agents,
+            count: attention,
+            onTap: () => show(.agents),
+          ),
+          _Destination(
+            label: context.tr('Automations'),
+            icon: LucideIcons.calendarClock,
+            selected: view == .automations,
+            onTap: () => show(.automations),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class const _Destination({
+  required final String label,
+  required final IconData icon,
+  required final bool selected,
+  required final VoidCallback onTap,
+  final int count = 0,
+}) extends StatelessWidget {
+  @override
+  Widget build(BuildContext context) {
+    final color = selected
+        ? AleraTokens.foreground
+        : AleraTokens.foregroundMuted;
+    return Expanded(
+      child: Semantics(
+        button: true,
+        selected: selected,
+        child: InkWell(
+          onTap: onTap,
+          child: Column(
+            mainAxisAlignment: .center,
+            spacing: AleraTokens.space4,
+            children: [
+              Badge.count(
+                count: count,
+                isLabelVisible: count > 0,
+                backgroundColor: AleraTokens.warning,
+                textColor: AleraTokens.bg,
+                child: Icon(icon, size: AleraTokens.space20, color: color),
+              ),
+              Text(
+                label,
+                maxLines: 1,
+                overflow: .ellipsis,
+                style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                  color: color,
+                  fontWeight: selected ? .w600 : .w500,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// What the status bar of a wide window tells, below the projects. The Host is
+/// already named above them.
+class const PhoneStatus({
+  super.key,
+  required final String runtimeId,
+  required final WorkspaceSummary? workspace,
+  required final ValueChanged<String> onOpenWorkspace,
+}) extends StatelessWidget {
+  @override
+  Widget build(BuildContext context) => Container(
+    height: AleraWebTokens.phoneButtonSize,
+    decoration: const BoxDecoration(
+      color: AleraTokens.surface,
+      border: Border(top: BorderSide(color: AleraTokens.borderSubtle)),
+    ),
+    child: Row(
+      children: [
+        Expanded(child: QuotaBar(runtimeId: runtimeId)),
+        if (workspace case final workspace?)
+          BranchControl(
+            key: ValueKey((runtimeId, workspace.id)),
+            runtimeId: runtimeId,
+            workspace: workspace,
+            onOpenWorkspace: onOpenWorkspace,
+          ),
+      ],
+    ),
+  );
+}

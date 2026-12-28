@@ -63,4 +63,18 @@ void main() {
     );
     expect(hostRetryDelay(0, error, immediate: true), Duration.zero);
   });
+
+  test('What needs a review is asked again rarely, but never given up', () {
+    for (final refusal in [
+      StateError('revoked'),
+      const FormatException('version'),
+      const AleraCloudException('cloud', statusCode: 403),
+    ]) {
+      for (final (attempt, cap) in [5, 10, 20, 40, 60, 60, 60].indexed) {
+        final delay = hostRetryDelay(attempt, refusal, immediate: true);
+        expect(delay, greaterThanOrEqualTo(Duration(milliseconds: cap * 500)));
+        expect(delay, lessThanOrEqualTo(Duration(seconds: cap)));
+      }
+    }
+  });
 }

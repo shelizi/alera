@@ -88,7 +88,7 @@ final class AvailableHostsProvider
   AvailableHosts create() => AvailableHosts();
 }
 
-String _$availableHostsHash() => r'1adb738db9f5b1cfa0843fb5f7636868fe03e5fb';
+String _$availableHostsHash() => r'fae9ebdf54f21ed542c1f7a414e2a6a6ce01e0c6';
 
 abstract class _$AvailableHosts
     extends $AsyncNotifier<List<PairedHostProfile>> {

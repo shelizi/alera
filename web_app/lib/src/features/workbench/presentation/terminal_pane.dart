@@ -3,9 +3,12 @@ import 'dart:async';
 import 'package:alera_mobile/remote_client.dart';
 import 'package:alera_web/src/app/localization/web_localizations.dart';
 import 'package:alera_web/src/app/prompt_dialogs.dart';
+import 'package:alera_web/src/app/fonts/web_fonts.dart';
+import 'package:alera_web/src/app/touch_device.dart';
 import 'package:alera_web/src/features/workbench/application/terminal_transfer.dart';
 import 'package:alera_web/src/features/workbench/application/web_terminal_session.dart';
 import 'package:alera_web/src/features/workbench/domain/terminal_path.dart';
+import 'package:alera_web/src/features/workbench/presentation/terminal_key_bar.dart';
 import 'package:alera_web/src/features/workbench/presentation/terminal_search_bar.dart';
 import 'package:alera_web/src/features/workbench/presentation/workbench_shortcuts.dart';
 import 'package:alera_web/src/features/workbench/presentation/path_drag.dart';
@@ -33,8 +36,10 @@ class const TerminalPane({
 
 class TerminalPaneState extends ConsumerState<TerminalPane> {
   static const _fontSize = 13.0;
+  static const _touchScrollLines = 3;
 
   late WebTerminalSession _session = _open();
+  final _view = GlobalKey<TerminalViewState>();
   final _focus = FocusNode();
   final _controller = TerminalController();
   final _scroll = ScrollController();
@@ -67,16 +72,41 @@ class TerminalPaneState extends ConsumerState<TerminalPane> {
     }
   }
 
-  /// Moves the keyboard here unless the user is typing into a text field.
-  void _takeKeyboard() => WidgetsBinding.instance.addPostFrameCallback((_) {
-    if (!mounted || !widget.focused || _session.phase.value != .ready) return;
-    final typing =
-        FocusManager.instance.primaryFocus?.context
-            ?.findAncestorWidgetOfExactType<EditableText>() !=
-        null;
-    final covered = !(ModalRoute.of(context)?.isCurrent ?? true);
-    if (!typing && !covered) _focus.requestFocus();
-  });
+  /// Moves the keyboard here unless the user is typing into a text field. On a
+  /// phone it would cover half of the terminal, so there a tap asks for it.
+  void _takeKeyboard() {
+    if (isTouchDevice) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !widget.focused || _session.phase.value != .ready) return;
+      final typing =
+          FocusManager.instance.primaryFocus?.context
+              ?.findAncestorWidgetOfExactType<EditableText>() !=
+          null;
+      final covered = !(ModalRoute.of(context)?.isCurrent ?? true);
+      if (!typing && !covered) _focus.requestFocus();
+    });
+  }
+
+  /// Text the selection covers, for the clipboard.
+  Future<void> _copy() async {
+    final selection = _controller.selection;
+    if (selection == null) return;
+    await Clipboard.setData(
+      .new(text: _session.terminal.buffer.getText(selection)),
+    );
+    _controller.clearSelection();
+  }
+
+  void _toggleKeyboard() {
+    final view = _view.currentState;
+    if (MediaQuery.viewInsetsOf(context).bottom > 0) {
+      view?.closeKeyboard();
+      _focus.unfocus();
+    } else {
+      _controller.clearSelection();
+      view?.requestKeyboard();
+    }
+  }
 
   void search() => setState(() => _searching = true);
 
@@ -163,40 +193,59 @@ class TerminalPaneState extends ConsumerState<TerminalPane> {
           child: const Tr('Reconnect'),
         ),
       ),
-      .ready => Stack(
-        fit: .expand,
+      .ready => Column(
         children: [
-          PathDropArea(
-            onDrop: _dropPath,
-            child: TerminalView(
-              _session.terminal,
-              focusNode: _focus,
-              controller: _controller,
-              scrollController: _scroll,
-              onKeyEvent: _onKey,
-              padding: const EdgeInsets.all(AleraTokens.space8),
-              textStyle: const TerminalStyle(
-                fontFamily: AleraTokens.monoFontFamily,
-                fontSize: _fontSize,
-              ),
+          Expanded(
+            child: Stack(
+              fit: .expand,
+              children: [
+                PathDropArea(
+                  onDrop: _dropPath,
+                  child: TerminalView(
+                    _session.terminal,
+                    key: _view,
+                    focusNode: _focus,
+                    controller: _controller,
+                    scrollController: _scroll,
+                    onKeyEvent: _onKey,
+                    padding: const EdgeInsets.all(AleraTokens.space8),
+                    touchScrollLinesPerWheelEvent: _touchScrollLines,
+                    textStyle: TerminalStyle(
+                      fontFamily: isTouchDevice
+                          ? phoneTerminalFont
+                          : AleraTokens.monoFontFamily,
+                      fontFamilyFallback: terminalFontFallback,
+                      fontSize: _fontSize,
+                    ),
+                  ),
+                ),
+                if (_searching)
+                  Positioned(
+                    top: AleraTokens.space8,
+                    left: AleraTokens.space8,
+                    right: AleraTokens.space16,
+                    child: TerminalSearchBar(
+                      terminal: _session.terminal,
+                      controller: _controller,
+                      scroll: _scroll,
+                      onClose: _closeSearch,
+                    ),
+                  ),
+                if (_uploading)
+                  const Align(
+                    alignment: .topCenter,
+                    child: LinearProgressIndicator(minHeight: 2),
+                  ),
+              ],
             ),
           ),
-          if (_searching)
-            Positioned(
-              top: AleraTokens.space8,
-              left: AleraTokens.space8,
-              right: AleraTokens.space16,
-              child: TerminalSearchBar(
-                terminal: _session.terminal,
-                controller: _controller,
-                scroll: _scroll,
-                onClose: _closeSearch,
-              ),
-            ),
-          if (_uploading)
-            const Align(
-              alignment: .topCenter,
-              child: LinearProgressIndicator(minHeight: 2),
+          if (isTouchDevice)
+            TerminalKeyBar(
+              controller: _controller,
+              onKey: _session.press,
+              onPaste: _session.terminal.paste,
+              onCopy: _copy,
+              onKeyboard: _toggleKeyboard,
             ),
         ],
       ),

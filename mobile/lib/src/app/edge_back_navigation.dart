@@ -64,6 +64,15 @@ class _AleraEdgeBackNavigationState extends State<AleraEdgeBackNavigation>
       return 0;
     }
     final direction = mobileBackEdgeDirection(MediaQuery.of(context), position);
+    // The gesture of iOS leaves a guarded page alone, so its guard never gets
+    // to go up one folder or close a panel. Only such pages are handled here.
+    if (Theme.of(context).platform == TargetPlatform.iOS) {
+      return direction > 0 &&
+              route is PageRoute<dynamic> &&
+              route.popDisposition == RoutePopDisposition.doNotPop
+          ? 1
+          : 0;
+    }
     return direction < 0 && mobileRightEdgeReserved(route)
         ? 0
         : direction.toDouble();
@@ -185,8 +194,8 @@ class _AleraEdgeBackNavigationState extends State<AleraEdgeBackNavigation>
 
   @override
   Widget build(BuildContext context) {
-    // iOS already has an interactive edge gesture on MaterialPageRoute.
-    if (Theme.of(context).platform != TargetPlatform.android) {
+    final platform = Theme.of(context).platform;
+    if (platform != TargetPlatform.android && platform != TargetPlatform.iOS) {
       return widget.child;
     }
     // Hit-test the transparent overlay before the page. It contributes its

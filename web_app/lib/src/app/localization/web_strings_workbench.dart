@@ -1,5 +1,14 @@
 /// English sources with their zh-TW, zh-CN and ja translations.
 const workbenchStrings = <String, List<String>>{
+  'Agents': ['Agent', 'Agent', 'Agent'],
+  'Chats': ['聊天', '聊天', 'チャット'],
+  'Copy Selection': ['複製選取內容', '复制所选内容', '選択範囲をコピー'],
+  'Show or Hide Keyboard': ['顯示或隱藏鍵盤', '显示或隐藏键盘', 'キーボードを表示または隠す'],
+  'The browser does not allow reading the clipboard.': [
+    '瀏覽器不允許讀取剪貼簿。',
+    '浏览器不允许读取剪贴板。',
+    'ブラウザーがクリップボードの読み取りを許可していません。',
+  ],
   'Active Workspaces Only': ['僅顯示作用中的工作區', '仅显示活动工作区', 'アクティブなワークスペースのみ'],
   'Add a Git Project First': ['請先新增 Git 專案', '请先添加 Git 项目', '先に Git プロジェクトを追加'],
   'Add a git repository to create workspaces with terminal tabs.': [

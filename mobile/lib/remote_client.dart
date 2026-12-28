@@ -40,6 +40,8 @@ export 'package:alera_mobile/src/features/runtime/domain/workspace_tab_summary.d
 export 'package:alera_mobile/src/features/runtime/infra/mobile_runtime_client.dart';
 export 'package:alera_mobile/src/features/runtime/infra/relay_crypto.dart';
 export 'package:alera_mobile/src/features/settings/domain/portable_host_settings.dart';
+export 'package:alera_mobile/src/features/terminal/domain/terminal_accessory_key.dart';
+export 'package:alera_mobile/src/features/terminal/presentation/terminal_accessory_bar.dart';
 export 'package:alera_mobile/src/features/workbench/application/deferred_workspace_setup_launcher.dart';
 export 'package:alera_mobile/src/features/workbench/application/mobile_agent_activity_ledger.dart';
 export 'package:alera_mobile/src/features/workbench/application/mobile_agent_activity_sort.dart';

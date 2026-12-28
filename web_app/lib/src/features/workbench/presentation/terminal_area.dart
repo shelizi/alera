@@ -5,6 +5,7 @@ import 'package:alera_web/src/app/localization/web_localizations.dart';
 import 'package:alera_web/src/app/context_menu.dart';
 import 'package:alera_web/src/app/prompt_dialogs.dart';
 import 'package:alera_web/src/app/theme/alera_web_tokens.dart';
+import 'package:alera_web/src/app/touch_device.dart';
 import 'package:alera_web/src/features/workbench/application/agent_activity.dart';
 import 'package:alera_web/src/features/workbench/application/document_drafts.dart';
 import 'package:alera_web/src/features/workbench/application/host_connection.dart';
@@ -76,7 +77,11 @@ class TerminalAreaState extends ConsumerState<TerminalArea> {
 
   List<WorkbenchItem> get _items => [for (final tab in _tabs) tab.item];
 
+  /// A phone shows one pane, with the tabs of all of them.
+  bool get _single => isPhoneSized(MediaQuery.sizeOf(context));
+
   List<WorkbenchTab> _tabsOf(int pane) {
+    if (_single) return _tabs;
     final panes = ref.read(_panesProvider);
     return [
       for (final tab in _tabs)
@@ -263,6 +268,7 @@ class TerminalAreaState extends ConsumerState<TerminalArea> {
     tab: tab,
     group: _tabsOf(pane),
     client: widget.client,
+    splits: !_single,
     onSplit: !_busy && ref.read(_panesProvider).canSplit
         ? (side) => _split(side, pane)
         : null,
@@ -363,6 +369,25 @@ class TerminalAreaState extends ConsumerState<TerminalArea> {
         }
       });
     }
+    Widget column(PaneLeaf leaf) {
+      final shown = _shownIn(leaf.id);
+      return Column(
+        crossAxisAlignment: .stretch,
+        children: [
+          _strip(panes, leaf.id, shown),
+          const Divider(height: 1, color: AleraTokens.borderSubtle),
+          Expanded(
+            child: _pane(leaf, shown, focused: leaf.id == panes.focused),
+          ),
+        ],
+      );
+    }
+
+    if (_single) {
+      return column(
+        panes.leaves.firstWhere((leaf) => leaf.id == panes.focused),
+      );
+    }
     return PaneView(
       layout: panes,
       count: (pane) => _tabsOf(pane).length,
@@ -370,19 +395,7 @@ class TerminalAreaState extends ConsumerState<TerminalArea> {
       onResize: _panes.resize,
       onDrop: (tab, pane, side) =>
           _panes.put(tab.item, pane: pane, side: side, items: _items),
-      builder: (leaf) {
-        final shown = _shownIn(leaf.id);
-        return Column(
-          crossAxisAlignment: .stretch,
-          children: [
-            _strip(panes, leaf.id, shown),
-            const Divider(height: 1, color: AleraTokens.borderSubtle),
-            Expanded(
-              child: _pane(leaf, shown, focused: leaf.id == panes.focused),
-            ),
-          ],
-        );
-      },
+      builder: column,
     );
   }
 
@@ -423,13 +436,14 @@ class TerminalAreaState extends ConsumerState<TerminalArea> {
                 ),
                 MenuEntry.divider,
               ],
-              ...splitEntries(
-                const [.right, .down, .left, .up],
-                !_busy && shown != null && panes.canSplit
-                    ? (side) => _split(side, pane)
-                    : null,
-              ),
-              if (panes.isSplit) ...[
+              if (!_single)
+                ...splitEntries(
+                  const [.right, .down, .left, .up],
+                  !_busy && shown != null && panes.canSplit
+                      ? (side) => _split(side, pane)
+                      : null,
+                ),
+              if (panes.isSplit && !_single) ...[
                 MenuEntry.divider,
                 .new(
                   label: 'Close Split',

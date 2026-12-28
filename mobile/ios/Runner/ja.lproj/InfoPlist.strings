@@ -1,0 +1,5 @@
+"NSCameraUsageDescription" = "Alera のペアリングコードを読み取ります。";
+"NSLocalNetworkUsageDescription" = "ローカルネットワーク上の Alera ホストに接続します。";
+"NSMicrophoneUsageDescription" = "AI 音声入力のために音声を録音します。";
+"NSPhotoLibraryUsageDescription" = "ワークスペースのプロンプトに追加する画像を選択します。";
+"NSSpeechRecognitionUsageDescription" = "AI 音声入力のために音声をテキストに変換します。";

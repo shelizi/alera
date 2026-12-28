@@ -1,5 +1,6 @@
 import 'package:alera_mobile/remote_client.dart';
 import 'package:alera_web/src/app/theme/alera_web_tokens.dart';
+import 'package:alera_web/src/app/touch_device.dart';
 import 'package:flutter/material.dart';
 
 const _fieldIcon = BoxConstraints(
@@ -47,6 +48,10 @@ ThemeData buildAleraWebTheme() {
       menuPadding: const EdgeInsets.all(AleraTokens.space6),
       mouseCursor: cursor,
     ),
+    // Holding opens the menu of a row there, which a tooltip would prevent.
+    tooltipTheme: isTouchDevice
+        ? base.tooltipTheme.copyWith(triggerMode: .manual)
+        : null,
     scrollbarTheme: const ScrollbarThemeData(
       thumbColor: WidgetStatePropertyAll(AleraTokens.border),
       thickness: WidgetStatePropertyAll(AleraWebTokens.scrollbarThickness),

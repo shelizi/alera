@@ -7,6 +7,7 @@ import 'package:alera_mobile/remote_client.dart';
 import 'package:alera_web/src/app/context_menu.dart';
 import 'package:alera_web/src/app/localization/web_localizations.dart';
 import 'package:alera_web/src/app/theme/alera_web_tokens.dart';
+import 'package:alera_web/src/app/touch_device.dart';
 import 'package:alera_web/src/features/management/application/management_access.dart';
 import 'package:alera_web/src/features/management/application/open_chats.dart';
 import 'package:alera_web/src/features/management/presentation/bot_commands.dart';
@@ -285,6 +286,8 @@ class _BotsSectionState extends ConsumerState<BotsSection> {
                 ),
               ),
               child: Draggable(
+                // A finger scrolls the list.
+                maxSimultaneousDrags: isTouchDevice ? 0 : null,
                 data: bot,
                 feedback: _DraggedBot(bot.name),
                 child: row,
