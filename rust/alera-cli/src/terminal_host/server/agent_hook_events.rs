@@ -225,6 +225,7 @@ impl ServerActor {
             .filter(|entry| entry.state == normalized.state)
             .map(|entry| entry.state_started_at)
             .unwrap_or(now);
+        let news = awaits_input || previous.is_none_or(|old| old.state != normalized.state);
         let previous_state = previous.map(|entry| entry.state);
         let was_busy = previous.is_some_and(|entry| entry.state != AgentPresenceState::Done);
         let previous_report = previous.and_then(|entry| {
@@ -248,6 +249,21 @@ impl ServerActor {
             )
             .await;
         }
+        let mid_turn = !awaits_input
+            && !only_reopened
+            && (was_busy || fresh_report.is_some() || normalized.state != AgentPresenceState::Done);
+        let named =
+            conversation_id.filter(|_| news && identity.effective_agent_type == event.agent_type);
+        if let Some(conversation) = named {
+            self.take_up_bot_work(
+                &event.terminal_session_id,
+                &event.agent_type,
+                conversation,
+                mid_turn,
+                now,
+            )
+            .await;
+        }
         if identity.effective_agent_type == event.agent_type && !only_reopened && !awaits_input {
             self.track_bot_worker(
                 WorkerStatus {
@@ -260,6 +276,14 @@ impl ServerActor {
                     questions: asked_questions(&event),
                 },
                 now,
+            )
+            .await;
+        }
+        if let Some(conversation) = named {
+            self.keep_work_conversation(
+                &event.terminal_session_id,
+                &event.agent_type,
+                conversation,
             )
             .await;
         }

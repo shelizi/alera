@@ -42,6 +42,7 @@ mod bot_wake_store;
 mod agent_activity_store;
 #[cfg(test)]
 mod agent_activity_store_tests;
+mod resumed_assignment_store;
 mod room_attachment_store;
 mod room_change_store;
 mod room_question_store;
