@@ -5,6 +5,8 @@ import 'package:alera_mobile/remote_client.dart';
 import 'package:alera_web/src/app/prompt_dialogs.dart';
 import 'package:alera_web/src/app/theme/alera_web_tokens.dart';
 import 'package:alera_web/src/features/workbench/application/host_connection.dart';
+import 'package:alera_web/src/features/workbench/domain/typed_path.dart';
+import 'package:alera_web/src/features/workbench/domain/workbench_place.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -57,23 +59,31 @@ class const CommandPalette({
   );
 }
 
-/// Opens a file of the workspace by a part of its path.
+/// Opens a file of the workspace by a part of its path, or a file of any
+/// workspace by its whole path. Both may end in a line, such as `:12`.
 class const QuickOpen({
   super.key,
   required final String runtimeId,
   required final String workspaceId,
   required final IconData icon,
-  required final ValueChanged<String> onOpen,
+
+  /// The folders of the workspaces of this Host by their id.
+  required final Map<String, String> folders,
+  required final void Function(String workspaceId, WorkbenchDocument document)
+  onOpen,
 }) extends StatelessWidget {
   @override
   Widget build(BuildContext context) => _Palette(
-    hint: 'Search files by name',
+    hint: 'Search files by name, or paste a path',
     empty: 'No matching files.',
     results: (ref, query) {
       // Held here so that changing the query keeps the same index.
       ref.watch(workspaceFileIndexProvider(runtimeId, workspaceId));
+      final typed = TypedPath.parse(query);
+      if (typed != null && typed.isWhole) return _whole(typed);
+      final name = typed?.path ?? query;
       return ref
-          .watch(workspaceFileSearchProvider(runtimeId, workspaceId, query))
+          .watch(workspaceFileSearchProvider(runtimeId, workspaceId, name))
           .whenData(
             (matches) => [
               for (final match in matches)
@@ -81,12 +91,46 @@ class const QuickOpen({
                   title: match.relativePath.split('/').last,
                   detail: match.relativePath,
                   icon: icon,
-                  onSelected: () => onOpen(match.relativePath),
+                  onSelected: () => onOpen(
+                    workspaceId,
+                    .new(path: match.relativePath, line: typed?.line),
+                  ),
                 ),
             ],
           );
     },
   );
+
+  /// The file of a whole path, in the innermost workspace that has it.
+  AsyncValue<List<PaletteEntry>> _whole(TypedPath typed) {
+    String? workspace;
+    String? path;
+    for (final MapEntry(:key, :value) in folders.entries) {
+      final found = typed.within(value);
+      if (found != null && (path == null || found.length < path.length)) {
+        workspace = key;
+        path = found;
+      }
+    }
+    if (workspace == null || path == null) {
+      return AsyncError(
+        StateError('This path is not in a workspace of this Host.'),
+        .empty,
+      );
+    }
+    final (to, document) = (
+      workspace,
+      WorkbenchDocument(path: path, line: typed.line),
+    );
+    return AsyncData([
+      .new(
+        title: document.name,
+        detail: typed.path,
+        icon: icon,
+        onSelected: () => onOpen(to, document),
+      ),
+    ]);
+  }
 }
 
 class const _Palette({

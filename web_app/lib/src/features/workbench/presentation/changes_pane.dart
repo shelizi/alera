@@ -1,14 +1,23 @@
+import 'dart:async';
+import 'dart:convert';
+
+import 'package:alera_mobile/remote_client.dart';
 import 'package:alera_web/src/app/context_menu.dart';
 import 'package:alera_web/src/app/localization/web_localizations.dart';
+import 'package:alera_web/src/app/prompt_dialogs.dart';
 import 'package:alera_web/src/app/theme/alera_web_tokens.dart';
 import 'package:alera_web/src/features/workbench/application/committed_changes.dart';
 import 'package:alera_web/src/features/workbench/application/host_connection.dart';
 import 'package:alera_web/src/features/workbench/application/workbench_layout_controller.dart';
+import 'package:alera_web/src/features/workbench/application/workspace_git_actions.dart';
 import 'package:alera_web/src/features/workbench/domain/diff_options.dart';
+import 'package:alera_web/src/features/workbench/domain/file_diff.dart';
+import 'package:alera_web/src/features/workbench/domain/patch_anchor.dart';
 import 'package:alera_web/src/features/workbench/domain/workbench_place.dart';
 import 'package:alera_web/src/features/workbench/presentation/diff_view.dart';
 import 'package:alera_web/src/features/workbench/presentation/document_pane.dart';
 import 'package:alera_web/src/features/workbench/presentation/icon_action.dart';
+import 'package:crypto/crypto.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
@@ -28,11 +37,73 @@ class const ChangesPane({
 
 class _ChangesPaneState extends ConsumerState<ChangesPane> {
   final _navigator = DiffNavigator();
+  bool _staging = false;
 
   @override
   void dispose() {
     _navigator.dispose();
     super.dispose();
+  }
+
+  /// Offers to stage or unstage [line] or the change it belongs to.
+  void _chooseLine(
+    MobileRuntimeClient client,
+    FilePatch file,
+    DiffLine line,
+    Offset position, {
+    required bool wholeFile,
+  }) {
+    final old = line.kind == .removed;
+    final number = (old ? line.oldNumber : line.newNumber)!;
+    final anchor = PatchAnchor.find(file.patch, old: old, number: number);
+    if (anchor == null || _staging) return;
+    final stage = widget.document.area == .unstaged;
+    Future<void> apply({int? line}) async {
+      setState(() => _staging = true);
+      try {
+        await WorkspaceGitActions(
+          client: client,
+          workspaceId: widget.workspaceId,
+        ).stagePart(
+          .new(
+            workspaceId: widget.workspaceId,
+            relativePath: file.path,
+            area: widget.document.area!,
+            fullContext: wholeFile,
+            patchSha256: '${sha256.convert(utf8.encode(file.patch))}',
+            anchorSide: old ? 'before' : 'after',
+            anchorLine: number,
+            anchorText: anchor.text,
+          ),
+          line: line,
+        );
+      } on Object catch (error) {
+        if (mounted) showError(context, error);
+      } finally {
+        if (mounted) {
+          setState(() => _staging = false);
+          refreshWorkspaceFiles(ref.invalidate);
+        }
+      }
+    }
+
+    final icon = stage ? LucideIcons.plus : LucideIcons.minus;
+    unawaited(
+      showContextMenu(context, position, [
+        .new(
+          label: stage ? 'Stage This Change' : 'Unstage This Change',
+          icon: icon,
+          onSelected: () => unawaited(apply()),
+        ),
+        .new(
+          label: stage ? 'Stage This Line' : 'Unstage This Line',
+          icon: icon,
+          onSelected: anchor.splits
+              ? () => unawaited(apply(line: anchor.index))
+              : null,
+        ),
+      ]),
+    );
   }
 
   @override
@@ -145,6 +216,21 @@ class _ChangesPaneState extends ConsumerState<ChangesPane> {
               showPaths: all,
               options: options,
               navigator: _navigator,
+              onLine:
+                  client != null &&
+                      client.supportsWorkspaceGitPartialStage &&
+                      client.supportsWorkspaceGitDiffArea &&
+                      (document.area == .unstaged ||
+                          document.area == .staged) &&
+                      !changes.files.single.truncated
+                  ? (line, position) => _chooseLine(
+                      client,
+                      changes.files.single,
+                      line,
+                      position,
+                      wholeFile: wholeFile,
+                    )
+                  : null,
             ),
           ),
         ),

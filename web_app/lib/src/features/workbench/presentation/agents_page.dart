@@ -17,6 +17,9 @@ class const AgentsPage({
   super.key,
   required final String runtimeId,
   required final void Function(String workspaceId, {String? tabId}) onOpen,
+
+  /// Searches earlier sessions. Null when the Host cannot.
+  final VoidCallback? onHistory,
 }) extends ConsumerStatefulWidget {
   @override
   ConsumerState<AgentsPage> createState() => _AgentsPageState();
@@ -127,6 +130,15 @@ class _AgentsPageState extends ConsumerState<AgentsPage> {
                 icon: const Icon(LucideIcons.listX, size: AleraTokens.space16),
                 label: const Tr('Clear Finished'),
               ),
+              if (widget.onHistory case final search?)
+                TextButton.icon(
+                  onPressed: search,
+                  icon: const Icon(
+                    LucideIcons.history,
+                    size: AleraTokens.space16,
+                  ),
+                  label: const Tr('Search History'),
+                ),
             ],
           ),
         ),

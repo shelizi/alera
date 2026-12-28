@@ -379,4 +379,12 @@ const gitStrings = <String, List<String>>{
     '{path} 会添加到 .gitignore。',
     '{path} を .gitignore に追加します。',
   ],
+  'Stage This Change': ['暫存這處變更', '暂存此处更改', 'この変更をステージ'],
+  'Stage This Line': ['暫存這一行', '暂存此行', 'この行をステージ'],
+  'Unstage This Change': ['取消暫存這處變更', '取消暂存此处更改', 'この変更のステージを解除'],
+  'Unstage This Line': ['取消暫存這一行', '取消暂存此行', 'この行のステージを解除'],
+  'Show Blame': ['顯示每行的提交', '显示每行的提交', '各行のコミットを表示'],
+  'Hide Blame': ['隱藏每行的提交', '隐藏每行的提交', '各行のコミットを隠す'],
+  'Not Committed': ['尚未提交', '尚未提交', '未コミット'],
+  'This file is empty.': ['這個檔案是空的。', '此文件为空。', 'このファイルは空です。'],
 };

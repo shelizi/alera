@@ -23,6 +23,7 @@ import 'package:alera_web/src/features/workbench/application/workbench_place_con
 import 'package:alera_web/src/features/workbench/domain/workbench_command.dart';
 import 'package:alera_web/src/features/workbench/domain/workbench_layout.dart';
 import 'package:alera_web/src/features/workbench/domain/workbench_place.dart';
+import 'package:alera_web/src/features/workbench/presentation/agent_history_dialog.dart';
 import 'package:alera_web/src/features/workbench/presentation/agents_page.dart';
 import 'package:alera_web/src/features/workbench/presentation/collapsed_projects.dart';
 import 'package:alera_web/src/features/workbench/presentation/command_palette.dart';
@@ -145,6 +146,29 @@ class _WorkbenchPageState extends ConsumerState<WorkbenchPage> {
         );
   }
 
+  /// Null when there is no earlier or later workspace.
+  VoidCallback? _step(HostCatalog? catalog, int by) {
+    final navigation = workspaceNavigationProvider(_host.id);
+    final next = ref
+        .read(navigation)
+        .move(by, (id) => _workspaceOf(catalog, id) != null);
+    return next == null
+        ? null
+        : () => _openWorkspace(ref.read(navigation.notifier).goTo(next));
+  }
+
+  void _searchHistory(MobileRuntimeClient client) => unawaited(
+    showDialog<void>(
+      context: context,
+      builder: (_) => AgentHistoryDialog(
+        runtimeId: _host.id,
+        client: client,
+        catalog: ref.read(hostCatalogProvider(_host.id)).value,
+        onOpen: _openWorkspace,
+      ),
+    ),
+  );
+
   WorkspaceCommands? get _workspaceCommands {
     final client = ref.read(hostConnectionProvider(_host.id)).value;
     final catalog = ref.read(hostCatalogProvider(_host.id)).value;
@@ -178,6 +202,11 @@ class _WorkbenchPageState extends ConsumerState<WorkbenchPage> {
       .toggleSidebar: _toggleSidebar,
       .openWorkspaceView: () => _showView(.workspace),
       .openAgents: () => _showView(.agents),
+      .goBack: ?_step(workspaces?.catalog, -1),
+      .goForward: ?_step(workspaces?.catalog, 1),
+      if (workspaces?.client case final client?
+          when client.supportsAgentHistory)
+        .searchAgentHistory: () => _searchHistory(client),
       .openGroupChat: ref.read(openChatsProvider(_host.id).notifier).toggleRoom,
       .openHosts: _showHosts,
       .openAutomations: () => _showView(.automations),
@@ -229,7 +258,16 @@ class _WorkbenchPageState extends ConsumerState<WorkbenchPage> {
         runtimeId: _host.id,
         workspaceId: workspaceId,
         icon: LucideIcons.file,
-        onOpen: (path) => _openDocument(workspaceId, .new(path: path)),
+        folders: {
+          for (final workspace
+              in ref.read(hostCatalogProvider(_host.id)).value?.workspaces ??
+                  const <WorkspaceSummary>[])
+            if (!workspace.isArchived) workspace.id: workspace.path,
+        },
+        onOpen: (workspaceId, document) {
+          _openWorkspace(workspaceId);
+          _openDocument(workspaceId, document);
+        },
       ),
     ),
   );
@@ -565,7 +603,13 @@ class _WorkbenchPageState extends ConsumerState<WorkbenchPage> {
           ),
         ),
         if (view == .agents)
-          AgentsPage(runtimeId: _host.id, onOpen: _openWorkspace),
+          AgentsPage(
+            runtimeId: _host.id,
+            onOpen: _openWorkspace,
+            onHistory: client.supportsAgentHistory
+                ? () => _searchHistory(client)
+                : null,
+          ),
         if (view == .chats)
           Positioned.fill(
             top: _phone ? 0 : AleraWebTokens.headerHeight + 1,

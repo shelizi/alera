@@ -28,6 +28,8 @@ class const KeyBinding(
       LogicalKeyboardKey.arrowLeft => 'Left',
       LogicalKeyboardKey.arrowRight => 'Right',
       LogicalKeyboardKey.comma => ',',
+      LogicalKeyboardKey.bracketLeft => '[',
+      LogicalKeyboardKey.bracketRight => ']',
       _ => key.keyLabel,
     };
     return [
@@ -58,8 +60,15 @@ enum WorkbenchCommand(
   togglePanel('Toggle Side Panel', [
     KeyBinding(LogicalKeyboardKey.keyB, mod: true, alt: true),
   ]),
+  goBack('Go Back', [
+    KeyBinding(LogicalKeyboardKey.bracketLeft, mod: true, alt: true),
+  ]),
+  goForward('Go Forward', [
+    KeyBinding(LogicalKeyboardKey.bracketRight, mod: true, alt: true),
+  ]),
   openWorkspaceView('Show Workspace'),
   openAgents('Show Global Agents'),
+  searchAgentHistory('Search Agent History'),
   openGroupChat('Show Group Chat', [
     KeyBinding(LogicalKeyboardKey.keyM, mod: true, alt: true),
   ]),

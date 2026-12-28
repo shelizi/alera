@@ -3,6 +3,7 @@ import 'package:alera_web/src/features/workbench/domain/file_diff.dart';
 import 'package:alera_web/src/features/workbench/domain/syntax_line.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 /// The syntax colors of both versions of a file, as far as a patch has them.
 class DiffColors extends ChangeNotifier {
@@ -152,7 +153,25 @@ class const DiffCell({
 
   /// Whether this is the change the user moved to.
   required final bool marked,
+
+  /// Whether a change starts here, which shows that its lines can be chosen.
+  final bool starts = false,
+
+  /// The numbers of the line were clicked, at a global position.
+  final ValueChanged<Offset>? onTap,
 }) extends StatelessWidget {
+  Widget _gutter(Widget child) => onTap == null
+      ? child
+      : MouseRegion(
+          cursor: SystemMouseCursors.click,
+          child: GestureDetector(
+            behavior: .opaque,
+            onTapUp: (tap) => onTap!(tap.globalPosition),
+            onSecondaryTapUp: (tap) => onTap!(tap.globalPosition),
+            child: child,
+          ),
+        );
+
   @override
   Widget build(BuildContext context) {
     final line = this.line;
@@ -187,27 +206,35 @@ class const DiffCell({
         crossAxisAlignment: .start,
         children: [
           SelectionContainer.disabled(
-            child: Row(
-              children: [
-                for (final value in numbers)
-                  Container(
-                    width: gutter,
-                    padding: const EdgeInsets.only(right: AleraTokens.space6),
-                    child: Text(
-                      value == null ? '' : '$value',
-                      textAlign: .right,
-                      style: number,
+            child: _gutter(
+              Row(
+                children: [
+                  for (final value in numbers)
+                    Container(
+                      width: gutter,
+                      padding: const EdgeInsets.only(right: AleraTokens.space6),
+                      child: Text(
+                        value == null ? '' : '$value',
+                        textAlign: .right,
+                        style: number,
+                      ),
                     ),
+                  SizedBox(
+                    width: AleraTokens.space12,
+                    child: starts && onTap != null
+                        ? Icon(
+                            LucideIcons.squareCheck,
+                            size: AleraTokens.space12,
+                            color: number.color,
+                          )
+                        : Text(switch (line.kind) {
+                            .added => '+',
+                            .removed => '-',
+                            .context => '',
+                          }, style: number),
                   ),
-                SizedBox(
-                  width: AleraTokens.space12,
-                  child: Text(switch (line.kind) {
-                    .added => '+',
-                    .removed => '-',
-                    .context => '',
-                  }, style: number),
-                ),
-              ],
+                ],
+              ),
             ),
           ),
           Expanded(

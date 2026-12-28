@@ -7,7 +7,9 @@ import 'package:alera_web/src/app/prompt_dialogs.dart';
 import 'package:alera_web/src/app/theme/alera_web_tokens.dart';
 import 'package:alera_web/src/features/workbench/application/document_drafts.dart';
 import 'package:alera_web/src/features/workbench/application/host_connection.dart';
+import 'package:alera_web/src/features/workbench/application/workspace_blame.dart';
 import 'package:alera_web/src/features/workbench/domain/workbench_place.dart';
+import 'package:alera_web/src/features/workbench/presentation/blame_view.dart';
 import 'package:alera_web/src/features/workbench/presentation/changes_pane.dart';
 import 'package:alera_web/src/features/workbench/presentation/commit_graph_pane.dart';
 import 'package:alera_web/src/features/workbench/presentation/committed_changes_pane.dart';
@@ -139,6 +141,7 @@ class const _FilePane({
 class _FilePaneState extends ConsumerState<_FilePane> {
   final _editor = DocumentEditorController();
   bool _formatted = false;
+  bool _blame = false;
 
   String get _path => widget.document.path;
 
@@ -197,6 +200,12 @@ class _FilePaneState extends ConsumerState<_FilePane> {
         ?.items
         .where((item) => item.relativePath == _path)
         .firstOrNull;
+    final blame = workspaceBlameProvider(
+      widget.runtimeId,
+      widget.workspaceId,
+      _path,
+    );
+    final client = ref.watch(hostConnectionProvider(widget.runtimeId)).value;
     return Column(
       crossAxisAlignment: .stretch,
       children: [
@@ -204,7 +213,7 @@ class _FilePaneState extends ConsumerState<_FilePane> {
           path: _path,
           detail: modified ? context.tr('Unsaved') : null,
           actions: [
-            if (draft != null && !_formatted) ...[
+            if (draft != null && !_formatted && !_blame) ...[
               ValueListenableBuilder(
                 valueListenable: _editor.undo,
                 builder: (_, history, _) => Row(
@@ -240,11 +249,25 @@ class _FilePaneState extends ConsumerState<_FilePane> {
                   ),
                 ),
               ),
+            if (_blame ||
+                text != null && (client?.supportsWorkspaceGitBlame ?? false))
+              _action(
+                _blame ? 'Hide Blame' : 'Show Blame',
+                LucideIcons.userSearch,
+                () => setState(() {
+                  _blame = !_blame;
+                  _formatted = false;
+                }),
+                selected: _blame,
+              ),
             if (markdown && text != null)
               _action(
                 _formatted ? 'Close Preview' : 'Open Preview',
                 _formatted ? LucideIcons.fileText : LucideIcons.bookOpen,
-                () => setState(() => _formatted = !_formatted),
+                () => setState(() {
+                  _formatted = !_formatted;
+                  _blame = false;
+                }),
               ),
             if (draft != null) ...[
               _action(
@@ -263,12 +286,21 @@ class _FilePaneState extends ConsumerState<_FilePane> {
             _action(
               'Refresh File',
               LucideIcons.refreshCw,
-              () => ref.invalidate(provider),
+              () => ref.invalidate(_blame ? blame : provider),
             ),
           ],
         ),
         Expanded(
-          child: _formatted && text != null
+          child: _blame
+              ? documentContent(
+                  ref.watch(blame),
+                  (page) => BlameView(
+                    runtimeId: widget.runtimeId,
+                    blame: page,
+                    onOpen: widget.onOpen,
+                  ),
+                )
+              : _formatted && text != null
               ? SelectionArea(
                   child: SingleChildScrollView(
                     padding: const EdgeInsets.all(AleraTokens.space24),
@@ -288,13 +320,18 @@ class _FilePaneState extends ConsumerState<_FilePane> {
     );
   }
 
-  Widget _action(String tooltip, IconData icon, VoidCallback? onPressed) =>
-      IconAction(
-        tooltip: tooltip,
-        icon: icon,
-        size: AleraWebTokens.iconButtonSize,
-        onPressed: onPressed,
-      );
+  Widget _action(
+    String tooltip,
+    IconData icon,
+    VoidCallback? onPressed, {
+    bool selected = false,
+  }) => IconAction(
+    tooltip: tooltip,
+    icon: icon,
+    selected: selected,
+    size: AleraWebTokens.iconButtonSize,
+    onPressed: onPressed,
+  );
 
   Widget _readOnly(MobileWorkspaceTextPreview preview) =>
       !preview.isText && isPicture(_path)
