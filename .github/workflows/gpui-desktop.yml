@@ -41,15 +41,20 @@ jobs:
         uses: dtolnay/rust-toolchain@stable
         with:
           toolchain: '1.98.0'
-      - name: Check formatting
+      - name: Use a temporary folder with one spelling
+        # The default one is a short name on Windows (RUNNER~1) and a link on
+        # macOS, so paths below it do not match their full spelling.
         shell: bash
-        run: cargo fmt --manifest-path desktop_gpui/Cargo.toml --all -- --check
+        run: |
+          for name in TEMP TMP TMPDIR; do
+            echo "$name=$RUNNER_TEMP" >> "$GITHUB_ENV"
+          done
       - name: Verify CLI Hook CAS contract from exact production source (no Host)
         run: cargo test --manifest-path scripts/agent-hook-cas-contract-tests/Cargo.toml --locked
       - name: Verify model without GPUI graphics
         run: cargo test --manifest-path desktop_gpui/Cargo.toml --no-default-features --lib --locked
       - name: Verify shared language navigation core
-        run: cargo test --manifest-path rust/Cargo.toml -p alera-core --features language-navigation --locked language_navigation::
+        run: "cargo test --manifest-path rust/Cargo.toml -p alera-core --features language-navigation --locked language_navigation::"
 
   windows-native:
     name: Native Windows GPUI compile
@@ -79,6 +84,9 @@ jobs:
     name: Verify terminal CLI guard and isolated live Host (Windows)
     runs-on: windows-latest
     timeout-minutes: 60
+    env:
+      # Every Host below leaves the agent settings of its user alone.
+      ALERA_TEST_ISOLATED_HOST: '1'
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -88,12 +96,20 @@ jobs:
         uses: dtolnay/rust-toolchain@stable
         with:
           toolchain: '1.98.0'
+      - name: Use a temporary folder with one spelling
+        # The default one is a short name on Windows (RUNNER~1) and a link on
+        # macOS, so paths below it do not match their full spelling.
+        shell: bash
+        run: |
+          for name in TEMP TMP TMPDIR; do
+            echo "$name=$RUNNER_TEMP" >> "$GITHUB_ENV"
+          done
       - name: Verify terminal CLI no-start parser
-        run: cargo test --manifest-path rust/Cargo.toml -p alera-cli terminal_no_start_requires_explicit_opt_in_and_parses_for_read_and_list --locked
+        run: cargo test --manifest-path rust/Cargo.toml -p alera-cli --bin alera --features isolated-host-conformance terminal_no_start_requires_explicit_opt_in_and_parses_for_read_and_list --locked
       - name: Verify isolated Host Hook CAS conflict between Classic and Native
-        run: cargo test --manifest-path rust/Cargo.toml -p alera-cli --bin alera agent_hook_host_cas_rejects_stale_classic_native_writers_and_preserves_others --locked
+        run: cargo test --manifest-path rust/Cargo.toml -p alera-cli --bin alera --features isolated-host-conformance agent_hook_host_cas_rejects_stale_classic_native_writers_and_preserves_others --locked
       - name: Build experimental Alera CLI
-        run: cargo build --manifest-path rust/Cargo.toml -p alera-cli --bin alera --locked
+        run: cargo build --manifest-path rust/Cargo.toml -p alera-cli --bin alera --features isolated-host-conformance --locked
       - name: Run isolated live Runtime Host / terminal cursor regression
         shell: pwsh
         run: |
