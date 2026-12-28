@@ -584,7 +584,8 @@ impl NativeManagementPanel {
             }))
             .capture_action(cx.listener(|panel, _: &Escape, _, cx| {
                 let open = panel.step_room_completion(None, cx)
-                    || std::mem::take(&mut panel.rooms.lead_menu);
+                    || std::mem::take(&mut panel.rooms.lead_menu)
+                    || std::mem::take(&mut panel.rooms.worker.menu);
                 let rooms = &panel.rooms;
                 let chosen =
                     rooms.target.is_some() || rooms.reply.is_some() || rooms.about.is_some();
@@ -635,6 +636,7 @@ impl NativeManagementPanel {
                             .child(to),
                     )
                     .children(self.start_worktree_choice(cx))
+                    .children(self.worker_pill(cx))
                     .children(self.project_choice(cx))
                     .children(self.lead_pill(cx))
                     .children(ring)

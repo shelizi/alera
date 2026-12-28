@@ -1,12 +1,13 @@
 //! Workers a person starts from a group chat, and messages that do not wait
 //! until a worker is free.
 use super::bot_worker_dispatch::refusal;
-use super::dispatch_profiles::{dispatch_profile, dispatch_profiles};
+use super::dispatch_profiles::{dispatch_profile, dispatch_profiles, is_saved};
 use super::room_attachments::with_files;
 use super::room_delivery::ROOM_GENERATION;
 use super::room_requests::{check_text, stored};
+use super::worker_choices::launch_choices;
 use super::{ServerActor, ServerCommand};
-use crate::management_actions::{Outcome, WorkerTarget};
+use crate::management_actions::{Outcome, WorkerChoice, WorkerTarget};
 use crate::terminal_host::host_error::{HostError, HostResult};
 use crate::terminal_host::orchestration::agent_presence::{AgentPresence, AgentPresenceState};
 use crate::terminal_host::orchestration::agent_prompt_injection::{
@@ -42,6 +43,8 @@ pub(super) struct Start {
     profile_id: String,
     text: String,
     attachments: Option<Value>,
+    model: Option<String>,
+    effort: Option<String>,
 }
 
 /// What makes a busy Agent take a new message.
@@ -66,7 +69,11 @@ impl ServerActor {
         let agents: Vec<Value> = dispatch_profiles(store)
             .await?
             .into_iter()
-            .map(|agent| json!({"id":agent.id,"name":agent.name,"agentType":agent.agent_type}))
+            .map(|agent| {
+                let (model, efforts) = launch_choices(&agent);
+                json!({"id":agent.id,"name":agent.name,"agentType":agent.agent_type,
+                    "saved":is_saved(&agent),"choosesModel":model,"efforts":efforts})
+            })
             .collect();
         let worktrees: Vec<Value> = store
             .room_worktrees(project)
@@ -97,6 +104,12 @@ impl ServerActor {
         let profile = dispatch_profile(&store, &request.profile_id)
             .await?
             .ok_or_else(|| HostError::state("Configured Agent profile not found."))?;
+        let choice = WorkerChoice {
+            model: request.model,
+            effort: request.effort,
+        };
+        // The app only offers what the Agent has, and its Terminal shows the rest.
+        self.check_worker_choice(&profile, &choice)?;
         let free = self
             .mutation_queue
             .permits_workspace_execution(&store, &request.workspace_id, None)
@@ -143,9 +156,11 @@ impl ServerActor {
                 profile_id: profile.id,
                 profile_revision: profile.revision,
                 profile_name: profile.name,
+                choice,
             };
-            let launch = json!({"workspaceId":target.workspace.workspace_id,
+            let mut launch = json!({"workspaceId":target.workspace.workspace_id,
                 "profileId":target.profile_id,"prompt":super::bot_worker_dispatch::worker_prompt(&task)});
+            target.choice.add_to(&mut launch);
             let outcome = self
                 .launch_recorded_worker(None, USER_ASSIGNMENTS, &id, &target, &launch)
                 .await;
@@ -294,6 +309,9 @@ impl ServerActor {
         };
         if !self.is_ready_again(session) {
             return Err(HostError::state(super::room_delivery::OPENING_WORKER));
+        }
+        if self.may_be_a_plain_shell(session) {
+            return Err(HostError::state(super::room_delivery::UNHEARD_WORKER));
         }
         self.verify_global_agent_control_target(
             session,

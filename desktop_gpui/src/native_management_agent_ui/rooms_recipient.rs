@@ -46,6 +46,8 @@ impl NativeManagementPanel {
         self.rooms.reply = None;
         self.rooms.starts = false;
         self.rooms.start_in = None;
+        self.rooms.worker.choice = Default::default();
+        self.rooms.worker.menu = false;
         self.rooms.join = None;
     }
 
@@ -131,13 +133,17 @@ impl NativeManagementPanel {
         let start = state.map(|state| &state.start);
         let start = start.filter(|start| !start.worktrees.is_empty());
         let agents = start.into_iter().flat_map(|start| &start.agents);
-        let agents = agents.map(|(id, name)| RoomOffer {
+        let agents = agents.map(|agent| RoomOffer {
             target: RoomTarget {
                 bot: false,
-                id: id.clone(),
-                name: name.clone(),
+                id: agent.id.clone(),
+                name: agent.name.clone(),
             },
-            detail: self.t("Start a New Agent"),
+            detail: self.t(if agent.saved {
+                "Start a New Agent from Your Profile"
+            } else {
+                "Start a New Agent"
+            }),
             starts: true,
             project: false,
             insert: None,

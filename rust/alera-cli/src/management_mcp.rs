@@ -6,6 +6,7 @@ use crate::{
     mcp::rpc_error,
     runtime_host_client::RuntimeHostRpcClient,
 };
+use crate::management_actions::WorkerChoice;
 use serde_json::{json, Map, Value};
 use std::time::{Duration, Instant};
 
@@ -63,7 +64,7 @@ impl InventoryKind {
                 "status",
             ],
             Self::Tabs => &["id", "workspaceId", "kind", "title"],
-            Self::AgentProfiles => &["id", "name", "agentType", "launchMode", "revision"],
+            Self::AgentProfiles => &["id", "name", "agentType", "launchMode", "revision", "saved", "choosesModel", "efforts"],
             Self::Terminals => &[
                 "handle",
                 "workspaceId",
@@ -82,7 +83,7 @@ pub(crate) fn catalog() -> Value {
         ("alera.list_workspaces","List active workspaces, or include archived ones.",json!({"projectId":{"type":"string"},"includeArchived":{"type":"boolean","default":false}}),vec![]),
         ("alera.list_tabs","List persisted tabs in the exact active workspace (does not open or read tab content).",json!({"workspaceId":{"type":"string","minLength":1}}),vec!["workspaceId"]),
         ("alera.list_terminals","List live Host terminal metadata across workspaces, including Agent state when available. No terminal output or input.",json!({"workspaceId":{"type":"string"}}),vec![]),
-        ("alera.list_agent_profiles","List the Agents that can be given work: the saved profiles, and every other Agent CLI installed on this computer, whose id starts with installed:. Pass the id as profileId. Private commands and prompts are excluded.",json!({}),vec![]),
+        ("alera.list_agent_profiles","List the Agents that can be given work: the saved profiles, and every Agent CLI installed on this computer, whose id starts with installed:. Pass the id as profileId. When the user names only a kind of Agent and one with saved true exists for it, use that one, because it is how the user wants that Agent to run; use the installed one when the user asks for the Agent without a profile. choosesModel and efforts say whether alera.propose_worker takes a model and which thinking levels; alera.list_agent_models has the models. Private commands and prompts are excluded.",json!({}),vec![]),
     ];
     let mut tools=descriptions.into_iter().map(|(name,description,extra,required)|{
         let mut properties=json!({
@@ -190,6 +191,7 @@ pub(crate) enum ExtraRequest {
     StartWorker {
         workspace_id: String,
         profile_id: String,
+        choice: WorkerChoice,
         title: Option<String>,
         text: String,
     },
@@ -264,8 +266,8 @@ fn extra_catalog() -> Vec<Value> {
                 "required":["path","value"],"additionalProperties":false}}}),&["changes"],false),
         schema("alera.propose_open_terminal","Open a real Terminal in the exact active registered workspace using Host shell defaults. No command execution. Direct mode applies automatically; manual mode returns a pending proposal.",
             json!({"workspaceId":string()}),&["workspaceId"],false),
-        schema("alera.propose_worker","Hand one task to a new Agent, named by an id of alera.list_agent_profiles, in the exact active registered workspace. The optional title names the task for the user in a few words. It opens in its own Terminal tab and starts with this text, to which Alera only adds that the Agent does the work itself, so include everything it needs. Direct mode applies automatically; manual mode returns a pending proposal. The receipt has the tab and session to follow with alera.read_terminal_output; it never means the task is complete.",
-            json!({"workspaceId":string(),"profileId":string(),"title":{"type":"string","maxLength":80},"text":{"type":"string","minLength":1,"maxLength":4096}}),
+        schema("alera.propose_worker","Hand one task to a new Agent, named by an id of alera.list_agent_profiles, in the exact active registered workspace. The optional title names the task for the user in a few words. The optional model and effort, an id and a thinking level of alera.list_agent_models, count for this start only: they come before what the profile says and never change it. Leave them out unless the user asked for a model or a thinking level or the task clearly needs another one. A value the Agent does not take is refused with those it takes, and modelNote says when Alera could not check the model. It opens in its own Terminal tab and starts with this text, to which Alera only adds that the Agent does the work itself, so include everything it needs. Direct mode applies automatically; manual mode returns a pending proposal. The receipt has the tab and session to follow with alera.read_terminal_output; it never means the task is complete.",
+            json!({"workspaceId":string(),"profileId":string(),"model":{"type":"string","minLength":1,"maxLength":256},"effort":{"type":"string","minLength":1,"maxLength":32},"title":{"type":"string","maxLength":80},"text":{"type":"string","minLength":1,"maxLength":4096}}),
             &["workspaceId","profileId","text"],false),
         schema("alera.propose_agent_message","Send an exact text instruction to a verified Agent conversation in a running Terminal, also while the Agent works: it reads the text within its turn or right after it. Refused while the Agent shows an approval or a question, and for the few Agents that do not keep what is typed while they work. Direct mode applies automatically; manual mode returns a pending proposal. No raw shell input, automatic retries or answering approval prompts. A delivered receipt only means the PTY write completed, not Agent task completion.",
             json!({"workspaceId":string(),"tabId":string(),"handle":string(),"text":{"type":"string","minLength":1,"maxLength":4096}}),
@@ -331,7 +333,7 @@ impl ExtraRequest {
             "alera.propose_settings" => &["changes"],
             "alera.propose_open_terminal" => &["workspaceId"],
             "alera.propose_agent_message" => &["workspaceId", "tabId", "handle", "text"],
-            "alera.propose_worker" => &["workspaceId", "profileId", "title", "text"],
+            "alera.propose_worker" => &["workspaceId", "profileId", "model", "effort", "title", "text"],
             "alera.propose_terminal_input" => &["workspaceId", "tabId", "handle", "mode", "text"],
             "alera.read_terminal_output" => &["workspaceId", "tabId", "handle", "cursor", "maxBytes"],
             "alera.propose_resume_session" => &[
@@ -394,6 +396,14 @@ impl ExtraRequest {
                 })
                 .map(|title| Some(title.to_owned()))
                 .ok_or("Expected a title of 1-80 characters on one line"),
+        };
+        let chosen = |key: &str| match args.get(key) {
+            None => Ok(None),
+            Some(value) => value
+                .as_str()
+                .filter(|value| !value.trim().is_empty() && value.len() <= 256)
+                .map(|value| Some(value.to_owned()))
+                .ok_or("Expected the name of a model or a thinking level"),
         };
         let instruction = || {
             args.get("text")
@@ -483,6 +493,10 @@ impl ExtraRequest {
             "alera.propose_worker" => Self::StartWorker {
                 workspace_id: required("workspaceId")?,
                 profile_id: required("profileId")?,
+                choice: WorkerChoice {
+                    model: chosen("model")?,
+                    effort: chosen("effort")?,
+                },
                 title: title()?,
                 text: instruction()?,
             },
@@ -1125,7 +1139,7 @@ mod tests {
     fn catalog_has_only_inventory_and_reviewed_actions() {
         let tools = catalog();
         let tools = tools["tools"].as_array().unwrap();
-        assert_eq!(tools.len(), 52);
+        assert_eq!(tools.len(), 53);
         for tool in tools {
             let name = tool["name"].as_str().unwrap();
             if name.starts_with("alera.propose_")
@@ -1176,7 +1190,13 @@ mod tests {
             ExtraRequest::parse("alera.propose_worker",&json!({"workspaceId":"w","profileId":"p","title":" CI ","text":"Fix CI"})),
             Ok(ExtraRequest::StartWorker { title: Some(ref title), .. }) if title == "CI"
         ));
-        for bad in [json!({"workspaceId":"w","profileId":"p"}),json!({"workspaceId":"w","profileId":"p","text":"x","command":"rm"}),
+        assert!(matches!(
+            ExtraRequest::parse("alera.propose_worker",&json!({"workspaceId":"w","profileId":"p","text":"x","model":"opus","effort":"high"})),
+            Ok(ExtraRequest::StartWorker { ref choice, .. })
+                if choice.model.as_deref() == Some("opus") && choice.effort.as_deref() == Some("high")
+        ));
+        for bad in [json!({"workspaceId":"w","profileId":"p"}),json!({"workspaceId":"w","profileId":"p","text":"x","model":""}),
+            json!({"workspaceId":"w","profileId":"p","text":"x","effort":3}),json!({"workspaceId":"w","profileId":"p","text":"x","command":"rm"}),
             json!({"workspaceId":"w","profileId":"p","text":"x","title":""}),json!({"workspaceId":"w","profileId":"p","text":"x","title":"a\nb"}),
             json!({"workspaceId":"w","profileId":"p","text":"x","title":"a".repeat(81)})] {
             assert!(ExtraRequest::parse("alera.propose_worker", &bad).is_err());

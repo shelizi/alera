@@ -137,7 +137,7 @@ fn validate(value: &Value) -> Result<(u64, &str, &Value)> {
         ),
         "answerRoomQuestion" => (&["messageId", "questionId", "choices", "own"], false, false),
         "startRoomWorker" => (
-            &["messageId", "projectId", "workspaceId", "profileId", "text", "attachments"],
+            &["messageId", "projectId", "workspaceId", "profileId", "text", "attachments", "model", "effort"],
             false,
             false,
         ),
@@ -156,6 +156,7 @@ fn validate(value: &Value) -> Result<(u64, &str, &Value)> {
             false,
             false,
         ),
+        "roomAgentModels" => (&["profileId"], false, false),
         "roomLeadOptions" => (&["provider", "load"], false, false),
         "setRoomLeadOption" => (&["configId", "value"], false, false),
         "agentActivity" => (&[], false, false),
@@ -282,7 +283,7 @@ fn route_request(method: &str) -> (String, u64) {
         "markAgentActivityUnread" => ("agentActivity.markUnread".to_owned(), default_ms),
         "clearAgentActivity" => ("agentActivity.clear".to_owned(), default_ms),
         "actionDecision" => (format!("managementAgent.{method}"), 180_000),
-        "startRoomWorker" | "reopenRoomWorker" => (format!("managementAgent.{method}"), 60_000),
+        "startRoomWorker" | "reopenRoomWorker" | "roomAgentModels" => (format!("managementAgent.{method}"), 60_000),
         _ => (format!("managementAgent.{method}"), 15_000),
     }
 }
