@@ -43,6 +43,16 @@ typedef ManagementRoomQuestion = ({
   List<ManagementRoomOption> options,
 });
 
+/// What is chosen so far for a [ManagementRoomQuestions], and which question is
+/// on screen. The page after the last one shows all answers.
+class ManagementRoomChoices {
+  ManagementRoomChoices(int questions)
+    : chosen = [for (var at = 0; at < questions; at++) <int>{}];
+
+  final List<Set<int>> chosen;
+  int page = 0;
+}
+
 /// The choices a Bot or a worker offers. The text of the message says the same.
 class ManagementRoomQuestions {
   const ManagementRoomQuestions({

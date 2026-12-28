@@ -889,6 +889,7 @@ class _Conversations {
   final readingBack = <String>{};
   String roomDraft = '';
   List<ManagementAttachment> roomAttachments = const [];
+  final roomChoices = <String, ManagementRoomChoices>{};
   final roomOutgoing = <ManagementRoomOutgoing>[];
 }
 
@@ -929,6 +930,15 @@ class ManagementSessionMemory {
   final roomPlaces = <String, ManagementRoomPlaceSeen>{};
   String get roomDraft => _conversations.roomDraft;
   set roomDraft(String value) => _conversations.roomDraft = value;
+
+  /// What is chosen for a question of the group chat and not sent yet.
+  ManagementRoomChoices roomChoices(String message, int questions) =>
+      _conversations.roomChoices.putIfAbsent(
+        message,
+        () => ManagementRoomChoices(questions),
+      );
+  void forgetRoomChoices(String message) =>
+      _conversations.roomChoices.remove(message);
   List<ManagementAttachment> get roomAttachments =>
       _conversations.roomAttachments;
   set roomAttachments(List<ManagementAttachment> value) =>
@@ -1047,6 +1057,7 @@ class ManagementSessionMemory {
     _queues.clear();
     _readingBack.clear();
     roomPlaces.clear();
+    _conversations.roomChoices.clear();
     selectedId = null;
     sessionSummaries = const [];
     includeArchived = false;

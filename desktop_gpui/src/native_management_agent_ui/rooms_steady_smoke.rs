@@ -1,6 +1,6 @@
 //! Hidden-window test: what is on screen in the group chat never goes away
 //! only to come back, and nothing is drawn again while nothing changed.
-use super::{chat_smoke::*, rooms_scroll_smoke::page, rooms_tools_smoke::*, *};
+use super::{chat_smoke::*, rooms_scroll_smoke::page, rooms_smoke::question_page, rooms_tools_smoke::*, *};
 use alera_gpui_desktop::management_rooms::RoomMessage;
 
 fn says(text: &str, tool: &str) -> Value {
@@ -72,15 +72,40 @@ fn steady_step(
                 check(said(panel) == 1, "the filter forgot what was shown");
                 take(panel, json!({"workers":[]}), answered(WORDS), cx);
             }
+            6 => {
+                take(panel, json!({"workers":[]}), question_page(json!(null)), cx);
+                panel.choose_in_room("ask", 0, 1, cx);
+                panel.show_question("ask", 1, cx);
+            }
+            7 => {
+                // Read again, and another project in between.
+                take(panel, json!({"workers":[]}), question_page(json!(null)), cx);
+                panel.open_room(Some("q".into()), cx);
+                panel.open_room(Some(String::new()), cx);
+                take(panel, json!({"workers":[]}), question_page(json!(null)), cx);
+                let kept = panel.rooms.choices.get("ask").is_some_and(|all| all[0].contains(&1));
+                check(kept, "what was chosen is gone");
+                check(panel.rooms.question_pages.get("ask") == Some(&1), "the tab is gone");
+                panel.show_question("ask", 2, cx);
+            }
+            8 => {
+                take(panel, json!({"workers":[]}), question_page(json!([[1], [0, 1]])), cx);
+            }
             _ => {}
         }
-        if step < 5 {
+        if step != 5 {
             cx.notify();
         }
     });
     window.draw(cx).clear(cx);
     if step == 1 {
         capture(window, "room-steady");
+    }
+    match step {
+        6 => capture(window, "room-question-tab"),
+        7 => capture(window, "room-question-review"),
+        8 => capture(window, "room-question-sent"),
+        _ => {}
     }
     if step == 5 && page_entity.read(cx).motion.lists.get() != drawn {
         failures.push("the messages were drawn again although nothing changed");
@@ -91,5 +116,5 @@ fn steady_step(
 #[test]
 #[ignore = "requires Windows GPUI; run alone with kit-interaction-smoke"]
 fn native_room_steady_hidden_window() {
-    run_steps("room-steady", 6, view("ready"), transcript(), steady_step);
+    run_steps("room-steady", 9, view("ready"), transcript(), steady_step);
 }

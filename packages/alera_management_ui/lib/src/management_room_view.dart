@@ -785,7 +785,13 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
           ? () => unawaited(_rooms.stop(worker!))
           : null,
       showProject: () => _rooms.open(message.projectId),
-      answer: control ? (choices) => _rooms.answer(message, choices) : null,
+      answer: control
+          ? (choices) async {
+              final sent = await _rooms.answer(message, choices);
+              if (sent) widget.memory.forgetRoomChoices(message.id);
+              return sent;
+            }
+          : null,
       showQuoted: switch (message.replyTo) {
         final id? when _rooms.message(id) != null || _rooms.showsRelations =>
           () => unawaited(_goTo(id)),
@@ -989,6 +995,13 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
               ? _rooms.notAccepted(message.assignmentId ?? '')
               : null,
           answers: _rooms.message(message.replyTo),
+          choices: switch (message.question) {
+            final asked? => widget.memory.roomChoices(
+              message.id,
+              asked.items.length,
+            ),
+            _ => null,
+          },
           projectName: _rooms.showsAll
               ? _rooms.ofProject(message.projectId)?.name
               : null,

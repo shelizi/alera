@@ -57,6 +57,7 @@ class ManagementRoomEntry extends StatelessWidget {
     required this.actions,
     this.worker,
     this.answers,
+    this.choices,
     this.projectName,
     this.told,
     this.lastReport = false,
@@ -76,6 +77,9 @@ class ManagementRoomEntry extends StatelessWidget {
 
   /// The message this one replies to.
   final ManagementRoomMessage? answers;
+
+  /// What is chosen so far when it is a question.
+  final ManagementRoomChoices? choices;
 
   /// Whether this is what [worker] reported last. Only this can be accepted,
   /// and only this tells whether it was.
@@ -427,6 +431,7 @@ class ManagementRoomEntry extends StatelessWidget {
           if (message.question case final asked?)
             ManagementRoomQuestionCard(
               asked: asked,
+              choices: choices ?? ManagementRoomChoices(asked.items.length),
               onAnswer: actions.answer,
               touch: touch,
             )

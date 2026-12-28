@@ -2213,4 +2213,13 @@ const managementStrings = <String, List<String>>{
         '已关闭 {name}。无法确认它的 worktree 有没有未提交的更改。',
         '{name} を閉じました。worktree に未コミットの変更があるかどうかは確認できませんでした。',
       ],
+  'Next': ['下一題', '下一题', '次へ'],
+  'Review': ['確認', '确认', '確認'],
+  'Question {number}': ['第 {number} 題', '第 {number} 题', '質問 {number}'],
+  'Not answered yet': ['尚未回答', '尚未回答', '未回答'],
+  'Check your answers before you send them.': [
+    '送出前請確認你的答案。',
+    '发送前请确认你的答案。',
+    '送信する前に回答を確認してください。',
+  ],
 };

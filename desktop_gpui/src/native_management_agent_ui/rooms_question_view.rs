@@ -60,6 +60,7 @@ impl NativeManagementPanel {
             move |panel, sent, _| {
                 if sent.is_some() {
                     panel.rooms.choices.remove(&id);
+                    panel.rooms.question_pages.remove(&id);
                     panel.rooms.rows.set_follow_mode(gpui::FollowMode::Tail);
                 }
             },
@@ -67,6 +68,139 @@ impl NativeManagementPanel {
         );
     }
 
+    /// Any page at any time, whatever is answered.
+    pub(super) fn show_question(&mut self, message: &str, page: usize, cx: &mut Context<Self>) {
+        self.resize_entry(message);
+        self.rooms.question_pages.insert(message.to_owned(), page);
+        cx.notify();
+    }
+
+    fn question_button(
+        &self,
+        message: &RoomMessage,
+        next: Option<usize>,
+        ready: bool,
+        cx: &mut Context<Self>,
+    ) -> gpui::Div {
+        let id = message.id.clone();
+        let (key, label, glyph) = match next {
+            Some(_) => ("next", "Next", UiIcon::ArrowRight),
+            None => ("answer", "Send Answer", UiIcon::ArrowUp),
+        };
+        let key = gpui::SharedString::from(format!("room-{key}-{id}"));
+        let ready = ready && !self.rooms.busy;
+        let button = main_button(key, self.t(label), glyph, AGENT_WORKING, ready, cx);
+        div()
+            .flex()
+            .child(button.on_click(cx.listener(move |panel, _, _, cx| match next {
+                Some(page) => panel.show_question(&id, page, cx),
+                None => panel.send_room_choices(&id, cx),
+            })))
+    }
+
+    /// One for each question, and one for all answers.
+    fn question_tabs(
+        &self,
+        message: &RoomMessage,
+        chosen: &[BTreeSet<usize>],
+        shown: usize,
+        cx: &mut Context<Self>,
+    ) -> gpui::Div {
+        let tab = |page: usize| {
+            let answered = match chosen.get(page) {
+                Some(marked) => !marked.is_empty(),
+                None => chosen.iter().all(|marked| !marked.is_empty()),
+            };
+            let number = (page + 1).to_string();
+            let label = match page < chosen.len() {
+                true => self.tf("Question {number}", &[("number", &number)]),
+                false => self.t("Review"),
+            };
+            let mark = div()
+                .flex_shrink_0()
+                .size(px(14.))
+                .flex()
+                .items_center()
+                .justify_center()
+                .rounded_full()
+                .border_1()
+                .border_color(rgb(if answered { AGENT_DONE } else { MUTED }))
+                .when(answered, |mark| mark.child(icon(UiIcon::Check, 10., AGENT_DONE)));
+            let id = message.id.clone();
+            div()
+                .id(gpui::SharedString::from(format!("room-question-{id}-{page}")))
+                .flex()
+                .items_center()
+                .gap_1()
+                .px_2()
+                .h(px(28.))
+                .border_b_2()
+                .border_color(match page == shown {
+                    true => rgb(AGENT_WORKING),
+                    false => gpui::rgba(0),
+                })
+                .text_xs()
+                .when(page != shown, |tab| tab.text_color(rgb(MUTED)))
+                .cursor_pointer()
+                .hover(|style| style.bg(rgb(ELEVATED)))
+                .child(mark)
+                .child(label)
+                .on_click(cx.listener(move |panel, _, _, cx| panel.show_question(&id, page, cx)))
+        };
+        let tabs = (0..=chosen.len()).map(tab).collect::<Vec<_>>();
+        div().flex().flex_wrap().gap_1().children(tabs)
+    }
+
+    /// A question with what was chosen, in two lines. Leads back to it.
+    fn question_answer(
+        &self,
+        message: &RoomMessage,
+        asked: &RoomQuestions,
+        chosen: &[BTreeSet<usize>],
+        at: usize,
+        cx: &mut Context<Self>,
+    ) -> gpui::Stateful<gpui::Div> {
+        let item = &asked.items[at];
+        let marked = chosen.get(at).into_iter().flatten();
+        let labels = marked
+            .filter_map(|option| item.options.get(*option))
+            .map(|(label, _)| label.as_str())
+            .collect::<Vec<_>>();
+        let id = message.id.clone();
+        let answer = match (labels.is_empty(), asked.open) {
+            (false, _) => Some(
+                div()
+                    .font_weight(gpui::FontWeight::SEMIBOLD)
+                    .child(labels.join(", ")),
+            ),
+            (true, true) => Some(
+                div()
+                    .text_color(rgb(AGENT_WAITING))
+                    .child(self.t("Not answered yet")),
+            ),
+            (true, false) => None,
+        };
+        div()
+            .id(gpui::SharedString::from(format!("room-question-answer-{id}-{at}")))
+            .px_2()
+            .py_1()
+            .rounded_md()
+            .child(
+                div()
+                    .text_xs()
+                    .text_color(rgb(MUTED))
+                    .child(item.question.clone()),
+            )
+            .children(answer)
+            .when(asked.open, |row| {
+                row.cursor_pointer()
+                    .hover(|style| style.bg(rgb(ELEVATED)))
+                    .on_click(cx.listener(move |panel, _, _, cx| panel.show_question(&id, at, cx)))
+            })
+    }
+
+    /// Several questions are shown one at a time, and all answers once more
+    /// before they are sent, so the card stays short.
     pub(super) fn room_question(
         &self,
         message: &RoomMessage,
@@ -85,7 +219,27 @@ impl NativeManagementPanel {
             .rounded(px(10.))
             .border_1()
             .border_color(rgb(BORDER));
+        let paged = asked.items.len() > 1;
+        let page = match self.rooms.question_pages.get(&message.id) {
+            Some(page) if paged => (*page).min(asked.items.len()),
+            _ => 0,
+        };
+        let reviews = paged && (!asked.open || page == asked.items.len());
+        if paged && asked.open {
+            card = card.child(self.question_tabs(message, &chosen, page, cx));
+        }
+        if reviews {
+            if asked.open {
+                card = card.child(muted().child(self.t("Check your answers before you send them.")));
+            }
+            for at in 0..asked.items.len() {
+                card = card.child(self.question_answer(message, asked, &chosen, at, cx));
+            }
+        }
         for (at, item) in asked.items.iter().enumerate() {
+            if reviews || at != page {
+                continue;
+            }
             // Only the Host writes these. Words of an Agent stay as they are.
             let closes = asks_to_close(&item.question);
             let shown = |text: &String| if closes { self.t(text) } else { text.clone() };
@@ -155,21 +309,12 @@ impl NativeManagementPanel {
             }
         }
         if asked.open {
-            let ready = !self.rooms.busy && chosen.iter().all(|marked| !marked.is_empty());
-            let id = message.id.clone();
-            card = card.child(
-                div().flex().child(
-                    main_button(
-                        gpui::SharedString::from(format!("room-answer-{id}")),
-                        self.t("Send Answer"),
-                        UiIcon::ArrowUp,
-                        AGENT_WORKING,
-                        ready,
-                        cx,
-                    )
-                    .on_click(cx.listener(move |panel, _, _, cx| panel.send_room_choices(&id, cx))),
-                ),
-            );
+            let next = (paged && !reviews).then_some(page + 1);
+            let ready = match next {
+                Some(_) => chosen.get(page).is_some_and(|marked| !marked.is_empty()),
+                None => chosen.iter().all(|marked| !marked.is_empty()),
+            };
+            card = card.child(self.question_button(message, next, ready, cx));
         } else if asked.answers.is_none() {
             card = card.child(muted().child(self.t("This question is closed.")));
         }
