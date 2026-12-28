@@ -146,6 +146,7 @@ class FixtureClient(var WorkspaceSidebarSnapshot snapshot)
   Future<void> removeManagedWorkspace(
     String workspaceId, {
     bool? deleteBranch,
+    String? expectedCleanPath,
   }) async {
     if (refusal case final reason?) throw StateError(reason);
     calls.add('remove $workspaceId, branch too: $deleteBranch');
