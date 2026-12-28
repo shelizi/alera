@@ -39,6 +39,47 @@ pub fn hook_event_resets_session(event: &AgentHookEvent) -> bool {
     event.agent_type == "grok" && normalized_event_name(event).as_deref() == Some("SessionStart")
 }
 
+/// Whether the Agent only says that it went back to a conversation and waits
+/// for input. `resumed` is whether the Host itself launched it that way, which
+/// decides for an Agent that does not name the reason.
+///
+/// Never true for `compact`, which also happens in the middle of a turn, and
+/// not for a new session, whose first prompt can already be on its way.
+pub fn hook_event_awaits_input(event: &AgentHookEvent, resumed: bool) -> bool {
+    let starts = normalized_event_name(event).is_some_and(|name| {
+        name.replace(['_', '.'], "")
+            .eq_ignore_ascii_case("sessionstart")
+    });
+    if !starts {
+        return false;
+    }
+    match event.agent_type.as_str() {
+        "claude" | "grok" | "vibe" => match event.payload["source"].as_str() {
+            Some(source) => matches!(source, "resume" | "clear"),
+            None => resumed,
+        },
+        // Its own Hook comes with the first prompt, see `resumed_agent_ready`.
+        "codex" => event.payload[AWAITS_INPUT] == true,
+        _ => false,
+    }
+}
+
+/// Set by the Host on the event it writes for an Agent without such a Hook.
+pub const AWAITS_INPUT: &str = "aleraAwaitsInput";
+
+impl NormalizedAgentStatus {
+    pub fn awaits_input() -> Self {
+        Self {
+            state: AgentPresenceState::Done,
+            prompt: String::new(),
+            tool_name: None,
+            tool_input: None,
+            last_assistant_message: None,
+            interrupted: None,
+        }
+    }
+}
+
 pub fn normalize_hook_event(
     event: &AgentHookEvent,
     previous: Option<&AgentPresence>,

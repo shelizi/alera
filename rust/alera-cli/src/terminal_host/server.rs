@@ -372,6 +372,8 @@ mod wire_fixture_tests_requests;
 mod wire_fixture_tests_requests_workspace;
 #[cfg(test)]
 mod wire_fixture_tests_stream;
+mod resumed_agent_ready;
+mod background_agent_opening;
 mod vibe_title_interrupt;
 mod workbench_view_prefs_requests;
 mod workspace_activity_requests;
@@ -595,6 +597,9 @@ impl ServerActor {
             }
             ServerCommand::ManagementLookupFinished { client_id, request_id, lease, result } => {
                 self.finish_management_lookup(client_id, request_id, lease, result);
+            }
+            ServerCommand::HeldAgentMessage { client_id, request_id, payload, until } => {
+                self.send_or_hold_agent_message(client_id, request_id, payload, until).await;
             }
             ServerCommand::AgentChangesCounted { client_id, request_id, closing, changes } => {
                 self.finish_closing(client_id, request_id, closing, changes).await;
@@ -880,7 +885,8 @@ impl ServerActor {
             }
             ServerCommand::AgentIdentityProbeTick => self.handle_agent_identity_probe_tick(),
             ServerCommand::AgentIdentityProbeReady { observed } => {
-                self.handle_agent_identity_probe_ready(observed)
+                self.handle_agent_identity_probe_ready(observed);
+                self.report_resumed_agents().await;
             }
             ServerCommand::AutomationTick { completed } => {
                 self.handle_automation_tick().await;

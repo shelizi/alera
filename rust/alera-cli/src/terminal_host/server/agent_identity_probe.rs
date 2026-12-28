@@ -62,6 +62,12 @@ impl ServerActor {
         self.schedule_agent_identity_probe(WATCH_FIRST_DELAY);
     }
 
+    /// Looks whether or not a client lists terminals.
+    pub(super) fn look_for_resumed_agent(&mut self) {
+        self.agent_identity_probe.watch_until = Some(Instant::now() + WATCH_WINDOW);
+        self.schedule_agent_identity_probe(Duration::ZERO);
+    }
+
     fn schedule_agent_identity_probe(&mut self, delay: Duration) {
         if self.agent_identity_probe.pending
             || !self

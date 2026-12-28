@@ -107,11 +107,13 @@ impl ServerActor {
         }
 
         let mut title_settled = false;
+        let mut title_changed = false;
         let state = self.sessions.get_mut(&session_id).map(|session| {
             let was_busy = is_busy_title(session.runtime_title());
             let (output_generation, durable_generation, title_change) =
                 session.append_owned_output(data);
             let title_event = title_change.map(|title| {
+                title_changed = true;
                 title_settled = was_busy && !is_busy_title(Some(&title));
                 event(
                     "terminalTitleChanged",
@@ -148,6 +150,9 @@ impl ServerActor {
         }
         if title_settled {
             self.watch_vibe_interrupt(&session_id);
+        }
+        if title_changed && self.resumed_agent_waits(&session_id) {
+            self.look_for_resumed_agent();
         }
         self.record_orchestration_output_activity(&session_id);
         // A batch already at its size boundary flushes now. Do not spawn

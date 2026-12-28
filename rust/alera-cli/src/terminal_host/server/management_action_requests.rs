@@ -645,12 +645,25 @@ impl ServerActor {
             "note":"Accepted by the exact PTY input queue; waiting for write acknowledgment."}))
     }
 
+    /// Only for the moment between a text and its Enter, not for a whole turn.
+    pub(super) fn is_being_typed_into(&self, handle: &str) -> bool {
+        self.agent_presence.management_input_pending(handle)
+            || self.rooms.warm.in_quiet_turn(handle)
+            || self.orchestration_delivery_in_flight.contains(handle)
+            || self.orchestration_delivery_backpressured.contains(handle)
+    }
+
     pub(super) fn capture_management_agent_input(
         &self,
         workspace: WorkspaceTarget,
         tab_id: &str,
         handle: &str,
     ) -> HostResult<AgentInputTarget> {
+        if self.sessions.contains_key(handle) && self.agent_presence.get(handle).is_none() {
+            return Err(HostError::state(
+                "No Agent has reported from this Terminal since it opened. Some report only once the user has sent them a first message there. Nothing was sent.",
+            ));
+        }
         let provider = self.verify_global_agent_control_target(
             handle,
             &json!({
@@ -674,11 +687,7 @@ impl ServerActor {
                 "The Agent shows a question or an approval in its Terminal, which only the user answers. Nothing was sent.",
             ));
         }
-        if self.agent_presence.management_input_pending(handle)
-            || self.rooms.warm.in_quiet_turn(handle)
-            || self.orchestration_delivery_in_flight.contains(handle)
-            || self.orchestration_delivery_backpressured.contains(handle)
-        {
+        if self.is_being_typed_into(handle) {
             return Err(HostError::state(
                 "Another message is being typed into this Agent. Nothing was sent; try again in a moment.",
             ));

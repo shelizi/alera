@@ -603,10 +603,23 @@ impl ServerActor {
     ) -> Result<()> {
         use RoomDelivery::{Failed, Queued, Sending};
         let store = self.runtime_store.clone();
-        let Some(item) = self.live_room_worker(assignment).await? else {
+        let Some(item) = store.bot_assignment(assignment).await? else {
             return self
                 .settle_room_message(message, Queued, Failed, "The worker is no longer there.")
                 .await;
+        };
+        let session = item.session_id.clone().unwrap_or_default();
+        let item = match self.bring_back_worker(item).await {
+            Ok(item) => item,
+            Err(_) if self.agent_presence.asks_the_user(&session) => {
+                return self.explain_room_message(message, ASKING_WORKER).await;
+            }
+            Err(error) => {
+                let error = error.to_string();
+                return self
+                    .settle_room_message(message, Queued, Failed, &error)
+                    .await;
+            }
         };
         let (Some(tab), Some(session)) = (&item.tab_id, &item.session_id) else {
             return Ok(());

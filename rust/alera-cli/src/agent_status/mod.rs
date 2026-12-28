@@ -20,4 +20,7 @@ pub use identity::{resolve_agent_status_identity, AGENT_STATUS_IDENTITY_STALE_TH
 pub(crate) use integration_config::{agy_cli_history_roots, agy_cli_roots_for_launcher};
 pub use integration_config::{reconcile_agent_integrations, start_agent_integrations};
 pub(crate) use launch_environment::prepare_launch_environment_for_terminal;
-pub use normalize::{hook_event_closes_session, hook_event_resets_session, normalize_hook_event};
+pub use normalize::{
+    hook_event_awaits_input, hook_event_closes_session, hook_event_resets_session,
+    normalize_hook_event, NormalizedAgentStatus, AWAITS_INPUT,
+};

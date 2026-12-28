@@ -65,10 +65,13 @@ impl ServerActor {
                         "MCP Agent messages must target one other live Agent.",
                     ));
                 }
+                // One that is being resumed gets the message as soon as it
+                // reports, like one that is busy.
                 let recipient = self.sessions.get(&to).filter(|target| {
                     target.running()
                         && target.workspace_id == workspace
-                        && self.agent_presence.get(&to).is_some()
+                        && (self.agent_presence.get(&to).is_some()
+                            || target.agent_identity.resumed.is_some())
                 });
                 if recipient.is_none() {
                     return Err(HostError::unauthorized(

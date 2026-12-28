@@ -71,6 +71,32 @@ void main() {
       );
     });
 
+    test(
+      'an agent that only opened its conversation again finished nothing',
+      () {
+        final now = DateTime.utc(2026, 5, 26, 12);
+        final tracker = AgentStatusNotificationTracker(
+          now: () => now,
+          notifiableFrom: now,
+        );
+        final opened = _entry(.done, prompt: '');
+        List<AgentStatusEntry> pending(AgentStatusEntry? previous) =>
+            tracker.pendingNotifications(
+              previous: <String, AgentStatusEntry>{
+                if (previous != null) previous.terminalSessionId: previous,
+              },
+              next: <String, AgentStatusEntry>{
+                opened.terminalSessionId: opened,
+              },
+              includeFinished: true,
+            );
+
+        expect(pending(null), isEmpty);
+        expect(pending(_entry(.done, stateStartedAt: .utc(2026))), isEmpty);
+        expect(pending(_entry(.working)), <AgentStatusEntry>[opened]);
+      },
+    );
+
     test('checks settings only for changed notification candidates', () {
       final now = DateTime.utc(2026, 5, 26, 12);
       final tracker = AgentStatusNotificationTracker(

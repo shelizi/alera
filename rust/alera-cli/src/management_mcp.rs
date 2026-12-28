@@ -941,6 +941,8 @@ async fn call_host_once(
             Some(name) if name.starts_with("alera.propose_") => 180_000,
             Some("alera.search_agent_sessions") => 60_000,
             Some(name) if crate::management_work_mcp::is_lookup(name) => 30_000,
+            // It may have to open the Terminal of the Agent first.
+            Some("alera.message_worker") => 30_000,
             _ => 3_000,
         };
         connected.request_value_with_deadline(method,&json!({"generation":auth.generation,"capability":auth.token.as_str(),"tool":tool,"arguments":args}), deadline).await

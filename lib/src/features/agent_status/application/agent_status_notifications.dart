@@ -123,6 +123,13 @@ class AgentStatusNotificationTracker({
           prior.stateStartedAt == entry.stateStartedAt) {
         continue;
       }
+      // An agent that only opened its conversation again finished nothing.
+      if ((prior == null || prior.state == AgentStatusState.done) &&
+          entry.state == AgentStatusState.done &&
+          entry.prompt.isEmpty &&
+          (entry.lastAssistantMessage ?? '').isEmpty) {
+        continue;
+      }
       if (isEnabled != null && !isEnabled(entry)) continue;
       final key = (entry.terminalSessionId, entry.state);
       if (_lastNotifiedAt[key] case final previousDelivery?) {
