@@ -19,6 +19,9 @@ pub(super) struct Answer {
     question_id: String,
     /// The chosen positions of each question.
     choices: Vec<Vec<usize>>,
+    /// What the user wrote for a question. An older app sends none.
+    #[serde(default)]
+    own: Vec<Option<String>>,
 }
 
 impl ServerActor {
@@ -52,7 +55,7 @@ impl ServerActor {
         self.announce_question(&id).await;
         self.notice_room(None);
         Ok(json!({"kind":"questionAsked","questionId":id,
-            "note":"The user sees the choices now. End your turn without repeating them. The answer arrives as the next message."}))
+            "note":"The user sees the choices now. End your turn without repeating them. The answer arrives as the next message. What follows 'Other (typed by the user):' is in the user's own words."}))
     }
 
     pub(super) async fn answer_room_question(
@@ -62,6 +65,9 @@ impl ServerActor {
         let store = self.runtime_store.clone();
         let closing = store.closing_agent(&request.question_id).await;
         if let Some(agent) = closing.map_err(stored)? {
+            if !request.own.is_empty() {
+                return Err(HostError::format("This question has fixed choices."));
+            }
             let question = store.room_message(&request.question_id).await;
             let question = question
                 .map_err(stored)?
@@ -71,7 +77,7 @@ impl ServerActor {
                 .await;
         }
         let text = store
-            .room_answer_text(&request.question_id, &request.choices)
+            .room_answer_text(&request.question_id, &request.choices, &request.own)
             .await
             .map_err(stored)?;
         let text = check_text(&request.message_id, &text)?;
@@ -99,6 +105,7 @@ impl ServerActor {
                     ..Default::default()
                 },
                 &request.choices,
+                &request.own,
                 Utc::now(),
             )
             .await

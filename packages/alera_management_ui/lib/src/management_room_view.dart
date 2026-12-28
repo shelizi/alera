@@ -886,8 +886,8 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
           : null,
       showProject: () => _rooms.open(message.projectId),
       answer: control
-          ? (choices) async {
-              final sent = await _rooms.answer(message, choices);
+          ? (choices, own) async {
+              final sent = await _rooms.answer(message, choices, own);
               if (sent) widget.memory.forgetRoomChoices(message.id);
               return sent;
             }
@@ -1111,6 +1111,7 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
             ),
             _ => null,
           },
+          ownAnswers: _rooms.offers('ownAnswers'),
           projectName: _rooms.showsAll
               ? _rooms.ofProject(message.projectId)?.name
               : null,

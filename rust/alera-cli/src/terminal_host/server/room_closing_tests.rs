@@ -160,6 +160,11 @@ async fn the_lead_closes_an_idle_agent_and_asks_about_a_busy_one() {
     let text = shown["question"].as_str().unwrap();
     assert!(text.contains("still working") && text.contains("2 changes"));
 
+    // The Host only knows its own two choices.
+    let question = &asked["questionId"];
+    let own = json!({"messageId":id(),"questionId":question,"choices":[[]],"own":["Later"]});
+    assert!(call(&mut fixture, "answerRoomQuestion", own).await.is_err());
+
     // The lead gets no turn for the answer, which counts once.
     let kept = choose(&mut fixture, &asked["questionId"], 1).await.unwrap();
     assert!(kept["target"].is_null() && kept["delivery"].is_null());

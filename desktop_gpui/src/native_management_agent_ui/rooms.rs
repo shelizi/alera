@@ -65,6 +65,8 @@ pub(super) struct NativeRooms {
     pub(super) lead_asked: (Option<Instant>, u32),
     /// What is chosen in the open questions, by message.
     pub choices: HashMap<String, Vec<BTreeSet<usize>>>,
+    /// What is written instead of a choice, by message and question.
+    pub(super) own_answers: HashMap<(String, usize), rooms_own_answer::OwnAnswer>,
     /// Which of several questions is on screen, by message. The page after the
     /// last one shows all answers.
     pub(super) question_pages: HashMap<String, usize>,
@@ -162,6 +164,7 @@ impl Default for NativeRooms {
             lead_missing: false,
             lead_asked: (None, 0),
             choices: HashMap::new(),
+            own_answers: HashMap::new(),
             question_pages: HashMap::new(),
             lead_options: LeadOptions::default(),
             lead_agents: None,

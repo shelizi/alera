@@ -20,15 +20,18 @@ const MAX_OPTIONS: usize = 10;
 const MAX_QUESTION_CHARS: usize = 1000;
 const MAX_LABEL_CHARS: usize = 200;
 const MAX_DESCRIPTION_CHARS: usize = 500;
+const MAX_OWN_CHARS: usize = 2000;
 
 /// `answers` holds the chosen positions of each question. A question that was
-/// closed without one was answered in words or is no longer asked.
+/// closed without one was answered in words or is no longer asked. `own` holds
+/// what the user wrote for each question instead of or besides a choice.
 pub(super) const ROOM_QUESTION_TABLE: &str = "CREATE TABLE IF NOT EXISTS roomQuestions (
     messageId TEXT PRIMARY KEY REFERENCES roomMessages(id) ON DELETE CASCADE,
     assignmentId TEXT,
     questions TEXT NOT NULL,
     answers TEXT,
-    closedAt TEXT
+    closedAt TEXT,
+    own TEXT
 );";
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -53,6 +56,8 @@ pub struct RoomOption {
 pub struct RoomQuestions {
     pub items: Vec<RoomQuestion>,
     pub answers: Option<Vec<Vec<usize>>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub own: Option<Vec<Option<String>>>,
     pub open: bool,
 }
 
@@ -98,25 +103,55 @@ fn written(items: &[RoomQuestion]) -> String {
     text
 }
 
+/// The words of the user, and nothing for a question that has none. A blank
+/// one is refused, because the user chose to write and did not.
+fn written_by_user(count: usize, own: &[Option<String>]) -> Result<Vec<Option<String>>> {
+    if own.is_empty() {
+        return Ok(vec![None; count]);
+    }
+    if own.len() != count {
+        bail!("Every question needs an answer");
+    }
+    let check = |text: &Option<String>| {
+        let Some(text) = text else { return Ok(None) };
+        let text = text.replace("\r\n", "\n");
+        let text = text.trim();
+        let allowed = |c: char| !c.is_control() || matches!(c, '\n' | '\t');
+        if text.is_empty() || text.chars().count() > MAX_OWN_CHARS || !text.chars().all(allowed) {
+            bail!("An own answer has 1-{MAX_OWN_CHARS} characters");
+        }
+        Ok(Some(text.to_owned()))
+    };
+    own.iter().map(check).collect()
+}
+
 /// What the author of the question reads.
-fn chosen(items: &[RoomQuestion], answers: &[Vec<usize>]) -> Result<String> {
-    if items.len() != answers.len() {
+fn chosen(
+    items: &[RoomQuestion],
+    answers: &[Vec<usize>],
+    own: &[Option<String>],
+) -> Result<String> {
+    if items.len() != answers.len() || items.len() != own.len() {
         bail!("Every question needs an answer");
     }
     let mut lines = Vec::new();
-    for (item, picked) in items.iter().zip(answers) {
+    for ((item, picked), own) in items.iter().zip(answers).zip(own) {
         let different: BTreeSet<_> = picked.iter().collect();
-        if picked.is_empty()
-            || different.len() != picked.len()
-            || (picked.len() > 1 && !item.multiple)
-        {
+        let given = picked.len() + usize::from(own.is_some());
+        if given == 0 || different.len() != picked.len() || (given > 1 && !item.multiple) {
             bail!("Every question needs an answer");
         }
         let labels: Option<Vec<_>> = different
             .into_iter()
-            .map(|at| item.options.get(*at).map(|option| option.label.trim()))
+            .map(|at| Some(item.options.get(*at)?.label.trim().to_owned()))
             .collect();
-        let labels = labels.context("Unknown choice")?.join(", ");
+        let mut labels = labels.context("Unknown choice")?;
+        // Further lines are indented, so each still belongs to its question.
+        labels.extend(
+            own.as_ref()
+                .map(|text| format!("Other (typed by the user): {}", text.replace('\n', "\n  "))),
+        );
+        let labels = labels.join(", ");
         lines.push(if items.len() == 1 {
             labels
         } else {
@@ -147,12 +182,16 @@ pub(super) fn questions(row: &SqliteRow) -> Result<RoomQuestions> {
             .try_get::<Option<String>, _>("answers")?
             .map(|text| serde_json::from_str(&text))
             .transpose()?,
+        own: row
+            .try_get::<Option<String>, _>("own")?
+            .map(|text| serde_json::from_str(&text))
+            .transpose()?,
         open: row.try_get::<Option<String>, _>("closedAt")?.is_none(),
     })
 }
 
 async fn read(connection: &mut SqliteConnection, message: &str) -> Result<Option<RoomQuestions>> {
-    sqlx::query("SELECT questions,answers,closedAt FROM roomQuestions WHERE messageId=?")
+    sqlx::query("SELECT questions,answers,own,closedAt FROM roomQuestions WHERE messageId=?")
         .bind(message)
         .fetch_optional(connection)
         .await?
@@ -287,9 +326,15 @@ impl RuntimeStore {
     }
 
     /// What the answer will say, for a check before it is stored.
-    pub async fn room_answer_text(&self, question: &str, answers: &[Vec<usize>]) -> Result<String> {
+    pub async fn room_answer_text(
+        &self,
+        question: &str,
+        answers: &[Vec<usize>],
+        own: &[Option<String>],
+    ) -> Result<String> {
         let asked = self.room_questions(question).await?;
-        chosen(&asked.context("Question not found")?.items, answers)
+        let items = asked.context("Question not found")?.items;
+        chosen(&items, answers, &written_by_user(items.len(), own)?)
     }
 
     /// Stores the choices together with the message that carries them. The
@@ -298,6 +343,7 @@ impl RuntimeStore {
         &self,
         mut new: NewRoomMessage,
         answers: &[Vec<usize>],
+        own: &[Option<String>],
         now: DateTime<Utc>,
     ) -> Result<(RoomMessage, bool)> {
         let question = new.reply_to.clone().context("Question not found")?;
@@ -305,10 +351,13 @@ impl RuntimeStore {
         let asked = read(&mut tx, &question)
             .await?
             .context("Question not found")?;
-        new.text = chosen(&asked.items, answers)?;
+        let own = written_by_user(asked.items.len(), own)?;
+        new.text = chosen(&asked.items, answers, &own)?;
+        let own = own.iter().any(Option::is_some).then_some(own);
+        let own = own.map(|own| serde_json::to_string(&own)).transpose()?;
         if find(&mut tx, &new.id).await?.is_none() {
-            let closed = sqlx::query("UPDATE roomQuestions SET answers=?,closedAt=? WHERE messageId=? AND closedAt IS NULL")
-                .bind(serde_json::to_string(answers)?).bind(format_timestamp(now)).bind(&question)
+            let closed = sqlx::query("UPDATE roomQuestions SET answers=?,own=?,closedAt=? WHERE messageId=? AND closedAt IS NULL")
+                .bind(serde_json::to_string(answers)?).bind(own).bind(format_timestamp(now)).bind(&question)
                 .execute(&mut *tx).await?;
             if closed.rows_affected() != 1 {
                 bail!("The question is no longer open");

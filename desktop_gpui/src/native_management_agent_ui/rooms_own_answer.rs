@@ -1,0 +1,168 @@
+//! The last choice of every question in the group chat, where the user writes
+//! an own answer. The app adds it, so an Agent does not have to offer it.
+use super::rooms_close_question::asks_to_close;
+use super::rooms_question_view::choice_mark;
+use super::*;
+use alera_gpui_desktop::management_rooms::{RoomMessage, RoomQuestions};
+use std::collections::BTreeSet;
+
+const MAX_CHARS: usize = 1000;
+pub(super) const NOT_WRITTEN: &str = "Other is chosen, but nothing is written yet";
+
+pub(super) struct OwnAnswer {
+    chosen: bool,
+    /// Keeps its words when another choice is tried in between.
+    pub(super) field: Entity<QuickOpenInput>,
+}
+
+pub(super) fn fits(text: &str) -> bool {
+    !text.is_empty() && text.chars().count() <= MAX_CHARS
+}
+
+pub(super) fn is_answered(
+    chosen: &[BTreeSet<usize>],
+    own: &[Option<String>],
+    at: usize,
+) -> bool {
+    match own.get(at).and_then(Option::as_ref) {
+        Some(text) => fits(text),
+        None => chosen.get(at).is_some_and(|marked| !marked.is_empty()),
+    }
+}
+
+pub(super) fn all_answered(chosen: &[BTreeSet<usize>], own: &[Option<String>]) -> bool {
+    (0..chosen.len()).all(|at| is_answered(chosen, own, at))
+}
+
+impl NativeManagementPanel {
+    /// The Host only knows the choices of its own questions.
+    fn takes_own_answer(&self, asked: &RoomQuestions, at: usize) -> bool {
+        let item = asked.items.get(at);
+        self.room_can("ownAnswers") && item.is_some_and(|item| !asks_to_close(&item.question))
+    }
+
+    /// What is written for each question, blank while it is not, and None when
+    /// only choices answer it.
+    pub(super) fn own_answers(
+        &self,
+        message: &str,
+        asked: &RoomQuestions,
+        cx: &gpui::App,
+    ) -> Vec<Option<String>> {
+        if !asked.open {
+            let none = || vec![None; asked.items.len()];
+            return asked.own.clone().unwrap_or_else(none);
+        }
+        let written = |at| {
+            let own = self.rooms.own_answers.get(&(message.to_owned(), at))?;
+            (own.chosen && self.takes_own_answer(asked, at))
+                .then(|| own.field.read(cx).query().trim().to_owned())
+        };
+        (0..asked.items.len()).map(written).collect()
+    }
+
+    pub(super) fn leave_own_answer(&mut self, message: &str, at: usize) {
+        self.resize_entry(message);
+        if let Some(own) = self.rooms.own_answers.get_mut(&(message.to_owned(), at)) {
+            own.chosen = false;
+        }
+    }
+
+    pub(super) fn choose_own_answer(
+        &mut self,
+        message: &str,
+        at: usize,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let asked = self.rooms.page.message(message);
+        let Some(asked) = asked.and_then(|message| message.question.as_ref()) else {
+            return;
+        };
+        if !asked.open || self.rooms.busy || !self.takes_own_answer(asked, at) {
+            return;
+        }
+        let multiple = asked.items[at].multiple;
+        let mut chosen = self.room_choices(message, asked);
+        if !multiple {
+            chosen[at].clear();
+        }
+        self.rooms.choices.insert(message.to_owned(), chosen);
+        self.resize_entry(message);
+        let key = (message.to_owned(), at);
+        if !self.rooms.own_answers.contains_key(&key) {
+            let hint = self.t("Your Own Answer");
+            let field = cx.new(|cx| QuickOpenInput::automation_input(hint, true, cx));
+            cx.observe(&field, |_, _, cx| cx.notify()).detach();
+            let own = OwnAnswer { chosen: false, field };
+            self.rooms.own_answers.insert(key.clone(), own);
+        }
+        if let Some(own) = self.rooms.own_answers.get_mut(&key) {
+            own.chosen = !multiple || !own.chosen;
+            if own.chosen {
+                let field = own.field.clone();
+                field.update(cx, |field, cx| field.focus_native_form(window, cx));
+            }
+        }
+        cx.notify();
+    }
+
+    pub(super) fn own_answer(
+        &self,
+        message: &RoomMessage,
+        asked: &RoomQuestions,
+        at: usize,
+        own: Option<&Option<String>>,
+        cx: &mut Context<Self>,
+    ) -> Option<gpui::Div> {
+        let text = own.and_then(Option::as_ref);
+        if !(text.is_some() || asked.open && self.takes_own_answer(asked, at)) {
+            return None;
+        }
+        let id = message.id.clone();
+        let muted = || div().text_xs().text_color(rgb(MUTED));
+        let sent = text.filter(|_| !asked.open).cloned();
+        let row = div()
+            .id(gpui::SharedString::from(format!("room-other-{id}-{at}")))
+            .flex()
+            .items_start()
+            .gap_2()
+            .px_2()
+            .py_1()
+            .rounded_md()
+            .when(text.is_some(), |row| row.bg(rgb(ELEVATED)))
+            .child(choice_mark(text.is_some(), asked.items[at].multiple))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .child(self.t("Other"))
+                    .children(sent.map(|sent| muted().child(sent))),
+            )
+            .when(asked.open, |row| {
+                row.cursor_pointer()
+                    .hover(|style| style.bg(rgb(ELEVATED)))
+                    .on_click(cx.listener(move |panel, _, window, cx| {
+                        panel.choose_own_answer(&id, at, window, cx)
+                    }))
+            });
+        let field = self.rooms.own_answers.get(&(message.id.clone(), at));
+        let field = field.filter(|_| asked.open).zip(text).map(|(own, text)| {
+            // Always one line, so the card keeps its height while one writes.
+            let hint = match (text.is_empty(), fits(text)) {
+                (true, _) => self.t("Write your answer to go on."),
+                (_, false) => self.t("Up to 1,000 characters."),
+                _ => String::new(),
+            };
+            div()
+                .pl(px(30.))
+                .pr_2()
+                .flex()
+                .flex_col()
+                .gap_1()
+                .child(own.field.clone())
+                .child(muted().h(px(16.)).text_color(rgb(AGENT_WAITING)).child(hint))
+        });
+        Some(div().flex().flex_col().gap_1().child(row).children(field))
+    }
+}

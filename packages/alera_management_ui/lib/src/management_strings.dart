@@ -2225,6 +2225,19 @@ const managementStrings = <String, List<String>>{
   'Review': ['確認', '确认', '確認'],
   'Question {number}': ['第 {number} 題', '第 {number} 题', '質問 {number}'],
   'Not answered yet': ['尚未回答', '尚未回答', '未回答'],
+  'Other': ['其他', '其他', 'その他'],
+  'Your Own Answer': ['你的答案', '你的答案', '自分の回答'],
+  'Write your answer to go on.': [
+    '請先輸入你的答案，才能繼續。',
+    '请先输入你的答案，才能继续。',
+    '続けるには回答を入力してください。',
+  ],
+  'Other is chosen, but nothing is written yet': [
+    '已選「其他」，但還沒輸入內容',
+    '已选“其他”，但还没输入内容',
+    '「その他」を選びましたが、まだ入力がありません',
+  ],
+  'Up to 1,000 characters.': ['最多 1,000 個字。', '最多 1,000 个字。', '1,000 文字までです。'],
   'Check your answers before you send them.': [
     '送出前請確認你的答案。',
     '发送前请确认你的答案。',

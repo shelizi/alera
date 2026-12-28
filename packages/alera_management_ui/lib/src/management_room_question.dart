@@ -1,5 +1,6 @@
 import 'package:alera_management/alera_management.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import 'management_close_question.dart';
 import 'management_colors.dart';
@@ -9,13 +10,14 @@ import 'management_transcript_line.dart';
 
 /// Questions with choices in the group chat. Several are shown one at a time,
 /// and all answers once more before they are sent, so the card stays short.
-/// [onAnswer] gets the chosen positions of each question and is null when it
-/// cannot be answered here.
+/// [onAnswer] gets the chosen positions of each question with what the user
+/// wrote for it, and is null when it cannot be answered here.
 class ManagementRoomQuestionCard extends StatefulWidget {
   const ManagementRoomQuestionCard({
     super.key,
     required this.asked,
     required this.choices,
+    this.ownAnswers = false,
     this.onAnswer,
     this.touch = false,
   });
@@ -24,7 +26,11 @@ class ManagementRoomQuestionCard extends StatefulWidget {
   /// Lives longer than this card, which goes away when it is scrolled out of
   /// view or another chat is shown.
   final ManagementRoomChoices choices;
-  final Future<bool> Function(List<List<int>> choices)? onAnswer;
+
+  /// Whether the Host takes an answer in own words.
+  final bool ownAnswers;
+  final Future<bool> Function(List<List<int>> choices, List<String?> own)?
+  onAnswer;
   final bool touch;
 
   @override
@@ -36,10 +42,37 @@ class _ManagementRoomQuestionCardState
     extends State<ManagementRoomQuestionCard> {
   bool _sending = false;
 
+  final _writing = FocusNode();
+
+  @override
+  void dispose() {
+    _writing.dispose();
+    super.dispose();
+  }
+
   List<Set<int>> get _chosen => widget.choices.chosen;
   int get _page => widget.choices.page;
   int get _count => widget.asked.items.length;
-  bool get _complete => _chosen.every((marked) => marked.isNotEmpty);
+  bool get _complete =>
+      Iterable<int>.generate(_count).every((at) => _isAnswered(at));
+
+  /// The Host only knows the choices of its own questions.
+  bool _takesOwn(int at) =>
+      widget.ownAnswers &&
+      !managementAsksToClose(widget.asked.items[at].question);
+
+  /// What is written for a question, blank while it is not, or null when only
+  /// choices answer it.
+  String? _own(int at) => widget.asked.open
+      ? _takesOwn(at) && widget.choices.other[at]
+            ? widget.choices.own[at].trim()
+            : null
+      : widget.asked.own?[at];
+
+  bool _isAnswered(int at) => switch (_own(at)) {
+    final own? => own.isNotEmpty,
+    null => _chosen[at].isNotEmpty,
+  };
 
   void _show(int page) => setState(() => widget.choices.page = page);
 
@@ -49,16 +82,34 @@ class _ManagementRoomQuestionCardState
       marked
         ..clear()
         ..add(option);
+      widget.choices.other[question] = false;
     } else if (!marked.remove(option)) {
       marked.add(option);
     }
   });
 
+  void _chooseOther(int question) => setState(() {
+    final choices = widget.choices;
+    if (widget.asked.items[question].multiple) {
+      choices.other[question] = !choices.other[question];
+    } else {
+      _chosen[question].clear();
+      choices.other[question] = true;
+    }
+    if (choices.other[question]) {
+      // The composer has the keyboard, so the field has to take it.
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _writing.requestFocus();
+      });
+    }
+  });
+
   Future<void> _send() async {
     setState(() => _sending = true);
-    await widget.onAnswer!([
-      for (final marked in _chosen) marked.toList()..sort(),
-    ]);
+    await widget.onAnswer!(
+      [for (final marked in _chosen) marked.toList()..sort()],
+      [for (var at = 0; at < _count; at++) _own(at)],
+    );
     if (mounted) setState(() => _sending = false);
   }
 
@@ -82,7 +133,7 @@ class _ManagementRoomQuestionCardState
             icon: Icons.arrow_forward,
             color: ManagementColors.mine,
             touch: widget.touch,
-            onPressed: open && _chosen[_page].isNotEmpty
+            onPressed: open && _isAnswered(_page)
                 ? () => _show(_page + 1)
                 : null,
           )
@@ -153,6 +204,57 @@ class _ManagementRoomQuestionCardState
       const SizedBox(height: 4),
       for (final (option, choice) in item.options.indexed)
         _option(context, at, option, choice, muted, open),
+      if (widget.asked.open ? _takesOwn(at) : _own(at) != null)
+        ..._other(context, at, muted, open),
+    ];
+  }
+
+  /// The last choice of every question, below which the user writes.
+  List<Widget> _other(
+    BuildContext context,
+    int at,
+    TextStyle? muted,
+    bool open,
+  ) {
+    final own = _own(at);
+    return [
+      _choice(
+        context,
+        key: ValueKey('management-room-other-$at'),
+        multiple: widget.asked.items[at].multiple,
+        marked: own != null,
+        label: managementText(context, 'Other'),
+        description: widget.asked.open ? '' : own ?? '',
+        muted: muted,
+        onTap: open ? () => _chooseOther(at) : null,
+      ),
+      if (widget.asked.open && own != null)
+        Padding(
+          padding: const EdgeInsets.fromLTRB(34, 2, 8, 4),
+          child: TextFormField(
+            key: ValueKey('management-room-own-$at'),
+            initialValue: widget.choices.own[at],
+            enabled: open,
+            focusNode: _writing,
+            minLines: 1,
+            maxLines: 5,
+            inputFormatters: [LengthLimitingTextInputFormatter(1000)],
+            // Room for the button below, so a keyboard covers neither.
+            scrollPadding: const EdgeInsets.fromLTRB(20, 20, 20, 72),
+            style: managementBody(context),
+            decoration: InputDecoration(
+              isDense: true,
+              border: const OutlineInputBorder(),
+              hintText: managementText(context, 'Your Own Answer'),
+              helperText: own.isEmpty
+                  ? managementText(context, 'Write your answer to go on.')
+                  : null,
+              helperStyle: muted?.copyWith(color: ManagementColors.waiting),
+              helperMaxLines: 2,
+            ),
+            onChanged: (text) => setState(() => widget.choices.own[at] = text),
+          ),
+        ),
     ];
   }
 
@@ -162,7 +264,7 @@ class _ManagementRoomQuestionCardState
     final colors = theme.colorScheme;
     Widget tab(int page) {
       final shown = page == _page;
-      final answered = page < _count ? _chosen[page].isNotEmpty : _complete;
+      final answered = page < _count ? _isAnswered(page) : _complete;
       final tint = answered
           ? ManagementColors.done
           : shown
@@ -221,6 +323,8 @@ class _ManagementRoomQuestionCardState
     final asked = widget.asked;
     final item = asked.items[at];
     final marked = (asked.answers?[at] ?? _chosen[at]).toList()..sort();
+    final own = _own(at);
+    final missing = own != null && own.isEmpty;
     return InkWell(
       key: ValueKey('management-room-answer-$at'),
       onTap: asked.open && !_sending ? () => _show(at) : null,
@@ -231,19 +335,22 @@ class _ManagementRoomQuestionCardState
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(item.question, style: muted),
-            if (marked.isNotEmpty)
+            if (!missing && (marked.isNotEmpty || own != null))
               Text(
                 [
                   for (final option in marked)
                     if (option < item.options.length)
                       item.options[option].label,
+                  if (own != null) '${managementText(context, 'Other')}: $own',
                 ].join(', '),
                 style: managementBody(context)
                     .copyWith(fontWeight: FontWeight.w600),
               )
             else if (asked.open)
               ManagementText(
-                'Not answered yet',
+                missing
+                    ? 'Other is chosen, but nothing is written yet'
+                    : 'Not answered yet',
                 style: managementBody(context)
                     .copyWith(color: ManagementColors.waiting),
               ),
@@ -261,7 +368,6 @@ class _ManagementRoomQuestionCardState
     TextStyle? muted,
     bool open,
   ) {
-    final colors = Theme.of(context).colorScheme;
     final item = widget.asked.items[question];
     // Only the Host writes these. Words of an Agent stay as they are.
     final closes = managementAsksToClose(item.question);
@@ -269,12 +375,35 @@ class _ManagementRoomQuestionCardState
     final marked =
         widget.asked.answers?[question].contains(option) ??
         widget.asked.open && _chosen[question].contains(option);
+    return _choice(
+      context,
+      key: ValueKey('management-room-choice-$question-$option'),
+      multiple: item.multiple,
+      marked: marked,
+      label: shown(choice.label),
+      description: shown(choice.description),
+      muted: muted,
+      onTap: open ? () => _choose(question, option) : null,
+    );
+  }
+
+  Widget _choice(
+    BuildContext context, {
+    required Key key,
+    required bool multiple,
+    required bool marked,
+    required String label,
+    required String description,
+    required TextStyle? muted,
+    required VoidCallback? onTap,
+  }) {
+    final colors = Theme.of(context).colorScheme;
     return Semantics(
       checked: marked,
-      inMutuallyExclusiveGroup: !item.multiple,
+      inMutuallyExclusiveGroup: !multiple,
       child: InkWell(
-        key: ValueKey('management-room-choice-$question-$option'),
-        onTap: open ? () => _choose(question, option) : null,
+        key: key,
+        onTap: onTap,
         borderRadius: BorderRadius.circular(6),
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
@@ -282,7 +411,7 @@ class _ManagementRoomQuestionCardState
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Icon(
-                item.multiple
+                multiple
                     ? (marked ? Icons.check_box : Icons.check_box_outline_blank)
                     : (marked
                           ? Icons.radio_button_checked
@@ -295,9 +424,8 @@ class _ManagementRoomQuestionCardState
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(shown(choice.label), style: managementBody(context)),
-                    if (choice.description.isNotEmpty)
-                      Text(shown(choice.description), style: muted),
+                    Text(label, style: managementBody(context)),
+                    if (description.isNotEmpty) Text(description, style: muted),
                   ],
                 ),
               ),

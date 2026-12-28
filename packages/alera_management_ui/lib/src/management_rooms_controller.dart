@@ -1008,16 +1008,20 @@ class ManagementRoomsController extends ChangeNotifier {
     () => client.sendRoomMessageNow(message.id),
     'The worker could not be interrupted. Its state may have changed.',
   );
-  Future<bool> answer(ManagementRoomMessage message, List<List<int>> choices) =>
-      _act(
-        () => client.answerRoomQuestion(
-          id: const Uuid().v4(),
-          questionId: message.id,
-          choices: choices,
-        ),
-        'The answer could not be sent. The question may be closed.',
-        reasons: true,
-      );
+  Future<bool> answer(
+    ManagementRoomMessage message,
+    List<List<int>> choices, [
+    List<String?> own = const [],
+  ]) => _act(
+    () => client.answerRoomQuestion(
+      id: const Uuid().v4(),
+      questionId: message.id,
+      choices: choices,
+      own: own,
+    ),
+    'The answer could not be sent. The question may be closed.',
+    reasons: true,
+  );
   Future<bool> retry(ManagementRoomMessage message) async {
     for (final outgoing in _outgoing) {
       if (outgoing.id != message.id) continue;

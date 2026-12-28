@@ -309,6 +309,8 @@ pub struct RoomQuestions {
     pub items: Vec<RoomQuestion>,
     /// The chosen positions of each question.
     pub answers: Option<Vec<BTreeSet<usize>>>,
+    /// What the user wrote for each question.
+    pub own: Option<Vec<Option<String>>>,
     pub open: bool,
 }
 
@@ -330,6 +332,7 @@ impl RoomQuestions {
         Some(Self {
             items: items.collect::<Option<_>>()?,
             answers: serde_json::from_value(value["answers"].clone()).ok()?,
+            own: serde_json::from_value(value["own"].clone()).ok()?,
             open: value["open"] == true,
         })
     }

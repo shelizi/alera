@@ -135,7 +135,7 @@ fn validate(value: &Value) -> Result<(u64, &str, &Value)> {
             false,
             false,
         ),
-        "answerRoomQuestion" => (&["messageId", "questionId", "choices"], false, false),
+        "answerRoomQuestion" => (&["messageId", "questionId", "choices", "own"], false, false),
         "startRoomWorker" => (
             &["messageId", "projectId", "workspaceId", "profileId", "text", "attachments"],
             false,

@@ -66,7 +66,7 @@ pub(super) fn mobile_fields(method: &str) -> Option<(&'static [&'static str], bo
             false,
             false,
         ),
-        "answerRoomQuestion" => (&["messageId", "questionId", "choices"], false, false),
+        "answerRoomQuestion" => (&["messageId", "questionId", "choices", "own"], false, false),
         "startRoomWorker" => (
             &["messageId", "projectId", "workspaceId", "profileId", "text", "attachments"],
             false,

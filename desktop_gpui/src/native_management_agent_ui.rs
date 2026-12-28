@@ -92,9 +92,12 @@ mod rooms_lead_model;
 #[cfg(all(test, windows, feature = "kit-interaction-smoke"))]
 mod rooms_agents_smoke;
 #[cfg(all(test, windows, feature = "kit-interaction-smoke"))]
+mod rooms_own_answer_smoke;
+#[cfg(all(test, windows, feature = "kit-interaction-smoke"))]
 mod rooms_lead_smoke;
 mod rooms_outgoing;
 mod rooms_close_question;
+mod rooms_own_answer;
 mod rooms_question_view;
 mod effort_slider;
 mod rooms_reading;
