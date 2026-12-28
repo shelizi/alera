@@ -1,7 +1,7 @@
 use super::bot_worker_dispatch_tests::Fixture;
 use super::bot_worker_tracking_tests::{hook, working};
 use super::room_delivery_tests::{
-    add_phone, answer, from_phone, let_phone, page, post, prompts, room, state,
+    add_phone, from_phone, let_phone, page, post, prompts, room, state,
 };
 use crate::management_bot_instructions::conversation_folder;
 use alera_core::runtime::{ManagementMobileAccess, RoomDelivery};
@@ -53,16 +53,14 @@ async fn a_bot_gets_files_like_in_its_own_chat_and_in_a_turn_of_their_own() {
     let third = post(&mut fixture, "Go on", json!({"target":bot}))
         .await
         .unwrap();
-    // The running turn takes only words, and the order stays.
-    for waiting in [&second, &third] {
-        assert_eq!(state(&fixture, waiting).await, Some(RoomDelivery::Queued));
+    // The program takes both at once, and in this order.
+    for waiting in [&first, &second, &third] {
+        assert_eq!(state(&fixture, waiting).await, Some(RoomDelivery::Answering));
     }
-    answer(&mut fixture, 1, Some("room"), "Begun.").await;
-    assert_eq!(state(&fixture, &first).await, Some(RoomDelivery::Answered));
-    assert_eq!(
-        state(&fixture, &second).await,
-        Some(RoomDelivery::Answering)
-    );
+    fixture
+        .actor
+        .management_agent
+        .test_join(&fixture.generation);
     let sent = prompts(&fixture);
     let last = sent.last().unwrap();
     assert_eq!(last["message"], second["id"]);

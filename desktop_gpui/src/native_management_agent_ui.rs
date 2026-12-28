@@ -310,6 +310,8 @@ pub(super) struct NativeManagementPanel {
     missing_adapters: Vec<alera_gpui_desktop::management_bot_chats::MissingAdapter>,
     copied_adapter: Option<String>,
     rename: Option<Value>,
+    /// A message for a working Agent is on its way to the Host.
+    handing_over: bool,
     error: Option<String>,
     sync_warning: Option<&'static str>,
     last_sync_failure: Option<Instant>,
@@ -596,6 +598,7 @@ impl NativeManagementPanel {
             missing_adapters: Vec::new(),
             copied_adapter: None,
             rename: None,
+            handing_over: false,
             error: None,
             sync_warning: None,
             last_sync_failure: None,

@@ -60,6 +60,8 @@ struct SavedState {
     generation: String,
     cancelling: bool,
     config_options: Vec<ManagementConfigOption>,
+    #[serde(default)]
+    signed_out: bool,
     config_change_pending: bool,
     config_change_error: Option<String>,
     load_session: bool,
@@ -92,6 +94,7 @@ impl State {
         let Self {
             generation,
             management_session_id: _,
+            native_problem: _,
             saved_cursor,
             history_error: _,
             native_bound: _,
@@ -100,6 +103,7 @@ impl State {
             phase,
             native_session_id: _,
             config_options,
+            signed_out,
             config_change_pending,
             config_change_error,
             load_session,
@@ -138,6 +142,7 @@ impl State {
             generation: generation.clone(),
             cancelling: *phase == Phase::Cancelling,
             config_options: config_options.clone(),
+            signed_out: *signed_out,
             config_change_pending: *config_change_pending,
             config_change_error: config_change_error.as_deref().map(str::to_owned),
             load_session: *load_session,
@@ -183,6 +188,7 @@ impl State {
         s.native_session_id = record.native_session_id.clone();
         s.stage = "conversation";
         s.config_options = saved.config_options;
+        s.signed_out = saved.signed_out;
         s.config_change_error = saved.config_change_error.map(Into::into);
         if saved.config_change_pending {
             s.config_change_error = Some("Configuration change outcome is unknown.".into());
@@ -379,6 +385,7 @@ impl Survivor {
         let read = s.events.iter().map(|event| &event.value["message"]);
         let messages = read.filter_map(Value::as_str).map(str::to_owned);
         let waiting = s.waiting.iter().map(|waiting| waiting.message.clone());
+        let waiting = waiting.filter(|message| !message.is_empty());
         let turn = s.turn.clone().zip(s.turn_started).zip(s.reads.clone());
         Heard {
             messages: messages.chain(waiting).chain(s.answers.clone()).collect(),

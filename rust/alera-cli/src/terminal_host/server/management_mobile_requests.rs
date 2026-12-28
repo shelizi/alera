@@ -170,7 +170,7 @@ pub(super) fn mobile_fields(method: &str) -> Option<(&'static [&'static str], bo
             true,
         ),
         "prompt" => (
-            &["managementSessionId", "generation", "text", "attachments"],
+            &["managementSessionId", "generation", "text", "attachments", "meanwhile"],
             true,
             true,
         ),

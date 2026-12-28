@@ -369,6 +369,12 @@ impl ServerActor {
                     true => required(payload, "text")?,
                     false => payload["text"].as_str().unwrap_or_default(),
                 };
+                if payload["meanwhile"] == true {
+                    return self
+                        .management_agent
+                        .tell_meanwhile(required(payload, "generation")?, text.to_owned(), attached)
+                        .map_err(|error| HostError::state(error.to_string()));
+                }
                 self.management_agent.prompt_with(
                     required(payload, "generation")?,
                     text.to_owned(),

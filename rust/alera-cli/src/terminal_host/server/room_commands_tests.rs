@@ -24,22 +24,31 @@ async fn a_command_arrives_as_written_in_a_turn_of_its_own() {
         .await
         .unwrap();
     let after = post(&mut fixture, "And now?", bot.clone()).await.unwrap();
-    // Neither joins the running turn, and the order stays.
-    for waiting in [&command, &after] {
-        assert_eq!(state(&fixture, waiting).await, Some(RoomDelivery::Queued));
-    }
+    // Only the command waits. Words join the running turn at once.
+    assert_eq!(state(&fixture, &command).await, Some(RoomDelivery::Queued));
+    assert_eq!(state(&fixture, &after).await, Some(RoomDelivery::Answering));
+    fixture
+        .actor
+        .management_agent
+        .test_join(&fixture.generation);
     answer(&mut fixture, 1, Some("room"), "Begun.").await;
     assert_eq!(state(&fixture, &first).await, Some(RoomDelivery::Answered));
     let sent = prompts(&fixture);
-    assert_eq!(sent.len(), 2);
-    assert_eq!(sent[1]["text"], "/compact keep the plan");
-    assert_eq!(sent[1]["message"], command["id"]);
+    assert_eq!(sent.len(), 3);
+    assert_eq!(sent[2]["text"], "/compact keep the plan");
+    assert_eq!(sent[2]["message"], command["id"]);
+    let joined = after;
     // Nothing joins the turn of the command either.
-    fixture.actor.handle_room_tick(Utc::now()).await;
+    let after = post(&mut fixture, "What is left?", bot.clone())
+        .await
+        .unwrap();
     assert_eq!(state(&fixture, &after).await, Some(RoomDelivery::Queued));
 
     // It says nothing, and still shows that it ran.
     let history = [
+        json!({"kind":"userPrompt","text":"And now?","origin":"room","message":joined["id"]}),
+        json!({"update":{"sessionUpdate":"agent_message_chunk","content":{"text":"Nearly done."}}}),
+        json!({"kind":"promptFinished","stopReason":"end_turn"}),
         json!({"kind":"userPrompt","text":"/compact keep the plan","origin":"room","message":command["id"]}),
         json!({"kind":"promptFinished","stopReason":"end_turn"}),
     ];

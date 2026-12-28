@@ -27,6 +27,7 @@ const WATCH_EVERY: Duration = Duration::from_secs(1);
 const LOOK_AGAIN_AFTER: Duration = Duration::from_secs(30);
 const THREAD: usize = 6;
 const NEEDS_YOU: &str = "The Bot waits for your answer in its chat.";
+const OWN_TURN: &str = "A command runs on its own, so it is sent when the turn is done.";
 const BUSY_WORKER: &str = "Waits until the worker is free.";
 pub(super) const OPENING_WORKER: &str = "Waits until the reopened Agent says that it is ready.";
 pub(super) const PHONE_WRITES: &str = "Not sent yet: a phone uses this Terminal and has text there that was not sent. The message goes out when that text is sent or the phone leaves the Terminal.";
@@ -156,11 +157,16 @@ impl ServerActor {
                 // and decides itself what to do with them.
                 if !busy.contains(&target.id) {
                     let working = self.working_room_bot(&target.id).await?;
-                    let working = match working {
-                        Some((chat, _)) if self.needs_own_turn(&message, &chat).await? => None,
-                        working => working,
-                    };
                     if let Some((chat, generation)) = working {
+                        // It must not hold up what can be sent now.
+                        match self.meaning_of(&message, &chat) {
+                            Meaning::Words => {}
+                            Meaning::Unknown => continue,
+                            Meaning::Command => {
+                                self.explain_room_message(&message, OWN_TURN).await?;
+                                continue;
+                            }
+                        }
                         self.send_to_room_bot(&message, &chat, &generation).await?;
                         let now = store.room_message(&message.id).await?;
                         if now.is_some_and(|m| m.delivery == Some(RoomDelivery::Queued)) {
@@ -170,6 +176,7 @@ impl ServerActor {
                     }
                 }
                 if answering.contains(&target.id) {
+                    self.explain_wait(&message, &target.id).await?;
                     busy.insert(target.id);
                     continue;
                 }

@@ -38,6 +38,36 @@ class ManagementTray extends StatelessWidget {
   }
 }
 
+/// What the Agent has and did not read yet. It cannot be taken back.
+class ManagementUnreadMessages extends StatelessWidget {
+  const ManagementUnreadMessages({super.key, required this.texts});
+  final List<String> texts;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final muted = theme.textTheme.bodySmall?.copyWith(
+      color: theme.colorScheme.onSurfaceVariant,
+    );
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(10, 6, 10, 6),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          ManagementText('Given to the Agent, Not Read Yet', style: muted),
+          for (final text in texts)
+            Text(
+              text.trim(),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: theme.textTheme.bodySmall,
+            ),
+        ],
+      ),
+    );
+  }
+}
+
 /// A line around the top and the sides only.
 class _TrayFrame extends Decoration {
   const _TrayFrame(this.color);

@@ -833,6 +833,15 @@ class ManagementPromptQueue {
 
   List<ManagementDraftMessage> get items => List.unmodifiable(_items);
   bool get isEmpty => _items.isEmpty;
+
+  /// What a working Agent can get right now. A command has to wait, because
+  /// among other messages the Agent would not see that it is one.
+  ManagementDraftMessage? takeForNow() {
+    if (paused || interrupting) return null;
+    final at = _items.indexWhere((item) => !item.text.startsWith('/'));
+    return at < 0 ? null : removeAt(at);
+  }
+
   bool get isFull => _items.length >= limit;
 
   void add(ManagementDraftMessage message) {
@@ -842,9 +851,9 @@ class ManagementPromptQueue {
   void moveToFront(int index) => _items.insert(0, _items.removeAt(index));
 
   /// Puts a message that could not be sent back where it came from.
-  void restore(ManagementDraftMessage message) {
+  void restore(ManagementDraftMessage message, {bool pause = true}) {
     _items.insert(0, message);
-    paused = true;
+    paused = pause;
     interrupting = false;
   }
 

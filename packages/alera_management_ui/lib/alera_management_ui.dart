@@ -2173,6 +2173,7 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
       _submitMessage(id, message);
     } else {
       setState(() => queue.add(message));
+      unawaited(_handOver(id));
     }
   }
 
@@ -2226,8 +2227,49 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
     return true;
   }
 
+  bool _handingOver = false;
+
+  /// Gives a working Agent what waits here, when it takes that. It decides
+  /// itself when it reads a message.
+  Future<void> _handOver(String id) async {
+    if (_handingOver) return;
+    _handingOver = true;
+    final epoch = _selectionEpoch;
+    final queue = _memory.queue(id);
+    try {
+      while (_isCurrent(id, epoch) &&
+          _canControl &&
+          _phase == 'running' &&
+          _status['takesMore'] == true) {
+        final scope = _scope;
+        final message = scope == null ? null : queue.takeForNow();
+        if (message == null) return;
+        try {
+          final files = [
+            for (final file in message.attachments)
+              file.ready
+                  ? file
+                  : await widget.client.upload(id, const Uuid().v4(), file),
+          ];
+          await widget.client.promptMeanwhile(scope!, message.text, files);
+          _listDirty = true;
+        } catch (error) {
+          // Without an answer it may have arrived, so nobody sends it again
+          // but the user.
+          queue.restore(message, pause: managementHostReason(error) == null);
+          return;
+        } finally {
+          if (mounted) setState(() {});
+        }
+      }
+    } finally {
+      _handingOver = false;
+    }
+  }
+
   void _sendNextQueued(String id) {
     final queue = _memory.queue(id);
+    unawaited(_handOver(id));
     if (_editing != null) return;
     if (queue.isEmpty || queue.paused || _memory.outgoing(id) != null) return;
     if (_phase == 'failed' || _phase == 'stopped') {
@@ -4408,6 +4450,13 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
           tasks: tasks,
           open: _tasksOpen,
           onToggle: () => setState(() => _tasksOpen = !_tasksOpen),
+        ),
+      if (_status['unread'] case final List<Object?> unread
+          when unread.isNotEmpty)
+        ManagementUnreadMessages(
+          texts: [
+            for (final item in unread) '${managementJson(item)['text'] ?? ''}',
+          ],
         ),
       if (!_memory.queue(id).isEmpty)
         ListenableBuilder(

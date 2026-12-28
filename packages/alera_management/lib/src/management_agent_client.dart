@@ -209,9 +209,25 @@ class ManagementAgentClient {
     ManagementScope scope,
     String text, [
     List<ManagementAttachment> attachments = const [],
-  ]) => request('prompt', {
+  ]) => _prompt(scope, text, attachments);
+
+  /// The same while the Agent works, which reads it when it wants to. Only
+  /// where the status says `takesMore`.
+  Future<ManagementJson> promptMeanwhile(
+    ManagementScope scope,
+    String text,
+    List<ManagementAttachment> attachments,
+  ) => _prompt(scope, text, attachments, meanwhile: true);
+
+  Future<ManagementJson> _prompt(
+    ManagementScope scope,
+    String text,
+    List<ManagementAttachment> attachments, {
+    bool meanwhile = false,
+  }) => request('prompt', {
     ...scope.fields,
     'text': text,
+    if (meanwhile) 'meanwhile': true,
     if (attachments.isNotEmpty)
       'attachments': [for (final item in attachments) item.toRequest()],
   });

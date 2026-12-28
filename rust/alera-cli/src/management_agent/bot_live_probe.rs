@@ -10,6 +10,9 @@ fn chosen_adapter(provider: ManagementProvider) -> Option<PathBuf> {
         .map(|_| resolve_preset(provider, None).expect("adapter unavailable"))
 }
 
+/// A red square.
+const RED: &str = "iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAIAAAAlC+aJAAAAS0lEQVR42u3PQQkAAAgAsetfWiP4FgYrsKZeS0BAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEDgsqnc8OJg6Ln3AAAAAElFTkSuQmCC";
+
 struct Reply {
     text: String,
     permissions: Vec<String>,
@@ -169,7 +172,6 @@ async fn installed_agent_uses_bot_memory_and_purpose() {
 #[tokio::test]
 #[ignore = "uses the installed Agent named by ALERA_BOT_PROBE and its account"]
 async fn installed_agent_reads_attachments_and_reports_details() {
-    const RED: &str = "iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAIAAAAlC+aJAAAAS0lEQVR42u3PQQkAAAgAsetfWiP4FgYrsKZeS0BAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEDgsqnc8OJg6Ln3AAAAAElFTkSuQmCC";
     let provider = ManagementProvider::ALL
         .into_iter()
         .find(|p| json!(p) == json!(std::env::var("ALERA_BOT_PROBE").unwrap()))
@@ -256,6 +258,65 @@ async fn installed_agent_reads_attachments_and_reports_details() {
             "calls":calls.len(),"input":detail.as_ref().and_then(|d| d.input.as_ref().map(String::len)),
             "output":detail.as_ref().and_then(|d| d.output.as_ref().map(String::len)),
             "thoughts":thoughts,"afterCancel":next.text})
+    );
+    owner.shutdown().await;
+}
+
+/// Whether a picture and a file reach an Agent in the middle of its turn.
+#[tokio::test]
+#[ignore = "uses the installed Agent named by ALERA_BOT_PROBE and its account"]
+async fn installed_agent_takes_files_while_it_works() {
+    let provider = ManagementProvider::ALL
+        .into_iter()
+        .find(|p| json!(p) == json!(std::env::var("ALERA_BOT_PROBE").unwrap()))
+        .expect("ALERA_BOT_PROBE names an Agent");
+    let root = tempfile::tempdir_in(std::env::var("ALERA_BOT_PROBE_ROOT").unwrap()).unwrap();
+    let folder = dunce::canonicalize(root.path()).unwrap();
+    let id = uuid::Uuid::new_v4().to_string();
+    let picture = uuid::Uuid::new_v4().to_string();
+    attachments::upload(&folder, &id, &picture, "square.png", 0, RED).unwrap();
+    let note = folder.join("note.txt");
+    std::fs::write(&note, "The word is WILLOW.\n").unwrap();
+    let store = RuntimeStore::open(&folder.join("db")).await.unwrap();
+    let record = store
+        .create_management_session(&id, provider, "Join probe", false)
+        .await
+        .unwrap();
+    let mut owner = ManagementAgent::default();
+    owner
+        .start_named(&record, store.clone(), chosen_adapter(provider), folder.clone(), || {})
+        .unwrap();
+    wait_ready(&owner, &id).await;
+    let status = owner.named_status(&id).unwrap();
+    let generation = status["generation"].as_str().unwrap().to_owned();
+    let work = "Run the shell command `ping -n 9 127.0.0.1` in the foreground and wait for it. \
+        Then reply with the word FIRST and answer whatever I sent meanwhile.";
+    owner.prompt(&generation, work.into()).unwrap();
+    tokio::time::sleep(Duration::from_secs(5)).await;
+    let working = owner.takes_more(&id);
+    let files = json!([{"id":picture},{"path":note}]);
+    let files = attachments::resolve(&folder, &id, &files, true).unwrap();
+    let words = "Also tell me the color of the attached picture and the word in the attached note.";
+    owner.tell_meanwhile(&generation, words.into(), files).unwrap();
+    let permissions = wait_ready(&owner, &id).await;
+    // It may read the message in a turn of its own.
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    wait_ready(&owner, &id).await;
+    let run = owner.exact(&generation).unwrap();
+    let (mut joined, mut said) = (Value::Null, String::new());
+    for event in state(&run.shared).events.iter().map(|event| &event.value) {
+        if event["kind"] == "userPrompt" && event["text"] == words {
+            joined = event.clone();
+        }
+        if event["update"]["sessionUpdate"] == "agent_message_chunk" {
+            said.push_str(event["update"]["content"]["text"].as_str().unwrap_or_default());
+        }
+    }
+    println!(
+        "JOIN_PROBE {}",
+        json!({"provider":provider,"connection":status["connection"],"working":working,
+            "inTheRunningTurn":joined["joined"],"files":joined["attachments"].as_array().map(Vec::len),
+            "permissions":permissions,"said":said})
     );
     owner.shutdown().await;
 }
