@@ -277,3 +277,7 @@
 # English joins its clauses this way; the other languages have a branch of their own.
 "{first} and {second}"
 "{}, and {last}"
+
+# A record the apps compare, and an answer of the Host that is only looked for.
+"Marked as done by the user in Alera."
+"Message not found."
