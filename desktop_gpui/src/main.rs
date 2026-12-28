@@ -76,6 +76,7 @@ mod native_project_sidebar_ui;
 mod native_project_sidebar_modal_ui;
 mod native_sidebar_sleep_ui;
 mod native_worktree_progress_ui;
+mod native_worktree_removal_dialog_ui;
 mod native_sidebar_agent_icons;
 mod native_spinner;
 mod native_sidebar_tab_order_ui;
@@ -1050,7 +1051,6 @@ struct Workbench {
     worktree_create_input: Option<Entity<QuickOpenInput>>,
     worktree_create_root: Option<PathBuf>,
     worktree_create_from_existing: bool,
-    worktree_delete_pending: Option<PathBuf>,
     picking_workspace: bool,
     external_workspace_launch_busy: bool,
     quick_open: Option<Entity<QuickOpenInput>>,
@@ -6362,7 +6362,6 @@ impl Workbench {
         } else {
             self.begin_worktree_for_project(self.model.root().to_path_buf(), cx);
         }
-        self.worktree_delete_pending = None;
         cx.notify();
     }
 
@@ -6837,7 +6836,6 @@ impl Workbench {
         self.worktree_loading = false;
         self.worktree_busy = false;
         self.worktree_create_input = None;
-        self.worktree_delete_pending = None;
         // Terminal preview tabs are local UI state, never PTY owners. Drop
         // them on workspace changes to prevent cross-project output leakage.
         // Existing Host sessions remain alive and under Host ownership.
@@ -16273,7 +16271,6 @@ fn main() {
                             worktree_create_input: None,
                             worktree_create_root: None,
                             worktree_create_from_existing: false,
-                            worktree_delete_pending: None,
                             picking_workspace: false,
                             external_workspace_launch_busy: false,
                             quick_open: None,

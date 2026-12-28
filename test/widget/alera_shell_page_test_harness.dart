@@ -33,9 +33,12 @@ class _ShellTestWorkbenchController(
   final Object? renameProjectFailure,
   final Object? renameWorkspaceFailure,
   final Object? deleteWorkspaceFailure,
+  final WorkspaceBranchNotMergedException? unmergedBranch,
   final Object? removeProjectFailure,
   final Object? closeWorkspaceTabFailure,
 }) extends WorkbenchController {
+  final List<WorkspaceBranchRemoval?> branchRemovals =
+      <WorkspaceBranchRemoval?>[];
   final List<WorkspaceTag> workspaceTags = <WorkspaceTag>[];
   final List<WorkspaceRelation> workspaceRelations = <WorkspaceRelation>[];
   final List<({String workspaceId, Set<String> tagIds})> tagUpdates =
@@ -311,7 +314,14 @@ class _ShellTestWorkbenchController(
     required Workspace workspace,
     String? activeWorkspaceId,
     bool allowExternalWorktreeRemoval = false,
+    WorkspaceBranchRemoval? branchRemoval,
   }) async {
+    branchRemovals.add(branchRemoval);
+    if (unmergedBranch case final unmerged?
+        when branchRemoval != null &&
+            branchRemoval.confirmedUnmergedTip != unmerged.tip) {
+      throw unmerged;
+    }
     if (deleteWorkspaceFailure case final Object failure) {
       throw failure;
     }

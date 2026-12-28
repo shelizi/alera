@@ -331,6 +331,56 @@ async fn an_older_app_can_neither_delete_the_branch_nor_unsaved_work() {
     }
 }
 
+/// The question about unmerged commits comes before anything is touched.
+#[tokio::test]
+async fn an_unmerged_branch_is_deleted_only_after_a_second_confirmation() {
+    assert!(crate::terminal_host::server::mobile_gateway_surface::MOBILE_HELLO_CAPABILITIES
+        .contains(&"workspaceRemovalBranchChoiceV1"));
+    let mut fixture = Fixture::new().await;
+    let checkout = std::path::PathBuf::from(&fixture.workspace.path);
+    let commit = |name: &str| {
+        std::fs::write(checkout.join(name), name).unwrap();
+        for args in [
+            &["add", "."][..],
+            &["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", name][..],
+        ] {
+            let done = alera_core::child_process::windowless_command("git")
+                .arg("-C").arg(&checkout).args(args).status().unwrap();
+            assert!(done.success());
+        }
+    };
+    commit("one");
+    commit("two");
+    let tip = |fixture: &Fixture| {
+        git2::Repository::open(fixture._root.path().join("repo")).unwrap()
+            .find_branch("feature/remove", git2::BranchType::Local).ok()
+            .map(|branch| branch.get().target().unwrap().to_string())
+    };
+    let first = tip(&fixture).unwrap();
+    let ask = |confirmed: Option<&str>| json!({
+        "id": "workspace", "closeSessions": true, "removeBranch": true, "confirmedUnmergedTip": confirmed,
+    });
+
+    let response = fixture.request("workspace.removeManaged", ask(None)).await;
+    assert_eq!(response["ok"], false, "{response}");
+    assert_eq!(response["errorCode"], "workspaceBranchNotMerged");
+    assert_eq!(response["errorDetails"], json!({"branch": "feature/remove", "tip": first, "commits": 2}));
+    // Cancelling here leaves everything as it was.
+    assert!(fixture.actor.sessions["terminal"].running());
+    assert!(checkout.join("two").exists() && tip(&fixture).is_some());
+
+    // A confirmation is only good for the commits that were shown.
+    commit("three");
+    let response = fixture.request("workspace.removeManaged", ask(Some(&first))).await;
+    assert_eq!(response["errorDetails"]["commits"], 3, "{response}");
+    assert!(fixture.actor.sessions["terminal"].running());
+
+    let now = tip(&fixture).unwrap();
+    let response = fixture.request("workspace.removeManaged", ask(Some(&now))).await;
+    assert_eq!(response["ok"], true, "{response}");
+    assert!(!checkout.exists() && tip(&fixture).is_none());
+}
+
 /// `alera workspace remove --delete-branch` keeps doing what it says.
 #[tokio::test]
 async fn an_explicit_cli_request_still_deletes_the_branch() {

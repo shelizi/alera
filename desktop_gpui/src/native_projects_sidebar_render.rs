@@ -142,7 +142,6 @@ impl Workbench {
         let worktree_create_input = self.worktree_create_input.clone();
         let worktree_create_root = self.worktree_create_root.clone();
         let worktree_create_from_existing = self.worktree_create_from_existing;
-        let worktree_delete_pending = self.worktree_delete_pending.clone();
 
         let show_agent_tab_titles = self.settings_extra_values
             .get("agents.showTabTitlesInSidebar")
@@ -608,7 +607,6 @@ impl Workbench {
                                                 let children_collapsed = !sidebar_search_active
                                                     && this.collapsed_worktree_paths.contains(&target);
                                                 let menu_catalog = sidebar_menu_catalog.clone();
-                                                let menu_confirmation = sidebar_pending_action.clone();
                                                 let metadata = workspace_metadata_by_path.get(&target);
                                                 let workspace_drop_id = metadata.map(|workspace| workspace.id.clone());
                                                 let workspace_drag_id = workspace_drop_id.clone().unwrap_or_default();
@@ -740,7 +738,7 @@ impl Workbench {
                                                 ))
                                                 .context_menu(Self::sidebar_workspace_context_menu(
                                                     cx.entity().downgrade(), menu_root, menu_path,
-                                                    metadata.cloned(), menu_catalog, menu_confirmation,
+                                                    metadata.cloned(), menu_catalog,
                                                     is_primary_workspace, active,
                                                 )).into_any_element()
                                             }
@@ -1041,7 +1039,6 @@ impl Workbench {
                         let removing = self.worktree_operation_running(&target);
                         let progress = self.render_worktree_progress(&target, locale);
                         let removable = !entry.is_primary && !entry.locked && !entry.prunable && !is_active;
-                        let is_confirm = worktree_delete_pending.as_deref() == Some(target.as_path());
                         let label = entry.branch.unwrap_or_else(|| {
                             if entry.detached { "Detached HEAD".into() } else { "(unnamed)".into() }
                         });
@@ -1069,11 +1066,11 @@ impl Workbench {
                                     .child(if removable {
                                         native_components::action_button(
                                             ("worktree-remove", index),
-                                            if removing { tr(locale, "Removing...") } else if is_confirm { tr(locale, "Confirm") } else { tr(locale, "Remove") },
-                                            false, is_confirm,
+                                            if removing { tr(locale, "Removing...") } else { tr(locale, "Remove") },
+                                            false, false,
                                         ).loading(removing).disabled(removing || worktree_busy || self.mcp_workspace_create_busy)
-                                            .on_click(cx.listener(move |this, _, _, cx| {
-                                                this.remove_worktree(remove_path.clone(), cx);
+                                            .on_click(cx.listener(move |this, _, window, cx| {
+                                                this.remove_worktree(remove_path.clone(), window, cx);
                                             }))
                                             .into_any_element()
                                     } else {

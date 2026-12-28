@@ -371,7 +371,11 @@ impl Workbench {
                 self.open_sidebar_workspace_sleep(&id, window, cx);
             }
             SidebarModalAction::Workspace(action) => {
-                self.begin_sidebar_workspace_action(action, cx)
+                if matches!(action, SidebarWorkspaceAction::Remove { .. }) {
+                    self.cancel_sidebar_options_dialog(cx);
+                    window.close_dialog(cx);
+                }
+                self.begin_sidebar_workspace_action(action, window, cx)
             }
         }
         cx.notify();
@@ -692,16 +696,10 @@ impl Workbench {
         }
         if path != self.model.root() {
             if path != project_root {
-                let key = native_project_sidebar_ui::remove_confirmation_key(&id, path);
-                let confirmed = self.sidebar_pending_action.as_deref() == Some(key.as_str());
                 rows.push(
                     SidebarModalRow::new(
                         "Danger zone",
-                        if confirmed {
-                            "Confirm Close Sessions & Remove"
-                        } else {
-                            "Remove Worktree (confirm)"
-                        },
+                        "Remove Worktree…",
                         SidebarModalAction::Workspace(SidebarWorkspaceAction::Remove {
                             id,
                             root: project_root.to_path_buf(),

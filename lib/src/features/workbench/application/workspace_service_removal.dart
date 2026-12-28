@@ -6,6 +6,7 @@ extension WorkspaceServiceRemoval on WorkspaceService {
     required Workspace workspace,
     String? activeWorkspaceId,
     bool allowExternalWorktreeRemoval = false,
+    WorkspaceBranchRemoval? branchRemoval,
   }) async {
     if (workspace.isMain) {
       throw WorkspaceException('The main workspace cannot be removed');
@@ -16,6 +17,7 @@ extension WorkspaceServiceRemoval on WorkspaceService {
         workspace: workspace,
         activeWorkspaceId: activeWorkspaceId,
         allowExternalWorktreeRemoval: allowExternalWorktreeRemoval,
+        branchRemoval: branchRemoval,
       );
       return;
     }

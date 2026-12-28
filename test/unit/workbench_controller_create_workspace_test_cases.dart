@@ -398,6 +398,7 @@ class const _ManagedWorkspaceRuntimeWithoutWatcher()
     required Workspace workspace,
     String? activeWorkspaceId,
     bool allowExternalWorktreeRemoval = false,
+    WorkspaceBranchRemoval? branchRemoval,
   }) async {}
 }
 
@@ -445,5 +446,6 @@ class const _ManagedWorkspaceRuntimeWithDeferredSetup(
     required Workspace workspace,
     String? activeWorkspaceId,
     bool allowExternalWorktreeRemoval = false,
+    WorkspaceBranchRemoval? branchRemoval,
   }) async {}
 }

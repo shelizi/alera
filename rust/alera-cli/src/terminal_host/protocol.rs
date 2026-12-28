@@ -281,6 +281,10 @@ pub const RUNTIME_HOST_AGENT_ACTIVITY_CAPABILITY: &str = "agentActivityV1";
 /// keeps the branch, so a client needs no check of its own.
 pub const RUNTIME_HOST_WORKSPACE_REMOVAL_REQUIRES_CLEAN_CAPABILITY: &str =
     "workspaceRemovalRequiresCleanV1";
+/// The host deletes the local branch too when `removeBranch` asks for it, and
+/// refuses with `workspaceBranchNotMerged` until an unmerged one is confirmed.
+pub const RUNTIME_HOST_WORKSPACE_REMOVAL_BRANCH_CHOICE_CAPABILITY: &str =
+    "workspaceRemovalBranchChoiceV1";
 /// A paired phone may read and mark the same list.
 pub const RUNTIME_HOST_MOBILE_AGENT_ACTIVITY_CAPABILITY: &str = "mobileAgentActivityV1";
 pub const RUNTIME_HOST_AGENT_STATUS_CAPABILITY: &str = "runtimeAgentStatusV1";

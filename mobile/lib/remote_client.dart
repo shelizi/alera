@@ -32,6 +32,7 @@ export 'package:alera_mobile/src/features/runtime/domain/mobile_hosted_review.da
 export 'package:alera_mobile/src/features/runtime/domain/mobile_workspace_upload.dart';
 export 'package:alera_mobile/src/features/runtime/domain/project_summary.dart';
 export 'package:alera_mobile/src/features/runtime/domain/runtime_client_surfaces.dart';
+export 'package:alera_mobile/src/features/runtime/domain/workspace_branch_removal.dart';
 export 'package:alera_mobile/src/features/runtime/domain/workspace_creation_result.dart';
 export 'package:alera_mobile/src/features/runtime/domain/workspace_section_summary.dart';
 export 'package:alera_mobile/src/features/runtime/domain/workspace_sidebar_snapshot.dart';

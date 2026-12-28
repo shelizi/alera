@@ -1,3 +1,5 @@
+import 'package:alera_mobile/src/features/runtime/domain/workspace_branch_removal.dart';
+
 import 'dart:async';
 
 import 'package:alera_mobile/src/features/runtime/domain/workspace_section_summary.dart';
@@ -43,6 +45,7 @@ class const WorkspaceListData({
   final bool supportsWorkspaceGitStatus = false,
   final bool supportsWorkspaceArchive = false,
   final bool supportsWorkspaceBranchSwitch = false,
+  final bool supportsBranchRemoval = false,
   required final List<WorkspaceTagSummary> tags,
   required final Map<String, DateTime> activity,
   required final bool confirmWorkspaceRemoval,
@@ -143,6 +146,9 @@ class WorkspaceListController extends _$WorkspaceListController {
           client is MobileWorkspaceBranchSwitchClient &&
           (client as MobileWorkspaceBranchSwitchClient)
               .supportsWorkspaceBranchSwitch,
+      supportsBranchRemoval:
+          client is MobileWorkspaceBranchRemovalClient &&
+          (client as MobileWorkspaceBranchRemovalClient).supportsBranchRemoval,
       supportsWorkspaceArchive:
           client is MobileWorkspaceArchiveClient &&
           (client as MobileWorkspaceArchiveClient).supportsWorkspaceArchive,
@@ -281,9 +287,24 @@ class WorkspaceListController extends _$WorkspaceListController {
     }
   }
 
-  /// Removes the worktree only: its branch and commits stay.
-  Future<void> deleteWorkspace(WorkspaceSummary workspace) async {
+  /// Removes the worktree. Its branch and commits stay without
+  /// [branchRemoval].
+  Future<void> deleteWorkspace(
+    WorkspaceSummary workspace, {
+    WorkspaceBranchRemoval? branchRemoval,
+  }) async {
     final client = await ref.read(workspaceClientProvider(hostId).future);
+    if (branchRemoval != null) {
+      if (client is! MobileWorkspaceBranchRemovalClient ||
+          !(client as MobileWorkspaceBranchRemovalClient)
+              .supportsBranchRemoval) {
+        throw UnsupportedError('Update the Host to delete branches.');
+      }
+      await (client as MobileWorkspaceBranchRemovalClient)
+          .removeManagedWorkspaceAndBranch(workspace.id, branchRemoval);
+      _invalidateIfMounted();
+      return;
+    }
     await client.removeManagedWorkspace(
       workspace.id,
       deleteBranch: false,

@@ -95,9 +95,59 @@ impl WorktreeProgress {
     }
 }
 
+/// The user also wants the local branch of the Worktree deleted.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct BranchRemoval {
+    /// [`UnmergedBranch::tip`], once the user confirmed again.
+    pub confirmed_tip: Option<String>,
+}
+
+/// The Host changed nothing yet and asks for a second confirmation.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct UnmergedBranch {
+    pub branch: String,
+    pub tip: String,
+    /// None when Git cannot tell.
+    pub commits: Option<u64>,
+}
+
+impl UnmergedBranch {
+    /// Reads the refusal that the CLI passes on. None for any other line.
+    pub fn from_refusal(line: &serde_json::Value) -> Option<Self> {
+        if line["code"] != "workspaceBranchNotMerged" {
+            return None;
+        }
+        let details = &line["details"];
+        Some(Self {
+            branch: details["branch"].as_str()?.to_owned(),
+            tip: details["tip"].as_str()?.to_owned(),
+            commits: details["commits"].as_u64(),
+        })
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum RemovalOutcome {
+    Removed,
+    BranchNotMerged(UnmergedBranch),
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_the_refusal_about_the_branch_asks_again() {
+        let mut line = serde_json::json!({"code": "workspaceBranchNotMerged",
+            "details": {"branch": "x", "tip": "a1", "commits": 2}});
+        let known = UnmergedBranch { branch: "x".into(), tip: "a1".into(), commits: Some(2) };
+        assert_eq!(UnmergedBranch::from_refusal(&line), Some(known));
+        line["details"]["commits"] = serde_json::Value::Null;
+        assert_eq!(UnmergedBranch::from_refusal(&line).unwrap().commits, None);
+        line["code"] = "other".into();
+        assert_eq!(UnmergedBranch::from_refusal(&line), None);
+        assert_eq!(UnmergedBranch::from_refusal(&serde_json::json!({"progress": "checking"})), None);
+    }
 
     #[test]
     fn only_a_removal_that_reached_the_folder_is_continued() {

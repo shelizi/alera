@@ -216,6 +216,104 @@ void _registerAleraShellSidebarFeedbackTests() {
     expect(log['stack'], isNotEmpty);
   });
 
+  Future<_ShellPumpHarness> askToRemove(
+    WidgetTester tester, {
+    bool deletesBranches = true,
+    AleraSettings? settings,
+  }) async {
+    final state = _linkedWorkbenchState(linkedExpanded: true);
+    final harness = await _pumpShell(
+      tester,
+      state: state,
+      settings: settings,
+      managedWorkspaceRuntime: _FakeManagedWorkspaceRuntime(
+        deletesBranches: deletesBranches,
+      ),
+      controller: _ShellTestWorkbenchController(
+        state,
+        unmergedBranch: const WorkspaceBranchNotMergedException(
+          branch: 'feature/login',
+          tip: 'a1',
+          commits: 3,
+        ),
+      ),
+    );
+    await tester.tapAt(
+      tester.getCenter(find.text('Feature login').first),
+      buttons: kSecondaryMouseButton,
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Remove'));
+    await tester.pumpAndSettle();
+    return harness;
+  }
+
+  testWidgets('an unmerged branch is only deleted after a second question', (
+    tester,
+  ) async {
+    final harness = await askToRemove(tester);
+    final box = find.widgetWithText(AleraCheckbox, 'Also Delete Local Branch');
+    expect(tester.widget<AleraCheckbox>(box).value, isFalse);
+    await tester.tap(find.text('Also Delete Local Branch'));
+    await tester.pumpAndSettle();
+    final remove = find.widgetWithText(FilledButton, 'Remove with Branch');
+    await tester.tap(remove);
+    await tester.pumpAndSettle();
+    expect(find.text('Delete Unmerged Branch?'), findsOneWidget);
+    expect(
+      find.textContaining('"feature/login" that are neither'),
+      findsOneWidget,
+    );
+    expect(find.textContaining('pushed: 3.'), findsOneWidget);
+
+    // Cancel leaves the row without progress or failure.
+    await tester.tap(find.widgetWithText(TextButton, 'Cancel'));
+    await tester.pumpAndSettle();
+    expect(harness.controller.branchRemovals, hasLength(1));
+    expect(harness.runtime.closedWorkspaceIds, isEmpty);
+    expect(find.text('Removing'), findsNothing);
+    expect(find.text('Removal Failed'), findsNothing);
+
+    await tester.tapAt(
+      tester.getCenter(find.text('Feature login').first),
+      buttons: kSecondaryMouseButton,
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Remove'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Also Delete Local Branch'));
+    await tester.pumpAndSettle();
+    await tester.tap(remove);
+    await tester.pumpAndSettle();
+    await tester.tap(remove);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(harness.controller.branchRemovals.last?.confirmedUnmergedTip, 'a1');
+    expect(harness.runtime.closedWorkspaceIds, <String>['workspace-2']);
+  });
+
+  testWidgets('an older runtime is not asked to delete a branch', (
+    tester,
+  ) async {
+    final harness = await askToRemove(tester, deletesBranches: false);
+    expect(find.text('Also Delete Local Branch'), findsNothing);
+    await tester.tap(find.widgetWithText(FilledButton, 'Remove Worktree'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(harness.controller.branchRemovals, <Object?>[null]);
+  });
+
+  testWidgets('without the question the branch always stays', (tester) async {
+    final settings = AleraSettings.defaults.copyWith(
+      general: const GeneralSettings(confirmWorkspaceRemoval: false),
+    );
+    final harness = await askToRemove(tester, settings: settings);
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.text('Remove Worktree'), findsNothing);
+    expect(harness.controller.branchRemovals, <Object?>[null]);
+    expect(harness.runtime.closedWorkspaceIds, <String>['workspace-2']);
+  });
+
   for (final blocked in [false, true]) {
     testWidgets(
       'workspace removal logs preflight ${blocked ? 'blockers' : 'errors'}',

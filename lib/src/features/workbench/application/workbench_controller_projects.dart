@@ -51,10 +51,12 @@ mixin _WorkbenchControllerProjects
     required Workspace workspace,
     String? activeWorkspaceId,
     bool allowExternalWorktreeRemoval = false,
+    WorkspaceBranchRemoval? branchRemoval,
   }) => _catalogOwner.deleteWorkspace(
     project: project,
     workspace: workspace,
     allowExternalWorktreeRemoval: allowExternalWorktreeRemoval,
+    branchRemoval: branchRemoval,
     activeWorkspaceId: activeWorkspaceId,
   );
 

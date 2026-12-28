@@ -157,7 +157,14 @@ pub struct WorkspaceRemoveArgs {
     pub delete_branch: bool,
     #[arg(long = "keep-branch", conflicts_with = "delete_branch")]
     pub keep_branch: bool,
-    /// Non-forced removal of this exact observed checkout; keeps its branch.
+    /// Also delete the local branch when it is merged or pushed. Otherwise the
+    /// refusal names the commit to pass with --confirm-unmerged.
+    #[arg(long, conflicts_with_all = ["delete_branch", "keep_branch"])]
+    pub delete_merged_branch: bool,
+    /// Delete the branch although it is not merged, as long as it is at this commit.
+    #[arg(long, value_name = "commit", requires = "delete_merged_branch")]
+    pub confirm_unmerged: Option<String>,
+    /// Non-forced removal of this exact observed checkout.
     #[arg(long, conflicts_with = "delete_branch")]
     pub expected_clean_path: Option<String>,
     /// Stop only this workspace's sessions before removing it.

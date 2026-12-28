@@ -222,6 +222,7 @@ extension WorkbenchCatalogOwnerProjects on WorkbenchCatalogOwner {
     required Workspace workspace,
     String? activeWorkspaceId,
     bool allowExternalWorktreeRemoval = false,
+    WorkspaceBranchRemoval? branchRemoval,
   }) async {
     try {
       final workspaceTabs = _host.readState().tabsFor(workspace.id);
@@ -232,6 +233,7 @@ extension WorkbenchCatalogOwnerProjects on WorkbenchCatalogOwner {
           workspace: workspace,
           activeWorkspaceId: activeWorkspaceId,
           allowExternalWorktreeRemoval: allowExternalWorktreeRemoval,
+          branchRemoval: branchRemoval,
         ),
       );
       // The managed runtime has already stopped the process trees. Preserve the
@@ -247,6 +249,9 @@ extension WorkbenchCatalogOwnerProjects on WorkbenchCatalogOwner {
         fallbackWorkspacePath: project.repoPath,
       );
       _host.emitState(_host.readState().copyWith(error: null));
+    } on WorkspaceBranchNotMergedException {
+      // A question for the user and not a failure.
+      rethrow;
     } catch (error) {
       _host.emitState(_host.readState().copyWith(error: error.toString()));
       rethrow;

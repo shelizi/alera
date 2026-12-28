@@ -55,11 +55,15 @@ struct RuntimeHostControl {
 }
 
 #[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
 struct RuntimeHostFrame {
     id: Option<i64>,
     ok: Option<bool>,
     payload: Option<Value>,
     error: Option<String>,
+    error_code: Option<String>,
+    #[serde(default)]
+    error_details: Value,
     event: Option<String>,
 }
 
@@ -542,11 +546,15 @@ impl RuntimeHostRpcClient {
             if frame.ok == Some(true) {
                 return Ok(frame.payload.unwrap_or(Value::Null));
             }
-            return Err(HostRefusal(
-                frame
+            let details = frame.error_details;
+            return Err(HostRefusal {
+                reason: frame
                     .error
                     .unwrap_or_else(|| "runtime host request failed".to_string()),
-            )
+                conflict: frame
+                    .error_code
+                    .map(|code| json!({ "code": code, "details": details })),
+            }
             .into());
         }
     }
@@ -572,11 +580,15 @@ impl RuntimeHostRpcClient {
 /// The Host answered, and said no. Every other error means that nobody knows
 /// what became of the request.
 #[derive(Debug)]
-pub(crate) struct HostRefusal(pub(crate) String);
+pub(crate) struct HostRefusal {
+    pub(crate) reason: String,
+    /// The code and details of a refusal that the client can act on.
+    pub(crate) conflict: Option<Value>,
+}
 
 impl std::fmt::Display for HostRefusal {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(&self.0)
+        f.write_str(&self.reason)
     }
 }
 

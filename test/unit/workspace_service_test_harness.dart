@@ -181,6 +181,7 @@ class _FakeManagedWorkspaceRuntime implements ManagedWorkspaceRuntime {
     required Workspace workspace,
     String? activeWorkspaceId,
     bool allowExternalWorktreeRemoval = false,
+    WorkspaceBranchRemoval? branchRemoval,
   }) async {
     removedWorkspace = workspace;
   }

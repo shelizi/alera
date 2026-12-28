@@ -1,8 +1,9 @@
 //! Removal of a Worktree and the progress that its row shows. Sleep uses the
 //! same progress. Everything is kept per Worktree, so other work goes on.
 use super::*;
-use alera_gpui_desktop::worktree_progress::{WorktreeOperation, WorktreeProgress, WorktreeStep};
+use alera_gpui_desktop::worktree_progress::{BranchRemoval, RemovalOutcome, WorktreeOperation, WorktreeProgress, WorktreeStep};
 use crate::native_spinner::Spinner;
+use crate::native_worktree_removal_dialog_ui::RemovalTarget;
 use gpui_kit::component::Sizable;
 
 const POLL: Duration = Duration::from_millis(100);
@@ -11,7 +12,7 @@ const LIST_POLLS: usize = 100;
 
 enum RemovalNews {
     Step(WorktreeStep),
-    Finished(std::io::Result<()>),
+    Finished(std::io::Result<RemovalOutcome>),
 }
 
 fn short_label(progress: &WorktreeProgress, locale: UiLocale) -> String {
@@ -116,19 +117,7 @@ impl Workbench {
             .into_any_element())
     }
 
-    pub(super) fn remove_worktree(&mut self, target: PathBuf, cx: &mut Context<Self>) {
-        if self.worktree_busy || self.mcp_workspace_create_busy || self.worktree_operation_running(&target) {
-            return;
-        }
-        if self.worktree_delete_pending.as_deref() != Some(target.as_path()) {
-            self.worktree_delete_pending = Some(target);
-            self.model.set_status(
-                "Removing this Worktree closes its terminals and Agents and permanently deletes its folder, including files ignored by Git. The branch and its commits are kept. A folder with uncommitted changes is not deleted. Choose Remove again to confirm.",
-            );
-            cx.notify();
-            return;
-        }
-        self.worktree_delete_pending = None;
+    pub(super) fn remove_worktree(&mut self, target: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
         // Raw Git cannot prove that a background checkout has no Host PTY.
         let registered = self.runtime_catalog.as_ref().and_then(|catalog| {
             let mut matches = catalog.workspaces.iter().filter(|workspace| workspace.path == target);
@@ -144,16 +133,17 @@ impl Workbench {
             cx.notify();
             return;
         };
-        self.begin_registered_worktree_removal(id, root, target, cx);
+        self.ask_worktree_removal(RemovalTarget { id, root, path: target }, window, cx);
     }
 
     pub(super) fn begin_registered_worktree_removal(
         &mut self,
-        id: String,
-        root: PathBuf,
-        target: PathBuf,
+        removal: RemovalTarget,
+        branch: Option<BranchRemoval>,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        let RemovalTarget { id, root, path: target } = removal.clone();
         if self.worktree_busy || self.mcp_workspace_create_busy || self.worktree_operation_running(&target) {
             self.model.set_status("Finish other worktree operations first");
             cx.notify();
@@ -190,10 +180,11 @@ impl Workbench {
         let (sender, receiver) = std::sync::mpsc::channel();
         let worker_target = resolved.clone();
         let worker_id = id.clone();
+        let deletes_branch = branch.is_some();
         let worker = std::thread::Builder::new()
             .name("alera-worktree-removal".into())
             .spawn(move || {
-                let result = bridge.remove_registered_worktree(&worker_id, &root, &worker_target, continued, |step| {
+                let result = bridge.remove_registered_worktree(&worker_id, &root, &worker_target, continued, branch.as_ref(), |step| {
                     let _ = sender.send(RemovalNews::Step(step));
                 });
                 let _ = sender.send(RemovalNews::Finished(result));
@@ -206,7 +197,8 @@ impl Workbench {
         // Rows are found by the path the Host registered.
         let mut progress = WorktreeProgress::new(WorktreeOperation::Remove, WorktreeStep::Checking);
         progress.continued = continued;
-        self.worktree_progress.insert(target.clone(), progress);
+        let earlier = self.worktree_progress.insert(target.clone(), progress);
+        let window_handle = window.window_handle();
         self.model.set_quiet_status("Removing selected Worktree...");
         cx.notify();
         cx.spawn(async move |view, cx| {
@@ -226,6 +218,25 @@ impl Workbench {
                     }
                     Err(std::sync::mpsc::TryRecvError::Empty) => cx.background_executor().timer(POLL).await,
                 }
+            };
+            let result = match result {
+                Ok(RemovalOutcome::BranchNotMerged(unmerged)) => {
+                    let _ = view.update(cx, |view, cx| {
+                        match earlier {
+                            Some(earlier) => view.worktree_progress.insert(target.clone(), earlier),
+                            None => view.worktree_progress.remove(&target),
+                        };
+                        cx.notify();
+                    });
+                    let _ = window_handle.update(cx, |_, window, cx| {
+                        let _ = view.update(cx, |view, cx| {
+                            view.confirm_unmerged_branch_removal(removal, unmerged, window, cx);
+                        });
+                    });
+                    return;
+                }
+                Ok(RemovalOutcome::Removed) => Ok(()),
+                Err(error) => Err(error),
             };
             let removed = result.is_ok();
             // A workspace switch never cancels or forgets this operation.
@@ -250,7 +261,11 @@ impl Workbench {
                 let locale = view.settings_menu_locale;
                 let name = target.file_name().unwrap_or_default().to_string_lossy();
                 view.model.set_success_status(
-                    tr(locale, "Worktree {name} removed; its branch is kept").replace("{name}", &name),
+                    tr(locale, if deletes_branch {
+                        "Worktree {name} and its local branch removed"
+                    } else {
+                        "Worktree {name} removed; its branch is kept"
+                    }).replace("{name}", &name),
                 );
                 cx.notify();
             });

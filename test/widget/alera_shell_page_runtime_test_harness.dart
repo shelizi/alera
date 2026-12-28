@@ -15,7 +15,14 @@ class const _ShellPumpHarness({
 class const _FakeManagedWorkspaceRuntime({
   final Object? storageImpactFailure,
   final List<String> blockers = const <String>[],
-}) implements ManagedWorkspaceRuntime, WorkspaceStorageRuntime {
+  final bool deletesBranches = false,
+}) implements
+    ManagedWorkspaceRuntime,
+    WorkspaceStorageRuntime,
+    WorkspaceBranchRemovalRuntime {
+  @override
+  Future<bool> supportsBranchRemoval() async => deletesBranches;
+
   @override
   Future<WorkspaceCreationResult> createLinkedWorkspace({
     required Project project,
@@ -36,6 +43,7 @@ class const _FakeManagedWorkspaceRuntime({
     required Workspace workspace,
     String? activeWorkspaceId,
     bool allowExternalWorktreeRemoval = false,
+    WorkspaceBranchRemoval? branchRemoval,
   }) async {}
 
   @override

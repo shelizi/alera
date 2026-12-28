@@ -174,6 +174,8 @@ impl ServerActor {
                         close_sessions: false,
                         allow_external_worktree_removal: false,
                         force_delete_branch: true,
+                        remove_branch: false,
+                        confirmed_unmerged_tip: None,
                     },
                 )
                 .await;

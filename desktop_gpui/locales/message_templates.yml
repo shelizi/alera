@@ -1911,3 +1911,93 @@ _version: 2
   zh-TW: "{label} · {pending} 個待處理 · {unread} 則未讀"
   zh-CN: "{label} · {pending} 个待处理 · {unread} 条未读"
   ja: "{label} · {pending} 件が保留中 · {unread} 件が未読"
+"Also Delete Local Branch":
+  en: "Also Delete Local Branch"
+  zh-TW: "同時刪除本機分支"
+  zh-CN: "同时删除本地分支"
+  ja: "ローカルブランチも削除"
+"Remove with Branch":
+  en: "Remove with Branch"
+  zh-TW: "連同分支移除"
+  zh-CN: "连同分支移除"
+  ja: "ブランチごと削除"
+"Delete Unmerged Branch?":
+  en: "Delete Unmerged Branch?"
+  zh-TW: "要刪除尚未合併的分支嗎？"
+  zh-CN: "要删除尚未合并的分支吗？"
+  ja: "未マージのブランチを削除しますか？"
+"The local branch \"{branch}\" is deleted too. Branches on a remote stay.":
+  en: "The local branch \"{branch}\" is deleted too. Branches on a remote stay."
+  zh-TW: "本機分支「{branch}」也會刪除，遠端的分支會保留。"
+  zh-CN: "本地分支“{branch}”也会删除，远端的分支会保留。"
+  ja: "ローカルブランチ「{branch}」も削除されます。リモートのブランチは残ります。"
+"Commits of branch \"{branch}\" that are neither in the default branch nor pushed: {count}. They are lost when it is deleted.":
+  en: "Commits of branch \"{branch}\" that are neither in the default branch nor pushed: {count}. They are lost when it is deleted."
+  zh-TW: "分支「{branch}」有 {count} 個 commit 尚未合併到預設分支，也沒有推送。刪除分支後會遺失這些內容。"
+  zh-CN: "分支“{branch}”有 {count} 个 commit 尚未合并到默认分支，也没有推送。删除分支后会丢失这些内容。"
+  ja: "ブランチ「{branch}」には、デフォルトブランチに未マージで、プッシュもされていないコミットが {count} 件あります。削除すると失われます。"
+"Alera cannot tell whether branch \"{branch}\" is merged. Commits that exist only there are lost when it is deleted.":
+  en: "Alera cannot tell whether branch \"{branch}\" is merged. Commits that exist only there are lost when it is deleted."
+  zh-TW: "Alera 無法判斷分支「{branch}」是否已合併。只存在於這個分支的 commit 會在刪除後遺失。"
+  zh-CN: "Alera 无法判断分支“{branch}”是否已合并。只存在于这个分支的 commit 会在删除后丢失。"
+  ja: "ブランチ「{branch}」がマージ済みか判断できません。このブランチにしかないコミットは、削除すると失われます。"
+"Nothing has been closed or deleted yet. Cancel keeps everything as it is.":
+  en: "Nothing has been closed or deleted yet. Cancel keeps everything as it is."
+  zh-TW: "目前還沒有關閉或刪除任何內容。選「取消」會維持原狀。"
+  zh-CN: "目前还没有关闭或删除任何内容。选择“取消”会保持原状。"
+  ja: "まだ何も閉じたり削除したりしていません。キャンセルすると現状のままです。"
+"This worktree has no branch to delete":
+  en: "This worktree has no branch to delete"
+  zh-TW: "此 Worktree 沒有可刪除的分支"
+  zh-CN: "此 Worktree 没有可删除的分支"
+  ja: "この Worktree には削除できるブランチがありません"
+"Branch \"{branch}\" is the default branch of the project and cannot be deleted. Keep it, then remove the worktree again.":
+  en: "Branch \"{branch}\" is the default branch of the project and cannot be deleted. Keep it, then remove the worktree again."
+  zh-TW: "分支「{branch}」是專案的預設分支，不能刪除。請取消刪除分支，再重新移除 Worktree。"
+  zh-CN: "分支“{branch}”是项目的默认分支，不能删除。请取消删除分支，再重新移除 Worktree。"
+  ja: "ブランチ「{branch}」はプロジェクトのデフォルトブランチのため削除できません。ブランチを残して、Worktree をもう一度削除してください。"
+"Branch \"{branch}\" is also used by another worktree ({path}). Keep it, then remove the worktree again.":
+  en: "Branch \"{branch}\" is also used by another worktree ({path}). Keep it, then remove the worktree again."
+  zh-TW: "分支「{branch}」也由另一個 Worktree 使用（{path}）。請取消刪除分支，再重新移除 Worktree。"
+  zh-CN: "分支“{branch}”也由另一个 Worktree 使用（{path}）。请取消删除分支，再重新移除 Worktree。"
+  ja: "ブランチ「{branch}」は別の Worktree（{path}）でも使用中です。ブランチを残して、Worktree をもう一度削除してください。"
+"The worktree folder is removed, but branch \"{branch}\" has changed and was kept. Remove the worktree again.":
+  en: "The worktree folder is removed, but branch \"{branch}\" has changed and was kept. Remove the worktree again."
+  zh-TW: "Worktree 資料夾已移除，但分支「{branch}」有新的變更，因此保留。請再移除一次 Worktree。"
+  zh-CN: "Worktree 文件夹已移除，但分支“{branch}”有新的更改，因此保留。请再移除一次 Worktree。"
+  ja: "Worktree フォルダーは削除しましたが、ブランチ「{branch}」が変更されたため残しました。Worktree をもう一度削除してください。"
+"The branch \"{branch}\" and its commits are kept.":
+  en: "The branch \"{branch}\" and its commits are kept."
+  zh-TW: "分支「{branch}」與其中的提交會保留。"
+  zh-CN: "分支“{branch}”与其中的提交会保留。"
+  ja: "ブランチ「{branch}」とそのコミットは残ります。"
+"Remove Worktree?":
+  en: "Remove Worktree?"
+  zh-TW: "要移除 Worktree 嗎？"
+  zh-CN: "要移除 Worktree 吗？"
+  ja: "Worktree を削除しますか？"
+"Remove Worktree":
+  en: "Remove Worktree"
+  zh-TW: "移除 Worktree"
+  zh-CN: "移除 Worktree"
+  ja: "Worktree を削除"
+"Remove Worktree…":
+  en: "Remove Worktree…"
+  zh-TW: "移除 Worktree…"
+  zh-CN: "移除 Worktree…"
+  ja: "Worktree を削除…"
+"Worktree {name} and its local branch removed":
+  en: "Worktree {name} and its local branch removed"
+  zh-TW: "已刪除 Worktree {name} 與它的本機分支"
+  zh-CN: "已删除 Worktree {name} 与它的本地分支"
+  ja: "Worktree {name} とローカルブランチを削除しました"
+"This closes the terminals and Agents of \"{name}\" and permanently deletes its folder, including files ignored by Git. A folder with uncommitted or untracked files is not deleted.":
+  en: "This closes the terminals and Agents of \"{name}\" and permanently deletes its folder, including files ignored by Git. A folder with uncommitted or untracked files is not deleted."
+  zh-TW: "這會關閉「{name}」的終端機與 Agent，並永久刪除它的資料夾，包含被 Git 忽略的檔案。若有未提交或未追蹤的檔案則不會刪除。"
+  zh-CN: "这会关闭“{name}”的终端与 Agent，并永久删除它的文件夹，包含被 Git 忽略的文件。若有未提交或未跟踪的文件则不会删除。"
+  ja: "「{name}」のターミナルと Agent を閉じ、Git が無視するファイルも含めてフォルダーを完全に削除します。未コミットまたは未追跡のファイルがある場合は削除されません。"
+"The worktree folder is removed, but branch \"{branch}\" could not be deleted. Remove the worktree again: {error}":
+  en: "The worktree folder is removed, but branch \"{branch}\" could not be deleted. Remove the worktree again: {error}"
+  zh-TW: "Worktree 資料夾已移除，但無法刪除分支「{branch}」。請再移除一次 Worktree：{error}"
+  zh-CN: "Worktree 文件夹已移除，但无法删除分支“{branch}”。请再移除一次 Worktree：{error}"
+  ja: "Worktree フォルダーは削除しましたが、ブランチ「{branch}」を削除できませんでした。Worktree をもう一度削除してください: {error}"

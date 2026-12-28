@@ -140,7 +140,6 @@ mixin _ProjectWorkbenchSidebarActions
     if (workspace.isMain || _workspaceIsLeaving(workspace)) {
       return;
     }
-    final branch = workspace.branch;
     final managedRuntime = ref.read(managedWorkspaceRuntimeProvider);
     WorkspaceStorageImpact? impact;
     if (managedRuntime is WorkspaceStorageRuntime) {
@@ -202,7 +201,6 @@ mixin _ProjectWorkbenchSidebarActions
         impact?.blockers.length == 1 &&
         impact?.blockers.single ==
             'Workspace path is outside Alera-managed storage';
-    final hasBranch = branch != null && branch.isNotEmpty;
     final message = <String>[
       if (impact != null)
         '${context.trTemplate('Measured size: {size} across {count} entries.', <String, String>{'size': formatResourceMemory(impact.sizeBytes), 'count': '${impact.entryCount}'})}\n'
@@ -214,46 +212,77 @@ mixin _ProjectWorkbenchSidebarActions
         'This permanently deletes the worktree folder of "{name}", including files ignored by Git. A worktree with uncommitted or untracked files is not deleted.',
         <String, String>{'name': workspace.name},
       ),
-      if (hasBranch)
-        context.trTemplate(
-          'The branch "{branch}" and its commits are kept.',
-          <String, String>{'branch': branch},
-        ),
       context.tr(
         'All tabs will close and running terminals, agents, and their child processes will stop. Unsaved edits will be lost. If removal fails, stopped sessions will not restart automatically.',
       ),
     ].join('\n\n');
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (_) => AleraConfirmDialog(
+    // Without the question there is no choice either, so the branch stays. A
+    // folder outside of the managed storage always needs an explicit consent.
+    var deleteBranch = false;
+    if (externalOnly ||
+        ref.read(settingsControllerProvider).general.confirmWorkspaceRemoval) {
+      final offersBranchRemoval = await _offersBranchRemoval(managedRuntime);
+      if (!mounted) return;
+      final choice = await showWorkspaceRemovalDialog(
+        context,
+        workspace: workspace,
         title: impact == null ? 'Remove Workspace?' : 'Clean Up Workspace?',
         message: message,
-        confirmLabel: 'Remove Worktree',
-        destructive: true,
-      ),
-    );
-    if (confirmed != true || !mounted || _workspaceIsLeaving(workspace)) {
+        offersBranchRemoval: offersBranchRemoval,
+      );
+      if (choice == null) return;
+      deleteBranch = choice;
+    }
+    if (!mounted || _workspaceIsLeaving(workspace)) {
       return;
     }
     final progress = ref.read(
       workspaceOperationProgressControllerProvider.notifier,
     );
+    final earlier = ref.read(
+      workspaceOperationProgressControllerProvider,
+    )[workspace.id];
     progress.beginRemoval(workspace.id);
     await _runWorkbenchSidebarMutation(
       mutation: .removeWorkspace,
       execute: () async {
-        await ref
-            .read(workbenchControllerProvider.notifier)
-            .deleteWorkspace(
-              project: project,
-              workspace: workspace,
-              allowExternalWorktreeRemoval: externalOnly,
-              activeWorkspaceId: ref
-                  .read(workbenchControllerProvider)
-                  .activeWorkspaceId,
-            );
-        progress.finish(workspace.id);
-        return _WorkbenchSidebarMutationResult.applied;
+        String? confirmedTip;
+        while (true) {
+          try {
+            await ref
+                .read(workbenchControllerProvider.notifier)
+                .deleteWorkspace(
+                  project: project,
+                  workspace: workspace,
+                  allowExternalWorktreeRemoval: externalOnly,
+                  activeWorkspaceId: ref
+                      .read(workbenchControllerProvider)
+                      .activeWorkspaceId,
+                  branchRemoval: deleteBranch
+                      ? WorkspaceBranchRemoval(
+                          confirmedUnmergedTip: confirmedTip,
+                        )
+                      : null,
+                );
+            progress.finish(workspace.id);
+            return _WorkbenchSidebarMutationResult.applied;
+          } on WorkspaceBranchNotMergedException catch (unmerged) {
+            // New commits since the last answer are asked about again.
+            if (earlier == null) {
+              progress.finish(workspace.id);
+            } else {
+              progress.begin(workspace.id, earlier);
+            }
+            if (!mounted ||
+                !await confirmUnmergedBranchRemoval(context, unmerged) ||
+                !mounted ||
+                _workspaceIsLeaving(workspace)) {
+              return _WorkbenchSidebarMutationResult.notApplied;
+            }
+            confirmedTip = unmerged.tip;
+            progress.beginRemoval(workspace.id);
+          }
+        }
       },
       onError: (error, stackTrace) async {
         final stoppedAt = progress.fail(workspace.id, error.toString());
@@ -270,6 +299,16 @@ mixin _ProjectWorkbenchSidebarActions
         );
       },
     );
+  }
+
+  Future<bool> _offersBranchRemoval(Object? runtime) async {
+    try {
+      return runtime is WorkspaceBranchRemovalRuntime &&
+          await runtime.supportsBranchRemoval();
+    } on Object {
+      // The removal itself reports what is wrong with the runtime.
+      return false;
+    }
   }
 
   void _logWorkspaceRemovalFailure(

@@ -5,6 +5,7 @@ import 'package:alera/src/features/projects/application/project_config_service.d
 import 'package:alera/src/features/projects/domain/project.dart';
 import 'package:alera/src/features/workbench/application/workbench_repository.dart';
 import 'package:alera/src/features/workbench/application/worktree_setup_service.dart';
+import 'package:alera/src/features/workbench/domain/workspace_branch_removal.dart';
 import 'package:alera/src/features/workbench/domain/workspace.dart';
 import 'package:alera/src/features/workbench/domain/workspace_creation_result.dart';
 import 'package:alera/src/shared/infra/files/path_identity.dart';
@@ -67,13 +68,19 @@ abstract interface class ManagedWorkspaceRuntime {
     required String branch,
   });
 
-  /// Removes the worktree folder only: the branch stays, and a worktree with
-  /// uncommitted or untracked files is refused.
+  /// Removes the worktree folder. Uncommitted or untracked files are refused,
+  /// and the branch stays unless [branchRemoval] is given.
   Future<void> removeWorkspace({
     required Workspace workspace,
     String? activeWorkspaceId,
     bool allowExternalWorktreeRemoval = false,
+    WorkspaceBranchRemoval? branchRemoval,
   });
+}
+
+/// A runtime that may also delete the local branch of a removed worktree.
+abstract interface class WorkspaceBranchRemovalRuntime {
+  Future<bool> supportsBranchRemoval();
 }
 
 class WorkspaceService._(

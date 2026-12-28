@@ -54,8 +54,9 @@ impl ServerActor {
                     request.allow_external_worktree_removal = false;
                     request.force_delete_branch = false;
                 }
-                // Apps of every version may only remove a clean worktree and
-                // never its branch, whatever they still ask for.
+                // Apps of every version may only remove a clean worktree. The
+                // branch stays unless `remove_branch` asks, which older apps
+                // do not know. Their `delete_branch` has no effect.
                 let mobile = self
                     .clients
                     .get(&client_id)

@@ -188,11 +188,12 @@ This command is the same from Bash, PowerShell, and CMD:
 alera workspace remove --id <workspace-id>
 ```
 
-Alera keeps the branch and refuses a worktree with uncommitted or untracked files. `--delete-branch` also deletes the branch, and deletes the worktree even with uncommitted files, so use it only when the user asked for exactly that:
+Alera keeps the branch and refuses a worktree with uncommitted or untracked files. `--delete-merged-branch` also deletes the local branch when it is merged or pushed, with the same refusal for uncommitted files. An unmerged branch is refused with its commit id; repeat with `--confirm-unmerged <commit>` only after the user agreed to lose those commits. `--delete-branch` also deletes the branch, and deletes the worktree even with uncommitted files, so use it only when the user asked for exactly that:
 
 These commands are the same from Bash, PowerShell, and CMD:
 
 ```bash
+alera workspace remove --id <workspace-id> --delete-merged-branch
 alera workspace remove --id <workspace-id> --delete-branch
 alera workspace remove --id <workspace-id> --keep-branch
 ```

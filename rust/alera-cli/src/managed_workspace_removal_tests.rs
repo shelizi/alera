@@ -16,6 +16,7 @@ use crate::managed_workspace::{
 };
 
 mod automation_tests;
+mod branch_choice_tests;
 mod project_worktree_tests;
 
 #[tokio::test]
@@ -62,6 +63,8 @@ async fn rejects_main_workspace_during_removal_validation() {
             close_sessions: false,
             allow_external_worktree_removal: false,
             force_delete_branch: false,
+            remove_branch: false,
+            confirmed_unmerged_tip: None,
         },
     )
     .await
@@ -180,6 +183,8 @@ async fn confirmed_external_registered_worktree_can_be_removed() {
             close_sessions: true,
             allow_external_worktree_removal: true,
             force_delete_branch: false,
+            remove_branch: false,
+            confirmed_unmerged_tip: None,
         },
     )
     .await
@@ -325,6 +330,8 @@ async fn a_folder_in_use_can_be_removed_again_later() {
             close_sessions: false,
             allow_external_worktree_removal: false,
             force_delete_branch: !clean_only,
+            remove_branch: false,
+            confirmed_unmerged_tip: None,
         };
         let busy = std::fs::OpenOptions::new()
             .read(true)
@@ -438,6 +445,8 @@ impl RemovalFixture {
                 close_sessions: false,
                 allow_external_worktree_removal: false,
                 force_delete_branch: delete_branch == Some(true),
+                remove_branch: false,
+                confirmed_unmerged_tip: None,
             },
         )
         .await

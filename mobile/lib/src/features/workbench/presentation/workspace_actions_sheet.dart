@@ -1,3 +1,4 @@
+import 'package:alera_mobile/src/features/runtime/domain/workspace_branch_removal.dart';
 import 'package:alera_mobile/src/app/localization/mobile_localizations.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/section_picker_sheet.dart';
 import 'package:alera_mobile/src/design_system/layout/alera_confirm_dialog.dart';
@@ -519,23 +520,46 @@ Future<void> _confirmAndDelete(
   if (!context.mounted) {
     return;
   }
-  final confirmed = data.confirmWorkspaceRemoval
+  // Without the question there is no choice either, so the branch stays.
+  final deleteBranch = data.confirmWorkspaceRemoval
       ? await showDeleteWorkspaceDialog(
           context,
           workspace: workspace,
           cascadeCount: cascadeCount,
+          offersBranchRemoval: data.supportsBranchRemoval,
         )
-      : true;
-  if (confirmed != true || !context.mounted) {
+      : false;
+  if (deleteBranch == null || !context.mounted) {
     return;
   }
   final messenger = ScaffoldMessenger.of(context);
-  messenger.showSnackBar(
-    SnackBar(
-      content: MobileText('Removing {name}', values: {'name': workspace.name}),
-    ),
-  );
-  await controller.deleteWorkspace(workspace);
+  String? confirmedTip;
+  while (true) {
+    messenger.showSnackBar(
+      SnackBar(
+        content: MobileText(
+          'Removing {name}',
+          values: {'name': workspace.name},
+        ),
+      ),
+    );
+    try {
+      await controller.deleteWorkspace(
+        workspace,
+        branchRemoval: deleteBranch
+            ? WorkspaceBranchRemoval(confirmedUnmergedTip: confirmedTip)
+            : null,
+      );
+      break;
+    } on WorkspaceBranchNotMergedException catch (unmerged) {
+      messenger.hideCurrentSnackBar();
+      if (!context.mounted ||
+          !await confirmUnmergedBranchRemoval(context, unmerged)) {
+        return;
+      }
+      confirmedTip = unmerged.tip;
+    }
+  }
   messenger.showSnackBar(
     SnackBar(
       content: MobileText('Removed {name}', values: {'name': workspace.name}),

@@ -1,6 +1,7 @@
 //! Project/Worktree Classic RuntimeStore context actions for the integrated
 //! GPUI Kit shell. All settings UI stays owned by native_settings_ui.rs.
 use super::*;
+use crate::native_worktree_removal_dialog_ui::RemovalTarget;
 use alera_gpui_desktop::runtime_catalog::{RuntimeCatalog, RuntimeWorkspace};
 use gpui_kit::component::menu::PopupMenu;
 use native_project_sidebar_modal_ui::SidebarOptionsTarget;
@@ -110,10 +111,6 @@ pub(super) enum SidebarWorkspaceAction {
         root: PathBuf,
         target: PathBuf,
     },
-}
-
-pub(super) fn remove_confirmation_key(id: &str, target: &Path) -> String {
-    format!("remove:{id}:{target:?}")
 }
 
 impl Workbench {
@@ -395,6 +392,7 @@ impl Workbench {
     pub(super) fn begin_sidebar_workspace_action(
         &mut self,
         action: SidebarWorkspaceAction,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         if self.worktree_busy {
@@ -410,9 +408,6 @@ impl Workbench {
             return;
         }
         let key = match &action {
-            SidebarWorkspaceAction::Remove { id, target, .. } => {
-                Some(remove_confirmation_key(id, target))
-            }
             SidebarWorkspaceAction::DeleteTag { id } => Some(format!("tag:{id}")),
             SidebarWorkspaceAction::DeleteSection { id } => Some(format!("section:{id}")),
             _ => None,
@@ -422,10 +417,8 @@ impl Workbench {
                 self.sidebar_pending_action = Some(key.clone());
                 self.model.set_status(if key.starts_with("tag:") {
                     "Deleting this shared tag affects all assigned Workspaces. Right-click to confirm."
-                } else if key.starts_with("section:") {
-                    "Deleting this section moves its members to Others. Right-click to confirm."
                 } else {
-                    "Removing this Worktree closes its terminals and Agents and permanently deletes its folder, including files ignored by Git. The branch and its commits are kept. A folder with uncommitted changes is not deleted. Choose Remove again to confirm."
+                    "Deleting this section moves its members to Others. Right-click to confirm."
                 });
                 cx.notify();
                 return;
@@ -439,7 +432,8 @@ impl Workbench {
         };
         if let SidebarWorkspaceAction::Remove { id, root, target } = &action {
             self.sidebar_pending_action = None;
-            self.begin_registered_worktree_removal(id.clone(), root.clone(), target.clone(), cx);
+            let target = RemovalTarget { id: id.clone(), root: root.clone(), path: target.clone() };
+            self.ask_worktree_removal(target, window, cx);
             return;
         }
         self.worktree_busy = true;
@@ -1031,7 +1025,6 @@ impl Workbench {
         target: PathBuf,
         metadata: Option<RuntimeWorkspace>,
         catalog: Option<Arc<RuntimeCatalog>>,
-        confirmation: Option<String>,
         is_primary: bool,
         is_active: bool,
     ) -> impl Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu + 'static {
@@ -1322,13 +1315,9 @@ impl Workbench {
                 });
                 let busy = owner.upgrade()
                     .is_some_and(|view| view.read(cx).worktree_operation_running(&target));
-                let armed =
-                    confirmation.as_deref() == Some(remove_confirmation_key(id, &target).as_str());
                 menu = menu.item(
                     action_item(
-                        if armed {
-                            "Confirm Close Sessions & Remove"
-                        } else if failed {
+                        if failed {
                             "Try Removing Again…"
                         } else {
                             "Remove…"
@@ -1386,7 +1375,7 @@ fn sidebar_workspace_action_item(
     owner: &gpui::WeakEntity<Workbench>,
     action: SidebarWorkspaceAction,
 ) -> PopupMenuItem {
-    sidebar_menu_item(label, owner, move |view, _, cx| {
-        view.begin_sidebar_workspace_action(action.clone(), cx);
+    sidebar_menu_item(label, owner, move |view, window, cx| {
+        view.begin_sidebar_workspace_action(action.clone(), window, cx);
     })
 }

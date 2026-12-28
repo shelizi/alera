@@ -78,6 +78,8 @@ class FixtureClient(var WorkspaceSidebarSnapshot snapshot)
   @override
   bool get supportsWorkspaceArchive => true;
   @override
+  bool get supportsBranchRemoval => false;
+  @override
   bool get supportsProjectManagement => true;
   @override
   bool get supportsAgentActivity => false;

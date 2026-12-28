@@ -241,6 +241,7 @@ fn every_reason_against_removing_a_worktree_is_translated() {
     for (file, calls) in [
         ("src/worktree_manager.rs", ["invalid", "forbidden"]),
         ("../rust/alera-cli/src/managed_workspace_removal.rs", ["bail!", "bail!"]),
+        ("../rust/alera-cli/src/managed_workspace_branch_removal.rs", ["bail!", "bail!"]),
         ("../rust/alera-cli/src/managed_workspace_storage.rs", ["bail!", "bail!"]),
     ] {
         for literal in literals(&std::fs::read_to_string(root.join(file)).unwrap()) {
