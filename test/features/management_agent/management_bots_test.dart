@@ -398,7 +398,12 @@ void main() {
       'provider': 'claude',
     });
     expect(host.calls('startSession'), isEmpty);
-    expect(find.text('Home Chat'), findsOneWidget);
+    // Its first chat is called like the Bot.
+    final row = find.byKey(ValueKey('management-bot-session-$chat'));
+    expect(
+      find.descendant(of: row, matching: find.text('Scout')),
+      findsOneWidget,
+    );
     // Conversations of others are never offered or shown.
     expect(find.text('Someone Else'), findsNothing);
   });
