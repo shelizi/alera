@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:alera_management/alera_management.dart';
 import 'package:flutter/material.dart';
@@ -7,6 +8,7 @@ import 'management_busy_motion.dart';
 import 'management_colors.dart';
 import 'management_localizations.dart';
 import 'management_markdown.dart';
+import 'management_room_waiting.dart';
 import 'management_room_work.dart';
 import 'management_transcript_line.dart';
 
@@ -27,11 +29,17 @@ class ManagementRoomWorking extends StatefulWidget {
   const ManagementRoomWorking({
     super.key,
     required this.busy,
+    this.questions = const [],
+    this.approvals = const [],
     this.reports = const [],
     this.openBoard,
     this.touch = false,
   });
   final List<ManagementRoomWork> busy;
+
+  /// What waits for the user comes first, also when nobody works.
+  final List<ManagementRoomWaitingQuestion> questions;
+  final List<ManagementRoomWaitingApproval> approvals;
   final List<ManagementRoomReport> reports;
 
   /// Shows all work. Null while it is shown, and for an older Host.
@@ -46,6 +54,9 @@ class _ManagementRoomWorkingState extends State<ManagementRoomWorking>
     with WidgetsBindingObserver {
   bool _open = false;
 
+  /// The question whose card shows in the list.
+  String? _answering;
+
   @override
   void initState() {
     super.initState();
@@ -56,6 +67,12 @@ class _ManagementRoomWorkingState extends State<ManagementRoomWorking>
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
+  }
+
+  void _leave(VoidCallback open) {
+    // The list would cover the card on a phone.
+    if (widget.touch) setState(() => _open = false);
+    open();
   }
 
   /// The keyboard of a phone came or went.
@@ -69,37 +86,57 @@ class _ManagementRoomWorkingState extends State<ManagementRoomWorking>
     final theme = Theme.of(context);
     final small = theme.textTheme.bodySmall;
     final muted = theme.colorScheme.onSurfaceVariant;
-    // Those who need the user come first.
     final reports = widget.reports;
     // Only work without a Bot is for the user to end.
     final own = [...reports.where((report) => report.item.ofUser)];
     final checked = [...reports.where((report) => !report.item.ofUser)];
-    final busy = [
-      ...widget.busy.where((one) => one.waits),
-      ...widget.busy.where((one) => !one.waits),
+    final questions = widget.questions;
+    final approvals = widget.approvals;
+    // The question of an Agent is there with its choices already.
+    final asked = {for (final one in questions) one.message.assignmentId};
+    final waiting = [
+      for (final one in widget.busy)
+        if (one.waits && (one.item == null || !asked.contains(one.item!.id)))
+          one,
     ];
-    final waiting = busy.where((one) => one.waits).length;
-    final working = busy.length - waiting;
-    final only = busy.length == 1 ? busy.single : null;
+    final busy = [...widget.busy.where((one) => !one.waits)];
+    final waits = questions.length + approvals.length + waiting.length;
+    final working = busy.length;
+    final only = working == 1 && waits == 0 ? busy.single : null;
+    // One thing alone says what it is about.
+    final about = waits != 1 || working > 0
+        ? const <String>[]
+        : questions.isNotEmpty
+        ? [
+            questions.single.message.authorName,
+            managementQuestionTitle(context, questions.single.message),
+          ]
+        : approvals.isNotEmpty
+        ? [approvals.single.bot.name, approvals.single.bot.title]
+        : [waiting.single.name, waiting.single.title];
+    final since =
+        only?.since ??
+        (waits == 1 && working == 0 ? waiting.firstOrNull?.since : null);
+    final answering = questions.any((one) => one.message.id == _answering);
     final words = [
-      if (only != null)
-        for (final word in [only.name, only.title])
-          if (word.isNotEmpty) TextSpan(text: word),
+      if (waits > 0)
+        TextSpan(
+          text: managementText(context, '{count} Waiting for You', {
+            'count': waits,
+          }),
+          style: const TextStyle(color: ManagementColors.waiting),
+        ),
+      for (final word in [
+        ...about,
+        if (only != null) ...[only.name, only.title],
+      ])
+        if (word.isNotEmpty) TextSpan(text: word),
       if (working > 0)
         TextSpan(
           text: only != null
               ? managementText(context, 'Working')
               : managementText(context, '{count} Working', {'count': working}),
           style: const TextStyle(color: ManagementColors.working),
-        ),
-      if (waiting > 0)
-        TextSpan(
-          text: only != null
-              ? managementText(context, 'Waits for Your Answer')
-              : managementText(context, '{count} Waiting for Your Answer', {
-                  'count': waiting,
-                }),
-          style: const TextStyle(color: ManagementColors.waiting),
         ),
       if (checked.isNotEmpty)
         TextSpan(
@@ -128,13 +165,48 @@ class _ManagementRoomWorkingState extends State<ManagementRoomWorking>
         children: [
           if (_open)
             ConstrainedBox(
-              constraints: BoxConstraints(maxHeight: typing ? 104 : 200),
+              constraints: BoxConstraints(
+                maxHeight: switch ((answering, typing)) {
+                  (true, true) => 220,
+                  (true, false) => math.min(
+                    360,
+                    MediaQuery.sizeOf(context).height * 0.4,
+                  ),
+                  (false, true) => 96,
+                  (false, false) => 200,
+                },
+              ),
               child: ListView(
                 key: const Key('management-room-working-list'),
                 shrinkWrap: true,
                 padding: EdgeInsets.zero,
                 children: [
-                  if (busy.isNotEmpty && reports.isNotEmpty)
+                  if (waits > 0)
+                    _Section('Waiting for You ({count})', {'count': waits}),
+                  for (final question in questions)
+                    ManagementRoomWaitingQuestionRow(
+                      key: ValueKey(
+                        'management-waiting-${question.message.id}',
+                      ),
+                      question: question,
+                      answering: question.message.id == _answering,
+                      touch: widget.touch,
+                      onAnswer: () => setState(
+                        () => _answering = question.message.id == _answering
+                            ? null
+                            : question.message.id,
+                      ),
+                      onOpen: () => _leave(question.open),
+                    ),
+                  for (final approval in approvals)
+                    ManagementRoomWaitingApprovalRow(
+                      key: ValueKey('management-waiting-${approval.bot.id}'),
+                      approval: approval,
+                      touch: widget.touch,
+                    ),
+                  for (final one in waiting)
+                    ManagementRoomWorkRow(work: one, touch: widget.touch),
+                  if (busy.isNotEmpty && (waits > 0 || reports.isNotEmpty))
                     const _Section('Working'),
                   for (final one in busy)
                     ManagementRoomWorkRow(work: one, touch: widget.touch),
@@ -150,11 +222,7 @@ class _ManagementRoomWorkingState extends State<ManagementRoomWorking>
                         ),
                         report: report,
                         touch: widget.touch,
-                        onTap: () {
-                          // The list would cover the card on a phone.
-                          if (widget.touch) setState(() => _open = false);
-                          report.open();
-                        },
+                        onTap: () => _leave(report.open),
                       ),
                   ],
                 ],
@@ -163,7 +231,7 @@ class _ManagementRoomWorkingState extends State<ManagementRoomWorking>
           ManagementBusyGround(
             color: working > 0
                 ? ManagementColors.working
-                : waiting > 0
+                : waits > 0
                 ? ManagementColors.waiting
                 : own.isNotEmpty
                 ? ManagementColors.done
@@ -186,7 +254,7 @@ class _ManagementRoomWorkingState extends State<ManagementRoomWorking>
                         ),
                         child: Row(
                           children: [
-                            if (busy.isEmpty)
+                            if (busy.isEmpty && waits == 0)
                               Icon(
                                 Icons.fact_check_outlined,
                                 size: 14,
@@ -195,7 +263,7 @@ class _ManagementRoomWorkingState extends State<ManagementRoomWorking>
                                     : ManagementColors.done,
                               )
                             else
-                              ManagementBusySign(waits: working == 0),
+                              ManagementBusySign(waits: waits > 0),
                             const SizedBox(width: 6),
                             Flexible(
                               child: Text.rich(
@@ -220,7 +288,7 @@ class _ManagementRoomWorkingState extends State<ManagementRoomWorking>
                                 color: ManagementColors.working,
                               ),
                             ],
-                            if (only?.since case final since?) ...[
+                            if (since != null) ...[
                               const SizedBox(width: 6),
                               ManagementElapsed(since: since),
                             ],
@@ -268,8 +336,9 @@ class _ManagementRoomWorkingState extends State<ManagementRoomWorking>
 }
 
 class _Section extends StatelessWidget {
-  const _Section(this.label);
+  const _Section(this.label, [this.values = const {}]);
   final String label;
+  final Map<String, Object?> values;
 
   @override
   Widget build(BuildContext context) => Padding(
@@ -278,6 +347,7 @@ class _Section extends StatelessWidget {
       header: true,
       child: ManagementText(
         label,
+        values: values,
         style: Theme.of(context).textTheme.labelSmall
             ?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant),
       ),

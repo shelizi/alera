@@ -144,7 +144,7 @@ void main() {
       closes: {'closed': false, 'working': true, 'changes': 2},
     );
     await _enter(tester, rooms);
-    expect(find.textContaining('1 Waiting for Your Answer'), findsOneWidget);
+    expect(find.textContaining('1 Waiting for You'), findsOneWidget);
     await tester.tap(_line);
     await settle(tester);
     // Who waits comes first.

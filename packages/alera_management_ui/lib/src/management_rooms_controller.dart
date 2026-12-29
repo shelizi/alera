@@ -1154,6 +1154,28 @@ class ManagementRoomsController extends ChangeNotifier {
     'The answer could not be sent. The question may be closed.',
     reasons: true,
   );
+
+  /// Everything that waits for the user, whatever project is shown.
+  List<ManagementRoomMessage> get questions => _state?.questions ?? const [];
+  List<ManagementRoomWaitingBot> get waiting => _state?.waiting ?? const [];
+
+  /// An Agent still shows its question in its Terminal, so only an answer
+  /// lets it go on.
+  bool canDismiss(ManagementRoomMessage message) =>
+      offers('waiting') &&
+      (message.question?.open ?? false) &&
+      (message.assignmentId == null ||
+          worker(message.assignmentId)?.workerBotId != null);
+
+  Future<bool> dismiss(ManagementRoomMessage message, String text) => _act(
+    () => client.dismissRoomQuestion(
+      id: const Uuid().v4(),
+      questionId: message.id,
+      text: text,
+    ),
+    'The question could not be closed. It may be closed already.',
+    reasons: true,
+  );
   Future<bool> retry(ManagementRoomMessage message) async {
     for (final outgoing in _outgoing) {
       if (outgoing.id != message.id) continue;

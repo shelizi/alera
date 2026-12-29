@@ -204,6 +204,15 @@ class _ManagementRoomPeekState extends State<ManagementRoomPeek> {
     return sent;
   }
 
+  Future<bool> _dismiss(ManagementRoomMessage message, String text) async {
+    setState(() => _problem = null);
+    final closed = await _rooms.dismiss(message, text);
+    if (!mounted) return closed;
+    if (!closed) setState(() => _problem = _rooms.error);
+    await _load();
+    return closed;
+  }
+
   Future<void> _accept(ManagementAssignment item) async {
     await _rooms.accept(item);
     if (mounted) await _load();
@@ -422,6 +431,9 @@ class _ManagementRoomPeekState extends State<ManagementRoomPeek> {
         showProject: null,
         answer: widget.canControl
             ? (choices, own) => _answer(message, choices, own)
+            : null,
+        dismiss: widget.canControl && _rooms.canDismiss(message)
+            ? (text) => _dismiss(message, text)
             : null,
         showQuoted: switch (message.replyTo) {
           final id? => () => _show(() => _trail.add(id)),
