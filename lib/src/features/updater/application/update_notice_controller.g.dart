@@ -58,7 +58,7 @@ final class AleraUpdateNoticeControllerProvider
 }
 
 String _$aleraUpdateNoticeControllerHash() =>
-    r'4c47a6e2c5093e1d94cab18255d3ff2303b0439c';
+    r'b49b027f45bd27ce1c5c40c3839d4d249abc49e7';
 
 /// Owns the notice that offers an update Alera can install by itself.
 ///
