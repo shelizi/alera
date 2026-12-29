@@ -160,7 +160,7 @@ final class LeadSettingsSyncControllerProvider
 }
 
 String _$leadSettingsSyncControllerHash() =>
-    r'd5162aa38ff756a70b835bcc308a9bf06063966a';
+    r'885f0780384f337fbb4c6ef90c3508d4a811ef07';
 
 final class LeadSettingsSyncControllerFamily extends $Family
     with
