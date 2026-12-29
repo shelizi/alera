@@ -14,7 +14,13 @@ fn id() -> String {
 
 /// An Agent the user started, which has worked once.
 async fn own(native: &str) -> Fixture {
-    let mut fixture = working("claude").await;
+    let mut fixture = fresh("claude").await;
+    hook(&mut fixture, "claude", native, "UserPromptSubmit", "").await;
+    fixture
+}
+
+async fn fresh(agent: &'static str) -> Fixture {
+    let mut fixture = working(agent).await;
     let store = fixture.actor.runtime_store.clone();
     for table in ["botAssignments", "roomMessages"] {
         sqlx::query(sqlx::AssertSqlSafe(format!("DELETE FROM {table}")))
@@ -22,7 +28,17 @@ async fn own(native: &str) -> Fixture {
             .await
             .unwrap();
     }
-    hook(&mut fixture, "claude", native, "UserPromptSubmit", "").await;
+    store
+        .set_metadata(
+            "settings.agents.agentStatusHooks",
+            r#"{"claude":true,"codex":true,"grok":true,"agy":true}"#,
+        )
+        .await
+        .unwrap();
+    let session = fixture.actor.sessions.get_mut("recipient").unwrap();
+    session.agent_identity.declared = Some(agent.into());
+    session.agent_identity.detected = Some(agent);
+    session.agent_identity.first_message_start = Some(session.output_stream_range().1);
     fixture
 }
 
@@ -214,4 +230,165 @@ async fn only_a_known_agent_can_be_followed_and_reviewed_actions_stay_reviewed()
     let request = json!({"assignmentId":followed["assignmentId"],"text":"Add a test"});
     let refused = tool(&mut fixture, "alera.message_worker", request).await;
     assert!(refused.unwrap_err().contains("reviews every action"));
+}
+
+#[tokio::test]
+async fn first_message_is_listed_followed_and_delivered_once() {
+    for (agent, prompt) in [
+        ("codex", "› Explain this codebase\r\n? for shortcuts"),
+        ("grok", "❯ Ask Grok anything"),
+        ("agy", "❯ Type a request"),
+    ] {
+        let mut fixture = fresh(agent).await;
+        let agents = tool(&mut fixture, "alera.list_agents", json!({}))
+            .await
+            .unwrap();
+        assert_eq!(agents["items"][0]["state"], "notStarted", "{agents}");
+        assert_eq!(agents["items"][0]["agent"], agent);
+        let followed = tool(&mut fixture, "alera.follow_agent", target())
+            .await
+            .unwrap();
+        let session = fixture.actor.sessions.get_mut("recipient").unwrap();
+        let mut typed = session.capture_test_input();
+        session.append_output(prompt.as_bytes());
+        let mut request = target();
+        request["text"] = json!("Fix CI");
+        let name = if agent == "grok" {
+            request["mode"] = json!("submit");
+            "alera.propose_terminal_input"
+        } else {
+            "alera.propose_agent_message"
+        };
+        let receipt = tool(&mut fixture, name, request.clone()).await.unwrap();
+        let (bytes, enter) = typed().unwrap_or_else(|| panic!("{agent}: {receipt}"));
+        assert!(String::from_utf8(bytes).unwrap().contains("Fix CI"));
+        assert_eq!(enter, b"\r");
+        fixture
+            .actor
+            .agent_presence
+            .revoke_management_input("recipient");
+        assert!(tool(&mut fixture, name, request).await.is_err());
+        assert!(typed().is_none());
+        let listed = tool(&mut fixture, "alera.list_agents", json!({}))
+            .await
+            .unwrap();
+        assert_eq!(listed["items"][0]["assignmentId"], followed["assignmentId"]);
+        let native = id();
+        let start = if agent == "agy" {
+            "PreInvocation"
+        } else {
+            "UserPromptSubmit"
+        };
+        hook(&mut fixture, agent, &native, start, "").await;
+        hook(&mut fixture, agent, &native, "Stop", "All green").await;
+        assert_eq!(
+            work(&fixture, &followed["assignmentId"]).await,
+            State::Reported,
+            "{agent}"
+        );
+        assert_eq!(wakes(&fixture).await, 1, "{agent}");
+    }
+}
+
+#[tokio::test]
+async fn first_message_refuses_gates_and_unknown_screens_through_both_tools() {
+    for (agent, output, reason) in [
+        (
+            "codex",
+            "\x1b]7501;state=blocked\x07Hooks need review",
+            "review",
+        ),
+        (
+            "codex",
+            "› Ask\n? for shortcuts\x1b]7501;state=blocked\x1b\\",
+            "confirmation",
+        ),
+        ("agy", "Do you trust the contents of this project?", "trust"),
+        ("grok", "Sign in to Grok", "sign in"),
+        ("grok", "Ask Grok\nPress Enter to continue", "confirmation"),
+        ("agy", "Type a request\x1b[2JLoading", "Cannot verify"),
+        (
+            "grok",
+            "Ask Grok anything\r\nUnknown dialog",
+            "Cannot verify",
+        ),
+        ("codex", "", "Cannot verify"),
+    ] {
+        let mut fixture = fresh(agent).await;
+        let session = fixture.actor.sessions.get_mut("recipient").unwrap();
+        let mut typed = session.capture_test_input();
+        session.append_output(output.as_bytes());
+        let mut request = target();
+        request["text"] = json!("Fix CI");
+        for name in [
+            "alera.propose_agent_message",
+            "alera.propose_terminal_input",
+        ] {
+            if name.ends_with("input") {
+                request["mode"] = json!("submit");
+            }
+            let err = tool(&mut fixture, name, request.clone()).await.unwrap_err();
+            assert!(err.contains(reason), "{name} {agent}: {err}");
+            assert!(typed().is_none());
+        }
+    }
+}
+
+#[tokio::test]
+async fn first_message_requires_the_launched_process_and_rechecks_after_review() {
+    let mut fixture = fresh("codex").await;
+    let actor = &mut fixture.actor;
+    let session = actor.sessions.get_mut("recipient").unwrap();
+    let mut typed = session.capture_test_input();
+    session.append_output("› Ask\n? for shortcuts".as_bytes());
+    session.agent_identity.detected = None;
+    assert!(session.first_message_provider().is_err());
+    session.agent_identity.detected = Some("codex");
+    let workspace = actor
+        .management_workspace_target("workspace")
+        .await
+        .unwrap();
+    let proposal = actor
+        .capture_management_agent_input(workspace, "tab-recipient", "recipient")
+        .unwrap();
+    actor
+        .sessions
+        .get_mut("recipient")
+        .unwrap()
+        .append_output(b"Hooks need review");
+    actor.queue_management_agent_message(ROOM_GENERATION, "id", &proposal, "Fix CI");
+    assert!(typed().is_none());
+    let session = actor.sessions.get_mut("recipient").unwrap();
+    session.agent_identity.declared = None;
+    assert!(session.unreported_agent().is_none());
+    assert!(tool(&mut fixture, "alera.follow_agent", target())
+        .await
+        .is_err());
+    let list = tool(&mut fixture, "alera.list_agents", json!({}))
+        .await
+        .unwrap();
+    assert_eq!(list["total"], 0);
+}
+
+#[tokio::test]
+async fn first_message_late_hook_review_revokes_deferred_enter() {
+    let mut fixture = fresh("codex").await;
+    let actor = &mut fixture.actor;
+    let session = actor.sessions.get_mut("recipient").unwrap();
+    let mut typed = session.capture_test_input();
+    session.append_output("› Ask\n? for shortcuts".as_bytes());
+    let workspace = actor
+        .management_workspace_target("workspace")
+        .await
+        .unwrap();
+    let proposal = actor
+        .capture_management_agent_input(workspace, "tab-recipient", "recipient")
+        .unwrap();
+    actor.queue_management_agent_message(ROOM_GENERATION, "id", &proposal, "Fix CI");
+    assert!(typed().is_some());
+    assert!(actor.agent_presence.management_input_pending("recipient"));
+    actor
+        .handle_pty_output("recipient".into(), b"\x1b]7501;state=blocked\x07".to_vec())
+        .await;
+    assert!(!actor.agent_presence.management_input_pending("recipient"));
 }

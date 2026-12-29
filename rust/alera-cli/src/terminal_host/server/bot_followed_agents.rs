@@ -67,7 +67,7 @@ impl ServerActor {
         for workspace in self
             .sessions
             .iter()
-            .filter(|(handle, _)| self.agent_presence.get(handle).is_some())
+            .filter(|(handle, session)| self.agent_presence.get(handle).is_some() || session.unreported_agent().is_some())
             .map(|(_, session)| session.workspace_id.clone())
             .collect::<HashSet<_>>()
         {
@@ -91,26 +91,29 @@ impl ServerActor {
         let mut found: Vec<(u8, DateTime<Utc>, Value)> = Vec::new();
         let mut live = HashSet::new();
         for (handle, session) in &self.sessions {
-            let Some(presence) = self.agent_presence.get(handle) else {
+            let presence = self.agent_presence.get(handle);
+            let Some(agent) = presence.map(|p| p.agent_type.as_str()).or_else(|| session.unreported_agent()) else {
                 continue;
             };
             let Some(mut item) = place(&session.workspace_id) else {
                 continue;
             };
             live.insert(session.tab_id.clone());
-            let state = presence.state.as_str();
+            let state = presence.map_or("notStarted", |p| p.state.as_str());
             item["tabId"] = json!(session.tab_id);
             item["handle"] = json!(handle);
             item["title"] = json!(titles.get(&session.tab_id));
-            item["agent"] = json!(presence.agent_type);
+            item["agent"] = json!(agent);
             item["state"] = json!(state);
-            item["interrupted"] = json!(presence.interrupted == Some(true));
-            item["since"] = json!(presence.state_started_at);
             item["running"] = json!(session.running());
-            item["prompt"] = json!(preview(&presence.prompt));
-            item["lastAnswer"] = json!(presence.last_assistant_message.as_deref().map(preview));
-            if presence.state != AgentPresenceState::Done {
-                self.show_agents_beside(&mut item, &session.workspace_id, Some(handle));
+            if let Some(presence) = presence {
+                item["interrupted"] = json!(presence.interrupted == Some(true));
+                item["since"] = json!(presence.state_started_at);
+                item["prompt"] = json!(preview(&presence.prompt));
+                item["lastAnswer"] = json!(presence.last_assistant_message.as_deref().map(preview));
+                if presence.state != AgentPresenceState::Done {
+                    self.show_agents_beside(&mut item, &session.workspace_id, Some(handle));
+                }
             }
             // The work of another Bot is only marked as taken.
             if let Some(work) = work.iter().find(|work| {
@@ -123,7 +126,7 @@ impl ServerActor {
                     item["assignedElsewhere"] = json!(true);
                 }
             }
-            found.push((rank(state), presence.state_started_at, item));
+            found.push((rank(state), presence.map(|p| p.state_started_at).unwrap_or_default(), item));
         }
         for turn in store.agent_activity().await.map_err(stored)? {
             let Some(mut item) = place(&turn.workspace_id).filter(|_| !live.contains(&turn.tab_id))
@@ -173,7 +176,9 @@ impl ServerActor {
             .mcp_session_owner(generation)
             .map_err(action_error)?
             .ok_or_else(|| HostError::state("Only a chat of a Bot can follow an Agent."))?;
-        if self.agent_presence.get(handle).is_none() {
+        if self.agent_presence.get(handle).is_none()
+            && self.sessions.get(handle).and_then(|live| live.unreported_agent()).is_none()
+        {
             return Err(HostError::state(
                 "This Terminal has not reported an Agent, so it cannot be followed.",
             ));
@@ -206,8 +211,8 @@ impl ServerActor {
                     && session.tab_id == tab_id
             })
             .ok_or_else(|| HostError::state("This Terminal is not running there."))?;
-        let agent = self
-            .agent_in(handle)
+        let agent = session.unreported_agent().map(str::to_owned)
+            .or_else(|| self.agent_in(handle))
             .ok_or_else(|| HostError::state("There is no Agent in this Terminal."))?;
         let presence = self.agent_presence.get(handle);
         if !self.reports_automatically(&agent).await {
@@ -230,6 +235,7 @@ impl ServerActor {
         let known = tab
             .map_err(stored)?
             .and_then(|tab| AgentTitleState::read(&tab))
+            .filter(|_| session.unreported_agent().is_none())
             .filter(|state| state.agent.as_deref() == Some(agent.as_str()));
         // What does not follow the program says what the Agent works on.
         let fixed = self.runtime_store.fixed_tab_titles(&[tab_id]).await;

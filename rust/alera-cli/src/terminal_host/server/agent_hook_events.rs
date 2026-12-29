@@ -77,6 +77,9 @@ impl ServerActor {
                 seed,
             } => (Some(conversation_id.as_str()), *switched, seed.as_ref()),
         };
+        if let Some(live) = self.sessions.get_mut(&event.terminal_session_id) {
+            live.agent_identity.first_message_start = None;
+        }
         self.note_resumed_conversation(&event);
         let only_reopened = self.note_reopened(
             &event.terminal_session_id,

@@ -77,8 +77,10 @@ impl ServerActor {
             _ => None,
         };
         let mut result = match request {
-            ExtraRequest::ListAgents { project_id, limit } =>
-                self.list_all_agents(generation, project_id.as_deref(), limit).await?,
+            ExtraRequest::ListAgents { project_id, limit } => {
+                self.note_agent_identity_request();
+                self.list_all_agents(generation, project_id.as_deref(), limit).await?
+            }
             ExtraRequest::FollowAgent { workspace_id, tab_id, handle, title } =>
                 self.follow_agent(generation, &workspace_id, &tab_id, &handle, title).await?,
             ExtraRequest::UnfollowAgent { assignment_id } =>
@@ -595,7 +597,7 @@ impl ServerActor {
         let presence = self.agent_presence.get(handle);
         let declared = super::terminal_startup_commands::tab_agent_type(&tab);
         let observed = presence.map(|p| p.agent_type.as_str());
-        let candidates = [observed, session.verified_history_provider.as_deref(), declared];
+        let candidates = [observed, session.verified_history_provider.as_deref(), session.agent_identity.declared.as_deref(), declared];
         // Prefer any known provider over an unknown label so generic input
         // cannot bypass the verified Agent path when its hook is missing.
         let provider = candidates.into_iter().flatten().find(|p| alera_core::agent_descriptor::agent_descriptor(p).is_some())
@@ -682,21 +684,22 @@ impl ServerActor {
         tab_id: &str,
         handle: &str,
     ) -> HostResult<AgentInputTarget> {
-        if self.sessions.contains_key(handle) && self.agent_presence.get(handle).is_none() {
-            return Err(HostError::state(
-                "No Agent has reported from this Terminal since it opened. Some report only once the user has sent them a first message there. Nothing was sent.",
-            ));
-        }
-        let provider = self.verify_global_agent_control_target(
-            handle,
-            &json!({
-                "expectedWorkspaceId":workspace.workspace_id,"expectedTabId":tab_id
-            }),
-        )?;
-        let session = self
-            .sessions
-            .get(handle)
+        let session = self.sessions.get(handle)
             .ok_or_else(|| HostError::state("Agent Terminal unavailable."))?;
+        let presence = self.agent_presence.get(handle);
+        let provider = if presence.is_none() {
+            if session.workspace_id != workspace.workspace_id || session.tab_id != tab_id
+                || !session.moved_workspace_fence.is_empty()
+                || matches!(session.driver, crate::terminal_host::session::SessionDriver::Mobile { .. })
+            {
+                return Err(HostError::state("Agent Terminal changed or is controlled elsewhere."));
+            }
+            session.first_message_provider().map_err(HostError::state)?
+        } else {
+            self.verify_global_agent_control_target(handle, &json!({
+                "expectedWorkspaceId":workspace.workspace_id,"expectedTabId":tab_id
+            }))?
+        };
         if session.portable_prepare.is_some() {
             return Err(HostError::state("Agent Terminal is owned by another input driver."));
         }
@@ -705,10 +708,6 @@ impl ServerActor {
                 "A phone uses this Terminal and has text there that was not sent. Nothing was sent.",
             ));
         }
-        let presence = self
-            .agent_presence
-            .get(handle)
-            .ok_or_else(|| HostError::state("Agent presence unavailable."))?;
         if self.agent_presence.asks_the_user(handle) {
             return Err(HostError::state(
                 "The Agent shows a question or an approval in its Terminal, which only the user answers. Nothing was sent.",
@@ -719,6 +718,17 @@ impl ServerActor {
                 "Another message is being typed into this Agent. Nothing was sent; try again in a moment.",
             ));
         }
+        let Some(presence) = presence else {
+            return Ok(AgentInputTarget {
+                workspace,
+                session_id: handle.to_owned(),
+                tab_id: tab_id.to_owned(),
+                session_instance_id: session.instance_id(),
+                provider: provider.to_owned(),
+                conversation_id: String::new(),
+                state_started_at: Default::default(),
+            });
+        };
         if !self.agent_presence.takes_message(handle) {
             return Err(HostError::state(
                 "This Agent takes no message now: it was interrupted, or it does not keep what is typed while it works. Nothing was sent.",
@@ -746,12 +756,13 @@ impl ServerActor {
         target: &AgentInputTarget,
         text: &str,
     ) -> Outcome {
-        let Ok(current) = self.capture_management_agent_input(
+        let current = match self.capture_management_agent_input(
             target.workspace.clone(),
             &target.tab_id,
             &target.session_id,
-        ) else {
-            return failed("Agent is no longer available for the reviewed instruction.");
+        ) {
+            Ok(current) => current,
+            Err(error) => return failed(&error.wire_message()),
         };
         // It may have started or ended a turn since then.
         let same = AgentInputTarget {
@@ -772,10 +783,13 @@ impl ServerActor {
             return failed("Reviewed instruction is invalid.");
         }
         let bytes=crate::terminal_host::orchestration::agent_prompt_injection::build_agent_prompt_paste_bytes(text);
-        let Some(permit) = self
-            .agent_presence
-            .management_input_permit(&target.session_id)
-        else {
+        let first = self.agent_presence.get(&target.session_id).is_none();
+        let permit = if first {
+            self.agent_presence.terminal_management_input_permit(&target.session_id)
+        } else {
+            self.agent_presence.management_input_permit(&target.session_id)
+        };
+        let Some(permit) = permit else {
             return failed("The Agent changed before the instruction was typed.");
         };
         let Some(session) = self.sessions.get_mut(&target.session_id) else {
@@ -800,6 +814,9 @@ impl ServerActor {
             self.agent_presence
                 .revoke_management_input(&target.session_id);
             return failed("PTY input queue did not accept the instruction.");
+        }
+        if first {
+            session.agent_identity.first_message_sent = true;
         }
         let idle = self.agent_presence.is_injection_ready(&target.session_id);
         if idle {

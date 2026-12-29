@@ -812,7 +812,10 @@ impl ServerActor {
             !live.moved_workspace_fence.is_empty() || live.portable_prepare.is_some()
         });
         if presence.is_none() {
-            UNHEARD_WORKER
+            self.sessions.get(session)
+                .filter(|live| live.unreported_agent().is_some())
+                .and_then(|live| live.first_message_provider().err())
+                .unwrap_or(UNHEARD_WORKER)
         } else if moving {
             MOVING_WORKER
         } else if self.phone_is_writing(session) {

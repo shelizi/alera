@@ -421,6 +421,7 @@ mod wire_fixture_tests_requests_workspace;
 #[cfg(test)]
 mod wire_fixture_tests_stream;
 mod reconnected_agents;
+mod first_agent_message;
 mod resumed_agent_ready;
 mod background_agent_opening;
 mod vibe_title_interrupt;

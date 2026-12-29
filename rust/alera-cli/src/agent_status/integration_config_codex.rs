@@ -24,6 +24,7 @@ pub(super) fn prepare_codex(
 
     let hooks_path = codex_home.join("hooks.json");
     let mut config = read_json_object(&hooks_path)?.unwrap_or_default();
+    let original = config.clone();
     let hooks = object_field(&mut config, "hooks");
     let events = [
         ("SessionStart", "session_start"),
@@ -50,7 +51,9 @@ pub(super) fn prepare_codex(
         hooks.insert(event.to_string(), Value::Array(next));
         trust.push((label, index, command));
     }
-    write_json_object(&hooks_path, &config)?;
+    if config != original {
+        write_json_object(&hooks_path, &config)?;
+    }
 
     let config_path = codex_home.join("config.toml");
     let source_config = std::fs::read_to_string(&config_path).unwrap_or_default();
@@ -135,6 +138,9 @@ fn update_codex_toml(
     let hooks = edit_table_field(document.as_table_mut(), "hooks", true)?;
     let state = edit_table_field(hooks, "state", true)?;
     for (key, hash) in previous_managed_trust {
+        if trust.iter().any(|(next, _)| next == key) {
+            continue;
+        }
         let matches_managed_hash = state
             .get(key)
             .and_then(Item::as_table)
@@ -146,6 +152,15 @@ fn update_codex_toml(
         }
     }
     for (key, hash) in trust {
+        // Codex may have recorded a newer hash or a user decision for the
+        // same handler. Only seed trust for a new or replaced Alera command.
+        if previous_managed_trust
+            .iter()
+            .any(|(old, digest)| old == key && digest == hash)
+            && state.contains_key(key)
+        {
+            continue;
+        }
         let entry = edit_table_field(state, key, false)?;
         set_edit_value(entry, "enabled", EditValue::from(true));
         set_edit_value(entry, "trusted_hash", EditValue::from(hash.as_str()));
@@ -187,6 +202,44 @@ fn set_edit_value(table: &mut Table, key: &str, mut next: EditValue) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn codex_relaunch_preserves_review_and_unchanged_files() {
+        let home = tempfile::tempdir().unwrap();
+        let env = BTreeMap::from([("CODEX_HOME".into(), home.path().display().to_string())]);
+        let hooks = home.path().join("hooks.json");
+        let config = home.path().join("config.toml");
+        let script = Path::new("/tmp/alera-runtime-agent-hook.sh");
+        std::fs::write(
+            &hooks,
+            r#"{"hooks":{"Stop":[{"hooks":[{"type":"command","command":"user-hook"}]}]}}"#,
+        )
+        .unwrap();
+        prepare_codex(script, &env).unwrap();
+        let reviewed = std::fs::read_to_string(&config)
+            .unwrap()
+            .replace("sha256:", "sha256:reviewed-");
+        assert!(reviewed.contains("reviewed-"));
+        assert!(!reviewed.contains(":stop:0:0"));
+        std::fs::write(&config, &reviewed).unwrap();
+        let before = std::fs::read(&hooks).unwrap();
+        let old = std::time::SystemTime::now() - std::time::Duration::from_secs(60);
+        for path in [&hooks, &config] {
+            std::fs::File::options()
+                .write(true)
+                .open(path)
+                .unwrap()
+                .set_modified(old)
+                .unwrap();
+        }
+        let modified = || [&hooks, &config].map(|p| p.metadata().unwrap().modified().unwrap());
+        let times = modified();
+        prepare_codex(script, &env).unwrap();
+        assert_eq!(modified(), times);
+        assert_eq!(std::fs::read(&hooks).unwrap(), before);
+        assert_eq!(std::fs::read_to_string(&config).unwrap(), reviewed);
+        assert!(String::from_utf8(before).unwrap().contains("user-hook"));
+    }
 
     #[test]
     fn codex_installs_interrupt_and_session_end_hooks() {

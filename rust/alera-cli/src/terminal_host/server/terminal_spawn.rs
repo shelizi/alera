@@ -898,6 +898,7 @@ impl ServerActor {
         // profile. A nested shell may inherit its parent's environment, but
         // that is never evidence of authority for a newly created session.
         launch.environment.remove("ALERA_MCP_UI_TOKEN");
+        let agent_tab = tab_for_launch.as_ref().and_then(tab_agent_type).is_some();
         if let Some(tab) = tab_for_launch {
             apply_host_owned_tab_identity(&mut launch, &tab, &workspace_id, &tab_id, &session_id);
             if tab_agent_type(&tab).is_some() || agent_profile_id(&tab).is_some() {
@@ -938,9 +939,17 @@ impl ServerActor {
             }
         };
         session.verified_history_provider = verified_history_provider;
+        if agent_tab && !session.recovered && session.verified_history_provider.is_none() {
+            session.agent_identity.first_message_start = Some(session.output_stream_range().1);
+        }
         session.agent_identity.declared = declared_agent;
+        let probe = session.agent_identity.first_message_start.is_some();
         self.sessions.insert(session_id, session);
-        self.watch_agent_identity();
+        if probe {
+            self.look_for_resumed_agent();
+        } else {
+            self.watch_agent_identity();
+        }
         Ok(())
     }
 
