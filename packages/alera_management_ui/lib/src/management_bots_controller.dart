@@ -32,6 +32,10 @@ class ManagementBotsController extends ChangeNotifier {
   bool _loaded = false;
   bool _verified = false;
   bool _refreshing = false;
+  Future<void>? _loading;
+
+  /// Why the last try of the first load failed.
+  String? _loadFailure;
   bool _disposed = false;
   String? _busyBotId;
   String? _error;
@@ -97,23 +101,43 @@ class ManagementBotsController extends ChangeNotifier {
     return result;
   }
 
-  Future<void> load() => _serial(() async {
-    if (!_loaded) {
-      try {
-        _saved = await _client.bots();
-      } catch (error) {
-        if ('$error'.contains('Unknown management')) {
-          throw const ManagementBotProblem(
-            'The running Alera Host is older than this app. Restart Alera to use Bots.',
-          );
-        }
-        rethrow;
-      }
-      _loaded = true;
+  /// Loads because the user asked, so a failure is shown even when the same
+  /// one was dismissed before.
+  Future<void> load() {
+    clearError();
+    _loadFailure = null;
+    return sync();
+  }
+
+  /// Brings the Bots up to date, also when they could not be loaded yet. Made
+  /// for timers and new connections: the reason of a failure stays on screen
+  /// until a try succeeds, and one that was dismissed does not come back.
+  Future<void> sync() {
+    if (_loaded) return refresh();
+    if (_loading case final loading?) return loading;
+    final loading = _tail.then((_) => _loadFirst());
+    _tail = loading;
+    return _loading = loading.whenComplete(() => _loading = null);
+  }
+
+  Future<void> _loadFirst() async {
+    if (_disposed) return;
+    try {
+      _saved = await _client.bots();
+    } catch (error) {
+      final failure = '$error'.contains('Unknown management')
+          ? 'The running Alera Host is older than this app. Restart Alera to use Bots.'
+          : 'Could not load Bots. Nothing was changed.';
+      if (failure == _loadFailure) return;
+      _error = _loadFailure = failure;
       _notify();
+      return;
     }
+    _loaded = true;
+    _error = _loadFailure = null;
+    _notify();
     await refresh();
-  }, 'Could not load Bots. Nothing was changed.');
+  }
 
   /// Updates presence only. A Host that is briefly unreachable leaves the
   /// last known rows in place instead of raising an error on a timer.

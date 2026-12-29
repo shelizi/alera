@@ -67,7 +67,7 @@ impl RuntimeStore {
         workspace_id: &str,
         max_concurrent: i64,
     ) -> Result<OrchestrationCoordinatorRun> {
-        let mut tx = self.pool().begin().await?;
+        let mut tx = self.begin_write().await?;
         let active: Option<String> = sqlx::query(
             "SELECT id FROM orchestrationCoordinatorRuns \
              WHERE workspace_id = ? AND status IN ('running','stopping') LIMIT 1",

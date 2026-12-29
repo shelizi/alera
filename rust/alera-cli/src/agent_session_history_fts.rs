@@ -422,7 +422,7 @@ impl AgentSessionHistoryIndex {
         } else {
             None
         };
-        let mut tx = self.pool.begin().await?;
+        let mut tx = self.pool.begin_with("BEGIN IMMEDIATE").await?;
         let rows = if let Some(serialized) = serialized {
             // 512 parameters at most. Compare and write in the same
             // transaction so an intervening writer cannot invalidate the
@@ -961,6 +961,30 @@ mod tests {
             .is_ok());
         index.clear().await.unwrap();
         assert!(index.search("注音", 30).await.unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn an_index_update_waits_for_another_writer() {
+        let dir = tempfile::tempdir().unwrap();
+        let index = AgentSessionHistoryIndex::open(dir.path()).await.unwrap();
+        // A second Host on the same folder, as during a switch.
+        let other = AgentSessionHistoryIndex::open(dir.path()).await.unwrap();
+        let writer = other.pool.begin_with("BEGIN IMMEDIATE").await.unwrap();
+        let records = [record(
+            "550e8400-e29b-41d4-a716-446655440000",
+            "Windows",
+            "goal",
+        )];
+        let update = index.upsert_batch(&records);
+        tokio::pin!(update);
+        if let Ok(early) = tokio::time::timeout(Duration::from_millis(80), &mut update).await {
+            panic!(
+                "the update did not wait: {:?}",
+                early.map(|stats| stats.added)
+            );
+        }
+        writer.rollback().await.unwrap();
+        assert_eq!(update.await.unwrap().added, 1);
     }
 
     #[tokio::test]

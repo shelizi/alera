@@ -128,6 +128,7 @@ class _ManagementBotsSectionState extends State<_ManagementBotsSection>
     widget.workChanges,
   )..addListener(_workChanged);
   Timer? _presence;
+  StreamSubscription<String?>? _connections;
   bool _expanded = true;
   bool _searching = false;
   bool _showArchived = false;
@@ -143,14 +144,19 @@ class _ManagementBotsSectionState extends State<_ManagementBotsSection>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    unawaited(_controller.load());
+    unawaited(_controller.sync());
     _watchPresence();
+    // Without an ID the Host was connected, which may be its first answer.
+    _connections = widget.workChanges
+        .where((bot) => bot == null)
+        .listen((_) => unawaited(_controller.sync()));
   }
 
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _presence?.cancel();
+    unawaited(_connections?.cancel());
     _work.dispose();
     _controller
       ..removeListener(_changed)
@@ -216,7 +222,7 @@ class _ManagementBotsSectionState extends State<_ManagementBotsSection>
   void _watchPresence() {
     _presence ??= Timer.periodic(
       _presenceInterval,
-      (_) => unawaited(_controller.refresh()),
+      (_) => unawaited(_controller.sync()),
     );
   }
 
@@ -228,7 +234,7 @@ class _ManagementBotsSectionState extends State<_ManagementBotsSection>
       _presence = null;
     } else if (state == AppLifecycleState.resumed && _presence == null) {
       _watchPresence();
-      unawaited(_controller.refresh());
+      unawaited(_controller.sync());
     }
   }
 

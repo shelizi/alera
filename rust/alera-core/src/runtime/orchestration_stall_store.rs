@@ -19,7 +19,7 @@ impl RuntimeStore {
         question: &str,
         options: &[String],
     ) -> Result<OrchestrationDecisionGate> {
-        let mut tx = self.pool().begin().await?;
+        let mut tx = self.begin_write().await?;
         let task_status: Option<String> =
             sqlx::query("SELECT status FROM orchestrationTasks WHERE id = ?")
                 .bind(task_id)
