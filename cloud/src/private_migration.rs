@@ -54,6 +54,12 @@ macro_rules! tables {
             "SELECT account_id,revision,operation_id,request_hash,document,device_name,client_id,summary,created_at FROM configuration_revisions ORDER BY account_id COLLATE \"C\",revision LIMIT $1 OFFSET $2",
             "INSERT INTO configuration_revisions(account_id,revision,operation_id,request_hash,document,device_name,client_id,summary,created_at) VALUES(?,?,?,?,?,?,?,?,?)",
             "INSERT INTO configuration_revisions(account_id,revision,operation_id,request_hash,document,device_name,client_id,summary,created_at) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9)");
+        $copy!($source,$target,$rows,"bots_configuration_revisions",
+            (account:String, revision:i64, operation:String, hash:String, document:String, device:String, client:String, summary:String, created:i64),
+            "SELECT account_id,revision,operation_id,request_hash,document,device_name,client_id,summary,created_at FROM bots_configuration_revisions ORDER BY account_id COLLATE BINARY,revision LIMIT ? OFFSET ?",
+            "SELECT account_id,revision,operation_id,request_hash,document,device_name,client_id,summary,created_at FROM bots_configuration_revisions ORDER BY account_id COLLATE \"C\",revision LIMIT $1 OFFSET $2",
+            "INSERT INTO bots_configuration_revisions(account_id,revision,operation_id,request_hash,document,device_name,client_id,summary,created_at) VALUES(?,?,?,?,?,?,?,?,?)",
+            "INSERT INTO bots_configuration_revisions(account_id,revision,operation_id,request_hash,document,device_name,client_id,summary,created_at) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9)");
         $copy!($source,$target,$rows,"configuration_request_limits",
             (account:String, operation:String, started:i64, count:i64),
             "SELECT account_id,operation,window_started_at,request_count FROM configuration_request_limits ORDER BY account_id COLLATE BINARY,operation COLLATE BINARY LIMIT ? OFFSET ?",
@@ -143,7 +149,7 @@ macro_rules! check_schema {
 }
 macro_rules! destination_empty {
     ($connection:expr) => {{
-        let occupied:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM accounts) OR EXISTS(SELECT 1 FROM account_identities) OR EXISTS(SELECT 1 FROM local_credentials) OR EXISTS(SELECT 1 FROM relay_devices) OR EXISTS(SELECT 1 FROM configuration_revisions) OR EXISTS(SELECT 1 FROM configuration_request_limits) OR EXISTS(SELECT 1 FROM auth_transactions) OR EXISTS(SELECT 1 FROM refresh_token_families) OR EXISTS(SELECT 1 FROM refresh_tokens) OR EXISTS(SELECT 1 FROM mobile_enrollments) OR EXISTS(SELECT 1 FROM relay_issued_grants) OR EXISTS(SELECT 1 FROM relay_used_grants)")
+        let occupied:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM accounts) OR EXISTS(SELECT 1 FROM account_identities) OR EXISTS(SELECT 1 FROM local_credentials) OR EXISTS(SELECT 1 FROM relay_devices) OR EXISTS(SELECT 1 FROM configuration_revisions) OR EXISTS(SELECT 1 FROM bots_configuration_revisions) OR EXISTS(SELECT 1 FROM configuration_request_limits) OR EXISTS(SELECT 1 FROM auth_transactions) OR EXISTS(SELECT 1 FROM refresh_token_families) OR EXISTS(SELECT 1 FROM refresh_tokens) OR EXISTS(SELECT 1 FROM mobile_enrollments) OR EXISTS(SELECT 1 FROM relay_issued_grants) OR EXISTS(SELECT 1 FROM relay_used_grants)")
             .fetch_one($connection).await?;
         !occupied
     }};

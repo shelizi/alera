@@ -74,7 +74,10 @@ impl Lane {
             "/v1/auth/local/login" => Self::LocalLogin,
             "/v1/configuration"
             | "/v1/configuration/history"
-            | "/v1/configuration/revisions/{revision}" => Self::Configuration,
+            | "/v1/configuration/revisions/{revision}"
+            | "/v1/configuration/bots"
+            | "/v1/configuration/bots/history"
+            | "/v1/configuration/bots/revisions/{revision}" => Self::Configuration,
             "/v1/mobile/enrollments/redeem" => Self::Redeem,
             "/v1/auth/refresh" => Self::Refresh,
             "/v1/auth/revoke" => Self::Revoke,
@@ -338,7 +341,7 @@ pub(crate) async fn admit(
     // Bound only the upload, before any state-changing handler starts.
     // Do not time out refresh/exchange after a credential is consumed.
     if request.method() == Method::POST {
-        let limit = if lane == Lane::Configuration && request.uri().path() == "/v1/configuration" {
+        let limit = if lane == Lane::Configuration {
             CONFIGURATION_BODY_LIMIT
         } else {
             BODY_LIMIT

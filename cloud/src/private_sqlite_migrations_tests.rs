@@ -40,7 +40,9 @@ async fn mixed_and_all_crlf_databases_open_without_rewriting_migration_history()
         connection.close().await.unwrap();
         let store = SqliteStore::open(&path).await.unwrap();
         let mut connection = store.pool().acquire().await.unwrap();
-        assert_eq!(applied(&mut connection).await, before);
+        let after = applied(&mut connection).await;
+        assert_eq!(&after[..7], before.as_slice());
+        assert_eq!(after.len(), canonical().unwrap().len());
         assert_eq!(
             sqlx::query_scalar::<_, i64>("SELECT COUNT(*) FROM accounts")
                 .fetch_one(&mut *connection)

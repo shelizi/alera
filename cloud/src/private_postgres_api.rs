@@ -4,7 +4,10 @@ use crate::{
     accounts::{private_postgres::PrivatePostgresAccounts, service::AccountService},
     api_models::*,
     auth::{private_postgres::PrivatePostgresAuth, AuthContext, TokenService},
-    configuration::{service::ConfigurationService, PublishConfiguration},
+    configuration::{
+        service::{ConfigurationKind, ConfigurationService},
+        PublishConfiguration,
+    },
     database::DatabaseDriver,
     error::ApiError,
     mcp_relay::{McpAccess, McpRelay, RuntimeIdentity},
@@ -187,31 +190,41 @@ impl PrivateBackend for PrivatePostgresBackend {
     async fn require_approved(&self, auth: &AuthContext) -> Result<(), ApiError> {
         self.device_service().require_approved(auth).await
     }
-    async fn configuration_head(&self, auth: &AuthContext) -> Result<Value, ApiError> {
-        ConfigurationService(PrivatePostgresConfiguration(&self.store))
+    async fn configuration_head(
+        &self,
+        kind: ConfigurationKind,
+        auth: &AuthContext,
+    ) -> Result<Value, ApiError> {
+        ConfigurationService(PrivatePostgresConfiguration(&self.store, kind))
             .head(auth)
             .await
     }
-    async fn configuration_history(&self, auth: &AuthContext) -> Result<Value, ApiError> {
-        ConfigurationService(PrivatePostgresConfiguration(&self.store))
+    async fn configuration_history(
+        &self,
+        kind: ConfigurationKind,
+        auth: &AuthContext,
+    ) -> Result<Value, ApiError> {
+        ConfigurationService(PrivatePostgresConfiguration(&self.store, kind))
             .history(auth)
             .await
     }
     async fn configuration_revision(
         &self,
+        kind: ConfigurationKind,
         auth: &AuthContext,
         request: i64,
     ) -> Result<Value, ApiError> {
-        ConfigurationService(PrivatePostgresConfiguration(&self.store))
+        ConfigurationService(PrivatePostgresConfiguration(&self.store, kind))
             .revision(auth, request)
             .await
     }
     async fn configuration_publish(
         &self,
+        kind: ConfigurationKind,
         auth: &AuthContext,
         request: PublishConfiguration,
     ) -> Result<Value, ApiError> {
-        ConfigurationService(PrivatePostgresConfiguration(&self.store))
+        ConfigurationService(PrivatePostgresConfiguration(&self.store, kind))
             .publish(auth, request)
             .await
     }

@@ -39,6 +39,7 @@ pub(super) struct Overview {
     pub mcp_full_runtimes: i64,
     pub live_login_families: i64,
     pub configuration_revisions: i64,
+    pub bots_configuration_revisions: i64,
 }
 
 // One statement gives a consistent persisted view, not a socket count.
@@ -62,7 +63,8 @@ macro_rules! overview_sql {
             "(SELECT COUNT(*) FROM live_devices WHERE kind='runtime' AND relay_enabled AND mcp_access='full') AS mcp_full_runtimes,",
             "(SELECT COUNT(*) FROM refresh_token_families f JOIN live_devices d ON d.account_id=f.account_id AND d.kind=f.client_kind AND d.id=f.client_id CROSS JOIN clock ",
             "WHERE f.revoked_at IS NULL AND f.absolute_expires_at>clock.now AND EXISTS(SELECT 1 FROM refresh_tokens t WHERE t.family_id=f.id AND t.used_at IS NULL AND t.inactivity_expires_at>clock.now)) AS live_login_families,",
-            "(SELECT COUNT(*) FROM configuration_revisions) AS configuration_revisions"
+            "(SELECT COUNT(*) FROM configuration_revisions) AS configuration_revisions,",
+            "(SELECT COUNT(*) FROM bots_configuration_revisions) AS bots_configuration_revisions"
         )
     };
 }

@@ -4,7 +4,8 @@ use crate::auth::private_postgres::require_live;
 use crate::{
     auth::AuthContext,
     configuration::service::{
-        ConfigurationRepository, PreparedPublish, Revision, RevisionMetadata, HISTORY_LIMIT,
+        ConfigurationKind, ConfigurationRepository, PreparedPublish, Revision, RevisionMetadata,
+        HISTORY_LIMIT,
     },
     error::ApiError,
     private_postgres_store::PrivatePostgresStore,
@@ -57,10 +58,16 @@ impl TryFrom<PrivatePostgresMetadata> for RevisionMetadata {
         })
     }
 }
-pub(super) struct PrivatePostgresConfiguration<'a>(pub(super) &'a PrivatePostgresStore);
+pub(super) struct PrivatePostgresConfiguration<'a>(
+    pub(super) &'a PrivatePostgresStore,
+    pub(super) ConfigurationKind,
+);
 
 #[async_trait]
 impl ConfigurationRepository for PrivatePostgresConfiguration<'_> {
+    fn kind(&self) -> ConfigurationKind {
+        self.1
+    }
     async fn admit(&self, auth: &AuthContext, operation: &str, limit: i32) -> Result<(), ApiError> {
         let mut tx = self.0.write().await?;
         require_live(&mut tx, auth).await?;
@@ -79,7 +86,7 @@ impl ConfigurationRepository for PrivatePostgresConfiguration<'_> {
     async fn head(&self, auth: &AuthContext) -> Result<Option<Revision>, ApiError> {
         let mut tx = self.0.read().await?;
         require_live(&mut tx, auth).await?;
-        let row: Option<PrivatePostgresRevision>=sqlx::query_as("SELECT revision,document,device_name,summary,created_at,request_hash FROM configuration_revisions WHERE account_id=$1 ORDER BY revision DESC LIMIT 1")
+        let row: Option<PrivatePostgresRevision>=sqlx::query_as(self.1.sql("SELECT revision,document,device_name,summary,created_at,request_hash FROM configuration_revisions WHERE account_id=$1 ORDER BY revision DESC LIMIT 1"))
             .bind(auth.account_id.to_string()).fetch_optional(&mut *tx).await?;
         let response = row.map(Revision::try_from).transpose()?;
         tx.commit().await?;
@@ -88,7 +95,7 @@ impl ConfigurationRepository for PrivatePostgresConfiguration<'_> {
     async fn history(&self, auth: &AuthContext) -> Result<Vec<RevisionMetadata>, ApiError> {
         let mut tx = self.0.read().await?;
         require_live(&mut tx, auth).await?;
-        let rows:Vec<PrivatePostgresMetadata>=sqlx::query_as("SELECT revision,device_name,summary,created_at FROM configuration_revisions WHERE account_id=$1 ORDER BY revision DESC LIMIT $2")
+        let rows:Vec<PrivatePostgresMetadata>=sqlx::query_as(self.1.sql("SELECT revision,device_name,summary,created_at FROM configuration_revisions WHERE account_id=$1 ORDER BY revision DESC LIMIT $2"))
             .bind(auth.account_id.to_string()).bind(HISTORY_LIMIT).fetch_all(&mut *tx).await?;
         let response = rows
             .into_iter()
@@ -104,7 +111,7 @@ impl ConfigurationRepository for PrivatePostgresConfiguration<'_> {
     ) -> Result<Option<Revision>, ApiError> {
         let mut tx = self.0.read().await?;
         require_live(&mut tx, auth).await?;
-        let row:Option<PrivatePostgresRevision>=sqlx::query_as("SELECT revision,document,device_name,summary,created_at,request_hash FROM configuration_revisions WHERE account_id=$1 AND revision=$2")
+        let row:Option<PrivatePostgresRevision>=sqlx::query_as(self.1.sql("SELECT revision,document,device_name,summary,created_at,request_hash FROM configuration_revisions WHERE account_id=$1 AND revision=$2"))
             .bind(auth.account_id.to_string()).bind(revision).fetch_optional(&mut *tx).await?;
         let response = row.map(Revision::try_from).transpose()?;
         tx.commit().await?;
@@ -118,7 +125,7 @@ impl ConfigurationRepository for PrivatePostgresConfiguration<'_> {
         let account = auth.account_id.to_string();
         let mut tx = self.0.write().await?;
         require_live(&mut tx, auth).await?;
-        let prior:Option<PrivatePostgresRevision>=sqlx::query_as("SELECT revision,document,device_name,summary,created_at,request_hash FROM configuration_revisions WHERE account_id=$1 AND operation_id=$2")
+        let prior:Option<PrivatePostgresRevision>=sqlx::query_as(self.1.sql("SELECT revision,document,device_name,summary,created_at,request_hash FROM configuration_revisions WHERE account_id=$1 AND operation_id=$2"))
             .bind(&account).bind(publish.request.operation_id.to_string()).fetch_optional(&mut *tx).await?;
         if let Some(prior) = prior {
             publish.verify_retry(&prior.request_hash)?;
@@ -126,23 +133,26 @@ impl ConfigurationRepository for PrivatePostgresConfiguration<'_> {
             tx.commit().await?;
             return Ok(response);
         }
-        let current: i64 = sqlx::query_scalar(
+        let current: i64 = sqlx::query_scalar(self.1.sql(
             "SELECT COALESCE(MAX(revision),0) FROM configuration_revisions WHERE account_id=$1",
-        )
+        ))
         .bind(&account)
         .fetch_one(&mut *tx)
         .await?;
         let next = publish.next_revision(current)?;
         let request = publish.request;
-        let row:PrivatePostgresRevision=sqlx::query_as("INSERT INTO configuration_revisions(account_id,revision,operation_id,request_hash,document,device_name,client_id,summary,created_at) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING revision,document,device_name,summary,created_at,request_hash")
+        let row:PrivatePostgresRevision=sqlx::query_as(self.1.sql("INSERT INTO configuration_revisions(account_id,revision,operation_id,request_hash,document,device_name,client_id,summary,created_at) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING revision,document,device_name,summary,created_at,request_hash"))
             .bind(&account).bind(next).bind(request.operation_id.to_string()).bind(publish.fingerprint)
             .bind(publish.document).bind(request.device_name).bind(&auth.client_id).bind(request.summary)
             .bind(Utc::now().timestamp()).fetch_one(&mut *tx).await?;
-        sqlx::query("DELETE FROM configuration_revisions WHERE account_id=$1 AND revision<=$2")
-            .bind(&account)
-            .bind(next - HISTORY_LIMIT)
-            .execute(&mut *tx)
-            .await?;
+        sqlx::query(
+            self.1
+                .sql("DELETE FROM configuration_revisions WHERE account_id=$1 AND revision<=$2"),
+        )
+        .bind(&account)
+        .bind(next - HISTORY_LIMIT)
+        .execute(&mut *tx)
+        .await?;
         let response = Revision::try_from(row)?;
         tx.commit().await?;
         Ok(response)

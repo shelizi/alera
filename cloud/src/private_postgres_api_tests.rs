@@ -20,6 +20,9 @@ use tokio_tungstenite::{
     tungstenite::{client::IntoClientRequest, Error, Message},
 };
 use uuid::Uuid;
+#[path = "private_bots_configuration_scenarios.rs"]
+#[allow(clippy::duplicate_mod)] // Shared by both storage engines.
+mod bots;
 #[path = "private_device_scenarios.rs"]
 #[allow(clippy::duplicate_mod)] // Shared by both storage engines.
 mod devices;
@@ -903,4 +906,18 @@ async fn private_device_changes_need_the_approved_key_and_not_just_a_session() {
 async fn private_password_alone_reaches_no_configuration_or_device_id() {
     let f = Fixture::start("alera_private_password").await;
     devices::a_password_alone_reaches_no_configuration_or_device_id(f).await;
+}
+
+#[tokio::test]
+#[ignore = "requires a disposable PostgreSQL cluster with dedicated empty fixture databases"]
+async fn private_bots_have_revisions_of_their_own() {
+    let f = Fixture::start("alera_private_bots").await;
+    bots::bots_have_revisions_of_their_own(f).await;
+}
+
+#[tokio::test]
+#[ignore = "requires a disposable PostgreSQL cluster with dedicated empty fixture databases"]
+async fn private_bots_are_checked_and_belong_to_one_account() {
+    let f = Fixture::start("alera_private_bots_checked").await;
+    bots::bots_are_checked_and_belong_to_one_account(f).await;
 }
