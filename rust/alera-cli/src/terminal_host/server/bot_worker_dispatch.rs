@@ -18,7 +18,7 @@ use std::collections::HashSet;
 
 /// A worker reads the words of the user as they are. "Let an Agent do this"
 /// made one start another Agent instead of doing the work.
-const FOR_YOU: &str = "\n\n[Alera] This task is yours. When the user asks here or later for an Agent or a worker to do something, you are that Agent: do the work yourself in this folder, do not start another Agent because of those words, and report when the work itself is finished.";
+const FOR_YOU: &str = "\n\n[Alera] This task is yours. When the user asks here or later for an Agent or a worker to do something, you are that Agent: do the work yourself in this folder, do not start another Agent because of those words, and report when the work itself is finished. End your final reply with a summary block starting on its own line with ALERA_SUMMARY (outside any code block), at most 1500 characters, covering: what you did and the commit hash if any; test results (state explicitly if tests were not run); anything unfinished, failing, or uncertain (must be included); and anything the user needs to decide.";
 
 /// The words of the user stay as they are.
 pub(super) fn worker_prompt(task: &str) -> String {

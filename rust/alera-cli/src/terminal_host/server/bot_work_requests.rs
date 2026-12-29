@@ -6,8 +6,8 @@ use super::room_worker_start::stop_key;
 use super::ServerActor;
 use crate::terminal_host::host_error::{HostError, HostResult};
 use alera_core::runtime::{
-    BotAssignment, BotAssignmentAccepter, BotAssignmentEvent, BotAssignmentState, BotProgress,
-    MAX_ACTIVE_BOT_ASSIGNMENTS,
+    extract_worker_summary, page_report, BotAssignment, BotAssignmentAccepter, BotAssignmentEvent,
+    BotAssignmentState, BotProgress, MAX_ACTIVE_BOT_ASSIGNMENTS,
 };
 use anyhow::Result;
 use chrono::Utc;
@@ -173,6 +173,8 @@ impl ServerActor {
         &self,
         generation: &str,
         id: &str,
+        report_offset: usize,
+        report_limit: usize,
     ) -> HostResult<Value> {
         let item = self.own_assignment(generation, id).await?;
         // The Bot now knows, so a message about it would cost a turn.
@@ -180,7 +182,49 @@ impl ServerActor {
             .consume_bot_assignment_wakes(id)
             .await
             .map_err(stored)?;
+        let saved = self
+            .runtime_store
+            .assignment_full_report(id)
+            .await
+            .map_err(stored)?;
         let mut value = for_bot(&item, true);
+        let source = saved
+            .as_ref()
+            .map(|row| (row.report.as_str(), row.original_bytes, row.truncated, true))
+            .or_else(|| {
+                item.report
+                    .as_deref()
+                    .map(|text| (text, text.len(), item.report_truncated, false))
+            });
+        if let Some((full_text, original_bytes, storage_truncated, full_saved)) = source {
+            let page = page_report(
+                full_text,
+                original_bytes,
+                storage_truncated,
+                report_offset,
+                report_limit,
+            );
+            if report_offset == 0 {
+                let extracted = extract_worker_summary(full_text);
+                if let Some(summary) = extracted.summary {
+                    value["reportSummary"] = json!(summary);
+                }
+            }
+            value["report"] = json!(page.text);
+            value["reportTruncated"] = json!(storage_truncated);
+            value["reportPage"] = json!({
+                "offset": page.offset,
+                "limit": page.limit,
+                "returnedChars": page.returned_chars,
+                "totalChars": page.total_chars,
+                "totalBytes": page.total_bytes,
+                "originalBytes": page.original_bytes,
+                "nextOffset": page.next_offset,
+                "hasMore": page.has_more,
+                "fullReportSaved": full_saved,
+                "storageTruncated": page.storage_truncated,
+            });
+        }
         if let Some(title) = self.shown_titles(std::slice::from_ref(&item)).await?.remove(id) {
             value["title"] = json!(title);
         }

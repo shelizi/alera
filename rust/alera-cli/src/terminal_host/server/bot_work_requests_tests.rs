@@ -287,3 +287,86 @@ async fn a_new_host_keeps_running_workers_and_reports_the_others() {
         .iter()
         .any(|wake| wake.assignment_id == done && wake.cause == BotWakeCause::Reported));
 }
+
+#[tokio::test]
+async fn long_report_keeps_full_text_for_paging_and_sends_summary_in_wake() {
+    let mut fixture = Fixture::new(true).await;
+    let bot = fixture.bot.clone();
+    let session = Session::driver_test_stub("worker", 80, 24);
+    let middle_marker = "UNIQUE_MIDDLE_DETAIL_7890";
+    let body = format!(
+        "Start section.\n{}\n{middle_marker}\n{}\nALERA_SUMMARY\n- Done: updated handler\n- Tests: cargo test passed\n- Unfinished: docs follow-up\n",
+        "detail line A\n".repeat(250),
+        "detail line B\n".repeat(250),
+    );
+    assert!(body.len() > 4096);
+    let id = work(
+        &fixture,
+        &bot,
+        vec![
+            started(&session),
+            Event::Reported {
+                report: Some(body.clone()),
+            },
+        ],
+    )
+    .await;
+    let store = fixture.actor.runtime_store.clone();
+    let stored = store.bot_assignment(&id).await.unwrap().unwrap();
+    assert!(stored.report_truncated);
+    assert!(
+        !stored.report.as_deref().unwrap().contains(middle_marker),
+        "legacy 4 KB excerpt stays unchanged for older apps"
+    );
+    let full = store.assignment_full_report(&id).await.unwrap().unwrap();
+    assert!(!full.truncated);
+    assert!(full.report.contains(middle_marker));
+
+    // Paging reads back the entire stored report including the omitted middle.
+    let mut rebuilt = String::new();
+    let mut offset = 0usize;
+    loop {
+        let res = tool(
+            &mut fixture,
+            "alera.get_assignment",
+            json!({"assignmentId":id,"reportOffset":offset,"reportLimit":2000}),
+        )
+        .await
+        .unwrap();
+        let a = &res["assignment"];
+        if offset == 0 {
+            let summary = a["reportSummary"].as_str().unwrap();
+            assert!(summary.contains("Unfinished: docs follow-up"));
+        } else {
+            assert!(a.get("reportSummary").is_none());
+        }
+        rebuilt.push_str(a["report"].as_str().unwrap());
+        let page = &a["reportPage"];
+        assert_eq!(page["fullReportSaved"], true);
+        if let Some(next) = page["nextOffset"].as_u64() {
+            offset = next as usize;
+        } else {
+            break;
+        }
+    }
+    assert_eq!(rebuilt, body.trim());
+
+    // Lead wake carries only the summary, not the full verbose body.
+    let (wake_text, used) = super::bot_wake_message::compose(
+        &[super::bot_wake_message::Update {
+            assignment: stored,
+            cause: BotWakeCause::Reported,
+            detail: String::new(),
+            continues: None,
+            from_user: Vec::new(),
+            project: "Project".into(),
+            link: None,
+            full_report: Some(full),
+        }],
+        "",
+    );
+    assert_eq!(used, 1);
+    assert!(wake_text.contains("Summary only"));
+    assert!(wake_text.contains("Unfinished: docs follow-up"));
+    assert!(!wake_text.contains(middle_marker));
+}

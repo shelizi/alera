@@ -29,6 +29,7 @@ mod configuration_store_tests;
 mod configuration_validation;
 mod desktop_shared_settings;
 mod bot_assignment_models;
+mod bot_assignment_report_store;
 mod bot_assignment_store;
 #[cfg(test)]
 mod bot_assignment_store_tests;
@@ -131,6 +132,7 @@ mod workspace_pin_store_tests;
 mod workspace_section_store;
 #[cfg(test)]
 mod workspace_section_store_tests;
+mod worker_report_summary;
 mod worktree_setup_models;
 
 pub use crate::desktop_settings_contract::SHARED_DESKTOP_PATHS;
@@ -154,6 +156,7 @@ pub use management_bot_store::{
     MAX_BOT_NAME,
 };
 pub use bot_assignment_models::*;
+pub use bot_assignment_report_store::StoredAssignmentReport;
 pub use bot_assignment_store::{
     BOT_ASSIGNMENT_LIMIT, BOT_PAUSED_BY_USER, BOT_WORKTREE_BUSY, BOT_WORK_PAUSED, MAX_ACTIVE_BOT_ASSIGNMENTS,
     MAX_BOT_FAILURES_IN_A_ROW,
@@ -210,6 +213,11 @@ pub use settings_models::*;
 pub use store::*;
 pub use store_error::*;
 pub use text_actions_validation::{validate_text_actions_settings, AI_ASSIST_AGENTS};
+pub use worker_report_summary::{
+    clip_full_report, escape_worker_report_tags, extract_worker_summary, page_report,
+    report_block_for_lead, ExtractedSummary, ReportPage, DEFAULT_REPORT_PAGE_CHARS,
+    MAX_FULL_REPORT_BYTES, MAX_REPORT_PAGE_CHARS, MAX_SUMMARY_CHARS, SUMMARY_MARKER,
+};
 pub use workbench_shared_state_models::*;
 pub use worktree_setup_models::*;
 

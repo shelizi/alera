@@ -93,8 +93,8 @@ impl ServerActor {
             ExtraRequest::WithdrawQuestion { question, reason } =>
                 self.withdraw_question(generation, &question, &reason).await?,
             ExtraRequest::ListAssignments => self.list_own_assignments(generation).await?,
-            ExtraRequest::GetAssignment { assignment_id } =>
-                self.read_own_assignment(generation, &assignment_id).await?,
+            ExtraRequest::GetAssignment { assignment_id, report_offset, report_limit } =>
+                self.read_own_assignment(generation, &assignment_id, report_offset, report_limit).await?,
             ExtraRequest::AcceptAssignment { assignment_id, evidence } =>
                 self.accept_own_assignment(generation, &assignment_id, evidence).await?,
             ExtraRequest::KeepAssignmentOpen { assignment_id, reason } =>
