@@ -366,9 +366,20 @@ async fn long_report_keeps_full_text_for_paging_and_sends_summary_in_wake() {
         "",
     );
     assert_eq!(used, 1);
-    assert!(wake_text.contains("Summary only"));
+    assert!(wake_text.contains("Summary ("));
     assert!(wake_text.contains("Unfinished: docs follow-up"));
     assert!(!wake_text.contains(middle_marker));
+
+    // A single page containing the full report does not repeat reportSummary.
+    let single_page = tool(
+        &mut fixture,
+        "alera.get_assignment",
+        json!({"assignmentId":id,"reportOffset":0,"reportLimit":16384}),
+    )
+    .await
+    .unwrap();
+    assert_eq!(single_page["assignment"]["reportPage"]["hasMore"], false);
+    assert!(single_page["assignment"].get("reportSummary").is_none());
 }
 
 #[tokio::test]

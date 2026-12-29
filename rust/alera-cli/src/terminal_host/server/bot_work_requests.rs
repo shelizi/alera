@@ -244,7 +244,8 @@ impl ServerActor {
                 report_offset,
                 report_limit,
             );
-            if report_offset == 0 {
+            // Skip repeating the summary when page 1 already contains the full report.
+            if report_offset == 0 && page.has_more {
                 let extracted = extract_worker_summary(full_text);
                 if let Some(summary) = extracted.summary {
                     value["reportSummary"] = json!(summary);
