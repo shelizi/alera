@@ -211,31 +211,31 @@ pub fn plan_lead_todo_reminders(
             .is_some_and(|item| item.state.is_active())
     };
     if include_head {
-        if let Some(head) = todos
-            .iter()
-            .find(|item| item.status != LeadTodoStatus::Completed)
-        {
-            let blocked = is_active(&head.wait_for_assignment_id);
+        if let Some(next) = todos.iter().find(|item| {
+            if item.status == LeadTodoStatus::Completed {
+                return false;
+            }
+            let blocked = is_active(&item.wait_for_assignment_id);
             let delegated_running =
-                head.status == LeadTodoStatus::InProgress && is_active(&head.assignment_id);
-            if !blocked && !delegated_running {
-                let wait = head
-                    .wait_for_assignment_id
-                    .as_deref()
-                    .and_then(|aid| assignments.get(aid));
-                let key = lead_todo_reminder_key(head, wait);
-                if head.reminded_key.as_deref() != Some(key.as_str()) {
-                    let reason = if head.wait_for_assignment_id.is_some() {
-                        "ready"
-                    } else {
-                        "next"
-                    };
-                    selected.push(LeadTodoReminderCandidate {
-                        todo: head.clone(),
-                        reason,
-                        key,
-                    });
-                }
+                item.status == LeadTodoStatus::InProgress && is_active(&item.assignment_id);
+            !blocked && !delegated_running
+        }) {
+            let wait = next
+                .wait_for_assignment_id
+                .as_deref()
+                .and_then(|aid| assignments.get(aid));
+            let key = lead_todo_reminder_key(next, wait);
+            if next.reminded_key.as_deref() != Some(key.as_str()) {
+                let reason = if next.wait_for_assignment_id.is_some() {
+                    "ready"
+                } else {
+                    "next"
+                };
+                selected.push(LeadTodoReminderCandidate {
+                    todo: next.clone(),
+                    reason,
+                    key,
+                });
             }
         }
     }
@@ -579,8 +579,10 @@ mod tests {
             .unwrap();
         let mut assignments = HashMap::from([(worker.id.clone(), worker.clone())]);
         let todos = store.lead_todos(&bot).await.unwrap();
-        // While head waits on an active worker, nothing behind it fires.
-        assert!(plan_lead_todo_reminders(&todos, &assignments, true).is_empty());
+        // While head waits on an active worker, turn end skips to the first actionable item.
+        let planned = plan_lead_todo_reminders(&todos, &assignments, true);
+        assert_eq!(planned.len(), 1);
+        assert_eq!((planned[0].todo.id.as_str(), planned[0].reason), (second.id.as_str(), "next"));
         assert!(plan_lead_todo_reminders(&todos, &assignments, false).is_empty());
 
         // Once the worker reports, the waiting item becomes ready.
@@ -625,5 +627,62 @@ mod tests {
         let planned = plan_lead_todo_reminders(&todos, &assignments, true);
         assert_eq!(planned.len(), 1);
         assert_eq!((planned[0].todo.id.as_str(), planned[0].reason), (second.id.as_str(), "next"));
+    }
+
+    #[tokio::test]
+    async fn skips_running_delegated_todo_and_stays_silent_when_next_unchanged() {
+        let (_dir, store) = store().await;
+        let bot = id(1);
+        let now = Utc::now();
+        let worker = reach(&store, 1, 20, &[State::Running]).await;
+        store
+            .upsert_lead_todo(
+                &bot,
+                LeadTodoPatch {
+                    content: Some("Delegated and running".into()),
+                    status: Some(LeadTodoStatus::InProgress),
+                    assignment_id: Some(Some(worker.id.clone())),
+                    ..Default::default()
+                },
+                now,
+            )
+            .await
+            .unwrap();
+        let (second, _) = store
+            .upsert_lead_todo(
+                &bot,
+                LeadTodoPatch {
+                    content: Some("Actionable second".into()),
+                    ..Default::default()
+                },
+                now,
+            )
+            .await
+            .unwrap();
+        store
+            .upsert_lead_todo(
+                &bot,
+                LeadTodoPatch {
+                    content: Some("Later third".into()),
+                    ..Default::default()
+                },
+                now,
+            )
+            .await
+            .unwrap();
+        let assignments = HashMap::from([(worker.id.clone(), worker)]);
+        let todos = store.lead_todos(&bot).await.unwrap();
+        let planned = plan_lead_todo_reminders(&todos, &assignments, true);
+        assert_eq!(planned.len(), 1);
+        assert_eq!((planned[0].todo.id.as_str(), planned[0].reason), (second.id.as_str(), "next"));
+
+        // After the second item is reminded without changing, turn end stays silent
+        // instead of advancing to the third item.
+        assert!(store
+            .enqueue_todo_reminder(&second, "chat-1", &planned[0].key, &second.content, "next", now)
+            .await
+            .unwrap());
+        let todos = store.lead_todos(&bot).await.unwrap();
+        assert!(plan_lead_todo_reminders(&todos, &assignments, true).is_empty());
     }
 }

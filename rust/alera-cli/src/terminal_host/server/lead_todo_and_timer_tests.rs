@@ -293,9 +293,11 @@ async fn todos_remind_in_order_on_turn_end_and_wait_satisfaction_without_looping
         .contains(&json!("todos")));
     assert_eq!(rooms["room"]["todos"].as_array().unwrap().len(), 2);
 
-    // Finish a turn while first todo waits on the running worker -> no reminder.
+    // Finish a turn while first todo waits on the running worker -> skips to second item once.
     answer(&mut fixture, 1, None, "Done.").await;
-    assert!(store.queued_bot_reminders().await.unwrap().is_empty());
+    let queued = store.queued_bot_reminders().await.unwrap();
+    assert_eq!(queued.len(), 1);
+    assert_eq!(queued[0].ref_id, second_id);
 
     // Worker reports -> wait condition is satisfied -> first todo reminder queues once.
     store
@@ -310,8 +312,9 @@ async fn todos_remind_in_order_on_turn_end_and_wait_satisfaction_without_looping
         .unwrap();
     tick(&mut fixture, now).await;
     let queued = store.queued_bot_reminders().await.unwrap();
-    assert_eq!(queued.len(), 1);
-    assert_eq!(queued[0].ref_id, first_id);
+    assert_eq!(queued.len(), 2);
+    assert!(queued.iter().any(|item| item.ref_id == first_id));
+    assert!(queued.iter().any(|item| item.ref_id == second_id));
 
     // Deliver the reminder and reply ALERA_OK -> not posted to group chat and not re-reminded.
     tick(&mut fixture, now + Duration::seconds(11)).await;
@@ -352,7 +355,7 @@ async fn todos_remind_in_order_on_turn_end_and_wait_satisfaction_without_looping
         .collect();
     assert!(!bot_texts.iter().any(|text| text.contains("ALERA_OK")));
 
-    // Completing the first todo unlocks the second on the next turn end.
+    // Completing the first todo keeps the already-reminded second item silent until changed.
     call(
         &mut fixture,
         "saveLeadTodo",
@@ -361,9 +364,7 @@ async fn todos_remind_in_order_on_turn_end_and_wait_satisfaction_without_looping
     .await
     .unwrap();
     answer(&mut fixture, 7, None, "Updated.").await;
-    let queued = store.queued_bot_reminders().await.unwrap();
-    assert_eq!(queued.len(), 1);
-    assert_eq!(queued[0].ref_id, second_id);
+    assert!(store.queued_bot_reminders().await.unwrap().is_empty());
 
     // Reorder and delete via RPC.
     let reordered = call(
