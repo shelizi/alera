@@ -419,3 +419,6 @@ async fn first_message_late_hook_review_revokes_deferred_enter() {
         .await;
     assert!(!actor.agent_presence.management_input_pending("recipient"));
 }
+
+#[path = "agent_child_hook_tests.rs"]
+mod child_hooks;
