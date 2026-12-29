@@ -23,6 +23,7 @@ use super::request_route_policy::{
     PostResponseAction, RequestHandlerFamily, RequestRoutePolicy,
 };
 use super::runtime_mutation_barrier::conflicts_with_runtime_mutation;
+use super::slow_work::SlowWork;
 use super::ssh_bootstrap_plan_requests::SshBootstrapPlanRequestHandler;
 use super::workspace_artifact_requests::{
     WorkspaceArtifactChange, WorkspaceArtifactRequestHandler,
@@ -213,6 +214,7 @@ impl ServerActor {
         let request_id = obj.get("id").and_then(Value::as_i64);
         let outcome: HostResult<Value> = match extract_request(obj) {
             Ok((request_type, payload)) => {
+                let _slow = SlowWork::watch(&request_type);
                 let route_policy = request_route_policy(&request_type);
                 restart_after_response = route_policy.post_response == PostResponseAction::Restart;
                 shutdown_after_response =

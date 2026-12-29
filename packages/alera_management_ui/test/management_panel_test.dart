@@ -1969,9 +1969,10 @@ void main() {
         'optionId': 'always',
       },
     );
-    f.permission!['review'] = {
-      'reason': 'toolEvidenceChanged',
-      'selectableOptionIds': [],
+    // A new answer, as from the wire: the one on screen is not written to.
+    f.permission = {
+      ...f.permission!,
+      'review': {'reason': 'toolEvidenceChanged', 'selectableOptionIds': []},
     };
     await tester.pump(const Duration(seconds: 2));
     await settle(tester);

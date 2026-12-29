@@ -366,6 +366,7 @@ mod server_orchestration_tests;
 #[path = "server_runner.rs"]
 mod server_runner;
 mod server_shutdown;
+mod slow_work;
 #[cfg(test)]
 mod server_shutdown_tests;
 #[cfg(test)]
@@ -575,9 +576,16 @@ impl ServerActor {
                 );
             }
             ServerCommand::ClientLine { id, line } => self.handle_line(id, line).await,
-            ServerCommand::BotScheduleTick => self.handle_bot_schedule_tick().await,
-            ServerCommand::BotWakeTick => self.handle_bot_wake_tick(chrono::Utc::now()).await,
+            ServerCommand::BotScheduleTick => {
+                let _slow = slow_work::SlowWork::watch("botScheduleTick");
+                self.handle_bot_schedule_tick().await
+            }
+            ServerCommand::BotWakeTick => {
+                let _slow = slow_work::SlowWork::watch("botWakeTick");
+                self.handle_bot_wake_tick(chrono::Utc::now()).await
+            }
             ServerCommand::RoomTick => {
+                let _slow = slow_work::SlowWork::watch("roomTick");
                 self.handle_room_tick(chrono::Utc::now()).await;
                 self.keep_lead_online().await;
             }

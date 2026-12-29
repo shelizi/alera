@@ -289,3 +289,31 @@ async fn words_on_the_way_are_stored_once_and_give_way_to_the_answer() {
     let texts: Vec<_> = all(&store).await.into_iter().map(|m| m.text).collect();
     assert_eq!(texts, ["Fix it", "I look.", "Done."]);
 }
+
+/// Asked with each look at the Bots, so it must not read all messages.
+#[tokio::test]
+async fn the_last_message_of_the_user_is_found_without_reading_the_others() {
+    let (_dir, store) = room().await;
+    assert_eq!(store.last_message_of_the_user().await.unwrap(), None);
+    let at = |minutes| start() + chrono::Duration::minutes(minutes);
+    let bot = || Some((RoomTargetKind::Bot, id(1)));
+    for (n, target, when) in [(1, bot(), 5), (2, bot(), 3), (3, None, 9)] {
+        store
+            .post_room_message(say(n, "Go on", target), at(when))
+            .await
+            .unwrap();
+    }
+    assert_eq!(store.last_message_of_the_user().await.unwrap(), Some(at(5)));
+    let plan: Vec<(i64, i64, i64, String)> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
+        "EXPLAIN QUERY PLAN {}",
+        super::keep_warm_store::LAST_USER_MESSAGE
+    )))
+    .fetch_all(store.pool())
+    .await
+    .unwrap();
+    assert!(
+        plan.iter()
+            .any(|step| step.3.contains("INDEX roomMessageUserIdx")),
+        "{plan:?}"
+    );
+}

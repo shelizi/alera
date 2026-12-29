@@ -1,3 +1,5 @@
+import 'package:alera_management_ui/alera_management_ui.dart'
+    show ManagementSpinner;
 import 'package:alera_mobile/remote_client.dart';
 import 'package:alera_web/src/app/anchored_card.dart';
 import 'package:alera_web/src/app/localization/web_localizations.dart';
@@ -63,12 +65,9 @@ class const QuotaBar({super.key, required final String runtimeId})
     final refresh = quotas.isLoading
         ? const Padding(
             padding: EdgeInsets.symmetric(horizontal: AleraTokens.space8),
-            child: SizedBox.square(
-              dimension: AleraTokens.iconSm,
-              child: CircularProgressIndicator(
-                strokeWidth: AleraWebTokens.strokeThin,
-              ),
-            ),
+            // Reading the quotas takes a while. A ticker would draw the whole
+            // page with each refresh of the screen for as long.
+            child: ManagementSpinner(size: AleraTokens.iconSm),
           )
         : IconAction(
             tooltip: 'Refresh Quotas',

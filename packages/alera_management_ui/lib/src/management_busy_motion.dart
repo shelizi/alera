@@ -3,13 +3,13 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
-/// Moves everything that shows work in one step, about 16 times a second. A
+/// Moves everything that shows work in one step, about 8 times a second. A
 /// ticker would draw a frame for each refresh of the screen for as long as an
 /// Agent works, which costs much more and looks the same.
 class ManagementBusyPulse extends ChangeNotifier {
   ManagementBusyPulse._();
   static final instance = ManagementBusyPulse._();
-  static const step = Duration(milliseconds: 60);
+  static const step = Duration(milliseconds: 120);
 
   Timer? _timer;
   int _steps = 0;

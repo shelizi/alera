@@ -67,6 +67,7 @@ export 'src/management_room_agents_panel.dart' show managementRoomAgentProblem;
 export 'src/management_room_view.dart';
 export 'src/management_rooms_controller.dart';
 export 'src/management_suggestions.dart' show ManagementSuggestion;
+export 'src/management_transcript_line.dart' show ManagementSpinner;
 export 'src/management_markdown.dart' show ManagementMarkdown;
 export 'src/management_localizations.dart'
     show
@@ -772,6 +773,9 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
   bool _listDirty = true;
   bool _forceFollow = false;
   bool _historyCaughtUp = false;
+
+  /// What the chat on screen was built with.
+  bool _drawnCaughtUp = false;
   int _selectionEpoch = 0;
   String? _preparedId;
   Future<String?>? _preparing;
@@ -905,35 +909,41 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
     _looking = true;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _looking = false;
-      if (mounted) _attendPlace();
-      final (id, messages) = (_sessionId, _cache?.messages);
-      if (!mounted ||
-          _place.restoring ||
-          _held ||
-          !_reads ||
-          id == null ||
-          messages == null ||
-          messages.isEmpty) {
-        return;
-      }
-      final top = _place.topRow;
-      if (top == null) return;
-      final row = _place.rowKeys.indexOf(top.id);
-      if (row >= _rows.length || _rows[row].start >= messages.length) return;
-      final last = messages.last;
-      if ((messages[_rows[row].start].key, last.key) case (
-        final message?,
-        final key?,
-      )) {
-        _memory.places.setChat(id, (
-          message: message,
-          bottom: top.bottom,
-          last: key,
-          length: last.text.length,
-          ended: _place.following,
-        ));
-      }
+      _seePlace();
     });
+  }
+
+  void _seePlace() {
+    if (mounted) _attendPlace();
+    final (id, messages) = (_sessionId, _cache?.messages);
+    if (!mounted ||
+        _place.restoring ||
+        _held ||
+        !_reads ||
+        id == null ||
+        messages == null ||
+        messages.isEmpty) {
+      return;
+    }
+    final top = _place.topRow;
+    if (top == null) return;
+    final row = _place.rowKeys.indexOf(top.id);
+    if (row < 0 || row >= _rows.length || _rows[row].start >= messages.length) {
+      return;
+    }
+    final last = messages.last;
+    if ((messages[_rows[row].start].key, last.key) case (
+      final message?,
+      final key?,
+    )) {
+      _memory.places.setChat(id, (
+        message: message,
+        bottom: top.bottom,
+        last: key,
+        length: last.text.length,
+        ended: _place.following,
+      ));
+    }
   }
 
   /// Once all that is new was read: follows the end again when there is
@@ -1878,13 +1888,14 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
             if (id is! String || !ids.add(id))
               throw const FormatException('Invalid session list');
           }
-          setState(() {
-            _sessions = sessions;
-            _memory.sessionSummaries = List.of(sessions);
-            _listLoaded = true;
-            _listDirty = false;
-            _lastList = DateTime.now();
-          });
+          final sameList =
+              _listLoaded && managementSameAnswer(_sessions, sessions);
+          _sessions = sessions;
+          _memory.sessionSummaries = List.of(sessions);
+          _listLoaded = true;
+          _listDirty = false;
+          _lastList = DateTime.now();
+          if (!sameList) setState(() {});
           final pending = _memory.pendingCreate;
           if (_listed && pending != null && ids.contains(pending['id'])) {
             _memory.pendingCreate = null;
@@ -1912,11 +1923,14 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
       }
       final id = _sessionId;
       if (id == null) {
-        setState(() {
-          _syncWarning = null;
-          if (_error?.startsWith('Could not refresh Management Agent') == true)
-            _error = null;
-        });
+        final failed =
+            _error?.startsWith('Could not refresh Management Agent') == true;
+        if (failed || _syncWarning != null) {
+          setState(() {
+            _syncWarning = null;
+            if (failed) _error = null;
+          });
+        }
         return;
       }
       requestEpoch = _selectionEpoch;
@@ -1955,34 +1969,42 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
       final cache = _memory.cache(id);
       final beforeVersion = cache.version;
       statusVerified = true;
-      setState(() {
-        _status = live;
-        _view = view;
-        // Kept until the Host reports the start, so a message sent in between
-        // joins it instead of asking again.
-        if (live['phase'] != 'stopped') _preparing = null;
-        // A verified status may carry a newer durable title while the
-        // lightweight session list is throttled or temporarily unavailable.
-        final revision = record['revision'];
-        if (revision is int && revision >= 0) {
-          final index = _sessions.indexWhere((row) {
-            final previous = managementJson(row['record']);
-            final oldRevision = previous['revision'];
-            return previous['id'] == id &&
-                oldRevision is int &&
-                oldRevision >= 0 &&
-                revision > oldRevision;
-          });
-          if (index >= 0) {
-            _sessions = List.of(_sessions);
-            _sessions[index] = {..._sessions[index], 'record': record};
-            _memory.sessionSummaries = List.of(_sessions);
-          }
+      // Asked several times a second, and mostly nothing is new. Everything the
+      // chat draws from this answer has to count here.
+      var changed =
+          !_fresh ||
+          _drawnCaughtUp != _historyCaughtUp ||
+          !managementSameStatus(_view, view);
+      _status = live;
+      _view = view;
+      _fresh = true;
+      // Kept until the Host reports the start, so a message sent in between
+      // joins it instead of asking again.
+      if (live['phase'] != 'stopped') _preparing = null;
+      // A verified status may carry a newer durable title while the
+      // lightweight session list is throttled or temporarily unavailable.
+      final revision = record['revision'];
+      if (revision is int && revision >= 0) {
+        final index = _sessions.indexWhere((row) {
+          final previous = managementJson(row['record']);
+          final oldRevision = previous['revision'];
+          return previous['id'] == id &&
+              oldRevision is int &&
+              oldRevision >= 0 &&
+              revision > oldRevision;
+        });
+        if (index >= 0) {
+          _sessions = List.of(_sessions);
+          _sessions[index] = {..._sessions[index], 'record': record};
+          _memory.sessionSummaries = List.of(_sessions);
+          changed = true;
         }
-        _fresh = true;
-        if (_error?.startsWith('Could not refresh Management Agent') == true)
-          _error = null;
-      });
+      }
+      if (_error?.startsWith('Could not refresh Management Agent') == true) {
+        _error = null;
+        changed = true;
+      }
+      if (changed) setState(() {});
       _trackTurn();
       _suggest();
       _prepareAgent();
@@ -2041,7 +2063,12 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
         );
       }
       final arrived = _settleOutgoing(id, cache.messages);
-      if (cache.version != beforeVersion || _place.restoring || arrived) {
+      final news =
+          cache.version != beforeVersion ||
+          _place.restoring ||
+          arrived ||
+          _drawnCaughtUp != _historyCaughtUp;
+      if (news) {
         _noticeAnswers(cache.messages);
         // Whether the reader is at the end is known from their own scrolling,
         // never from a position captured when polling started.
@@ -2055,6 +2082,8 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
         }
       }
       if (!_place.restoring) _settleHeld();
+      // Without a frame nothing else notices that the place was reached.
+      if (!changed && !news) _seePlace();
       _forceFollow = false;
       _sendNextQueued(id);
     } catch (_) {
@@ -5677,6 +5706,7 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
 
   @override
   Widget build(BuildContext context) {
+    _drawnCaughtUp = _historyCaughtUp;
     _look();
     final panel = ManagementFileScope(
       access: _files,
