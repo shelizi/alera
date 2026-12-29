@@ -406,6 +406,7 @@ class _ManagementRoomPeekState extends State<ManagementRoomPeek> {
           final id? => () => _show(() => _trail.add(id)),
           _ => null,
         },
+        showAlso: (id) => _show(() => _trail.add(id)),
         showReport: switch (_rooms.acceptedReport(message)) {
           final id? => () => _show(() => _trail.add(id)),
           _ => null,

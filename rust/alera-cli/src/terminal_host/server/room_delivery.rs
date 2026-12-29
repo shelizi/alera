@@ -12,6 +12,7 @@ use super::room_prompt::{compose, Place, TurnReader, ABOUT};
 use super::room_worker_start::AFTER_INTERRUPT;
 use super::{ServerActor, ServerCommand};
 use crate::management_actions::Outcome;
+use crate::management_room_mcp::message_link;
 use crate::terminal_host::session::NOT_TYPED;
 use alera_core::runtime::{
     group_chat_title, BotAssignment, BotAssignmentState, ManagementBots, RoomAnswer, RoomChat, RoomDelivery,
@@ -378,7 +379,7 @@ impl ServerActor {
                 for reply in reader.take_early() {
                     let answer = RoomAnswer {
                         bot_name: bot_name.clone(),
-                        text: reply.text,
+                        text: self.with_shown_links(reply.text, &reply.answers).await?,
                         about: None,
                     };
                     // Read again until the turn ends, but posted once.
@@ -407,6 +408,7 @@ impl ServerActor {
                 if let Some(ran) = turn.command.filter(|_| turn.complete && text.is_empty()) {
                     text = format!("Ran {ran}.");
                 }
+                let text = self.with_shown_links(text, &answered).await?;
                 let answer = (turn.origin.is_some() && !text.is_empty()).then(|| RoomAnswer {
                     bot_name: bot_name.clone(),
                     text,
@@ -429,6 +431,15 @@ impl ServerActor {
                 return Ok(());
             }
         }
+    }
+
+    /// A Bot knows its own copy of a message, which nobody else sees.
+    async fn with_shown_links(&self, mut text: String, answered: &[String]) -> Result<String> {
+        let ids: Vec<&str> = answered.iter().map(String::as_str).collect();
+        for (copy, original) in self.runtime_store.room_originals(&ids).await? {
+            text = text.replace(&message_link(&copy), &message_link(&original));
+        }
+        Ok(text)
     }
 
     /// The chat in which the Bot answers, made when it is first needed.

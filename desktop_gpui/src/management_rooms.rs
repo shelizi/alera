@@ -222,6 +222,8 @@ pub struct RoomMessage {
     pub question: Option<RoomQuestions>,
     /// Who wrote the message it answers, and how that begins.
     pub quote: Option<(String, String)>,
+    /// ID, author and beginning of the other messages it answers.
+    pub also_answers: Vec<(String, String, String)>,
     pub attachments: Vec<ManagementAttachment>,
     /// Files the words name, which the Host has found.
     pub named_files: Vec<ManagementAttachment>,
@@ -500,6 +502,18 @@ impl RoomMessage {
                     text,
                 )
             }),
+            also_answers: value["alsoAnswers"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(|each| {
+                    Some((
+                        known(each, "messageId")?,
+                        known(each, "authorName").unwrap_or_default(),
+                        known(each, "text").unwrap_or_default(),
+                    ))
+                })
+                .collect(),
             attachments: files(&value["attachments"]),
             named_files: files(&value["namedFiles"]),
             changes: RoomChanges::read(&value["changes"]),
@@ -923,6 +937,7 @@ impl RoomDraft {
             created_at: Some(sent_at.into()),
             question: None,
             quote: None,
+            also_answers: Vec::new(),
             attachments: self.attachments.clone(),
             named_files: Vec::new(),
             changes: None,

@@ -231,6 +231,7 @@ class ManagementRoomMessage {
     this.problem,
     this.createdAt,
     this.quote,
+    this.alsoAnswers = const [],
     this.question,
     this.attachments = const [],
     this.namedFiles = const [],
@@ -300,6 +301,15 @@ class ManagementRoomMessage {
                 text: quote['text'] as String? ?? '',
               )
             : null,
+        alsoAnswers: [
+          for (final each in managementItems(json['alsoAnswers']))
+            if (each case {'messageId': final String id})
+              (
+                id: id,
+                author: each['authorName'] as String? ?? '',
+                text: each['text'] as String? ?? '',
+              ),
+        ],
         question: ManagementRoomQuestions.fromJson(json['question']),
         attachments: ManagementAttachment.listFrom(
           json['attachments'],
@@ -432,6 +442,9 @@ class ManagementRoomMessage {
 
   /// How the message it answers begins, which may not be loaded.
   final ({String author, String text})? quote;
+
+  /// The other messages it answers, when several came in a row.
+  final List<({String id, String author, String text})> alsoAnswers;
   final ManagementRoomQuestions? question;
   final List<ManagementAttachment> attachments;
 

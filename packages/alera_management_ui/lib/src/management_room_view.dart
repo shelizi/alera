@@ -1168,6 +1168,7 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
           () => unawaited(_goTo(id)),
         _ => null,
       },
+      showAlso: _rooms.showsRelations ? (id) => unawaited(_goTo(id)) : null,
       showReport: switch (_rooms.acceptedReport(message)) {
         final id? when !belowReport => () => unawaited(_openLink(id)),
         _ => null,

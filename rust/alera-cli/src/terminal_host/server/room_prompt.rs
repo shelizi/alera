@@ -1,6 +1,6 @@
 //! The text a Bot gets from a group chat, and what it answered.
 use super::keep_warm_asking::{is_all_well, CHECK_TITLE};
-use crate::management_room_mcp::message_link;
+use crate::management_room_mcp::{linked_messages, message_link};
 use alera_core::runtime::{BotAssignment, RoomAuthor, RoomMessage};
 use serde_json::Value;
 
@@ -92,7 +92,9 @@ pub(super) fn compose(
     } else if place.work.is_some() {
         text.push_str(" This came while you were working on it. Take it into account now. Your last answer in this turn is the report.");
     } else if working {
-        text.push_str(" This came while you were working. What you say next is posted there at once, and so is your last answer in this turn.");
+        text.push_str(" This came while you were working. What you say next is posted there at once, and so is your last answer in this turn. Several messages may come in a row. Each of them needs an answer, so leave none out, also when you answer them together: begin the answer to each with a Markdown link that says what it was about. The link value of this one is ");
+        text.push_str(&message_link(&message.id));
+        text.push('.');
     } else {
         text.push_str(" Your last answer in this turn is posted there for everyone, so keep it short and complete.");
     }
@@ -179,6 +181,8 @@ pub(super) struct TurnReader {
     began: Option<String>,
     /// Read since then and not answered yet.
     joined: Vec<String>,
+    /// Answered before the end of the turn, maybe only with a first word.
+    earlier: Vec<String>,
     /// Said right before it read the first of them. It is the answer to what
     /// began the turn, unless the Agent goes on with that work.
     before: Option<String>,
@@ -233,6 +237,7 @@ impl TurnReader {
             return;
         };
         if let Some(began) = self.began.take() {
+            self.earlier.push(began.clone());
             self.early.push(EarlyReply {
                 answers: vec![began],
                 text: text.trim().to_owned(),
@@ -251,8 +256,18 @@ impl TurnReader {
             return;
         }
         self.previous.clear();
+        // Words that name some of the messages leave the others open.
+        let named = linked_messages(&said);
+        let is_named = |id: &String| named.contains(&id.as_str());
+        let (answers, open) = if self.joined.iter().any(is_named) {
+            std::mem::take(&mut self.joined).into_iter().partition(is_named)
+        } else {
+            (std::mem::take(&mut self.joined), Vec::new())
+        };
+        self.joined = open;
+        self.earlier.extend(answers.iter().cloned());
         self.early.push(EarlyReply {
-            answers: std::mem::take(&mut self.joined),
+            answers,
             text: said.trim().to_owned(),
         });
     }
@@ -337,6 +352,10 @@ impl TurnReader {
                 } else {
                     text
                 };
+                // The whole answer may come long after a first word about it.
+                let named = linked_messages(&text);
+                let again = turn.earlier.into_iter().filter(|id| named.contains(&id.as_str()));
+                let answers = again.chain(turn.began).chain(turn.joined).collect();
                 Some(FinishedTurn {
                     until: sequence,
                     origin: origin.filter(|_| !silent),
@@ -345,7 +364,7 @@ impl TurnReader {
                     complete,
                     command: turn.command,
                     step,
-                    answers: turn.began.into_iter().chain(turn.joined).collect(),
+                    answers,
                 })
             }
             _ => None,
@@ -505,6 +524,30 @@ mod tests {
             (&*turn.text, turn.origin.as_deref()),
             ("Yes.", Some("room"))
         );
+    }
+
+    #[test]
+    fn every_message_of_several_in_a_row_gets_the_answer_that_names_it() {
+        let tool = || json!({"kind":"update","update":{"sessionUpdate":"tool_call"}});
+        let begin = json!({"kind":"userPrompt","text":"Work","origin":"room","message":"a"});
+        let joined =
+            |id: &str| json!({"kind":"userPrompt","joined":true,"origin":"room","message":id});
+        let end = json!({"kind":"promptFinished","stopReason":"end_turn"});
+        let mut reader = TurnReader::default();
+        let events = [
+            begin,
+            tool(),
+            joined("b"),
+            joined("c"),
+            said("[The port](alera-message:b): 80. I look up the rest."),
+            tool(),
+            said("[The name](alera-message:c) is x, and [the port](alera-message:b) is open."),
+            end,
+        ];
+        let turn = events.iter().find_map(|event| reader.read(9, event)).unwrap();
+        let early: Vec<_> = reader.take_early().into_iter().map(|reply| reply.answers).collect();
+        assert_eq!(early, [["b"]]);
+        assert_eq!(turn.answers, ["b", "a", "c"]);
     }
 
     #[test]

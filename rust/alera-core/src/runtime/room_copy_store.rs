@@ -20,7 +20,31 @@ pub(super) const ROOM_COPY_TABLES: &[&str] = &[
     "CREATE INDEX IF NOT EXISTS roomMessageCopyIdx ON roomMessageCopies(originalId);",
     "CREATE TRIGGER IF NOT EXISTS roomMessageCopyGone AFTER DELETE ON roomMessageCopies
         BEGIN DELETE FROM roomMessages WHERE id=OLD.messageId; END;",
+    // What one answer is about besides its `replyTo`.
+    "CREATE TABLE IF NOT EXISTS roomAlsoAnswered (
+        messageId TEXT NOT NULL REFERENCES roomMessages(id) ON DELETE CASCADE,
+        answeredId TEXT NOT NULL REFERENCES roomMessages(id) ON DELETE CASCADE,
+        PRIMARY KEY(messageId,answeredId)
+    ) WITHOUT ROWID;",
+    "CREATE INDEX IF NOT EXISTS roomAlsoAnsweredIdx ON roomAlsoAnswered(answeredId);",
 ];
+
+/// Runs in the transaction that stores the answer.
+pub(super) async fn keep_also_answered(
+    connection: &mut SqliteConnection,
+    answer: &str,
+    questions: &[String],
+    quoted: Option<&str>,
+) -> Result<()> {
+    for id in questions.iter().filter(|id| Some(id.as_str()) != quoted) {
+        sqlx::query("INSERT OR IGNORE INTO roomAlsoAnswered(messageId,answeredId) SELECT ?1,id FROM roomMessages WHERE id=?2")
+            .bind(answer)
+            .bind(id)
+            .execute(&mut *connection)
+            .await?;
+    }
+    Ok(())
+}
 
 /// Runs in the transaction that stores the message itself.
 pub(super) async fn copy_for(
@@ -63,6 +87,22 @@ impl RuntimeStore {
         for row in &rows {
             let original = row.try_get("originalId")?;
             found.entry(original).or_default().push(message(row)?);
+        }
+        Ok(found)
+    }
+
+    /// The other messages that each of these answers, oldest first.
+    pub async fn room_also_answered(&self, ids: &[&str]) -> Result<HashMap<String, Vec<String>>> {
+        let mut found: HashMap<String, Vec<String>> = HashMap::new();
+        if ids.is_empty() {
+            return Ok(found);
+        }
+        let rows: Vec<(String, String)> = sqlx::query_as("SELECT a.messageId,a.answeredId FROM roomAlsoAnswered a JOIN roomMessages m ON m.id=a.answeredId WHERE a.messageId IN (SELECT value FROM json_each(?)) ORDER BY m.sequence")
+            .bind(serde_json::to_string(ids)?)
+            .fetch_all(self.pool())
+            .await?;
+        for (answer, answered) in rows {
+            found.entry(answer).or_default().push(answered);
         }
         Ok(found)
     }

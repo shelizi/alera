@@ -12,7 +12,7 @@ use super::{
     lead_settings_store::SYNCED_BOTS_TABLE,
     bot_wake_store::{enqueue_answered, from_column, to_column},
     room_attachment_store::{attach, RoomAttachment, ROOM_ATTACHMENT_TABLE},
-    room_copy_store::{copy_for, ROOM_COPY_TABLES},
+    room_copy_store::{copy_for, keep_also_answered, ROOM_COPY_TABLES},
     room_outline_store::ROOM_OUTLINE_TABLE,
     room_question_store::{close, ROOM_QUESTION_TABLE},
     room_search_store::ROOM_PIN_TABLE,
@@ -771,12 +771,13 @@ impl RuntimeStore {
             // The copies for further Bots join their answers to the message.
             "WITH RECURSIVE link(id,sequence,parent) AS MATERIALIZED (
                SELECT id,sequence,replyTo FROM roomMessages
-               UNION ALL SELECT m.id,m.sequence,c.originalId FROM roomMessageCopies c JOIN roomMessages m ON m.id=c.messageId),
+               UNION ALL SELECT m.id,m.sequence,c.originalId FROM roomMessageCopies c JOIN roomMessages m ON m.id=c.messageId
+               UNION ALL SELECT m.id,m.sequence,a.answeredId FROM roomAlsoAnswered a JOIN roomMessages m ON m.id=a.messageId),
              before(id,sequence,parent) AS (
                SELECT id,sequence,parent FROM link WHERE id=?1
                UNION SELECT l.id,l.sequence,l.parent FROM link l JOIN before b ON l.id=b.parent AND l.sequence<b.sequence),
              story(id,sequence) AS (
-               SELECT * FROM (SELECT id,sequence FROM before ORDER BY sequence LIMIT 1)
+               SELECT id,sequence FROM before
                UNION SELECT l.id,l.sequence FROM link l JOIN story s ON l.parent=s.id AND l.sequence>s.sequence)
              SELECT * FROM roomMessages WHERE id IN (SELECT id FROM story) AND id NOT IN (SELECT messageId FROM roomMessageCopies) ORDER BY sequence",
         )
@@ -1127,7 +1128,9 @@ impl RuntimeStore {
                 (None, None) => None,
             };
             let id = uuid::Uuid::new_v4().to_string();
+            let to = quoted.as_ref().map(|quoted| quoted.id.clone());
             insert_answer(&mut tx, &id, chat, answer, quoted, now).await?;
+            keep_also_answered(&mut tx, &id, questions, to.as_deref()).await?;
             if pinned.is_some() {
                 sqlx::query("INSERT INTO roomPins(messageId,pinnedAt) VALUES(?,?)")
                     .bind(&id)
@@ -1164,6 +1167,7 @@ impl RuntimeStore {
         let quoted = find(&mut tx, last).await?;
         let id = uuid::Uuid::new_v4().to_string();
         insert_answer(&mut tx, &id, chat, answer, quoted, now).await?;
+        keep_also_answered(&mut tx, &id, questions, Some(last)).await?;
         tx.commit().await?;
         Ok(true)
     }

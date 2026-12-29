@@ -224,6 +224,16 @@ fn management_rooms_keep_the_name_a_work_had() {
 }
 
 #[test]
+fn management_rooms_know_every_message_an_answer_belongs_to() {
+    let message = RoomMessage::read(&json!({"sequence":3,"id":"3","author":"bot","text":"Yes",
+        "replyTo":"2","quote":{"authorName":"You","text":"Which name?"},
+        "alsoAnswers":[{"messageId":"1","authorName":"You","text":"Which port?"},{"text":"x"}]}))
+    .unwrap();
+    let also = ("1".to_owned(), "You".to_owned(), "Which port?".to_owned());
+    assert_eq!(message.also_answers, [also]);
+}
+
+#[test]
 fn management_rooms_know_what_a_bot_tells_an_agent() {
     let told = |more: Value| {
         let mut message = json!({"sequence":1,"id":"1","author":"bot","text":"Go on",
