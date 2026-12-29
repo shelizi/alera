@@ -38,7 +38,7 @@ impl Session {
         let (_, a, b) = self.snapshot_tail_segments(size);
         let output = [a, b].concat();
         let raw = std::str::from_utf8(&output).map_err(|_| UNKNOWN)?;
-        check_prompt(agent, raw, true)?;
+        check_prompt(agent, raw, self.current_dims, true)?;
         if (start < oldest || total > 65536) && !raw.contains("\x1b[2J") {
             return Err(UNKNOWN);
         }
@@ -60,19 +60,30 @@ impl Session {
         let size = self.output_stream_range().1.saturating_sub(start).min(8192) as usize;
         let (_, a, b) = self.snapshot_tail_segments(size);
         let tail = [a, b].concat();
-        check_prompt("", &String::from_utf8_lossy(&tail), false).is_err()
+        check_prompt(
+            "",
+            &String::from_utf8_lossy(&tail),
+            self.current_dims,
+            false,
+        )
+        .is_err()
     }
 }
 
-fn check_prompt(agent: &str, raw: &str, require_prompt: bool) -> Result<(), &'static str> {
-    // A clear replaces the screen. Older scrollback cannot establish readiness.
-    let raw = raw.to_ascii_lowercase();
-    let screen = raw.rsplit("\x1b[2J").next().unwrap_or_default();
-    static ESCAPES: LazyLock<Regex> = LazyLock::new(|| {
-        Regex::new(r"\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\x07\x1b]*(?:\x07|\x1b\\))").unwrap()
-    });
-    let text = ESCAPES.replace_all(screen, " ");
-    let plain = text.split_whitespace().collect::<Vec<_>>().join(" ");
+fn check_prompt(
+    agent: &str,
+    raw: &str,
+    (cols, rows): (u16, u16),
+    require_prompt: bool,
+) -> Result<(), &'static str> {
+    if cols == 0 || rows == 0 || usize::from(cols) * usize::from(rows) > 128 * 1024 {
+        return Err(UNKNOWN);
+    }
+    let mut terminal = vt100::Parser::new(rows, cols, 0);
+    terminal.process(raw.as_bytes());
+    let screen = terminal.screen();
+    let visible = screen.contents().to_ascii_lowercase();
+    let plain = visible.split_whitespace().collect::<Vec<_>>().join(" ");
     let has = |words: &[&str]| words.iter().any(|word| plain.contains(word));
     if has(&[
         "hooks need review",
@@ -102,27 +113,10 @@ fn check_prompt(agent: &str, raw: &str, require_prompt: bool) -> Result<(), &'st
     ]) {
         return Err(LOGIN);
     }
-    if let Some((_, status)) = raw.rsplit_once("\x1b]7501;") {
-        let status = status.split(['\x07', '\x1b']).next().unwrap_or_default();
-        if status.contains("state=blocked") || status.contains("state=waiting") {
-            return Err(if status.contains("hook") {
-                REVIEW
-            } else {
-                CONFIRM
-            });
-        }
-        if status.contains("state=")
-            && !status.contains("state=idle")
-            && !status.contains("state=ready")
-        {
-            return Err(UNKNOWN);
-        }
-    }
     if has(&[
         "confirm",
         "permission required",
         "grant permission",
-        "approve",
         "allow ",
         "do you ",
         "would you ",
@@ -132,14 +126,43 @@ fn check_prompt(agent: &str, raw: &str, require_prompt: bool) -> Result<(), &'st
         "accept ",
         "continue?",
         "select an option",
-    ]) {
+    ]) || plain.replace("always-approve", "").contains("approve")
+    {
         return Err(CONFIRM);
     }
-    if plain.contains('\x1b')
-        || screen
-            .rsplit_once("\x1b[?2004l")
-            .is_some_and(|(_, tail)| !tail.contains("\x1b[?2004h"))
-        || screen
+
+    // OSC status is not a screen cell. A startup block can outlive the
+    // dialog in the byte stream. Only a fresh, complete composer redraw
+    // after that status can retire it without an explicit ready event.
+    if let Some((_, data)) = raw.rsplit_once("\x1b]7501;") {
+        let Some((status, rest)) = data.split_once(['\x07', '\x1b']) else {
+            return Err(UNKNOWN);
+        };
+        let state = status
+            .split([':', ';'])
+            .find_map(|part| part.strip_prefix("state="));
+        match state {
+            Some("blocked" | "waiting") => {
+                let redraw = rest.strip_prefix('\\').unwrap_or(rest);
+                if agent != "codex"
+                    || !status.contains("startup/hooks")
+                    || !redrawn_codex_prompt(redraw, cols, rows)
+                {
+                    return Err(if status.contains("hook") {
+                        REVIEW
+                    } else {
+                        CONFIRM
+                    });
+                }
+            }
+            Some("ready" | "idle") => {}
+            _ => return Err(UNKNOWN),
+        }
+    }
+    if raw
+        .rsplit_once("\x1b[?2004l")
+        .is_some_and(|(_, tail)| !tail.contains("\x1b[?2004h"))
+        || raw
             .rsplit_once("\x1b[?1049l")
             .is_some_and(|(_, tail)| !tail.contains("\x1b[?1049h"))
     {
@@ -148,30 +171,117 @@ fn check_prompt(agent: &str, raw: &str, require_prompt: bool) -> Result<(), &'st
     if !require_prompt {
         return Ok(());
     }
-    // Only accept a known composer or footer at the end of the latest paint.
-    let last = plain.trim_end_matches([' ', '│', '┃', '─', '╯', '┘', '.', '…']);
-    let ends = |words: &[&str]| words.iter().any(|word| last.ends_with(word));
+    if screen.hide_cursor()
+        || incomplete_paint(raw)
+        || has(&["esc to interrupt", "esc to cancel"])
+        || plain.replace("? for shortcuts", "").contains('?')
+    {
+        return Err(UNKNOWN);
+    }
     let ready = match agent {
-        "codex" => last.contains('›') && ends(&["? for shortcuts", "context left"]),
-        "grok" => {
-            ends(&[
-                "ask grok",
-                "ask grok anything",
-                "what can i help you with?",
-                "type a request",
-            ]) || (last.contains('❯') && ends(&["? for shortcuts"]))
-        }
-        "agy" => ends(&[
-            "type a request",
-            "what can i help you with?",
-            "ask antigravity",
-            "ask antigravity anything",
-        ]),
+        "codex" => codex_prompt(screen, cols, &plain),
+        "grok" => grok_prompt(screen, &plain),
         _ => false,
     };
-    if ready {
-        Ok(())
-    } else {
-        Err(UNKNOWN)
+    ready.then_some(()).ok_or(UNKNOWN)
+}
+
+fn incomplete_paint(raw: &str) -> bool {
+    static PARTIAL: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new(r"\x1b(?:\[[0-?]*[ -/]*|\][^\x07\x1b]*)?\z").unwrap());
+    PARTIAL.is_match(raw)
+        || raw
+            .rsplit_once("\x1b[?2026h")
+            .is_some_and(|(_, tail)| !tail.contains("\x1b[?2026l"))
+}
+
+fn redrawn_codex_prompt(raw: &str, cols: u16, rows: u16) -> bool {
+    let mut terminal = vt100::Parser::new(rows, cols, 0);
+    terminal.process(raw.as_bytes());
+    let screen = terminal.screen();
+    let plain = screen
+        .contents()
+        .to_ascii_lowercase()
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ");
+    codex_prompt(screen, cols, &plain)
+}
+
+fn codex_prompt(screen: &vt100::Screen, cols: u16, plain: &str) -> bool {
+    static FOOTER: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(r"\? for shortcuts(?: ⚠ \d+ warnings? · f2 to view)?$").unwrap()
+    });
+    let (row, col) = screen.cursor_position();
+    col == 2
+        && screen
+            .rows(0, cols)
+            .nth(usize::from(row))
+            .is_some_and(|line| {
+                line.trim()
+                    .eq_ignore_ascii_case("› Ask Codex to do anything")
+            })
+        && FOOTER.is_match(plain)
+}
+
+fn grok_prompt(screen: &vt100::Screen, plain: &str) -> bool {
+    // A capture can begin midway through a wrapped row. Match the adjacent
+    // box edges across wraps, with no typed text between the prompt and edge.
+    static BOX: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(r"┌─+┐ │ > │ └─+ grok \d+\.\d+ \([a-z]+\) · always-approve ─┘ grok build \d+\.\d+\.\d+$").unwrap()
+    });
+    let (row, col) = screen.cursor_position();
+    col == 6 && row.saturating_add(5) == screen.size().0 && BOX.is_match(plain)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const REVIEW_SCREEN: &str = include_str!("first_message_samples/codex-1.ansi");
+    const IDLE: &str = include_str!("first_message_samples/codex-3.ansi");
+
+    #[test]
+    fn first_message_replays_partial_redraw_after_hook_review() {
+        let check = |raw: &str| check_prompt("codex", raw, (80, 24), true);
+        assert_eq!(check(REVIEW_SCREEN), Err(REVIEW));
+        assert_eq!(
+            check(REVIEW_SCREEN.split_once("\x1b]7501;").unwrap().0),
+            Err(REVIEW)
+        );
+        let after = format!("{REVIEW_SCREEN}{IDLE}");
+        assert!(!after.contains("\x1b[2J"));
+        assert_eq!(check(&after), Ok(()));
+        assert_eq!(
+            check(&format!(
+                "{after}\x1b]7501;state=blocked:kind=permission\x07"
+            )),
+            Err(CONFIRM)
+        );
+    }
+
+    #[test]
+    fn first_message_refuses_unknown_question_with_idle_footer() {
+        let raw = format!("{IDLE}\x1b[16;1HChoose an account?\x1b[21;3H");
+        assert_eq!(check_prompt("codex", &raw, (80, 24), true), Err(UNKNOWN));
+        let grok = include_str!("first_message_samples/grok-1.ansi");
+        let moved = format!("{grok}\x1b[1;7H");
+        assert_eq!(check_prompt("grok", &moved, (80, 24), true), Err(UNKNOWN));
+    }
+
+    #[test]
+    fn first_message_requires_a_visible_complete_idle_composer() {
+        let check = |raw: &str| check_prompt("codex", raw, (80, 24), true);
+        assert_eq!(check(&format!("Sign in\x1b[2J{IDLE}")), Ok(()));
+        assert_eq!(check(&format!("{IDLE}\x1b[2J")), Err(UNKNOWN));
+        assert_eq!(
+            check(&format!("{IDLE}\x1b[21;3Hdraft\x1b[21;3H")),
+            Err(UNKNOWN)
+        );
+        assert_eq!(check(&format!("{IDLE}\x1b[?2026h")), Err(UNKNOWN));
+        assert_eq!(
+            check(&format!("{IDLE}\x1b[2;3HSign in\x1b[21;3H")),
+            Err(LOGIN)
+        );
     }
 }

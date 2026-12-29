@@ -36,6 +36,7 @@ async fn fresh(agent: &'static str) -> Fixture {
         .await
         .unwrap();
     let session = fixture.actor.sessions.get_mut("recipient").unwrap();
+    session.buffer = crate::terminal_host::buffer::ScrollbackBuffer::new(65536, &[]);
     session.agent_identity.declared = Some(agent.into());
     session.agent_identity.detected = Some(agent);
     session.agent_identity.first_message_start = Some(session.output_stream_range().1);
@@ -235,9 +236,9 @@ async fn only_a_known_agent_can_be_followed_and_reviewed_actions_stay_reviewed()
 #[tokio::test]
 async fn first_message_is_listed_followed_and_delivered_once() {
     for (agent, prompt) in [
-        ("codex", "› Explain this codebase\r\n? for shortcuts"),
-        ("grok", "❯ Ask Grok anything"),
-        ("agy", "❯ Type a request"),
+        ("codex", include_str!("first_message_samples/codex-3.ansi")),
+        ("grok", include_str!("first_message_samples/grok-1.ansi")),
+        ("grok", include_str!("first_message_samples/grok-2.ansi")),
     ] {
         let mut fixture = fresh(agent).await;
         let agents = tool(&mut fixture, "alera.list_agents", json!({}))
@@ -274,12 +275,7 @@ async fn first_message_is_listed_followed_and_delivered_once() {
             .unwrap();
         assert_eq!(listed["items"][0]["assignmentId"], followed["assignmentId"]);
         let native = id();
-        let start = if agent == "agy" {
-            "PreInvocation"
-        } else {
-            "UserPromptSubmit"
-        };
-        hook(&mut fixture, agent, &native, start, "").await;
+        hook(&mut fixture, agent, &native, "UserPromptSubmit", "").await;
         hook(&mut fixture, agent, &native, "Stop", "All green").await;
         assert_eq!(
             work(&fixture, &followed["assignmentId"]).await,
@@ -293,6 +289,37 @@ async fn first_message_is_listed_followed_and_delivered_once() {
 #[tokio::test]
 async fn first_message_refuses_gates_and_unknown_screens_through_both_tools() {
     for (agent, output, reason) in [
+        (
+            "codex",
+            include_str!("first_message_samples/codex-1.ansi"),
+            "review",
+        ),
+        (
+            "codex",
+            include_str!("first_message_samples/codex-2.ansi"),
+            "review",
+        ),
+        (
+            "codex",
+            include_str!("first_message_samples/codex-new-1.ansi"),
+            "review",
+        ),
+        (
+            "codex",
+            include_str!("first_message_samples/codex-new-2.ansi"),
+            "review",
+        ),
+        (
+            "agy",
+            include_str!("first_message_samples/agy-1.ansi"),
+            "trust",
+        ),
+        (
+            "agy",
+            include_str!("first_message_samples/agy-2.ansi"),
+            "trust",
+        ),
+        ("agy", "❯ Type a request", "Cannot verify"),
         (
             "codex",
             "\x1b]7501;state=blocked\x07Hooks need review",
@@ -340,7 +367,7 @@ async fn first_message_requires_the_launched_process_and_rechecks_after_review()
     let actor = &mut fixture.actor;
     let session = actor.sessions.get_mut("recipient").unwrap();
     let mut typed = session.capture_test_input();
-    session.append_output("› Ask\n? for shortcuts".as_bytes());
+    session.append_output(include_bytes!("first_message_samples/codex-3.ansi"));
     session.agent_identity.detected = None;
     assert!(session.first_message_provider().is_err());
     session.agent_identity.detected = Some("codex");
@@ -376,7 +403,7 @@ async fn first_message_late_hook_review_revokes_deferred_enter() {
     let actor = &mut fixture.actor;
     let session = actor.sessions.get_mut("recipient").unwrap();
     let mut typed = session.capture_test_input();
-    session.append_output("› Ask\n? for shortcuts".as_bytes());
+    session.append_output(include_bytes!("first_message_samples/codex-3.ansi"));
     let workspace = actor
         .management_workspace_target("workspace")
         .await

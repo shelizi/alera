@@ -816,6 +816,8 @@ impl ServerActor {
             return failed("PTY input queue did not accept the instruction.");
         }
         if first {
+            // The screen was verified above. Only a new gate can cancel Enter.
+            session.agent_identity.first_message_start = Some(session.output_stream_range().1);
             session.agent_identity.first_message_sent = true;
         }
         let idle = self.agent_presence.is_injection_ready(&target.session_id);
