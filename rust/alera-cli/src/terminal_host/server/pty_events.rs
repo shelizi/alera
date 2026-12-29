@@ -145,6 +145,11 @@ impl ServerActor {
         else {
             return;
         };
+        if self.agent_presence.management_input_pending(&session_id)
+            && self.sessions.get(&session_id).is_some_and(|live| live.first_message_blocked())
+        {
+            self.agent_presence.revoke_management_input(&session_id);
+        }
         if let Some(title_event) = title_event {
             self.broadcast_authenticated_mobile(title_event);
         }

@@ -232,6 +232,51 @@ async fn an_answer_goes_on_through_several_hosts_without_a_gap_or_a_repetition()
 }
 
 #[tokio::test]
+async fn queued_prompts_for_unsupported_acp_survive_host_restart_and_run_in_order() {
+    let Some(fixture) = Fixture::new().await else {
+        return;
+    };
+    let mut agent = fixture.start().await;
+    let before = agent.named_status(&fixture.id).unwrap();
+    let gen = generation(&before).to_owned();
+    let first = agent.prompt(&gen, "count".into()).unwrap();
+    assert_eq!(first["accepted"], true);
+    assert!(first["queued"].is_null());
+    let second = agent.prompt(&gen, "second".into()).unwrap();
+    let third = agent.prompt(&gen, "third".into()).unwrap();
+    for queued in [&second, &third] {
+        assert_eq!(queued["accepted"], true);
+        assert_eq!(queued["queued"], true);
+        assert!(queued["reason"].is_string());
+    }
+    let unread = agent.named_status(&fixture.id).unwrap()["unread"].clone();
+    assert_eq!(unread[0]["text"], "second");
+    assert_eq!(unread[1]["text"], "third");
+
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    agent = fixture
+        .replace_host(agent, Duration::from_millis(200))
+        .await;
+    let status = agent.named_status(&fixture.id).unwrap();
+    assert_eq!(status["unread"][0]["text"], "second");
+    assert_eq!(status["unread"][1]["text"], "third");
+    fixture
+        .until(&agent, |s| {
+            s["phase"] == "ready"
+                && s["unread"] == json!([])
+                && s["historySavedThroughCursor"] == s["latestCursor"]
+        })
+        .await;
+    assert_eq!(fixture.seen(), ["count", "second", "third"]);
+    let events = fixture.history().await;
+    assert_eq!(
+        events.iter().filter(|e| e["kind"] == "promptFinished").count(),
+        3
+    );
+    agent.shutdown().await;
+}
+
+#[tokio::test]
 async fn an_open_question_waits_for_the_next_host_and_is_answered_once() {
     let Some(fixture) = Fixture::new().await else {
         return;

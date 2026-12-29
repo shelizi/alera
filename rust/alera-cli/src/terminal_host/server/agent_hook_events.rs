@@ -67,6 +67,18 @@ impl ServerActor {
         // Conversation IDs are provider history pointers, not live status.
         // Persist them even when presence notifications are disabled; only
         // the exact authenticated Host session/workspace/tab reaches here.
+        let resets = hook_event_resets_session(&event);
+        // Grok can report SessionStart after the first prompt, even during
+        // a turn. An unsolicited start must not retire a live conversation
+        // before its user prompt or an explicit switch identifies the new one.
+        if resets
+            && self.agent_presence.get(&event.terminal_session_id).is_some_and(|seen| {
+                seen.agent_type == "grok" && seen.state != AgentPresenceState::Done
+            })
+            && !matches!(event.payload["source"].as_str(), Some("load" | "resume" | "clear" | "new"))
+        {
+            return;
+        }
         let binding = self.observe_hook_title(&event).await;
         let (conversation_id, switched, seed) = match &binding {
             HookContextBinding::Ignore => return,
@@ -130,7 +142,7 @@ impl ServerActor {
                     .agent_presence
                     .get(&event.terminal_session_id)
                     .is_none());
-        if hook_event_resets_session(&event) && !awaits_input {
+        if resets && !awaits_input {
             self.cancel_agent_report_for_handle(&event.terminal_session_id);
             if self.agent_presence.remove(&event.terminal_session_id) {
                 self.broadcast_agent_presence_changes(vec![json!({
@@ -139,6 +151,9 @@ impl ServerActor {
                 })]);
             }
             return;
+        }
+        if let Some(live) = self.sessions.get_mut(&event.terminal_session_id) {
+            live.agent_identity.first_message_start = None;
         }
         if hook_event_closes_session(&event) {
             let previous = self.agent_presence.get(&event.terminal_session_id);
