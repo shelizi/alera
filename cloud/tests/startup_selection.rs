@@ -195,7 +195,8 @@ async fn private_postgres_binary_init_admin_serve_and_revocation() -> anyhow::Re
     let devices: Value = serde_json::from_slice(&checked(
         make().args(["private", "devices", account]).output()?,
     )?)?;
-    assert_eq!(devices[0]["relayEnabled"], false);
+    // Registering its key approves the first desktop.
+    assert_eq!(devices[0]["relayEnabled"], true);
     checked(
         make()
             .args([
