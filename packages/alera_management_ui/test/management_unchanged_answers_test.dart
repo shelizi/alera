@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'management_chat_flow_test.dart' show Host, chat, close, id, wait;
+import 'management_rooms_test.dart' show Rooms;
 
 /// How often the panel was built while [during] ran.
 Future<int> _builds(Future<void> Function() during) async {
@@ -96,6 +97,57 @@ void main() {
       ..elapsed = 0;
     await wait(tester, 1000);
     expect(find.byTooltip('Cancel turn'), findsOneWidget);
+    await close(tester);
+  });
+
+  testWidgets('a quiet group chat still shows new links and a missing lead', (
+    tester,
+  ) async {
+    final rooms = Rooms()..say('See main.dart.', id: 'report');
+    rooms.host
+      ..memory.selectedRoom = ''
+      ..answers['ensureRoomLead'] = (_) => {'lead': null};
+    rooms.extra = {
+      'features': ['ensureLead', 'recheckLead'],
+    };
+    await tester.pumpWidget(rooms.panel());
+    await wait(tester, 5000);
+    expect(find.textContaining('main.dart'), findsOneWidget);
+    expect(find.text('Check Again'), findsOneWidget);
+    expect(find.textContaining('was not found'), findsNothing);
+
+    Map<String, Object?> file(String shown) => {
+      'name': 'main.dart',
+      'image': false,
+      'path': '/work/$shown',
+      'ref': shown,
+      'shown': shown,
+      'project': 'Alera',
+      'worktree': 'main',
+    };
+    rooms.messages.single['fileLinks'] = [
+      {
+        'text': 'main.dart',
+        'near': true,
+        'more': false,
+        'files': [file('lib/main.dart'), file('test/main.dart')],
+      },
+    ];
+    rooms.extra = {
+      ...rooms.extra,
+      'leadMissing': {
+        'looking': false,
+        'problems': [
+          {'provider': 'claude', 'problem': 'missing', 'program': 'claude'},
+        ],
+      },
+    };
+    rooms.changes.add(null);
+    await wait(tester);
+    expect(find.textContaining('Claude Code was not found'), findsOneWidget);
+    await tester.tapOnText(find.textRange.ofSubstring('main.dart'));
+    await wait(tester);
+    expect(find.text('test/main.dart'), findsOneWidget);
     await close(tester);
   });
 
