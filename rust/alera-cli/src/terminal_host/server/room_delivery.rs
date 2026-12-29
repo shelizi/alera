@@ -25,6 +25,8 @@ use std::time::Duration;
 /// Marks a Terminal write as one from a room instead of a chat.
 pub(super) const ROOM_GENERATION: &str = "room";
 const WATCH_EVERY: Duration = Duration::from_secs(1);
+/// While nothing else goes on, only an approval can still expire.
+const WATCH_WAITING_EVERY: Duration = Duration::from_secs(20);
 const LOOK_AGAIN_AFTER: Duration = Duration::from_secs(30);
 const THREAD: usize = 6;
 const NEEDS_YOU: &str = "The Bot waits for your answer in its chat.";
@@ -76,6 +78,8 @@ pub(super) struct RoomCourier {
     pub(super) updates: super::room_updates::RoomUpdates,
     pub(super) files: super::named_file_looks::FileLooks,
     pub(super) work: super::work_places::WorkPlaces,
+    /// The Bots that waited for an approval at the last look.
+    pub(super) waiting: Vec<serde_json::Value>,
     pub(super) models: super::agent_models::AgentModels,
     timer: Option<tokio::task::JoinHandle<()>>,
 }
@@ -121,6 +125,8 @@ impl ServerActor {
         self.show_lead_changes().await;
         self.look_for_suggestion();
         self.rooms.keeps_host = watch.is_some();
+        let waits = self.show_waiting_bots().await;
+        let watch = watch.or(waits.then_some(WATCH_WAITING_EVERY));
         self.rooms.next_look = watch;
         self.schedule_shutdown_if_idle();
         if let Some(timer) = self.rooms.timer.take() {
@@ -557,6 +563,11 @@ impl ServerActor {
             true => Default::default(),
             false => self.outline_for(reader, chat, &thread).await?,
         };
+        let asked = match command {
+            true => Default::default(),
+            false => self.question_note(reader).await?,
+        };
+        let outline = outline + &asked.text;
         let text = if command {
             message.text.clone()
         } else {
@@ -584,6 +595,9 @@ impl ServerActor {
             .await?;
         if sent.is_ok() && !command {
             store.mark_room_outline(chat, until).await?;
+            store
+                .mark_question_ends_told(&asked.told, Utc::now())
+                .await?;
         }
         self.notice_room(message.project_id.as_deref());
         Ok(())

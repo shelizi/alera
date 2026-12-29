@@ -49,6 +49,9 @@ mod continued_assignment_store;
 mod resumed_assignment_store;
 mod room_attachment_store;
 mod room_change_store;
+mod room_question_end_store;
+#[cfg(test)]
+mod room_question_end_store_tests;
 mod room_question_store;
 mod room_terminal_store;
 mod room_shown_store;
@@ -173,7 +176,10 @@ pub use room_change_store::{RoomChangedFile, RoomChanges, WorkBaseline};
 pub use room_search_store::{RoomSearch, MAX_ROOM_PINS, TOO_MANY_ROOM_PINS};
 pub use room_terminal_store::RoomTerminal;
 pub use room_shown_store::ShownWorktree;
-pub use room_question_store::{check_room_questions, RoomOption, RoomQuestion, RoomQuestions};
+pub use room_question_end_store::{
+    RoomAsk, RoomConfirm, RoomQuestionEnd, RoomQuestionEnded, MAX_WITHDRAW_REASON_CHARS,
+};
+pub use room_question_store::{check_room_ask, check_room_questions, RoomOption, RoomQuestion, RoomQuestions};
 pub use room_reading_store::RoomWorktree;
 pub use room_store::{
     NewRoomMessage, RoomAnswer, RoomAuthor, RoomChat, RoomDelivery, RoomMessage, RoomPage, RoomSummary,

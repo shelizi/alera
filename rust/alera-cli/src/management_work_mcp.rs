@@ -350,6 +350,7 @@ mod tests {
             "alera.show_terminal",
             "alera.show_changes",
             "alera.ask_user",
+            "alera.withdraw_question",
             "alera.list_assignments",
             "alera.get_assignment",
             "alera.accept_assignment",

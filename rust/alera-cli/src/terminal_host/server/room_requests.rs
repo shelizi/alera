@@ -14,7 +14,7 @@ use serde_json::{json, Value};
 
 pub(super) const MAX_PAGE: i64 = 60;
 /// What an app may offer. An older Host sends none of it.
-const FEATURES: &[&str] = &["attachments", "attachmentContent", "close", "reopen", "board", "commands", "stopAnswer", "changes", "search", "pins", "undo", "recall", "wakesADay", "keepWarm", "ensureLead", "accept", "stopWork", "updates", "followAgents", "ownAnswers", "severalBots", "review"];
+const FEATURES: &[&str] = &["attachments", "attachmentContent", "close", "reopen", "board", "commands", "stopAnswer", "changes", "search", "pins", "undo", "recall", "wakesADay", "keepWarm", "ensureLead", "accept", "stopWork", "updates", "followAgents", "ownAnswers", "severalBots", "review", "waiting"];
 /// Decided at the computer only, so a phone is not told about it.
 pub(super) const DESKTOP_FEATURES: &[&str] = &["close", "reopen", "approvals"];
 /// What one verified instruction to an Agent may hold.
@@ -30,6 +30,7 @@ pub(super) fn is_room_request(method: &str) -> bool {
             | "managementAgent.roomRelations"
             | "managementAgent.postRoomMessage"
             | "managementAgent.answerRoomQuestion"
+            | "managementAgent.dismissRoomQuestion"
             | "managementAgent.cancelRoomMessage"
             | "managementAgent.retryRoomMessage"
             | "managementAgent.startRoomWorker"
@@ -198,6 +199,8 @@ impl ServerActor {
                 room["start"] = self.room_start_choices(None).await?;
                 room["lead"] = self.room_lead().await?;
                 room["pins"] = json!(self.room_pins().await?);
+                room["questions"] = json!(self.waiting_questions().await?);
+                room["waiting"] = json!(self.waiting_bots().await?);
                 room["keepWarm"] = self.show_keep_warm().await?;
                 self.look_at_caches(None);
                 room["wakesADay"] = json!(store.bot_wakes_a_day().await.map_err(stored)?);
@@ -259,6 +262,7 @@ impl ServerActor {
                 let message = self.answer_room_question(parse(payload)?).await?;
                 self.show_message(&message).await
             }
+            "managementAgent.dismissRoomQuestion" => self.dismiss_question(parse(payload)?).await,
             "managementAgent.startRoomWorker" => {
                 let message = self.start_room_worker(parse(payload)?).await?;
                 self.show_message(&message).await
@@ -526,6 +530,7 @@ impl ServerActor {
         for id in self.room_message_and_copies(&request.message_id).await? {
             let moved = store.move_room_message(&id, from, to, None).await;
             changed |= moved.map_err(stored)?;
+            store.reopen_room_question(&id).await.map_err(stored)?;
         }
         let message = store
             .room_message(&request.message_id)

@@ -151,6 +151,7 @@ fn check_scope(method: &str, payload: &Value) -> Result<()> {
             false,
             false,
         ),
+        "dismissRoomQuestion" => (&["messageId", "questionId", "text"], false, false),
         "answerRoomQuestion" => (&["messageId", "questionId", "choices", "own"], false, false),
         "startRoomWorker" => (
             &["messageId", "projectId", "workspaceId", "profileId", "text", "attachments", "model", "effort"],
@@ -437,7 +438,7 @@ mod tests {
         let methods = [
             "rooms", "roomMessages", "roomBoard", "roomAgents", "roomRelations", "roomCommands",
             "roomChangeDiff", "roomReview", "roomAgentModels", "roomLeadOptions", "searchRoomMessages",
-            "pinRoomMessage", "postRoomMessage", "answerRoomQuestion", "startRoomWorker",
+            "pinRoomMessage", "postRoomMessage", "answerRoomQuestion", "dismissRoomQuestion", "startRoomWorker",
             "cancelRoomMessage", "retryRoomMessage", "sendRoomMessageNow", "recallRoomMessage",
             "followRoomAgent", "unfollowRoomAgent",
             "markRoomRead", "stopRoomAnswer", "acceptAssignment", "stopAssignment",

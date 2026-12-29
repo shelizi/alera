@@ -4,6 +4,9 @@ use super::{
     bot_assignment_models::BotAssignment,
     bot_assignment_store::find as assignment_in,
     bot_lead_work_store::works_of,
+    room_question_end_store::{
+        replace_earlier, replace_of_work, RoomAsk, RoomConfirm, RoomQuestionEnded,
+    },
     room_store::{
         find, insert_step, origin_of, post, prune, NewRoomMessage, RoomChat, RoomDelivery,
         RoomMessage,
@@ -28,14 +31,20 @@ const MAX_OWN_CHARS: usize = 2000;
 /// `answers` holds the chosen positions of each question. A question that was
 /// closed without one was answered in words or is no longer asked. `own` holds
 /// what the user wrote for each question instead of or besides a choice.
+/// `ended` says why nobody has to answer it, and `toldAt` when its Bot heard.
 pub(super) const ROOM_QUESTION_TABLE: &str = "CREATE TABLE IF NOT EXISTS roomQuestions (
     messageId TEXT PRIMARY KEY REFERENCES roomMessages(id) ON DELETE CASCADE,
     assignmentId TEXT,
     questions TEXT NOT NULL,
     answers TEXT,
     closedAt TEXT,
-    own TEXT
+    own TEXT,
+    confirm TEXT,
+    ended TEXT,
+    toldAt TEXT
 );";
+/// Columns that came later, for a database from before.
+pub(super) const ROOM_QUESTION_COLUMNS: &[&str] = &["own", "confirm", "ended", "toldAt"];
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -61,6 +70,10 @@ pub struct RoomQuestions {
     pub answers: Option<Vec<Vec<usize>>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub own: Option<Vec<Option<String>>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub confirm: Option<RoomConfirm>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ended: Option<RoomQuestionEnded>,
     pub open: bool,
 }
 
@@ -88,13 +101,30 @@ pub fn check_room_questions(items: &[RoomQuestion]) -> Result<()> {
     Ok(())
 }
 
-fn written(items: &[RoomQuestion]) -> String {
+pub fn check_room_ask(ask: &RoomAsk) -> Result<()> {
+    check_room_questions(&ask.items)?;
+    let fits = |text: &str| {
+        let allowed = |c: char| !c.is_control() || c == '\n';
+        !text.trim().is_empty()
+            && text.chars().count() <= MAX_QUESTION_CHARS
+            && text.chars().all(allowed)
+    };
+    if ask.confirm.as_ref().is_some_and(|it| !fits(&it.affects)) {
+        bail!("Say in 1-{MAX_QUESTION_CHARS} characters what it affects");
+    }
+    Ok(())
+}
+
+fn written(items: &[RoomQuestion], confirm: Option<&RoomConfirm>) -> String {
     let mut text = String::new();
     for item in items {
         if !text.is_empty() {
             text.push_str("\n\n");
         }
         text.push_str(item.question.trim());
+        if let Some(confirm) = confirm {
+            text.push_str(&format!("\n\n{}", confirm.affects.trim()));
+        }
         text.push('\n');
         for option in &item.options {
             text.push_str(&format!("\n- {}", option.label.trim()));
@@ -189,18 +219,28 @@ pub(super) fn questions(row: &SqliteRow) -> Result<RoomQuestions> {
             .try_get::<Option<String>, _>("own")?
             .map(|text| serde_json::from_str(&text))
             .transpose()?,
+        confirm: row
+            .try_get::<Option<String>, _>("confirm")?
+            .map(|text| serde_json::from_str(&text))
+            .transpose()?,
+        ended: row
+            .try_get::<Option<String>, _>("ended")?
+            .map(|text| serde_json::from_str(&text))
+            .transpose()?,
         open: row.try_get::<Option<String>, _>("closedAt")?.is_none(),
     })
 }
 
 async fn read(connection: &mut SqliteConnection, message: &str) -> Result<Option<RoomQuestions>> {
-    sqlx::query("SELECT questions,answers,own,closedAt FROM roomQuestions WHERE messageId=?")
-        .bind(message)
-        .fetch_optional(connection)
-        .await?
-        .as_ref()
-        .map(questions)
-        .transpose()
+    sqlx::query(
+        "SELECT questions,answers,own,confirm,ended,closedAt FROM roomQuestions WHERE messageId=?",
+    )
+    .bind(message)
+    .fetch_optional(connection)
+    .await?
+    .as_ref()
+    .map(questions)
+    .transpose()
 }
 
 async fn keep(
@@ -208,13 +248,17 @@ async fn keep(
     message: &str,
     assignment: Option<&str>,
     items: &[RoomQuestion],
+    confirm: Option<&RoomConfirm>,
 ) -> Result<()> {
-    sqlx::query("INSERT INTO roomQuestions(messageId,assignmentId,questions) VALUES(?,?,?)")
-        .bind(message)
-        .bind(assignment)
-        .bind(serde_json::to_string(items)?)
-        .execute(connection)
-        .await?;
+    sqlx::query(
+        "INSERT INTO roomQuestions(messageId,assignmentId,questions,confirm) VALUES(?,?,?,?)",
+    )
+    .bind(message)
+    .bind(assignment)
+    .bind(serde_json::to_string(items)?)
+    .bind(confirm.map(serde_json::to_string).transpose()?)
+    .execute(connection)
+    .await?;
     Ok(())
 }
 
@@ -268,13 +312,22 @@ async fn ask_of_work(
     connection: &mut SqliteConnection,
     item: &BotAssignment,
     items: &[RoomQuestion],
+    confirm: Option<&RoomConfirm>,
     now: DateTime<Utc>,
 ) -> Result<Option<String>> {
-    close_of_work(connection, &item.id, now).await?;
+    replace_of_work(connection, &item.id, now).await?;
     let origin = origin_of(connection, &item.id).await?;
-    let id = insert_step(connection, item, None, &written(items), origin, now).await?;
+    let id = insert_step(
+        connection,
+        item,
+        None,
+        &written(items, confirm),
+        origin,
+        now,
+    )
+    .await?;
     if let Some(id) = &id {
-        keep(connection, id, Some(&item.id), items).await?;
+        keep(connection, id, Some(&item.id), items, confirm).await?;
     }
     Ok(id)
 }
@@ -292,7 +345,24 @@ impl RuntimeStore {
         items: &[RoomQuestion],
         now: DateTime<Utc>,
     ) -> Result<String> {
-        check_room_questions(items)?;
+        let ask = RoomAsk {
+            items: items.to_vec(),
+            ..Default::default()
+        };
+        self.ask_the_user(chat, bot_name, &ask, now).await
+    }
+
+    /// The same, also for something to agree to and in place of an earlier
+    /// question about the same matter.
+    pub async fn ask_the_user(
+        &self,
+        chat: &RoomChat,
+        bot_name: &str,
+        ask: &RoomAsk,
+        now: DateTime<Utc>,
+    ) -> Result<String> {
+        let (items, confirm) = (ask.items.as_slice(), ask.confirm.as_ref());
+        check_room_ask(ask)?;
         let mut tx = self.pool().begin_with("BEGIN IMMEDIATE").await?;
         // What it asks about work of the lead belongs to that work.
         let asked: Option<String> = sqlx::query_scalar("SELECT id FROM roomMessages WHERE chatId=? AND delivery IN ('sending','answering') ORDER BY sequence DESC LIMIT 1")
@@ -302,13 +372,15 @@ impl RuntimeStore {
             let item = assignment_in(&mut tx, work)
                 .await?
                 .context("Assignment not found")?;
-            let id = ask_of_work(&mut tx, &item, items, now).await?;
+            let id = ask_of_work(&mut tx, &item, items, confirm, now).await?;
             tx.commit().await?;
             return id.context("The project of this work was removed");
         }
-        let text = written(items);
+        let text = written(items, confirm);
         let (id, project) = post_in_turn(&mut tx, chat, bot_name, &text, now).await?;
-        keep(&mut tx, &id, None, items).await?;
+        keep(&mut tx, &id, None, items, confirm).await?;
+        let named = ask.replaces.as_deref();
+        replace_earlier(&mut tx, &chat.bot_id, &id, named, now).await?;
         prune(&mut tx, project.as_deref()).await?;
         tx.commit().await?;
         Ok(id)
@@ -334,7 +406,7 @@ impl RuntimeStore {
             return Ok(false);
         }
         // The project may be gone while its worker still asks.
-        let added = ask_of_work(&mut tx, item, items, now).await?;
+        let added = ask_of_work(&mut tx, item, items, None, now).await?;
         tx.commit().await?;
         Ok(added.is_some())
     }
