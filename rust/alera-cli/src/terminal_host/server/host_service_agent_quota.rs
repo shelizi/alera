@@ -19,7 +19,7 @@ use super::host_service_requests::required_non_blank;
 use super::client_delivery::LocalClientRole;
 use super::{ClientKind, ServerActor, ServerCommand};
 
-const AGENT_QUOTA_CACHE_TTL: Duration = Duration::from_secs(15 * 60);
+pub(super) const AGENT_QUOTA_CACHE_TTL: Duration = Duration::from_secs(15 * 60);
 
 struct AgentQuotaSettingsQuery {
     runtime_store: RuntimeStore,
@@ -327,12 +327,15 @@ impl ServerActor {
         }
         match result {
             Ok(fresh) => {
-                let merged = self
-                    .agent_quota_cache
+                let previous = self.agent_quota_cache.clone();
+                let merged = previous
                     .as_ref()
                     .filter(|(_, cached_signature, _)| *cached_signature == environment_signature)
                     .map(|(_, _, cached)| merge_quota_snapshots(cached, fresh.clone()))
                     .unwrap_or(fresh);
+                if let Some((_, _, previous)) = &previous {
+                    self.note_quota_pace(previous);
+                }
                 self.agent_quota_cache =
                     Some((Instant::now(), environment_signature, merged.clone()));
                 self.client_write(client_id, ok_response(request_id, merged));
@@ -377,8 +380,10 @@ impl ServerActor {
                     .map(|(_, _, cached)| cached.clone());
                 let (updated, reply) = apply_partial_quota_update(cached.as_ref(), fresh);
                 if let Some(updated) = updated {
-                    if let Some((fetched_at, signature, _)) = self.agent_quota_cache {
+                    if let Some((fetched_at, signature, previous)) = self.agent_quota_cache.clone()
+                    {
                         if signature == environment_signature {
+                            self.note_quota_pace(&previous);
                             self.agent_quota_cache = Some((fetched_at, signature, updated));
                         }
                     }
@@ -402,13 +407,17 @@ impl ServerActor {
         match result {
             Ok(mut payload) => {
                 if let Some(snapshot) = payload.get("snapshot").cloned() {
+                    let previous = self.agent_quota_cache.clone();
                     let merged = upsert_quota_snapshot(
-                        self.agent_quota_cache
+                        previous
                             .as_ref()
                             .filter(|(_, signature, _)| *signature == environment_signature)
                             .map(|(_, _, cached)| cached),
                         snapshot,
                     );
+                    if let Some((_, _, previous)) = &previous {
+                        self.note_quota_pace(previous);
+                    }
                     self.agent_quota_cache =
                         Some((Instant::now(), environment_signature, merged.clone()));
                     if let Some(object) = payload.as_object_mut() {
@@ -429,9 +438,16 @@ impl ServerActor {
             }
         }
     }
+
+    pub(super) fn note_quota_pace(&mut self, previous: &Value) {
+        let samples = crate::agent_quota::pace_samples(previous);
+        if !samples.is_empty() {
+            self.agent_quota_pace = samples;
+        }
+    }
 }
 
-fn quota_environment_signature(value: &Value) -> u64 {
+pub(super) fn quota_environment_signature(value: &Value) -> u64 {
     let normalized = value
         .as_object()
         .map(|values| {

@@ -1,0 +1,293 @@
+//! Read-only quota list for a management Agent. The fetch is the same
+//! snapshot the desktop apps use, and a fresh cache skips another lookup.
+use std::time::Instant;
+
+use serde_json::{json, Value};
+
+use crate::agent_quota::{fetch_agent_quotas, project_dispatch_quotas, QuotaReading};
+use crate::management_mcp::ExtraRequest;
+use crate::terminal_host::host_error::{HostError, HostResult};
+use crate::terminal_host::protocol::{error_response, ok_response};
+
+use super::client_delivery::LocalClientRole;
+use super::deferred_admission::DeferredRequestClass;
+use super::host_service_agent_quota::{quota_environment_signature, AGENT_QUOTA_CACHE_TTL};
+use super::host_service_agent_quota_partial::quota_fetch_payload;
+use super::{ClientKind, ServerActor, ServerCommand};
+
+fn denied() -> HostError {
+    HostError::unauthorized("A live management MCP capability is required.")
+}
+
+impl ServerActor {
+    pub(super) async fn start_list_agent_quotas(
+        &mut self,
+        client_id: u64,
+        request_id: i64,
+        payload: &Value,
+    ) -> HostResult<()> {
+        let (generation, token) = self.quota_tool_origin(client_id, payload)?;
+        if ExtraRequest::parse("alera.list_agent_quotas", &payload["arguments"]).is_err() {
+            return Err(HostError::format("Unknown management argument"));
+        }
+        if self.quota_cache_is_fresh() {
+            let view = self.cached_quota_view().await?;
+            self.finish_quota_view(client_id, request_id, &generation, &token, view);
+            return Ok(());
+        }
+        let settings = self
+            .runtime_store
+            .agent_quota_settings()
+            .await
+            .map_err(|_| HostError::state("Quota settings could not be read."))?;
+        // The same empty environment the desktop uses when it sends none.
+        // Adopting a foreign signature would store this fetch as if it had
+        // used that caller's credentials.
+        let signature = quota_environment_signature(&json!({}));
+        let enabled = settings.enabled_providers.clone();
+        let store = self.runtime_store.clone();
+        let inbox = self.inbox.clone();
+        let generation_for_finish = generation.clone();
+        let token_for_finish = token.clone();
+        self.deferred_admission.schedule(
+            DeferredRequestClass::Bulk,
+            "managementMcp.listAgentQuotas",
+            Some(client_id),
+            async move {
+                let result = async {
+                    let mut reply =
+                        fetch_agent_quotas(quota_fetch_payload(&settings, &json!({}), None, None))
+                            .await
+                            .map_err(|_| HostError::state("Quota could not be read."))?;
+                    crate::agy_ssh_route::replace_verified_agy_ssh_quotas(
+                        &store, &settings, None, None, &mut reply,
+                    )
+                    .await;
+                    Ok(reply)
+                }
+                .await;
+                let _ = inbox.send(ServerCommand::ManagementQuotasFinished {
+                    client_id,
+                    request_id,
+                    environment_signature: signature,
+                    enabled_providers: enabled,
+                    generation: generation_for_finish,
+                    token: token_for_finish,
+                    result,
+                });
+            },
+        )?;
+        Ok(())
+    }
+
+    pub(super) fn handle_management_quotas_finished(
+        &mut self,
+        client_id: u64,
+        request_id: i64,
+        environment_signature: u64,
+        enabled_providers: Vec<String>,
+        generation: &str,
+        token: &str,
+        result: HostResult<Value>,
+    ) {
+        let view = match result {
+            Ok(fresh) => {
+                let previous = self.agent_quota_cache.clone();
+                let merged = previous
+                    .as_ref()
+                    .filter(|(_, signature, _)| *signature == environment_signature)
+                    .map(|(_, _, cached)| {
+                        super::host_service_agent_quota::merge_quota_snapshots(
+                            cached,
+                            fresh.clone(),
+                        )
+                    })
+                    .unwrap_or(fresh);
+                if let Some((_, _, previous)) = &previous {
+                    self.note_quota_pace(previous);
+                }
+                self.agent_quota_cache =
+                    Some((Instant::now(), environment_signature, merged.clone()));
+                self.broadcast_authenticated(crate::terminal_host::protocol::event(
+                    "agentQuotasChanged",
+                    json!({}),
+                ));
+                project_dispatch_quotas(
+                    &merged,
+                    &enabled_providers,
+                    QuotaReading::Current { from_cache: false },
+                    &self.agent_quota_pace,
+                )
+            }
+            Err(_) => {
+                if let Some((_, signature, cached)) = &self.agent_quota_cache {
+                    if *signature == environment_signature {
+                        project_dispatch_quotas(
+                            cached,
+                            &enabled_providers,
+                            QuotaReading::Stale,
+                            &self.agent_quota_pace,
+                        )
+                    } else {
+                        project_dispatch_quotas(
+                            &json!({ "snapshots": [] }),
+                            &enabled_providers,
+                            QuotaReading::Unread,
+                            &self.agent_quota_pace,
+                        )
+                    }
+                } else {
+                    project_dispatch_quotas(
+                        &json!({ "snapshots": [] }),
+                        &enabled_providers,
+                        QuotaReading::Unread,
+                        &self.agent_quota_pace,
+                    )
+                }
+            }
+        };
+        self.finish_quota_view(client_id, request_id, generation, token, view);
+    }
+
+    /// Answers a direct call from the cache. A cold cache names the gap and
+    /// does not start a provider lookup on the actor.
+    pub(super) async fn cached_quota_view(&self) -> HostResult<Value> {
+        let settings = self
+            .runtime_store
+            .agent_quota_settings()
+            .await
+            .map_err(|_| HostError::state("Quota settings could not be read."))?;
+        let reading = match &self.agent_quota_cache {
+            Some((fetched_at, _, _)) if fetched_at.elapsed() < AGENT_QUOTA_CACHE_TTL => {
+                QuotaReading::Current { from_cache: true }
+            }
+            Some(_) => QuotaReading::Stale,
+            None => QuotaReading::Unread,
+        };
+        let payload = self
+            .agent_quota_cache
+            .as_ref()
+            .map(|(_, _, cached)| cached)
+            .cloned()
+            .unwrap_or_else(|| json!({ "snapshots": [] }));
+        Ok(project_dispatch_quotas(
+            &payload,
+            &settings.enabled_providers,
+            reading,
+            &self.agent_quota_pace,
+        ))
+    }
+
+    fn quota_cache_is_fresh(&self) -> bool {
+        self.agent_quota_cache
+            .as_ref()
+            .is_some_and(|(fetched_at, _, _)| fetched_at.elapsed() < AGENT_QUOTA_CACHE_TTL)
+    }
+
+    fn quota_tool_origin(&self, client_id: u64, payload: &Value) -> HostResult<(String, String)> {
+        self.require_auth(client_id)?;
+        if !self.clients.get(&client_id).is_some_and(|client| {
+            client.kind == ClientKind::Local && client.local_role == LocalClientRole::Cli
+        }) {
+            return Err(denied());
+        }
+        let generation = payload
+            .get("generation")
+            .and_then(Value::as_str)
+            .ok_or_else(denied)?;
+        let token = payload
+            .get("capability")
+            .and_then(Value::as_str)
+            .ok_or_else(denied)?;
+        if !self.management_agent.authorize_mcp(generation, token, true) {
+            return Err(denied());
+        }
+        Ok((generation.to_owned(), token.to_owned()))
+    }
+
+    fn finish_quota_view(
+        &self,
+        client_id: u64,
+        request_id: i64,
+        generation: &str,
+        token: &str,
+        view: Value,
+    ) {
+        if !self.management_agent.authorize_mcp(generation, token, true) {
+            self.client_write(client_id, error_response(request_id, &denied()));
+            return;
+        }
+        self.client_write(client_id, ok_response(request_id, view));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::HashMap;
+    use std::time::Instant;
+
+    use serde_json::json;
+
+    use crate::terminal_host::client::ClientHandle;
+    use crate::terminal_host::server::actor_test_harness::{local_client, test_actor};
+
+    #[tokio::test]
+    async fn list_agent_quotas_projects_the_cache_without_secrets() {
+        let dir = tempfile::tempdir().unwrap();
+        let (cli, _) = ClientHandle::test_channels();
+        let mut actor = test_actor(
+            &dir,
+            HashMap::from([(1, local_client(cli))]),
+            HashMap::new(),
+        )
+        .await;
+        actor.agent_quota_cache = Some((
+            Instant::now(),
+            0,
+            json!({
+                "environment": {"TOKEN": true},
+                "snapshots": [{
+                    "provider": "codex",
+                    "accountId": "default",
+                    "displayName": "ada@example.com",
+                    "status": "ok",
+                    "updatedAt": 10,
+                    "windows": [{"label": "Week", "usedPercent": 20.0, "resetsAt": 90}]
+                }]
+            }),
+        ));
+        let (generation, token) = actor.management_agent.test_capability();
+        let call = json!({
+            "generation": generation,
+            "capability": token,
+            "tool": "alera.list_agent_quotas",
+            "arguments": {}
+        });
+        let view = actor
+            .handle_management_mcp_request(1, "managementMcp.call", &call)
+            .await
+            .unwrap();
+        let encoded = view.to_string();
+        assert!(!encoded.contains("ada@example.com"));
+        assert!(!encoded.contains("displayName"));
+        assert!(!encoded.contains("TOKEN"));
+        assert_eq!(view["fromCache"], true);
+        assert_eq!(view["stale"], false);
+        let codex = view["agents"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|row| row["agent"] == "codex")
+            .unwrap();
+        assert_eq!(codex["verdict"], "available");
+        assert_eq!(codex["periods"][0]["remainingPercent"], 80.0);
+        assert_eq!(codex["pace"], "insufficient");
+        assert!(codex.get("account").is_none());
+        let mut bad = call.clone();
+        bad["arguments"] = json!({"token": "x"});
+        assert!(actor
+            .handle_management_mcp_request(1, "managementMcp.call", &bad)
+            .await
+            .is_err());
+    }
+}

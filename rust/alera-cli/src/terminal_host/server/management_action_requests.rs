@@ -77,6 +77,12 @@ impl ServerActor {
             _ => None,
         };
         let mut result = match request {
+            ExtraRequest::ListAgentQuotas => {
+                if !self.management_agent.authorize_mcp(generation, token, true) {
+                    return Err(denied());
+                }
+                self.cached_quota_view().await?
+            }
             ExtraRequest::ListAgents { project_id, limit } =>
                 self.list_all_agents(generation, project_id.as_deref(), limit).await?,
             ExtraRequest::FollowAgent { workspace_id, tab_id, handle, title } =>

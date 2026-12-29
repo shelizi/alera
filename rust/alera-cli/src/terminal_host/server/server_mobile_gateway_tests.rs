@@ -132,6 +132,7 @@ async fn rebinds_on(host: &str, next_host: &str) {
         managed_workspace_jobs: 0,
         mutation_queue: Default::default(),
         agent_quota_cache: None,
+        agent_quota_pace: Vec::new(),
         configuration_transfers: Default::default(),
         account_push: account_push_for_test(&dir, &runtime_store).await,
         clients: HashMap::new(),
