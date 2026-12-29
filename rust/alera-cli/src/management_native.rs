@@ -232,9 +232,10 @@ pub(crate) fn find_launch(
         Some(kept) => kept == ManagementConnection::Native,
         None => adapter.is_none(),
     };
+    let path = search_path();
     let mut problem = None;
     if let Some(program) = provider.native_program().filter(|_| wanted) {
-        match installed_program(program, patience) {
+        match installed_program(program, patience, &path) {
             Ok(executable) => {
                 let connection = ManagementConnection::Native;
                 return Found {
@@ -249,7 +250,7 @@ pub(crate) fn find_launch(
         }
     }
     let launch = may_use_adapter(kept, problem, patience)
-        .then(|| crate::management_agent::resolve_preset(provider, adapter).ok())
+        .then(|| crate::management_agent::resolve_preset(provider, adapter, &path).ok())
         .flatten()
         .map(|executable| Launch {
             connection: ManagementConnection::Acp,
@@ -272,11 +273,11 @@ fn may_use_adapter(
 fn installed_program(
     program: NativeProgram,
     patience: Patience,
+    path: &std::ffi::OsStr,
 ) -> Result<PathBuf, NativeProblem> {
-    let path = search_path().unwrap_or_default();
-    let files = crate::management_agent::installed_programs(program.executable, &path);
+    let files = crate::management_agent::installed_programs(program.executable, path);
     choose_program(program, files, |file| {
-        version_of(file, program.minimum, patience)
+        version_of(file, program.minimum, patience, path)
     })
 }
 
@@ -302,17 +303,12 @@ fn choose_program(
     Err(problem)
 }
 
-/// A Host started from the desktop does not have the PATH of the person's shell.
-fn search_path() -> Option<std::ffi::OsString> {
+/// Every folder in which an Agent may be. Waits for the login shell, so never
+/// call this on the server actor.
+pub(crate) fn search_path() -> std::ffi::OsString {
     #[cfg(not(windows))]
     if let Ok(runtime) = tokio::runtime::Handle::try_current() {
-        let inherited = std::env::var("PATH").ok();
-        let merged = runtime.block_on(crate::login_shell_environment::login_shell_merged_path(
-            inherited.as_deref(),
-        ));
-        if let Some(path) = merged {
-            return Some(path.into());
-        }
+        return runtime.block_on(crate::login_shell_environment::program_search_path());
     }
-    std::env::var_os("PATH")
+    std::env::var_os("PATH").unwrap_or_default()
 }

@@ -190,6 +190,9 @@ impl ServerActor {
                 room["workers"] = json!(self.work_in_room(&[], None).await?);
                 room["start"] = self.room_start_choices(None).await?;
                 room["lead"] = self.room_lead().await?;
+                if room["lead"].is_null() {
+                    room["leadMissing"] = self.rooms.lead.missing.clone();
+                }
                 room["pins"] = json!(self.room_pins().await?);
                 room["keepWarm"] = self.show_keep_warm().await?;
                 self.look_at_caches(None);

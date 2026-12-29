@@ -227,7 +227,10 @@ class ManagementRoomsController extends ChangeNotifier {
       if (_error == _noAgent) _error = null;
       return _loadRooms();
     }
-    _error = _noAgent;
+    // The Host may still look for one, or say why it found none.
+    await _loadRooms();
+    if (_disposed) return;
+    if (_state?.leadMissing?.looking != true) _error = _noAgent;
     _leadAgain = Timer(const Duration(seconds: 30), () {
       _leadOffered = false;
       _notify();
@@ -374,7 +377,20 @@ class ManagementRoomsController extends ChangeNotifier {
   }
 
   bool get loaded => _loaded;
-  String? get error => _error;
+
+  /// Another app, or this one at its start, may have set up a lead since.
+  String? get error => _error == _noAgent && lead != null ? null : _error;
+
+  /// What keeps the programs that lead first from being used.
+  List<ManagementJson> get leadProblems => error != _noAgent
+      ? const []
+      : [
+          for (final problem in _state?.leadMissing?.problems ?? const [])
+            // Claude Code is the usual lead. Another matters when it is there.
+            if (problem['provider'] == 'claude' ||
+                problem['problem'] != 'missing')
+              problem,
+        ];
   ManagementAssignment? worker(String? id) => _workers[id];
   bool isReachable(String? id) => _reachable.contains(id);
   List<ManagementBot> get bots => _bots;

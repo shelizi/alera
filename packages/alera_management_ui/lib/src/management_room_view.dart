@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import 'management_attachments.dart';
+import 'management_bot_labels.dart';
 import 'management_cache_time.dart';
 import 'management_check_settings.dart';
 import 'management_close_question.dart';
@@ -13,6 +14,7 @@ import 'management_composer_editor.dart';
 import 'management_lead_pill.dart';
 import 'management_lead_settings.dart';
 import 'management_localizations.dart';
+import 'management_native_problem.dart';
 import 'management_next_message.dart';
 import 'management_picture_paste.dart';
 import 'management_recall.dart';
@@ -1212,6 +1214,15 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
               style: TextStyle(color: theme.colorScheme.error),
             ),
           ),
+        if (problem != null && problem == _rooms.error)
+          for (final found in _rooms.leadProblems)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(12, 0, 12, 4),
+              child: ManagementNativeProblem(
+                problem: found,
+                agent: managementBotProviderName(found['provider'] as String?),
+              ),
+            ),
         if (widget.canControl)
           // Without a key, a line that appears above would take its place and
           // the text field would start anew.

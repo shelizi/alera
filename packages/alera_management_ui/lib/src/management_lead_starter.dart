@@ -22,7 +22,7 @@ class ManagementLeadStarter {
     if (await _settled() || _disposed) return;
     // No Agent may be installed yet, or the Host is away. That is no error.
     _again = Timer(
-      _looks++ < 4 ? const Duration(seconds: 15) : const Duration(minutes: 5),
+      _looks++ < 4 ? const Duration(seconds: 15) : const Duration(minutes: 1),
       () => unawaited(look()),
     );
   }

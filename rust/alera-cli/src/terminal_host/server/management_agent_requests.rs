@@ -189,6 +189,7 @@ impl ServerActor {
                 // adapter, installer or login flow. PATH can be slow on Windows.
                 let revision = stored.revision;
                 let discovered = tokio::task::spawn_blocking(move || {
+                    let path = crate::management_native::search_path();
                     ManagementProvider::ALL
                         .into_iter()
                         .map(|provider| {
@@ -213,7 +214,7 @@ impl ServerActor {
                         "arguments":preset.arguments,"primary":preset.primary,
                         "configuredPath":configured,"resolvedPath":resolved,
                         "available":resolved.is_some(),"connection":connection,"nativeProblem":problem,"handshakeVerified":false,
-                        "discovery":adapter_discovery_details(provider, configured.is_some(), resolved.is_some())}),
+                        "discovery":adapter_discovery_details(provider, configured.is_some(), resolved.is_some(), &path)}),
                             )
                         })
                         .collect::<Vec<_>>()

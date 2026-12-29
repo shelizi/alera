@@ -91,6 +91,7 @@ impl ProgramLaunch {
                 command.env_remove(key);
             }
         }
+        crate::login_shell_environment::apply_program_path(&mut command, &self.executable).await;
         crate::management_acp_transport::forget_terminal(&mut command);
         command
     }
