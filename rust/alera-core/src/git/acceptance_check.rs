@@ -231,8 +231,9 @@ fn check_conflict(
             };
         }
     };
+    // Target commit is already an ancestor of HEAD: HEAD contains target.
     if repo
-        .graph_descendant_of(*target_oid, head_commit.id())
+        .graph_descendant_of(head_commit.id(), *target_oid)
         .unwrap_or(false)
     {
         return AcceptanceConflict {
@@ -547,5 +548,25 @@ mod tests {
         assert!(check.total_added >= 2);
         assert_eq!(check.risk_summary["secret"], 1);
         assert_eq!(repo.head().unwrap().shorthand().ok(), Some("feat"));
+    }
+
+    #[test]
+    fn reports_up_to_date_when_target_is_ancestor_of_head() {
+        let dir = tempfile::tempdir().unwrap();
+        let repo = Repository::init(dir.path()).unwrap();
+        let path = dir.path().to_str().unwrap();
+        let base = commit_file(&repo, "app.rs", "v1\n", "base", 100);
+        repo.branch("main", &repo.find_commit(base).unwrap(), true)
+            .unwrap();
+        repo.branch("feat", &repo.find_commit(base).unwrap(), true)
+            .unwrap();
+        repo.set_head("refs/heads/feat").unwrap();
+        repo.checkout_head(Some(git2::build::CheckoutBuilder::new().force()))
+            .unwrap();
+        commit_file(&repo, "app.rs", "v2\n", "feat commit", 200);
+
+        let check = inspect_acceptance_git(path, 150, Some("main")).unwrap();
+        assert_eq!(check.target_conflict.status, "upToDate");
+        assert_eq!(check.target_conflict.conflict_count, 0);
     }
 }

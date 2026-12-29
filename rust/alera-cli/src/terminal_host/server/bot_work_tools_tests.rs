@@ -303,7 +303,7 @@ async fn changes_and_health_say_only_what_is_known() {
 
 #[tokio::test]
 async fn acceptance_check_returns_one_page_of_git_risk_and_transcript_facts() {
-    let (mut fixture, item) = followed().await;
+    let (fixture, item) = followed().await;
     let folder = fixture.dir.path().join("project");
     let repo = git2::Repository::init(&folder).unwrap();
     std::fs::write(folder.join("lib.rs"), "pub fn a() {}\n").unwrap();

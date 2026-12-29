@@ -112,7 +112,7 @@ pub(crate) fn catalog() -> Vec<Value> {
         tool("alera.set_requirement_state","Record how far one requirement of an assignment is. alera.get_assignment lists them: the task and every later message to the worker. Set done only after you checked the result yourself; a report of the worker is not enough, and Alera never sets it.",
             json!({"assignmentId":id(),"requirementId":id(),"state":{"type":"string","enum":["notStarted","inProgress","done"]},"note":{"type":"string","minLength":1,"maxLength":500}}),
             &["assignmentId","requirementId","state"],false),
-        tool(CHECK,"One-page acceptance check for an assignment of this Bot: changed files and line counts, committed/pushed status, in-memory merge conflict check against targetBranch, raw test commands and outputs from the Agent's verified session transcript (if available), and high-risk files/patterns (suspected secrets with values redacted, deleted/skipped tests, database/migration changes, auth/permission changes). Read-only and never modifies the worktree.",
+        tool(CHECK,"Read-only assignment check: file line stats, commit/push state, target conflict, transcript test records, and high-risk flags (secrets redacted).",
             json!({"assignmentId":id(),"targetBranch":name()}),&["assignmentId"],true),
         tool(CHANGES,"Show what happened in the worktree since an assignment of this Bot began: commits, changed files, what is not committed, and what is not pushed as far as this computer knows. The user or other Agents may have made some of it, and uncommitted changes can be older. Test results are only what the worker reported. Alera does not know what was deployed.",
             json!({"assignmentId":id()}),&["assignmentId"],true),
