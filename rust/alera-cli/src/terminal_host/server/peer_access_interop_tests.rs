@@ -268,7 +268,9 @@ async fn two_hosts() {
             kind: ProjectKind::Folder,
         };
         studio.store.upsert_project(project).await.unwrap();
-        let profile = json!({"id":id,"name":id,"agentType":"claude","command":"echo --flag",
+        // Keep the fixture alive across the second relay handshake and report.
+        let command = if cfg!(windows) { "ping.exe -n 16 127.0.0.1" } else { "sleep 16" };
+        let profile = json!({"id":id,"name":id,"agentType":"claude","command":command,
             "createdAt":Utc::now(),"updatedAt":Utc::now()});
         let profile = serde_json::from_value(profile).unwrap();
         studio
@@ -324,7 +326,7 @@ async fn two_hosts() {
         json!([{"id":"shared","name":"Project shared","worktrees":[]}])
     );
     assert_eq!(seen["catalog"]["profiles"].as_array().unwrap().len(), 1);
-    assert!(!seen.to_string().contains("--flag"));
+    assert!(!seen.to_string().contains("127.0.0.1") && !seen.to_string().contains("sleep 16"));
 
     #[cfg(feature = "isolated-host-conformance")]
     exercise_work(&mut laptop, &mut studio).await;
@@ -398,7 +400,7 @@ async fn two_hosts() {
     ] {
         assert!(audit.contains(action), "{action}");
     }
-    assert!(!audit.contains("--flag") && !audit.contains("Project shared"));
+    assert!(!audit.contains("127.0.0.1") && !audit.contains("sleep 16") && !audit.contains("Project shared"));
     println!("PEER_ACCESS_OK: two Hosts, one local server, both approvals");
 }
 
