@@ -521,7 +521,7 @@ class _WorkspaceEditorSurfaceState extends ConsumerState<WorkspaceEditorSurface>
               onEncodingSelected: widget.tab.isUntitled || _loading || _saving
                   ? null
                   : (selection) => unawaited(_changeEncoding(selection)),
-              onViewDiff: !widget.tab.isUntitled && !_loading
+              onViewDiff: widget.tab.filePath != null && !_loading
                   ? () => unawaited(_openDiffForFile())
                   : null,
               onSave:
@@ -533,7 +533,7 @@ class _WorkspaceEditorSurfaceState extends ConsumerState<WorkspaceEditorSurface>
               onDiscard: _document.isDirty && !_loading && !_saving
                   ? () => unawaited(_discardChanges())
                   : null,
-              onOpenPreview: widget.tab.isUntitled
+              onOpenPreview: widget.tab.filePath == null
                   ? null
                   : _openPreviewActionFor(filePath),
               outlineOpen: _outlineOpen,

@@ -53,6 +53,36 @@ extension WorkspaceTabFileOpening on WorkspaceTabService {
     );
   }
 
+  /// A file from outside the project that the user opened by hand. Text, also
+  /// Markdown, opens in the editor, since only that saves to the file itself.
+  Future<WorkspaceTabRecord> openOrCreateExternalFileTab({
+    required String workspaceId,
+    required String absolutePath,
+  }) async {
+    if (!p.isAbsolute(absolutePath) || absolutePath.contains('\u0000')) {
+      throw StateError('An outside file needs its full path');
+    }
+    for (final tab in await _repository.listWorkspaceTabs(workspaceId)) {
+      final open = tab.externalFilePath;
+      if (open != null && isSamePath(open, absolutePath)) return tab;
+    }
+    final now = _now();
+    final tab = WorkspaceTabRecord(
+      id: _uuid.v4(),
+      workspaceId: workspaceId,
+      kind: isWorkspacePdfFilePath(absolutePath) ? .pdf : .editor,
+      title: p.basename(absolutePath),
+      createdAt: now,
+      updatedAt: now,
+      payload: <String, Object?>{
+        workspaceTabExternalFilePathPayloadKey: absolutePath,
+        workspaceTabPrivateFilePayloadKey: true,
+      },
+    );
+    await _repository.upsertWorkspaceTab(tab);
+    return tab;
+  }
+
   Future<WorkspaceTabRecord> openOrCreateMarkdownViewerTab({
     required String workspaceId,
     required String relativePath,

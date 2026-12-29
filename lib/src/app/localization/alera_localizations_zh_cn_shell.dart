@@ -80,6 +80,14 @@ const Map<String, String> _simplifiedChineseShell = <String, String>{
   'Group Chat': '群组聊天室',
   'Drop to insert the path': '松开以插入路径',
   'Drop to attach': '松开以附加文件',
+  'Outside the project': '在项目外',
+  'Drop to open the files': '松开以打开文件',
+  'Folders cannot be opened as tabs. Drop them on the Explorer to copy them into the project.':
+      '文件夹不能打开为标签页。放到资源管理器面板可以复制到项目中。',
+  '{name} was not found.': '找不到“{name}”。',
+  '{name} could not be opened.': '无法打开“{name}”。',
+  'At most {count} files open at once. The rest were not opened.':
+      '一次最多打开 {count} 个文件，其余未打开。',
   'New Chat': '新对话',
   'Rename Chat': '重命名对话',
   'Remove Chat': '移除对话',

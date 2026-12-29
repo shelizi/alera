@@ -108,7 +108,8 @@ class const _WorkspaceFileTabContent({
   @override
   Widget build(BuildContext context) {
     final filePath = tab.filePath;
-    if (filePath != null && isWorkspaceImageFilePath(filePath)) {
+    final shownPath = filePath ?? tab.externalFilePath;
+    if (shownPath != null && isWorkspaceImageFilePath(shownPath)) {
       return WorkspaceImagePreviewSurface(
         workspace: workspace,
         tab: tab,

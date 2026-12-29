@@ -6,7 +6,9 @@ import 'package:alera/src/features/workbench/application/workbench_workspace_sel
 import 'package:alera/src/features/workbench/application/workspace_file_preview_kind.dart';
 import 'package:alera/src/features/workbench/domain/workspace_tab_record.dart';
 import 'package:alera/src/features/workbench/domain/workspace_source_control_scope.dart';
+import 'package:alera/src/shared/infra/files/path_identity.dart';
 import 'package:alera/src/shared/infra/git/git_diff_models.dart';
+import 'package:path/path.dart' as p;
 import 'package:uuid/uuid.dart';
 
 part 'workspace_tab_path_moves.dart';

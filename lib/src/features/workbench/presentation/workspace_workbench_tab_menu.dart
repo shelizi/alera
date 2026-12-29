@@ -88,7 +88,8 @@ Future<void> showWorkspaceTabContextMenu(
         WorkspaceTabKind.gitHistory ||
         WorkspaceTabKind.terminal => false,
       };
-  final workspaceFolderOpener = filePath == null
+  final fileSource = workspaceTabFileSource(workspace, tab);
+  final workspaceFolderOpener = fileSource == null
       ? null
       : ref.read(workspaceFolderOpenerProvider);
   final selected = await showMenu<_TabMenuAction>(
@@ -158,13 +159,13 @@ Future<void> showWorkspaceTabContextMenu(
           label: 'Reload Document',
           leading: Icon(AleraIcons.refresh, size: 16),
         ),
-      if (filePath != null)
+      if (fileSource != null)
         const AleraDropdownEntry<_TabMenuAction>(
           value: .openWithDefaultApplication,
           label: 'Open with Default Application',
           leading: Icon(AleraIcons.external, size: 16),
         ),
-      if (filePath != null && workspaceFolderOpener != null)
+      if (workspaceFolderOpener != null)
         AleraDropdownEntry<_TabMenuAction>(
           value: .revealInFileManager,
           label: translations.translateTemplate('Reveal in {fileManager}', {
@@ -405,14 +406,17 @@ Future<void> _openWorkspaceTabFileWithDefaultApplication(
   required Workspace workspace,
   required WorkspaceTabRecord tab,
 }) async {
-  final filePath = tab.filePath;
-  if (filePath == null) {
+  final source = workspaceTabFileSource(workspace, tab);
+  if (source == null) {
     return;
   }
   final result = await ref
       .read(workspaceFolderOpenerProvider)
       .openWithDefaultApplication(
-        terminalAbsolutePath(rootPath: workspace.path, relativePath: filePath),
+        terminalAbsolutePath(
+          rootPath: source.rootPath,
+          relativePath: source.relativePath,
+        ),
       );
   if (!context.mounted || result.ok) {
     return;
@@ -432,14 +436,17 @@ Future<void> _revealWorkspaceTabFile(
   required Workspace workspace,
   required WorkspaceTabRecord tab,
 }) async {
-  final filePath = tab.filePath;
-  if (filePath == null) {
+  final source = workspaceTabFileSource(workspace, tab);
+  if (source == null) {
     return;
   }
   final result = await ref
       .read(workspaceFolderOpenerProvider)
       .reveal(
-        terminalAbsolutePath(rootPath: workspace.path, relativePath: filePath),
+        terminalAbsolutePath(
+          rootPath: source.rootPath,
+          relativePath: source.relativePath,
+        ),
       );
   if (!context.mounted || result.ok) {
     return;

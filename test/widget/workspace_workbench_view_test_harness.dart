@@ -82,6 +82,7 @@ Future<void> _pumpWorkbenchView(
   bool twoRowTabs = false,
   String? fileContent,
   OpenWorkbenchFileBesideCallback? onOpenFileBeside,
+  OpenDroppedFilesCallback? onOpenDroppedFiles,
   TargetPlatform platform = TargetPlatform.windows,
 }) async {
   final openExternalTerminal = externalTerminalTabs == null
@@ -184,6 +185,7 @@ Future<void> _pumpWorkbenchView(
                 onOpenEditor: (_) async {},
                 onOpenMermanPreview: (_) async {},
                 onOpenFileBeside: onOpenFileBeside,
+                onOpenDroppedFiles: onOpenDroppedFiles,
                 onMoveTab:
                     ({
                       required String tabId,
@@ -263,12 +265,14 @@ WorkspaceTabRecord _tab(
   required String title,
   WorkspaceTabKind kind = WorkspaceTabKind.terminal,
   String? filePath,
+  String? externalFilePath,
   bool mermanPreview = false,
   bool preview = false,
   bool pinned = false,
 }) {
   final payload = <String, Object?>{
     workspaceTabFilePathPayloadKey: ?filePath,
+    workspaceTabExternalFilePathPayloadKey: ?externalFilePath,
     if (mermanPreview)
       workspaceTabFileRolePayloadKey: workspaceTabFileRoleMermanPreview,
     if (preview) workspaceTabPreviewPayloadKey: true,

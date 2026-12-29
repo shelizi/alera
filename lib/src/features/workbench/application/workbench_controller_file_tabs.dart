@@ -55,6 +55,16 @@ mixin _WorkbenchControllerFileTabs
     preview: preview,
   );
 
+  Future<WorkspaceTabRecord> openExternalFileTab({
+    required Workspace workspace,
+    required String absolutePath,
+    String? targetGroupId,
+  }) => _tabLayoutOwner.openExternalFileTab(
+    workspace: workspace,
+    absolutePath: absolutePath,
+    targetGroupId: targetGroupId,
+  );
+
   Future<WorkspaceTabRecord> openFileTabBeside({
     required Workspace workspace,
     required String relativePath,

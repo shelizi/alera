@@ -47,7 +47,7 @@ final class McpPreviewRegistry {
     Future<void> Function()? prepare,
     Future<McpPreviewInspection?> Function(Map arguments)? searchPdf,
   }) {
-    if (workspace.id != tab.workspaceId) return;
+    if (workspace.id != tab.workspaceId || tab.isPrivateFile) return;
     final key = (workspace.id, tab.id, tab.kind);
     (_owners[key] ??= {})[owner] = _PreviewOwner(
       workspace.path,
