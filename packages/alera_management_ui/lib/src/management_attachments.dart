@@ -7,8 +7,10 @@ import 'package:flutter/material.dart';
 import 'management_file_access.dart';
 import 'management_file_preview.dart';
 import 'management_localizations.dart';
+import 'management_picture_slider.dart';
 
-/// Files of a message, as thumbnails where a picture can be read here.
+/// Files of a message, as thumbnails where a picture can be read here. Those of
+/// a sent message have a place of their own below the names of the other files.
 class ManagementAttachmentChips extends StatelessWidget {
   const ManagementAttachmentChips({
     super.key,
@@ -29,24 +31,61 @@ class ManagementAttachmentChips extends StatelessWidget {
   final WrapAlignment alignment;
 
   @override
-  Widget build(BuildContext context) => Wrap(
+  Widget build(BuildContext context) {
+    final access = ManagementFileScope.of(context);
+    final pictures = <ManagementAttachment>[];
+    final names = <ManagementAttachment>[];
+    for (final item in items) {
+      final shows = onRemove == null && _shows(item, access);
+      (shows ? pictures : names).add(item);
+    }
+    if (pictures.isEmpty) return _row(context, names);
+    final first = pictures.first;
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: alignment == WrapAlignment.end
+          ? CrossAxisAlignment.end
+          : CrossAxisAlignment.start,
+      spacing: 6,
+      children: [
+        if (names.isNotEmpty) _row(context, names),
+        if (pictures.length == 1)
+          _item(context, first)
+        else
+          ManagementPictureSlider(
+            id: '${first.messageId}/${first.ref ?? first.path ?? first.id ?? first.name}',
+            height: _height,
+            pictures: [for (final item in pictures) _item(context, item)],
+          ),
+      ],
+    );
+  }
+
+  Widget _row(BuildContext context, List<ManagementAttachment> items) => Wrap(
     spacing: 6,
     runSpacing: 6,
     alignment: alignment,
-    children: [
-      for (final item in items)
-        Tooltip(
-          message: item.image && picturesAsLinks
-              ? managementText(
-                  context,
-                  '{name}: this Agent cannot see pictures, so it gets a link to the file.',
-                  {'name': item.name},
-                )
-              : item.path ?? item.name,
-          child: _opening(context, item, _chip(context, item)),
-        ),
-    ],
+    children: [for (final item in items) _item(context, item)],
   );
+
+  Widget _item(BuildContext context, ManagementAttachment item) => Tooltip(
+    message: item.image && picturesAsLinks
+        ? managementText(
+            context,
+            '{name}: this Agent cannot see pictures, so it gets a link to the file.',
+            {'name': item.name},
+          )
+        : item.path ?? item.name,
+    child: _opening(context, item, _chip(context, item)),
+  );
+
+  /// Whether there is more of [item] to see here than its name.
+  bool _shows(ManagementAttachment item, ManagementFileAccess? access) =>
+      item.image && (_picture(item) != null || _loads(item, access));
+
+  /// Whether the Host has to send [item] first.
+  static bool _loads(ManagementAttachment item, ManagementFileAccess? access) =>
+      item.image && item.ref != null && access != null && !access.local;
 
   Widget _opening(
     BuildContext context,
@@ -150,7 +189,7 @@ class ManagementAttachmentChips extends StatelessWidget {
     );
     if (picture == null) {
       final access = ManagementFileScope.of(context);
-      if (!item.image || item.ref == null || access == null || access.local) {
+      if (access == null || !_loads(item, access)) {
         return named(removes: remove != null);
       }
       return FutureBuilder(
@@ -203,7 +242,8 @@ class ManagementAttachmentChips extends StatelessWidget {
   ) => ClipRRect(
     borderRadius: BorderRadius.circular(8),
     child: Opacity(
-      opacity: item.ready ? 1 : 0.5,
+      // Dimmed until it is uploaded. One from the Host already was.
+      opacity: item.ready || item.bytes == null ? 1 : 0.5,
       child: Image(
         image: picture,
         height: _height,
