@@ -1,6 +1,5 @@
 import 'package:alera_management/alera_management.dart';
 import 'package:alera_management_ui/alera_management_ui.dart';
-import 'package:alera_management_ui/management_bots.dart';
 import 'package:alera_mobile/remote_client.dart';
 import 'package:alera_web/src/app/touch_device.dart';
 import 'package:alera_web/src/features/management/application/file_saver.dart';
