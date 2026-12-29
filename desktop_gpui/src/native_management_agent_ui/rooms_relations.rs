@@ -199,10 +199,6 @@ impl NativeManagementPanel {
             if known.is_some() {
                 self.rooms.rows.set_follow_mode(gpui::FollowMode::Normal);
                 *self.rooms.stays.borrow_mut() = Some(id.clone());
-                let stays = self.rooms.stays.clone();
-                self.rooms.rows.set_scroll_handler(move |_, _, _| {
-                    stays.take();
-                });
             } else {
                 self.rooms.rows.pause_following_tail();
             }

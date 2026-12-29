@@ -114,12 +114,15 @@ impl NativeManagementPanel {
             .map(str::to_owned)
     }
 
-    fn set_page_open(&mut self, open: bool, cx: &mut Context<Self>) {
+    pub(super) fn set_page_open(&mut self, open: bool, cx: &mut Context<Self>) {
         if self.open == open {
             return;
         }
         // A message waiting for its Agent keeps waiting: unlike closing the
         // dock, looking at another tab does not cancel it.
+        if !open {
+            self.rest_chat();
+        }
         self.open = open || self.has_unsent_messages();
         if open {
             self.last_sync_failure = None;
@@ -279,6 +282,7 @@ impl Workbench {
                 let relay = bridge.management_relay();
                 let draft = dock.read(cx).draft_prompt(chat, cx);
                 let target = chat.clone();
+                let directory = bridge.management_metadata_directory().to_owned();
                 let page = cx.new(|cx| {
                     let mut page = NativeManagementPanel::new(relay, locale, cx);
                     if target == ROOM_TAB {
@@ -288,6 +292,7 @@ impl Workbench {
                         return page;
                     }
                     page.center = true;
+                    page.chat_places = chat_place::ChatPlaces::load(directory);
                     page.select_with_policy(Some(target.clone()), true, cx);
                     if let (Some(draft), Some(local)) = (draft, page.local.get_mut(&target)) {
                         local.fill_draft(draft, cx);

@@ -41,9 +41,13 @@ mod chat_content;
 mod chat_features_smoke;
 mod chat_files;
 mod chat_list;
+mod chat_place;
+mod chat_reader;
 mod chat_find;
 #[cfg(all(test, windows, feature = "kit-interaction-smoke"))]
 mod chat_host_smoke;
+#[cfg(all(test, windows, feature = "kit-interaction-smoke"))]
+mod chat_place_smoke;
 #[cfg(all(test, windows, feature = "kit-interaction-smoke"))]
 mod chat_smoke;
 #[cfg(all(test, windows, feature = "kit-interaction-smoke"))]
@@ -316,6 +320,7 @@ pub(super) struct NativeManagementPanel {
     page_bot: Option<chat_header::PageBot>,
     rooms: rooms::NativeRooms,
     dock_place: dock_place::DockPlace,
+    chat_places: chat_place::ChatPlaces,
     /// The workers of that Bot, which the dock follows for every page.
     work: Option<std::sync::Arc<BotWork>>,
     /// The message that was just copied.
@@ -608,6 +613,7 @@ impl NativeManagementPanel {
             page_bot: None,
             rooms: Default::default(),
             dock_place: Default::default(),
+            chat_places: Default::default(),
             work: None,
             copied: None,
             quick_agent_choices: None,
@@ -642,6 +648,7 @@ impl NativeManagementPanel {
             self.focus_new_draft = None;
             self.rooms.lead_form = None;
         }
+        self.watch_chat(cx);
         self.last_sync_failure = None;
         self.epoch = self.epoch.wrapping_add(1);
         self.fresh = false;
@@ -772,7 +779,9 @@ impl NativeManagementPanel {
         })
         .detach();
         let history_list = gpui::ListState::new(0, gpui::ListAlignment::Bottom, px(96.));
-        history_list.set_follow_mode(gpui::FollowMode::Tail);
+        let chat = chat_sending::ChatState::default();
+        chat.seen.reader.watch(&history_list, || {});
+        chat.seen.reader.follow(&history_list);
         self.local.insert(
             id.into(),
             LocalSession {
@@ -791,7 +800,7 @@ impl NativeManagementPanel {
                 unknown_prompt: false,
                 expanded_tools: Default::default(),
                 expanded_tool_groups: Default::default(),
-                chat: Default::default(),
+                chat,
                 history_work: None,
             },
         );
@@ -820,6 +829,9 @@ impl NativeManagementPanel {
         self.quick_agent_choices = None;
         let policy_changed = self.exact_bot_selection != exact;
         self.exact_bot_selection = exact;
+        if self.selected != id {
+            self.rest_chat();
+        }
         if self.selected != id || policy_changed {
             self.cancel_selected_outgoing(cx);
             self.config_menu = None;
@@ -856,6 +868,9 @@ impl NativeManagementPanel {
                 .selected
                 .as_deref()
                 .is_some_and(|id| self.caches.get(id).is_none());
+            if let Some(id) = self.selected.clone().filter(|_| self.follow) {
+                self.forget_chat_rows(&id);
+            }
         }
         self.mode = Mode::Chat;
         cx.notify();
@@ -1126,6 +1141,7 @@ impl NativeManagementPanel {
                 if !panel.open || panel.epoch != epoch || panel.busy {
                     return;
                 }
+                panel.watch_chat(cx);
                 match result {
                     Ok(poll) => {
                         if let Some(items) = poll.sessions {
@@ -1208,6 +1224,10 @@ impl NativeManagementPanel {
                             panel.maybe_warm_start(cx);
                             panel.load_tool_details(cx);
                             panel.load_for_find(cx);
+                            if !poll.more {
+                                panel.settle_chat();
+                                panel.find_chat_place(cx);
+                            }
                         }
                     }
                     Err(_) => {
@@ -1958,7 +1978,12 @@ impl NativeManagementPanel {
                 layout: footer,
             });
             let list = &local.history_list;
-            changed.extend(chat_list::keep_place(list, &local.history_rows, &next));
+            changed.extend(chat_list::keep_place(
+                list,
+                &local.chat.seen.reader,
+                &local.history_rows,
+                &next,
+            ));
             local.history_rows = next;
             local.history_revision = Some(self.history_revision);
             // Old dirty indices may have shifted; the new projection already
@@ -2076,6 +2101,7 @@ impl Workbench {
                 );
                 panel.bots.bridge = Some(bridge.clone());
                 let directory = bridge.management_metadata_directory().to_owned();
+                panel.chat_places = chat_place::ChatPlaces::load(directory.clone());
                 panel.dock_place = dock_place::DockPlace::load(directory);
                 panel.prime_projects_bots(cx);
                 panel

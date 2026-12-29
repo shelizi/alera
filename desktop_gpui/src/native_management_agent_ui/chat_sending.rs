@@ -42,6 +42,7 @@ pub(super) struct ChatState {
     pub queue: PromptQueue,
     pub recall: PromptRecall,
     pub reveal: TextReveal,
+    pub seen: chat_place::ChatSeen,
     pub rows: Vec<TranscriptRow>,
     /// Whether `rows` were made for a running turn.
     pub rows_live: bool,

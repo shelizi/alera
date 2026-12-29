@@ -1,9 +1,12 @@
 //! Where reading goes on in the group chat. While nobody can see it, nothing
 //! scrolls and nothing counts as read.
-use super::{chat_list::at_end, rooms_board::RoomPanel, *};
+use super::{chat_list::{at_end, show_below}, rooms_board::RoomPanel, *};
 use alera_gpui_desktop::management_rooms::{RoomAuthor, RoomMessage};
 
 const MAX_PAGES: u8 = 10;
+/// How much of what is new shows below the last message that was seen: the
+/// line that tells about it.
+pub(super) const NEWS_IN_VIEW: f32 = 36.;
 
 pub(super) struct RoomReading {
     /// The place to read on from is not on screen yet.
@@ -14,6 +17,9 @@ pub(super) struct RoomReading {
     pub stale: bool,
     in_sight: bool,
     pages: u8,
+    /// Only the messages up to the last seen one are listed, until they were
+    /// drawn at the lower edge. Counts the frames until then.
+    drawing: Option<u8>,
     /// Where someone read further up, by what was shown.
     places: HashMap<(String, Option<String>), (String, gpui::Pixels)>,
     /// The first message nobody had seen when it was opened.
@@ -30,6 +36,7 @@ impl Default for RoomReading {
             stale: true,
             in_sight: false,
             pages: 0,
+            drawing: None,
             places: HashMap::new(),
             unread_from: None,
             seen: HashMap::new(),
@@ -44,6 +51,7 @@ impl RoomReading {
         self.blank = true;
         self.stale = true;
         self.pages = 0;
+        self.drawing = None;
         self.unread_from = None;
     }
 
@@ -63,6 +71,7 @@ impl RoomReading {
         self.arriving = false;
         self.blank = false;
         self.pages = 0;
+        self.drawing = None;
     }
 
     pub fn seen(&self, project: &str) -> i64 {
@@ -113,7 +122,7 @@ impl NativeManagementPanel {
         // Whoever read further up stays there by themselves.
         if self.rooms.rows.is_following_tail() {
             self.rooms.reading.arriving = true;
-            self.rooms.rows.pause_following_tail();
+            self.rooms.reader.rest(&self.rooms.rows);
         }
         self.rooms.reading.stale |= !self.open || !self.room_window_visible();
     }
@@ -169,12 +178,16 @@ impl NativeManagementPanel {
         Some((at, message.id.clone()))
     }
 
-    /// Goes on where reading stopped: further up, or at the first new message.
+    /// Goes on where reading stopped: further up, or at the last message that
+    /// was seen, with the new ones below it.
     /// True when what is shown changed.
     pub(super) fn find_room_place(&mut self, cx: &mut Context<Self>) -> bool {
         let reading = &self.rooms.reading;
         if !reading.arriving || reading.stale || !self.rooms.loaded || !self.room_in_sight() {
             return false;
+        }
+        if let Some(frames) = self.rooms.reading.drawing {
+            return self.finish_drawing(frames, cx);
         }
         // Whoever looks for a message goes there instead.
         if self.rooms.seek.is_some() {
@@ -203,19 +216,44 @@ impl NativeManagementPanel {
             self.load_older(cx);
             return true;
         }
-        let place = found.flatten().or(unread.as_ref().map(|(at, _)| (*at, px(0.))));
+        let found = found.flatten();
+        // How far up the lower edge is depends on heights nobody knows yet, so
+        // the list ends there until it was drawn.
+        if let Some((at, id)) = unread.as_ref().filter(|(at, _)| {
+            reading.blank && found.is_none() && *at > 0
+        }) {
+            let (at, id) = (*at, id.clone());
+            self.rooms.shown.truncate(at);
+            let rows = &self.rooms.rows;
+            rows.splice(at..rows.item_count(), 0);
+            self.rooms.reader.follow(rows);
+            let reading = &mut self.rooms.reading;
+            reading.unread_from = Some(id);
+            reading.blank = false;
+            reading.drawing = Some(1);
+            cx.notify();
+            return true;
+        }
         let rows = &self.rooms.rows;
+        let reader = &self.rooms.reader;
         // The line changes the height of a row that may be measured already.
         self.redraw_room_rows();
-        match place {
+        let start = unread.as_ref().filter(|_| reading.blank);
+        match found.or(start.map(|(at, _)| (*at, px(0.)))) {
             Some((item_ix, offset_in_item)) => {
                 rows.set_follow_mode(gpui::FollowMode::Normal);
                 rows.scroll_to(gpui::ListOffset {
                     item_ix,
                     offset_in_item,
                 });
+                reader.placed();
             }
-            None => rows.set_follow_mode(gpui::FollowMode::Tail),
+            // What was on screen still is.
+            None if unread.is_some() => {
+                show_below(rows, NEWS_IN_VIEW);
+                reader.placed();
+            }
+            None => reader.follow(rows),
         }
         if unread.is_none() {
             let last = messages.iter().rev().find(|message| message.confirmed());
@@ -226,6 +264,28 @@ impl NativeManagementPanel {
         self.rooms.reading.arrive();
         cx.notify();
         true
+    }
+
+    /// The last seen message is at the lower edge. What is new goes below it.
+    fn finish_drawing(&mut self, frames: u8, cx: &mut Context<Self>) -> bool {
+        if frames > 0 {
+            self.rooms.reading.drawing = Some(frames - 1);
+            cx.notify();
+            return true;
+        }
+        self.rooms.reading.arrive();
+        self.rooms.reader.rest(&self.rooms.rows);
+        let page = self.rooms.page.clone();
+        self.show_page(page);
+        show_below(&self.rooms.rows, NEWS_IN_VIEW);
+        self.rooms.reader.placed();
+        cx.notify();
+        true
+    }
+
+    /// The rows are still only those that were seen before.
+    pub(super) fn is_drawing_place(&self) -> bool {
+        self.rooms.reading.drawing.is_some()
     }
 
     /// Whether the place to read on from is still looked for.
@@ -301,7 +361,7 @@ impl NativeManagementPanel {
     }
 
     /// Above the first message nobody had seen.
-    fn unread_line(&self) -> gpui::Div {
+    pub(super) fn unread_line(&self) -> gpui::Div {
         let line = || div().flex_1().h(px(1.)).bg(gpui::rgba((rooms_view::LINK << 8) | 0x66));
         div()
             .w_full()

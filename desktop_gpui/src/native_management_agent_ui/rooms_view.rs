@@ -219,7 +219,7 @@ impl NativeManagementPanel {
         }
         let news = last > self.rooms.seen.get() || self.first_unread().is_some();
         let jump = cx.listener(|panel, _: &gpui::ClickEvent, _, cx| {
-            panel.rooms.rows.set_follow_mode(gpui::FollowMode::Tail);
+            panel.rooms.reader.follow(&panel.rooms.rows);
             cx.notify();
         });
         let news = news.then(|| self.t("New Messages"));

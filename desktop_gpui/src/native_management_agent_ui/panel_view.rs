@@ -162,7 +162,11 @@ impl Render for NativeManagementPanel {
             return div().hidden().into_any_element();
         }
         self.watch_room();
+        self.watch_chat(cx);
         self.find_room_place(cx);
+        if self.rooms.reader.tend(&self.rooms.rows) {
+            window.request_animation_frame();
+        }
         let viewport = window.viewport_size();
         let w = if self.floating {
             f32::from(viewport.width)
@@ -423,8 +427,11 @@ impl Render for NativeManagementPanel {
             if self.follow {
                 self.follow = false;
                 if let Some(local) = self.selected.as_deref().and_then(|id| self.local.get(id)) {
-                    local.history_list.set_follow_mode(gpui::FollowMode::Tail);
+                    local.chat.seen.reader.follow(&local.history_list);
                 }
+            }
+            if self.tend_chat() {
+                window.request_animation_frame();
             }
         }
         // Beside a page there are the project list and more.

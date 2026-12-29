@@ -1,6 +1,6 @@
 //! What the list of messages does alike in the chat of a Bot and in the group
 //! chat: it keeps the place that is read and leads back to the end.
-use super::*;
+use super::{chat_reader::{hold_first_row, ChatReader}, *};
 use gpui::ListState;
 
 type Rows = [management_center::ManagementHistoryRow];
@@ -8,9 +8,18 @@ type Rows = [management_center::ManagementHistoryRow];
 /// Takes the list from one set of rows to the next. Whoever reads further up
 /// stays at the same line, whoever is at the end stays there. Returns the rows
 /// that have to be measured again.
-pub(super) fn keep_place(list: &ListState, old: &Rows, next: &Rows) -> Vec<usize> {
-    let anchor = list.logical_scroll_top();
+pub(super) fn keep_place(
+    list: &ListState,
+    reader: &ChatReader,
+    old: &Rows,
+    next: &Rows,
+) -> Vec<usize> {
     let following = list.is_following_tail();
+    if !following {
+        hold_first_row(list);
+    }
+    let anchor = list.logical_scroll_top();
+    let rest = (!following).then(|| rest_of_first_row(list)).flatten();
     let change = management_center::reconcile_management_history(old, next, anchor.item_ix);
     let order_changed = !change.old_range.is_empty() || change.new_count != 0;
     if order_changed {
@@ -24,7 +33,53 @@ pub(super) fn keep_place(list: &ListState, old: &Rows, next: &Rows) -> Vec<usize
             });
         }
     }
+    // The last lines of a row are not what is read, but the row below it. The
+    // first one may get another height, so the place is told by the other.
+    let below = |key| next.iter().position(|row: &ManagementHistoryRow| row.key == key);
+    let first = old.get(anchor.item_ix).and_then(|row| below(row.key.as_str()));
+    let second = old.get(anchor.item_ix + 1).and_then(|row| below(row.key.as_str()));
+    if let (Some(rest), Some(first), Some(second)) = (rest, first, second) {
+        if second == first + 1 && change.remeasure.contains(&first) {
+            list.scroll_to(gpui::ListOffset {
+                item_ix: second,
+                offset_in_item: -rest,
+            });
+            reader.cut();
+        }
+    }
     change.remeasure
+}
+
+/// How much of the first row is still on screen when that is only its end.
+fn rest_of_first_row(list: &ListState) -> Option<gpui::Pixels> {
+    let top = list.logical_scroll_top();
+    let view = list.viewport_bounds();
+    let rest = list.bounds_for_item(top.item_ix)?.bottom() - view.top();
+    let end = top.offset_in_item > px(0.) && rest > px(0.) && rest <= view.size.height / 3.;
+    end.then_some(rest)
+}
+
+/// The first row on screen and how much of it is above.
+pub(super) fn first_row(list: &ListState) -> Option<(usize, gpui::Pixels)> {
+    let following = list.is_following_tail();
+    hold_first_row(list);
+    let top = list.logical_scroll_top();
+    if following {
+        list.set_follow_mode(gpui::FollowMode::Tail);
+    }
+    (top.item_ix < list.item_count() && top.offset_in_item >= px(0.))
+        .then_some((top.item_ix, top.offset_in_item))
+}
+
+/// Shows more of what is below, before the rows are measured.
+pub(super) fn show_below(list: &ListState, height: f32) {
+    let top = list.logical_scroll_top();
+    if top.item_ix < list.item_count() {
+        list.scroll_to(gpui::ListOffset {
+            item_ix: top.item_ix,
+            offset_in_item: top.offset_in_item + px(height),
+        });
+    }
 }
 
 /// Adjacent rows need only one update of the list.
