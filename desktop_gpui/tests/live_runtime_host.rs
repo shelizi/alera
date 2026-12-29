@@ -402,6 +402,10 @@ fn real_host_terminal_list_and_incremental_read_never_autostart() {
     let mut second_cursor = None;
     let mut first_transcript = String::new();
     let mut second_transcript = String::new();
+    // The shell creates the file before it writes to it.
+    let written = |file: &std::path::Path| {
+        std::fs::read_to_string(file).is_ok_and(|text| text.ends_with('\n'))
+    };
     let deadline = Instant::now() + Duration::from_secs(30);
     loop {
         let first = bridge
@@ -418,8 +422,8 @@ fn real_host_terminal_list_and_incremental_read_never_autostart() {
         second_transcript.push_str(&second.text);
         if first_transcript.contains(&first_marker)
             && second_transcript.contains(&second_marker)
-            && first_file.is_file()
-            && second_file.is_file()
+            && written(&first_file)
+            && written(&second_file)
         {
             break;
         }
