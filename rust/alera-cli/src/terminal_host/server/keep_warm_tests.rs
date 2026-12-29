@@ -50,6 +50,8 @@ async fn reported() -> Warm {
 }
 
 async fn watch(mut fixture: Fixture) -> Warm {
+    // Fixed at its first use, and silence is never counted from before it.
+    super::host_status::host_started_at();
     let start = Utc::now();
     let (inbox, commands) = tokio::sync::mpsc::unbounded_channel();
     fixture.actor.inbox = inbox;
