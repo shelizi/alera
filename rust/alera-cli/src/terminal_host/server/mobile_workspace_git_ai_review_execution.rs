@@ -659,9 +659,12 @@ mod tests {
     }
     #[test]
     fn committed_ai_review_structured_response_is_bounded() {
+        // The key order depends on the serde_json features of the whole build.
+        let review =
+            structured_output(r#"{"structured_output":{"summary":"ok","findings":[]}}"#).unwrap();
         assert_eq!(
-            structured_output(r#"{"structured_output":{"summary":"ok","findings":[]}}"#).unwrap(),
-            r#"{"findings":[],"summary":"ok"}"#
+            serde_json::from_str::<Value>(&review).unwrap(),
+            serde_json::json!({"summary": "ok", "findings": []})
         );
         let invalid = structured_output("prefix {\"summary\":\"x\"}").unwrap();
         assert!(serde_json::from_str::<Value>(&invalid).is_err());

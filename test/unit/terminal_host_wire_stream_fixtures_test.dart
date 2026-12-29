@@ -89,7 +89,8 @@ final class _WireFixtureServer {
 
   Future<void> dispose() async {
     await _subscription?.cancel();
-    for (final socket in _clients) {
+    // Closing a socket removes it from the list.
+    for (final socket in _clients.toList()) {
       socket.destroy();
     }
     await _listener.close();

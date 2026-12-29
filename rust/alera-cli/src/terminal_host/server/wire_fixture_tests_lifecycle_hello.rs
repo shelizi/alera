@@ -223,7 +223,15 @@ async fn mobile_hello_matches_shared_fixture() {
         events,
         vec![json!({"event": "mobileDevicesChanged", "payload": {}})]
     );
-    assert_fixture(&response, &wire_fixture("response.ok.mobile_hello.json"));
+    #[cfg_attr(windows, allow(unused_mut))]
+    let mut expected = wire_fixture("response.ok.mobile_hello.json");
+    // The fixture is what a Windows Host answers.
+    #[cfg(not(windows))]
+    expected["payload"]["runtimeCapabilities"]
+        .as_array_mut()
+        .unwrap()
+        .retain(|capability| capability != "mobileWorkspaceCrossVolumeTrashV1");
+    assert_fixture(&response, &expected);
 }
 
 #[tokio::test]

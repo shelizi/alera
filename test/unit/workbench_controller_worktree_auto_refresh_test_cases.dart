@@ -12,6 +12,9 @@ void _registerWorkbenchControllerWorktreeAutoRefreshTests() {
       await _flushUntil(
         () => _controller.state.workspacesFor(_harness.project.id).length == 1,
       );
+      // The folder watch attaches in the background after the bootstrap. A
+      // change before that is only seen by the next poll, a minute later.
+      await Future<void>.delayed(const Duration(milliseconds: 500));
 
       final externalPath = p.join(
         _harness.tempDir.path,

@@ -40,6 +40,15 @@ fn assert_method(body: &str, method: &str) {
     );
 }
 
+/// The key order depends on the serde_json features of the whole build.
+fn has_position(body: &str, name: &str, line: u32, character: u32) -> bool {
+    body.contains(&format!(
+        "\"{name}\":{{\"character\":{character},\"line\":{line}}}"
+    )) || body.contains(&format!(
+        "\"{name}\":{{\"line\":{line},\"character\":{character}}}"
+    ))
+}
+
 fn uri(body: &str) -> &str {
     body.split_once("\"uri\":\"")
         .unwrap()
@@ -80,7 +89,7 @@ fn main() {
     let current_uri = uri(&open);
     let definition = receive(&mut reader);
     assert_method(&definition, "textDocument/definition");
-    assert!(definition.contains("\"position\":{\"character\":2,\"line\":0}"));
+    assert!(has_position(&definition, "position", 0, 2));
     if mode == "hang-query" {
         std::thread::sleep(Duration::from_secs(60));
         return;
@@ -115,12 +124,14 @@ fn main() {
         assert!(!change.contains("\"range\""));
     } else {
         assert!(change.contains("\"text\":\"中文\""));
-        assert!(change.contains("\"range\":{\"end\":{\"character\":0,\"line\":0},\"start\":{\"character\":0,\"line\":0}}"));
+        assert!(change.contains("\"range\":{"));
+        assert!(has_position(&change, "start", 0, 0));
+        assert!(has_position(&change, "end", 0, 0));
         assert!(!change.contains("🦀foo"));
     }
     let implementation = receive(&mut reader);
     assert_method(&implementation, "textDocument/implementation");
-    assert!(implementation.contains("\"position\":{\"character\":4,\"line\":0}"));
+    assert!(has_position(&implementation, "position", 0, 4));
     send(&format!(
         "{{\"jsonrpc\":\"2.0\",\"id\":{},\"result\":[{{\"uri\":\"{}\",\"range\":{{\"start\":{{\"line\":0,\"character\":4}},\"end\":{{\"line\":0,\"character\":7}}}}}},{{\"uri\":\"https://example.invalid/no.rs\",\"range\":{{\"start\":{{\"line\":0,\"character\":0}},\"end\":{{\"line\":0,\"character\":1}}}}}}]}}",
         id(&implementation), current_uri

@@ -29,7 +29,9 @@ use windows::Win32::System::Threading::{
 
 use super::{read_frame_bounded, write_frame, MAX_WRITE_BYTES};
 use crate::terminal_host::host_error::{HostError, HostResult};
-use crate::terminal_host::resources::seal_shell_process;
+use crate::terminal_host::resources::{
+    seal_shell_process, sealed_process_is_running, ShellProcess,
+};
 
 #[path = "pty_worker_recovery_listener.rs"]
 mod listener;
@@ -189,12 +191,15 @@ fn read_record(path: &Path) -> HostResult<Option<WorkerRecord>> {
 }
 
 fn worker_is_alive(record: &WorkerRecord) -> bool {
-    seal_shell_process(record.worker_pid)
-        .is_some_and(|worker| worker.start_time == record.worker_start_time)
+    sealed_process_is_running(ShellProcess::coarse(
+        record.worker_pid,
+        record.worker_start_time,
+    ))
 }
 
-/// A terminated Host session may still have a worker awaiting its Unix
-/// process reaper. Never start a replacement until the sealed old PID is gone.
+/// Never start a replacement until the sealed old worker has exited. It need
+/// not be reaped: its reader thread does that, and may itself wait for the
+/// Host actor, which is waiting here.
 /// A live worker (even with a closed socket or different tab) stays protected.
 fn wait_for_worker_shutdown(record: &WorkerRecord) -> bool {
     wait_for_worker_shutdown_for(record, Duration::from_secs(3))

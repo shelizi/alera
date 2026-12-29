@@ -67,4 +67,4 @@ runs:
       working-directory: rust
       env:
         ALERA_TEST_ISOLATED_HOST: '1'
-      run: cargo test --workspace --locked --features alera-cli/isolated-host-conformance
+      run: cargo test --workspace --locked --no-fail-fast --features alera-cli/isolated-host-conformance

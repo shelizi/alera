@@ -257,6 +257,20 @@ async fn measurement_does_not_follow_workspace_symlinks() {
     std::fs::create_dir_all(&outside).unwrap();
     std::fs::write(outside.join("large.bin"), vec![0_u8; 256 * 1024]).unwrap();
     symlink(&outside, fixture.worktree_path.join("external")).unwrap();
+    // Untracked files block the cleanup, which is not what this test is about.
+    run_git(&fixture.worktree_path, &["add", "external"]);
+    run_git(
+        &fixture.worktree_path,
+        &[
+            "-c",
+            "user.name=Fixture",
+            "-c",
+            "user.email=fixture@example.invalid",
+            "commit",
+            "-qm",
+            "link",
+        ],
+    );
 
     let impact = measure_workspace_storage(&fixture.store, &fixture.workspace_id, Vec::new())
         .await
