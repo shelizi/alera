@@ -8,6 +8,73 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 const MAX_WAITING: usize = 8;
+pub(super) const MAX_HELD: usize = 32;
+
+/// A prompt queued in the Host because the conversation cannot accept it yet.
+/// It has never been sent to the Agent wire, so Host restarts preserve it
+/// without truncation by `open_prompts()` and `Survivor::heard()` excludes it.
+#[derive(Clone, Serialize, Deserialize)]
+pub(super) struct HeldPrompt {
+    pub(super) turn: String,
+    pub(super) text: String,
+    pub(super) wire_text: String,
+    #[serde(default)]
+    pub(super) origin: Option<String>,
+    #[serde(default)]
+    pub(super) message: String,
+    #[serde(default)]
+    pub(super) attached: Vec<Attachment>,
+    #[serde(default)]
+    pub(super) files: Value,
+    #[serde(default)]
+    pub(super) project: Value,
+}
+
+impl HeldPrompt {
+    pub(super) fn new(
+        turn: String,
+        text: String,
+        wire_text: String,
+        origin: Option<&str>,
+        message: Option<&str>,
+        attached: Vec<Attachment>,
+        project: Option<&AboutProject>,
+    ) -> Self {
+        let files = if attached.is_empty() {
+            Value::Null
+        } else {
+            listed(&attached)
+        };
+        let project = project.map_or(Value::Null, AboutProject::event);
+        Self {
+            turn,
+            text,
+            wire_text,
+            origin: origin.map(str::to_owned),
+            message: message.unwrap_or_default().to_owned(),
+            attached,
+            files,
+            project,
+        }
+    }
+
+    fn event(&self) -> Value {
+        let mut event = json!({"kind":"userPrompt","turnId":self.turn,"text":self.text});
+        if let Some(origin) = &self.origin {
+            event["origin"] = json!(origin);
+        }
+        if !self.message.is_empty() {
+            event["message"] = json!(self.message);
+        }
+        if self.files.is_array() {
+            event["attachments"] = self.files.clone();
+        }
+        if self.project.is_object() {
+            event["project"] = self.project.clone();
+        }
+        event
+    }
+}
 
 /// A message the program has, or is about to get, but did not read yet.
 #[derive(Clone, Serialize, Deserialize)]
@@ -41,8 +108,16 @@ impl Waiting {
 
 impl State {
     /// Why a message has to wait, when it does not start a turn of its own.
-    fn takes_none(&self) -> Option<&'static str> {
-        if self.takes_more() || self.phase == Phase::Ready {
+    pub(super) fn takes_none(&self) -> Option<&'static str> {
+        if self.phase == Phase::Starting {
+            Some("The Agent is still starting. The message is sent when it is ready.")
+        } else if self.phase == Phase::Cancelling {
+            Some("The current turn is being stopped. The message is sent once it ends.")
+        } else if self.config_change_pending {
+            Some("A configuration change is in progress. The message is sent once it finishes.")
+        } else if !self.held.is_empty() {
+            Some("Earlier messages are queued and will be sent in order first.")
+        } else if self.takes_more() || self.phase == Phase::Ready {
             None
         } else if !self.joins(false) {
             Some("This Agent takes no message while it works. It is sent when the turn is done.")
@@ -63,12 +138,23 @@ impl State {
 
     /// What the user wrote in this chat and the Agent has not read yet.
     pub(super) fn unread(&self) -> Vec<Value> {
-        let own = self.waiting.iter().filter(|waiting| waiting.message.is_empty());
-        own.map(|waiting| {
-            json!({"id":waiting.turn,"text":waiting.text,"attachments":waiting.files,
-                "project":waiting.project})
-        })
-            .collect()
+        let waiting = self
+            .waiting
+            .iter()
+            .filter(|waiting| waiting.message.is_empty())
+            .map(|waiting| {
+                json!({"id":waiting.turn,"text":waiting.text,"attachments":waiting.files,
+                    "project":waiting.project})
+            });
+        let held = self
+            .held
+            .iter()
+            .filter(|held| held.message.is_empty())
+            .map(|held| {
+                json!({"id":held.turn,"text":held.text,"attachments":held.files,
+                    "project":held.project})
+            });
+        waiting.chain(held).collect()
     }
 
     pub(super) fn takes_more(&self) -> bool {
@@ -76,7 +162,34 @@ impl State {
             && matches!(self.phase, Phase::Queued | Phase::Running)
             && self.turn.is_some()
             && !self.alone
+            && !self.config_change_pending
+            && self.held.is_empty()
             && self.waiting.len() < MAX_WAITING
+    }
+
+    /// Pops and activates the next Host-queued prompt once the session is
+    /// completely idle with no wire-sent steering prompts ahead of it.
+    pub(super) fn take_next_held(&mut self) -> Option<HeldPrompt> {
+        if self.phase != Phase::Ready
+            || self.turn.is_some()
+            || !self.waiting.is_empty()
+            || self.config_change_pending
+            || !self.pending.is_empty()
+        {
+            return None;
+        }
+        let next = self.held.pop_front()?;
+        self.turn = Some(next.turn.clone());
+        self.turn_started = Some(tokio::time::Instant::now());
+        self.tool_reviews.clear();
+        self.end_reply(false, false);
+        self.prompted();
+        self.phase = Phase::Queued;
+        self.actions.invalidate_pending();
+        self.answers = Some(next.message.clone()).filter(|message| !message.is_empty());
+        self.alone = false;
+        self.push(next.event());
+        Some(next)
     }
 
     pub(super) fn follow_words(&mut self, event: &Value) {
@@ -237,7 +350,19 @@ impl ManagementAgent {
         message: &str,
     ) -> Result<(), ManagerError> {
         let run = self.exact(generation)?;
-        if !state(&run.shared).takes_more() {
+        let (takes_more, can_start) = {
+            let s = state(&run.shared);
+            (
+                s.takes_more(),
+                s.phase == Phase::Ready && !s.config_change_pending && s.held.is_empty(),
+            )
+        };
+        if !takes_more {
+            // Keep room messages in SQLite while the session is busy so they
+            // stay visible and cancellable instead of double-queueing here.
+            if !can_start {
+                return Err(ManagerError::State);
+            }
             let origin = Some("room");
             self.prompt_from(generation, text, attached, origin, Some(message), None)?;
             state(&run.shared).alone = command;

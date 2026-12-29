@@ -1,6 +1,7 @@
 //! Files and pictures that accompany a message.
 use super::*;
 use base64::Engine as _;
+use serde::{Deserialize, Serialize};
 use std::io::{Seek, Write};
 
 pub(crate) const MAX_ATTACHMENTS: usize = 10;
@@ -9,7 +10,7 @@ const MAX_UPLOAD: u64 = 10 * 1024 * 1024;
 const MAX_PICTURE: u64 = 5 * 1024 * 1024;
 const MAX_PICTURES: u64 = 10 * 1024 * 1024;
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub(crate) struct Attachment {
     /// Set for uploads, so the message can be edited and sent again.
     pub(crate) id: Option<String>,

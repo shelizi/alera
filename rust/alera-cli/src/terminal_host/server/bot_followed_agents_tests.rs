@@ -264,11 +264,29 @@ async fn first_message_is_listed_followed_and_delivered_once() {
         let (bytes, enter) = typed().unwrap_or_else(|| panic!("{agent}: {receipt}"));
         assert!(String::from_utf8(bytes).unwrap().contains("Fix CI"));
         assert_eq!(enter, b"\r");
+        let instance = fixture.actor.sessions["recipient"].instance_id();
         fixture
             .actor
             .agent_presence
             .revoke_management_input("recipient");
-        assert!(tool(&mut fixture, name, request).await.is_err());
+        if name == "alera.propose_agent_message" {
+            let first_id = receipt["messageId"].as_str().unwrap().to_owned();
+            fixture
+                .actor
+                .finish_management_agent_message("recipient", instance, ROOM_GENERATION, &first_id, None)
+                .await;
+            let queued = tool(&mut fixture, name, request).await.unwrap();
+            assert_eq!(queued["kind"], "messageQueued", "{agent}: {queued}");
+            assert_eq!(queued["deliveryStatus"], "queued", "{agent}: {queued}");
+            assert!(
+                queued["reason"]
+                    .as_str()
+                    .is_some_and(|why| why.contains("already submitted")),
+                "{agent}: {queued}"
+            );
+        } else {
+            assert!(tool(&mut fixture, name, request).await.is_err());
+        }
         assert!(typed().is_none());
         let listed = tool(&mut fixture, "alera.list_agents", json!({}))
             .await
@@ -354,8 +372,20 @@ async fn first_message_refuses_gates_and_unknown_screens_through_both_tools() {
             if name.ends_with("input") {
                 request["mode"] = json!("submit");
             }
-            let err = tool(&mut fixture, name, request.clone()).await.unwrap_err();
-            assert!(err.contains(reason), "{name} {agent}: {err}");
+            if name == "alera.propose_agent_message" {
+                let queued = tool(&mut fixture, name, request.clone()).await.unwrap();
+                assert_eq!(queued["kind"], "messageQueued", "{name} {agent}: {queued}");
+                assert_eq!(queued["deliveryStatus"], "queued", "{name} {agent}: {queued}");
+                assert!(
+                    queued["reason"]
+                        .as_str()
+                        .is_some_and(|why| why.contains(reason)),
+                    "{name} {agent}: {queued}"
+                );
+            } else {
+                let err = tool(&mut fixture, name, request.clone()).await.unwrap_err();
+                assert!(err.contains(reason), "{name} {agent}: {err}");
+            }
             assert!(typed().is_none());
         }
     }
@@ -422,3 +452,6 @@ async fn first_message_late_hook_review_revokes_deferred_enter() {
 
 #[path = "agent_child_hook_tests.rs"]
 mod child_hooks;
+
+#[path = "busy_queue_tests.rs"]
+mod busy_queue;

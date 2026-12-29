@@ -101,6 +101,7 @@ fn section(update: &Update) -> String {
         BotWakeCause::Interrupted => {
             "stopped before its work was done, by an error, an interruption or a closed Terminal"
         }
+        BotWakeCause::Undelivered => "a queued message was not delivered",
     };
     let mut text = format!(
         "\n{ABOUT}{}\nTitle: {}\nStatus: {status}\n{}: {}\n",
@@ -146,6 +147,12 @@ fn section(update: &Update) -> String {
     }
     if update.cause == BotWakeCause::Answered {
         text.push_str("\nThis is only the answer and no report. Do not accept the work or call it done because of it. Alera tells you again when the Agent has finished, so do not wait for that.\n");
+    }
+    if update.cause == BotWakeCause::Undelivered {
+        text.push_str(&format!(
+            "\nA queued instruction did not reach the worker:\n{}\nDo not assume it was acted on. If the outcome is unknown, inspect the worker before sending it again.\n",
+            quoted(&update.detail)
+        ));
     }
     text.push_str(&from_user(&update.from_user));
     let reports = matches!(update.cause, BotWakeCause::Reported | BotWakeCause::CheckRequested);

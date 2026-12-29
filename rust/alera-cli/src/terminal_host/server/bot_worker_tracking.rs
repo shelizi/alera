@@ -304,8 +304,46 @@ impl ServerActor {
         }
     }
 
+    /// Marks queued/sending messages to this Terminal's worker as undelivered
+    /// and notifies its Bot. Skipped during Host shutdown so the queue survives
+    /// restarts.
+    pub(super) async fn fail_unsent_worker_messages(
+        &self,
+        session: &str,
+        queued_reason: &str,
+        sending_reason: &str,
+    ) {
+        if self.disposed {
+            return;
+        }
+        let result: Result<()> = async {
+            let Some(item) = self.bot_worker(session).await? else {
+                return Ok(());
+            };
+            let count = self
+                .runtime_store
+                .fail_unsent_assignment_messages(&item.id, queued_reason, sending_reason, Utc::now())
+                .await?;
+            if count > 0 {
+                self.notice_room(item.project());
+                self.notice_bot_work(&item.bot_id);
+            }
+            Ok(())
+        }
+        .await;
+        if let Err(error) = result {
+            tracing::warn!("unsent messages for a closed worker were not recorded: {error}");
+        }
+    }
+
     /// Call while the Terminal is still known, before it is removed.
     pub(super) async fn lose_bot_worker(&self, session: &str, reason: &str) {
+        self.fail_unsent_worker_messages(
+            session,
+            "Not sent: the Terminal closed before it could be delivered.",
+            "The Terminal closed while it was sent.",
+        )
+        .await;
         self.notice_room_agents();
         let result: Result<()> = async {
             let Some(item) = self.bot_worker(session).await? else {

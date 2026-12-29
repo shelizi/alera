@@ -2,7 +2,9 @@
 //! one of them. A followed Agent is an assignment from then on, so the Bot is
 //! told when it finishes, asks or stops.
 use super::agent_title_state::AgentTitleState;
-use super::background_agent_opening::{can_open_in_background, with_next_step};
+use super::background_agent_opening::{
+    can_open_in_background, is_temporary_bring_back_error, with_next_step,
+};
 use super::management_action_requests::action_error;
 use super::room_requests::{can_be_told, stored};
 use super::terminal_startup_commands::terminal_session_id;
@@ -343,7 +345,11 @@ impl ServerActor {
                     "This work of the Bot has ended. Give it new work with alera.assign_bot.",
                 ))
             }
-            false => self.bring_back_worker(item).await.map_err(with_next_step)?,
+            false => match self.bring_back_worker(item.clone()).await {
+                Ok(item) => item,
+                Err(error) if is_temporary_bring_back_error(&error) => item,
+                Err(error) => return Err(with_next_step(error)),
+            },
         };
         let chat = self.management_agent.mcp_session_owner(generation);
         let about = match chat.map_err(action_error)? {
@@ -392,24 +398,59 @@ impl ServerActor {
         }
         self.look_at_rooms();
         let now = store.room_message(&message.id).await.map_err(stored)?;
-        let waits = now.filter(|now| now.delivery == Some(RoomDelivery::Queued));
-        let (kind, note) = match waits {
-            Some(_) if item.is_of_a_bot() => (
+        let delivery = now.as_ref().and_then(|msg| msg.delivery);
+        let reason = now.as_ref().and_then(|msg| msg.problem.clone());
+        let (kind, note) = match delivery {
+            Some(RoomDelivery::Queued) if item.is_of_a_bot() => (
                 "messageQueued",
-                "The Bot gets it in a moment, or when it has finished what it does now.".to_owned(),
+                "Queued. The Bot gets it in a moment, or when it has finished what it does now."
+                    .to_owned(),
             ),
-            None => ("messageSent", "It was handed to the Agent, which reads it as soon as it can, also while it works.".to_owned()),
-            Some(waits) => ("messageQueued", format!(
-                "It was not sent yet and is sent by itself. {}",
-                waits.problem.unwrap_or_else(|| "An earlier message goes first.".into())
-            )),
+            Some(RoomDelivery::Queued) => (
+                "messageQueued",
+                format!(
+                    "Queued; it was not sent yet and is sent automatically in order once ready. {}",
+                    reason
+                        .as_deref()
+                        .unwrap_or("An earlier message goes first.")
+                ),
+            ),
+            Some(RoomDelivery::Failed) => (
+                "messageFailed",
+                format!(
+                    "Not sent: {}",
+                    reason
+                        .as_deref()
+                        .unwrap_or("The worker is no longer reachable.")
+                ),
+            ),
+            Some(RoomDelivery::Uncertain) => (
+                "messageUncertain",
+                format!(
+                    "Outcome unknown: {}",
+                    reason
+                        .as_deref()
+                        .unwrap_or("The worker changed while it was being sent. Inspect before retrying.")
+                ),
+            ),
+            _ => (
+                "messageSent",
+                "It was handed to the Agent, which reads it as soon as it can, also while it works."
+                    .to_owned(),
+            ),
         };
         let next = match accepted {
             true => " This work stays accepted. What the Agent does now is new work with an ID of its own, which alera.list_assignments shows as soon as the Agent begins.",
             false => "",
         };
-        Ok(json!({"kind":kind,"assignmentId":id,"messageId":message.id,"link":message_link(&message.id),
-            "note":format!("{note}{next} Alera sends you a message when the Agent has answered, also while its own work still runs in the background, and when it has finished. So end your turn.")}))
+        let mut receipt = json!({"kind":kind,"assignmentId":id,"messageId":message.id,"link":message_link(&message.id),
+            "deliveryStatus":delivery,"note":format!("{note}{next} Alera sends you a message when the Agent has answered, also while its own work still runs in the background, and when it has finished. So end your turn.")});
+        if let Some(reason) = reason {
+            receipt["reason"] = json!(reason);
+        } else if delivery == Some(RoomDelivery::Queued) && !item.is_of_a_bot() {
+            receipt["reason"] = json!("An earlier message goes first.");
+        }
+        Ok(receipt)
     }
 
     /// Whether the Terminal the assignment names is still the same process.

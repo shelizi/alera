@@ -153,6 +153,22 @@ impl ServerActor {
                 title,
                 text,
             } => {
+                if let Some(receipt) = self
+                    .propose_or_queue_agent_message(
+                        generation,
+                        &workspace_id,
+                        &tab_id,
+                        &handle,
+                        title.as_deref(),
+                        &text,
+                    )
+                    .await?
+                {
+                    if !self.management_agent.authorize_mcp(generation, token, true) {
+                        return Err(denied());
+                    }
+                    return Ok(receipt);
+                }
                 let workspace = self.management_workspace_target(&workspace_id).await?;
                 let target = self.capture_management_agent_input(workspace, &tab_id, &handle)?;
                 self.management_agent
@@ -676,6 +692,134 @@ impl ServerActor {
             || self.rooms.warm.in_quiet_turn(handle)
             || self.orchestration_delivery_in_flight.contains(handle)
             || self.orchestration_delivery_backpressured.contains(handle)
+    }
+
+    /// In direct mode, a Bot shares the durable room delivery queue with
+    /// `alera.message_worker` so busy, waiting, unknown, or accepted-work
+    /// targets queue instead of failing. Returns `None` to fall back to the
+    /// normal `ManagementAction::AgentMessage` path (manual review, non-Bot
+    /// chats, foreign-owned assignments, or ready unfollowed Terminals).
+    async fn propose_or_queue_agent_message(
+        &mut self,
+        generation: &str,
+        workspace_id: &str,
+        tab_id: &str,
+        handle: &str,
+        title: Option<&str>,
+        text: &str,
+    ) -> HostResult<Option<Value>> {
+        let auto_approve = self
+            .runtime_store
+            .management_preferences()
+            .await
+            .is_ok_and(|prefs| prefs.preferences.mcp_auto_approve);
+        if !auto_approve {
+            return Ok(None);
+        }
+        let Ok(bot) = self.calling_bot(generation).await else {
+            return Ok(None);
+        };
+        let chat = self
+            .management_agent
+            .mcp_session_owner(generation)
+            .map_err(action_error)?
+            .ok_or_else(|| HostError::state("Only a chat of a Bot can queue Agent messages."))?;
+        let workspace = self.management_workspace_target(workspace_id).await?;
+        let can_message = |item: &alera_core::runtime::BotAssignment| {
+            super::room_requests::can_be_told(item)
+                || (!item.is_of_a_bot()
+                    && item.session_id.is_some()
+                    && matches!(
+                        item.state,
+                        alera_core::runtime::BotAssignmentState::Accepted
+                            | alera_core::runtime::BotAssignmentState::Preparing
+                    ))
+        };
+        let Some(session) = self.sessions.get(handle) else {
+            let owned = self
+                .runtime_store
+                .bot_assignments(&bot)
+                .await
+                .map_err(super::room_requests::stored)?
+                .into_iter()
+                .find(|item| {
+                    item.workspace_id == workspace_id
+                        && item.tab_id.as_deref() == Some(tab_id)
+                        && item.session_id.as_deref() == Some(handle)
+                        && can_message(item)
+                });
+            if let Some(item) = owned {
+                return self
+                    .message_worker(generation, &item.id, title, text)
+                    .await
+                    .map(Some);
+            }
+            return Ok(None);
+        };
+        if session.workspace_id != workspace_id || session.tab_id != tab_id {
+            return Err(HostError::state(
+                "Agent Terminal changed or is controlled elsewhere.",
+            ));
+        }
+        let instance = session.instance_id();
+        let owned = self
+            .runtime_store
+            .bot_assignment_of_session(handle, instance)
+            .await
+            .map_err(super::room_requests::stored)?;
+        if let Some(item) = owned {
+            if item.bot_id == bot && can_message(&item) {
+                return self
+                    .message_worker(generation, &item.id, title, text)
+                    .await
+                    .map(Some);
+            }
+            return Ok(None);
+        }
+        if !session.running() {
+            return Ok(None);
+        }
+        if text.trim().is_empty()
+            || text.len() > 4096
+            || text
+                .chars()
+                .any(|c| c.is_control() && !matches!(c, '\n' | '\r' | '\t'))
+        {
+            return Err(HostError::format("Reviewed instruction is invalid."));
+        }
+        if self
+            .capture_management_agent_input(workspace, tab_id, handle)
+            .is_ok()
+        {
+            return Ok(None);
+        }
+        let is_agent = self.agent_presence.get(handle).is_some()
+            || session.unreported_agent().is_some()
+            || (session.agent_identity.unheard && self.agent_in(handle).is_some());
+        if !is_agent {
+            return Ok(None);
+        }
+        let paused = self
+            .runtime_store
+            .bot_dispatch_state(&bot)
+            .await
+            .map_err(super::room_requests::stored)?
+            .paused_reason
+            .is_some();
+        if paused {
+            return Err(HostError::state(
+                "This Bot is paused. Only the user can resume it.",
+            ));
+        }
+        let Ok(item) = self
+            .follow_terminal((bot, chat), workspace_id, tab_id, handle, None)
+            .await
+        else {
+            return Ok(None);
+        };
+        self.message_worker(generation, &item.id, title, text)
+            .await
+            .map(Some)
     }
 
     pub(super) fn capture_management_agent_input(

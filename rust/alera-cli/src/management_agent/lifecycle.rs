@@ -18,6 +18,7 @@ impl State {
         self.phase == Phase::Ready
             && self.turn.is_none()
             && self.pending.is_empty()
+            && self.held.is_empty()
             && !self.config_change_pending
             && !self.actions.has_active()
             && self.native_bound

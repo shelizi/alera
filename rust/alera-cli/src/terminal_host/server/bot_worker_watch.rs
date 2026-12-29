@@ -230,6 +230,29 @@ impl ServerActor {
                 }
                 Ok(answer.map(|answer| answer.text))
             }
+            BotWakeCause::Undelivered => {
+                let message = match &wake.message_id {
+                    Some(id) => store.room_message(id).await?,
+                    None => None,
+                };
+                let Some(message) = message else {
+                    store.consume_bot_wake(&wake.id).await?;
+                    return Ok(None);
+                };
+                let state = match message.delivery {
+                    Some(alera_core::runtime::RoomDelivery::Uncertain) => "unknown",
+                    _ => "not sent",
+                };
+                let reason = message
+                    .problem
+                    .as_deref()
+                    .unwrap_or("The worker became unavailable.");
+                let preview: String = message.text.chars().take(300).collect();
+                Ok(Some(format!(
+                    "Message {} ({state}): {reason}\nText: {preview}",
+                    message.id
+                )))
+            }
             _ => Ok(Some(String::new())),
         }
     }
