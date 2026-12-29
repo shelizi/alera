@@ -60,7 +60,7 @@ impl RuntimeStore {
             .bind(format_timestamp(now))
             .execute(&mut *tx)
             .await?;
-        sqlx::query("UPDATE botWakes SET state='consumed' WHERE assignmentId=? AND state='queued' AND cause IN ('reported','unaccepted')")
+        sqlx::query("UPDATE botWakes SET state='consumed' WHERE assignmentId=? AND state='queued' AND cause IN ('reported','unaccepted','checkRequested')")
             .bind(id)
             .execute(&mut *tx)
             .await?;
@@ -95,12 +95,13 @@ impl RuntimeStore {
     }
 
     /// Reports nobody has decided on, each with the time from which its Bot
-    /// was left alone with it: the report itself, or the last reminder. None
+    /// was left alone with it: the report itself, or the last time Alera or the
+    /// user brought it up. None
     /// while a notice about it is still on its way.
     pub async fn waiting_reports(&self) -> Result<Vec<(BotAssignment, Option<DateTime<Utc>>)>> {
         let mut waiting = Vec::new();
         for item in self.unaccepted_bot_work(None).await? {
-            let (queued, last): (i64, Option<String>) = sqlx::query_as("SELECT COALESCE(SUM(state IN ('queued','sending')),0),MAX(CASE WHEN cause='unaccepted' THEN COALESCE(sentAt,createdAt) END) FROM botWakes WHERE assignmentId=? AND cause IN ('reported','unaccepted') AND (turnSequence & ?)=?")
+            let (queued, last): (i64, Option<String>) = sqlx::query_as("SELECT COALESCE(SUM(state IN ('queued','sending')),0),MAX(CASE WHEN cause<>'reported' THEN COALESCE(sentAt,createdAt) END) FROM botWakes WHERE assignmentId=? AND cause IN ('reported','unaccepted','checkRequested') AND (turnSequence & ?)=?")
                 .bind(&item.id)
                 .bind(TURN_MASK)
                 .bind(item.turn_sequence)
@@ -187,6 +188,17 @@ mod tests {
         }
         // Each one counts for the day.
         assert_eq!(store.bot_wake_batches_since(&id(1), at).await.unwrap(), 4);
+
+        // The third one is on its way like the first, and the user who asks
+        // for the check does what a reminder does.
+        store.queue_reminder(&one, at + IDLE * 4).await.unwrap();
+        let ways = store.checks_on_their_way(&[&one.id]).await.unwrap();
+        assert!(!ways[&one.id].asked);
+        store.ask_for_check(&one.id, &id(1), &one.chat_id, at + IDLE * 4).await.unwrap();
+        assert!(reminded(&store).await.is_empty());
+        assert_eq!(since(&store).await, [None, two.reported_at]);
+        told(&store, at + IDLE * 4).await;
+        assert_eq!(since(&store).await, [Some(at + IDLE * 4), two.reported_at]);
         assert_eq!(store.unaccepted_bot_work(Some(&id(1))).await.unwrap().len(), 2);
         assert!(store.unaccepted_bot_work(Some(&id(2))).await.unwrap().is_empty());
     }
