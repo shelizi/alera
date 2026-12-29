@@ -138,7 +138,7 @@ fn section(update: &Update) -> String {
         _ => {}
     }
     if update.cause == BotWakeCause::Unaccepted {
-        text.push_str("\nYou were told of this report before. Read it with alera.get_assignment and check the result. Then accept it, give the worker what is missing, or say with alera.keep_assignment_open why it has to wait. Alera brings up each report only once.\n");
+        text.push_str("\nYou were told of this report before. Read it with alera.get_assignment and check the result. Then accept it, give the worker what is missing, or say with alera.keep_assignment_open why it has to wait. Until then Alera brings it up again.\n");
     }
     if update.cause == BotWakeCause::Answered {
         text.push_str("\nThis is only the answer and no report. Do not accept the work or call it done because of it. Alera tells you again when the Agent has finished, so do not wait for that.\n");
