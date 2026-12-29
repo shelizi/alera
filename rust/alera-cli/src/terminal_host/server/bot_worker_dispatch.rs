@@ -235,6 +235,12 @@ impl ServerActor {
                 }
             }
         };
+        if request["peerDispatch"] == true {
+            if let Outcome::Applied(receipt) = &mut outcome {
+                receipt["initialPromptSent"] = json!(false);
+                return outcome;
+            }
+        }
         let message = |receipt: &Value| receipt["message"].as_str().unwrap_or("Unknown").to_owned();
         let event = match &outcome {
             Outcome::Applied(receipt) => match self.started_event(receipt) {

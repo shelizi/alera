@@ -203,7 +203,7 @@ impl ServerActor {
 
 #[cfg(test)]
 #[path = "peer_work_security_tests.rs"]
-mod security_tests;
+pub(super) mod security_tests;
 
 #[cfg(test)]
 mod tests {
@@ -254,7 +254,7 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(start["events"][0]["state"], "preparing");
-        assert_eq!(start["events"][1]["state"], "running", "{start}");
+        assert_eq!(start["version"], 1, "{start}");
         assert_eq!(
             actor
                 .authorized_peer_work(p.clone(), "peer.dispatch", body.clone())
@@ -275,7 +275,7 @@ mod tests {
             ..p.clone()
         };
         let read = json!({"commandId":id,"after":0});
-        let stop = json!({"commandId":id,"version":2});
+        let stop = json!({"commandId":id,"version":1});
         assert_eq!(
             actor
                 .authorized_peer_work(other.clone(), "peer.events", read.clone())
@@ -289,10 +289,10 @@ mod tests {
             Err("not_found")
         );
         let stale = actor
-            .authorized_peer_work(p.clone(), "peer.stop", json!({"commandId":id,"version":1}))
+            .authorized_peer_work(p.clone(), "peer.stop", json!({"commandId":id,"version":2}))
             .await
             .unwrap();
-        assert_eq!(stale["version"], 2);
+        assert_eq!(stale["version"], 1);
         let stopped = actor
             .authorized_peer_work(p.clone(), "peer.stop", stop.clone())
             .await
@@ -310,7 +310,7 @@ mod tests {
                 .authorized_peer_work(p.clone(), "peer.dispatch", body)
                 .await
                 .unwrap()["version"],
-            3
+            2
         );
         assert_eq!(actor.sessions.len(), 1);
         for (_, mut session) in actor.sessions.drain() {

@@ -104,6 +104,14 @@ pub enum PtyWriteCompletion {
         session_instance_id: u64,
         message_ids: Vec<String>,
     },
+    PeerPrompt {
+        session_instance_id: u64,
+        session_id: String,
+        inbox: tokio::sync::mpsc::WeakUnboundedSender<crate::terminal_host::server::ServerCommand>,
+        shell: ShellProcess,
+        agent: &'static str,
+        permit: crate::terminal_host::orchestration::agent_presence::ManagementInputPermit,
+    },
     StartupPlain {
         session_instance_id: u64,
     },

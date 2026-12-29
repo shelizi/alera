@@ -100,7 +100,12 @@ impl RuntimeStore {
             .fetch_one(self.pool()).await?)
     }
     pub async fn peer_events(&self, assignment: &str, after: i64) -> Result<Value> {
-        let rows:Vec<(i64,String,Option<String>,bool,String)>=sqlx::query_as("SELECT seq,state,report,truncated,at FROM peerEvents WHERE assignment=? AND seq>? ORDER BY seq LIMIT 8")
+        let rows: Vec<(i64, String, Option<String>, bool, String, bool)> = sqlx::query_as(
+            "SELECT seq,state,report,truncated,at,
+                EXISTS(SELECT 1 FROM botAssignments WHERE id=peerEvents.assignment
+                       AND lastError='prompt_not_deliverable')
+             FROM peerEvents WHERE assignment=? AND seq>? ORDER BY seq LIMIT 8",
+        )
             .bind(assignment)
             .bind(after)
             .fetch_all(self.pool()).await?;
@@ -108,7 +113,13 @@ impl RuntimeStore {
             .bind(assignment)
             .fetch_one(self.pool())
             .await?;
-        let events:Vec<_>=rows.into_iter().map(|(seq,state,report,truncated,at)|json!({"seq":seq,"state":state,"report":report,"truncated":truncated,"at":at})).collect();
+        let events: Vec<_> = rows.into_iter().map(|(seq,state,report,truncated,at,undelivered)| {
+            let mut event = json!({"seq":seq,"state":state,"report":report,"truncated":truncated,"at":at});
+            if state == "failed" && undelivered {
+                event["code"] = json!("prompt_not_deliverable");
+            }
+            event
+        }).collect();
         Ok(json!({"version":version,"events":events}))
     }
     pub async fn remember_remote(&self, target: &str, id: &str, body: &str) -> Result<()> {

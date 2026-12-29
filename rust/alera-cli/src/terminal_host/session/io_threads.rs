@@ -155,13 +155,35 @@ pub(super) fn spawn_writer(
                     } if !active.load(std::sync::atomic::Ordering::Acquire)
                 );
                 let management_permit = match &request.completion {
-                    crate::terminal_host::session::PtyWriteCompletion::ManagementAgentMessage { permit, .. } => Some(permit),
+                    crate::terminal_host::session::PtyWriteCompletion::ManagementAgentMessage { permit, .. }
+                    | crate::terminal_host::session::PtyWriteCompletion::PeerPrompt { permit, .. } => Some(permit),
                     _ => None,
+                };
+                // A shell can outlive its Agent. Never rely on the earlier inventory
+                // sweep when a queued write reaches the head of the PTY queue.
+                let target_gone = |submit: bool| {
+                    use crate::terminal_host::resources::{observe_session_agents, SessionShellRoot};
+                    let super::PtyWriteCompletion::PeerPrompt { shell, agent, session_instance_id, session_id, inbox, .. } = &request.completion else {
+                        return false;
+                    };
+                    let root = SessionShellRoot { shell: *shell, session_id: String::new(), instance_id: *session_instance_id };
+                    if observe_session_agents(vec![root]).first().and_then(|row| row.agent) != Some(*agent) {
+                        return true;
+                    }
+                    if !submit { return false; }
+                    // Keep both writes adjacent, but let the actor process any new
+                    // screen or driver changes before authorizing the final Enter.
+                    let Some(tx) = inbox.upgrade() else { return true };
+                    let (reply, result) = std::sync::mpsc::channel();
+                    let check = crate::terminal_host::server::ServerCommand::VerifyPeerSubmit {
+                        session_id: session_id.clone(), instance: *session_instance_id, agent, reply,
+                    };
+                    tx.send(check).is_err() || result.recv_timeout(std::time::Duration::from_secs(1)) != Ok(true)
                 };
                 let mut revoked = false;
                 let error = if pulse_cancelled {
                     None
-                } else if management_permit.is_some_and(|permit| !permit.is_valid()) {
+                } else if target_gone(false) || management_permit.is_some_and(|permit| !permit.is_valid()) {
                     revoked = true;
                     Some(format!("Management input {NOT_TYPED}; no automatic replay."))
                 } else {
@@ -174,7 +196,7 @@ pub(super) fn spawn_writer(
                             if result.is_ok() {
                                 if let Some(deferred) = request.deferred {
                                     std::thread::sleep(deferred.delay);
-                                    if management_permit.is_some_and(|permit| !permit.is_valid()) {
+                                    if target_gone(true) || management_permit.is_some_and(|permit| !permit.is_valid()) {
                                         revoked = true;
                                         result = Err(std::io::Error::other("Management input revoked before submit; paste may remain in the target. Inspect before retrying."));
                                     } else {

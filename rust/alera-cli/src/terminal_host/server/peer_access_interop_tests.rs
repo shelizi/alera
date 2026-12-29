@@ -132,11 +132,14 @@ impl Host {
         let actor = tokio::task::spawn_local(async move {
             while let Some(command) = inbox.recv().await {
                 #[cfg(feature = "isolated-host-conformance")]
-                let dispatch =
-                    matches!(&command, ServerCommand::PeerWork {kind,..} if kind=="peer.dispatch");
+                let dispatch = matches!(&command, ServerCommand::Pty {
+                    event: crate::terminal_host::session::PtyEvent::InputWritten {
+                        completion: crate::terminal_host::session::PtyWriteCompletion::PeerPrompt { .. },
+                        error: None,
+                    }, ..
+                });
                 Box::pin(actor.handle(command)).await;
-                // The fixture has no Agent hooks. End its turn after the reply snapshot,
-                // before the short-lived test process can exit.
+                // The fixture has no hooks. Report only after the writer acknowledged Enter.
                 #[cfg(feature = "isolated-host-conformance")]
                 if dispatch {
                     use alera_core::runtime::{
@@ -299,8 +302,13 @@ async fn two_hosts() {
             kind: ProjectKind::Folder,
         };
         studio.store.upsert_project(project).await.unwrap();
-        let command = "echo --flag";
-        let profile = json!({"id":id,"name":id,"agentType":"claude","command":command,
+        let script = super::peer_work::security_tests::write_fake_agent(studio.dir.path(), 0, "ready");
+        let command = if cfg!(windows) {
+            script.display().to_string()
+        } else {
+            format!("node '{}'",studio.dir.path().join("codex").display())
+        };
+        let profile = json!({"id":id,"name":id,"agentType":"codex","command":command,
             "createdAt":Utc::now(),"updatedAt":Utc::now()});
         let profile = serde_json::from_value(profile).unwrap();
         studio
@@ -356,7 +364,7 @@ async fn two_hosts() {
         json!([{"id":"shared","name":"Project shared","worktrees":[]}])
     );
     assert_eq!(seen["catalog"]["profiles"].as_array().unwrap().len(), 1);
-    assert!(!seen.to_string().contains("--flag"));
+    assert!(!seen.to_string().contains("agent.cmd"));
 
     #[cfg(feature = "isolated-host-conformance")]
     exercise_work(&mut laptop, &mut studio).await;
@@ -430,7 +438,7 @@ async fn two_hosts() {
     ] {
         assert!(audit.contains(action), "{action}");
     }
-    assert!(!audit.contains("--flag") && !audit.contains("Project shared"));
+    assert!(!audit.contains("agent.cmd") && !audit.contains("Project shared"));
     println!("PEER_ACCESS_OK: two Hosts, one local server, both approvals");
 }
 
@@ -443,6 +451,7 @@ async fn account(host: &Host) -> String {
 async fn exercise_work(laptop: &mut Host, studio: &mut Host) {
     use alera_core::runtime::{Workspace, WorkspaceKind, WorkspaceStatus, USER_ASSIGNMENTS};
     std::env::set_var("ALERA_TEST_ISOLATED_HOST", "1");
+    std::env::set_var("ALERA_TEST_PTY_HARNESS_BOOTSTRAP", "1");
     let store = studio.store.clone();
     let path = studio.dir.path().join("shared");
     std::fs::create_dir_all(&path).unwrap();
@@ -484,7 +493,15 @@ async fn exercise_work(laptop: &mut Host, studio: &mut Host) {
         "project_denied"
     );
     let first = laptop.ok("peerHosts.dispatch", body.clone()).await;
-    assert_eq!(first["version"], 2);
+    assert_eq!(first["version"], 1);
+    timeout(Duration::from_secs(18), async {
+        loop {
+            let work = store.bot_assignments(USER_ASSIGNMENTS).await.unwrap();
+            if work[0].report.as_deref() == Some("done") { break; }
+            assert_ne!(work[0].state, alera_core::runtime::BotAssignmentState::Failed);
+            sleep(Duration::from_millis(100)).await;
+        }
+    }).await.unwrap();
     laptop.commands.send(ServerCommand::PeerPoll).unwrap();
     let read = json!({"runtimeId":studio.id,"commandId":id,"after":2});
     timeout(Duration::from_secs(20), async {

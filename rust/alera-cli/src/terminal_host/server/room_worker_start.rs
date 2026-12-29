@@ -196,6 +196,9 @@ impl ServerActor {
                 )
                 .await;
             if peer.is_some() {
+                if let Outcome::Applied(receipt) = &outcome {
+                    self.await_peer_start(&id, &request.message_id, receipt).await;
+                }
                 if let Outcome::Failed(receipt) = &outcome {
                     if receipt["code"] == super::peer_dispatch_shell::PROMPT_NOT_DELIVERABLE {
                         store
@@ -221,6 +224,12 @@ impl ServerActor {
                     (receipt["reportsAutomatically"] == false).then(|| NO_REPORTS.to_owned()),
                 ),
             };
+            if peer.is_some() && matches!(outcome, Outcome::Applied(_)) {
+                let message = store.room_message(&request.message_id).await.map_err(stored)?
+                    .ok_or_else(|| HostError::state("Message not found."))?;
+                self.notice_room(message.project_id.as_deref());
+                return Ok(message);
+            }
             store
                 .move_room_message(
                     &request.message_id,

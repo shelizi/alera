@@ -411,6 +411,7 @@ impl ServerActor {
 
     /// Interrupts the Agent and leaves its Terminal open.
     pub(super) async fn stop_worker(&mut self, id: &str) -> HostResult<String> {
+        self.cancel_peer_start(id).await;
         let item = self
             .runtime_store
             .bot_assignment(id)

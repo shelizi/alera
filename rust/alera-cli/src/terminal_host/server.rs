@@ -437,6 +437,7 @@ mod wire_fixture_tests_requests_workspace;
 mod wire_fixture_tests_stream;
 mod reconnected_agents;
 mod first_agent_message;
+mod peer_startup;
 mod resumed_agent_ready;
 mod background_agent_opening;
 mod vibe_title_interrupt;
@@ -973,6 +974,12 @@ impl ServerActor {
                     force_submit,
                 )
                 .await
+            }
+            ServerCommand::VerifyPeerSubmit { session_id, instance, agent, reply } => {
+                let _ = reply.send(self.peer_submit_ready(session_id, instance, agent));
+            }
+            ServerCommand::PeerStartupCheck { session_id, instance } => {
+                self.check_peer_startup(session_id, instance).await;
             }
             ServerCommand::TerminalStartupInput {
                 session_id,

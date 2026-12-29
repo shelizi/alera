@@ -345,6 +345,13 @@ pub enum ServerCommand {
         message_ids: Vec<String>,
         force_submit: bool,
     },
+    VerifyPeerSubmit {
+        session_id: String,
+        instance: u64,
+        agent: &'static str,
+        reply: std::sync::mpsc::Sender<bool>,
+    },
+    PeerStartupCheck { session_id: String, instance: u64 },
     TerminalStartupInput {
         session_id: String,
         session_instance_id: u64,
