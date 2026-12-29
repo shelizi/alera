@@ -102,6 +102,11 @@ pub(super) struct NativeRooms {
     pub(super) stays: Stays,
     /// Whether the list of everyone who works is open.
     pub working_open: bool,
+    /// The question whose card is open in that list.
+    pub(super) waiting_open: Option<String>,
+    pub(super) waiting_scroll: gpui::ScrollHandle,
+    /// How high that list can be in this window.
+    pub(super) list_room: Rc<std::cell::Cell<gpui::Pixels>>,
     pub(super) panel: RoomPanel,
     pub(super) board: RoomBoard,
     pub(super) agents: rooms_agents::RoomAgents,
@@ -199,6 +204,9 @@ impl Default for NativeRooms {
             seek: None,
             stays,
             working_open: false,
+            waiting_open: None,
+            waiting_scroll: Default::default(),
+            list_room: Rc::new(std::cell::Cell::new(px(rooms_waiting::MOST_LIST))),
             panel: RoomPanel::default(),
             board: RoomBoard::default(),
             agents: Default::default(),
@@ -430,16 +438,9 @@ impl NativeManagementPanel {
         cx.notify();
     }
 
-    /// What is new for the user, or else how many wait for an answer.
+    /// What is new for the user, or what waits for them when that is more.
     pub(super) fn room_count(&self) -> u64 {
-        let state = self.rooms.state.as_ref();
-        let asks = state.map_or(0, |state| {
-            let workers = state.workers.iter();
-            let workers = workers.filter(|one| one.is_busy() && one.waits()).count() as u64;
-            let lead = state.lead.as_ref();
-            workers + u64::from(lead.is_some_and(|lead| !lead.approval.is_null()))
-        });
-        self.room_unread().max(asks)
+        self.room_unread().max(self.waiting_count() as u64)
     }
 
     pub(super) fn room_unread(&self) -> u64 {
@@ -672,6 +673,7 @@ impl NativeManagementPanel {
         let count = self.room_count();
         self.rooms.list = look.rooms;
         self.rooms.state = look.state;
+        self.forget_answered();
         if count != self.room_count() {
             cx.emit(ManagementAttentionChanged);
         }
@@ -710,7 +712,7 @@ impl NativeManagementPanel {
         }
         changed |= !known.is_empty();
         // The time that someone works goes on between two answers.
-        changed |= self.in_room() && !self.room_busy().is_empty();
+        changed |= self.in_room() && (!self.room_busy().is_empty() || self.waiting_count() > 0);
         if let Some(board) = look.board {
             changed |= self.take_board(board);
         }
@@ -895,6 +897,8 @@ impl NativeManagementPanel {
         self.rooms.busy = true;
         self.rooms.error = None;
         let relay = self.relay.clone();
+        #[cfg(all(feature = "workbench-graph-smoke", debug_assertions))]
+        let relay = chat_waiting_smoke::HostOfTest::of(relay, method, &payload);
         cx.spawn(async move |owner, cx| {
             let done = cx
                 .background_spawn(async move { relay.request(method, payload) })
@@ -905,7 +909,7 @@ impl NativeManagementPanel {
                 panel.rooms.busy = false;
                 panel.rooms.error = done.is_none().then_some(failure);
                 panel.rooms.reason = reason
-                    .filter(|_| method == "answerRoomQuestion")
+                    .filter(|_| matches!(method, "answerRoomQuestion" | "dismissRoomQuestion"))
                     .map(|reason| (failure, reason));
                 panel.rooms.epoch = panel.rooms.epoch.wrapping_add(1);
                 panel.rooms.source.version = None;

@@ -91,13 +91,13 @@ fn working_step(
                 let room = json!({"workers":[worker("a", "working"), worker("b", "waiting")]});
                 show_room(panel, room, cx);
                 check(
-                    summary(panel) == "1 Working · 1 Waiting for Your Answer",
+                    summary(panel) == "1 Waiting for You · Codex · Job working · Working",
                     "the line does not count who works",
                 );
                 let busy = panel.room_busy();
                 check(
-                    busy[0].waits && busy[0].title == "Job waiting" && !busy[1].waits,
-                    "whoever waits is not first",
+                    busy.len() == 1 && busy[0].title == "Job working",
+                    "whoever waits seems to work",
                 );
                 panel.rooms.working_open = true;
             });
@@ -107,7 +107,8 @@ fn working_step(
                 OPENED.with_borrow(Vec::is_empty),
                 "opening the list left the chat",
             );
-            let place = panel.room_busy()[0].place.clone().unwrap();
+            let waits = panel.rooms.state.as_ref().unwrap().waiting_workers()[0].clone();
+            let place = panel.busy_worker(&waits).place.unwrap();
             check(
                 matches!(&place, RoomPlace::Terminal { tab, .. } if tab == "b"),
                 "a row leads to another Terminal",
@@ -809,7 +810,8 @@ fn approval_step(
         0 => {
             show_room(panel, room("key"), cx);
             let ask = panel.room_ask().expect("the request is missing");
-            check(panel.room_busy().iter().all(|one| one.waits), "nobody seems to wait");
+            check(panel.room_busy().is_empty(), "the lead seems to work");
+            check(panel.waiting_count() == 1, "nobody seems to wait");
             panel.answer_ask(&ask.key, 1, cx);
             check(!panel.rooms.busy, "a click right away allows");
         }

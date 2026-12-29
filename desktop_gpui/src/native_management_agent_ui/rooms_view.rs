@@ -116,6 +116,8 @@ impl NativeManagementPanel {
             .min_h_0()
             .flex()
             .flex_col()
+            .relative()
+            .child(self.measure_list_room(cx))
             .children(picker.then(|| self.dock_selector(self.t("Group Chat"), false, None, cx)))
             .child(self.room_header(picker, cx))
             .children(self.seek_note(cx))
