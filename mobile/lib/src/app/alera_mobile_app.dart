@@ -12,6 +12,7 @@ import 'package:alera_mobile/src/app/theme/alera_theme.dart';
 import 'package:alera_mobile/src/features/hosts/presentation/host_list_screen.dart';
 import 'package:alera_mobile/src/features/push_notifications/application/pending_push_intent_controller.dart';
 import 'package:alera_mobile/src/features/push_notifications/application/push_coordinator.dart';
+import 'package:alera_mobile/src/features/push_notifications/domain/push_navigation_intent.dart';
 import 'package:alera_mobile/src/features/push_notifications/presentation/push_intent_router.dart';
 import 'package:alera_mobile/src/features/updater/presentation/mobile_update_prompt.dart';
 import 'package:flutter/material.dart';
@@ -34,6 +35,11 @@ class _AleraMobileAppState extends ConsumerState<AleraMobileApp> {
       if (!mounted) {
         return;
       }
+      // A notification may have been opened before there was a screen.
+      if (ref.read(pendingPushIntentControllerProvider) case final intent?) {
+        _openIntent(intent);
+        return;
+      }
       unawaited(restoreLastOpenedLocation(ref, isMounted: () => mounted));
     });
   }
@@ -42,6 +48,15 @@ class _AleraMobileAppState extends ConsumerState<AleraMobileApp> {
   void dispose() {
     aleraRouteObserver.removeRoutePopListener(_handleRoutePop);
     super.dispose();
+  }
+
+  void _openIntent(PushNavigationIntent intent) {
+    _locationCoordinator.cancelRestore();
+    ref.read(pendingPushIntentControllerProvider.notifier).clear();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      routePushIntent(ref, intent);
+    });
+    WidgetsBinding.instance.scheduleFrame();
   }
 
   void _handleRoutePop(Route<dynamic> route, Route<dynamic>? previousRoute) {
@@ -54,14 +69,7 @@ class _AleraMobileAppState extends ConsumerState<AleraMobileApp> {
   Widget build(BuildContext context) {
     ref.watch(pushCoordinatorProvider);
     ref.listen(pendingPushIntentControllerProvider, (previous, next) {
-      if (next == null) {
-        return;
-      }
-      _locationCoordinator.cancelRestore();
-      ref.read(pendingPushIntentControllerProvider.notifier).clear();
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        routePushIntent(ref, next);
-      });
+      if (next != null) _openIntent(next);
     });
     final language =
         ref.watch(mobileLanguageControllerProvider).value ??

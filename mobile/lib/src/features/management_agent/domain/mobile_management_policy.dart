@@ -17,6 +17,7 @@ const mobileManagementReads = {
   'bots',
   'rooms',
   'roomMessages',
+  'roomNotices',
   'roomRelations',
   'roomBoard',
   'roomAgents',

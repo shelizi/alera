@@ -32,7 +32,7 @@ void main() {
     );
     addTearDown(container.dispose);
     await _pump(tester, container, const AppSettingsScreen());
-    await tester.ensureVisible(find.text('Quota Hosts'));
+    await tester.scrollUntilVisible(find.text('Quota Hosts'), 100);
     await tester.pumpAndSettle();
     expect(find.text('Quota Hosts').hitTestable(), findsOneWidget);
     await tester.tap(find.text('Quota Hosts'));

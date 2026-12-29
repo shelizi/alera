@@ -408,6 +408,7 @@ pub(super) fn request_route_policy(request_type: &str) -> RequestRoutePolicy {
         | "mobile.management.attention"
         | "mobile.management.bots"
         | "mobile.management.rooms"
+        | "mobile.management.roomNotices"
         | "mobile.management.roomMessages"
         | "mobile.management.roomRelations"
         | "mobile.management.roomBoard"

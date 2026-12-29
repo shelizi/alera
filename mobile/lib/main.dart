@@ -5,6 +5,8 @@ import 'package:alera_mobile/src/features/accounts/application/cloud_account_pro
 import 'package:alera_mobile/src/features/accounts/infra/cloud_server_settings.dart';
 import 'package:alera_mobile/src/core/logging/global_error_handlers.dart';
 import 'package:alera_mobile/src/core/logging/mobile_logger.dart';
+import 'package:alera_mobile/src/features/background_notices/application/background_notice_providers.dart';
+import 'package:alera_mobile/src/features/background_notices/application/background_notices.dart';
 import 'package:alera_mobile/src/features/diagnostics/application/diagnostics_settings.dart';
 import 'package:alera_mobile/src/features/diagnostics/infra/crash_reporting.dart';
 import 'package:alera_mobile/src/features/push_notifications/infra/mobile_firebase_bootstrap.dart';
@@ -35,11 +37,26 @@ Future<void> _bootstrap() async {
   await CrashReporting.run(
     enabled: crashReportingEnabled,
     release: 'alera-mobile@${info.version}+${info.buildNumber}',
-    appRunner: () => runApp(
-      ProviderScope(
+    appRunner: () => _run(
+      ProviderContainer(
         overrides: [aleraCloudConfigurationProvider.overrideWithValue(cloud)],
-        child: const AleraMobileApp(),
       ),
+    ),
+  );
+}
+
+/// Android starts the app without a screen to keep the background notices
+/// going. The screen that opens later continues the same program.
+Future<void> _run(ProviderContainer container) async {
+  final service = container.read(noticeConnectionServiceProvider);
+  final screen = service.screens.first;
+  // Listened to for as long as the program runs, not by a page.
+  container.listen(backgroundNoticesProvider, (_, _) {});
+  if (await service.beganHidden()) await screen;
+  runApp(
+    UncontrolledProviderScope(
+      container: container,
+      child: const AleraMobileApp(),
     ),
   );
 }

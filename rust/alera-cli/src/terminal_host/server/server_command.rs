@@ -161,6 +161,8 @@ pub enum ServerCommand {
     LeadTick,
     /// A worker had a moment after its interrupt and gets this message now.
     RoomWorkerInterrupted(String),
+    /// The group chat changed, maybe with something a phone tells the user.
+    RoomNoticesLook,
     RoomNotice(Box<super::room_notices::RoomNotice>),
     /// The changes of a report were stored after it. Names the project.
     RoomChangesFound(String),

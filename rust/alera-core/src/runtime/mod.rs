@@ -55,6 +55,9 @@ mod room_question_end_store;
 #[cfg(test)]
 mod room_question_end_store_tests;
 mod room_question_store;
+mod room_notice_store;
+#[cfg(test)]
+mod room_notice_store_tests;
 mod room_terminal_store;
 mod room_shown_store;
 mod work_place_store;
@@ -186,6 +189,7 @@ pub use room_question_end_store::{
     RoomAsk, RoomConfirm, RoomQuestionEnd, RoomQuestionEnded, MAX_WITHDRAW_REASON_CHARS,
 };
 pub use room_question_store::{check_room_ask, check_room_questions, RoomOption, RoomQuestion, RoomQuestions};
+pub use room_notice_store::{RoomNotice, RoomNotices};
 pub use room_reading_store::RoomWorktree;
 pub use room_store::{
     NewRoomMessage, RoomAnswer, RoomAuthor, RoomChat, RoomDelivery, RoomMessage, RoomPage, RoomSummary,
