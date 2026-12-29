@@ -26,6 +26,9 @@ class const PushNavigationIntent({
   final String? tabId,
   final String? automationId,
   final String? runId,
+
+  /// The message of the group chat this is about.
+  final String? messageId,
 }) {
   bool get shouldOpenTerminal =>
       eventKind != PushEventKind.terminalExit &&
@@ -50,6 +53,7 @@ class const PushNavigationIntent({
       ),
       automationId: _nonEmpty(data['automationId']),
       runId: _nonEmpty(data['runId']),
+      messageId: _nonEmpty(data['messageId']),
     );
   }
 
@@ -61,6 +65,7 @@ class const PushNavigationIntent({
       if (tabId != null) 'tabId': tabId,
       if (automationId != null) 'automationId': automationId,
       if (runId != null) 'runId': runId,
+      if (messageId != null) 'messageId': messageId,
       'eventType': eventKind.name,
     };
   }

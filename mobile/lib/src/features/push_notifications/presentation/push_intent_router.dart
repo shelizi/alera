@@ -46,12 +46,12 @@ Future<void> routePushIntent(WidgetRef ref, PushNavigationIntent intent) async {
   final room = intent.eventKind == PushEventKind.roomNotice;
   if (room) {
     // Whatever conversation was read last, the notice is about the group.
-    ref
-            .read(mobileManagementMemoriesProvider)
-            .of(host.id, mobileManagementIdentity(host))
-            .agent
-            .selectedRoom =
-        '';
+    final memory = ref
+        .read(mobileManagementMemoriesProvider)
+        .of(host.id, mobileManagementIdentity(host))
+        .agent;
+    memory.selectedRoom = '';
+    if (intent.messageId case final id?) memory.wantMessage(id);
   }
   unawaited(
     navigator.push<void>(
