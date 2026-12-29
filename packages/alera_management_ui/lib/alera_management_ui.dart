@@ -546,6 +546,7 @@ class ManagementAgentPanel extends StatefulWidget {
     this.touch,
     this.leading,
     this.trailing,
+    this.openPlace,
     this.connected = true,
     this.active = true,
     this.navigationTarget,
@@ -581,6 +582,10 @@ class ManagementAgentPanel extends StatefulWidget {
   /// room for a row of its own above the panel.
   final Widget? leading;
   final Widget? trailing;
+
+  /// What is open in the app, usually a [ManagementOpenPlace]. Null where the
+  /// app shows that already.
+  final Widget? openPlace;
   final bool connected;
   final bool active;
   final ({Object request, String id})? navigationTarget;
@@ -3486,7 +3491,14 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
             Expanded(
               child: TextButton.icon(
                 key: const Key('management-session-selector'),
-                style: _touch ? null : _compactTextStyle,
+                style: !_touch
+                    ? _compactTextStyle
+                    : _sheet && widget.openPlace != null
+                    // Two lines in the height of one.
+                    ? TextButton.styleFrom(
+                        padding: const EdgeInsets.fromLTRB(12, 4, 16, 4),
+                      )
+                    : null,
                 onPressed: _toggleSessionList,
                 icon: _showSessions
                     ? const Icon(Icons.arrow_back, size: 18)
@@ -3500,12 +3512,19 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
                       ),
                 label: Align(
                   alignment: Alignment.centerLeft,
-                  child: Text(
-                    _showSessions
-                        ? managementText(context, 'Back to conversation')
-                        : title,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        _showSessions
+                            ? managementText(context, 'Back to conversation')
+                            : title,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                      if (_sheet) ?widget.openPlace,
+                    ],
                   ),
                 ),
               ),
@@ -5784,13 +5803,40 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
                     ),
                     const SizedBox(width: 6),
                     Expanded(
-                      child: Tooltip(
-                        message: managementText(context, 'Management Agent'),
-                        child: ManagementText(
-                          'Management Agent',
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                          style: Theme.of(context).textTheme.titleMedium,
+                      child: LayoutBuilder(
+                        builder: (context, box) => Row(
+                          children: [
+                            ConstrainedBox(
+                              constraints: BoxConstraints(
+                                maxWidth: widget.openPlace == null
+                                    ? box.maxWidth
+                                    : box.maxWidth * 0.6,
+                              ),
+                              child: Tooltip(
+                                message: managementText(
+                                  context,
+                                  'Management Agent',
+                                ),
+                                child: ManagementText(
+                                  'Management Agent',
+                                  maxLines: 2,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: Theme.of(context)
+                                      .textTheme
+                                      .titleMedium,
+                                ),
+                              ),
+                            ),
+                            if (widget.openPlace case final place?) ...[
+                              const SizedBox(width: 12),
+                              Expanded(
+                                child: Align(
+                                  alignment: Alignment.centerLeft,
+                                  child: place,
+                                ),
+                              ),
+                            ],
+                          ],
                         ),
                       ),
                     ),

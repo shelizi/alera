@@ -2548,4 +2548,5 @@ const managementStrings = <String, List<String>>{
     '只显示前面一部分更改的文件。',
     '変更されたファイルの先頭部分だけを表示しています。',
   ],
+  'Currently open': ['目前開啟', '当前打开', '現在開いている場所'],
 };

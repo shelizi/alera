@@ -11,6 +11,8 @@ import 'package:alera_mobile/src/features/management_agent/presentation/mobile_a
 import 'package:alera_mobile/src/features/management_agent/presentation/mobile_chat_files.dart';
 import 'package:alera_mobile/src/features/management_agent/presentation/mobile_management_gate.dart';
 import 'package:alera_mobile/src/features/management_agent/presentation/mobile_management_review.dart';
+import 'package:alera_mobile/src/features/runtime/domain/workspace_summary.dart';
+import 'package:alera_mobile/src/features/workbench/application/workspace_list_controller.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -40,6 +42,7 @@ Future<void> showMobileManagementAgent(
   ManagementSessionMemory memory, {
   MobileWorkerOpener? openWorker,
   MobileWorktreeOpener? openWorktree,
+  WorkspaceSummary? openWorkspace,
 }) => showModalBottomSheet<void>(
   context: context,
   isScrollControlled: true,
@@ -49,6 +52,7 @@ Future<void> showMobileManagementAgent(
     memory: memory,
     openWorker: openWorker,
     openWorktree: openWorktree,
+    openWorkspace: openWorkspace,
   ),
 );
 
@@ -92,11 +96,15 @@ class MobileManagementAgentSheet extends ConsumerStatefulWidget {
     required this.memory,
     this.openWorker,
     this.openWorktree,
+    this.openWorkspace,
   });
   final PairedHostProfile host;
   final ManagementSessionMemory memory;
   final MobileWorkerOpener? openWorker;
   final MobileWorktreeOpener? openWorktree;
+
+  /// The worktree the chat was opened beside.
+  final WorkspaceSummary? openWorkspace;
   @override
   ConsumerState<MobileManagementAgentSheet> createState() =>
       _MobileManagementAgentSheetState();
@@ -178,6 +186,23 @@ class _MobileManagementAgentSheetState
     );
   }
 
+  Widget? _openPlace() {
+    final opened = widget.openWorkspace;
+    if (opened == null) return null;
+    final list = ref
+        .watch(workspaceListControllerProvider(widget.host.id))
+        .value;
+    final workspace = list?.workspaceById(opened.id) ?? opened;
+    return ManagementOpenPlace(
+      project: list?.projects
+          .where((project) => project.id == workspace.projectId)
+          .firstOrNull
+          ?.name,
+      worktree: workspace.name,
+      branch: workspace.branch,
+    );
+  }
+
   Widget _panel() => MobileManagementGate(
     host: widget.host,
     memory: widget.memory,
@@ -189,6 +214,7 @@ class _MobileManagementAgentSheetState
             connected: scope.connected,
             active: scope.active,
             expanded: _expanded,
+            openPlace: _openPlace(),
             platform: mobileManagementChatPlatform(
               context,
               scope,

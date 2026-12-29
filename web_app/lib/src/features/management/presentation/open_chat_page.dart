@@ -43,6 +43,9 @@ class const OpenChatPage({
 
   /// The folder of the workspace whose files are on screen.
   final String? workspacePath,
+
+  /// Where the page behind the chat is.
+  final Widget? openPlace,
   required final void Function(String workspaceId, {String? tabId})
   onOpenTerminal,
 
@@ -80,6 +83,7 @@ class const OpenChatPage({
             runtimeId: runtimeId,
             workspacePath: workspacePath,
             onOpenTerminal: onOpenTerminal,
+            openPlace: openPlace,
             leading: leading,
             trailing: trailing,
           )
@@ -89,6 +93,7 @@ class const OpenChatPage({
             id: tabs.chat,
             workspacePath: workspacePath,
             onOpenTerminal: onOpenTerminal,
+            openPlace: openPlace,
             leading: leading,
             trailing: trailing,
           );
@@ -118,6 +123,7 @@ class const _RoomChat({
   super.key,
   required final String runtimeId,
   required final String? workspacePath,
+  required final Widget? openPlace,
   required final Widget? leading,
   required final Widget? trailing,
   required final void Function(String workspaceId, {String? tabId})
@@ -147,6 +153,7 @@ class _RoomChatState extends ConsumerState<_RoomChat> {
       page: true,
       mobileAccess: scope.access,
       touch: isTouchDevice,
+      openPlace: widget.openPlace,
       leading: widget.leading,
       trailing: widget.trailing,
       connected: scope.connected,
@@ -191,6 +198,7 @@ class const _BotChat({
   required final String? workspacePath,
   required final void Function(String workspaceId, {String? tabId})
   onOpenTerminal,
+  required final Widget? openPlace,
   required final Widget? leading,
   required final Widget? trailing,
 }) extends ConsumerStatefulWidget {
@@ -280,6 +288,7 @@ class _BotChatState extends ConsumerState<_BotChat> {
           page: true,
           mobileAccess: scope.access,
           touch: isTouchDevice,
+          openPlace: widget.openPlace,
           leading: widget.leading,
           trailing: widget.trailing,
           connected: scope.connected,

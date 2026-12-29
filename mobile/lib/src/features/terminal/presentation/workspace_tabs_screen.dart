@@ -152,6 +152,7 @@ class _WorkspaceTabsScreenState extends ConsumerState<WorkspaceTabsScreen>
     hostId: widget.hostId,
     bar: bar,
     showWorker: _showWorker,
+    openWorkspace: () => widget.workspace,
     onOpenChanged: (open) {
       if (mounted) setState(() => _chatOpen = open);
     },

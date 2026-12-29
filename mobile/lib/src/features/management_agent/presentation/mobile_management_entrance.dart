@@ -11,6 +11,7 @@ import 'package:alera_mobile/src/features/management_agent/presentation/mobile_m
 import 'package:alera_mobile/src/features/management_agent/presentation/mobile_worker_route.dart';
 import 'package:alera_mobile/src/features/runtime/application/host_connection_controller.dart';
 import 'package:alera_mobile/src/features/runtime/infra/mobile_runtime_client.dart';
+import 'package:alera_mobile/src/features/runtime/domain/workspace_summary.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -21,6 +22,7 @@ class MobileManagementEntrance extends ConsumerStatefulWidget {
     super.key,
     required this.hostId,
     required this.showWorker,
+    this.openWorkspace,
     this.bar = false,
     this.onOpenChanged,
   });
@@ -32,6 +34,9 @@ class MobileManagementEntrance extends ConsumerStatefulWidget {
   /// Goes to the tab of an Agent after the chat has closed.
   final ValueChanged<MobileWorkerPlace> showWorker;
   final ValueChanged<bool>? onOpenChanged;
+
+  /// The worktree of the session the chat is opened beside.
+  final ValueGetter<WorkspaceSummary?>? openWorkspace;
 
   @override
   ConsumerState<MobileManagementEntrance> createState() =>
@@ -74,6 +79,7 @@ class _MobileManagementEntranceState
         context,
         host,
         memory,
+        openWorkspace: widget.openWorkspace?.call(),
         openWorker: (worker) async {
           final client = _connected(identity);
           final place = client == null

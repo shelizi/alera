@@ -13,6 +13,7 @@ import 'package:alera/src/features/management_agent/presentation/management_bot_
 import 'package:alera/src/features/management_agent/presentation/management_chat_platform.dart';
 import 'package:alera/src/features/management_agent/presentation/management_composer_drop_target.dart';
 import 'package:alera/src/shared/infra/runtime/runtime_host_providers.dart';
+import 'package:alera/src/features/workbench/application/workbench_controller.dart';
 import 'package:alera_management_ui/alera_management_ui.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
@@ -216,6 +217,7 @@ class ManagementBotChatPage extends ConsumerWidget {
         client: client,
         memory: tabs.pageMemory,
         page: true,
+        openPlace: _openPlace(ref),
         onClose: tabs.showWorkspace,
         onChoose: (chat, title) => _choose(tabs, chat, title),
         composerBuilder: managementComposerDropTarget,
@@ -231,6 +233,22 @@ class ManagementBotChatPage extends ConsumerWidget {
       tabs: tabs,
     );
   }
+}
+
+/// Where this window is, or null while no worktree is open.
+Widget? _openPlace(WidgetRef ref) {
+  final (project, workspace) = ref.watch(
+    workbenchControllerProvider.select(
+      (state) => (state.activeProject, state.activeWorkspace),
+    ),
+  );
+  return workspace == null
+      ? null
+      : ManagementOpenPlace(
+          project: project?.name,
+          worktree: workspace.name,
+          branch: workspace.branch,
+        );
 }
 
 /// Opens what was chosen in the list. Null is the group chat.
@@ -302,6 +320,7 @@ class _BotChatState extends ConsumerState<_BotChat> {
       onClose: widget.tabs.showWorkspace,
       onlySessionId: widget.id,
       page: true,
+      openPlace: _openPlace(ref),
       onChoose: (chat, title) => _choose(widget.tabs, chat, title),
       composerBuilder: managementComposerDropTarget,
       platform: managementDesktopChatPlatform(

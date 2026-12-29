@@ -113,6 +113,7 @@ class _CrossProjectTabsScreenState extends ConsumerState<CrossProjectTabsScreen>
     hostId: widget.hostId,
     bar: bar,
     showWorker: _showWorker,
+    openWorkspace: () => _selectedEntry(_entries)?.workspace,
     onOpenChanged: (open) {
       if (mounted) setState(() => _chatOpen = open);
     },
