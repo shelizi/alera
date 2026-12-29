@@ -35,7 +35,7 @@ fn advance_ghostty_legacy_preview(
         let tab=tab(name)?;
         let index=view.terminals.tabs.iter().position(|candidate|candidate.handle==name)?;
         let target=view.terminals.context_target_at(index)?;
-        view.terminal_line_selection.as_ref()?.selected_text_on_screen(&target,tab.next_cursor,&tab.screen)
+        view.terminal_line_selection.as_ref()?.selected_text_on_screen(&target, &tab.screen)
     };
     let mods=gpui::Modifiers::default();
     let mouse_move=|position,button,window:&mut Window,cx:&mut App|{
@@ -90,7 +90,7 @@ fn advance_ghostty_legacy_preview(
         }
         3=>{
             require(tab(SECOND).is_some_and(|t|t.screen.scrollback_offset()==3)&&tab(FIRST).is_some_and(|t|t.screen.scrollback_offset()==0),"painted wheel changed wrong history or wrong offset")?;
-            require(view.terminal_line_selection.is_none(),"scroll retained stale preview selection")?;
+            require(selected(SECOND).as_deref()==Some("SECOND"),"scroll dropped the preview selection")?;
             println!("GHOSTTY_LEGACY_PREVIEW_PASS wheel moves secondary three lines only");
             let Some(start)=legacy_preview_point(1,0,0.5,window)else{return Ok(false);};
             let Some(edge)=legacy_preview_point(0,0,0.2,window)else{return Ok(false);};

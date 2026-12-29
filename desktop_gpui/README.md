@@ -199,6 +199,10 @@ Deleted/unknown project IDs never become Host mutation targets.
 
 The Host stream reader wakes the Workbench as soon as output arrives. The first output after a pause and the echo of typed input are drawn on the next frame, and only a sustained stream is limited to **Settings → Terminal → Output Refresh FPS**. Output behind an Editor tab does not redraw the window, and an unfinished DEC 2026 screen update is held for at most 150 ms. Any animation redraws the whole Workbench, so new spinners must use `native_spinner`, which turns in ten steps per second from one shared timer. The isolated smoke suites `terminal-perf` and `terminal-latency` print redraw cost, processor use, echo latency, and flood time. Run them with a visible window, because a minimized window is not drawn.
 
+## Selecting terminal text
+
+A selection stays on its text while the terminal goes on printing, and moves up with it. It also survives scrolling with the wheel, Page Up and the edge of the view, so a selection can be longer than the window. `Copy` always gives the text as it was selected. The selection ends when a program changes or erases the selected text itself, when the text leaves the scrollback, when a resize lays the text out again, and when a full-screen program opens or closes. A program that erases a line and prints it again keeps the selection when the text is back within half a second. `terminal_text_anchor.rs` finds the text again. The isolated smoke suite `terminal-select` drags over real painted rows while output arrives and reads the highlight back from the picture.
+
 ## Native terminal scrollback (Windows / macOS / Linux)
 
 **Settings → Terminal → Advanced → Scrollback Lines** now changes the *real*
@@ -215,8 +219,8 @@ either terminal pane to browse and return to live output. Full-screen
 alternate-screen TUIs keep their normal shortcuts. This feature does not
 change the Host's **byte-based** scrollback retention or overwrite Classic's
 Flutter preferences; history older than the Host's retained data cannot be
-restored into a newly attached Native screen. Mouse-wheel scrollback is not
-yet wired to this viewport. Rust model tests and Native Windows binary checks
+restored into a newly attached Native screen. The mouse wheel scrolls
+the same history. Rust model tests and Native Windows binary checks
 pass; interactive GUI acceptance remains pending.
 
 ## Run

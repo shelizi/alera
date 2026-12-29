@@ -25,6 +25,9 @@ use alacritty_terminal::vte::ansi::{Color, NamedColor, Processor, Rgb};
 pub const DEFAULT_SCROLLBACK_LINES: usize = 10_000;
 pub const MIN_SCROLLBACK_LINES: usize = 100;
 pub const MAX_SCROLLBACK_LINES: usize = 200_000;
+/// How many new rows are counted in one step. Below the 1000 rows that
+/// Alacritty keeps in reserve, so trimming them never moves the buffer.
+const COUNTED_ROWS: usize = 512;
 const DEFAULT_ROWS: u16 = 24;
 const DEFAULT_COLS: u16 = 80;
 const MAX_RESIZE_CSI_BYTES: usize = 32;
@@ -434,6 +437,10 @@ pub struct VtScreen {
     resize_probe: ConptyResizeProbe,
     osc52: crate::terminal_osc52::Osc52Probe,
     search_revision: AtomicU64,
+    /// Changes when rows lose their numbers: a resize or another screen.
+    text_epoch: u64,
+    /// Rows that ever left the top of the main screen.
+    scrolled_rows: i64,
     #[cfg(feature = "ghostty-vt-experiment")]
     pub(crate) ghostty: RefCell<Option<crate::ghostty_stream_mirror::GhosttyStreamMirror>>,
     #[cfg(feature = "ghostty-vt-experiment")]
@@ -470,7 +477,7 @@ impl VtScreen {
         let rows = rows.clamp(5, 200);
         let cols = cols.clamp(20, 512);
         let config = Config {
-            scrolling_history: scrollback_lines,
+            scrolling_history: scrollback_lines + COUNTED_ROWS,
             // A Host transcript must never trigger a GPUI clipboard read/write.
             osc52: Osc52::Disabled,
             ..Config::default()
@@ -489,6 +496,8 @@ impl VtScreen {
             resize_probe: ConptyResizeProbe::default(),
             osc52: crate::terminal_osc52::Osc52Probe::default(),
             search_revision: AtomicU64::new(next_search_revision()),
+            text_epoch: next_search_revision(),
+            scrolled_rows: 0,
             #[cfg(feature = "ghostty-vt-experiment")]
             ghostty: RefCell::new(None),
             #[cfg(feature = "ghostty-vt-experiment")]
@@ -600,33 +609,6 @@ impl VtScreen {
         self.ghostty.borrow().as_ref().map(|m| m.vt.encode_paste(text, false))
     }
 
-    /// Viewport top in retained-screen coordinates, for a native range
-    /// gesture. Revisions fence eviction, resize and engine replacement.
-    #[cfg(feature = "ghostty-vt-experiment")]
-    pub(crate) fn ghostty_viewport_top(&self) -> Option<u32> {
-        self.try_visible(|m| {
-            let s = m.vt.scrollback()?;
-            u32::try_from(s.available.saturating_sub(s.offset)).map_err(|_| crate::ghostty_vt::GhosttyError::InvalidOutput)
-        })
-    }
-
-    #[cfg(feature = "ghostty-vt-experiment")]
-    pub(crate) fn ghostty_copy_absolute(&self, start:(u32,u16), end:(u32,u16), rectangle:bool) -> Option<String> {
-        if !self.ghostty_visible { return None; }
-        let mut slot = self.ghostty.borrow_mut();
-        let vt = &mut slot.as_mut()?.vt;
-        // The native selection is temporary. The UI owns the gesture and
-        // paint ranges; clearing it also prevents stale highlights after
-        // the shared selection model is dropped on focus/output changes.
-        let result = vt.select_absolute_range(start,end,rectangle).and_then(|()| vt.selected_text());
-        if vt.clear_selection().is_err() {
-            *slot = None;
-            self.search_revision.store(next_search_revision(), Ordering::Relaxed);
-            return None;
-        }
-        result.ok().flatten()
-    }
-
     #[cfg(feature = "ghostty-vt-experiment")]
     pub(crate) fn ghostty_mouse_bytes(&self, geometry: crate::ghostty_vt::GhosttyMouseGeometry, input: crate::ghostty_vt::GhosttyMouseInput) -> Option<Result<Vec<u8>, crate::ghostty_vt::GhosttyError>> {
         if !self.ghostty_visible { return None; }
@@ -676,14 +658,91 @@ impl VtScreen {
                 // Parse ConPTY's resize notification at the old size, then
                 // adjust the local grid before processing the following redraw.
                 // Incremental reads may split the CSI across several chunks.
-                self.processor
-                    .advance(&mut self.terminal, &bytes[start..=offset]);
+                self.advance(&bytes[start..=offset]);
                 self.set_preview_size(rows, cols);
                 start = offset + 1;
             }
         }
-        self.processor.advance(&mut self.terminal, &bytes[start..]);
+        self.advance(&bytes[start..]);
         clipboard
+    }
+
+    fn advance(&mut self, bytes: &[u8]) {
+        // A byte prints one new row at most, except for rare scroll commands.
+        for part in bytes.chunks(COUNTED_ROWS) {
+            self.count_scrolled_rows(|screen| screen.processor.advance(&mut screen.terminal, part));
+        }
+    }
+
+    /// Once the history is full its size no longer tells how far the text
+    /// moved, so it may grow a little further during each step.
+    fn count_scrolled_rows(&mut self, step: impl FnOnce(&mut Self)) {
+        let alternate = |screen: &Self| screen.terminal.mode().contains(TermMode::ALT_SCREEN);
+        let (was_alternate, before) = (alternate(self), self.terminal.grid().history_size());
+        step(self);
+        if was_alternate != alternate(self) {
+            self.text_epoch = next_search_revision();
+        } else if !was_alternate {
+            let after = self.terminal.grid().history_size();
+            if after >= self.scrollback_lines + COUNTED_ROWS {
+                self.text_epoch = next_search_revision();
+            }
+            self.scrolled_rows += after.saturating_sub(before) as i64;
+        }
+        self.trim_history();
+    }
+
+    fn trim_history(&mut self) {
+        if !self.terminal.mode().contains(TermMode::ALT_SCREEN)
+            && self.terminal.grid().history_size() > self.scrollback_lines
+        {
+            let grid = self.terminal.grid_mut();
+            grid.update_history(self.scrollback_lines);
+            grid.update_history(self.scrollback_lines + COUNTED_ROWS);
+        }
+    }
+
+    pub(crate) fn text_epoch(&self) -> (u64, Option<u64>) {
+        (self.text_epoch, self.ghostty_input_epoch())
+    }
+
+    pub(crate) fn scrolled_rows(&self) -> i64 {
+        self.scrolled_rows
+    }
+
+    /// Text of some cells, where row 0 is the top of the live screen and
+    /// negative rows are history. A wide character counts from either half.
+    pub(crate) fn cells_text(&self, line: i64, columns: Range<u16>) -> Option<String> {
+        let line = i32::try_from(line).ok()?;
+        #[cfg(feature = "ghostty-vt-experiment")]
+        if let Some(text) = self.try_visible(|m| m.vt.visible_cells_text(line, columns.clone())) { return text; }
+        let grid = self.terminal.grid();
+        if line < -(grid.history_size() as i32) || line >= i32::from(self.rows) || columns.end > self.cols {
+            return None;
+        }
+        let row = &grid[Line(line)];
+        let mut start = usize::from(columns.start);
+        if start > 0 && start < usize::from(self.cols) && row[Column(start)].flags.contains(Flags::WIDE_CHAR_SPACER) {
+            start -= 1;
+        }
+        let mut text = String::new();
+        for column in start..usize::from(columns.end) {
+            let cell = &row[Column(column)];
+            if cell.flags.contains(Flags::WIDE_CHAR_SPACER) {
+                continue;
+            }
+            if cell.flags.contains(Flags::HIDDEN) {
+                text.push(' ');
+                continue;
+            }
+            text.push(cell.c);
+            text.extend(cell.zerowidth().into_iter().flatten());
+        }
+        Some(text)
+    }
+
+    pub(crate) fn row_wraps(&self, line: i64) -> bool {
+        i32::try_from(line).is_ok_and(|line| self.line_wraps(line))
     }
 
     /// A program is between the start and end marks of one screen update
@@ -694,7 +753,7 @@ impl VtScreen {
             None => false,
             Some(end) if now < end => true,
             Some(_) => {
-                self.processor.stop_sync(&mut self.terminal);
+                self.count_scrolled_rows(|screen| screen.processor.stop_sync(&mut screen.terminal));
                 self.search_revision.store(next_search_revision(), Ordering::Relaxed);
                 false
             }
@@ -721,10 +780,11 @@ impl VtScreen {
         crate::ghostty_stream_mirror::set_limits_or_disable(self.ghostty.get_mut(), lines);
         self.search_revision.store(next_search_revision(), Ordering::Relaxed);
         self.terminal.set_options(Config {
-            scrolling_history: lines,
+            scrolling_history: lines + COUNTED_ROWS,
             osc52: Osc52::Disabled,
             ..Config::default()
         });
+        self.trim_history();
     }
 
     pub fn scrollback_offset(&self) -> usize {
@@ -771,23 +831,26 @@ impl VtScreen {
         self.scrollback_offset() != before
     }
 
-    /// A real Ghostty history scroll; positive lines go older. No PTY
+    /// Scrolls through the history; positive lines go older. No PTY
     /// resize, output replay, or scroll inside alternate-screen TUI.
-    pub fn scroll_ghostty_history_lines(&mut self, lines:i32) -> Option<bool> {
+    pub fn scroll_history_lines(&mut self, lines: i32) -> bool {
         #[cfg(feature = "ghostty-vt-experiment")]
-        if self.uses_ghostty() {
-            let (changed, offset) = self.try_visible(|m| {
+        if let Some((changed, offset)) = self.try_visible(|m| {
                 let state=m.vt.scrollback()?;
                 if m.vt.alternate_screen()? {return Ok((false,state.offset));}
                 let desired=(state.offset as i64+i64::from(lines)).clamp(0,state.available as i64) as usize;
                 let changed=m.vt.scroll_to_offset(desired)?;
                 Ok((changed,m.vt.scrollback()?.offset))
-            })?;
+        }) {
             self.align_backup_offset(offset);
-            return Some(changed);
+            return changed;
         }
-        let _=lines;
-        None
+        if self.alternate_screen() {
+            return false;
+        }
+        let before = self.scrollback_offset();
+        self.terminal.scroll_display(Scroll::Delta(lines));
+        self.scrollback_offset() != before
     }
 
     pub fn scroll_to_live(&mut self) -> bool {
@@ -1275,6 +1338,8 @@ impl VtScreen {
             });
             self.rows = rows;
             self.cols = cols;
+            self.text_epoch = next_search_revision();
+            self.trim_history();
         }
     }
 }

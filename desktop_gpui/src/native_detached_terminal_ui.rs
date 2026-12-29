@@ -657,7 +657,7 @@ impl DetachedTerminalView {
             let view=owner.read(cx);
             let screen=self.screen_in(view)?;
             let index=view.detached_index()?;
-            TerminalLineSelection::select_all(view.terminals.context_target_at(index)?,view.terminals.tabs[index].next_cursor,screen)
+            TerminalLineSelection::select_all(view.terminals.context_target_at(index)?, screen)
         });
         if selection.is_none(){return false;}
         self.word_selection=selection;
@@ -693,11 +693,11 @@ impl DetachedTerminalView {
             TerminalPointerRoute::Local if button==TerminalPointerButton::Left=>{
                 if clicks==2{self.select_word(usize::from(sample.row),sample.column,cx);}
                 else if clicks>=3{
-                    self.word_selection=TerminalLineSelection::begin_line(self.placement.target.clone(),tab.next_cursor,&tab.screen,usize::from(sample.row));
+                    self.word_selection=TerminalLineSelection::begin_line(self.placement.target.clone(), &tab.screen,usize::from(sample.row));
                     cx.notify();
                 }
                 else{
-                    self.word_selection=TerminalLineSelection::begin_pointer(self.placement.target.clone(),tab.next_cursor,&tab.screen,usize::from(sample.row),sample.column,modifiers.alt);
+                    self.word_selection=TerminalLineSelection::begin_pointer(self.placement.target.clone(), &tab.screen,usize::from(sample.row),sample.column,modifiers.alt);
                     cx.notify();
                 }
                 true
@@ -734,8 +734,8 @@ impl DetachedTerminalView {
             if let TerminalPointerRoute::Report(payload)=terminal_pointer_route(&tab.screen,sample,TerminalPointerAction::ButtonMotion(capture.button),false,capture.control,capture.alt,true){self.send(&payload,cx);}
         }else if button==Some(TerminalPointerButton::Left){
             if let Some(selection)=self.word_selection.as_mut(){
-                let changed=selection.extend_pointer(&self.placement.target,tab.next_cursor,&tab.screen,usize::from(sample.row),sample.column);
-                if selection.update_drag_edge(&self.placement.target,tab.next_cursor,&tab.screen,sample){
+                let changed=selection.extend_pointer(&self.placement.target, &tab.screen,usize::from(sample.row),sample.column);
+                if selection.update_drag_edge(&self.placement.target, &tab.screen,sample){
                     self.drag_edge_clock.arm(cx,|view|&mut view.drag_edge_clock,Self::tick_drag_edge);
                 }
                 if changed{cx.notify();}
@@ -752,7 +752,7 @@ impl DetachedTerminalView {
         let result=self.owner.update(cx,|view,cx|{
             let Some(index)=view.detached_live_index(&placement)else{return false;};
             let Some(tab)=view.terminals.tabs.get_mut(index)else{return false;};
-            let changed=selection.tick_drag_edge(&placement.target,tab.next_cursor,&mut tab.screen);
+            let changed=selection.tick_drag_edge(&placement.target, &mut tab.screen);
             if changed{cx.notify();}
             changed
         }).unwrap_or(false);
@@ -782,11 +782,11 @@ impl DetachedTerminalView {
                     let index=view.detached_live_index(&placement)?;
                     let tab=view.terminals.tabs.get_mut(index)?;
                     if tab.screen.alternate_screen(){return None;}
-                    let changed=tab.screen.scroll_ghostty_history_lines(lines)?;
+                    let changed=tab.screen.scroll_history_lines(lines);
                     if changed {
-                        let keep=selection.as_mut().is_some_and(|s|s.is_native_pointer()&&s.is_dragging()
-                            &&s.extend_pointer(&placement.target,tab.next_cursor,&tab.screen,usize::from(sample.row),sample.column));
-                        if !keep&&!selection.as_ref().is_some_and(|s|s.is_whole_buffer()){*selection=None;}
+                        if let Some(selection)=selection.as_mut(){
+                            selection.extend_pointer(&placement.target,&tab.screen,usize::from(sample.row),sample.column);
+                        }
                         cx.notify();
                     }
                     Some(changed)
@@ -840,7 +840,7 @@ impl DetachedTerminalView {
             let tab=view.terminals.tabs.get(index)?;
             let target=view.terminals.context_target_at(index)?;
             let separators=view.settings_extra_values.get("terminal.wordSeparators").and_then(serde_json::Value::as_str);
-            TerminalLineSelection::begin_word(target,tab.next_cursor,&tab.screen,row,column,separators)
+            TerminalLineSelection::begin_word(target, &tab.screen,row,column,separators)
         });
         cx.notify();
     }
@@ -880,7 +880,7 @@ impl DetachedTerminalView {
             let Some(target) = view.terminals.context_target_at(index) else { return false; };
             self.word_selection
                 .as_ref()
-                .and_then(|selection| selection.copyable_text(&target, tab.next_cursor, &tab.screen))
+                .and_then(|selection| selection.copyable_text(&target, &tab.screen))
                 .is_some()
         })
     }
@@ -894,7 +894,7 @@ impl DetachedTerminalView {
             let target = view.terminals.context_target_at(index)?;
             self.word_selection
                 .as_ref()?
-                .copyable_text(&target, tab.next_cursor, &tab.screen)
+                .copyable_text(&target, &tab.screen)
         });
         if let Some(text) = text.filter(|text| !text.is_empty()) {
             cx.write_to_clipboard(gpui::ClipboardItem::new_string(text));
@@ -911,7 +911,7 @@ impl DetachedTerminalView {
             if view.detached_host_window.as_ref()?.placement!=self.placement{return None;}
             if let Some(selection)=self.word_selection.as_ref(){
                 if let Some(target)=view.terminals.context_target_at(index){
-                    if let Some(selected) = selection.copyable_text(&target,tab.next_cursor,&tab.screen) {
+                    if let Some(selected) = selection.copyable_text(&target, &tab.screen) {
                         return Some(selected);
                     }
                 }
@@ -1077,7 +1077,6 @@ impl DetachedTerminalView {
                 })
                 .unwrap_or(false);
             if scrolled {
-                self.word_selection=None;
                 cx.notify();
                 return true;
             }
@@ -1205,7 +1204,7 @@ impl Render for DetachedTerminalView {
                     self.links.underline(&tab.screen, &mut rows);
                     link_hovered = self.links.is_over_link(&tab.screen);
                     if let Some(selection)=self.word_selection.as_ref().filter(|selection|
-                        selection.is_current_on_screen(&self.placement.target,tab.next_cursor,&tab.screen)){
+                        selection.is_current_on_screen(&self.placement.target, &tab.screen)){
                         word_columns=(0..rows.len()).map(|index|(selection.includes_row(index),selection.word_columns(index))).collect::<Vec<_>>();
                     }
                     cursor = tab.screen.cursor();

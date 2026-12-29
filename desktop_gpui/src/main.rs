@@ -29,6 +29,8 @@ mod native_git_graph_compare_ui;
 #[cfg(all(feature = "workbench-graph-smoke", debug_assertions))]
 mod native_git_graph_workbench_smoke;
 #[cfg(all(feature = "workbench-graph-smoke", debug_assertions))]
+mod native_terminal_select_smoke;
+#[cfg(all(feature = "workbench-graph-smoke", debug_assertions))]
 mod native_render_metrics;
 mod native_branch_range_ui;
 mod native_compared_file_ui;
@@ -9171,11 +9173,10 @@ impl Workbench {
             &&self.terminal_panes.interactive_secondary_index(&self.terminals,Some(target)).is_some()
     }
 
-    fn legacy_preview_frame_is_current(&self,target:&TerminalTabContextTarget,stamp:(u64,usize,(u16,u16)))->bool{
+    fn legacy_preview_frame_is_current(&self,target:&TerminalTabContextTarget,dimensions:(u16,u16))->bool{
         self.legacy_preview_target_is_current(target)
             && self.terminals.index_for_context(target).and_then(|i|self.terminals.tabs.get(i))
-                .is_some_and(|tab|tab.screen.search_revision()==stamp.0
-                    &&tab.screen.scrollback_offset()==stamp.1&&tab.screen.dimensions()==stamp.2)
+                .is_some_and(|tab|tab.screen.dimensions()==dimensions)
     }
 
     fn finish_legacy_preview_gesture(&mut self,target:&TerminalTabContextTarget,cx:&mut Context<Self>){
@@ -9213,11 +9214,11 @@ impl Workbench {
             TerminalPointerRoute::Local if button==TerminalPointerButton::Left=>{
                 if clicks==2{self.begin_terminal_word_selection_for_pane(pane,usize::from(sample.row),sample.column,cx);}
                 else if clicks>=3{
-                    self.terminal_line_selection=TerminalLineSelection::begin_line(target,tab.next_cursor,&tab.screen,usize::from(sample.row));
+                    self.terminal_line_selection=TerminalLineSelection::begin_line(target, &tab.screen,usize::from(sample.row));
                     cx.notify();
                 }
                 else{
-                    self.terminal_line_selection=TerminalLineSelection::begin_pointer(target,tab.next_cursor,&tab.screen,usize::from(sample.row),sample.column,modifiers.alt);
+                    self.terminal_line_selection=TerminalLineSelection::begin_pointer(target, &tab.screen,usize::from(sample.row),sample.column,modifiers.alt);
                     cx.notify();
                 }
                 true
@@ -9258,8 +9259,8 @@ impl Workbench {
             }
         }else if button==Some(TerminalPointerButton::Left){
             if let Some(selection)=self.terminal_line_selection.as_mut(){
-                let changed=selection.extend_pointer(&target,tab.next_cursor,&tab.screen,usize::from(sample.row),sample.column);
-                if selection.update_drag_edge(&target,tab.next_cursor,&tab.screen,sample){
+                let changed=selection.extend_pointer(&target, &tab.screen,usize::from(sample.row),sample.column);
+                if selection.update_drag_edge(&target, &tab.screen,sample){
                     self.terminal_drag_edge_pane=Some(pane);
                     self.terminal_drag_edge_clock.arm(cx,|view|&mut view.terminal_drag_edge_clock,Self::tick_terminal_drag_edge);
                 }
@@ -9279,7 +9280,7 @@ impl Workbench {
             let target=self.terminals.context_target_at(index)?;
             let tab=self.terminals.tabs.get_mut(index)?;
             let selection=self.terminal_line_selection.as_mut()?;
-            Some(selection.tick_drag_edge(&target,tab.next_cursor,&mut tab.screen))
+            Some(selection.tick_drag_edge(&target, &mut tab.screen))
         })().unwrap_or(false);
         if result{cx.notify();}else{self.terminal_drag_edge_pane=None;}
         result
@@ -9308,14 +9309,9 @@ impl Workbench {
             TerminalPointerRoute::Local=>{
                 if tab.screen.alternate_screen()||self.terminal_pointer_capture.is_some(){return false;}
                 let tab=&mut self.terminals.tabs[index];
-                let Some(changed)=tab.screen.scroll_ghostty_history_lines(lines) else{return false;};
-                if changed {
-                    let keep=self.terminal_line_selection.as_mut().is_some_and(|selection|{
-                        selection.is_native_pointer()&&selection.is_dragging()
-                            && selection.extend_pointer(&target,tab.next_cursor,&tab.screen,usize::from(sample.row),sample.column)
-                    });
-                    if !keep&&self.terminal_line_selection.as_ref().is_some_and(|selection|selection.belongs_to_target(&target)&&!selection.is_whole_buffer()){
-                        self.terminal_line_selection=None;
+                if tab.screen.scroll_history_lines(lines) {
+                    if let Some(selection)=self.terminal_line_selection.as_mut(){
+                        selection.extend_pointer(&target,&tab.screen,usize::from(sample.row),sample.column);
                     }
                     cx.notify();
                 }
@@ -9371,9 +9367,7 @@ impl Workbench {
             self.terminal_line_selection = None;
             return;
         };
-        self.terminal_line_selection = TerminalLineSelection::begin_on_screen(
-            target, tab.next_cursor, &tab.screen, row,
-        );
+        self.terminal_line_selection = TerminalLineSelection::begin_on_screen(target, &tab.screen, row);
         cx.notify();
     }
 
@@ -9382,20 +9376,10 @@ impl Workbench {
             let target=self.terminals.context_target_at(index)?;
             let tab=self.terminals.tabs.get(index)?;
             let separators=self.settings_extra_values.get("terminal.wordSeparators").and_then(serde_json::Value::as_str);
-            TerminalLineSelection::begin_word(target,tab.next_cursor,&tab.screen,row,column,separators)
+            TerminalLineSelection::begin_word(target, &tab.screen,row,column,separators)
         });
         self.terminal_line_selection=selection;
         cx.notify();
-    }
-
-    fn extend_terminal_line_selection(&mut self, row: usize, cx: &mut Context<Self>) {
-        if self
-            .terminal_line_selection
-            .as_mut()
-            .is_some_and(|s| s.extend(row))
-        {
-            cx.notify();
-        }
     }
 
     fn finish_terminal_line_selection(&mut self, cx: &mut Context<Self>) {
@@ -9440,7 +9424,7 @@ impl Workbench {
                                         .zip(self.terminals.tabs.get(i))
                                 })
                                 .is_some_and(|(target, tab)| {
-                                    selection.copyable_text(&target, tab.next_cursor, &tab.screen).is_some()
+                                    selection.copyable_text(&target, &tab.screen).is_some()
                                 })
                         })
                 });
@@ -9466,7 +9450,7 @@ impl Workbench {
             .is_some_and(|(target, tab)| {
                 self.terminal_line_selection
                     .as_ref()
-                    .and_then(|selection| selection.copyable_text(&target, tab.next_cursor, &tab.screen))
+                    .and_then(|selection| selection.copyable_text(&target, &tab.screen))
                     .is_some()
             })
     }
@@ -9489,7 +9473,7 @@ impl Workbench {
         };
         let text = if let Some(selected) = self.terminal_line_selection.as_ref().and_then(|s| {
             (self.terminals.view_mode == TerminalViewMode::Screen)
-                .then(|| s.copyable_text(&target, tab.next_cursor, &tab.screen))
+                .then(|| s.copyable_text(&target, &tab.screen))
                 .flatten()
         }) {
             selected
@@ -9741,7 +9725,6 @@ impl Workbench {
             } else {
                 format!("Terminal viewing history: {offset} lines above live output")
             };
-            self.terminal_line_selection = None;
             cx.notify();
         }
         true
@@ -13499,8 +13482,8 @@ impl Render for Workbench {
                 (
                     tab.title.clone(),
                     target.clone(),
-                    (tab.screen.search_revision(),tab.screen.scrollback_offset(),tab.screen.dimensions()),
-                    self.terminal_line_selection.as_ref().filter(|selection|selection.is_current_on_screen(&target,tab.next_cursor,&tab.screen))
+                    tab.screen.dimensions(),
+                    self.terminal_line_selection.as_ref().filter(|selection|selection.is_current_on_screen(&target, &tab.screen))
                         .map(|selection|(0..usize::from(tab.screen.dimensions().0)).map(|row|(selection.includes_row(row),selection.word_columns(row))).collect::<Vec<_>>())
                         .unwrap_or_default(),
                     match self.terminals.view_mode {
@@ -13543,7 +13526,7 @@ impl Render for Workbench {
             .and_then(|(target, tab)| {
                 self.terminal_line_selection
                     .as_ref()
-                    .filter(|selection| selection.is_current_on_screen(target, tab.next_cursor,&tab.screen))
+                    .filter(|selection| selection.is_current_on_screen(target, &tab.screen))
             })
             .map(|selection| {
                 (0..terminal_screen_rows.len())
@@ -13560,7 +13543,7 @@ impl Render for Workbench {
                     .and_then(|tab| {
                         self.terminal_line_selection
                             .as_ref()
-                            .filter(|selection| selection.is_current_on_screen(target, tab.next_cursor,&tab.screen))
+                            .filter(|selection| selection.is_current_on_screen(target, &tab.screen))
                     })
             })
             .map(|selection| {
@@ -15368,6 +15351,8 @@ impl Render for Workbench {
                                                         .filter_map(|(bytes,current)|Some((native_terminal_grid_ui::columns_of(&row,bytes)?,if *current {terminal_search_current} else {terminal_theme_selection})))
                                                         .chain(word.map(|range|(range,terminal_theme_selection))).collect::<Vec<_>>();
                                                     let hit=native_terminal_grid_ui::RowHit::localized(self.settings_menu_locale);
+                                                    #[cfg(all(feature="workbench-graph-smoke",debug_assertions))]
+                                                    native_terminal_select_smoke::record_row(row_index,&hit,terminal_cell_width_px,terminal_row_height_px);
                                                     let mouse_hit=hit.clone();
                                                     let move_hit=hit.clone();
                                                     let up_hit=hit.clone();

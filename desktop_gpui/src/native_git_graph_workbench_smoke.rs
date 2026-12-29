@@ -1880,6 +1880,15 @@ impl Scenario {
             }
             return Ok(self.step>=smoke::steps());
         }
+        if std::env::var("ALERA_GPUI_GRAPH_SMOKE_SUITE").as_deref()==Ok("terminal-select") {
+            use crate::native_terminal_select_smoke as smoke;
+            match smoke::advance(self.step,self.waited,entity,window,cx) {
+                Ok(true)=>{self.step+=1;self.waited=0;}
+                Ok(false)=>{self.waited+=1;if self.waited>100{return Err(format!("terminal select step {} timed out, window active: {}",self.step,window.is_window_active()));}}
+                Err(error)=>return Err(format!("terminal select: {error}")),
+            }
+            return Ok(self.step>=smoke::steps());
+        }
         if std::env::var("ALERA_GPUI_GRAPH_SMOKE_SUITE").as_deref()==Ok("lead-settings") {
             use crate::native_lead_settings_ui::smoke;
             match smoke::advance(self.step,self.waited,entity,window,cx) {
