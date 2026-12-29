@@ -901,6 +901,7 @@ class ManagementRoomState {
     this.wakesADay,
     this.remindMinutes,
     this.workerLimit,
+    this.leadOrder,
     this.dispatchOrder,
     this.keepWarm,
     this.live = const [],
@@ -932,6 +933,13 @@ class ManagementRoomState {
     wakesADay: json['wakesADay'] as int?,
     remindMinutes: json['remindMinutes'] as int?,
     workerLimit: json['workerLimit'] as int?,
+    leadOrder: switch (json['leadOrder']) {
+      final List<Object?> items => [
+        for (final item in managementItems(items))
+          ?ManagementDispatchOrderEntry.fromJson(item),
+      ],
+      _ => null,
+    },
     dispatchOrder: switch (json['dispatchOrder']) {
       final List<Object?> items => [
         for (final item in managementItems(items))
@@ -1027,6 +1035,9 @@ class ManagementRoomState {
   /// How many Agents a Bot may have at work at once. Null is no limit, and
   /// also what an older Host says, which lacks the feature of this name.
   final int? workerLimit;
+
+  /// Independent of worker dispatch. Empty disables automatic switching.
+  final List<ManagementDispatchOrderEntry>? leadOrder;
 
   /// Ordered fallback list used when a worker is proposed without profileId.
   /// Null for an older Host.

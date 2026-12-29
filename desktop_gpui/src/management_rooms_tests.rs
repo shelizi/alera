@@ -333,13 +333,16 @@ fn management_rooms_read_dispatch_order_when_present() {
     };
     assert!(read(json!({})).dispatch_order.is_none());
     let state = read(json!({
-        "features": ["dispatchOrder"],
+        "features": ["dispatchOrder","leadOrder"],
+        "leadOrder": [{"agent":"codex","model":"gpt-5","effort":"high"}],
         "dispatchOrder": [
             {"agent": "claude", "model": "sonnet", "effort": "high"},
             {"agent": "codex"}
         ]
     }));
     assert!(state.can("dispatchOrder"));
+    assert!(state.can("leadOrder"));
+    assert_eq!(state.lead_order.unwrap()[0].agent, "codex");
     let order = state.dispatch_order.unwrap();
     assert_eq!(order.len(), 2);
     assert_eq!(order[0].agent, "claude");
