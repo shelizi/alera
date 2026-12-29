@@ -2,7 +2,7 @@
 //! Agent behind it may change, so its instructions, memory and work go on.
 use super::room_requests::stored;
 use super::ServerActor;
-use crate::login_shell_environment::login_shell_is_asked;
+use crate::login_shell_environment::{login_shell_is_asked, reload_login_shell_environment};
 use crate::management_agent::{handoff::known_models, known_options};
 use crate::management_bot_instructions::{conversation_folder, BotInstructions};
 use crate::management_native::{find_launch, Patience};
@@ -22,7 +22,14 @@ const MAX_INSTRUCTIONS: usize = 500;
 pub(super) struct EnsureLead {
     name: String,
     instructions: String,
+    /// The user installed or repaired something and wants to know now.
+    #[serde(default)]
+    recheck: bool,
 }
+
+/// How long the server waits for the shell of the user. A slower one goes on,
+/// and the answer says that an Agent may still be found.
+const WAIT_FOR_SHELL: std::time::Duration = std::time::Duration::from_millis(500);
 
 /// Claude Code may be found a moment later than the others.
 const WAIT_FOR_CLAUDE: std::time::Duration = std::time::Duration::from_secs(20);
@@ -32,6 +39,20 @@ fn first_lead(installed: &[ManagementProvider]) -> Option<ManagementProvider> {
     let known = [ManagementProvider::Claude, ManagementProvider::Codex];
     let mut known = known.iter().chain(installed);
     known.find(|agent| installed.contains(agent)).copied()
+}
+
+/// Asks the shell and the programs again, whatever they said before.
+async fn look_again(adapters: &std::collections::BTreeMap<ManagementProvider, String>) {
+    let _ = tokio::time::timeout(WAIT_FOR_SHELL, reload_login_shell_environment()).await;
+    let looks = [ManagementProvider::Claude, ManagementProvider::Codex].map(|provider| {
+        let adapter = adapters.get(&provider).map(std::path::PathBuf::from);
+        tokio::task::spawn_blocking(move || {
+            find_launch(provider, adapter, None, Patience::Again);
+        })
+    });
+    for look in looks {
+        let _ = look.await;
+    }
 }
 
 /// Why nobody can lead yet. `looking` while an Agent may still be found, and
@@ -158,6 +179,10 @@ impl ServerActor {
         }
         let stored = self.runtime_store.management_preferences().await;
         let stored = stored.map_err(super::room_requests::stored)?;
+        if request.recheck {
+            look_again(&stored.preferences.adapter_paths).await;
+            self.management_agent.installed = None;
+        }
         let installed = self
             .installed_providers(stored.revision, &stored.preferences)
             .await;
@@ -177,7 +202,7 @@ impl ServerActor {
                 self.rooms.lead.missing = missing;
                 self.notice_room(None);
             }
-            return Ok(json!({"lead":null}));
+            return Ok(json!({"lead":null,"missing":self.rooms.lead.missing}));
         };
         let lead = self
             .save_room_lead(SaveLead {
