@@ -142,3 +142,25 @@ async fn the_status_names_the_same_capabilities_as_before() {
     let status = actor.host_status_payload();
     assert_eq!(status["runtimeCapabilities"], json!(STATUS.as_slice()));
 }
+
+/// Six names are in only one of the two places. A new difference has to be a
+/// decision, not a forgotten line.
+#[test]
+fn only_the_known_capabilities_differ_between_the_two() {
+    let missing_in = |names: &[&'static str], other: &[&'static str]| -> Vec<&'static str> {
+        (names.iter().filter(|name| !other.contains(name)))
+            .copied()
+            .collect()
+    };
+    assert_eq!(missing_in(&CONTROL_FILE, &STATUS), ["binaryFrames"]);
+    assert_eq!(
+        missing_in(&STATUS, &CONTROL_FILE),
+        [
+            "codexResetCreditsV1",
+            "mobilePromptImageUploadV1",
+            "orchestrationAgentProfileRevisionsV1",
+            "shellEnvironmentReloadV1",
+            "hostDiagnosticsLogsV1",
+        ]
+    );
+}
