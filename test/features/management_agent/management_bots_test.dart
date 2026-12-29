@@ -65,6 +65,9 @@ final class _Host implements RuntimeHostClient {
   Map<String, Object?>? work;
   _MemoryStore store = _MemoryStore();
   bool olderThanApp = false;
+
+  /// No Host has answered yet, as while the app starts.
+  bool unreachable = false;
   void Function()? beforeSave;
   String? defaultProvider;
 
@@ -104,6 +107,7 @@ final class _Host implements RuntimeHostClient {
           },
         };
       case 'managementAgent.bots':
+        if (unreachable) throw StateError('Not connected.');
         if (olderThanApp) {
           throw StateError('Unknown management agent request.');
         }
@@ -566,6 +570,42 @@ void main() {
     final host = _Host()..olderThanApp = true;
     await _pumpSection(tester, host, _MemoryStore(), ManagementBotNavigation());
     expect(find.textContaining('older than this app'), findsOneWidget);
+    expect(host.calls('saveBots'), isEmpty);
+  });
+
+  testWidgets('Bots appear by themselves once the Host is connected', (
+    tester,
+  ) async {
+    final host = _Host()..unreachable = true;
+    await _pumpSection(tester, host, _MemoryStore(), ManagementBotNavigation());
+    expect(find.textContaining('Could not load Bots'), findsOneWidget);
+    expect(_botRow, findsNothing);
+
+    host.unreachable = false;
+    host.events.add(const RuntimeHostEvent(aleraRuntimeHostConnectedEvent, {}));
+    await tester.pumpAndSettle();
+    expect(_botRow, findsOneWidget);
+    expect(find.textContaining('Could not load Bots'), findsNothing);
+  });
+
+  testWidgets('Bots appear by themselves after a failed first load', (
+    tester,
+  ) async {
+    final host = _Host()..unreachable = true;
+    await _pumpSection(tester, host, _MemoryStore(), ManagementBotNavigation());
+    final failed = find.textContaining('Could not load Bots');
+    expect(failed, findsOneWidget);
+
+    // Trying again neither hides the message nor adds a second one.
+    await tester.pump(const Duration(seconds: 4));
+    expect(failed, findsOneWidget);
+    expect(host.calls('bots').length, greaterThan(1));
+
+    host.unreachable = false;
+    await tester.pump(const Duration(seconds: 4));
+    await tester.pumpAndSettle();
+    expect(_botRow, findsOneWidget);
+    expect(failed, findsNothing);
     expect(host.calls('saveBots'), isEmpty);
   });
 

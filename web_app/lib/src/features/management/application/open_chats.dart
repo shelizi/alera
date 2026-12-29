@@ -27,7 +27,7 @@ Raw<ManagementBotsController> managementBots(Ref ref, String runtimeId) {
   );
   void refresh() {
     if (!ref.mounted || !ref.read(access).connected) return;
-    unawaited(controller.loaded ? controller.refresh() : controller.load());
+    unawaited(controller.sync());
   }
 
   final timer = Timer.periodic(refreshEvery, (_) {

@@ -103,7 +103,7 @@ class _MobileBotsScreenState extends State<MobileBotsScreen> {
 
   void _refresh() {
     if (!mounted || _connection == null) return;
-    unawaited(_controller.loaded ? _controller.refresh() : _controller.load());
+    unawaited(_controller.sync());
   }
 
   /// Loads as soon as a connection is authorized instead of at the next tick.
