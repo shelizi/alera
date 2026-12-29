@@ -58,6 +58,9 @@ pub(super) fn validate_private_preference_response(action: &str, response: &Valu
             }),
         "apply" => exact(response,&["localApplied","pending"]) && response["localApplied"]==true && response["pending"].is_boolean(),
         "retry" => exact(response,&["pending"]) && response["pending"]==false,
+        "bots-review" | "bots-history" | "bots-apply" | "bots-retry" => {
+            response["reply"].is_object() || response["error"].is_string() || response["hostTooOld"] == true
+        }
         _ => false,
     };
     if valid { Ok(()) } else {

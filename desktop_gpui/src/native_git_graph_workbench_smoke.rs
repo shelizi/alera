@@ -1871,6 +1871,15 @@ impl Scenario {
         window: &mut Window,
         cx: &mut App,
     ) -> Result<bool, String> {
+        if std::env::var("ALERA_GPUI_GRAPH_SMOKE_SUITE").as_deref()==Ok("lead-settings") {
+            use crate::native_lead_settings_ui::smoke;
+            match smoke::advance(self.step,self.waited,entity,window,cx) {
+                Ok(true)=>{self.step+=1;self.waited=0;}
+                Ok(false)=>{self.waited+=1;if self.waited>200{return Err(format!("lead settings step {} timed out",self.step));}}
+                Err(error)=>return Err(format!("lead settings step {}: {error}",self.step)),
+            }
+            return Ok(self.step>=smoke::STEPS);
+        }
         if std::env::var("ALERA_GPUI_GRAPH_SMOKE_SUITE").as_deref()==Ok("speech-processing") {
             if self.favorite_host.is_none(){
                 let cli=self.live_favorites.as_deref().ok_or("ALERA_TEST_CLI_PATH required for isolated speech processing CLI")?;

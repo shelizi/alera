@@ -1509,6 +1509,12 @@ const managementStrings = <String, List<String>>{
         '无法更改模型。请等组长回答完再试一次。',
         'モデルを変更できませんでした。リーダーの返事が終わってからもう一度お試しください。',
       ],
+  '{device} uploaded newer lead settings. Review them in Settings > Configuration Sync.':
+      [
+        '{device} 上傳了較新的組長設定。請到「設定」的「設定同步」檢查。',
+        '{device} 上传了较新的组长设置。请到“设置”的“设置同步”检查。',
+        '{device} が新しいリーダー設定をアップロードしました。「設定」の「設定の同期」で確認してください。',
+      ],
   'Ask Before Starting Workers': ['派工前先問我', '派工前先问我', 'ワーカー開始前に確認'],
   'The lead asks in the group chat and waits for your answer. This is an instruction to it, not a lock.':
       [

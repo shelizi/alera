@@ -1361,7 +1361,7 @@ impl RuntimeCliBridge {
     }
 
     pub fn private_cloud_preferences(&self, action:&str, origin:&str, account:&str, operation:&Value)->io::Result<Value>{
-        if !matches!(action,"review"|"history"|"apply"|"retry") {
+        if !matches!(action,"review"|"history"|"apply"|"retry"|"bots-review"|"bots-history"|"bots-apply"|"bots-retry") {
             return Err(io::Error::other("Unsupported preference action"));
         }
         let input=serde_json::to_vec(&serde_json::json!({

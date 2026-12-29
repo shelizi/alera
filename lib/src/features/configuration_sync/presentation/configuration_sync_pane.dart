@@ -1,6 +1,9 @@
 import 'package:alera/src/app/localization/alera_localizations.dart';
+import 'package:alera/src/app/theme/alera_tokens.dart';
 import 'package:alera/src/design_system/configuration/alera_configuration_review.dart';
 import 'package:alera/src/features/configuration_sync/application/configuration_sync_controller.dart';
+import 'package:alera/src/features/configuration_sync/presentation/lead_settings_sync_section.dart';
+import 'package:alera_configuration/alera_configuration.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -14,7 +17,7 @@ class const ConfigurationSyncPane({super.key}) extends ConsumerWidget {
           error: (e, _) => Text(e.toString()),
           data: (service) {
             final provider = configurationSyncControllerProvider(service);
-            return ref
+            final preferences = ref
                 .watch(provider)
                 .when(
                   loading: () => const LinearProgressIndicator(),
@@ -55,6 +58,20 @@ class const ConfigurationSyncPane({super.key}) extends ConsumerWidget {
                     );
                   },
                 );
+            final target = service.target;
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                preferences,
+                if ((target, service.privateOrigin) case (
+                  RuntimeConfigurationTarget(:final accountId),
+                  final String origin,
+                )) ...[
+                  const Divider(height: AleraTokens.space32),
+                  LeadSettingsSyncSection(accountId: accountId, origin: origin),
+                ],
+              ],
+            );
           },
         );
   }

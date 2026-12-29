@@ -243,6 +243,13 @@ impl NativeManagementPanel {
                 .on_click(cx.listener(|panel, _, _, cx| panel.open_checks(cx)));
             div().flex().child(open)
         });
+        let news = self.rooms.state.as_ref().and_then(|room| {
+            let device = room.settings_news.as_ref()?;
+            Some(div().text_xs().child(self.tf(
+                "{device} uploaded newer lead settings. Review them in Settings > Configuration Sync.",
+                &[("device", device)],
+            )))
+        });
         div()
             .w_full()
             .min_w_0()
@@ -252,6 +259,7 @@ impl NativeManagementPanel {
             .child(caption(self.t(
                 "The lead gets every message that names nobody. You can still write to others with @.",
             )))
+            .children(news)
             .child(instructions)
             .child(form.instructions.clone())
             .child(asks)

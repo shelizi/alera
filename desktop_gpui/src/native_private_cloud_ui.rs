@@ -161,6 +161,7 @@ impl Workbench {
             return;
         };
         self.private_cloud_preferences = PrivatePreferenceState::default();
+        self.forget_lead_settings();
         let replace_draft = matches!(&action, CloudAction::SetOrigin(_))
             || self.private_cloud_input.read(cx).query().is_empty()
             || self
@@ -330,7 +331,13 @@ impl Workbench {
                 && v["accountOperationPending"] == false
                 && v["account"].is_object()
         }) {
-            return self.render_private_preferences(cx);
+            return div()
+                .flex()
+                .flex_col()
+                .gap_4()
+                .child(self.render_private_preferences(cx))
+                .child(self.render_lead_settings(cx))
+                .into_any_element();
         }
         let message = if self.private_cloud_busy {
             "Loading..."

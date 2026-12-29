@@ -48,6 +48,8 @@ import 'src/management_transcript_view.dart';
 import 'src/management_turn_bar.dart';
 import 'src/management_turn_status.dart';
 
+export 'src/management_bot_labels.dart'
+    show managementBotIcons, managementBotProviderName;
 export 'src/management_bot_work_controller.dart';
 export 'src/management_chat_platform.dart';
 export 'src/management_composer_editor.dart'

@@ -84,6 +84,7 @@ pub mod markdown_rich_text;
 pub mod native_rich_clipboard;
 #[cfg(windows)]
 pub mod native_file_clipboard;
+pub mod lead_settings_review;
 pub mod native_i18n;
 pub mod execution_plans;
 pub mod configuration_review;

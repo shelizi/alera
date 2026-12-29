@@ -698,6 +698,9 @@ class ManagementRoomsController extends ChangeNotifier {
     await _loadRooms();
   }, 'The setting could not be changed. Try again.');
 
+  /// The computer whose lead settings can be reviewed on this one.
+  String? get settingsNews => _state?.settingsNews;
+
   int? get wakesADay => offers('wakesADay') ? _state?.wakesADay : null;
   ManagementKeepWarm? get keepWarm =>
       offers('keepWarm') ? _state?.keepWarm : null;

@@ -1,0 +1,297 @@
+# Synchronizing the lead and the group chat. Same words as Classic.
+_version: 2
+"Your server is too old for the lead settings. Update it to synchronize them. Everything else is still synchronized.":
+  en: "Your server is too old for the lead settings. Update it to synchronize them. Everything else is still synchronized."
+  zh-TW: "你的伺服器版本太舊，還不能同步組長設定。更新伺服器後即可使用，其他設定照常同步。"
+  zh-CN: "你的服务器版本太旧，还不能同步组长设置。更新服务器后即可使用，其他设置照常同步。"
+  ja: "サーバーが古いため、リーダー設定を同期できません。サーバーを更新すると使えます。ほかの設定は引き続き同期されます。"
+"Update the Runtime Host to synchronize the lead settings. Everything else is still synchronized.":
+  en: "Update the Runtime Host to synchronize the lead settings. Everything else is still synchronized."
+  zh-TW: "請更新 Runtime Host 才能同步組長設定，其他設定照常同步。"
+  zh-CN: "请更新 Runtime Host 才能同步组长设置，其他设置照常同步。"
+  ja: "リーダー設定を同期するには Runtime Host を更新してください。ほかの設定は引き続き同期されます。"
+"Lead And Group Chat":
+  en: "Lead And Group Chat"
+  zh-TW: "組長和群組聊天室"
+  zh-CN: "组长和群组聊天室"
+  ja: "リーダーとグループチャット"
+"The name, instructions, picture, pin and Agent of the lead and the settings of the group chat. Conversations, memory, folders and sign-ins stay on this computer.":
+  en: "The name, instructions, picture, pin and Agent of the lead and the settings of the group chat. Conversations, memory, folders and sign-ins stay on this computer."
+  zh-TW: "同步組長的名稱、指令、頭像、釘選和 Agent，以及群組聊天室的設定。對話、記憶、資料夾和登入資料留在這台電腦。"
+  zh-CN: "同步组长的名称、指令、头像、置顶和 Agent，以及群组聊天室的设置。对话、记忆、文件夹和登录数据留在这台电脑。"
+  ja: "リーダーの名前、指示、画像、固定、Agent と、グループチャットの設定を同期します。会話、メモリ、フォルダー、サインイン情報はこのコンピューターに残ります。"
+"This computer has no lead yet, so only the settings of the group chat are compared.":
+  en: "This computer has no lead yet, so only the settings of the group chat are compared."
+  zh-TW: "這台電腦還沒有組長，所以只比較群組聊天室的設定。"
+  zh-CN: "这台电脑还没有组长，所以只比较群组聊天室的设置。"
+  ja: "このコンピューターにはまだリーダーがいないため、グループチャットの設定だけを比較します。"
+"Everything is the same on both sides.":
+  en: "Everything is the same on both sides."
+  zh-TW: "兩邊的設定相同。"
+  zh-CN: "两边的设置相同。"
+  ja: "両方の設定は同じです。"
+"Only these settings change. A running answer ends first, and the lead reads new instructions with your next message.":
+  en: "Only these settings change. A running answer ends first, and the lead reads new instructions with your next message."
+  zh-TW: "只會變更這些設定。進行中的回答會先完成，組長在你下一則訊息時讀取新指令。"
+  zh-CN: "只会更改这些设置。进行中的回答会先完成，组长在你下一条消息时读取新指令。"
+  ja: "変更されるのはこれらの設定だけです。進行中の回答は最後まで続き、リーダーは次のメッセージで新しい指示を読みます。"
+"Saved on this computer and on your server.":
+  en: "Saved on this computer and on your server."
+  zh-TW: "已儲存到這台電腦和你的伺服器。"
+  zh-CN: "已保存到这台电脑和你的服务器。"
+  ja: "このコンピューターとサーバーに保存しました。"
+"Saved on this computer.":
+  en: "Saved on this computer."
+  zh-TW: "已儲存到這台電腦。"
+  zh-CN: "已保存到这台电脑。"
+  ja: "このコンピューターに保存しました。"
+"Saved on this computer. The upload did not finish, so retry it.":
+  en: "Saved on this computer. The upload did not finish, so retry it."
+  zh-TW: "已儲存到這台電腦，但上傳沒有完成，請重試。"
+  zh-CN: "已保存到这台电脑，但上传没有完成，请重试。"
+  ja: "このコンピューターに保存しましたが、アップロードは完了していません。再試行してください。"
+"Saved on this computer, but another computer uploaded first. Review the changes again.":
+  en: "Saved on this computer, but another computer uploaded first. Review the changes again."
+  zh-TW: "已儲存到這台電腦，但另一台電腦先上傳了，請重新檢查變更。"
+  zh-CN: "已保存到这台电脑，但另一台电脑先上传了，请重新检查更改。"
+  ja: "このコンピューターに保存しましたが、別のコンピューターが先にアップロードしました。変更をもう一度確認してください。"
+"Nothing is on the server yet.":
+  en: "Nothing is on the server yet."
+  zh-TW: "伺服器上還沒有這些設定。"
+  zh-CN: "服务器上还没有这些设置。"
+  ja: "サーバーにはまだありません。"
+"Version {revision} from {device}":
+  en: "Version {revision} from {device}"
+  zh-TW: "版本 {revision}，來自 {device}"
+  zh-CN: "版本 {revision}，来自 {device}"
+  ja: "バージョン {revision}（{device}）"
+"This is an older version.":
+  en: "This is an older version."
+  zh-TW: "這是較舊的版本。"
+  zh-CN: "这是较旧的版本。"
+  ja: "これは古いバージョンです。"
+"Not On The Server":
+  en: "Not On The Server"
+  zh-TW: "伺服器上沒有"
+  zh-CN: "服务器上没有"
+  ja: "サーバーにありません"
+"Replace The Instructions On This Computer":
+  en: "Replace The Instructions On This Computer"
+  zh-TW: "取代這台電腦上的指令"
+  zh-CN: "替换这台电脑上的指令"
+  ja: "このコンピューターの指示を置き換える"
+"Let The Lead Start Workers Without Asking":
+  en: "Let The Lead Start Workers Without Asking"
+  zh-TW: "允許組長不先詢問就派工"
+  zh-CN: "允许组长不先询问就派工"
+  ja: "確認なしでリーダーがワーカーを開始することを許可"
+"It was not uploaded yet.":
+  en: "It was not uploaded yet."
+  zh-TW: "尚未上傳。"
+  zh-CN: "尚未上传。"
+  ja: "まだアップロードされていません。"
+"Changed on this computer.":
+  en: "Changed on this computer."
+  zh-TW: "這台電腦改過。"
+  zh-CN: "这台电脑改过。"
+  ja: "このコンピューターで変更されました。"
+"Changed on another computer.":
+  en: "Changed on another computer."
+  zh-TW: "另一台電腦改過。"
+  zh-CN: "另一台电脑改过。"
+  ja: "別のコンピューターで変更されました。"
+"Both sides differ. Choose what to keep.":
+  en: "Both sides differ. Choose what to keep."
+  zh-TW: "兩邊不同，請選擇要保留哪一個。"
+  zh-CN: "两边不同，请选择要保留哪一个。"
+  ja: "両方が異なります。残す方を選んでください。"
+"Keep This Computer":
+  en: "Keep This Computer"
+  zh-TW: "保留這台電腦"
+  zh-CN: "保留这台电脑"
+  ja: "このコンピューターを保持"
+"Do Not Upload":
+  en: "Do Not Upload"
+  zh-TW: "不要上傳"
+  zh-CN: "不要上传"
+  ja: "アップロードしない"
+"Use The Server":
+  en: "Use The Server"
+  zh-TW: "使用伺服器"
+  zh-CN: "使用服务器"
+  ja: "サーバーを使用"
+"Lead Name":
+  en: "Lead Name"
+  zh-TW: "組長名稱"
+  zh-CN: "组长名称"
+  ja: "リーダー名"
+"Picture":
+  en: "Picture"
+  zh-TW: "頭像"
+  zh-CN: "头像"
+  ja: "画像"
+"Pinned":
+  en: "Pinned"
+  zh-TW: "釘選"
+  zh-CN: "置顶"
+  ja: "固定"
+"Agent, Model And Effort":
+  en: "Agent, Model And Effort"
+  zh-TW: "Agent、模型和思考程度"
+  zh-CN: "Agent、模型和思考程度"
+  ja: "Agent、モデル、思考レベル"
+"Ask Before Starting Workers":
+  en: "Ask Before Starting Workers"
+  zh-TW: "派工前先問我"
+  zh-CN: "派工前先问我"
+  ja: "ワーカー開始前に確認"
+"Undo Send":
+  en: "Undo Send"
+  zh-TW: "收回傳送"
+  zh-CN: "撤回发送"
+  ja: "送信の取り消し"
+"Live Replies":
+  en: "Live Replies"
+  zh-TW: "即時顯示回覆"
+  zh-CN: "实时显示回复"
+  ja: "返信をリアルタイム表示"
+"Automatic Turns A Day":
+  en: "Automatic Turns A Day"
+  zh-TW: "每日自動通知次數"
+  zh-CN: "每日自动通知次数"
+  ja: "1 日の自動通知回数"
+"Automatic Checks":
+  en: "Automatic Checks"
+  zh-TW: "自動確認"
+  zh-CN: "自动确认"
+  ja: "自動確認"
+"Default Model":
+  en: "Default Model"
+  zh-TW: "預設模型"
+  zh-CN: "默认模型"
+  ja: "既定のモデル"
+"Default Instructions":
+  en: "Default Instructions"
+  zh-TW: "預設指令"
+  zh-CN: "默认指令"
+  ja: "既定の指示"
+"On":
+  en: "On"
+  zh-TW: "開"
+  zh-CN: "开"
+  ja: "オン"
+"Keep The Cache Alive":
+  en: "Keep The Cache Alive"
+  zh-TW: "保持快取"
+  zh-CN: "保持缓存"
+  ja: "キャッシュを維持"
+"Stop after {hours} hours without you":
+  en: "Stop after {hours} hours without you"
+  zh-TW: "你離開 {hours} 小時後停止"
+  zh-CN: "你离开 {hours} 小时后停止"
+  ja: "操作がないまま {hours} 時間で停止"
+"Check silent Agents after {minutes} minutes":
+  en: "Check silent Agents after {minutes} minutes"
+  zh-TW: "Agent 沒有動靜 {minutes} 分鐘後確認"
+  zh-CN: "Agent 没有动静 {minutes} 分钟后确认"
+  ja: "応答のない Agent を {minutes} 分後に確認"
+"{minutes} minutes":
+  en: "{minutes} minutes"
+  zh-TW: "{minutes} 分鐘"
+  zh-CN: "{minutes} 分钟"
+  ja: "{minutes} 分"
+"Each computer counts on its own, so two computers use twice as much.":
+  en: "Each computer counts on its own, so two computers use twice as much."
+  zh-TW: "每台電腦各自計算，兩台一起用就是兩倍。"
+  zh-CN: "每台电脑各自计算，两台一起用就是两倍。"
+  ja: "コンピューターごとに数えるため、2 台では 2 倍になります。"
+"{agent} is not installed on this computer. The choice is kept, and the lead goes on with {current}.":
+  en: "{agent} is not installed on this computer. The choice is kept, and the lead goes on with {current}."
+  zh-TW: "這台沒有安裝 {agent}。會保留這個選擇，組長繼續使用 {current}。"
+  zh-CN: "这台没有安装 {agent}。会保留这个选择，组长继续使用 {current}。"
+  ja: "このコンピューターには {agent} がインストールされていません。選択は保持され、リーダーは {current} を使い続けます。"
+"{agent} does not offer {model} on this computer and uses its default model.":
+  en: "{agent} does not offer {model} on this computer and uses its default model."
+  zh-TW: "這台的 {agent} 沒有提供 {model}，會使用它的預設模型。"
+  zh-CN: "这台的 {agent} 没有提供 {model}，会使用它的默认模型。"
+  ja: "このコンピューターの {agent} には {model} がないため、既定のモデルを使います。"
+"Used for the next new conversation. Now in use: {current}. Change it beside Send.":
+  en: "Used for the next new conversation. Now in use: {current}. Change it beside Send."
+  zh-TW: "下次開新對話時使用。目前使用：{current}，可在傳送按鈕旁更改。"
+  zh-CN: "下次开新对话时使用。当前使用：{current}，可在发送按钮旁更改。"
+  ja: "次の新しい会話から使います。現在: {current}。送信ボタンの横で変更できます。"
+"Line {line} may hold a key or a password: {text}":
+  en: "Line {line} may hold a key or a password: {text}"
+  zh-TW: "第 {line} 行可能含有金鑰或密碼：{text}"
+  zh-CN: "第 {line} 行可能含有密钥或密码：{text}"
+  ja: "{line} 行目にキーやパスワードが含まれている可能性があります: {text}"
+"Line {line} has an address with a password: {text}":
+  en: "Line {line} has an address with a password: {text}"
+  zh-TW: "第 {line} 行的網址含有密碼：{text}"
+  zh-CN: "第 {line} 行的网址含有密码：{text}"
+  ja: "{line} 行目のアドレスにパスワードが含まれています: {text}"
+"Line {line} names a folder of this computer: {text}":
+  en: "Line {line} names a folder of this computer: {text}"
+  zh-TW: "第 {line} 行含有這台電腦的路徑：{text}"
+  zh-CN: "第 {line} 行含有这台电脑的路径：{text}"
+  ja: "{line} 行目にこのコンピューターのフォルダーがあります: {text}"
+"Text To Upload":
+  en: "Text To Upload"
+  zh-TW: "要上傳的文字"
+  zh-CN: "要上传的文字"
+  ja: "アップロードするテキスト"
+"Your server and its backups can read this text.":
+  en: "Your server and its backups can read this text."
+  zh-TW: "你的伺服器和它的備份讀得到這些文字。"
+  zh-CN: "你的服务器和它的备份读得到这些文字。"
+  ja: "サーバーとそのバックアップはこのテキストを読めます。"
+"The text changed. Check it before you go on.":
+  en: "The text changed. Check it before you go on."
+  zh-TW: "文字已變更，請先檢查再繼續。"
+  zh-CN: "文字已更改，请先检查再继续。"
+  ja: "テキストが変更されました。続ける前に確認してください。"
+"Check The Text":
+  en: "Check The Text"
+  zh-TW: "檢查文字"
+  zh-CN: "检查文字"
+  ja: "テキストを確認"
+"These instructions were only a note on this computer so far. Uploading them also gives them to the Agent.":
+  en: "These instructions were only a note on this computer so far. Uploading them also gives them to the Agent."
+  zh-TW: "這些指令以前只是這台電腦上的備註。上傳後也會交給 Agent。"
+  zh-CN: "这些指令以前只是这台电脑上的备注。上传后也会交给 Agent。"
+  ja: "この指示はこれまでこのコンピューターのメモでした。アップロードすると Agent にも渡されます。"
+"Upload These Instructions":
+  en: "Upload These Instructions"
+  zh-TW: "上傳這些指令"
+  zh-CN: "上传这些指令"
+  ja: "この指示をアップロード"
+"The settings changed in the meantime. Review them again.":
+  en: "The settings changed in the meantime. Review them again."
+  zh-TW: "設定在這段期間已變更，請重新檢查。"
+  zh-CN: "设置在这段期间已更改，请重新检查。"
+  ja: "その間に設定が変更されました。もう一度確認してください。"
+"The settings on this computer changed. Review them again.":
+  en: "The settings on this computer changed. Review them again."
+  zh-TW: "這台電腦的設定已變更，請重新檢查。"
+  zh-CN: "这台电脑的设置已更改，请重新检查。"
+  ja: "このコンピューターの設定が変更されました。もう一度確認してください。"
+"The settings changed. Review them again.":
+  en: "The settings changed. Review them again."
+  zh-TW: "設定已變更，請重新檢查。"
+  zh-CN: "设置已更改，请重新检查。"
+  ja: "設定が変更されました。もう一度確認してください。"
+"Finish the current account operation first.":
+  en: "Finish the current account operation first."
+  zh-TW: "請先等目前的帳號操作完成。"
+  zh-CN: "请先等当前的账号操作完成。"
+  ja: "先に現在のアカウント操作を完了してください。"
+"The shared lead settings have something this version does not know. Update Alera on this computer.":
+  en: "The shared lead settings have something this version does not know. Update Alera on this computer."
+  zh-TW: "伺服器上的組長設定含有這個版本不認得的內容，請更新這台電腦的 Alera。"
+  zh-CN: "服务器上的组长设置含有这个版本不认得的内容，请更新这台电脑的 Alera。"
+  ja: "サーバーのリーダー設定に、このバージョンが認識できない内容があります。このコンピューターの Alera を更新してください。"
+"Lead Instructions":
+  en: "Lead Instructions"
+  zh-TW: "預設指令"
+  zh-CN: "默认指令"
+  ja: "指示"
