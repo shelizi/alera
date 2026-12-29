@@ -145,6 +145,7 @@ struct State {
     words: String,
     tool: Option<String>,
     waiting: VecDeque<joining::Waiting>,
+    held: VecDeque<joining::HeldPrompt>,
     turn_started: Option<tokio::time::Instant>,
     /// Until when the Agent may still say what the user could write next.
     suggests_until: Option<tokio::time::Instant>,
@@ -200,6 +201,7 @@ impl State {
             words: String::new(),
             tool: None,
             waiting: VecDeque::new(),
+            held: VecDeque::new(),
             suggests_until: None,
             turn_started: None,
             error: None,
@@ -1093,6 +1095,34 @@ impl ManagementAgent {
         }
         let run = self.exact(generation)?;
         let mut s = state(&run.shared);
+        let wire_text = about_project::words(&text, project.as_ref());
+        let busy = matches!(s.phase, Phase::Queued | Phase::Running | Phase::Cancelling)
+            || (s.phase == Phase::Ready && (s.config_change_pending || !s.held.is_empty()));
+        if busy {
+            if s.held.len() >= joining::MAX_HELD {
+                return Err(ManagerError::Queue);
+            }
+            let turn = uuid::Uuid::new_v4().to_string();
+            let reason = s
+                .takes_none()
+                .unwrap_or("Waits until the current turn finishes.");
+            s.held.push_back(joining::HeldPrompt::new(
+                turn.clone(),
+                text,
+                wire_text,
+                origin,
+                room_message,
+                attached,
+                project.as_ref(),
+            ));
+            return Ok(json!({
+                "accepted": true,
+                "queued": true,
+                "turnId": turn,
+                "waitingId": turn,
+                "reason": reason,
+            }));
+        }
         if s.phase != Phase::Ready || s.config_change_pending {
             return Err(ManagerError::State);
         }
@@ -1100,7 +1130,7 @@ impl ManagementAgent {
         run.commands
             .try_send(Command::Prompt {
                 turn: turn.clone(),
-                text: about_project::words(&text, project.as_ref()),
+                text: wire_text,
                 attached: attached.clone(),
             })
             .map_err(|_| ManagerError::Queue)?;
@@ -1775,6 +1805,54 @@ async fn apply_reported_management_title(
     }
 }
 
+async fn send_prompt_now<R: AsyncRead + Unpin, W: AsyncWrite + Unpin>(
+    shared: &Shared,
+    session: &mut AcpSession<R, W>,
+    persistence: Option<&SessionPersistence>,
+    turn: &str,
+    text: &str,
+    attached: &[attachments::Attachment],
+) -> Result<(), AcpError> {
+    if state(shared).turn.as_deref() != Some(turn) {
+        return Ok(());
+    }
+    // Small local files, read once per message.
+    let introduced = persistence.and_then(|p| handoff::introduce(&p.folder, &p.id, text));
+    let sent = introduced.as_deref().unwrap_or(text);
+    let extra = attachments::blocks(attached, session.capabilities.images).await;
+    timeout(WRITE_TIMEOUT, session.start_prompt_with(sent, extra))
+        .await
+        .map_err(|_| AcpError::Timeout)??;
+    if let (Some(p), true) = (persistence, introduced.is_some()) {
+        handoff::introduced(&p.folder, &p.id);
+    }
+    let mut s = state(shared);
+    if s.phase == Phase::Queued {
+        s.phase = Phase::Running;
+    }
+    Ok(())
+}
+
+async fn dispatch_next_held<R: AsyncRead + Unpin, W: AsyncWrite + Unpin>(
+    shared: &Shared,
+    session: &mut AcpSession<R, W>,
+    persistence: Option<&SessionPersistence>,
+) -> Result<(), AcpError> {
+    let next = state(shared).take_next_held();
+    if let Some(next) = next {
+        send_prompt_now(
+            shared,
+            session,
+            persistence,
+            &next.turn,
+            &next.wire_text,
+            &next.attached,
+        )
+        .await?;
+    }
+    Ok(())
+}
+
 async fn drive<R: AsyncRead + Unpin, W: AsyncWrite + Unpin>(
     shared: &Shared,
     session: &mut AcpSession<R, W>,
@@ -1785,6 +1863,7 @@ async fn drive<R: AsyncRead + Unpin, W: AsyncWrite + Unpin>(
         .then(|| tokio::time::Instant::now() + CANCEL_TIMEOUT);
     let ledger = session.ledger();
     keeping::begin(shared, session).await?;
+    dispatch_next_held(shared, session, persistence).await?;
     let mut checkpoint = tokio::time::interval(CHECKPOINT_INTERVAL);
     checkpoint.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
     loop {
@@ -1823,31 +1902,24 @@ async fn drive<R: AsyncRead + Unpin, W: AsyncWrite + Unpin>(
                         if confirmed {
                             if let Some(p)=persistence {lifecycle::remember_choice(p,&config_id,&value).await;}
                         }
-                        let mut s=state(shared);
-                        if s.phase==Phase::Stopping {continue}
-                        s.last_activity=tokio::time::Instant::now();
-                        s.config_options=session.config_options().to_vec();
-                        if let Some(p)=persistence.filter(|_| !s.signed_out) {known_options::remember(p,s.provider,s.config_options.clone(),false);}
-                        s.config_change_pending=false;
-                        s.config_change_error=if confirmed {None}else{Some("Agent did not confirm the configuration change.".into())};
-                        for update in updates {
-                            if !acp::is_management_config_update(&update) {
-                                if let Some(event)=s.digest(update,false) {s.push(event);}
+                        {
+                            let mut s=state(shared);
+                            if s.phase==Phase::Stopping {continue}
+                            s.last_activity=tokio::time::Instant::now();
+                            s.config_options=session.config_options().to_vec();
+                            if let Some(p)=persistence.filter(|_| !s.signed_out) {known_options::remember(p,s.provider,s.config_options.clone(),false);}
+                            s.config_change_pending=false;
+                            s.config_change_error=if confirmed {None}else{Some("Agent did not confirm the configuration change.".into())};
+                            for update in updates {
+                                if !acp::is_management_config_update(&update) {
+                                    if let Some(event)=s.digest(update,false) {s.push(event);}
+                                }
                             }
                         }
+                        dispatch_next_held(shared, session, persistence).await?;
                     }
                     Command::Prompt{turn,text,attached}=>{
-                        if state(shared).turn.as_deref()!=Some(turn.as_str()){continue}
-                        // Small local files, read once per message.
-                        let introduced=persistence.and_then(|p|handoff::introduce(&p.folder,&p.id,&text));
-                        let sent=introduced.as_deref().unwrap_or(&text);
-                        let extra=attachments::blocks(&attached,session.capabilities.images).await;
-                        timeout(WRITE_TIMEOUT,session.start_prompt_with(sent,extra)).await.map_err(|_|AcpError::Timeout)??;
-                        if let (Some(p),true)=(persistence,introduced.is_some()){
-                            handoff::introduced(&p.folder,&p.id);
-                        }
-                        let mut s=state(shared);
-                        if s.phase==Phase::Queued{s.phase=Phase::Running;}
+                        send_prompt_now(shared, session, persistence, &turn, &text, &attached).await?;
                     }
                     Command::Join{text,attached}=>{
                         let extra=attachments::blocks(&attached,session.capabilities.images).await;
@@ -1957,7 +2029,8 @@ async fn drive<R: AsyncRead + Unpin, W: AsyncWrite + Unpin>(
                         s.suggest(guess);
                         s.next_turn();
                         }
-                        let asks=ended && session.suggests() && state(shared).suggests_nothing();
+                        dispatch_next_held(shared, session, persistence).await?;
+                        let asks=ended && session.suggests() && state(shared).suggests_nothing() && state(shared).phase == Phase::Ready;
                         if asks {
                             state(shared).suggests_until=Some(tokio::time::Instant::now()+updates::SUGGESTION_WAIT);
                         }
@@ -1965,6 +2038,7 @@ async fn drive<R: AsyncRead + Unpin, W: AsyncWrite + Unpin>(
                     }
                     AcpEvent::PromptRejected{code}=>{
                         cancelling_until=None;
+                        {
                         let mut s=state(shared);
                         let turn=s.turn.clone();
                         s.actions.invalidate_pending();
@@ -1972,6 +2046,8 @@ async fn drive<R: AsyncRead + Unpin, W: AsyncWrite + Unpin>(
                         s.push(json!({"kind":"promptRejected","turnId":turn,"code":code}));
                         s.finish_turn();
                         s.next_turn();
+                        }
+                        dispatch_next_held(shared, session, persistence).await?;
                     }
                 }
             }
@@ -2645,11 +2721,21 @@ mod tests {
             assert!(s.status()["turnElapsedMs"].is_null());
             s.turn = turn;
         }
+        let queued = manager.prompt(&generation, "duplicate".into()).unwrap();
+        assert_eq!(queued["accepted"], true);
+        assert_eq!(queued["queued"], true);
+        assert!(queued["reason"].is_string());
         assert_eq!(
-            manager.prompt(&generation, "duplicate".into()),
-            Err(ManagerError::State)
+            state(&manager.exact(&generation).unwrap().shared).unread()[0]["text"],
+            "duplicate"
         );
+        assert!(!state(&manager.exact(&generation).unwrap().shared).reclaimable());
         assert!(matches!(rx.recv().await.unwrap(), Command::Prompt { .. }));
+        assert!(rx.try_recv().is_err());
+        assert!(matches!(
+            manager.tell_from_room(&generation, "room".into(), vec![], false, "m1"),
+            Err(ManagerError::State)
+        ));
         manager.cancel(&generation, turn).unwrap();
         manager.cancel(&generation, turn).unwrap();
         assert!(matches!(rx.recv().await.unwrap(), Command::Cancel { .. }));

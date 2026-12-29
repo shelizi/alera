@@ -33,6 +33,7 @@ pub(crate) fn mobile_fields(method: &str) -> Option<(&'static [&'static str], bo
         ),
         "deleteBotSchedule" | "runBotSchedule" => (&["id"], false, false),
         "rooms" => (&["have"], false, false),
+        "roomNotices" => (&["after", "only"], false, false),
         "roomBoard" => (&["projectId"], false, false),
         "acceptAssignment" => (&["assignmentId", "evidence"], false, false),
         "stopAssignment" | "askLeadToCheck" => (&["assignmentId"], false, false),
@@ -72,6 +73,7 @@ pub(crate) fn mobile_fields(method: &str) -> Option<(&'static [&'static str], bo
             false,
             false,
         ),
+        "dismissRoomQuestion" => (&["messageId", "questionId", "text"], false, false),
         "answerRoomQuestion" => (&["messageId", "questionId", "choices", "own"], false, false),
         "startRoomWorker" => (
             &["messageId", "projectId", "workspaceId", "profileId", "text", "attachments", "model", "effort"],
@@ -87,7 +89,8 @@ pub(crate) fn mobile_fields(method: &str) -> Option<(&'static [&'static str], bo
         "markRoomRead" => (&["projectId", "sequence"], false, false),
         "setRoomLiveReplies" => (&["live"], false, false),
         "setRoomUndo" => (&["enabled"], false, false),
-        "setBotWakesADay" => (&["limit"], false, false),
+        "setBotWakesADay" | "setBotWorkerLimit" => (&["limit"], false, false),
+        "setRoomReminder" => (&["minutes"], false, false),
         "setRoomKeepWarm" => (&["enabled", "idleHours", "silentMinutes", "agents"], false, false),
         "setRoomLead" => (&["projectId", "botId"], false, false),
         "ensureRoomLead" => (&["name", "instructions", "recheck"], false, false),
@@ -241,17 +244,17 @@ fn permitted(mode: ManagementMobileAccess, method: &str) -> bool {
     match method {
         "access" => true,
         "sessions" | "sessionStatus" | "sessionHistory" | "actionReceipts" | "attention"
-        | "bots" | "rooms" | "roomMessages" | "roomRelations" | "roomBoard" | "roomAgents" | "roomCommands" | "roomChangeDiff" | "roomReview" | "searchRoomMessages" | "toolDetail" | "attachmentContent"
+        | "bots" | "rooms" | "roomNotices" | "roomMessages" | "roomRelations" | "roomBoard" | "roomAgents" | "roomCommands" | "roomChangeDiff" | "roomReview" | "searchRoomMessages" | "toolDetail" | "attachmentContent"
         | "events" => mode != Disabled,
         "permission" | "actionDecision" => mode == Review,
         "createSession" | "updateSession" | "startSession" | "prompt" | "cancel" | "stopRoomAnswer" | "stop"
         | "flushHistory" | "setConfigOption" | "saveBots" | "createBotSession"
         | "saveBotSchedule" | "deleteBotSchedule" | "runBotSchedule" | "switchAgent"
         | "rewindSession" | "forkBotSession" | "uploadAttachment" | "postRoomMessage"
-        | "answerRoomQuestion" | "pinRoomMessage" | "acceptAssignment" | "stopAssignment"
+        | "answerRoomQuestion" | "dismissRoomQuestion" | "pinRoomMessage" | "acceptAssignment" | "stopAssignment"
         | "followRoomAgent" | "unfollowRoomAgent" | "askLeadToCheck"
         | "startRoomWorker" | "roomAgentModels" | "sendRoomMessageNow" | "cancelRoomMessage" | "retryRoomMessage"
-        | "markRoomRead" | "setRoomLiveReplies" | "setRoomUndo" | "setBotWakesADay" | "setRoomKeepWarm" | "recallRoomMessage" | "setRoomLead" | "ensureRoomLead" | "saveRoomLead" | "roomLeadOptions"
+        | "markRoomRead" | "setRoomLiveReplies" | "setRoomUndo" | "setBotWakesADay" | "setBotWorkerLimit" | "setRoomReminder" | "setRoomKeepWarm" | "recallRoomMessage" | "setRoomLead" | "ensureRoomLead" | "saveRoomLead" | "roomLeadOptions"
         | "setRoomLeadOption" => matches!(mode, Control | Review),
         _ => false,
     }
@@ -429,6 +432,9 @@ impl ServerActor {
                 "providers":providers}),
             );
         }
+        if method == "roomNotices" {
+            return self.room_notices_for(client_id, payload).await;
+        }
         if method == "createSession"
             && payload["mcpEnabled"] == true
             && !stored.preferences.mcp_enabled
@@ -476,8 +482,16 @@ impl ServerActor {
                 if let Some(lead) = result["room"]["lead"].as_object_mut() {
                     lead.remove("approval");
                 }
-                for pin in result["room"]["pins"].as_array_mut().into_iter().flatten() {
-                    super::room_attachments::hide_message_paths(pin);
+                for list in ["pins", "questions"] {
+                    let shown = result["room"][list].as_array_mut();
+                    for message in shown.into_iter().flatten() {
+                        super::room_attachments::hide_message_paths(message);
+                    }
+                }
+                // What is asked for can name a command or a file.
+                let waiting = result["room"]["waiting"].as_array_mut();
+                for row in waiting.into_iter().flatten() {
+                    row["title"] = Value::Null;
                 }
                 // Accounts are synchronized at the computer.
                 if let Some(room) = result["room"].as_object_mut() {

@@ -2,6 +2,7 @@
 //! an own answer. The app adds it, so an Agent does not have to offer it.
 use super::rooms_close_question::asks_to_close;
 use super::rooms_question_view::choice_mark;
+use super::rooms_waiting::spot;
 use super::*;
 use alera_gpui_desktop::management_rooms::{RoomMessage, RoomQuestions};
 use std::collections::BTreeSet;
@@ -36,7 +37,7 @@ pub(super) fn all_answered(chosen: &[BTreeSet<usize>], own: &[Option<String>]) -
 
 impl NativeManagementPanel {
     /// The Host only knows the choices of its own questions.
-    fn takes_own_answer(&self, asked: &RoomQuestions, at: usize) -> bool {
+    pub(super) fn takes_own_answer(&self, asked: &RoomQuestions, at: usize) -> bool {
         let item = asked.items.get(at);
         self.room_can("ownAnswers") && item.is_some_and(|item| !asks_to_close(&item.question))
     }
@@ -75,7 +76,7 @@ impl NativeManagementPanel {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let asked = self.rooms.page_with(message).message(message);
+        let asked = self.asked_message(message);
         let Some(asked) = asked.and_then(|message| message.question.as_ref()) else {
             return;
         };
@@ -113,6 +114,7 @@ impl NativeManagementPanel {
         asked: &RoomQuestions,
         at: usize,
         own: Option<&Option<String>>,
+        listed: bool,
         cx: &mut Context<Self>,
     ) -> Option<gpui::Div> {
         let text = own.and_then(Option::as_ref);
@@ -121,6 +123,8 @@ impl NativeManagementPanel {
         }
         let id = message.id.clone();
         let muted = || div().text_xs().text_color(rgb(MUTED));
+        let place = if listed { "list" } else { "chat" };
+        let mark = spot(format!("{place}:other:{id}:{at}"));
         let sent = text.filter(|_| !asked.open).cloned();
         let row = div()
             .id(gpui::SharedString::from(format!("room-other-{id}-{at}")))
@@ -130,6 +134,8 @@ impl NativeManagementPanel {
             .px_2()
             .py_1()
             .rounded_md()
+            .relative()
+            .children(mark)
             .when(text.is_some(), |row| row.bg(rgb(ELEVATED)))
             .child(choice_mark(text.is_some(), asked.items[at].multiple))
             .child(
@@ -146,8 +152,30 @@ impl NativeManagementPanel {
                         panel.choose_own_answer(&id, at, window, cx)
                     }))
             });
-        let field = self.rooms.own_answers.get(&(message.id.clone(), at));
-        let field = field.filter(|_| asked.open).zip(text).map(|(own, text)| {
+        let field = text.filter(|_| asked.open);
+        let field = field.and_then(|text| self.own_field(&message.id, at, text, listed));
+        Some(div().flex().flex_col().gap_1().child(row).children(field))
+    }
+
+    /// Where the answer is written. While the card is open in the list of what
+    /// waits, only that one has the field, because it cannot be in two places.
+    pub(super) fn own_field(
+        &self,
+        message: &str,
+        at: usize,
+        text: &str,
+        listed: bool,
+    ) -> Option<gpui::Div> {
+        let own = self.rooms.own_answers.get(&(message.to_owned(), at))?;
+        let muted = || div().text_xs().text_color(rgb(MUTED));
+        // Below a choice it stands under its words.
+        let asked = self.asked_message(message).and_then(|one| one.question.as_ref());
+        let indent = px(if asked.is_some_and(RoomQuestions::is_confirmation) { 0. } else { 30. });
+        let elsewhere = !listed && self.listed_card() == Some(message);
+        if elsewhere {
+            return Some(div().pl(indent).pr_2().child(text.to_owned()));
+        }
+        Some({
             // Always one line, so the card keeps its height while one writes.
             let hint = match (text.is_empty(), fits(text)) {
                 (true, _) => self.t("Write your answer to go on."),
@@ -155,14 +183,13 @@ impl NativeManagementPanel {
                 _ => String::new(),
             };
             div()
-                .pl(px(30.))
+                .pl(indent)
                 .pr_2()
                 .flex()
                 .flex_col()
                 .gap_1()
                 .child(own.field.clone())
                 .child(muted().h(px(16.)).text_color(rgb(AGENT_WAITING)).child(hint))
-        });
-        Some(div().flex().flex_col().gap_1().child(row).children(field))
+        })
     }
 }

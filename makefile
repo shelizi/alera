@@ -14,9 +14,13 @@ PERF_SCENARIO ?= idle
 PERF_DURATION_SECONDS ?= 30
 PERF_APP_PID ?=
 PERF_APP_PID_ARG = $(if $(PERF_APP_PID),--app-pid "$(PERF_APP_PID)",)
+# test-changed: the branch to compare with, 1 to only list, tests at a time.
+BASE ?= main
+LIST ?= 0
+JOBS ?= 4
 ALERA_DEBUG_TOOL = tool/debug/alera_debug.dart
 
-.PHONY: help init-submodules init-reference-submodules update-submodules frb-generate rust-test cli-build cli-help runtime-dev-build host-debug app-debug app-profile app-debug-bundled-cli app-debug-runtime-dev debug-processes host-stop perf-linux perf-macos-resources
+.PHONY: help init-submodules init-reference-submodules update-submodules frb-generate rust-test test-changed cli-build cli-help runtime-dev-build host-debug app-debug app-profile app-debug-bundled-cli app-debug-runtime-dev debug-processes host-stop perf-linux perf-macos-resources
 
 # List available make targets.
 help:
@@ -62,6 +66,10 @@ frb-generate:
 # clippy/test would only cover `alera_native` and skip the `alera-cli` member.
 rust-test:
 	$(DART) $(ALERA_DEBUG_TOOL) rust-test --cargo "$(CARGO)"
+
+# Run only the tests that belong to the changes since BASE. LIST=1 only lists.
+test-changed:
+	$(DART) $(ALERA_DEBUG_TOOL) test-changed --cargo "$(CARGO)" --flutter "$(FLUTTER)" --dart "$(DART)" --base "$(BASE)" --list "$(LIST)" --jobs "$(JOBS)"
 
 # Build the Rust alera CLI sidecar (cargo) used by desktop app launches.
 cli-build:

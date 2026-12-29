@@ -26,6 +26,8 @@ use std::time::Duration;
 /// Marks a Terminal write as one from a room instead of a chat.
 pub(super) const ROOM_GENERATION: &str = "room";
 const WATCH_EVERY: Duration = Duration::from_secs(1);
+/// While nothing else goes on, only an approval can still expire.
+const WATCH_WAITING_EVERY: Duration = Duration::from_secs(20);
 const LOOK_AGAIN_AFTER: Duration = Duration::from_secs(30);
 const THREAD: usize = 6;
 const NEEDS_YOU: &str = "The Bot waits for your answer in its chat.";
@@ -72,11 +74,16 @@ pub(super) struct RoomCourier {
     pub(super) warm: super::keep_warm::KeepWarm,
     pub(super) lead: super::room_lead_presence::LeadPresence,
     pub(super) settings_news: super::lead_settings_requests::LeadSettingsNews,
+    /// What a test says is free.
+    #[cfg(test)]
+    pub(super) memory: Option<super::bot_worker_limit::Memory>,
     pub(super) live: super::room_live_replies::LiveReplies,
     pub(super) begun: super::attachment_content::Begun,
     pub(super) updates: super::room_updates::RoomUpdates,
     pub(super) files: super::named_file_looks::FileLooks,
     pub(super) work: super::work_places::WorkPlaces,
+    /// The Bots that waited for an approval at the last look.
+    pub(super) waiting: Vec<serde_json::Value>,
     pub(super) models: super::agent_models::AgentModels,
     timer: Option<tokio::task::JoinHandle<()>>,
 }
@@ -122,6 +129,8 @@ impl ServerActor {
         self.show_lead_changes().await;
         self.look_for_suggestion();
         self.rooms.keeps_host = watch.is_some();
+        let waits = self.show_waiting_bots().await;
+        let watch = watch.or(waits.then_some(WATCH_WAITING_EVERY));
         self.rooms.next_look = watch;
         self.schedule_shutdown_if_idle();
         if let Some(timer) = self.rooms.timer.take() {
@@ -232,13 +241,24 @@ impl ServerActor {
                     // The write is confirmed on its own, unless the Terminal
                     // closed before that.
                     if self.live_room_worker(&target.id).await?.is_none() {
-                        self.settle_room_message(
-                            &message,
-                            RoomDelivery::Sending,
-                            RoomDelivery::Uncertain,
-                            "The Terminal closed while it was sent.",
-                        )
-                        .await?;
+                        if let Some(item) = store.bot_assignment(&target.id).await? {
+                            self.fail_room_worker_message(
+                                &message,
+                                &item,
+                                RoomDelivery::Sending,
+                                RoomDelivery::Uncertain,
+                                "The Terminal closed while it was sent.",
+                            )
+                            .await?;
+                        } else {
+                            self.settle_room_message(
+                                &message,
+                                RoomDelivery::Sending,
+                                RoomDelivery::Uncertain,
+                                "The Terminal closed while it was sent.",
+                            )
+                            .await?;
+                        }
                     }
                 }
                 _ => {}
@@ -531,8 +551,11 @@ impl ServerActor {
             }
             _ => {
                 let live = self.management_agent.named_status(&chat);
-                if !recall && live.as_ref().is_some_and(waits_for_user) {
-                    self.explain_room_message(message, NEEDS_YOU).await?;
+                if !recall
+                    && (live.as_ref().is_some_and(waits_for_user)
+                        || live.as_ref().is_some_and(|live| live["phase"] != "ready"))
+                {
+                    self.explain_wait(message, &bot.id).await?;
                 }
             }
         }
@@ -569,6 +592,11 @@ impl ServerActor {
             true => Default::default(),
             false => self.outline_for(reader, chat, &thread).await?,
         };
+        let asked = match command {
+            true => Default::default(),
+            false => self.question_note(reader).await?,
+        };
+        let outline = outline + &asked.text;
         let text = if command {
             message.text.clone()
         } else {
@@ -588,7 +616,11 @@ impl ServerActor {
         let sent = self
             .management_agent
             .tell_from_room(generation, text, files, command, &message.id);
-        let problem = sent.as_ref().err().map(ToString::to_string);
+        let problem = sent.as_ref().err().map(|error| {
+            self.management_agent
+                .takes_none(chat)
+                .map_or_else(|| error.to_string(), str::to_owned)
+        });
         // A refused message was never sent, so the next look tries again.
         let next = if sent.is_ok() { Answering } else { Queued };
         store
@@ -596,6 +628,9 @@ impl ServerActor {
             .await?;
         if sent.is_ok() && !command {
             store.mark_room_outline(chat, until).await?;
+            store
+                .mark_question_ends_told(&asked.told, Utc::now())
+                .await?;
         }
         self.notice_room(message.project_id.as_deref());
         Ok(())
@@ -716,6 +751,7 @@ impl ServerActor {
         message: &RoomMessage,
         assignment: &str,
     ) -> Result<()> {
+        use super::background_agent_opening::is_temporary_bring_back_error;
         use RoomDelivery::{Failed, Queued, Sending};
         let store = self.runtime_store.clone();
         let Some(item) = store.bot_assignment(assignment).await? else {
@@ -724,15 +760,20 @@ impl ServerActor {
                 .await;
         };
         let session = item.session_id.clone().unwrap_or_default();
-        let item = match self.bring_back_worker(item).await {
+        let item = match self.bring_back_worker(item.clone()).await {
             Ok(item) => item,
             Err(_) if self.agent_presence.asks_the_user(&session) => {
                 return self.explain_room_message(message, ASKING_WORKER).await;
             }
+            Err(error) if is_temporary_bring_back_error(&error) => {
+                return self
+                    .explain_room_message(message, &error.to_string())
+                    .await;
+            }
             Err(error) => {
                 let error = error.to_string();
                 return self
-                    .settle_room_message(message, Queued, Failed, &error)
+                    .fail_room_worker_message(message, &item, Queued, Failed, &error)
                     .await;
             }
         };
@@ -747,7 +788,7 @@ impl ServerActor {
             Err(error) => {
                 let error = error.to_string();
                 return self
-                    .settle_room_message(message, Queued, Failed, &error)
+                    .fail_room_worker_message(message, &item, Queued, Failed, &error)
                     .await;
             }
         };
@@ -761,11 +802,18 @@ impl ServerActor {
         if self.may_be_a_plain_shell(session) {
             return self.explain_room_message(message, UNHEARD_WORKER).await;
         }
-        // Not every Agent reports that it was stopped.
-        if item.state == BotAssignmentState::Stopped {
+        // Not every Agent reports that it was stopped. Only bypass the idle
+        // gate once an Agent has reported and is not waiting on the user,
+        // a phone draft, or another write.
+        if item.state == BotAssignmentState::Stopped
+            && self.agent_presence.get(session).is_some()
+            && !self.agent_presence.asks_the_user(session)
+            && !self.phone_is_writing(session)
+            && !self.is_being_typed_into(session)
+        {
             let since = (Utc::now() - item.updated_at).to_std().unwrap_or_default();
             if since < AFTER_INTERRUPT {
-                return Ok(());
+                return self.explain_room_message(message, INTERRUPTED_WORKER).await;
             }
             if store
                 .move_room_message(&message.id, Queued, Sending, None)
@@ -812,7 +860,10 @@ impl ServerActor {
             !live.moved_workspace_fence.is_empty() || live.portable_prepare.is_some()
         });
         if presence.is_none() {
-            UNHEARD_WORKER
+            self.sessions.get(session)
+                .filter(|live| live.unreported_agent().is_some())
+                .and_then(|live| live.first_message_provider().err())
+                .unwrap_or(UNHEARD_WORKER)
         } else if moving {
             MOVING_WORKER
         } else if self.phone_is_writing(session) {
@@ -871,6 +922,25 @@ impl ServerActor {
             .await?
         {
             self.notice_room(message.project_id.as_deref());
+        }
+        Ok(())
+    }
+
+    async fn fail_room_worker_message(
+        &self,
+        message: &RoomMessage,
+        item: &BotAssignment,
+        from: RoomDelivery,
+        to: RoomDelivery,
+        problem: &str,
+    ) -> Result<()> {
+        if self
+            .runtime_store
+            .settle_unsent_assignment_message(&message.id, from, to, problem, Utc::now())
+            .await?
+        {
+            self.notice_room(message.project_id.as_deref());
+            self.notice_bot_work(&item.bot_id);
         }
         Ok(())
     }

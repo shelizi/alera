@@ -68,16 +68,13 @@ class RoomStatus extends _$RoomStatus {
   }
 }
 
-/// What the pinned group chat counts: new messages, or the workers that wait
+/// What the pinned group chat counts: new messages, or what waits
 /// for the user when those are more.
 @riverpod
 int roomBadge(Ref ref, String runtimeId) {
   final room = ref.watch(roomStatusProvider(runtimeId));
   if (room == null) return 0;
-  return max(
-    room.unread,
-    room.people.workers.where((worker) => worker.state == .needsInput).length,
-  );
+  return max(room.unread, room.waitsForUser);
 }
 
 /// Tells the user about workers that ended without a report while they look

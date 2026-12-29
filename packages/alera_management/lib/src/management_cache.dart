@@ -123,4 +123,12 @@ extension ManagementCacheRequests on ManagementAgentClient {
   /// How often a Bot may be told about its Agents in one day.
   Future<void> setBotWakesADay(int limit) =>
       request('setBotWakesADay', {'limit': limit});
+
+  /// How long a report waits for the lead before it is reminded.
+  Future<void> setRoomReminder(int minutes) =>
+      request('setRoomReminder', {'minutes': minutes});
+
+  /// How many Agents a Bot may have at work at once. Null is no limit.
+  Future<void> setBotWorkerLimit(int? limit) =>
+      request('setBotWorkerLimit', {'limit': limit});
 }

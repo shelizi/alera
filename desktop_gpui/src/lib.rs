@@ -128,6 +128,7 @@ pub mod management_room_notices;
 pub mod management_room_search;
 pub mod management_room_reading;
 pub mod management_room_updates;
+pub mod management_room_waiting;
 pub mod management_room_agents;
 pub mod management_rooms;
 pub mod management_bots;

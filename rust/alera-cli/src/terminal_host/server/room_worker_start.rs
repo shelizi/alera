@@ -400,8 +400,20 @@ impl ServerActor {
         if let Err(error) = sent {
             // Nothing was written yet.
             let error = error.to_string();
-            self.settle_room_message(message, RoomDelivery::Sending, RoomDelivery::Failed, &error)
-                .await?;
+            if self
+                .runtime_store
+                .settle_unsent_assignment_message(
+                    &message.id,
+                    RoomDelivery::Sending,
+                    RoomDelivery::Failed,
+                    &error,
+                    Utc::now(),
+                )
+                .await?
+            {
+                self.notice_room(message.project_id.as_deref());
+                self.notice_bot_work(&item.bot_id);
+            }
         }
         Ok(())
     }

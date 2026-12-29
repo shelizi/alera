@@ -153,6 +153,8 @@ async fn files_must_be_there_and_a_phone_names_no_place() {
             "undo",
             "recall",
             "wakesADay",
+            "reminder",
+            "workerLimit",
             "keepWarm",
             "ensureLead",
             "recheckLead",
@@ -162,7 +164,8 @@ async fn files_must_be_there_and_a_phone_names_no_place() {
             "followAgents",
             "ownAnswers",
             "severalBots",
-            "review"
+            "review",
+            "waiting"
         ])
     );
     // A message without files is stored as before.

@@ -1500,6 +1500,12 @@ const managementStrings = <String, List<String>>{
         '简单的问题自己回答，只有简单、很快能完成的事才自己做。项目的工作先列出简短计划，把每一部分派给合适的 Agent，并检查交回来的结果。长时间的任务（包括长时间测试）都交给 Agent。已经打开合适的 Agent 就派给它，不限哪一种；没有合适的才另开新的，没有特别指名时使用 Claude。转达消息时附上用户原话，再加一段简短汇总：要做什么、已做的决定、Agent 需要知道的现状。',
         '簡単な質問には自分で答え、自分で行うのは簡単ですぐ終わる作業だけにします。プロジェクトの作業は短い計画を立て、各部分を適した Agent に渡し、結果を確認します。長いテストを含む時間のかかる作業は Agent に任せます。適した Agent がすでに開いていれば、種類を問わずそれに渡します。なければ新しく開き、指名がなければ Claude を使います。メッセージを伝えるときは、ユーザーの言葉をそのまま載せ、短い要約を添えます: やること、決まったこと、Agent に必要な現状。',
       ],
+  'Answer short questions yourself. Do only quick work yourself and give long work, including tests, to an Agent. For a project, plan briefly, hand each part to a suitable Agent and check the result. Use an open Agent when it fits, otherwise start one, Claude if none is named. When you pass a message on, quote the user and add what to do, what is decided, and what the Agent needs. Before a large task, check alera.list_agent_quotas and skip an Agent that is nearly out.':
+      [
+        '簡單的問題自己回答，只有很快能完成的事才自己做，較長的工作（包括測試）都交給 Agent。專案先簡短計畫，把每一部分派給合適的 Agent 並檢查結果。已經開啟合適的 Agent 就用它，否則另開，沒有指名時用 Claude。轉達時附上使用者原話，並寫要做什麼、已做的決定、Agent 需要知道的現況。派大工作前先用 alera.list_agent_quotas 看額度，快用完的 Agent 不派。',
+        '简单的问题自己回答，只有很快能完成的事才自己做，较长的工作（包括测试）都交给 Agent。项目先简短计划，把每一部分派给合适的 Agent 并检查结果。已经打开合适的 Agent 就用它，否则另开，没有指名时用 Claude。转达时附上用户原话，并写要做什么、已做的决定、Agent 需要知道的现状。派大工作前先用 alera.list_agent_quotas 看额度，快用完的 Agent 不派。',
+        '短い質問には自分で答え、自分で行うのはすぐ終わる作業だけにして、テストを含む長い作業は Agent に任せます。プロジェクトは短い計画を立て、各部分を適した Agent に渡して結果を確認します。適した Agent が開いていればそれを使い、なければ新しく開き、指名がなければ Claude を使います。伝えるときはユーザーの言葉をそのまま載せ、やること、決まったこと、Agent に必要な現状を添えます。大きな作業の前に alera.list_agent_quotas で残量を見て、残りが少ない Agent には渡しません。',
+      ],
   'Recommended': ['推薦', '推荐', 'おすすめ'],
   'Not Fully Tested': ['尚未完整測試', '尚未完整测试', '検証は一部のみ'],
   'Model': ['模型', '模型', 'モデル'],
@@ -2651,4 +2657,64 @@ const managementStrings = <String, List<String>>{
     '还有更多同名文件未列出。',
     '一覧にないファイルがほかにもあります。',
   ],
+  'Waiting for You ({count})': [
+    '待你確認（{count}）',
+    '待你确认（{count}）',
+    '確認待ち（{count}）',
+  ],
+  '{count} Waiting for You': [
+    '{count} 件待你確認',
+    '{count} 件待你确认',
+    '確認待ち {count} 件',
+  ],
+  'Answer': ['回答', '回答', '回答'],
+  'Asks for Approval': ['等你核准', '等你核准', '承認待ち'],
+  'Proposes a Change': ['提出變更，等你核准', '提出更改，等你核准', '変更の提案（承認待ち）'],
+  'Affects: {text}': ['影響：{text}', '影响：{text}', '影響：{text}'],
+  'Agree': ['同意', '同意', '同意する'],
+  'Don\'t': ['不要', '不要', 'しない'],
+  'Type an Answer': ['自己輸入', '自己输入', '自分で入力'],
+  'Not Needed': ['不用處理', '无需处理', '対応不要'],
+  'Back': ['返回', '返回', '戻る'],
+  'Withdrawn: {reason}': ['已註銷：{reason}', '已撤销：{reason}', '取り下げ済み：{reason}'],
+  'Withdrawn by {name}: {reason}': [
+    '{name} 已註銷：{reason}',
+    '{name} 已撤销：{reason}',
+    '{name} が取り下げました：{reason}',
+  ],
+  'Marked as not needed': ['已標為不用處理', '已标为无需处理', '対応不要にしました'],
+  'Asked again in a newer message': ['已改用較新的問題', '已改用较新的问题', '新しい質問に置き換えられました'],
+  'Not needed. Go on without this decision, or end the work.': [
+    '不用處理。請不必等這個決定，繼續做或結束工作。',
+    '无需处理。请不必等这个决定，继续做或结束工作。',
+    '対応不要です。この決定を待たずに続けるか、作業を終えてください。',
+  ],
+  'The question could not be closed. It may be closed already.': [
+    '無法關閉這個問題，可能已經關閉了。',
+    '无法关闭这个问题，可能已经关闭了。',
+    '質問を閉じられませんでした。すでに閉じられている可能性があります。',
+  ],
+  'Remind the Lead of Reports After Minutes': [
+    '幾分鐘後提醒組長檢查回報',
+    '几分钟后提醒组长检查报告',
+    'リーダーに報告の確認を促すまでの分数',
+  ],
+  'When a report still waits for the lead to check, it is reminded, and again after the same time. A lead at work is left alone for 10 more minutes.':
+      [
+        '回報還在等組長檢查時就提醒，仍未處理會每隔同樣時間再提醒。組長正在忙時延後 10 分鐘。',
+        '报告还在等组长检查时就提醒，仍未处理会每隔同样时间再提醒。组长正在忙时延后 10 分钟。',
+        '報告がまだリーダーの確認待ちのとき知らせ、同じ間隔で繰り返します。リーダーが作業中のときは10分延ばします。',
+      ],
+  'Workers at the Same Time': [
+    '同時工作的 Agent 數量',
+    '同时工作的 Agent 数量',
+    '同時に作業する Agent の数',
+  ],
+  'No Limit': ['不限制', '不限制', '制限なし'],
+  'How many Agents the lead may have at work at once, counting only those it started. The same limit counts for each other Bot. When memory is low, it asks you before it starts another one.':
+      [
+        '組長最多可以讓幾個 Agent 同時工作，只計算它自己新開的。其他每個 Bot 也各自適用這個上限。記憶體不足時，它會先問你再開新的。',
+        '组长最多可以让几个 Agent 同时工作，只计算它自己新开的。其他每个 Bot 也各自适用这个上限。内存不足时，它会先问你再开新的。',
+        'リーダーが同時に作業させられる Agent の数です。自分で起動したものだけを数えます。ほかの各 Bot にも同じ上限が適用されます。メモリが少ないときは、新しく起動する前に確認します。',
+      ],
 };

@@ -165,7 +165,7 @@ fn fill_room(room: &Entity<NativeManagementPanel>, page: RoomPage, cx: &mut gpui
 }
 
 /// Where the words were drawn since the last look. None until then.
-fn drawn(words: &str) -> Option<gpui::Point<gpui::Pixels>> {
+pub(super) fn drawn(words: &str) -> Option<gpui::Point<gpui::Pixels>> {
     LINKS.with_borrow(|links| links.get(words).map(|place| place.center()))
 }
 
@@ -179,7 +179,7 @@ fn hover(position: gpui::Point<gpui::Pixels>, window: &mut Window, cx: &mut gpui
 }
 
 /// False when the words are not on the screen yet.
-fn click(words: &str, window: &mut Window, cx: &mut gpui::App) -> bool {
+pub(super) fn click(words: &str, window: &mut Window, cx: &mut gpui::App) -> bool {
     let Some(position) = drawn(words) else {
         return false;
     };

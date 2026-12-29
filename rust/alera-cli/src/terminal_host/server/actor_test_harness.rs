@@ -40,6 +40,7 @@ impl ClientState {
             cloud_device_id: None,
             relay_client_id: None,
             app_version: None,
+            follows_notices: None,
         }
     }
 }
@@ -56,6 +57,7 @@ pub(super) fn mobile_client(handle: ClientHandle, device: &str) -> ClientState {
         cloud_device_id: Some(format!("cloud-{device}")),
         relay_client_id: None,
         app_version: None,
+        follows_notices: None,
     }
 }
 
@@ -71,6 +73,7 @@ pub(super) fn local_client(handle: ClientHandle) -> ClientState {
         cloud_device_id: None,
         relay_client_id: None,
         app_version: None,
+        follows_notices: None,
     }
 }
 
@@ -107,6 +110,7 @@ pub(super) async fn test_actor(
         managed_workspace_jobs: 0,
         mutation_queue: Default::default(),
         agent_quota_cache: None,
+        agent_quota_pace: Default::default(),
         configuration_transfers: Default::default(),
         account_push,
         clients,
@@ -115,7 +119,9 @@ pub(super) async fn test_actor(
         agent_presence: AgentPresenceRegistry::default(),
         mcp_ui: Default::default(),
         management_agent: Default::default(),
-        bot_schedules: Default::default(), bot_wakes: Default::default(), rooms: Default::default(),
+        bot_schedules: Default::default(),
+        bot_wakes: Default::default(),
+        rooms: Default::default(),
         orchestration_waiters: MessageWaiterRegistry::default(),
         orchestration_delivery_in_flight: HashSet::new(),
         orchestration_delivery_backpressured: HashSet::new(),

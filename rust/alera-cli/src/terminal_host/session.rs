@@ -145,6 +145,9 @@ pub struct DurableOutputBatch {
 /// Which Agent a Tab should be drawn as, known before any Hook reports.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(crate) struct SessionAgentIdentity {
+    /// Keep the launch visible until the first hook, even after admission.
+    pub(crate) first_message_start: Option<u64>,
+    pub(crate) first_message_sent: bool,
     /// The Agent this Tab was created to run.
     pub(crate) declared: Option<String>,
     /// The Agent process last observed below this session's shell.
@@ -173,7 +176,7 @@ pub struct Session {
     /// Provider verified against an exact, registered native history source
     /// before THIS PTY was launched. This is a Tab identity, NOT a Hook state.
     pub(crate) verified_history_provider: Option<String>,
-    /// Display-only Agent identity. Never authorizes input, steering or MCP.
+    /// Launch metadata alone never authorizes input or lifecycle control.
     pub(crate) agent_identity: SessionAgentIdentity,
     /// The process of an earlier Host, still running, and not a new one.
     pub(crate) recovered: bool,

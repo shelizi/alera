@@ -215,6 +215,9 @@ mod room_changes_tests;
 mod room_closing;
 #[cfg(test)]
 mod room_closing_tests;
+mod room_notice_feed;
+#[cfg(test)]
+mod room_notice_feed_tests;
 mod room_notices;
 #[cfg(test)]
 mod room_notices_tests;
@@ -230,6 +233,7 @@ mod room_outline;
 mod room_page_tests;
 mod room_prompt;
 mod room_questions;
+mod room_waiting;
 #[cfg(test)]
 mod room_questions_tests;
 mod room_requests;
@@ -276,6 +280,9 @@ mod bot_takeover;
 #[cfg(test)]
 mod bot_takeover_tests;
 mod bot_worker_dispatch;
+mod bot_worker_limit;
+#[cfg(test)]
+mod bot_worker_limit_tests;
 mod bot_worker_tracking;
 mod agent_waiting_prompts;
 mod work_titles;
@@ -293,12 +300,14 @@ mod bot_work_tools;
 #[cfg(test)]
 mod bot_work_tools_tests;
 mod host_problems;
+mod acceptance_check_lookup;
 mod management_lookups;
 #[cfg(test)]
 mod bot_worker_tracking_tests;
 #[cfg(test)]
 mod bot_worker_dispatch_tests;
 mod management_mcp_requests;
+mod management_quota_requests;
 #[cfg(test)]
 mod mcp_cross_project_navigation_tests;
 #[cfg(test)]
@@ -427,6 +436,7 @@ mod wire_fixture_tests_requests_workspace;
 #[cfg(test)]
 mod wire_fixture_tests_stream;
 mod reconnected_agents;
+mod first_agent_message;
 mod resumed_agent_ready;
 mod background_agent_opening;
 mod vibe_title_interrupt;
@@ -484,6 +494,8 @@ struct ClientState {
     relay_client_id: Option<String>,
     /// What a desktop app calls itself, when it says so.
     app_version: Option<String>,
+    /// Set for a phone that wants to hear about notices of the group chat.
+    follows_notices: Option<room_notice_feed::NoticeFollower>,
 }
 
 struct SshBootstrapJobState {
@@ -525,6 +537,9 @@ struct ServerActor {
     managed_workspace_jobs: usize,
     mutation_queue: runtime_mutation_queue::RuntimeMutationQueue,
     agent_quota_cache: Option<(Instant, u64, Value)>,
+    /// Bounded recent readings per quota period used to estimate remaining
+    /// time. This never leaves the Host.
+    agent_quota_pace: crate::agent_quota::QuotaPaceHistory,
     configuration_transfers: configuration_transfers::ConfigurationTransfers,
     account_push: account_push_state::AccountPushState,
     clients: HashMap<u64, ClientState>,
@@ -601,6 +616,7 @@ impl ServerActor {
                         cloud_device_id: None,
                         relay_client_id: None,
                         app_version: None,
+                        follows_notices: None,
                     },
                 );
             }
@@ -622,6 +638,7 @@ impl ServerActor {
             ServerCommand::RoomWorkerInterrupted(id) => {
                 self.handle_room_worker_interrupted(&id).await
             }
+            ServerCommand::RoomNoticesLook => self.tell_notice_followers().await,
             ServerCommand::RoomNotice(notice) => self.handle_room_notice(*notice).await,
             ServerCommand::RoomFilesFound => self.show_found_files(),
             ServerCommand::RoomChangesFound(project) => self.notice_room(Some(&project)),
@@ -857,6 +874,23 @@ impl ServerActor {
                 request_id,
                 environment_signature,
                 partial,
+                result,
+            ),
+            ServerCommand::ManagementQuotasFinished {
+                client_id,
+                request_id,
+                environment_signature,
+                enabled_providers,
+                generation,
+                token,
+                result,
+            } => self.handle_management_quotas_finished(
+                client_id,
+                request_id,
+                environment_signature,
+                enabled_providers,
+                &generation,
+                &token,
                 result,
             ),
             ServerCommand::AgentQuotaClaudeTuiFinished {

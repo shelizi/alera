@@ -245,6 +245,7 @@ async fn two_approvals_cannot_both_take_the_last_slot() {
     let (dir, store) = store().await;
     // A second store has its own connections, like two concurrent requests.
     let other = RuntimeStore::open(dir.path()).await.unwrap();
+    store.set_bot_worker_limit(Some(2)).await.unwrap();
     reach(&store, 1, 1, &[State::Running]).await;
     let (a, b) = tokio::join!(
         store.create_bot_assignment(new(1, 2), start()),
@@ -268,6 +269,37 @@ async fn two_approvals_cannot_both_take_the_last_slot() {
     again.workspace_id = "workspace-1".into();
     store.create_bot_assignment(again, start()).await.unwrap();
     assert_eq!(store.bot_assignments(&id(1)).await.unwrap().len(), 3);
+}
+
+#[tokio::test]
+async fn the_user_chooses_how_many_workers_a_bot_has() {
+    let (_dir, store) = store().await;
+    let mut next = 1;
+    for limit in [None, Some(2), Some(4), Some(6), Some(8)] {
+        // Four without a choice of the user.
+        if let Some(limit) = limit {
+            store.set_bot_worker_limit(Some(limit)).await.unwrap();
+        }
+        let limit = limit.or(BOT_WORKER_LIMIT);
+        assert_eq!(store.bot_worker_limit().await.unwrap(), limit);
+        while i64::from(next) <= limit.unwrap() {
+            store.create_bot_assignment(new(1, next), start()).await.unwrap();
+            next += 1;
+        }
+        let refused = store.create_bot_assignment(new(1, 90), start()).await;
+        assert_eq!(refused.unwrap_err().to_string(), BOT_ASSIGNMENT_LIMIT);
+    }
+    for wrong in [0, 1, 3, 10, -2] {
+        assert!(store.set_bot_worker_limit(Some(wrong)).await.is_err());
+    }
+    store.set_bot_worker_limit(None).await.unwrap();
+    assert_eq!(store.bot_worker_limit().await.unwrap(), None);
+    store.create_bot_assignment(new(1, 90), start()).await.unwrap();
+    // The other rules stay without a limit.
+    let mut same = new(1, 91);
+    same.workspace_id = "workspace-90".into();
+    let shared = store.create_bot_assignment(same, start()).await;
+    assert_eq!(shared.unwrap_err().to_string(), BOT_WORKTREE_BUSY);
 }
 
 #[tokio::test]

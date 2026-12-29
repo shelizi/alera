@@ -6,6 +6,7 @@ use super::{
     bot_assignment_store::find,
     bot_wake_store::{from_column, BotWakeCause},
     store::format_timestamp,
+    unaccepted_work_store::TURN_MASK,
     RuntimeStore,
 };
 use anyhow::{bail, Context, Result};
@@ -72,7 +73,8 @@ impl RuntimeStore {
         if ids.is_empty() {
             return Ok(HashMap::new());
         }
-        let rows: Vec<(String, String, Option<String>)> = sqlx::query_as("SELECT w.assignmentId,w.cause,w.blockedReason FROM botWakes w JOIN botAssignments a ON a.id=w.assignmentId AND a.turnSequence=w.turnSequence WHERE a.state='reported' AND w.state IN ('queued','sending') AND w.cause IN ('reported','unaccepted','checkRequested') AND a.id IN (SELECT value FROM json_each(?)) ORDER BY w.cause='checkRequested'")
+        let rows: Vec<(String, String, Option<String>)> = sqlx::query_as("SELECT w.assignmentId,w.cause,w.blockedReason FROM botWakes w JOIN botAssignments a ON a.id=w.assignmentId AND a.turnSequence=(w.turnSequence & ?1) WHERE a.state='reported' AND w.state IN ('queued','sending') AND w.cause IN ('reported','unaccepted','checkRequested') AND a.id IN (SELECT value FROM json_each(?2)) ORDER BY w.cause='checkRequested'")
+            .bind(TURN_MASK)
             .bind(serde_json::to_string(ids)?)
             .fetch_all(self.pool())
             .await?;

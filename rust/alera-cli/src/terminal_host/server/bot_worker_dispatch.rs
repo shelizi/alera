@@ -10,7 +10,6 @@ use crate::terminal_host::host_error::{HostError, HostResult};
 use alera_core::agent_descriptor::{agent_descriptor, AgentHookStrategy};
 use alera_core::runtime::{
     BotAssignmentEvent, NewBotAssignment, BOT_ASSIGNMENT_LIMIT, BOT_WORKTREE_BUSY, BOT_WORK_PAUSED,
-    MAX_ACTIVE_BOT_ASSIGNMENTS,
 };
 use chrono::Utc;
 use serde_json::{json, Value};
@@ -18,7 +17,7 @@ use std::collections::HashSet;
 
 /// A worker reads the words of the user as they are. "Let an Agent do this"
 /// made one start another Agent instead of doing the work.
-const FOR_YOU: &str = "\n\n[Alera] This task is yours. When the user asks here or later for an Agent or a worker to do something, you are that Agent: do the work yourself in this folder, do not start another Agent because of those words, and report when the work itself is finished.";
+const FOR_YOU: &str = "\n\n[Alera] This task is yours. When the user asks here or later for an Agent or a worker to do something, you are that Agent: do the work yourself in this folder, do not start another Agent because of those words, and report when the work itself is finished. End your final reply with a summary block starting on its own line with ALERA_SUMMARY (outside any code block), at most 1500 characters, covering: what you did and the commit hash if any; test results (state explicitly if tests were not run); anything unfinished, failing, or uncertain (must be included); and anything the user needs to decide.";
 
 /// The words of the user stay as they are.
 pub(super) fn worker_prompt(task: &str) -> String {
@@ -28,9 +27,9 @@ pub(super) fn worker_prompt(task: &str) -> String {
 /// What a Bot or the user is told when a worker may not start.
 pub(super) fn refusal(error: &anyhow::Error) -> String {
     match error.to_string().as_str() {
-        BOT_ASSIGNMENT_LIMIT => format!(
-            "This Bot already has {MAX_ACTIVE_BOT_ASSIGNMENTS} workers. Wait until one of them reports."
-        ),
+        BOT_ASSIGNMENT_LIMIT => {
+            "This Bot has as many workers as the user allows at the same time. Wait until one of them reports. Only the user can raise the limit, with Workers at the Same Time in the settings of the lead.".into()
+        }
         BOT_WORK_PAUSED => "This Bot is paused. Only the user can resume it.".into(),
         BOT_WORKTREE_BUSY => {
             "Another worker is active in this workspace. Choose another one or wait.".into()
@@ -51,6 +50,7 @@ impl ServerActor {
             .map(|bot| bot.id))
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub(super) async fn propose_worker(
         &mut self,
         generation: &str,
@@ -59,6 +59,7 @@ impl ServerActor {
         choice: WorkerChoice,
         title: Option<String>,
         text: String,
+        despite_low_memory: bool,
     ) -> HostResult<Value> {
         let workspace = self.management_workspace_target(workspace_id).await?;
         let profile = dispatch_profile(&self.runtime_store, &profile_id)
@@ -74,6 +75,9 @@ impl ServerActor {
                 .check_bot_dispatch(&bot, workspace_id)
                 .await
                 .map_err(|error| HostError::state(refusal(&error)))?;
+            if !despite_low_memory {
+                self.refuse_low_memory()?;
+            }
         }
         let target = WorkerTarget {
             workspace,

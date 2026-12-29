@@ -5,6 +5,7 @@ use super::{
     bot_assignment_models::{
         BotAssignment, BotAssignmentState, NewBotAssignment, USER_ASSIGNMENTS,
     },
+    bot_assignment_report_store::{delete_reports_for_assignment, save_report},
     bot_assignment_store::{excerpt, find, insert},
     bot_requirement_store::add_requirement,
     bot_wake_store::to_column,
@@ -116,7 +117,9 @@ impl RuntimeStore {
             FollowedActivity::Finished(report) => (BotAssignmentState::Reported, report.as_deref()),
             FollowedActivity::Silent => (BotAssignmentState::Stopped, None),
         };
-        let (report, truncated) = excerpt(report.unwrap_or_default());
+        let raw_report = report.unwrap_or_default();
+        let (report, truncated) = excerpt(raw_report);
+        save_report(&mut tx, &id, 0, raw_report, now).await?;
         sqlx::query("UPDATE botAssignments SET tabId=?,sessionId=?,sessionInstance=?,conversationId=?,state=?,report=?,reportTruncated=? WHERE id=?")
             .bind(&terminal.tab_id).bind(&terminal.session_id)
             .bind(terminal.session_instance as i64).bind(&terminal.conversation_id)
@@ -148,6 +151,7 @@ impl RuntimeStore {
             .await?;
         let removed = !gone.is_empty();
         for id in &gone {
+            delete_reports_for_assignment(&mut tx, id).await?;
             sqlx::query("DELETE FROM botAssignments WHERE id=? AND profileId=?")
                 .bind(id)
                 .bind(FOLLOWED_AGENT)

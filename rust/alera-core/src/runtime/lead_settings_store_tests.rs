@@ -210,7 +210,7 @@ fn every_default_text_counts_as_a_default() {
     }
     let texts: Vec<String> =
         serde_json::from_str(include_str!("lead_default_instructions.json")).unwrap();
-    assert_eq!(texts.len(), 16);
+    assert_eq!(texts.len(), 20);
     for text in &texts {
         assert!(is_default_lead_instructions(&format!("{text}\n")));
         assert!(!is_default_lead_instructions(&format!("{text} And more.")));
@@ -236,4 +236,19 @@ fn the_defaults_of_the_app_are_known() {
         .collect();
     assert!(text.len() > 100);
     assert!(is_default_lead_instructions(&text), "{text}");
+    let catalog: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../../packages/alera_management_ui/l10n/management_strings.json"
+    ))
+    .unwrap();
+    let translations = catalog
+        .get(text.as_str())
+        .and_then(|value| value.as_array())
+        .expect("the current default is translated");
+    assert_eq!(translations.len(), 3);
+    for value in
+        std::iter::once(text.as_str()).chain(translations.iter().filter_map(|value| value.as_str()))
+    {
+        assert!(value.encode_utf16().count() <= 500, "{value}");
+        assert!(is_default_lead_instructions(value), "{value}");
+    }
 }

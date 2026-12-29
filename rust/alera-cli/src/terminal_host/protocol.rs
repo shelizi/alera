@@ -291,6 +291,9 @@ pub const RUNTIME_HOST_WORKSPACE_REMOVAL_BRANCH_CHOICE_CAPABILITY: &str =
     "workspaceRemovalBranchChoiceV1";
 /// A paired phone may read and mark the same list.
 pub const RUNTIME_HOST_MOBILE_AGENT_ACTIVITY_CAPABILITY: &str = "mobileAgentActivityV1";
+/// A paired phone may ask what the group chat has to tell the user, and hears
+/// when there is more.
+pub const RUNTIME_HOST_MOBILE_ROOM_NOTICES_CAPABILITY: &str = "mobileRoomNoticesV1";
 pub const RUNTIME_HOST_AGENT_STATUS_CAPABILITY: &str = "runtimeAgentStatusV1";
 // Advertised once the host writes a rotated log file and reports its directory
 // through `status.get`, so the desktop can collect runtime logs into a
