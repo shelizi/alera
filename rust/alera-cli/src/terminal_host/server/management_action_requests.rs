@@ -205,8 +205,8 @@ impl ServerActor {
                     "text":String::from_utf8_lossy(&bytes),"baseCursor":base,"cursor":start,"nextCursor":next,
                     "truncated":requested < base,"untrustedOutput":true,"taskSuccessVerified":false})
             }
-            ExtraRequest::StartWorker { workspace_id, profile_id, choice, title, text } => {
-                self.propose_worker(generation, &workspace_id, profile_id, choice, title, text).await?
+            ExtraRequest::StartWorker { workspace_id, profile_id, choice, title, text, despite_low_memory } => {
+                self.propose_worker(generation, &workspace_id, profile_id, choice, title, text, despite_low_memory).await?
             }
             ExtraRequest::ResumeSession {
                 provider,

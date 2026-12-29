@@ -42,6 +42,7 @@ mod bot_requirement_store;
 #[cfg(test)]
 mod bot_requirement_store_tests;
 mod bot_wake_limit_store;
+mod bot_worker_limit_store;
 mod bot_wake_store;
 mod agent_activity_store;
 #[cfg(test)]
@@ -158,7 +159,7 @@ pub use management_bot_store::{
 };
 pub use bot_assignment_models::*;
 pub use bot_assignment_store::{
-    BOT_ASSIGNMENT_LIMIT, BOT_PAUSED_BY_USER, BOT_WORKTREE_BUSY, BOT_WORK_PAUSED, MAX_ACTIVE_BOT_ASSIGNMENTS,
+    BOT_ASSIGNMENT_LIMIT, BOT_PAUSED_BY_USER, BOT_WORKTREE_BUSY, BOT_WORK_PAUSED,
     MAX_BOT_FAILURES_IN_A_ROW,
 };
 pub use agent_activity_store::{AgentActivity, AgentActivityMark, FinishedAgentTurn};
@@ -169,6 +170,7 @@ pub use lead_settings_store::{
 };
 pub use keep_warm_store::{default_warm_minutes, AgentWarmth, KeepWarmSettings, WarmthInForce};
 pub use bot_wake_limit_store::{BotWakeNotice, BOT_WAKES_A_DAY};
+pub use bot_worker_limit_store::{BotWorkerLimit, BOT_WORKER_LIMIT};
 pub use background_work_store::HeldTurn;
 pub use continued_assignment_store::ContinuedTurn;
 pub use unaccepted_work_store::{LONG_RUNNING_AFTER_MINUTES, MAX_OPEN_REASON_CHARS};

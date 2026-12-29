@@ -155,7 +155,7 @@ impl NativeManagementPanel {
         }
     }
 
-    fn change_checks(&mut self, method: &'static str, request: Value, cx: &mut Context<Self>) {
+    pub(super) fn change_checks(&mut self, method: &'static str, request: Value, cx: &mut Context<Self>) {
         self.rooms.error = None;
         self.rooms.check_changes.waiting.push_back((method, request));
         self.send_check_change(cx);

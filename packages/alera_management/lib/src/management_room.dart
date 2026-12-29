@@ -859,6 +859,7 @@ class ManagementRoomState {
     this.undoSeconds = 0,
     this.wakesADay,
     this.remindMinutes,
+    this.workerLimit,
     this.keepWarm,
     this.live = const [],
     this.features = const {},
@@ -888,6 +889,7 @@ class ManagementRoomState {
     undoSeconds: json['undoSeconds'] as int? ?? 0,
     wakesADay: json['wakesADay'] as int?,
     remindMinutes: json['remindMinutes'] as int?,
+    workerLimit: json['workerLimit'] as int?,
     settingsNews: switch (json['settingsNews']) {
       {'revision': final int _, 'deviceName': final String device} => device,
       _ => null,
@@ -972,6 +974,10 @@ class ManagementRoomState {
 
   /// When the lead is reminded of a report it has not checked.
   final int? remindMinutes;
+
+  /// How many Agents a Bot may have at work at once. Null is no limit, and
+  /// also what an older Host says, which lacks the feature of this name.
+  final int? workerLimit;
   final ManagementKeepWarm? keepWarm;
 
   /// The computer that uploaded lead settings which were not reviewed here.

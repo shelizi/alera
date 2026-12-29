@@ -6,6 +6,7 @@ use super::{
     bot_followed_store::FOLLOWED_AGENT,
     bot_lead_work_store::WorkChain,
     bot_requirement_store::add_requirement,
+    bot_worker_limit_store::worker_limit,
     bot_wake_store::{enqueue, enqueue_interrupted, from_column, to_column, BotWakeCause},
     management_bot_store::bots_in,
     room_store::{forget_bot, post_assignment_event, post_start, NewRoomMessage},
@@ -16,7 +17,6 @@ use anyhow::{bail, Context, Result};
 use chrono::{DateTime, Duration, Utc};
 use sqlx::{sqlite::SqliteRow, Row, SqliteConnection};
 
-pub const MAX_ACTIVE_BOT_ASSIGNMENTS: usize = 2;
 pub const MAX_BOT_FAILURES_IN_A_ROW: i64 = 3;
 /// Reasons an app or a Bot can tell apart without reading the sentence.
 pub const BOT_ASSIGNMENT_LIMIT: &str = "bot_assignment_limit_reached";
@@ -253,7 +253,7 @@ pub(super) async fn refuse_dispatch(
     .bind(bot)
     .fetch_one(&mut *connection)
     .await?;
-    if active >= MAX_ACTIVE_BOT_ASSIGNMENTS as i64 {
+    if worker_limit(connection).await?.is_some_and(|limit| active >= limit) {
         bail!(BOT_ASSIGNMENT_LIMIT);
     }
     refuse_busy_worktree(connection, workspace).await

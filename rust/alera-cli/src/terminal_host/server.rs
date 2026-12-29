@@ -275,6 +275,9 @@ mod bot_takeover;
 #[cfg(test)]
 mod bot_takeover_tests;
 mod bot_worker_dispatch;
+mod bot_worker_limit;
+#[cfg(test)]
+mod bot_worker_limit_tests;
 mod bot_worker_tracking;
 mod agent_waiting_prompts;
 mod work_titles;
