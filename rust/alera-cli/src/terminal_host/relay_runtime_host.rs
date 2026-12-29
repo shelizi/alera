@@ -64,7 +64,17 @@ impl HostPeer {
                 anyhow::bail!("invalid request of another computer");
             };
             let own = (self.runtime_id.as_str(), self.public_key.as_str());
-            let answer = self.access.handle(&self.peer, own, &clear).await?;
+            let remaining =
+                lifetime.expires_at.load(Ordering::Acquire) - chrono::Utc::now().timestamp();
+            if remaining <= 0 {
+                anyhow::bail!("relay authorization expired")
+            }
+            let answer = tokio::time::timeout(
+                std::time::Duration::from_secs(remaining as u64),
+                self.access
+                    .handle(&self.peer, own, &clear, Some(&self.inbox)),
+            )
+            .await??;
             if answer.tell_apps {
                 let _ = self.inbox.send(ServerCommand::PeerAccessChanged);
             }

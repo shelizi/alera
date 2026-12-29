@@ -54,7 +54,10 @@ async fn fixture() -> (tempfile::TempDir, PeerAccess) {
 }
 async fn ask(access: &PeerAccess, peer: &PeerIdentity, kind: &str, payload: Value) -> Value {
     let text = json!({"id":7,"type":kind,"payload":payload}).to_string();
-    let answer = access.handle(peer, OWN, text.as_bytes()).await.unwrap();
+    let answer = access
+        .handle(peer, OWN, text.as_bytes(), None)
+        .await
+        .unwrap();
     assert_eq!(answer.reply["id"], 7);
     answer.reply
 }
@@ -205,7 +208,7 @@ async fn a_computer_gets_the_chosen_names_after_the_approval_and_nothing_else() 
         "hello",
         "mobile.hello",
         "peerAccess.update",
-        "peer.dispatch",
+        "peer.message",
     ] {
         assert_eq!(
             code_of(&ask(&access, &laptop, kind, json!({})).await),
@@ -218,7 +221,7 @@ async fn a_computer_gets_the_chosen_names_after_the_approval_and_nothing_else() 
         "invalid_request"
     );
     let odd = br#"{"id":1,"type":"peer.catalog","payload":{},"as":"studio"}"#;
-    assert!(access.handle(&laptop, OWN, odd).await.is_err());
+    assert!(access.handle(&laptop, OWN, odd, None).await.is_err());
 
     // The limit of one source only takes away.
     let limit = set(["private"]);
@@ -247,6 +250,12 @@ async fn every_request_reads_the_permission_again() {
     let (_dir, access) = fixture().await;
     let store = access.store.clone();
     let laptop = peer("laptop", "k1");
+    for kind in ["peer.dispatch", "peer.events", "peer.stop"] {
+        assert_eq!(
+            code_of(&ask(&access, &laptop, kind, json!({})).await),
+            "not_approved"
+        );
+    }
     let allowed = || async { ask(&access, &laptop, "peer.catalog", json!({})).await };
     store
         .approve_peer_source("account", "laptop", "Laptop", "k1")

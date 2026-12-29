@@ -188,6 +188,8 @@ mod room_lead;
 mod room_lead_changes;
 mod lead_settings_requests;
 mod peer_access_requests;
+mod peer_work;
+mod remote_work;
 #[cfg(test)]
 mod peer_access_interop_tests;
 #[cfg(test)]
@@ -567,6 +569,17 @@ impl ServerActor {
             | ServerCommand::RelayStatus { .. }
             | ServerCommand::RelayClientConnected { .. }
             | ServerCommand::RelayClientLine { .. }) => self.handle_relay_command(command).await,
+            ServerCommand::PeerWork {
+                peer,
+                kind,
+                payload,
+                reply,
+            } => {
+                if !reply.is_closed() {
+                    let _ = reply.send(self.peer_work(peer, &kind, payload).await);
+                }
+            }
+            ServerCommand::PeerPoll => self.poll_peer_work(),
             ServerCommand::PeerAccessChanged => self.peer_access_changed(),
             ServerCommand::PeerHostAsked {
                 client_id,

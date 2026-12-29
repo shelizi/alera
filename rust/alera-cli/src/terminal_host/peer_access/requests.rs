@@ -53,6 +53,8 @@ fn read<T: DeserializeOwned>(payload: Value) -> Result<T, &'static str> {
     serde_json::from_value(payload).map_err(|_| "invalid_request")
 }
 
+use crate::terminal_host::server::ServerCommand;
+type Inbox = tokio::sync::mpsc::UnboundedSender<ServerCommand>;
 impl PeerAccess {
     /// `own` is the ID and the public key of this computer. An error ends the
     /// connection: a peer that keeps to the protocol never causes one.
@@ -61,6 +63,7 @@ impl PeerAccess {
         peer: &PeerIdentity,
         own: (&str, &str),
         clear: &[u8],
+        inbox: Option<&Inbox>,
     ) -> anyhow::Result<Answer> {
         let request: Envelope = serde_json::from_slice(clear)?;
         let (id, kind) = (request.id, request.kind.clone());
@@ -69,16 +72,29 @@ impl PeerAccess {
             Standing::Allowed(source) => source.name.clone(),
             _ => shown_name(request.payload["name"].as_str().unwrap_or_default()),
         };
-        let result = self.answer(peer, own, request, &standing).await;
+        let work_id = request
+            .payload
+            .get("commandId")
+            .and_then(Value::as_str)
+            .and_then(|id| uuid::Uuid::parse_str(id).ok())
+            .map(|id| id.to_string());
+        let result = self.answer(peer, own, request, &standing, inbox).await;
         let known = matches!(
             kind.as_str(),
-            "peer.hello" | "peer.pair.start" | "peer.pair.reveal" | "peer.catalog"
+            "peer.hello"
+                | "peer.pair.start"
+                | "peer.pair.reveal"
+                | "peer.catalog"
+                | "peer.dispatch"
+                | "peer.events"
+                | "peer.stop"
         );
         // Reading the names again and again says nothing about what was done.
-        if result.is_err() || kind != "peer.catalog" {
+        if result.is_err() || !matches!(kind.as_str(), "peer.catalog" | "peer.events") {
             self.audit(PeerAuditEntry {
                 runtime_id: peer.runtime_id.clone(),
                 name,
+                work_id,
                 action: if known {
                     kind.clone()
                 } else {
@@ -104,6 +120,7 @@ impl PeerAccess {
         own: (&str, &str),
         request: Envelope,
         standing: &Standing,
+        inbox: Option<&Inbox>,
     ) -> Result<Value, &'static str> {
         match standing {
             Standing::Closed => return Err("not_accepting"),
@@ -153,6 +170,20 @@ impl PeerAccess {
                 })?;
                 Ok(json!(catalog))
             }
+            ("peer.dispatch" | "peer.events" | "peer.stop", Standing::Allowed(_)) => {
+                let (reply, rx) = tokio::sync::oneshot::channel();
+                inbox
+                    .ok_or("unavailable")?
+                    .send(ServerCommand::PeerWork {
+                        peer: peer.clone(),
+                        kind: request.kind.clone(),
+                        payload: request.payload,
+                        reply,
+                    })
+                    .map_err(|_| "unavailable")?;
+                rx.await.map_err(|_| "unavailable")?
+            }
+            ("peer.dispatch" | "peer.events" | "peer.stop", _) => Err("not_approved"),
             ("peer.catalog", _) => Err("not_approved"),
             _ => Err("unknown_request"),
         }

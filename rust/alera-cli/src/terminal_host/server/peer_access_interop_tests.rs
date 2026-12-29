@@ -268,7 +268,7 @@ async fn two_hosts() {
             kind: ProjectKind::Folder,
         };
         studio.store.upsert_project(project).await.unwrap();
-        let profile = json!({"id":id,"name":id,"agentType":"claude","command":"claude --flag",
+        let profile = json!({"id":id,"name":id,"agentType":"claude","command":"echo --flag",
             "createdAt":Utc::now(),"updatedAt":Utc::now()});
         let profile = serde_json::from_value(profile).unwrap();
         studio
@@ -299,7 +299,15 @@ async fn two_hosts() {
     assert_eq!(opened["payload"]["open"], true);
 
     // A paired phone cannot read or change any of it.
-    for kind in ["peerAccess.status", "peerAccess.update", "peerHosts.list"] {
+    for kind in [
+        "peerAccess.status",
+        "peerAccess.update",
+        "peerHosts.list",
+        "peerHosts.dispatch",
+        "peerHosts.events",
+        "peerHosts.stop",
+        "peerHosts.work",
+    ] {
         let line = json!({"id":900,"type":kind,"payload":{}}).to_string();
         let _ = studio
             .commands
@@ -317,6 +325,9 @@ async fn two_hosts() {
     );
     assert_eq!(seen["catalog"]["profiles"].as_array().unwrap().len(), 1);
     assert!(!seen.to_string().contains("--flag"));
+
+    #[cfg(feature = "isolated-host-conformance")]
+    exercise_work(&mut laptop, &mut studio).await;
 
     // An open connection ends with the permission, not with its grant.
     let key = laptop
@@ -394,4 +405,82 @@ async fn two_hosts() {
 async fn account(host: &Host) -> String {
     let account = host.service.local_account().await.unwrap().unwrap();
     account.account_id
+}
+
+#[cfg(feature = "isolated-host-conformance")]
+async fn exercise_work(laptop: &mut Host, studio: &mut Host) {
+    use alera_core::runtime::{
+        BotAssignmentEvent, Workspace, WorkspaceKind, WorkspaceStatus, USER_ASSIGNMENTS,
+    };
+    std::env::set_var("ALERA_TEST_ISOLATED_HOST", "1");
+    let store = studio.store.clone();
+    let path = studio.dir.path().join("shared");
+    std::fs::create_dir_all(&path).unwrap();
+    let path = path.to_string_lossy().to_string();
+    let now = Utc::now();
+    store
+        .upsert_workspace(Workspace {
+            id: "workspace".into(),
+            instance_id: "workspace-instance".into(),
+            host_id: "local".into(),
+            project_id: "shared".into(),
+            name: "Main".into(),
+            branch: None,
+            path,
+            created_at: now,
+            updated_at: now,
+            kind: WorkspaceKind::Main,
+            status: WorkspaceStatus::Active,
+            source_branch: None,
+            reuses_existing_branch: false,
+            is_pinned: false,
+            tag_ids: vec![],
+            tag_names: vec![],
+            section_id: None,
+            parent_workspace_id: None,
+            child_count: 0,
+            archived_at: None,
+        })
+        .await
+        .unwrap();
+
+    let id = uuid::Uuid::new_v4().to_string();
+    let body = json!({"runtimeId":studio.id,"commandId":id,"projectId":"shared","workspaceId":"workspace","profileId":"shared","text":"hello"});
+    let mut denied = body.clone();
+    denied["projectId"] = json!("private");
+    denied["commandId"] = json!(uuid::Uuid::new_v4().to_string());
+    assert_eq!(
+        laptop.refused("peerHosts.dispatch", denied).await,
+        "project_denied"
+    );
+    let first = laptop.ok("peerHosts.dispatch", body.clone()).await;
+    assert_eq!(first["version"], 2);
+    assert_eq!(laptop.ok("peerHosts.dispatch", body).await, first);
+    let work = store.bot_assignments(USER_ASSIGNMENTS).await.unwrap();
+    assert_eq!(work.len(), 1);
+    // No connection is open when the worker reports.
+    store
+        .advance_bot_assignment(
+            &work[0].id,
+            BotAssignmentEvent::Reported {
+                report: Some("done".into()),
+            },
+            Utc::now(),
+        )
+        .await
+        .unwrap();
+    laptop.commands.send(ServerCommand::PeerPoll).unwrap();
+    let read = json!({"runtimeId":studio.id,"commandId":id,"after":2});
+    timeout(Duration::from_secs(20), async {
+        loop {
+            let page = laptop.ok("peerHosts.events", read.clone()).await;
+            if page["events"][0]["report"] == "done" {
+                assert_eq!(page["events"].as_array().unwrap().len(), 1);
+                break;
+            }
+            sleep(Duration::from_millis(150)).await;
+        }
+    })
+    .await
+    .unwrap();
 }

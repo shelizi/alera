@@ -68,7 +68,7 @@ struct Which {
     runtime_id: String,
 }
 
-fn stored(error: anyhow::Error) -> HostError {
+pub(super) fn stored(error: anyhow::Error) -> HostError {
     HostError::state(error.to_string())
 }
 
@@ -76,7 +76,7 @@ fn refused(code: &str, message: &str) -> HostError {
     HostError::conflict(code, message, Value::Null)
 }
 
-fn peer_failure(error: &PeerError) -> HostError {
+pub(super) fn peer_failure(error: &PeerError) -> HostError {
     let message = match error {
         PeerError::Offline => "The other computer is not connected.",
         PeerError::Busy => "The other computer is busy. Try again in a moment.",
@@ -259,7 +259,7 @@ impl ServerActor {
         Ok(())
     }
 
-    async fn peer_account(&self) -> HostResult<String> {
+    pub(super) async fn peer_account(&self) -> HostResult<String> {
         let account = self.account_push.service.local_account().await;
         let account = account.map_err(account_error)?;
         account
@@ -452,6 +452,13 @@ impl ServerActor {
         let admission = self.deferred_admission.clone();
         let class = DeferredRequestClass::Bulk;
         match request {
+            "peerHosts.dispatch" | "peerHosts.stop" | "peerHosts.events" | "peerHosts.work" => {
+                let kind = request.to_owned();
+                let body = payload.clone();
+                admission.schedule(class, request, Some(client_id), async move {
+                    done(super::remote_work::local(&service, &store, &account, &kind, body).await);
+                })
+            }
             "peerHosts.list" => admission.schedule(class, request, Some(client_id), async move {
                 done(hosts(&service, &store, &account).await);
             }),

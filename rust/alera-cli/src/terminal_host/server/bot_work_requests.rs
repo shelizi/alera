@@ -325,7 +325,7 @@ impl ServerActor {
     }
 
     /// Interrupts the Agent and leaves its Terminal open.
-    async fn stop_worker(&mut self, id: &str) -> HostResult<String> {
+    pub(super) async fn stop_worker(&mut self, id: &str) -> HostResult<String> {
         let item = self
             .runtime_store
             .bot_assignment(id)

@@ -92,6 +92,13 @@ impl ServerActor {
     /// The message is the task of the new worker. Sending the same request
     /// again only returns what was stored.
     pub(super) async fn start_room_worker(&mut self, request: Start) -> HostResult<RoomMessage> {
+        self.start_scoped_worker(request, None).await
+    }
+    pub(super) async fn start_scoped_worker(
+        &mut self,
+        request: Start,
+        peer: Option<(&str, &str, &str)>,
+    ) -> HostResult<RoomMessage> {
         let text = check_text(&request.message_id, &request.text)?;
         let files = self.room_files(request.attachments).await?;
         let task = with_files(&text, &files);
@@ -105,6 +112,15 @@ impl ServerActor {
         let profile = dispatch_profile(&store, &request.profile_id)
             .await?
             .ok_or_else(|| HostError::state("Configured Agent profile not found."))?;
+        if peer.is_some()
+            && (!is_saved(&profile)
+                || !crate::terminal_host::peer_access::scope::profile_allowed(
+                    &store.peer_access_settings().await.map_err(stored)?,
+                    &profile,
+                ))
+        {
+            return Err(HostError::state("Profile not allowed."));
+        }
         let choice = WorkerChoice {
             model: request.model,
             effort: request.effort,
@@ -147,7 +163,7 @@ impl ServerActor {
             attachments: files,
         };
         let created = store
-            .create_user_assignment(new, message, Utc::now())
+            .create_scoped_assignment(new, message, Utc::now(), peer)
             .await
             .map_err(|error| HostError::state(refusal(&error)))?;
         if created.is_some() {

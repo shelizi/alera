@@ -27,6 +27,13 @@ pub enum ServerCommand {
     },
     /// Another computer asks to connect.
     PeerAccessChanged,
+    PeerPoll,
+    PeerWork {
+        peer: crate::terminal_host::peer_access::PeerIdentity,
+        kind: String,
+        payload: Value,
+        reply: tokio::sync::oneshot::Sender<Result<Value, &'static str>>,
+    },
     PeerHostAsked {
         client_id: u64,
         request_id: i64,
