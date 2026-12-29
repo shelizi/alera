@@ -3,9 +3,12 @@ import 'package:alera/src/features/management_agent/application/management_bot_t
 import 'package:alera/src/features/management_agent/application/management_bot_tabs_store.dart';
 import 'package:alera/src/features/management_agent/application/management_dock_choice_store.dart';
 import 'package:alera/src/features/management_agent/presentation/management_bot_chat_tabs.dart';
+import 'package:alera/src/features/management_agent/presentation/management_chat_platform.dart';
 import 'package:alera/src/features/workbench/application/workbench_controller.dart';
 import 'package:alera/src/features/workbench/application/workbench_state.dart';
+import 'package:alera/src/features/workbench/application/workspace_file_service.dart';
 import 'package:alera/src/features/workbench/domain/workspace.dart';
+import 'package:alera/src/features/workbench/domain/workspace_tab_record.dart';
 import 'package:alera/src/platform/runtime_host/protocol/terminal_host_protocol.dart';
 import 'package:alera/src/shared/infra/runtime/runtime_host_providers.dart';
 import 'package:flutter/material.dart';
@@ -71,6 +74,25 @@ final class _Host implements RuntimeHostClient {
 class _Workbench extends GitHistorySurfaceTestWorkbenchController {
   _Workbench(super.state);
   void go(WorkbenchState state) => this.state = state;
+  final opened = <String>[];
+
+  @override
+  Future<WorkspaceTabRecord> openFileTab({
+    required Workspace workspace,
+    required String relativePath,
+    String? targetGroupId,
+    bool preview = false,
+  }) async {
+    opened.add('${workspace.id}/$relativePath');
+    return WorkspaceTabRecord(
+      id: 'tab',
+      workspaceId: workspace.id,
+      kind: .editor,
+      title: relativePath,
+      createdAt: _now,
+      updatedAt: _now,
+    );
+  }
 }
 
 void main() {
@@ -143,5 +165,38 @@ void main() {
     expect(find.byKey(const Key('management-open-place')), findsNothing);
     await tester.pumpWidget(const SizedBox());
     await tester.pump(const Duration(seconds: 10));
+  });
+
+  test('a link opens the editor of the open worktree at its line', () async {
+    final project = gitHistoryProject();
+    final workbench = _Workbench(const WorkbenchState());
+    final state = WorkbenchState(
+      projects: [project],
+      workspacesByProject: {
+        project.id: [
+          _workspace('one', 'main', 'main'),
+          _workspace('two', 'two', 'two'),
+        ],
+      },
+      activeProjectId: project.id,
+      activeWorkspaceId: 'one',
+      bootstrapped: true,
+    );
+    final editors = EditorSessionRegistry();
+    addTearDown(editors.dispose);
+    Future<bool> open(String path) => openManagementWorkspaceFile(
+      workbench,
+      state,
+      path,
+      stay: true,
+      line: 12,
+      editors: editors,
+    );
+    // The other one would switch the worktree.
+    expect(await open('/tmp/two/a.dart'), isFalse);
+    expect(workbench.opened, isEmpty);
+    expect(await open('/tmp/one/a.dart'), isTrue);
+    expect(workbench.opened, ['one/a.dart']);
+    expect(editors.takePendingReveal('tab')?.line, 12);
   });
 }

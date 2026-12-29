@@ -1,3 +1,4 @@
+import 'management_file_link.dart';
 import 'management_agent_client.dart';
 import 'management_assignment.dart';
 import 'management_cache.dart';
@@ -234,6 +235,7 @@ class ManagementRoomMessage {
     this.question,
     this.attachments = const [],
     this.namedFiles = const [],
+    this.fileLinks = const [],
     this.changes,
     this.held = false,
     this.takenBack,
@@ -307,6 +309,10 @@ class ManagementRoomMessage {
         ),
         namedFiles: ManagementAttachment.listFrom(
           json['namedFiles'],
+          messageId: json['id'] as String?,
+        ),
+        fileLinks: ManagementFileLink.listFrom(
+          json['fileLinks'],
           messageId: json['id'] as String?,
         ),
         changes: ManagementRoomChanges.fromJson(json['changes']),
@@ -435,6 +441,9 @@ class ManagementRoomMessage {
 
   /// Files the words name and this app may show. The Host has looked for them.
   final List<ManagementAttachment> namedFiles;
+
+  /// Names in the words that lead to a file.
+  final List<ManagementFileLink> fileLinks;
   final ManagementRoomChanges? changes;
 
   /// Everything to show below the words, each file once.

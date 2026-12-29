@@ -8,6 +8,7 @@ import 'package:flutter/services.dart';
 import 'package:markdown/markdown.dart' as md;
 
 import 'management_colors.dart';
+import 'management_file_links.dart';
 import 'management_localizations.dart';
 import 'management_code_highlight.dart';
 import 'management_message_links.dart';
@@ -16,18 +17,23 @@ import 'management_transcript_line.dart';
 
 /// Renders Agent-provided Markdown as local text and widgets only.
 /// No HTML execution, remote images, URL navigation or automatic commands.
-/// Only a link to a message of the group chat can be opened.
+/// Only a link to a message of the group chat and the name of a file that the
+/// Host found can be opened.
 class ManagementMarkdown extends StatefulWidget {
   const ManagementMarkdown({
     super.key,
     required this.source,
     this.mouseOnly = false,
     this.citations = const {},
+    this.files = const [],
   });
   final String source;
 
   /// What the Host knows about the messages it links to.
   final Map<String, ManagementRoomCitation> citations;
+
+  /// Names in the words that lead to a file.
+  final List<ManagementFileLink> files;
 
   /// See [ManagementSelection.mouseOnly].
   final bool mouseOnly;
@@ -60,8 +66,11 @@ class _ManagementMarkdownState extends State<ManagementMarkdown> {
         )
       : null;
 
+  final _files = ManagementFileLinkSpans();
+
   @override
   void dispose() {
+    _files.dispose();
     for (final link in _links.values) {
       link.dispose();
     }
@@ -95,7 +104,8 @@ class _ManagementMarkdownState extends State<ManagementMarkdown> {
     if (widget.source != oldWidget.source) _parse();
     if (widget.source != oldWidget.source ||
         widget.mouseOnly != oldWidget.mouseOnly ||
-        !mapEquals(widget.citations, oldWidget.citations)) {
+        !mapEquals(widget.citations, oldWidget.citations) ||
+        !listEquals(widget.files, oldWidget.files)) {
       _built = null;
     }
   }
@@ -154,7 +164,7 @@ class _ManagementMarkdownState extends State<ManagementMarkdown> {
 
   TextSpan _inline(md.Node node, TextStyle style, int depth) {
     if (depth >= 24 || node is! md.Element) {
-      return TextSpan(text: node.textContent, style: style);
+      return _files.span(node.textContent, style);
     }
     final colors = Theme.of(context).colorScheme;
     final href = node.tag == 'a' ? node.attributes['href'] ?? '' : '';
@@ -195,9 +205,9 @@ class _ManagementMarkdownState extends State<ManagementMarkdown> {
         for (final child in node.children ?? const <md.Node>[])
           _inline(child, next, depth + 1),
         if (href.isNotEmpty)
-          TextSpan(
-            text: ' ($href)',
-            style: style.copyWith(color: colors.onSurfaceVariant),
+          _files.span(
+            ' ($href)',
+            style.copyWith(color: colors.onSurfaceVariant),
           ),
       ],
     );
@@ -479,9 +489,10 @@ class _ManagementMarkdownState extends State<ManagementMarkdown> {
     _codeBlocks = 0;
     _codeUnits = 0;
     _usedCodeSpans.clear();
+    _files.begin(context, widget.files);
     final nodes = _nodes;
     final result = nodes == null || nodes.isEmpty
-        ? Text(widget.source, style: managementBody(context))
+        ? Text.rich(_files.span(widget.source, managementBody(context)))
         : _blocks(nodes, 0);
     // Preserve unchanged fences across streaming, theme/locale changes and
     // ordinary rebuilds, while dropping old source versions.

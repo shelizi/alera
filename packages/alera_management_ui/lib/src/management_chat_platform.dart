@@ -90,8 +90,9 @@ class ManagementChatPlatform {
   final ManagementReviewOpener? openReview;
 
   /// Opens a file that belongs to a worktree in its own tab there. False when
-  /// it belongs to none.
-  final Future<bool> Function(String path)? openWorkspaceFile;
+  /// it belongs to none, or to one that is not open while [stay] is set.
+  final Future<bool> Function(String path, {int? line, bool stay})?
+  openWorkspaceFile;
 
   /// Shows any other file in a tab. Without tabs it lies over the window.
   final void Function(ManagementOpenFile file)? showFile;

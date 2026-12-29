@@ -53,12 +53,25 @@ class ManagementFileScope extends InheritedWidget {
   const ManagementFileScope({
     super.key,
     required this.access,
+    this.onShown,
     required super.child,
   });
   final ManagementFileAccess access;
 
-  static ManagementFileAccess? of(BuildContext context) =>
-      context.dependOnInheritedWidgetOfExactType<ManagementFileScope>()?.access;
+  /// Called when a file opened in a tab, for what lies over the tabs.
+  final VoidCallback? onShown;
+
+  static void shown(BuildContext context) => context
+      .getInheritedWidgetOfExactType<ManagementFileScope>()
+      ?.onShown
+      ?.call();
+
+  static ManagementFileAccess? of(BuildContext context, {bool listen = true}) =>
+      (listen
+              ? context
+                    .dependOnInheritedWidgetOfExactType<ManagementFileScope>()
+              : context.getInheritedWidgetOfExactType<ManagementFileScope>())
+          ?.access;
 
   @override
   bool updateShouldNotify(ManagementFileScope old) => access != old.access;

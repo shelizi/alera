@@ -9,6 +9,7 @@ import 'package:alera/src/features/management_agent/application/management_open_
 import 'package:alera/src/features/management_agent/presentation/management_file_views.dart';
 import 'package:alera/src/features/management_agent/presentation/management_review_view.dart';
 import 'package:alera/src/features/projects/application/project_providers.dart';
+import 'package:alera/src/features/workbench/application/workspace_file_service.dart';
 import 'package:alera/src/features/workbench/application/global_agent_dashboard_navigation.dart';
 import 'package:alera/src/features/workbench/application/workbench_controller.dart';
 import 'package:alera/src/features/workbench/application/workbench_state.dart';
@@ -66,11 +67,14 @@ ManagementChatPlatform managementDesktopChatPlatform(
     if (shown) onWorkerShown?.call();
     return shown;
   },
-  openWorkspaceFile: (path) async {
+  openWorkspaceFile: (path, {line, stay = false}) async {
     final shown = await openManagementWorkspaceFile(
       ref.read(workbenchControllerProvider.notifier),
       ref.read(workbenchControllerProvider),
       path,
+      stay: stay,
+      line: line,
+      editors: ref.read(editorSessionRegistryProvider),
     );
     if (shown) onWorkerShown?.call();
     return shown;
@@ -98,12 +102,15 @@ ManagementChatPlatform managementDesktopChatPlatform(
 );
 
 /// Opens [path] in the worktree it belongs to. False when it belongs to none
-/// of this computer.
+/// of this computer, or to another one than the open one while [stay] is set.
 Future<bool> openManagementWorkspaceFile(
   WorkbenchController workbench,
   WorkbenchState state,
-  String path,
-) async {
+  String path, {
+  bool stay = false,
+  int? line,
+  EditorSessionRegistry? editors,
+}) async {
   final (workspace, relative) =
       managementWorkspaceOf(state, path) ?? (null, '');
   final project = state.projects
@@ -111,9 +118,19 @@ Future<bool> openManagementWorkspaceFile(
       .firstOrNull;
   if (workspace == null || project == null) return false;
   if (state.activeWorkspaceId != workspace.id) {
+    if (stay) return false;
     await workbench.selectWorkspace(project: project, workspace: workspace);
   }
-  await workbench.openFileTab(workspace: workspace, relativePath: relative);
+  final tab = await workbench.openFileTab(
+    workspace: workspace,
+    relativePath: relative,
+  );
+  if (line != null) {
+    editors?.reveal(
+      tab.id,
+      WorkspaceEditorRevealTarget(line: line, column: 1, matchLength: 0),
+    );
+  }
   return true;
 }
 

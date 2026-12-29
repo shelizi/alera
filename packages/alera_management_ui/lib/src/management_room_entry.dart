@@ -5,6 +5,7 @@ import 'management_assignment_card.dart';
 import 'management_attachments.dart';
 import 'management_close_question.dart';
 import 'management_colors.dart';
+import 'management_file_links.dart';
 import 'management_localizations.dart';
 import 'management_main_button.dart';
 import 'management_markdown.dart';
@@ -679,21 +680,18 @@ class ManagementRoomEntry extends StatelessWidget {
     padding: const EdgeInsets.only(top: 2),
     child: ManagementSelection(
       mouseOnly: touch,
-      child: Text.rich(
-        TextSpan(
-          children: [
-            for (final sent in message.sent)
-              TextSpan(
-                text: '@${sent.target.name} ',
-                style: const TextStyle(color: ManagementColors.link),
-              ),
+      child: ManagementLinkedWords(
+        before: [
+          for (final sent in message.sent)
             TextSpan(
-              text: managementAsksToClose(_quote?.$2 ?? '')
-                  ? managementText(context, message.text)
-                  : message.text,
+              text: '@${sent.target.name} ',
+              style: const TextStyle(color: ManagementColors.link),
             ),
-          ],
-        ),
+        ],
+        text: managementAsksToClose(_quote?.$2 ?? '')
+            ? managementText(context, message.text)
+            : message.text,
+        links: message.fileLinks,
         style: managementBody(context),
       ),
     ),
@@ -713,6 +711,7 @@ class ManagementRoomEntry extends StatelessWidget {
         null => managementHostWords(context, message.text),
       },
       citations: message.citations,
+      files: message.fileLinks,
       mouseOnly: touch,
     ),
   );
