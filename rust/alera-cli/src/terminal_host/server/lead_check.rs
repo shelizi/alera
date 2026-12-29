@@ -33,10 +33,11 @@ fn checker<'a>(
 }
 
 impl ServerActor {
-    /// Whether the Bot reads a notice about this work in its running turn.
+    /// Whether a notice about this work began the running turn of the Bot. It
+    /// goes on with the check when the user writes something in between.
     fn checks_now(&self, bot: &ManagementBot, id: &str) -> bool {
         bot.own_session_ids.iter().any(|chat| {
-            self.management_agent.reads(chat).is_some_and(|read| {
+            self.management_agent.began(chat).is_some_and(|read| {
                 let text = read["text"].as_str().unwrap_or_default();
                 read["origin"] == "wake"
                     && text.lines().any(|line| line.strip_prefix(ABOUT) == Some(id))

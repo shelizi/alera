@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:alera_management_ui/src/management_room_working.dart';
+
 import 'management_rooms_test.dart' hide main;
 
 final accept = find.widgetWithText(FilledButton, 'Mark as Done');
@@ -239,6 +241,21 @@ void main() {
         await settle(tester);
         expect(askLead, findsNothing);
         expect(find.text('The Lead Is Checking'), findsOneWidget);
+        // The line and the list say so too, not that it still waits.
+        expect(find.text('The Lead Is Checking 1'), findsOneWidget);
+        expect(find.textContaining('Waiting for the Lead'), findsNothing);
+        await tester.tap(find.byKey(line));
+        await settle(tester);
+        expect(find.text('The Lead Is Checking'), findsNWidgets(2));
+        expect(
+          find.descendant(
+            of: find.byKey(row),
+            matching: find.byType(ManagementBusySign),
+          ),
+          findsOneWidget,
+        );
+        await tester.tap(find.byKey(line));
+        await settle(tester);
         // It ended its turn without a decision.
         rooms
           ..leadCheck = 'open'

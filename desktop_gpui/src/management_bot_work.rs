@@ -219,6 +219,11 @@ impl Assignment {
             }
     }
 
+    /// Its Bot looks at the report in the turn that runs.
+    pub fn is_being_checked(&self) -> bool {
+        self.state == AssignmentState::Reported && self.lead_check == Some(LeadCheck::Checking)
+    }
+
     /// Its Bot has it now, so the user has nothing to do.
     pub fn is_checked_by_bot(&self) -> bool {
         self.state == AssignmentState::Reported && !self.waits_for_user()

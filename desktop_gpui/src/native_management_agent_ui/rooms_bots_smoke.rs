@@ -170,6 +170,9 @@ fn bots_step(
             take(panel, json!({"workers":reported("asked")}), reports("asked"), cx);
             let message = panel.rooms.page.messages[0].clone();
             check(panel.room_actions(&message, false, cx).is_empty(), "it can be asked twice");
+            let reports = panel.room_reports();
+            let now: Vec<_> = reports.iter().map(|(item, _)| item.is_being_checked()).collect();
+            check(now.iter().filter(|now| **now).count() == 1, "not the one that is checked");
         }
         // The picture of this step shows that the first one waits for the lead.
         _ => {}

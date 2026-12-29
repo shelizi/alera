@@ -86,7 +86,14 @@ class _ManagementRoomWorkingState extends State<ManagementRoomWorking>
         (report) => report.item.waitsForUser && !open.contains(report),
       ),
     ];
-    final checked = [...reports.where((report) => !report.item.waitsForUser)];
+    final (checking, asked) = (
+      <ManagementRoomReport>[],
+      <ManagementRoomReport>[],
+    );
+    for (final report in reports.where((one) => !one.item.waitsForUser)) {
+      final now = report.item.leadCheck == ManagementLeadCheck.checking;
+      (now ? checking : asked).add(report);
+    }
     final waits = own.isNotEmpty || open.isNotEmpty;
     final busy = [
       ...widget.busy.where((one) => one.waits),
@@ -115,12 +122,19 @@ class _ManagementRoomWorkingState extends State<ManagementRoomWorking>
                 }),
           style: const TextStyle(color: ManagementColors.waiting),
         ),
-      if (checked.isNotEmpty)
+      if (checking.isNotEmpty)
+        TextSpan(
+          text: managementText(context, 'The Lead Is Checking {count}', {
+            'count': checking.length,
+          }),
+          style: const TextStyle(color: ManagementColors.working),
+        ),
+      if (asked.isNotEmpty)
         TextSpan(
           text: managementText(
             context,
             '{count} Waiting for the Lead to Check',
-            {'count': checked.length},
+            {'count': asked.length},
           ),
         ),
       if (open.isNotEmpty)
@@ -160,7 +174,8 @@ class _ManagementRoomWorkingState extends State<ManagementRoomWorking>
                   for (final one in busy)
                     ManagementRoomWorkRow(work: one, touch: widget.touch),
                   for (final (label, some) in [
-                    ('Waiting for the Lead to Check', checked),
+                    ('The Lead Is Checking', checking),
+                    ('Waiting for the Lead to Check', asked),
                     ('Not Checked Yet', open),
                     ('Not Marked as Done', own),
                   ]) ...[
@@ -185,14 +200,14 @@ class _ManagementRoomWorkingState extends State<ManagementRoomWorking>
               ),
             ),
           ManagementBusyGround(
-            color: working > 0
+            color: working > 0 || checking.isNotEmpty
                 ? ManagementColors.working
                 : waiting > 0
                 ? ManagementColors.waiting
                 : waits
                 ? ManagementColors.done
                 : muted,
-            moves: working > 0,
+            moves: working > 0 || checking.isNotEmpty,
             child: Row(
               children: [
                 Expanded(
@@ -210,14 +225,16 @@ class _ManagementRoomWorkingState extends State<ManagementRoomWorking>
                         ),
                         child: Row(
                           children: [
-                            if (busy.isEmpty)
+                            if (busy.isEmpty && checking.isEmpty)
                               Icon(
                                 Icons.fact_check_outlined,
                                 size: 14,
                                 color: waits ? ManagementColors.done : muted,
                               )
                             else
-                              ManagementBusySign(waits: working == 0),
+                              ManagementBusySign(
+                                waits: working == 0 && checking.isEmpty,
+                              ),
                             const SizedBox(width: 6),
                             Flexible(
                               child: Text.rich(
@@ -341,13 +358,16 @@ class _ReportRow extends StatelessWidget {
             padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
             child: Row(
               children: [
-                Icon(
-                  Icons.fact_check_outlined,
-                  size: 14,
-                  color: item.waitsForUser
-                      ? ManagementColors.done
-                      : theme.colorScheme.onSurfaceVariant,
-                ),
+                if (item.leadCheck == ManagementLeadCheck.checking)
+                  const ManagementBusySign(waits: false)
+                else
+                  Icon(
+                    Icons.fact_check_outlined,
+                    size: 14,
+                    color: item.waitsForUser
+                        ? ManagementColors.done
+                        : theme.colorScheme.onSurfaceVariant,
+                  ),
                 const SizedBox(width: 6),
                 Expanded(
                   child: Column(

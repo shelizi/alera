@@ -4299,6 +4299,11 @@
     "组长检查中",
     "リーダーが確認中"
   ],
+  "The Lead Is Checking {count}": [
+    "{count} 項組長檢查中",
+    "{count} 项组长检查中",
+    "{count} 件をリーダーが確認中"
+  ],
   "The lead could not be asked. Try again.": [
     "無法通知組長，請再試一次。",
     "无法通知组长，请重试。",

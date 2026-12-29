@@ -60,8 +60,11 @@ fn finish_request(item: &Assignment) -> (&'static str, Value, &'static str) {
     ("acceptAssignment", done, NOT_ACCEPTED)
 }
 
-/// Only what waits for the user stands out.
+/// Only what waits for the user, or is checked right now, stands out.
 pub(super) fn report_tint(item: &Assignment) -> u32 {
+    if item.is_being_checked() {
+        return AGENT_WORKING;
+    }
     if item.waits_for_user() { AGENT_DONE } else { MUTED }
 }
 
@@ -247,7 +250,12 @@ impl NativeManagementPanel {
             .tooltip(move |window, cx| {
                 gpui_kit::component::tooltip::Tooltip::new(hint.clone()).build(window, cx)
             })
-            .child(icon(UiIcon::Checks, 14., report_tint(item)).flex_shrink_0())
+            .child(match item.is_being_checked() {
+                true => self.busy_sign(false),
+                false => icon(UiIcon::Checks, 14., report_tint(item))
+                    .flex_shrink_0()
+                    .into_any_element(),
+            })
             .child(
                 div()
                     .flex_1()

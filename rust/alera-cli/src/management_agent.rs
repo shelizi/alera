@@ -137,6 +137,8 @@ struct State {
     alone: bool,
     /// The last message it read, whoever wrote it.
     reads: Option<Value>,
+    /// The message that began this turn, whatever it read since.
+    began: Option<Value>,
     /// What it said since the last tool, and the tool it uses.
     words: String,
     tool: Option<String>,
@@ -192,6 +194,7 @@ impl State {
             answers: None,
             alone: false,
             reads: None,
+            began: None,
             words: String::new(),
             tool: None,
             waiting: VecDeque::new(),

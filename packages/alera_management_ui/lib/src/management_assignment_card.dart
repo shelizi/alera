@@ -66,9 +66,13 @@ String managementWorkLabel(ManagementAssignment item) => switch (item.state) {
   final state => managementAssignmentLook(state).$1,
 };
 
-/// The color of that. Only what waits for the user stands out.
+/// The color of that. Only what waits for the user or is checked right now
+/// stands out.
 Color managementWorkTint(ColorScheme colors, ManagementAssignment item) =>
-    item.state == ManagementAssignmentState.reported && !item.waitsForUser
+    item.state == ManagementAssignmentState.reported &&
+        item.leadCheck == ManagementLeadCheck.checking
+    ? ManagementColors.working
+    : item.state == ManagementAssignmentState.reported && !item.waitsForUser
     ? colors.onSurfaceVariant
     : managementAssignmentTint(colors, item.state);
 

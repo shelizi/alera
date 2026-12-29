@@ -2396,6 +2396,11 @@ const managementStrings = <String, List<String>>{
   ],
   'New Progress, Not Checked Yet': ['有新進度，尚未驗收', '有新进度，尚未验收', '新しい進捗あり・未確認'],
   'The Lead Is Checking': ['組長檢查中', '组长检查中', 'リーダーが確認中'],
+  'The Lead Is Checking {count}': [
+    '{count} 項組長檢查中',
+    '{count} 项组长检查中',
+    '{count} 件をリーダーが確認中',
+  ],
   'The lead could not be asked. Try again.': [
     '無法通知組長，請再試一次。',
     '无法通知组长，请重试。',

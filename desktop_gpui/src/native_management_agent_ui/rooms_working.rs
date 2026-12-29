@@ -258,14 +258,18 @@ impl NativeManagementPanel {
         // What waits for the user, who asks the lead, or ends it without one.
         let (waits, checked): (Vec<_>, Vec<_>) =
             reports.iter().cloned().partition(|(item, _)| item.waits_for_user());
+        let (checking, asked): (Vec<_>, Vec<_>) =
+            checked.into_iter().partition(|(item, _)| item.is_being_checked());
+        let checks = !checking.is_empty();
         let tint = if waits.is_empty() { MUTED } else { AGENT_DONE };
         let (unchecked, own): (Vec<_>, Vec<_>) =
             waits.into_iter().partition(|(item, _)| item.lead_check.is_some());
         let finished = [
+            ("The Lead Is Checking", "The Lead Is Checking {count}", checking, AGENT_WORKING),
             (
                 "Waiting for the Lead to Check",
                 "{count} Waiting for the Lead to Check",
-                checked,
+                asked,
                 MUTED,
             ),
             ("Not Checked Yet", "{count} Not Checked Yet", unchecked, AGENT_DONE),
@@ -308,7 +312,7 @@ impl NativeManagementPanel {
         } else {
             UiIcon::ChevronUp
         };
-        let waits = busy.iter().all(|one| one.waits);
+        let waits = !checks && busy.iter().all(|one| one.waits);
         let line = div()
             .id("management-room-working")
             .flex()
@@ -322,7 +326,7 @@ impl NativeManagementPanel {
             .text_color(rgb(MUTED))
             .cursor_pointer()
             .hover(|style| style.bg(rgb(ELEVATED)))
-            .child(match busy.is_empty() {
+            .child(match busy.is_empty() && !checks {
                 true => icon(UiIcon::Checks, 14., tint).flex_shrink_0().into_any_element(),
                 false => self.busy_sign(waits),
             })
@@ -361,7 +365,7 @@ impl NativeManagementPanel {
             .children(board.map(|board| board.flex_shrink_0()));
         Some(column(
             self.motion
-                .ground(waits, busy.is_empty())
+                .ground(waits, busy.is_empty() && !checks)
                 .w_full()
                 .min_w_0()
                 .px(px(6.))

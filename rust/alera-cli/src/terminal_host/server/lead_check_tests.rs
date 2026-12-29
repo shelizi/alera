@@ -1,6 +1,6 @@
 use super::bot_wake_queue_tests::{report, sent, tick, waking};
 use super::bot_worker_dispatch_tests::Fixture;
-use super::room_delivery_tests::call;
+use super::room_delivery_tests::{call, post};
 use alera_core::runtime::{BotAssignmentAccepter, BotAssignmentEvent, BotAssignmentState as State};
 use chrono::{DateTime, Duration, Utc};
 use serde_json::{json, Value};
@@ -105,6 +105,23 @@ async fn a_report_the_lead_forgot_can_be_brought_up() {
     tell(&mut fixture, Utc::now()).await;
     assert_eq!(sent(&fixture).len(), 2);
     assert!(text(&fixture).contains("the user asks you to check it now"));
+}
+
+#[tokio::test]
+async fn a_message_in_between_does_not_end_the_check() {
+    let mut fixture = led().await;
+    fixture.actor.rooms.enabled = true;
+    let start = Utc::now();
+    report(&fixture, 1, "All green", start).await;
+    tell(&mut fixture, start).await;
+    let agents = &fixture.actor.management_agent;
+    agents.test_connect_native(&fixture.generation);
+    post(&mut fixture, "What time is it?", json!({})).await.unwrap();
+    fixture.actor.management_agent.test_join(&fixture.generation);
+    assert!(text(&fixture).contains("What time is it?"));
+    assert_eq!(shown(&mut fixture).await["leadCheck"], "checking");
+    fixture.actor.management_agent.test_finish(&fixture.generation);
+    assert_eq!(shown(&mut fixture).await["leadCheck"], "open");
 }
 
 #[tokio::test]
