@@ -237,6 +237,13 @@ Future<void> showWorkspaceTabContextMenu(
           enabled: !isAgentTitleGenerating(tab.payload),
           leading: const Icon(AleraIcons.ai, size: 16),
         ),
+      if (isTabNamedByUser(tab) &&
+          ref.read(automaticTabTitleAvailableProvider).value == true)
+        const AleraDropdownEntry<_TabMenuAction>(
+          value: .useAutomaticTitle,
+          label: 'Use Automatic Title',
+          leading: Icon(AleraIcons.refresh, size: 16),
+        ),
       if (chatLabel != null)
         AleraDropdownEntry<_TabMenuAction>(
           value: .toggleChat,
@@ -331,6 +338,18 @@ Future<void> showWorkspaceTabContextMenu(
         AleraToast.publish(
           message: translations.translateTemplate(
             'Could not generate title: {error}',
+            {'error': '$error'},
+          ),
+          tone: .error,
+        );
+      }
+    case _TabMenuAction.useAutomaticTitle:
+      try {
+        await ref.read(agentTitleServiceProvider).useAutomaticTitle(tab);
+      } on Object catch (error) {
+        AleraToast.publish(
+          message: translations.translateTemplate(
+            'Could not change title: {error}',
             {'error': '$error'},
           ),
           tone: .error,

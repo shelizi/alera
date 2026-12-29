@@ -25,6 +25,16 @@ class ManagementMainButton extends StatelessWidget {
        icon = Icons.check,
        color = ManagementColors.done;
 
+  /// Asks the lead to check a report.
+  const ManagementMainButton.askLead({
+    super.key,
+    required this.onPressed,
+    this.touch = false,
+    bool busy = false,
+  }) : label = busy ? 'Asking the Lead…' : 'Ask the Lead to Check',
+       icon = Icons.fact_check_outlined,
+       color = ManagementColors.done;
+
   final String label;
   final IconData icon;
   final Color color;
@@ -54,7 +64,7 @@ class ManagementMainButton extends StatelessWidget {
   );
 }
 
-/// Why work was not marked as done, on the card it is about.
+/// Why work was not marked as done or cannot be checked, on the card it is about.
 class ManagementNotAccepted extends StatelessWidget {
   const ManagementNotAccepted(this.reason, {super.key});
   final String reason;

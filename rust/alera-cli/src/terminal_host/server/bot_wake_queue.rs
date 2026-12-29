@@ -8,7 +8,7 @@ use super::{ServerActor, ServerCommand};
 use crate::management_room_mcp::message_link;
 use crate::terminal_host::protocol::event;
 use alera_core::runtime::{
-    BotWake, ManagementBot, ManagementBots, BOT_PAUSED_BY_USER, USER_ASSIGNMENTS,
+    BotWake, BotWakeCause, ManagementBot, ManagementBots, BOT_PAUSED_BY_USER, USER_ASSIGNMENTS,
 };
 use anyhow::Result;
 use chrono::{DateTime, Duration, Local, Utc};
@@ -160,7 +160,9 @@ impl ServerActor {
                 .runtime_store
                 .bot_wake_batches_since(&bot.id, today(now))
                 .await?;
-            if used >= limit {
+            // What the user asks for is no automatic turn.
+            let asked = wakes.iter().any(|wake| wake.cause == BotWakeCause::CheckRequested);
+            if used >= limit && !asked {
                 self.block(&wakes, LIMIT_REASON).await?;
                 self.tell_wake_limit(&bot, now).await;
                 // They go out tomorrow, also when no app is open.
@@ -349,6 +351,8 @@ impl ServerActor {
                     if let Err(error) = sent {
                         opening.delivery.problem = Some(error.to_string());
                     } else if used == updates.len() {
+                        // Its cards say that it checks the work now.
+                        self.notice_room(None);
                         // The chat may be the one of a room.
                         self.look_at_rooms();
                         return Ok(None);

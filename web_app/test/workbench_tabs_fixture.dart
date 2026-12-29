@@ -33,6 +33,15 @@ class TabsClient(final List<WorkspaceTabSummary> tabs)
   @override
   bool get supportsTabRename => true;
   @override
+  bool get supportsAutomaticTabTitle => true;
+
+  /// The tabs whose name was given up.
+  final automatic = <String>[];
+
+  @override
+  Future<void> useAutomaticTabTitle(WorkspaceTabSummary tab) async =>
+      automatic.add(tab.id);
+  @override
   bool get supportsWorkspaceGitFileHistory => true;
   @override
   bool get supportsWorkspaceGitFullContext => false;

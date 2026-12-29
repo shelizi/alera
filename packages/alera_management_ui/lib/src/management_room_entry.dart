@@ -35,6 +35,9 @@ typedef ManagementRoomEntryActions = ({
   Future<bool> Function(List<List<int>> choices, List<String?> own)? answer,
   VoidCallback? showQuoted,
 
+  /// The same for one of several messages it answers.
+  void Function(String id)? showAlso,
+
   /// From an acceptance to the report it is about.
   VoidCallback? showReport,
 });
@@ -132,6 +135,47 @@ class ManagementRoomEntry extends StatelessWidget {
     return (author, text.trim().split('\n').first);
   }
 
+  Widget _quoted(
+    BuildContext context,
+    Key key,
+    String author,
+    String text,
+    VoidCallback? show,
+  ) {
+    final theme = Theme.of(context);
+    return Padding(
+      padding: EdgeInsets.only(left: _mine ? 0 : 20, top: 4, bottom: 2),
+      child: Tooltip(
+        message: show == null
+            ? ''
+            : managementText(context, 'Go to Original Message'),
+        child: InkWell(
+          key: key,
+          onTap: show,
+          child: Container(
+            padding: const EdgeInsets.only(left: 8),
+            decoration: BoxDecoration(
+              border: Border(
+                left: BorderSide(color: theme.colorScheme.outline, width: 2),
+              ),
+            ),
+            child: Text(
+              [
+                author == 'You' ? managementText(context, author) : author,
+                managementHostWords(context, text),
+              ].where((part) => part.isNotEmpty).join(': '),
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: theme.colorScheme.onSurfaceVariant,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
   /// What became of the report. The message itself never changes.
   (String, ManagementAssignmentState)? get _happened => switch (message.event) {
     null => null,
@@ -145,7 +189,7 @@ class ManagementRoomEntry extends StatelessWidget {
       ManagementAssignmentState.reported => (
         managementWorkLabel(worker!),
         // Nothing the user has to do, so it does not stand out.
-        worker!.ofUser
+        worker!.waitsForUser
             ? ManagementAssignmentState.reported
             : ManagementAssignmentState.running,
       ),
@@ -384,37 +428,24 @@ class ManagementRoomEntry extends StatelessWidget {
             ),
           ),
         if (!folded) ...[
+          for (final each in message.alsoAnswers)
+            _quoted(
+              context,
+              ValueKey('management-quote-${message.id}-${each.id}'),
+              each.author,
+              each.text.trim().split('\n').first,
+              switch (actions.showAlso) {
+                final show? => () => show(each.id),
+                null => null,
+              },
+            ),
           if (_quote case (final author, final text)?)
-            Padding(
-              padding: EdgeInsets.only(left: _mine ? 0 : 20, top: 4, bottom: 2),
-              child: Tooltip(
-                message: actions.showQuoted == null
-                    ? ''
-                    : managementText(context, 'Go to Original Message'),
-                child: InkWell(
-                  key: ValueKey('management-quote-${message.id}'),
-                  onTap: actions.showQuoted,
-                  child: Container(
-                    padding: const EdgeInsets.only(left: 8),
-                    decoration: BoxDecoration(
-                      border: Border(
-                        left: BorderSide(color: colors.outline, width: 2),
-                      ),
-                    ),
-                    child: Text(
-                      [
-                        author == 'You'
-                            ? managementText(context, author)
-                            : author,
-                        managementHostWords(context, text),
-                      ].where((part) => part.isNotEmpty).join(': '),
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: muted,
-                    ),
-                  ),
-                ),
-              ),
+            _quoted(
+              context,
+              ValueKey('management-quote-${message.id}'),
+              author,
+              text,
+              actions.showQuoted,
             ),
           if (progress != null && touch)
             Padding(
@@ -433,7 +464,7 @@ class ManagementRoomEntry extends StatelessWidget {
                       true,
                       Text(
                         [
-                          worker!.title,
+                          message.workTitle ?? worker!.title,
                           if (worker!.workspaceName.isNotEmpty)
                             worker!.workspaceName,
                         ].join(' · '),
@@ -526,7 +557,9 @@ class ManagementRoomEntry extends StatelessWidget {
               spacing: 4,
               children: [
                 if (actions.accept case final accept?)
-                  ManagementMainButton.accept(
+                  (worker?.leadCheck == null
+                      ? ManagementMainButton.accept
+                      : ManagementMainButton.askLead)(
                     onPressed: accepting ? null : accept,
                     touch: touch,
                     busy: accepting,

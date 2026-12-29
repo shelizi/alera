@@ -1,3 +1,4 @@
+use super::work_titles::TitleMoment;
 use serde_json::json;
 
 use crate::agent_status::{
@@ -279,6 +280,22 @@ impl ServerActor {
                 .await;
         }
         if identity.effective_agent_type == event.agent_type && !only_reopened && !awaits_input {
+            let beside = event.payload["agent_id"].is_string();
+            let before = self.work_before(&event.terminal_session_id).await;
+            let moment = TitleMoment {
+                prompt: fresh_prompt,
+                state: normalized.state,
+                was_busy: was_busy || (taken_up && mid_turn),
+                interrupted: normalized.interrupted == Some(true),
+            };
+            let title = match beside {
+                true => None,
+                false => self.title_of_moment(&event, moment).await,
+            };
+            if let Some(title) = title.as_deref().filter(|_| moment.state == AgentPresenceState::Done) {
+                // So its report has the right name.
+                self.name_work(&event.tab_id, &event.terminal_session_id, title, true).await;
+            }
             let background = hook_event_background_work(&event);
             // It is only looked at when the turn may be a step.
             let waiting = if background.is_empty() {
@@ -296,6 +313,8 @@ impl ServerActor {
                     // turn was busy with it.
                     was_busy: was_busy || (taken_up && mid_turn),
                     report,
+                    prompt: Some(fresh_prompt).filter(|prompt| !prompt.trim().is_empty()),
+                    began: normalized.state == AgentPresenceState::Working && !was_busy,
                     questions: asked_questions(&event),
                     background,
                     waiting,
@@ -305,11 +324,12 @@ impl ServerActor {
                         .or_else(|| event.payload["hook_event_name"].as_str())
                         .is_some_and(|name| name.eq_ignore_ascii_case("StopFailure")),
                     // Claude Code names the subagent a Hook comes from.
-                    beside: event.payload["agent_id"].is_string(),
+                    beside,
                 },
                 now,
             )
             .await;
+            self.name_work_after(&event, before.as_deref(), title.as_deref(), moment.state).await;
         }
         if let Some(conversation) = named {
             self.keep_work_conversation(
@@ -1105,7 +1125,7 @@ mod tests {
         // Bind an actual ephemeral HTTP listener, not a synthetic status
         // request. Only the disposable Host directory receives its token.
         let (tx, mut rx) = mpsc::unbounded_channel();
-        let port = start_hook_receiver(dir.path(), tx).await.unwrap();
+        let port = start_hook_receiver(dir.path(), tx, Default::default()).await.unwrap();
         let endpoint_path = dir.path().join("agent-hooks").join(if cfg!(windows) {
             "endpoint.cmd"
         } else {

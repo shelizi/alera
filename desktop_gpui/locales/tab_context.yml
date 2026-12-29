@@ -218,6 +218,11 @@ _version: 2
   zh-TW: "產生標題"
   zh-CN: "生成标题"
   ja: "タイトルを生成"
+"Use Automatic Title":
+  en: "Use Automatic Title"
+  zh-TW: "使用自動標題"
+  zh-CN: "使用自动标题"
+  ja: "自動タイトルを使用"
 "Regenerate Title":
   en: "Regenerate Title"
   zh-TW: "重新產生標題"

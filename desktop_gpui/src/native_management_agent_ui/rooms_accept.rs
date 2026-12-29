@@ -1,5 +1,5 @@
-//! Finished work. Its Bot checks it, so the user only sees that. Work without a
-//! Bot has a button that stands out, with which the user ends it.
+//! Finished work. A button that stands out asks the lead to check it while
+//! nobody does. Without a lead the user ends work of the user with it.
 use super::{chat_list::at_end, *};
 use alera_gpui_desktop::{
     management_bot_work::{Assignment, MARKED_DONE},
@@ -8,6 +8,7 @@ use alera_gpui_desktop::{
 };
 use gpui_kit::component::button::{Button, ButtonCustomVariant};
 
+const NOT_ASKED: &str = "The lead could not be asked. Try again.";
 const NOT_ACCEPTED: &str = "The work could not be marked as done. Its state may have changed.";
 /// Dark words are easier to read on the bright colors of a state.
 const ON_BRIGHT: u32 = 0x101010;
@@ -49,13 +50,22 @@ pub(super) fn main_button(
         )
 }
 
-fn accept_request(id: &str) -> Value {
-    json!({"assignmentId":id,"evidence":MARKED_DONE})
+/// With a lead nothing is accepted by the button.
+fn finish_request(item: &Assignment) -> (&'static str, Value, &'static str) {
+    let id = &item.id;
+    if item.lead_check.is_some() {
+        return ("askLeadToCheck", json!({"assignmentId":id}), NOT_ASKED);
+    }
+    let done = json!({"assignmentId":id,"evidence":MARKED_DONE});
+    ("acceptAssignment", done, NOT_ACCEPTED)
 }
 
-/// Only what the user has to end stands out.
+/// Only what waits for the user, or is checked right now, stands out.
 pub(super) fn report_tint(item: &Assignment) -> u32 {
-    if item.of_user() { AGENT_DONE } else { MUTED }
+    if item.is_being_checked() {
+        return AGENT_WORKING;
+    }
+    if item.waits_for_user() { AGENT_DONE } else { MUTED }
 }
 
 impl NativeManagementPanel {
@@ -66,29 +76,36 @@ impl NativeManagementPanel {
         cx: &mut Context<Self>,
     ) -> Button {
         let sent = self.rooms.accepting.contains(&item.id);
-        let label = self.t(if sent { "Marking as Done…" } else { "Mark as Done" });
+        let (label, glyph) = match (item.lead_check.is_some(), sent) {
+            (true, false) => ("Ask the Lead to Check", UiIcon::Checks),
+            (true, true) => ("Asking the Lead…", UiIcon::Checks),
+            (false, false) => ("Mark as Done", UiIcon::Check),
+            (false, true) => ("Marking as Done…", UiIcon::Check),
+        };
+        let label = self.t(label);
         let id = gpui::SharedString::from(format!("room-Done-{}", message.id));
-        let worker = item.id.clone();
-        main_button(id, label, UiIcon::Check, AGENT_DONE, !sent, cx)
+        let worker = item.clone();
+        main_button(id, label, glyph, AGENT_DONE, !sent, cx)
             .on_click(cx.listener(move |panel, _, _, cx| panel.accept_in_room(&worker, cx)))
     }
 
     /// Does not wait for other requests of the room, or a press would be lost.
-    pub(super) fn accept_in_room(&mut self, worker: &str, cx: &mut Context<Self>) {
-        if !self.rooms.accepting.insert(worker.to_owned()) {
+    pub(super) fn accept_in_room(&mut self, item: &Assignment, cx: &mut Context<Self>) {
+        let worker = item.id.clone();
+        if !self.rooms.accepting.insert(worker.clone()) {
             return;
         }
-        self.rooms.not_accepted.remove(worker);
+        self.rooms.not_accepted.remove(&worker);
         let relay = self.relay.clone();
-        let (worker, payload) = (worker.to_owned(), accept_request(worker));
+        let (method, payload, failure) = finish_request(item);
         cx.spawn(async move |owner, cx| {
             let done = cx
-                .background_spawn(async move { relay.request("acceptAssignment", payload) })
+                .background_spawn(async move { relay.request(method, payload) })
                 .await;
             let _ = owner.update(cx, |panel, cx| {
                 panel.rooms.accepting.remove(&worker);
                 if let Err(error) = &done {
-                    let reason = host_reason(error).unwrap_or(NOT_ACCEPTED).to_owned();
+                    let reason = host_reason(error).unwrap_or(failure).to_owned();
                     panel.rooms.not_accepted.insert(worker, reason);
                 }
                 // What the card showed may have been old, also when it worked.
@@ -102,11 +119,14 @@ impl NativeManagementPanel {
         cx.notify();
     }
 
-    /// Why it was not marked as done, on the card it is about.
+    /// Why it was not marked as done or cannot be checked, on the card it is
+    /// about.
     pub(super) fn not_accepted(&self, message: &RoomMessage) -> Option<&String> {
         let worker = message.assignment_id.as_ref()?;
-        let reason = self.rooms.not_accepted.get(worker)?;
-        self.rooms.page_with(&message.id).is_last_report(message).then_some(reason)
+        let page = self.rooms.page_with(&message.id);
+        let held = || page.workers.get(worker)?.lead_check_problem.as_ref();
+        let reason = self.rooms.not_accepted.get(worker).or_else(held)?;
+        page.is_last_report(message).then_some(reason)
     }
 
     /// Finished work that is not checked yet with the message of its report, the
@@ -171,6 +191,22 @@ impl NativeManagementPanel {
         accepted
     }
 
+    /// The same as the button of the card, which may be far away.
+    fn ask_from_list(&self, item: &Assignment, cx: &mut Context<Self>) -> Option<Button> {
+        item.lead_check.filter(|_| item.waits_for_user())?;
+        let sent = self.rooms.accepting.contains(&item.id);
+        let label = self.t(if sent { "Asking the Lead…" } else { "Ask the Lead to Check" });
+        let id = gpui::SharedString::from(format!("room-ask-{}", item.id));
+        let item = item.clone();
+        let button = Button::new(id).ghost().xsmall().disabled(sent);
+        let words = div().text_color(rgb(AGENT_DONE)).child(label);
+        Some(button.child(words).on_click(cx.listener(move |panel, _, _, cx| {
+            // The line below leads to the card.
+            cx.stop_propagation();
+            panel.accept_in_room(&item, cx);
+        })))
+    }
+
     pub(super) fn list_heading(&self, label: &str) -> gpui::Div {
         div()
             .px(px(6.))
@@ -214,7 +250,12 @@ impl NativeManagementPanel {
             .tooltip(move |window, cx| {
                 gpui_kit::component::tooltip::Tooltip::new(hint.clone()).build(window, cx)
             })
-            .child(icon(UiIcon::Checks, 14., report_tint(item)).flex_shrink_0())
+            .child(match item.is_being_checked() {
+                true => self.busy_sign(false),
+                false => icon(UiIcon::Checks, 14., report_tint(item))
+                    .flex_shrink_0()
+                    .into_any_element(),
+            })
             .child(
                 div()
                     .flex_1()
@@ -225,6 +266,7 @@ impl NativeManagementPanel {
                     .child(div().min_w_0().truncate().child(text))
                     .children(place),
             )
+            .children(self.ask_from_list(item, cx))
             .child(icon(UiIcon::ChevronRight, 14., MUTED).flex_shrink_0())
             .on_click(cx.listener(move |panel, _, _, cx| {
                 panel.go_to_message(message.clone(), cx);

@@ -42,6 +42,7 @@ impl ServerActor {
             .collect();
         let reports = store.latest_room_reports(&work).await.map_err(stored)?;
         let work = store.bot_assignments_named(&work).await.map_err(stored)?;
+        let checks = self.checks_of(work.values()).await?;
         let show = |id: &str| {
             let Some(message) = found.get(id) else {
                 return json!({"messageId":id,"state":"gone"});
@@ -54,8 +55,11 @@ impl ServerActor {
                     item.state == BotAssignmentState::Reported
                         && reports.get(&item.id).is_some_and(|report| report == id)
                 })
-                // Only work without a Bot waits for the user.
-                .map(|item| match item.bot_id == USER_ASSIGNMENTS {
+                // What waits for a button, see `lead_check`.
+                .map(|item| match checks
+                    .get(&item.id)
+                    .map_or(item.bot_id == USER_ASSIGNMENTS, |check| check.0 == "open")
+                {
                     true => "reported",
                     false => "checking",
                 })

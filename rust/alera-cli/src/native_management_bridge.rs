@@ -177,7 +177,7 @@ fn check_scope(method: &str, payload: &Value) -> Result<()> {
         "botWork" => (&["botId"], false, false),
         "setBotWorkPaused" => (&["botId", "paused"], false, false),
         "acceptAssignment" => (&["assignmentId", "evidence"], false, false),
-        "stopAssignment" => (&["assignmentId"], false, false),
+        "stopAssignment" | "askLeadToCheck" => (&["assignmentId"], false, false),
         "setSessionInstructions" => (
             &["managementSessionId", "botId", "name", "purpose"],
             true,
@@ -434,7 +434,7 @@ mod tests {
             "roomChangeDiff", "roomAgentModels", "roomLeadOptions", "searchRoomMessages",
             "pinRoomMessage", "postRoomMessage", "answerRoomQuestion", "startRoomWorker",
             "cancelRoomMessage", "retryRoomMessage", "sendRoomMessageNow", "recallRoomMessage",
-            "followRoomAgent", "unfollowRoomAgent",
+            "followRoomAgent", "unfollowRoomAgent", "askLeadToCheck",
             "markRoomRead", "stopRoomAnswer", "acceptAssignment", "stopAssignment",
             "setRoomLead", "ensureRoomLead", "saveRoomLead", "setRoomLeadOption",
             "setRoomLiveReplies", "setRoomUndo", "setRoomKeepWarm", "setBotWakesADay",
@@ -555,6 +555,7 @@ mod tests {
             ("setBotWorkPaused", json!({"botId":session,"paused":true})),
             ("acceptAssignment", json!({"assignmentId":session,"evidence":"A"})),
             ("stopAssignment", json!({"assignmentId":session})),
+            ("askLeadToCheck", json!({"assignmentId":session})),
         ] {
             assert!(validate(&request(method, payload.clone())).is_ok(), "{method}");
             let mut extra = payload;

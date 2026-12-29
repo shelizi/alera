@@ -40,7 +40,14 @@ fn question(answers: Value) -> RoomPage {
 }
 
 fn report(state: &str, owner: &str) -> RoomPage {
-    RoomPage::read(&json!({"assignments":[work(state, owner)],"messages":[entry(3, "done", json!({
+    checked(state, owner, Value::Null)
+}
+
+/// The report, with how far the check of the lead is.
+fn checked(state: &str, owner: &str, check: Value) -> RoomPage {
+    let mut work = work(state, owner);
+    work["leadCheck"] = check;
+    RoomPage::read(&json!({"assignments":[work],"messages":[entry(3, "done", json!({
         "author":"worker","authorId":"a","authorName":"Codex","event":"reported",
         "assignmentId":"a","text":"**Fixed.** All 42 tests pass.\n\n- The session is renewed.\n- See [the question](alera-message:ask)."}))]}))
     .unwrap()
@@ -141,6 +148,19 @@ fn peek_step(
             check(
                 panel.reply_target(&message).is_some_and(|target| target.bot && target.id == BOT),
                 "an answer to the result does not go to its Bot",
+            );
+            // It says that nobody checks it, so the user can ask for that.
+            let open = checked("reported", BOT, json!("open"));
+            panel.take_peek(Ok((Some(open), None)), cx);
+            check(
+                panel.room_actions(&message, true, cx).len() == 2,
+                "the lead cannot be asked for a check there",
+            );
+            let asked = checked("reported", BOT, json!("asked"));
+            panel.take_peek(Ok((Some(asked), None)), cx);
+            check(
+                panel.room_actions(&message, true, cx).len() == 1,
+                "the lead can be asked twice",
             );
             // From here to what it refers to, and back.
             panel.peek_message("ask", cx);

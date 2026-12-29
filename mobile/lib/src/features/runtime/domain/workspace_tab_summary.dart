@@ -72,6 +72,13 @@ class const WorkspaceTabSummary({
 
   bool get hasManualTitle => payload['manualTitle'] == true;
 
+  /// Whether the title came from Alera and not from the user or the program.
+  bool get isNamedByAlera =>
+      const {'generated', 'assigned'}.contains(payload['agentTitleSource']);
+
+  /// Whether the user gave the tab a name, which no work changes.
+  bool get isNamedByUser => isTerminal && hasManualTitle && !isNamedByAlera;
+
   String get displayTitle {
     if (hasManualTitle) {
       return title;

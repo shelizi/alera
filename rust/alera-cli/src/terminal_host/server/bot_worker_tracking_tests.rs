@@ -12,6 +12,10 @@ const WORKER: &str = "assignment";
 
 /// A worker that is already at work in the Terminal `recipient`.
 pub(super) async fn working(agent: &str) -> Fixture {
+    working_on(WORKER, agent).await
+}
+
+pub(super) async fn working_on(work: &str, agent: &str) -> Fixture {
     let mut fixture = Fixture::new(true).await;
     let session = Session::driver_test_stub("recipient", 80, 24);
     let now = Utc::now();
@@ -38,7 +42,7 @@ pub(super) async fn working(agent: &str) -> Fixture {
     store
         .create_bot_assignment(
             NewBotAssignment {
-                id: WORKER.into(),
+                id: work.into(),
                 bot_id: fixture.bot.clone(),
                 chat_id: fixture.chat.clone(),
                 title: None,
@@ -57,7 +61,7 @@ pub(super) async fn working(agent: &str) -> Fixture {
         .unwrap();
     store
         .advance_bot_assignment(
-            WORKER,
+            work,
             BotAssignmentEvent::Started {
                 tab_id: session.tab_id.clone(),
                 session_id: session.id.clone(),

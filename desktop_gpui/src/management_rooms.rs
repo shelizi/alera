@@ -209,6 +209,8 @@ pub struct RoomMessage {
     /// What happened to a worker. It may be in another state by now.
     pub event: Option<AssignmentState>,
     pub assignment_id: Option<String>,
+    /// What its work was called then, when it has another name by now.
+    pub work_title: Option<String>,
     pub target: Option<RoomTarget>,
     /// Every Bot it was for, `target` first. Empty when there is only one, and
     /// for an older Host.
@@ -220,6 +222,8 @@ pub struct RoomMessage {
     pub question: Option<RoomQuestions>,
     /// Who wrote the message it answers, and how that begins.
     pub quote: Option<(String, String)>,
+    /// ID, author and beginning of the other messages it answers.
+    pub also_answers: Vec<(String, String, String)>,
     pub attachments: Vec<ManagementAttachment>,
     /// Files the words name, which the Host has found.
     pub named_files: Vec<ManagementAttachment>,
@@ -485,6 +489,7 @@ impl RoomMessage {
             event: (value["event"].is_string() && wakes(value).is_none())
                 .then(|| AssignmentState::read(&value["event"])),
             assignment_id: known(value, "assignmentId"),
+            work_title: known(value, "workTitle"),
             target: target_of(&value["target"]),
             targets: value["targets"].as_array().into_iter().flatten().filter_map(sent_to).collect(),
             delivery: known(value, "delivery"),
@@ -497,6 +502,18 @@ impl RoomMessage {
                     text,
                 )
             }),
+            also_answers: value["alsoAnswers"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(|each| {
+                    Some((
+                        known(each, "messageId")?,
+                        known(each, "authorName").unwrap_or_default(),
+                        known(each, "text").unwrap_or_default(),
+                    ))
+                })
+                .collect(),
             attachments: files(&value["attachments"]),
             named_files: files(&value["namedFiles"]),
             changes: RoomChanges::read(&value["changes"]),
@@ -912,6 +929,7 @@ impl RoomDraft {
             reply_to: self.reply_to.clone(),
             event: None,
             assignment_id: None,
+            work_title: None,
             target: self.target.clone(),
             targets,
             delivery,
@@ -919,6 +937,7 @@ impl RoomDraft {
             created_at: Some(sent_at.into()),
             question: None,
             quote: None,
+            also_answers: Vec::new(),
             attachments: self.attachments.clone(),
             named_files: Vec::new(),
             changes: None,

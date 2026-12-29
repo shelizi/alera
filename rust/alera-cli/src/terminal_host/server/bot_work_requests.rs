@@ -149,11 +149,15 @@ impl ServerActor {
         let reasons = self.runtime_store.open_reasons(&bot).await.map_err(stored)?;
         let ids: Vec<&str> = all.iter().take(MAX_LISTED).map(|item| &*item.id).collect();
         let links = self.links_of_work(&ids).await?;
+        let titles = self.shown_titles(&all).await?;
         let items: Vec<_> = all
             .iter()
             .take(MAX_LISTED)
             .map(|item| {
                 let mut value = for_bot(item, false);
+                if let Some(title) = titles.get(&item.id) {
+                    value["title"] = json!(title);
+                }
                 value["openReason"] = json!(reasons.get(&item.id));
                 value["progress"] = json!(progress.get(&item.id));
                 value["link"] = json!(links.get(&item.id));
@@ -177,6 +181,9 @@ impl ServerActor {
             .await
             .map_err(stored)?;
         let mut value = for_bot(&item, true);
+        if let Some(title) = self.shown_titles(std::slice::from_ref(&item)).await?.remove(id) {
+            value["title"] = json!(title);
+        }
         let reasons = self.runtime_store.open_reasons(&item.bot_id).await;
         value["openReason"] = json!(reasons.map_err(stored)?.get(id));
         let all = self

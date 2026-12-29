@@ -26,6 +26,8 @@ void main() {
     'Change Title',
     'Generate Title',
     'Regenerate Title',
+    'Use Automatic Title',
+    'Could not change title: {error}',
     'Generating title...',
     'Change Terminal Title',
     'Terminal Title',

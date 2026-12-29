@@ -265,7 +265,11 @@ mod bot_takeover_tests;
 mod bot_worker_dispatch;
 mod bot_worker_tracking;
 mod agent_waiting_prompts;
+mod work_titles;
 mod bot_unaccepted_work;
+mod lead_check;
+#[cfg(test)]
+mod lead_check_tests;
 mod bot_worker_background;
 #[cfg(test)]
 mod bot_worker_background_tests;
@@ -498,6 +502,7 @@ struct ServerActor {
     sessions: HashMap<String, Session>,
     ssh_bootstrap_jobs: HashMap<String, SshBootstrapJobState>,
     project_clone_jobs: HashMap<String, tokio::sync::oneshot::Sender<()>>,
+    session_names: crate::agent_status::SessionNames,
     agent_title_jobs: HashMap<String, agent_title_generation::AgentTitleJob>,
     agent_report_jobs: HashMap<String, agent_report_summary::AgentReportJob>,
     agent_report_queue: std::collections::VecDeque<agent_report_summary::ReportRequest>,

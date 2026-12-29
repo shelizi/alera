@@ -74,6 +74,7 @@ Future<void> _pumpWorkbenchView(
       const <String, AgentStatusEntry>{},
   RuntimeHostClient? mcpHost,
   bool agentTitlesAvailable = false,
+  bool automaticTitlesAvailable = false,
   List<String>? externalTerminalTabs,
   List<AgentType> installedAgents = const <AgentType>[],
   List<({AgentType agentType, String? targetGroupId})>? createdAgentTabs,
@@ -104,6 +105,9 @@ Future<void> _pumpWorkbenchView(
         ),
         agentTitleAvailableProvider.overrideWith(
           (ref) async => agentTitlesAvailable,
+        ),
+        automaticTabTitleAvailableProvider.overrideWith(
+          (ref) async => automaticTitlesAvailable,
         ),
         installedAgentClisProvider.overrideWith((ref) async => installedAgents),
         if (gitBackend != null)

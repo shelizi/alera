@@ -212,6 +212,8 @@ pub const RUNTIME_HOST_AI_DICTATION_BACKENDS_CAPABILITY: &str = "aiDictationBack
 pub const RUNTIME_HOST_ACCOUNT_CAPABILITY: &str = "aleraAccountV1";
 /// The lead and group chat settings can be synchronized with the account.
 pub const RUNTIME_HOST_LEAD_SETTINGS_SYNC_CAPABILITY: &str = "leadSettingsSyncV1";
+/// The name a user gave to a tab can be given up again, also from a phone.
+pub const RUNTIME_HOST_AUTOMATIC_TAB_TITLE_CAPABILITY: &str = "automaticTabTitleV1";
 /// A paired phone may exchange its authenticated runtime connection for a
 /// short-lived cloud enrollment code without learning the runtime credential.
 pub const RUNTIME_HOST_MOBILE_CLOUD_ENROLLMENT_CAPABILITY: &str = "mobileCloudEnrollmentV1";

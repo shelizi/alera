@@ -158,12 +158,20 @@ impl NativeManagementPanel {
             let answered = page.message(message.reply_to.as_deref()?)?;
             Some((answered.author_name.clone(), answered.text.clone()))
         });
-        if let Some((mut author, text)) = quote {
+        let also = message.also_answers.iter().cloned();
+        let quotes = also.map(|(id, author, text)| (Some(id), author, text));
+        let quotes: Vec<_> = quotes
+            .chain(quote.map(|(author, text)| (None, author, text)))
+            .collect();
+        for (other, mut author, text) in quotes {
             if author == "You" {
                 author = self.t("You");
             }
             let line = muted()
-                .id(gpui::SharedString::from(format!("room-quote-{}", message.id)))
+                .id(gpui::SharedString::from(match &other {
+                    Some(other) => format!("room-quote-{}-{other}", message.id),
+                    None => format!("room-quote-{}", message.id),
+                }))
                 .when(!mine, |line| line.ml(px(20.)))
                 .max_w_full()
                 .pl_2()
@@ -171,7 +179,7 @@ impl NativeManagementPanel {
                 .border_color(rgb(BORDER_ACTIVE))
                 .truncate()
                 .child(format!("{author}: {}", first_line(&host_words(self.locale, &text))));
-            let source = message.reply_to.clone().filter(|id| {
+            let source = other.or_else(|| message.reply_to.clone()).filter(|id| {
                 peeked || page.message(id).is_some() || self.shows_relations()
             });
             entry = entry.child(match source {
@@ -194,7 +202,8 @@ impl NativeManagementPanel {
             });
         }
         if let (Some(worker), Some(_)) = (worker, message.event) {
-            let title = [&worker.title, &worker.workspace_name]
+            let title = message.work_title.as_ref().unwrap_or(&worker.title);
+            let title = [title, &worker.workspace_name]
                 .into_iter()
                 .filter(|part| !part.is_empty())
                 .map(String::as_str)

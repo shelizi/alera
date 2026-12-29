@@ -3,6 +3,7 @@ use chrono::{Duration, Utc};
 use serde_json::Value;
 use sqlx::Row;
 
+use super::bot_closing_store::{keep_tabs_of_work, LeavingTabs};
 use super::{format_timestamp, RuntimeStore, WorkspaceTabRecord};
 
 pub const AGENT_PROFILE_LAUNCH_RECEIPT_RETENTION_DAYS: i64 = 7;
@@ -20,6 +21,7 @@ impl RuntimeStore {
     pub async fn remove_workspace_tab(&self, tab_id: &str) -> Result<()> {
         let mut tx = self.begin_write().await?;
         Self::ensure_ordinary_tab_can_be_deleted(&mut tx, tab_id).await?;
+        keep_tabs_of_work(&mut tx, LeavingTabs::One(tab_id)).await?;
         sqlx::query("DELETE FROM workspaceTabs WHERE id = ?")
             .bind(tab_id)
             .execute(&mut *tx)

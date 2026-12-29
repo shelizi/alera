@@ -160,7 +160,7 @@ pub(super) fn validate_desktop_settings_response(verb: Option<&str>, response: &
             response["published"] == true && response["count"].as_u64().is_some()
         }
         Some("pin-list") => response.is_array(),
-        Some("pin-set" | "title-set" | "title-generate") => response.is_object(),
+        Some("pin-set" | "title-set" | "title-generate" | "title-automatic") => response.is_object(),
         Some("favorites-scoped-get"|"favorites-scoped-set")=>parse_git_favorites_reply(response).is_ok(),
         Some(verb) if verb.starts_with("favorites-") => {
             parse_workspace_git_favorites(response).is_ok()

@@ -74,10 +74,20 @@ function resolveHookCoords() {
   }
 }
 
+let nameSession = null
 let delivery = Promise.resolve()
 function post(hookEventName, extra = {}) {
   delivery = delivery.then(() => send(hookEventName, extra)).catch(() => {})
   return delivery
+}
+
+// The answer holds a name only when the work has a new one.
+async function takeName(response) {
+  try {
+    if (response.status !== 200) return
+    const title = (await response.json())?.sessionTitle
+    if (typeof title === 'string' && title) nameSession?.(title)
+  } catch {}
 }
 
 async function send(hookEventName, extra = {}) {
@@ -109,7 +119,7 @@ async function send(hookEventName, extra = {}) {
         options.signal = AbortSignal.timeout(1000)
       }
       const response = await fetch(url, options)
-      if (response.ok) return
+      if (response.ok) return takeName(response)
     } catch {}
     if (attempt + 1 < attempts) {
       await new Promise((resolve) => setTimeout(resolve, 50 * (attempt + 1)))
@@ -137,6 +147,7 @@ function inputReady(ctx) {
 }
 
 export default function (pi) {
+  nameSession = typeof pi.setSessionName === 'function' ? (title) => pi.setSessionName(title) : null
   let waitingForInput = false
   const identity = ctx => ({ sessionId: ctx?.sessionManager?.getSessionId?.() })
   const readiness = ctx => ({ ...identity(ctx), inputReady: !waitingForInput && inputReady(ctx) })

@@ -3,6 +3,7 @@
 //! management chats start workers without a record.
 use super::dispatch_profiles::dispatch_profile;
 use super::management_action_requests::{action_error, failed, uncertain};
+use super::work_titles::TitleOrigin;
 use super::ServerActor;
 use crate::management_actions::{ManagementAction, Outcome, WorkerChoice, WorkerTarget};
 use crate::terminal_host::host_error::{HostError, HostResult};
@@ -135,10 +136,17 @@ impl ServerActor {
         target.choice.add_to(&mut request);
         let (Some(bot), Some(chat)) = (bot, chat) else {
             return match self.launch_agent_profile(Some(client_id), &request).await {
-                Ok(result) => self.started_worker(&workspace.workspace_id, &result),
+                Ok(result) => {
+                    let outcome = self.started_worker(&workspace.workspace_id, &result);
+                    if let Some(title) = &title {
+                        self.name_started(&outcome, title, TitleOrigin::Given).await;
+                    }
+                    outcome
+                }
                 Err(_) => uncertain("Agent launch did not return a verified receipt; inspect the workspace before retrying."),
             };
         };
+        let origin = TitleOrigin::of(title.as_deref());
         let new = NewBotAssignment {
             id: id.to_owned(),
             bot_id: bot.clone(),
@@ -162,7 +170,7 @@ impl ServerActor {
         }
         let about = self.message_behind(chat, None).await.unwrap_or_default();
         let mut outcome = self
-            .launch_recorded_worker(Some(client_id), &bot, id, target, &request)
+            .launch_recorded_worker(Some(client_id), &bot, id, origin, target, &request)
             .await;
         if let Outcome::Applied(receipt) | Outcome::Failed(receipt) | Outcome::Uncertain(receipt) =
             &mut outcome
@@ -187,6 +195,7 @@ impl ServerActor {
         client_id: Option<u64>,
         bot: &str,
         id: &str,
+        origin: TitleOrigin,
         target: &WorkerTarget,
         request: &Value,
     ) -> Outcome {
@@ -235,7 +244,10 @@ impl ServerActor {
             .advance_bot_assignment(id, event, Utc::now())
             .await
         {
-            Ok((item, true)) => self.announce_work(&item),
+            Ok((item, true)) => {
+                self.announce_work(&item);
+                self.name_started(&outcome, &item.title, origin).await;
+            }
             Ok(_) => {}
             // It stays in preparation, which the next Host start resolves.
             Err(error) => tracing::warn!("a worker start was not recorded: {error}"),
@@ -263,6 +275,18 @@ impl ServerActor {
             }
         }
         outcome
+    }
+
+    /// The tab of a new Agent has the name of its work.
+    async fn name_started(&mut self, outcome: &Outcome, title: &str, origin: TitleOrigin) {
+        let Outcome::Applied(receipt) = outcome else {
+            return;
+        };
+        if let (Some(tab), Some(session)) =
+            (receipt["tabId"].as_str(), receipt["sessionId"].as_str())
+        {
+            self.name_tab(tab, session, title, origin).await;
+        }
     }
 
     fn started_worker(&self, workspace: &str, result: &Value) -> Outcome {

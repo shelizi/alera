@@ -75,6 +75,9 @@ impl State {
         const MAX_WORDS: usize = 64 * 1024;
         if event["kind"] == "userPrompt" {
             self.reads = Some(event.clone());
+            if event["joined"] != true {
+                self.began = Some(event.clone());
+            }
             self.words.clear();
             self.tool = None;
         }
@@ -207,6 +210,12 @@ impl ManagementAgent {
         let run = state(&run.shared);
         let reads = run.reads.clone();
         reads.filter(|_| run.turn.is_some())
+    }
+
+    /// The message that began the turn it works on.
+    pub(crate) fn began(&self, id: &str) -> Option<Value> {
+        let run = state(&self.named.get(id)?.shared);
+        run.began.clone().filter(|_| run.turn.is_some())
     }
 
     /// Sends a message of the group chat, also to an Agent that is working when

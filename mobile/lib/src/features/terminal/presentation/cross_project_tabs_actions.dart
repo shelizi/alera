@@ -65,6 +65,7 @@ extension _CrossProjectTabsActions on _CrossProjectTabsScreenState {
     MobileExistingTabEntry entry, {
     required bool canRename,
     required bool canGenerateTitle,
+    required bool canUseAutomaticTitle,
     required bool canPin,
   }) async {
     if (_closing || _showingActions || !mounted) return;
@@ -133,13 +134,20 @@ extension _CrossProjectTabsActions on _CrossProjectTabsScreenState {
                     title: MobileText(
                       tab.payload['agentTitleStatus'] == 'generating'
                           ? 'Generating title...'
-                          : tab.payload['agentTitleSource'] == 'generated'
+                          : tab.isNamedByAlera
                           ? 'Regenerate Title'
                           : 'Generate Title',
                     ),
                     enabled: tab.payload['agentTitleStatus'] != 'generating',
                     onTap: () =>
                         Navigator.of(sheetContext).pop('generateTitle'),
+                  ),
+                if (canUseAutomaticTitle && tab.isNamedByUser)
+                  ListTile(
+                    leading: const Icon(Icons.restart_alt),
+                    title: const MobileText('Use Automatic Title'),
+                    onTap: () =>
+                        Navigator.of(sheetContext).pop('useAutomaticTitle'),
                   ),
                 if (tab.isTerminal)
                   MobileAgentLinkTile(hostId: hostId, tabId: tab.id),
@@ -199,6 +207,8 @@ extension _CrossProjectTabsActions on _CrossProjectTabsScreenState {
         await _renameEntry(entry);
       case 'generateTitle':
         await _generateTitle(entry);
+      case 'useAutomaticTitle':
+        await _useAutomaticTitle(entry);
       case 'openWorkspace':
         await Navigator.of(context).push(
           MaterialPageRoute<void>(
@@ -305,6 +315,34 @@ extension _CrossProjectTabsActions on _CrossProjectTabsScreenState {
           SnackBar(
             content: MobileText(
               'Could not generate title: {error}',
+              values: {'error': error},
+            ),
+          ),
+        );
+      }
+    }
+  }
+
+  Future<void> _useAutomaticTitle(MobileExistingTabEntry entry) async {
+    final messenger = ScaffoldMessenger.of(context);
+    try {
+      await ref
+          .read(
+            tabsControllerProvider(widget.hostId, entry.workspace.id).notifier,
+          )
+          .useAutomaticTitle(entry.tab);
+      await _refreshCatalog(entry.workspace.id);
+    } on Object catch (error, stackTrace) {
+      _CrossProjectTabsScreenState._logger.warning(
+        'Could not change the tab title.',
+        error,
+        stackTrace,
+      );
+      if (messenger.mounted) {
+        messenger.showSnackBar(
+          SnackBar(
+            content: MobileText(
+              'Could not change title: {error}',
               values: {'error': error},
             ),
           ),

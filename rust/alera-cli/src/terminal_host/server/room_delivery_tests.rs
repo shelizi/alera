@@ -678,13 +678,26 @@ async fn an_agent_gets_messages_while_it_works() {
         .management_agent
         .test_finish(&fixture.generation);
     let end = json!({"kind":"promptFinished","stopReason":"end_turn"});
-    save(&mut fixture, 6, vec![said("Done."), end]).await;
+    let link = crate::management_room_mcp::message_link(quick["id"].as_str().unwrap());
+    let done = format!("Done. [The sum]({link}) was right.");
+    save(&mut fixture, 6, vec![said(&done), end]).await;
     let messages = page(&mut fixture).await["messages"].clone();
     assert_eq!(messages.as_array().unwrap().len(), 5);
     assert_eq!(
         (&messages[4]["text"], &messages[4]["replyTo"]),
-        (&json!("Done."), &work["id"])
+        (&json!(done), &work["id"])
     );
+    // Both show on the answer, each with its beginning.
+    assert_eq!(messages[4]["quote"]["text"], "Do the work");
+    assert_eq!(
+        messages[4]["alsoAnswers"],
+        json!([{"messageId":quick["id"],"authorName":"You","text":"What is 5 + 6?"}])
+    );
+    assert!(messages[3]["alsoAnswers"].is_null());
+    let asked = json!({"messageId":quick["id"]});
+    let story = call(&mut fixture, "roomRelations", asked).await.unwrap();
+    let story = story["messages"].as_array().unwrap().clone();
+    assert_eq!(story.last().unwrap()["id"], messages[4]["id"]);
     assert_eq!(state(&fixture, &work).await, Some(RoomDelivery::Answered));
     assert_eq!(state(&fixture, &next).await, Some(RoomDelivery::Answering));
     let told = prompts(&fixture);

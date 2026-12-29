@@ -205,6 +205,11 @@ impl AgentPresenceRegistry {
         self.entries.remove(handle).is_some()
     }
 
+    #[cfg(test)]
+    pub fn test_began(&mut self, handle: &str, at: DateTime<Utc>) {
+        self.entries.get_mut(handle).unwrap().state_started_at = at;
+    }
+
     pub fn get(&self, handle: &str) -> Option<&AgentPresence> {
         self.entries.get(handle)
     }

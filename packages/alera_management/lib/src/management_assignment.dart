@@ -21,6 +21,19 @@ enum ManagementAssignmentState {
   };
 }
 
+/// How far the check of a report is by the Bot that is responsible for it, or
+/// by the lead.
+enum ManagementLeadCheck {
+  /// Nobody checks it right now, so the user can ask for it.
+  open,
+
+  /// The Bot will hear of it in a moment.
+  asked,
+
+  /// The Bot works on that now.
+  checking,
+}
+
 typedef ManagementWorkerApproval = ({String id, String title, String detail});
 
 /// What an Agent does right now, as its own status says.
@@ -75,6 +88,8 @@ class ManagementAssignment {
     this.followed = false,
     this.approval,
     this.cache,
+    this.leadCheck,
+    this.leadCheckProblem,
   });
 
   static ManagementAssignment? fromJson(ManagementJson json) {
@@ -141,6 +156,10 @@ class ManagementAssignment {
         _ => null,
       },
       cache: ManagementCache.fromJson(json['cache']),
+      leadCheck: ManagementLeadCheck.values
+          .where((check) => check.name == json['leadCheck'])
+          .firstOrNull,
+      leadCheckProblem: json['leadCheckProblem'] as String?,
     );
   }
 
@@ -165,6 +184,13 @@ class ManagementAssignment {
   /// exactly this request.
   final ManagementWorkerApproval? approval;
   final ManagementCache? cache;
+
+  /// Null when it is no report, when there is no lead, and from an older Host.
+  /// Then the user marks work of the user as done.
+  final ManagementLeadCheck? leadCheck;
+
+  /// Why the Bot does not hear of it now.
+  final String? leadCheckProblem;
 
   final String id;
   final String title;
@@ -194,6 +220,11 @@ class ManagementAssignment {
   /// Whether the user started or added it without a Bot, so nobody else ends
   /// it.
   bool get ofUser => botId == 'user';
+
+  /// A report that waits for the user to press a button.
+  bool get waitsForUser =>
+      state == ManagementAssignmentState.reported &&
+      (leadCheck == ManagementLeadCheck.open || leadCheck == null && ofUser);
 
   /// What was checked.
   final String? acceptedEvidence;

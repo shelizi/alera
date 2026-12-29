@@ -203,6 +203,7 @@ class const _WorkspaceTabChip({
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     ref.watch(agentTitleAvailableProvider);
+    ref.watch(automaticTabTitleAvailableProvider);
     final AgentSessionPresentation? presentation;
     if (tab.kind == WorkspaceTabKind.terminal) {
       final preferences = ref.watch(
@@ -598,6 +599,7 @@ enum _TabMenuAction {
   closeRight,
   changeTitle,
   generateTitle,
+  useAutomaticTitle,
   toggleChat,
   openExternalTerminal,
   detachWindow,

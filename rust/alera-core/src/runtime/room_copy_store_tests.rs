@@ -138,3 +138,51 @@ async fn copies_go_and_stay_with_their_message() {
         assert!(store.room_message(message).await.unwrap().is_none());
     }
 }
+
+#[tokio::test]
+async fn an_answer_to_several_messages_belongs_to_each_of_them() {
+    let (_dir, store) = room().await;
+    for n in [1, 2, 3] {
+        let ask = NewRoomMessage {
+            id: id(n),
+            ..asked()
+        };
+        store.post_room_message(ask, start()).await.unwrap();
+        for to in [RoomDelivery::Sending, RoomDelivery::Answering] {
+            let from = store.room_message(&id(n)).await.unwrap().unwrap().delivery;
+            store
+                .move_room_message(&id(n), from.unwrap(), to, None)
+                .await
+                .unwrap();
+        }
+    }
+    store.set_room_chat(&id(100), &id(11)).await.unwrap();
+    let chat = store.room_chats().await.unwrap().remove(0);
+    let answer = RoomAnswer {
+        bot_name: "Bot".into(),
+        text: "Yes to all".into(),
+        about: None,
+    };
+    let all = [id(1), id(2), id(3)];
+    let posted = store
+        .post_early_room_answer(&chat, answer.clone(), &all, start())
+        .await;
+    assert!(posted.unwrap());
+    let page = RoomPage {
+        limit: 10,
+        ..Default::default()
+    };
+    let last = store.room_messages(page).await.unwrap().pop().unwrap();
+    assert_eq!(
+        (&*last.text, last.reply_to.as_deref()),
+        ("Yes to all", Some(&*id(3)))
+    );
+    let also = store.room_also_answered(&[&last.id, &id(1)]).await.unwrap();
+    assert_eq!(also, [(last.id.clone(), vec![id(1), id(2)])].into());
+    for asked in &all {
+        let story = store.room_relations(asked, 10).await.unwrap();
+        let ids: Vec<_> = story.iter().map(|item| &item.id).collect();
+        assert_eq!(ids, [asked, &last.id]);
+    }
+    assert_eq!(store.room_relations(&last.id, 10).await.unwrap().len(), 4);
+}

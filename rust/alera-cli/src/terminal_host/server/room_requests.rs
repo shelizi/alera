@@ -47,6 +47,7 @@ pub(super) fn is_room_request(method: &str) -> bool {
             | "managementAgent.roomAgents"
             | "managementAgent.followRoomAgent"
             | "managementAgent.unfollowRoomAgent"
+            | "managementAgent.askLeadToCheck"
             | "managementAgent.roomCommands"
             | "managementAgent.roomChangeDiff"
             | "managementAgent.searchRoomMessages"
@@ -341,6 +342,7 @@ impl ServerActor {
                 self.room_agents().await
             }
             "managementAgent.followRoomAgent" => self.follow_room_agent(payload).await,
+            "managementAgent.askLeadToCheck" => self.ask_lead_to_check(parse(payload)?).await,
             "managementAgent.unfollowRoomAgent" => self.unfollow_room_agent(payload).await,
             "managementAgent.roomChangeDiff" => self.room_change_diff(payload).await,
             "managementAgent.searchRoomMessages" => self.search_room(payload).await,

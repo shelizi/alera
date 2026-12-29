@@ -285,6 +285,8 @@ class TerminalAreaState extends ConsumerState<TerminalArea> {
       _run(() => widget.client.setObservedTabPinned(terminal, !tab.pinned)),
     ),
     onRename: (terminal) => unawaited(_rename(terminal)),
+    onAutomaticTitle: (terminal) =>
+        unawaited(_run(() => widget.client.useAutomaticTabTitle(terminal))),
     onHistory: (path) => widget.onOpenDocument(.historyOf(path)),
     onClose: (tabs) => unawaited(_close(tabs)),
   );

@@ -186,7 +186,7 @@ class _ManagementRoomPeekState extends State<ManagementRoomPeek> {
   }
 
   Future<void> _accept(ManagementAssignment item) async {
-    await _rooms.accept(item);
+    await _rooms.finish(item);
     if (mounted) await _load();
   }
 
@@ -212,7 +212,7 @@ class _ManagementRoomPeekState extends State<ManagementRoomPeek> {
           : message.question?.open ?? false
           ? ManagementRoomCitationState.asks
           : report && worker.state == ManagementAssignmentState.reported
-          ? worker.ofUser
+          ? worker.waitsForUser
                 ? ManagementRoomCitationState.reported
                 : ManagementRoomCitationState.checking
           : null,
@@ -394,9 +394,7 @@ class _ManagementRoomPeekState extends State<ManagementRoomPeek> {
         accept:
             widget.canControl &&
                 report &&
-                worker!.ofUser &&
-                (widget.canDecide || _rooms.offers('accept')) &&
-                worker.state == ManagementAssignmentState.reported
+                _rooms.canFinish(worker!, decides: widget.canDecide)
             ? () => unawaited(_accept(worker))
             : null,
         stop: null,
@@ -408,6 +406,7 @@ class _ManagementRoomPeekState extends State<ManagementRoomPeek> {
           final id? => () => _show(() => _trail.add(id)),
           _ => null,
         },
+        showAlso: (id) => _show(() => _trail.add(id)),
         showReport: switch (_rooms.acceptedReport(message)) {
           final id? => () => _show(() => _trail.add(id)),
           _ => null,

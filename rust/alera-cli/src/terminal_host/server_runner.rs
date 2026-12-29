@@ -93,7 +93,8 @@ pub async fn run_terminal_host_server(
         inbox.clone(),
         automation_wake.clone(),
     );
-    if let Err(error) = start_hook_receiver(&runtime_dir, inbox.clone()).await {
+    let session_names = crate::agent_status::SessionNames::default();
+    if let Err(error) = start_hook_receiver(&runtime_dir, inbox.clone(), session_names.clone()).await {
         tracing::warn!("alera agent hook receiver unavailable: {error}");
     }
     if let Err(error) = start_fx_herdr_receiver(&runtime_dir, inbox.clone()).await {
@@ -136,6 +137,7 @@ pub async fn run_terminal_host_server(
         sessions: HashMap::new(),
         ssh_bootstrap_jobs: HashMap::new(),
         project_clone_jobs: HashMap::new(),
+        session_names,
         agent_title_jobs: HashMap::new(),
         agent_report_jobs: HashMap::new(),
         agent_report_queue: std::collections::VecDeque::new(),

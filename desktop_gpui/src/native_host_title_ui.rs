@@ -159,6 +159,44 @@ impl Workbench {
         cx.notify();
     }
 
+    pub(super) fn can_use_automatic_title(&self, snapshot: &HostTabPinSnapshot) -> bool {
+        !self.host_pins_busy && self.runtime_bridge.is_some() && snapshot.named_by_user()
+    }
+
+    pub(super) fn use_automatic_title(&mut self, observed: HostTabPinSnapshot, cx: &mut Context<Self>) {
+        let bridge = self.runtime_bridge.clone();
+        let Some(bridge) = bridge.filter(|_| self.can_use_automatic_title(&observed)) else {
+            return;
+        };
+        let generation = self.workspace_generation;
+        self.host_pins_loading = false;
+        self.host_pins_busy = true;
+        self.host_pins_request = self.host_pins_request.wrapping_add(1);
+        let ticket = self.host_pins_request;
+        cx.spawn(async move |view, cx| {
+            let result = cx
+                .background_spawn(async move { bridge.host_tab_use_automatic_title(&observed) })
+                .await;
+            let _ = view.update(cx, |view, cx| {
+                if view.workspace_generation != generation || view.host_pins_request != ticket {
+                    return;
+                }
+                view.host_pins_busy = false;
+                let locale = view.settings_menu_locale;
+                match result {
+                    Ok(()) => view.model.set_success_status(tr(locale, "Terminal title changed")),
+                    Err(_) => view
+                        .model
+                        .set_error_status(tr(locale, "Host title unavailable; refresh and retry")),
+                }
+                view.refresh_host_tab_pins(cx);
+                cx.notify();
+            });
+        })
+        .detach();
+        cx.notify();
+    }
+
     pub(super) fn kit_sidebar_agent_title_menu(
         owner: gpui::WeakEntity<Self>,
         handle: String,
@@ -182,7 +220,17 @@ impl Workbench {
             let enabled = view.can_generate_agent_title(&observed);
             let locale = view.settings_menu_locale;
             let owner = owner.clone();
-            menu.item(
+            let named = observed.named_by_user().then(|| {
+                let (owner, observed) = (owner.clone(), observed.clone());
+                PopupMenuItem::new(tr(locale, "Use Automatic Title"))
+                    .disabled(!view.can_use_automatic_title(&observed))
+                    .on_click(move |_, _, cx| {
+                        let _ = owner.update(cx, |view, cx| {
+                            view.use_automatic_title(observed.clone(), cx)
+                        });
+                    })
+            });
+            let menu = menu.item(
                 PopupMenuItem::new(tr(locale, generation.menu_label()))
                     .disabled(!enabled)
                     .on_click(move |_, _, cx| {
@@ -190,7 +238,8 @@ impl Workbench {
                             view.request_agent_title_generation(observed.clone(), cx)
                         });
                     }),
-            )
+            );
+            menu.when_some(named, |menu, named| menu.item(named))
         }
     }
 

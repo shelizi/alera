@@ -1586,6 +1586,47 @@ const managementStrings = <String, List<String>>{
     'ワーカーが空くまで待機します。',
   ],
   'The Bot was removed.': ['Bot 已移除。', 'Bot 已移除。', 'Bot は削除されました。'],
+  'This Agent did not start, so there is no conversation to go on with.': [
+    '這個 Agent 沒有啟動，所以沒有可以接續的對話。',
+    '这个 Agent 没有启动，所以没有可以接续的对话。',
+    'この Agent は起動しなかったため、続きから始められる会話がありません。',
+  ],
+  'The worktree of this Agent is archived.': [
+    '這個 Agent 的工作樹已封存。',
+    '这个 Agent 的工作树已归档。',
+    'この Agent のワークツリーはアーカイブされています。',
+  ],
+  'The Terminal of this Agent was moved to another worktree.': [
+    '這個 Agent 的終端機已移到另一個工作樹。',
+    '这个 Agent 的终端已移到另一个工作树。',
+    'この Agent のターミナルは別のワークツリーに移動されました。',
+  ],
+  'This Agent cannot be opened again.': [
+    '這個 Agent 無法重新開啟。',
+    '这个 Agent 无法重新打开。',
+    'この Agent は再び開けません。',
+  ],
+  'The worktree does not exist any more.': [
+    '工作樹已不存在。',
+    '工作树已不存在。',
+    'ワークツリーはもう存在しません。',
+  ],
+  'The Agent shows a question or an approval in its Terminal, which only the user answers. Nothing was sent.':
+      [
+        'Agent 的終端機正顯示問題或核准要求，只有使用者能回答。沒有送出任何內容。',
+        'Agent 的终端正显示问题或批准请求，只有用户能回答。没有发送任何内容。',
+        'Agent のターミナルに、ユーザーだけが答えられる質問または承認が表示されています。何も送信されていません。',
+      ],
+  'This conversation is already open in another tab.': [
+    '這段對話已在另一個分頁開啟。',
+    '这段对话已在另一个标签页打开。',
+    'この会話はすでに別のタブで開かれています。',
+  ],
+  'The Agent is still starting. Try again in a moment.': [
+    'Agent 還在啟動，請稍後再試。',
+    'Agent 还在启动，请稍后再试。',
+    'Agent はまだ起動中です。しばらくしてからもう一度お試しください。',
+  ],
   'The worker is no longer there.': [
     'Worker 已不存在。',
     'Worker 已不存在。',
@@ -2388,6 +2429,37 @@ const managementStrings = <String, List<String>>{
     '{count} 项等组长检查',
     '{count} 件がリーダーの確認待ち',
   ],
+  'Ask the Lead to Check': ['請組長驗收', '请组长验收', 'リーダーに確認を依頼'],
+  'Asking the Lead…': ['正在通知組長…', '正在通知组长…', 'リーダーに依頼中…'],
+  'Not Checked Yet': ['尚未驗收', '尚未验收', '未確認'],
+  '{count} Not Checked Yet': [
+    '{count} 項尚未驗收',
+    '{count} 项尚未验收',
+    '{count} 件が未確認',
+  ],
+  'New Progress, Not Checked Yet': ['有新進度，尚未驗收', '有新进度，尚未验收', '新しい進捗あり・未確認'],
+  'The Lead Is Checking': ['組長檢查中', '组长检查中', 'リーダーが確認中'],
+  'The Lead Is Checking {count}': [
+    '{count} 項組長檢查中',
+    '{count} 项组长检查中',
+    '{count} 件をリーダーが確認中',
+  ],
+  'The lead could not be asked. Try again.': [
+    '無法通知組長，請再試一次。',
+    '无法通知组长，请重试。',
+    'リーダーに依頼できませんでした。もう一度お試しください。',
+  ],
+  'The state of this work has changed, so there is no report to check right now.':
+      [
+        '這項工作的狀態已改變，目前沒有可檢查的回報。',
+        '这项工作的状态已改变，目前没有可检查的回报。',
+        'この作業の状態が変わったため、今は確認する報告がありません。',
+      ],
+  'There is no lead who could check this. Set up a lead first.': [
+    '目前沒有組長可以檢查，請先設定組長。',
+    '目前没有组长可以检查，请先设置组长。',
+    '確認できるリーダーがいません。先にリーダーを設定してください。',
+  ],
   'Accepted by the Lead': ['組長已驗收', '组长已验收', 'リーダーが承認済み'],
   'What was checked: {evidence}': [
     '檢查了什麼：{evidence}',
@@ -2403,7 +2475,6 @@ const managementStrings = <String, List<String>>{
     '{count} 项尚未标记完成',
     '{count} 件が未完了',
   ],
-  'Waiting for You to Mark as Done': ['等你標記完成', '等你标记完成', '完了の確認待ち'],
   'The work could not be marked as done. Its state may have changed.': [
     '無法標記完成，狀態可能已改變。',
     '无法标记完成，状态可能已改变。',

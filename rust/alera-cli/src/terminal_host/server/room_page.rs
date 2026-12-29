@@ -48,17 +48,32 @@ impl ServerActor {
     /// The start of the message each one answers, which may be on another page.
     pub(super) async fn with_quotes(&self, messages: &[RoomMessage]) -> HostResult<Vec<Value>> {
         let store = &self.runtime_store;
+        let ids: Vec<&str> = messages.iter().map(|message| message.id.as_str()).collect();
+        let also = store.room_also_answered(&ids).await.map_err(stored)?;
         // Every Bot that got a message answers a copy of it, which nobody sees.
         let answered: Vec<&str> = messages
             .iter()
             .filter_map(|message| message.reply_to.as_deref())
+            .chain(also.values().flatten().map(String::as_str))
             .collect();
         let originals = store.room_originals(&answered).await.map_err(stored)?;
         let answered_by = |message: &RoomMessage| {
             let id = message.reply_to.as_ref()?;
             Some(originals.get(id).unwrap_or(id).clone())
         };
-        let answered: Vec<String> = messages.iter().filter_map(answered_by).collect();
+        let also_answered = |message: &RoomMessage| -> Vec<String> {
+            let ids = also.get(&message.id).into_iter().flatten();
+            ids.map(|id| originals.get(id).unwrap_or(id).clone())
+                .collect()
+        };
+        let answered: Vec<String> = messages
+            .iter()
+            .flat_map(|message| {
+                answered_by(message)
+                    .into_iter()
+                    .chain(also_answered(message))
+            })
+            .collect();
         let here: HashMap<&str, &RoomMessage> = messages
             .iter()
             .map(|message| (message.id.as_str(), message))
@@ -103,7 +118,25 @@ impl ServerActor {
         let sent: Vec<&str> = ids.iter().copied().chain(copied).collect();
         let recalls = store.room_recalls(&sent).await.map_err(stored)?;
         let holds = store.room_holds(Utc::now()).await.map_err(stored)?;
+        let of_work: Vec<&str> = messages
+            .iter()
+            .chain(quoted.values().copied())
+            .filter(|message| message.assignment_id.is_some())
+            .map(|message| message.id.as_str())
+            .collect();
+        let earlier = store.earlier_work_titles(&of_work).await.map_err(stored)?;
         let limits = store.bot_wake_notices().await.map_err(stored)?;
+        let quote_of = |id: &str| {
+            let quoted = quoted.get(id)?;
+            let work = quoted.assignment_id.as_deref();
+            let text = work
+                .filter(|_| quoted.text.trim().is_empty())
+                .and_then(|work| silent.get(work))
+                .map(|work| earlier.get(&quoted.id).unwrap_or(&work.title))
+                .or_else(|| Some(&named.get(&quoted.id)?.first()?.name))
+                .unwrap_or(&quoted.text);
+            Some(json!({"authorName":quoted.author_name,"text":start_of(text, MAX_QUOTE)}))
+        };
         let with = |message: &RoomMessage| {
             let mut value = json!(message);
             let answered = answered_by(message);
@@ -119,16 +152,22 @@ impl ServerActor {
                 let all = std::iter::once(message).chain(copies);
                 value["targets"] = all.map(each).collect();
             }
-            if let Some(quoted) = answered.as_deref().and_then(|id| quoted.get(id)) {
-                let work = quoted.assignment_id.as_deref();
-                let text = work
-                    .filter(|_| quoted.text.trim().is_empty())
-                    .and_then(|work| silent.get(work))
-                    .map(|work| &work.title)
-                    .or_else(|| Some(&named.get(&quoted.id)?.first()?.name))
-                    .unwrap_or(&quoted.text);
-                value["quote"] = json!({"authorName":quoted.author_name,
-                    "text":start_of(text, MAX_QUOTE)});
+            if let Some(quote) = answered.as_deref().and_then(quote_of) {
+                value["quote"] = quote;
+            }
+            let others: Vec<Value> = also_answered(message)
+                .iter()
+                .filter_map(|id| {
+                    let mut quote = quote_of(id)?;
+                    quote["messageId"] = json!(id);
+                    Some(quote)
+                })
+                .collect();
+            if !others.is_empty() {
+                value["alsoAnswers"] = json!(others);
+            }
+            if let Some(title) = earlier.get(&message.id) {
+                value["workTitle"] = json!(title);
             }
             if let Some(files) = files.get(&message.id) {
                 value["attachments"] = json!(files);
@@ -222,7 +261,19 @@ impl ServerActor {
             shown["reportMessageId"] = json!(reports.get(&item.id));
             shown
         };
-        Ok(found.iter().map(show).collect())
+        let mut shown: Vec<Value> = found.iter().map(show).collect();
+        let mut checks = self.checks_of(found.iter()).await?;
+        let mut titles = self.shown_titles(found).await?;
+        for (value, item) in shown.iter_mut().zip(found) {
+            if let Some(title) = titles.remove(&item.id) {
+                value["title"] = json!(title);
+            }
+            if let Some((state, problem)) = checks.remove(&item.id) {
+                value["leadCheck"] = json!(state);
+                value["leadCheckProblem"] = json!(problem);
+            }
+        }
+        Ok(shown)
     }
 
     /// Everything the board shows, with the start of each report.

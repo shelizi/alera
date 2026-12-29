@@ -804,6 +804,7 @@ enum GitChangeMenuAction {
 enum MixedContextAction {
     ChangeTitle,
     GenerateTitle,
+    UseAutomaticTitle,
     OpenExternalTerminal,
     DetachWindow,
     SplitRight,
@@ -11715,6 +11716,12 @@ impl Workbench {
             MixedContextAction::GenerateTitle => {
                 if let Some(observed) = self.agent_title_for_tab(&id).cloned() {
                     self.request_agent_title_generation(observed, cx);
+                }
+                return;
+            }
+            MixedContextAction::UseAutomaticTitle => {
+                if let Some(observed) = self.agent_title_for_tab(&id).cloned() {
+                    self.use_automatic_title(observed, cx);
                 }
                 return;
             }

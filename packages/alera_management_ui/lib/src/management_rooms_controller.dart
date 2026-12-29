@@ -1172,19 +1172,34 @@ class ManagementRoomsController extends ChangeNotifier {
 
   /// Why it could not be marked as done. It belongs to the card, because the
   /// line above the composer may be far from it.
-  String? notAccepted(String worker) => _notAccepted[worker];
+  String? notAccepted(String worker) =>
+      _notAccepted[worker] ?? this.worker(worker)?.leadCheckProblem;
 
-  Future<bool> accept(ManagementAssignment item) async {
+  /// Whether the user can end this report, or ask the lead to check it. A
+  /// phone cannot end work at an older Host.
+  bool canFinish(ManagementAssignment item, {required bool decides}) =>
+      item.waitsForUser &&
+      (item.leadCheck != null || decides || offers('accept'));
+
+  /// What the button of a report does. With a lead nothing is accepted by it:
+  /// the lead is asked to check the result.
+  Future<bool> finish(ManagementAssignment item) async {
     if (!_accepting.add(item.id)) return false;
     _notAccepted.remove(item.id);
     _notify();
     try {
-      await client.acceptRoomWork(item.id, managementMarkedDone);
+      if (item.leadCheck != null) {
+        await client.askLeadToCheck(item.id);
+      } else {
+        await client.acceptRoomWork(item.id, managementMarkedDone);
+      }
       return true;
     } catch (error) {
       _notAccepted[item.id] =
           managementHostReason(error) ??
-          'The work could not be marked as done. Its state may have changed.';
+          (item.leadCheck == null
+              ? 'The work could not be marked as done. Its state may have changed.'
+              : 'The lead could not be asked. Try again.');
       return false;
     } finally {
       // What the card showed may have been old, also when it worked.

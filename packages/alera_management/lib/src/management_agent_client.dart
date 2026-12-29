@@ -134,6 +134,11 @@ class ManagementAgentClient {
   Future<void> acceptRoomWork(String id, String evidence) =>
       request('acceptAssignment', {'assignmentId': id, 'evidence': evidence});
 
+  /// Asks the Bot that is responsible for the work, or the lead, to check the
+  /// report. Nothing is accepted by that.
+  Future<void> askLeadToCheck(String id) =>
+      request('askLeadToCheck', {'assignmentId': id});
+
   /// Interrupts the worker and leaves its Terminal open.
   Future<ManagementBotWork> stopAssignment(String id) async =>
       ManagementBotWork.fromJson(
