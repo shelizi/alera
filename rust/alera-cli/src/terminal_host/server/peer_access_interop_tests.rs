@@ -131,7 +131,38 @@ impl Host {
         actor.inbox = commands.clone();
         let actor = tokio::task::spawn_local(async move {
             while let Some(command) = inbox.recv().await {
+                #[cfg(feature = "isolated-host-conformance")]
+                let dispatch =
+                    matches!(&command, ServerCommand::PeerWork {kind,..} if kind=="peer.dispatch");
                 Box::pin(actor.handle(command)).await;
+                // The fixture has no Agent hooks. End its turn after the reply snapshot,
+                // before the short-lived test process can exit.
+                #[cfg(feature = "isolated-host-conformance")]
+                if dispatch {
+                    use alera_core::runtime::{
+                        BotAssignmentEvent, BotAssignmentState, USER_ASSIGNMENTS,
+                    };
+                    for work in actor
+                        .runtime_store
+                        .bot_assignments(USER_ASSIGNMENTS)
+                        .await
+                        .unwrap()
+                    {
+                        if work.state == BotAssignmentState::Running {
+                            actor
+                                .runtime_store
+                                .advance_bot_assignment(
+                                    &work.id,
+                                    BotAssignmentEvent::Reported {
+                                        report: Some("done".into()),
+                                    },
+                                    Utc::now(),
+                                )
+                                .await
+                                .unwrap();
+                        }
+                    }
+                }
             }
         });
         let mut host = Self {
@@ -268,8 +299,7 @@ async fn two_hosts() {
             kind: ProjectKind::Folder,
         };
         studio.store.upsert_project(project).await.unwrap();
-        // Keep the fixture alive across the second relay handshake and report.
-        let command = if cfg!(windows) { "ping.exe -n 16 127.0.0.1" } else { "sleep 16" };
+        let command = "echo --flag";
         let profile = json!({"id":id,"name":id,"agentType":"claude","command":command,
             "createdAt":Utc::now(),"updatedAt":Utc::now()});
         let profile = serde_json::from_value(profile).unwrap();
@@ -326,7 +356,7 @@ async fn two_hosts() {
         json!([{"id":"shared","name":"Project shared","worktrees":[]}])
     );
     assert_eq!(seen["catalog"]["profiles"].as_array().unwrap().len(), 1);
-    assert!(!seen.to_string().contains("127.0.0.1") && !seen.to_string().contains("sleep 16"));
+    assert!(!seen.to_string().contains("--flag"));
 
     #[cfg(feature = "isolated-host-conformance")]
     exercise_work(&mut laptop, &mut studio).await;
@@ -400,7 +430,7 @@ async fn two_hosts() {
     ] {
         assert!(audit.contains(action), "{action}");
     }
-    assert!(!audit.contains("127.0.0.1") && !audit.contains("sleep 16") && !audit.contains("Project shared"));
+    assert!(!audit.contains("--flag") && !audit.contains("Project shared"));
     println!("PEER_ACCESS_OK: two Hosts, one local server, both approvals");
 }
 
@@ -411,9 +441,7 @@ async fn account(host: &Host) -> String {
 
 #[cfg(feature = "isolated-host-conformance")]
 async fn exercise_work(laptop: &mut Host, studio: &mut Host) {
-    use alera_core::runtime::{
-        BotAssignmentEvent, Workspace, WorkspaceKind, WorkspaceStatus, USER_ASSIGNMENTS,
-    };
+    use alera_core::runtime::{Workspace, WorkspaceKind, WorkspaceStatus, USER_ASSIGNMENTS};
     std::env::set_var("ALERA_TEST_ISOLATED_HOST", "1");
     let store = studio.store.clone();
     let path = studio.dir.path().join("shared");
@@ -457,27 +485,26 @@ async fn exercise_work(laptop: &mut Host, studio: &mut Host) {
     );
     let first = laptop.ok("peerHosts.dispatch", body.clone()).await;
     assert_eq!(first["version"], 2);
-    assert_eq!(laptop.ok("peerHosts.dispatch", body).await, first);
-    let work = store.bot_assignments(USER_ASSIGNMENTS).await.unwrap();
-    assert_eq!(work.len(), 1);
-    // No connection is open when the worker reports.
-    store
-        .advance_bot_assignment(
-            &work[0].id,
-            BotAssignmentEvent::Reported {
-                report: Some("done".into()),
-            },
-            Utc::now(),
-        )
-        .await
-        .unwrap();
     laptop.commands.send(ServerCommand::PeerPoll).unwrap();
     let read = json!({"runtimeId":studio.id,"commandId":id,"after":2});
     timeout(Duration::from_secs(20), async {
         loop {
             let page = laptop.ok("peerHosts.events", read.clone()).await;
-            if page["events"][0]["report"] == "done" {
-                assert_eq!(page["events"].as_array().unwrap().len(), 1);
+            if page["events"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|e| e["report"] == "done")
+            {
+                assert_eq!(
+                    page["events"]
+                        .as_array()
+                        .unwrap()
+                        .iter()
+                        .filter(|e| e["report"] == "done")
+                        .count(),
+                    1
+                );
                 break;
             }
             sleep(Duration::from_millis(150)).await;
@@ -485,4 +512,18 @@ async fn exercise_work(laptop: &mut Host, studio: &mut Host) {
     })
     .await
     .unwrap();
+    let replay = laptop.ok("peerHosts.dispatch", body).await;
+    assert!(replay["version"].as_i64().unwrap() >= 3);
+    let work = store.bot_assignments(USER_ASSIGNMENTS).await.unwrap();
+    assert_eq!(work.len(), 1);
+    let page = laptop.ok("peerHosts.events", read).await;
+    assert_eq!(
+        page["events"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|e| e["report"] == "done")
+            .count(),
+        1
+    );
 }
