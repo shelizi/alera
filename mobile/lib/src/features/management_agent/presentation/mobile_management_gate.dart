@@ -254,7 +254,9 @@ class MobileManagementGateState extends ConsumerState<MobileManagementGate>
             widget.memory.clear();
           }
           _authorizedClient = null;
-          _error = 'Management access could not be verified.';
+          _error = mobileManagementUnanswered(error)
+              ? mobileManagementSlowMessage
+              : 'Management access could not be verified.';
         });
       }
     } finally {

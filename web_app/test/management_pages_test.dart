@@ -31,6 +31,14 @@ class _Client extends Fake implements MobileRuntimeClient {
     'unread': 0,
     'features': ['attachments'],
   };
+
+  /// What the question about access ends with instead of an answer.
+  Object? failure;
+
+  /// Whether the question about access is left without an answer.
+  bool silent = false;
+  @override
+  bool isConnectionUsable = true;
   final calls = <String>[];
   final sent = StreamController<MobileRuntimeEvent>.broadcast();
   List<Object?> bots = [
@@ -73,6 +81,12 @@ class _Client extends Fake implements MobileRuntimeClient {
   ]) async {
     final method = type.replaceFirst('mobile.management.', '');
     calls.add(method);
+    if (method == 'access') {
+      if (failure case final failure?) throw failure;
+      if (silent) {
+        return Completer<Object?>().future.timeout(timeout!);
+      }
+    }
     return switch (method) {
       'access' => {
         'enabled': mode != 'disabled',
@@ -151,8 +165,15 @@ class _Layouts implements WorkbenchLayoutStore {
 }
 
 class _Connection(final MobileRuntimeClient client) extends HostConnection {
+  static late _Connection latest;
+
   @override
-  Future<MobileRuntimeClient> build(String runtimeId) async => client;
+  Future<MobileRuntimeClient> build(String runtimeId) async {
+    latest = this;
+    return client;
+  }
+
+  void fail(Object error) => state = AsyncError(error, StackTrace.current);
 }
 
 Future<ProviderContainer> _pump(
@@ -329,6 +350,126 @@ void main() {
     expect(_bot, findsNothing);
     final access = container.read(managementAccessProvider('runtime').notifier);
     await expectLater(access.client.request('sessions'), throwsStateError);
+  });
+
+  /// Opens the chat of the Bot with an unsent text and a file.
+  Future<ProviderContainer> openPrivate(
+    WidgetTester tester,
+    _Client client,
+  ) async {
+    final container = await _pump(tester, client, page);
+    await tester.tap(_bot);
+    await _settle(tester);
+    await tester.enterText(find.byKey(input), 'not sent yet');
+    await _settle(tester);
+    container
+        .read(openChatsProvider('runtime').notifier)
+        .openFile(
+          const ManagementOpenFile(
+            id: 'file',
+            name: 'notes.txt',
+            view: Text('secret'),
+          ),
+        );
+    await _settle(tester);
+    expect(find.text('secret'), findsOneWidget);
+    return container;
+  }
+
+  void expectKept(ProviderContainer container) {
+    expect(_bot, findsOneWidget);
+    expect(find.text('secret'), findsOneWidget);
+    expect(
+      container.read(managementDraftsProvider('runtime')).bots.draft(_home),
+      'not sent yet',
+    );
+  }
+
+  _testPage('a Host that does not answer takes nothing away', (tester) async {
+    final client = _Client('control');
+    final container = await openPrivate(tester, client);
+    final access = container.read(managementAccessProvider('runtime').notifier);
+    client.silent = true;
+    // The question of this moment and its ten seconds.
+    await tester.pump(const Duration(seconds: 3));
+    await tester.pump(const Duration(seconds: 10));
+    await _settle(tester);
+    expectKept(container);
+    expect(find.text(mobileManagementSlowMessage), findsOneWidget);
+    client.calls.clear();
+    await expectLater(access.client.request('prompt'), throwsStateError);
+    expect(client.calls, isNot(contains('prompt')));
+
+    client.silent = false;
+    await tester.pump(const Duration(seconds: 10));
+    await _settle(tester);
+    expectKept(container);
+    expect(find.text(mobileManagementSlowMessage), findsNothing);
+    expect(container.read(managementAccessProvider('runtime')).connected, true);
+    container.read(openChatsProvider('runtime').notifier).showChat();
+    await _settle(tester);
+    expect(find.text('not sent yet'), findsOneWidget);
+  });
+
+  _testPage('a busy Host or a lost connection takes nothing away', (
+    tester,
+  ) async {
+    final client = _Client('control');
+    final container = await openPrivate(tester, client);
+    for (final failure in [
+      StateError('The runtime host is busy. Retry the request.'),
+      const RuntimeConnectionLost(),
+    ]) {
+      client.failure = failure;
+      await tester.pump(const Duration(seconds: 3));
+      await _settle(tester);
+      expectKept(container);
+    }
+    // Whatever ended the connection, nobody refused anything on it.
+    client
+      ..failure = const FormatException('broken frame')
+      ..isConnectionUsable = false;
+    await tester.pump(const Duration(seconds: 3));
+    await _settle(tester);
+    expectKept(container);
+  });
+
+  _testPage('a refusal takes everything private away at once', (tester) async {
+    final client = _Client('control');
+    final container = await openPrivate(tester, client);
+    client.failure = StateError(
+      'Mobile Management Agent access is not authorized.',
+    );
+    await tester.pump(const Duration(seconds: 3));
+    await _settle(tester);
+    expect(_bot, findsNothing);
+    expect(find.text('secret'), findsNothing);
+    expect(container.read(openChatsProvider('runtime')).files, isEmpty);
+    expect(
+      container.read(managementDraftsProvider('runtime')).bots.draft(_home),
+      isEmpty,
+    );
+  });
+
+  _testPage('a revoked browser loses everything private', (tester) async {
+    final client = _Client('control');
+    final container = await openPrivate(tester, client);
+    // It is only offline.
+    _Connection.latest.fail(
+      const AleraCloudException('Offline.', statusCode: 404),
+    );
+    await _settle(tester);
+    expectKept(container);
+    _Connection.latest.fail(
+      const AleraCloudException('Device revoked.', statusCode: 403),
+    );
+    await _settle(tester);
+    expect(_bot, findsNothing);
+    expect(find.text('secret'), findsNothing);
+    expect(
+      container.read(managementDraftsProvider('runtime')).bots.draft(_home),
+      isEmpty,
+    );
   });
 
   _testPage('leaving the page stops asking and keeps drafts', (tester) async {

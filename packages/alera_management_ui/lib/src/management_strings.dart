@@ -724,6 +724,11 @@ const managementStrings = <String, List<String>>{
     '无法验证管理访问权限。',
     '管理アクセスを確認できません。',
   ],
+  'The computer is slow to answer. Trying again...': [
+    '電腦回應較慢，正在重試…',
+    '电脑响应较慢，正在重试…',
+    'コンピューターの応答が遅いため、再試行しています…',
+  ],
   'Update the desktop Host to use Management Agent.': [
     '請更新桌面 Host 以使用管理代理。',
     '请更新桌面 Host 以使用管理代理。',

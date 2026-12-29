@@ -129,6 +129,7 @@ class _RoomChatState extends ConsumerState<_RoomChat> {
       leading: widget.leading,
       trailing: widget.trailing,
       connected: scope.connected,
+      disconnectedMessage: scope.offlineMessage,
       onClose: chats.leave,
       onChoose: (chat, _) => chats.open(chat ?? OpenChats.roomId),
       composerBuilder: (_, editor, composer) => ChatDropArea(
@@ -254,6 +255,7 @@ class _BotChatState extends ConsumerState<_BotChat> {
           leading: widget.leading,
           trailing: widget.trailing,
           connected: scope.connected,
+          disconnectedMessage: scope.offlineMessage,
           onlySessionId: widget.id,
           onClose: chats.leave,
           onChoose: (chat, _) => chats.open(chat ?? OpenChats.roomId),
