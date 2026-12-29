@@ -72,8 +72,10 @@ fn from_user(messages: &[RoomMessage]) -> String {
 fn section(update: &Update) -> String {
     let item = &update.assignment;
     let waits = format!("reported {}, not accepted yet", update.detail);
+    let working_for = format!("working continuously for {}", update.detail);
     let status = match update.cause {
         BotWakeCause::Unaccepted => &waits,
+        BotWakeCause::LongRunning => &working_for,
         BotWakeCause::CheckRequested => "reported, and the user asks you to check it now",
         BotWakeCause::Reported => "reported",
         BotWakeCause::NeedsInput if item.is_of_a_bot() => {
@@ -141,6 +143,13 @@ fn section(update: &Update) -> String {
     }
     if update.cause == BotWakeCause::Unaccepted {
         text.push_str("\nYou were told of this report before. Read it with alera.get_assignment and check the result. Then accept it, give the worker what is missing, or say with alera.keep_assignment_open why it has to wait. Until then Alera brings it up again.\n");
+    }
+    if update.cause == BotWakeCause::LongRunning {
+        text.push_str(&format!(
+            "\nThis Agent has been working continuously for {}. Check whether it is stuck or out of scope (for example with alera.read_terminal_output or alera.get_assignment). No reminder is shown in the group chat. If everything looks fine, answer only with ALERA_OK. Alera reminds you again every {} minutes until the turn ends.\n",
+            update.detail,
+            alera_core::runtime::LONG_RUNNING_AFTER_MINUTES
+        ));
     }
     if update.cause == BotWakeCause::CheckRequested {
         text.push_str("\nThe user pressed a button that asks for your check, because you did not decide about this report yet or because the work had no Bot before. You are responsible for it now. The user did not accept it. Check the result in this turn. Then accept it with alera.accept_assignment, tell the worker with alera.message_worker what to change, or say with alera.keep_assignment_open and in your answer why it has to wait.\n");

@@ -55,6 +55,8 @@ pub enum BotWakeCause {
     Answered,
     /// Its report waits for long and nobody said why.
     Unaccepted,
+    /// It has been working continuously for long without ending the turn.
+    LongRunning,
     /// The user asks to check its report, see `lead_check_store`.
     CheckRequested,
     /// A queued message for the worker could not be delivered (or its outcome
@@ -248,6 +250,11 @@ impl BotWake {
             BotWakeCause::Unaccepted | BotWakeCause::CheckRequested
         ) {
             return assignment.state == BotAssignmentState::Reported
+                && assignment.turn_sequence == self.turn_sequence & TURN_MASK;
+        }
+        if self.cause == BotWakeCause::LongRunning {
+            return assignment.state == BotAssignmentState::Running
+                && assignment.waiting_since.is_none()
                 && assignment.turn_sequence == self.turn_sequence & TURN_MASK;
         }
         BotWakeCause::after(assignment.state) == Some(self.cause)

@@ -4,7 +4,7 @@
 use super::{
     bot_assignment_models::{BotAssignment, BotAssignmentState},
     bot_assignment_store::{assignment, find},
-    bot_wake_store::{enqueue, BotWakeCause},
+    bot_wake_store::{enqueue, to_column, BotWakeCause},
     store::{format_timestamp, parse_timestamp},
     RuntimeStore,
 };
@@ -14,6 +14,7 @@ use std::collections::HashMap;
 
 pub const MAX_OPEN_REASON_CHARS: usize = 500;
 pub const REMIND_AFTER_MINUTES: i64 = 10;
+pub const LONG_RUNNING_AFTER_MINUTES: i64 = 30;
 const REMIND_MINUTES: std::ops::RangeInclusive<i64> = 5..=240;
 const REMIND_KEY: &str = "bots.remindAfterMinutes";
 
@@ -114,21 +115,68 @@ impl RuntimeStore {
         Ok(waiting)
     }
 
-    pub async fn queue_reminder(&self, item: &BotAssignment, now: DateTime<Utc>) -> Result<()> {
+    async fn queue_numbered_reminder(
+        &self,
+        item: &BotAssignment,
+        cause: BotWakeCause,
+        now: DateTime<Utc>,
+    ) -> Result<()> {
         let mut tx = self.pool().begin_with("BEGIN IMMEDIATE").await?;
-        let before: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM botWakes WHERE assignmentId=? AND cause='unaccepted' AND (turnSequence & ?)=?")
-            .bind(&item.id)
-            .bind(TURN_MASK)
-            .bind(item.turn_sequence)
-            .fetch_one(&mut *tx)
-            .await?;
+        let cause_col = to_column(cause)?;
+        let before: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM botWakes WHERE assignmentId=? AND cause=? AND (turnSequence & ?)=?",
+        )
+        .bind(&item.id)
+        .bind(cause_col)
+        .bind(TURN_MASK)
+        .bind(item.turn_sequence)
+        .fetch_one(&mut *tx)
+        .await?;
         let numbered = BotAssignment {
             turn_sequence: (before << TURN_BITS) | item.turn_sequence,
             ..item.clone()
         };
-        enqueue(&mut tx, &numbered, BotWakeCause::Unaccepted, now).await?;
+        enqueue(&mut tx, &numbered, cause, now).await?;
         tx.commit().await?;
         Ok(())
+    }
+
+    pub async fn queue_reminder(&self, item: &BotAssignment, now: DateTime<Utc>) -> Result<()> {
+        self.queue_numbered_reminder(item, BotWakeCause::Unaccepted, now)
+            .await
+    }
+
+    /// Running assignments with the start of the current reminder window
+    /// (turn start or last long-running reminder, whichever is later). None
+    /// while a long-running reminder is already queued or sending.
+    pub async fn long_running_reminders(
+        &self,
+        running: &[(BotAssignment, DateTime<Utc>)],
+    ) -> Result<Vec<(BotAssignment, Option<DateTime<Utc>>)>> {
+        let mut out = Vec::with_capacity(running.len());
+        for (item, turn_start) in running {
+            let (queued, last): (i64, Option<String>) = sqlx::query_as(
+                "SELECT COALESCE(SUM(state IN ('queued','sending')),0),MAX(COALESCE(sentAt,createdAt)) FROM botWakes WHERE assignmentId=? AND cause='longRunning' AND (turnSequence & ?)=?",
+            )
+            .bind(&item.id)
+            .bind(TURN_MASK)
+            .bind(item.turn_sequence)
+            .fetch_one(self.pool())
+            .await?;
+            let last = last.as_deref().map(parse_timestamp);
+            let since = (*turn_start).max(last.unwrap_or(*turn_start));
+            out.push((item.clone(), (queued == 0).then_some(since)));
+        }
+        Ok(out)
+    }
+
+    pub async fn queue_long_running_reminder(
+        &self,
+        item: &BotAssignment,
+        now: DateTime<Utc>,
+    ) -> Result<()> {
+        self.queue_numbered_reminder(item, BotWakeCause::LongRunning, now)
+            .await
     }
 }
 
@@ -238,5 +286,60 @@ mod tests {
         assert!(store.open_reasons(&id(1)).await.unwrap().is_empty());
         told(&store, later).await;
         assert_eq!(since(&store).await, [Some(later)]);
+    }
+
+    #[tokio::test]
+    async fn long_running_reminders_repeat_per_turn_and_stop_when_not_running() {
+        use super::super::bot_assignment_models::BotAssignmentEvent as Event;
+        let (_dir, store) = store().await;
+        let item = reach(&store, 1, 1, &[State::Running]).await;
+        let t0 = item.updated_at;
+        let step = Duration::minutes(LONG_RUNNING_AFTER_MINUTES);
+
+        let running = [(item.clone(), t0)];
+        assert_eq!(
+            store.long_running_reminders(&running).await.unwrap(),
+            [(item.clone(), Some(t0))]
+        );
+        store.queue_long_running_reminder(&item, t0 + step).await.unwrap();
+        let wakes = store.queued_bot_wakes().await.unwrap();
+        assert_eq!(wakes.len(), 1);
+        assert_eq!(wakes[0].cause, BotWakeCause::LongRunning);
+        assert!(wakes[0].is_current(&item));
+        assert_eq!(
+            store.long_running_reminders(&running).await.unwrap()[0].1,
+            None
+        );
+
+        told(&store, t0 + step).await;
+        assert_eq!(
+            store.long_running_reminders(&running).await.unwrap()[0].1,
+            Some(t0 + step)
+        );
+        store
+            .queue_long_running_reminder(&item, t0 + step * 2)
+            .await
+            .unwrap();
+        let wakes = store.queued_bot_wakes().await.unwrap();
+        assert_eq!(wakes.len(), 1);
+        assert!(wakes[0].is_current(&item));
+
+        let waiting = BotAssignment {
+            waiting_since: Some(t0 + step * 2),
+            ..item.clone()
+        };
+        assert!(!wakes[0].is_current(&waiting));
+        let reported = store
+            .advance_bot_assignment(
+                &item.id,
+                Event::Reported {
+                    report: Some("Done".into()),
+                },
+                t0 + step * 2,
+            )
+            .await
+            .unwrap()
+            .0;
+        assert!(!wakes[0].is_current(&reported));
     }
 }

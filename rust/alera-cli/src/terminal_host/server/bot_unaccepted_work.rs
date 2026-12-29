@@ -7,7 +7,7 @@ use super::room_requests::parse;
 use super::{ServerActor, ServerCommand};
 use crate::management_room_mcp::message_link;
 use crate::terminal_host::host_error::HostResult;
-use alera_core::runtime::BotAssignment;
+use alera_core::runtime::{BotAssignment, LONG_RUNNING_AFTER_MINUTES};
 use anyhow::Result;
 use chrono::{DateTime, Duration, Utc};
 use serde::Deserialize;
@@ -24,14 +24,18 @@ struct Reminder {
     minutes: i64,
 }
 
-pub(super) fn ago(since: DateTime<Utc>, now: DateTime<Utc>) -> String {
+pub(super) fn elapsed_text(since: DateTime<Utc>, now: DateTime<Utc>) -> String {
     let minutes = (now - since).num_minutes().max(0);
     let (count, unit) = match minutes {
         0..=119 => (minutes, "minute"),
         120..=2879 => (minutes / 60, "hour"),
         _ => (minutes / 1440, "day"),
     };
-    format!("{count} {unit}{} ago", if count == 1 { "" } else { "s" })
+    format!("{count} {unit}{}", if count == 1 { "" } else { "s" })
+}
+
+pub(super) fn ago(since: DateTime<Utc>, now: DateTime<Utc>) -> String {
+    format!("{} ago", elapsed_text(since, now))
 }
 
 pub(super) fn reported_ago(item: &BotAssignment, now: DateTime<Utc>) -> String {
@@ -66,6 +70,19 @@ pub(super) fn also_unaccepted(
     text
 }
 
+#[derive(Clone, Copy)]
+enum ReminderKind {
+    Unaccepted,
+    LongRunning,
+}
+
+struct PendingReminder {
+    kind: ReminderKind,
+    item: BotAssignment,
+    since: Option<DateTime<Utc>>,
+    after: Duration,
+}
+
 impl ServerActor {
     /// Returns when to look again. Without such reports nothing is timed.
     pub(super) async fn remind_of_unaccepted_work(
@@ -83,36 +100,76 @@ impl ServerActor {
 
     async fn queue_due_reminders(&mut self, now: DateTime<Utc>) -> Result<Option<DateTime<Utc>>> {
         let store = self.runtime_store.clone();
-        let waiting = store.waiting_reports().await?;
-        if waiting.is_empty() {
+        let after = Duration::minutes(store.remind_after_minutes().await?);
+        let long_after = Duration::minutes(LONG_RUNNING_AFTER_MINUTES);
+        let mut pending: Vec<PendingReminder> = store
+            .waiting_reports()
+            .await?
+            .into_iter()
+            .map(|(item, since)| PendingReminder {
+                kind: ReminderKind::Unaccepted,
+                item,
+                since,
+                after,
+            })
+            .collect();
+        let running: Vec<(BotAssignment, DateTime<Utc>)> = store
+            .open_bot_assignments()
+            .await?
+            .into_iter()
+            .filter_map(|item| {
+                let start = self.running_since(&item)?;
+                Some((item, start))
+            })
+            .collect();
+        if !running.is_empty() {
+            pending.extend(
+                store
+                    .long_running_reminders(&running)
+                    .await?
+                    .into_iter()
+                    .map(|(item, since)| PendingReminder {
+                        kind: ReminderKind::LongRunning,
+                        item,
+                        since,
+                        after: long_after,
+                    }),
+            );
+        }
+        if pending.is_empty() {
             self.bot_wakes.reminders_wait.clear();
             return Ok(None);
         }
-        let after = Duration::minutes(store.remind_after_minutes().await?);
         let mut next: Option<DateTime<Utc>> = None;
         let mut look = |at: DateTime<Utc>| next = Some(next.map_or(at, |known| known.min(at)));
-        let mut chats: Vec<(String, String, Vec<(BotAssignment, DateTime<Utc>)>)> = Vec::new();
-        for (item, since) in waiting {
-            let Some(since) = since else {
+        let mut chats: Vec<(String, String, Vec<(ReminderKind, BotAssignment, DateTime<Utc>, Duration)>)> =
+            Vec::new();
+        for entry in pending {
+            let Some(since) = entry.since else {
                 // Its notice is still on its way.
-                look(now + after);
+                look(now + entry.after);
                 continue;
             };
             let same = |(bot, chat, _): &&mut (String, String, _)| {
-                *bot == item.bot_id && *chat == item.chat_id
+                *bot == entry.item.bot_id && *chat == entry.item.chat_id
             };
             match chats.iter_mut().find(same) {
-                Some((_, _, items)) => items.push((item, since)),
+                Some((_, _, items)) => items.push((entry.kind, entry.item, since, entry.after)),
                 None => {
-                    chats.push((item.bot_id.clone(), item.chat_id.clone(), vec![(item, since)]));
+                    chats.push((
+                        entry.item.bot_id.clone(),
+                        entry.item.chat_id.clone(),
+                        vec![(entry.kind, entry.item, since, entry.after)],
+                    ));
                 }
             }
         }
-        let due = |since: &DateTime<Utc>| *since + after <= now;
         let mut held = HashMap::new();
         for (bot, chat, items) in chats {
-            if !items.iter().any(|(_, since)| due(since)) {
-                items.iter().for_each(|(_, since)| look(*since + after));
+            if !items.iter().any(|(_, _, since, after)| *since + *after <= now) {
+                items
+                    .iter()
+                    .for_each(|(_, _, since, after)| look(*since + *after));
                 continue;
             }
             let mut until = self.bot_wakes.reminders_wait.remove(&chat);
@@ -125,11 +182,16 @@ impl ServerActor {
                 held.insert(chat, until);
                 continue;
             }
-            for (item, since) in items {
-                // What is due soon comes along, so several reports do not
+            for (kind, item, since, after) in items {
+                // What is due soon comes along, so several reminders do not
                 // cost the Bot one turn each.
                 if since + after / 2 <= now {
-                    store.queue_reminder(&item, now).await?;
+                    match kind {
+                        ReminderKind::Unaccepted => store.queue_reminder(&item, now).await?,
+                        ReminderKind::LongRunning => {
+                            store.queue_long_running_reminder(&item, now).await?
+                        }
+                    }
                     look(now + after);
                 } else {
                     look(since + after);
@@ -387,5 +449,192 @@ mod tests {
         assert_eq!(sent(&fixture).len(), 1);
         ticks(&mut fixture, start + Duration::minutes(25)).await;
         assert_eq!(sent(&fixture).len(), 2);
+    }
+
+    async fn running_worker(
+        fixture: &mut Fixture,
+        id: &str,
+        title: &str,
+        agent: &str,
+        started_at: DateTime<Utc>,
+    ) {
+        use alera_core::runtime::{BotAssignmentEvent, NewBotAssignment};
+        use crate::terminal_host::session::Session;
+        let session = Session::driver_test_stub(id, 80, 24);
+        let instance = session.instance_id();
+        let tab_id = session.tab_id.clone();
+        fixture.actor.sessions.insert(id.into(), session);
+        let store = &fixture.actor.runtime_store;
+        store
+            .create_bot_assignment(
+                NewBotAssignment {
+                    id: id.into(),
+                    bot_id: fixture.bot.clone(),
+                    chat_id: fixture.chat.clone(),
+                    title: Some(title.into()),
+                    task: "Run long check".into(),
+                    project_id: "project".into(),
+                    workspace_id: format!("ws-{id}"),
+                    workspace_instance_id: "instance".into(),
+                    workspace_name: "Main".into(),
+                    profile_id: "worker".into(),
+                    profile_name: agent.into(),
+                    agent_type: "devin".into(),
+                },
+                started_at,
+            )
+            .await
+            .unwrap();
+        store
+            .advance_bot_assignment(
+                id,
+                BotAssignmentEvent::Started {
+                    tab_id,
+                    session_id: id.into(),
+                    session_instance: instance,
+                },
+                started_at,
+            )
+            .await
+            .unwrap();
+    }
+
+    #[tokio::test]
+    async fn long_running_worker_reminds_at_30m_and_repeats_without_chat_or_terminal_output() {
+        let mut fixture = waking().await;
+        let start = super::super::host_status::host_started_at();
+        let at = |minutes| start + Duration::minutes(minutes);
+        let free = |fixture: &Fixture| fixture.actor.management_agent.test_end_turn(&fixture.generation);
+        running_worker(&mut fixture, "devin-1", "Migrate storage", "Devin", start).await;
+        let store = fixture.actor.runtime_store.clone();
+        let before_rooms: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM roomMessages")
+            .fetch_one(store.pool())
+            .await
+            .unwrap();
+
+        ticks(&mut fixture, at(29)).await;
+        assert!(sent(&fixture).is_empty());
+
+        ticks(&mut fixture, at(30)).await;
+        assert_eq!(sent(&fixture).len(), 1);
+        let text = told(&fixture);
+        assert!(text.contains("Assignment: devin-1"), "{text}");
+        assert!(text.contains("Agent: Devin"), "{text}");
+        assert!(text.contains("Title: Migrate storage"), "{text}");
+        assert!(text.contains("working continuously for 30 minutes"), "{text}");
+        assert!(text.contains("ALERA_OK"), "{text}");
+        assert!(!text.contains("<worker-report>"), "{text}");
+        let after_rooms: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM roomMessages")
+            .fetch_one(store.pool())
+            .await
+            .unwrap();
+        assert_eq!(before_rooms, after_rooms, "reminder must not post to room chat");
+
+        free(&fixture);
+        ticks(&mut fixture, at(59)).await;
+        assert_eq!(sent(&fixture).len(), 1);
+        // Reminder 1 was delivered at at(30) + 14s, so the next 30m mark is at(61).
+        ticks(&mut fixture, at(61)).await;
+        assert_eq!(sent(&fixture).len(), 2);
+        assert!(told(&fixture).contains("working continuously for 61 minutes"));
+    }
+
+    #[tokio::test]
+    async fn long_running_reminder_stops_on_end_wait_or_close() {
+        use alera_core::runtime::BotAssignmentEvent;
+        for kind in ["reported", "needsInput", "stopped", "closed"] {
+            let mut fixture = waking().await;
+            let start = super::super::host_status::host_started_at();
+            let at = |minutes| start + Duration::minutes(minutes);
+            running_worker(&mut fixture, "w-1", "Work", "Devin", start).await;
+            let store = fixture.actor.runtime_store.clone();
+            match kind {
+                "reported" => {
+                    store
+                        .advance_bot_assignment(
+                            "w-1",
+                            BotAssignmentEvent::Reported {
+                                report: Some("Done".into()),
+                            },
+                            at(20),
+                        )
+                        .await
+                        .unwrap();
+                    store.consume_bot_assignment_wakes("w-1").await.unwrap();
+                }
+                "needsInput" => {
+                    store
+                        .advance_bot_assignment("w-1", BotAssignmentEvent::NeedsInput, at(20))
+                        .await
+                        .unwrap();
+                    store.consume_bot_assignment_wakes("w-1").await.unwrap();
+                }
+                "stopped" => {
+                    store
+                        .advance_bot_assignment("w-1", BotAssignmentEvent::Stopped, at(20))
+                        .await
+                        .unwrap();
+                }
+                _ => {
+                    fixture.actor.sessions.remove("w-1");
+                }
+            }
+            ticks(&mut fixture, at(40)).await;
+            let long_sent = sent(&fixture).iter().any(|event| {
+                event["text"]
+                    .as_str()
+                    .unwrap_or_default()
+                    .contains("working continuously")
+            });
+            assert!(!long_sent, "{kind}");
+            if kind != "reported" {
+                assert!(sent(&fixture).is_empty(), "{kind}");
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn long_running_reminder_defers_when_lead_is_busy_and_combines_multiple() {
+        let mut fixture = waking().await;
+        let start = super::super::host_status::host_started_at();
+        let at = |minutes| start + Duration::minutes(minutes);
+        let free = |fixture: &Fixture| fixture.actor.management_agent.test_end_turn(&fixture.generation);
+        running_worker(&mut fixture, "w-1", "First task", "Devin", start).await;
+        running_worker(&mut fixture, "w-2", "Second task", "Claude", at(2)).await;
+
+        // Lead is busy when both reach the reminder threshold.
+        let generation = fixture.generation.clone();
+        fixture
+            .actor
+            .management_agent
+            .prompt(&generation, "Working".into())
+            .unwrap();
+        ticks(&mut fixture, at(30)).await;
+        assert_eq!(sent(&fixture).len(), 1);
+
+        free(&fixture);
+        ticks(&mut fixture, at(39)).await;
+        assert_eq!(sent(&fixture).len(), 1);
+
+        ticks(&mut fixture, at(40)).await;
+        assert_eq!(sent(&fixture).len(), 2);
+        let text = told(&fixture);
+        assert!(text.contains("Assignment: w-1") && text.contains("Assignment: w-2"), "{text}");
+    }
+
+    #[tokio::test]
+    async fn long_running_reminder_does_not_burst_after_host_restart() {
+        let mut fixture = waking().await;
+        let restarted = super::super::host_status::host_started_at();
+        let before_restart = restarted - Duration::minutes(90);
+        running_worker(&mut fixture, "w-old", "Old task", "Devin", before_restart).await;
+
+        ticks(&mut fixture, restarted + Duration::minutes(1)).await;
+        assert!(sent(&fixture).is_empty());
+        ticks(&mut fixture, restarted + Duration::minutes(29)).await;
+        assert!(sent(&fixture).is_empty());
+        ticks(&mut fixture, restarted + Duration::minutes(30)).await;
+        assert_eq!(sent(&fixture).len(), 1);
+        assert!(told(&fixture).contains("Assignment: w-old"));
     }
 }
