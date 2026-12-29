@@ -64,6 +64,15 @@ impl ServerActor {
                         tab.id,
                         error.wire_message()
                     );
+                    if error.error_code() == Some("shell_not_supported") {
+                        // PowerShell is still missing. Leave the tab unspawned
+                        // instead of typing the task into cmd.
+                        tracing::warn!(
+                            tab_id = %tab.id,
+                            "preserving peer terminal because this shell cannot run its task"
+                        );
+                        continue;
+                    }
                     if tab
                         .payload
                         .get("lastTerminalTabTransfer")

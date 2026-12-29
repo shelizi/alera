@@ -346,6 +346,9 @@ impl ServerActor {
             "automationOwned": automation_owned,
             "agyAccountId": selected_agy_account,
         });
+        if payload.get("peerDispatch") == Some(&Value::Bool(true)) {
+            tab_payload["peerDispatch"] = Value::Bool(true);
+        }
         if let Some(fields) = installed {
             // The store refuses a tab that names a profile it does not have.
             tab_payload.as_object_mut().expect("tab payload").extend(fields);

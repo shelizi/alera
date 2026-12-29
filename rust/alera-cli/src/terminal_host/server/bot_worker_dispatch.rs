@@ -207,6 +207,13 @@ impl ServerActor {
         let before = self.workspace_tab_ids(&workspace.workspace_id).await;
         let mut outcome = match self.launch_agent_profile(client_id, request).await {
             Ok(result) => self.started_worker(&workspace.workspace_id, &result),
+            Err(error) if error.error_code() == Some("shell_not_supported") => {
+                // No PTY was started. Leave the caller to drop the unused row.
+                return Outcome::Failed(json!({
+                    "code": "shell_not_supported",
+                    "message": error.wire_message(),
+                }));
+            }
             // A launch stores its tab before the Agent starts and removes it
             // when that fails. Without a new tab there is no Agent either.
             Err(error) => {

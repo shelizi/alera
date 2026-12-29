@@ -5,7 +5,7 @@ use alera_core::runtime::WorkspaceTabRecord;
 use super::terminal_pulse::TERMINAL_PULSE_PAYLOAD_KEY;
 use super::{ClientKind, ServerActor};
 
-const HOST_OWNED_TAB_PAYLOAD_KEYS: [&str; 15] = [
+const HOST_OWNED_TAB_PAYLOAD_KEYS: [&str; 16] = [
     alera_core::windows_terminal_shell::DESKTOP_WINDOWS_SHELL_KEY,
     "agentProfileLaunchV1",
     super::agent_history_resume::RESUME_ORIGIN_KEY,
@@ -26,6 +26,8 @@ const HOST_OWNED_TAB_PAYLOAD_KEYS: [&str; 15] = [
     "terminalSessionId",
     "terminalExecutionWorkspaceId",
     "terminalExecutionWorkingDirectory",
+    // Cross-host work must keep using PowerShell after a client tab update.
+    "peerDispatch",
 ];
 
 /// Removes host-owned bootstrap text from a tab before it crosses the runtime
@@ -38,6 +40,7 @@ pub(super) fn redact_private_tab_payload(tab: &mut WorkspaceTabRecord) {
             "pendingAgentPrompt",
             super::agent_title_state::PRIVATE_KEY,
             super::agent_history_resume::RESUME_ORIGIN_KEY,
+            "peerDispatch",
         ] {
             payload.remove(key);
         }

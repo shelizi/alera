@@ -23,12 +23,7 @@ pub(super) async fn default_terminal_launch(
     let platform = TerminalPlatform::Windows;
     #[cfg(not(windows))]
     let platform = TerminalPlatform::Posix;
-    let shell = match platform {
-        TerminalPlatform::Windows => {
-            std::env::var("COMSPEC").unwrap_or_else(|_| "cmd.exe".to_string())
-        }
-        TerminalPlatform::Posix => std::env::var("SHELL").unwrap_or_else(|_| "/bin/sh".to_string()),
-    };
+    let shell = interactive_shell_for(platform);
     default_terminal_launch_for(
         platform,
         working_directory,
@@ -36,6 +31,22 @@ pub(super) async fn default_terminal_launch(
         environment,
         login_shell,
     )
+}
+
+fn interactive_shell_for(platform: TerminalPlatform) -> String {
+    // Tests name the shell the launch will quote with. Production ignores this.
+    #[cfg(test)]
+    if let Ok(shell) = std::env::var("ALERA_TEST_INTERACTIVE_SHELL") {
+        if !shell.is_empty() {
+            return shell;
+        }
+    }
+    match platform {
+        TerminalPlatform::Windows => {
+            std::env::var("COMSPEC").unwrap_or_else(|_| "cmd.exe".to_string())
+        }
+        TerminalPlatform::Posix => std::env::var("SHELL").unwrap_or_else(|_| "/bin/sh".to_string()),
+    }
 }
 
 fn default_terminal_launch_for(

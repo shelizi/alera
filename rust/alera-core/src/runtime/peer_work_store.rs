@@ -40,6 +40,51 @@ impl RuntimeStore {
         Ok(())
     }
 
+    /// Same account and runtime already stored this command under another key.
+    pub async fn peer_command_rekeyed(
+        &self,
+        account: &str,
+        runtime: &str,
+        key: &str,
+        command: &str,
+    ) -> Result<bool> {
+        let rows: Vec<String> =
+            sqlx::query_scalar("SELECT source FROM peerCommands WHERE command=?")
+                .bind(command)
+                .fetch_all(self.pool())
+                .await?;
+        Ok(rows.into_iter().any(|source| {
+            serde_json::from_str::<(String, String, String)>(&source).is_ok_and(
+                |(saved_account, saved_runtime, saved_key)| {
+                    saved_account == account && saved_runtime == runtime && saved_key != key
+                },
+            )
+        }))
+    }
+
+    /// Drops a peer launch that never started a terminal.
+    pub async fn forget_unstarted_peer_work(&self, assignment: &str, message: &str) -> Result<()> {
+        let mut tx = self.pool().begin_with("BEGIN IMMEDIATE").await?;
+        sqlx::query("DELETE FROM peerEvents WHERE assignment=?")
+            .bind(assignment)
+            .execute(&mut *tx)
+            .await?;
+        sqlx::query("DELETE FROM peerCommands WHERE assignment=?")
+            .bind(assignment)
+            .execute(&mut *tx)
+            .await?;
+        sqlx::query("DELETE FROM roomMessages WHERE id=?")
+            .bind(message)
+            .execute(&mut *tx)
+            .await?;
+        sqlx::query("DELETE FROM botAssignments WHERE id=?")
+            .bind(assignment)
+            .execute(&mut *tx)
+            .await?;
+        tx.commit().await?;
+        Ok(())
+    }
+
     pub async fn peer_command(&self, source: &str, id: &str) -> Result<Option<(String, String)>> {
         Ok(
             sqlx::query_as("SELECT assignment,body FROM peerCommands WHERE source=? AND command=?")

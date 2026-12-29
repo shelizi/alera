@@ -177,6 +177,9 @@ impl ServerActor {
             };
             let mut launch = json!({"workspaceId":target.workspace.workspace_id,
                 "profileId":target.profile_id,"prompt":super::bot_worker_dispatch::worker_prompt(&task)});
+            if peer.is_some() {
+                launch["peerDispatch"] = json!(true);
+            }
             target.choice.add_to(&mut launch);
             let outcome = self
                 .launch_recorded_worker(
@@ -188,6 +191,21 @@ impl ServerActor {
                     &launch,
                 )
                 .await;
+            if peer.is_some() {
+                if let Outcome::Failed(receipt) = &outcome {
+                    if receipt["code"] == "shell_not_supported" {
+                        store
+                            .forget_unstarted_peer_work(&id, &request.message_id)
+                            .await
+                            .map_err(stored)?;
+                        return Err(HostError::conflict(
+                            super::peer_dispatch_shell::SHELL_NOT_SUPPORTED,
+                            super::peer_dispatch_shell::SHELL_NOT_SUPPORTED_MESSAGE,
+                            Value::Null,
+                        ));
+                    }
+                }
+            }
             let reason = |receipt: &Value| receipt["message"].as_str().map(str::to_owned);
             let (state, problem) = match &outcome {
                 Outcome::Failed(receipt) => (RoomDelivery::Failed, reason(receipt)),

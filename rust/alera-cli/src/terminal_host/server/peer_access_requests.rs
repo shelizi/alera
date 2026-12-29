@@ -508,6 +508,16 @@ impl ServerActor {
                         store.confirm_peer_target(&account, &asked.runtime_id, &asked.name, key);
                     saved.await.map_err(stored)?;
                 }
+                self.account_push
+                    .peer_access
+                    .audit(PeerAuditEntry {
+                        runtime_id: asked.runtime_id.clone(),
+                        name: asked.name.clone(),
+                        action: "peerHosts.confirm".into(),
+                        outcome: if reply.agreed { "ok" } else { "refused" }.into(),
+                        ..Default::default()
+                    })
+                    .await;
                 self.client_write(client_id, ok_response(request_id, json!({})));
                 self.peer_access_changed();
                 Ok(())
@@ -540,5 +550,140 @@ impl ServerActor {
         };
         self.client_write(client_id, response);
         self.schedule_shutdown_if_idle();
+    }
+}
+
+#[cfg(all(test, feature = "isolated-host-conformance"))]
+mod confirm_audit_tests {
+    use super::*;
+    use crate::terminal_host::alera_account::cloud_base_url::{
+        PRIVATE_CLOUD_CONSENT_KEY, SERVER_ORIGIN_KEY,
+    };
+    use crate::terminal_host::server::actor_test_harness::test_actor;
+    use crate::terminal_host::server::ClientState;
+    use alera_core::runtime::RuntimeStore;
+    use std::collections::HashMap;
+
+    const ORIGIN: &str = "http://127.0.0.1:9";
+
+    struct EnvGuard {
+        key: &'static str,
+        previous: Option<String>,
+    }
+
+    impl EnvGuard {
+        fn set(key: &'static str, value: &str) -> Self {
+            let previous = std::env::var(key).ok();
+            std::env::set_var(key, value);
+            Self { key, previous }
+        }
+    }
+
+    impl Drop for EnvGuard {
+        fn drop(&mut self) {
+            match &self.previous {
+                Some(value) => std::env::set_var(self.key, value),
+                None => std::env::remove_var(self.key),
+            }
+        }
+    }
+
+    fn question(expires_at: DateTime<Utc>) -> OutgoingQuestion {
+        OutgoingQuestion {
+            account_id: "account".into(),
+            public_key: "key".into(),
+            runtime_id: "other".into(),
+            name: "Other".into(),
+            request_id: "request".into(),
+            code: "123456".into(),
+            expires_at,
+        }
+    }
+
+    async fn actor() -> (
+        tempfile::TempDir,
+        super::super::ServerActor,
+        tokio::sync::mpsc::UnboundedReceiver<crate::terminal_host::client::ClientFrame>,
+    ) {
+        let _isolated = EnvGuard::set("ALERA_TEST_ISOLATED_HOST", "1");
+        let _cloud = EnvGuard::set("ALERA_CLOUD_URL", ORIGIN);
+        let dir = tempfile::tempdir().unwrap();
+        {
+            let store = RuntimeStore::open(dir.path()).await.unwrap();
+            store.set_metadata(SERVER_ORIGIN_KEY, ORIGIN).await.unwrap();
+            store
+                .set_metadata(PRIVATE_CLOUD_CONSENT_KEY, ORIGIN)
+                .await
+                .unwrap();
+        }
+        let (client, output) = super::super::ClientHandle::test_channels();
+        let clients = HashMap::from([(1, ClientState::local(client, true))]);
+        let actor = test_actor(&dir, clients, HashMap::new()).await;
+        assert!(actor.account_push.private_cloud_enabled);
+        actor
+            .account_push
+            .service
+            .install_isolated_account("account")
+            .await
+            .unwrap();
+        drop(_isolated);
+        drop(_cloud);
+        (dir, actor, output)
+    }
+
+    #[tokio::test]
+    async fn peer_dispatch_confirm_records_both_answers() {
+        let (_dir, mut actor, _output) = actor().await;
+        actor.account_push.peer_question =
+            Some(question(Utc::now() + chrono::Duration::minutes(5)));
+        actor
+            .handle_peer_request(
+                1,
+                1,
+                "peerHosts.confirm",
+                &json!({"requestId":"request","code":"123456","agreed":true}),
+            )
+            .await
+            .unwrap();
+        let audit = actor.runtime_store.peer_audit(10).await.unwrap();
+        assert_eq!(audit.len(), 1);
+        assert_eq!(audit[0].entry.action, "peerHosts.confirm");
+        assert_eq!(audit[0].entry.outcome, "ok");
+        assert_eq!(audit[0].entry.runtime_id, "other");
+        let targets = actor.runtime_store.peer_targets("account").await.unwrap();
+        assert_eq!(targets.len(), 1);
+        assert_eq!(targets[0].runtime_id, "other");
+
+        actor.account_push.peer_question =
+            Some(question(Utc::now() + chrono::Duration::minutes(5)));
+        actor
+            .handle_peer_request(
+                1,
+                2,
+                "peerHosts.confirm",
+                &json!({"requestId":"request","code":"123456","agreed":false}),
+            )
+            .await
+            .unwrap();
+        let audit = actor.runtime_store.peer_audit(10).await.unwrap();
+        assert!(audit.iter().any(|row| row.entry.outcome == "refused"));
+        assert_eq!(
+            actor.runtime_store.peer_targets("account").await.unwrap().len(),
+            1
+        );
+
+        actor.account_push.peer_question =
+            Some(question(Utc::now() - chrono::Duration::minutes(5)));
+        let expired = actor
+            .handle_peer_request(
+                1,
+                3,
+                "peerHosts.confirm",
+                &json!({"requestId":"request","code":"123456","agreed":true}),
+            )
+            .await
+            .unwrap_err();
+        assert_eq!(expired.error_code(), Some("pairing_expired"));
+        assert_eq!(actor.runtime_store.peer_audit(10).await.unwrap().len(), 2);
     }
 }

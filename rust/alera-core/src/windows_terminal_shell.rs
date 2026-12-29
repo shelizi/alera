@@ -204,19 +204,7 @@ fn local_env(name: &str) -> Option<PathBuf> {
         .filter(|path| local_absolute(path))
 }
 
-/// A blank setting means installed pwsh -> Windows PowerShell -> cmd.
-/// A missing explicit override fails rather than silently choosing another
-/// shell. Called from a background desktop action and revalidated by Host.
-pub fn resolve_windows_terminal_shell(
-    configured: Option<&str>,
-    workspace: &Path,
-) -> io::Result<WindowsTerminalShell> {
-    if !cfg!(windows) {
-        return Err(io::Error::new(
-            io::ErrorKind::Unsupported,
-            "PowerShell 7 override is Windows-only",
-        ));
-    }
+fn installed_pwsh_candidates() -> Vec<PathBuf> {
     let mut candidates = Vec::new();
     for name in ["ProgramFiles", "ProgramW6432"] {
         if let Some(dir) = local_env(name) {
@@ -241,8 +229,84 @@ pub fn resolve_windows_terminal_shell(
                 .map(|dir| dir.join("pwsh.exe")),
         );
     }
+    candidates
+}
+
+/// A blank setting means installed pwsh -> Windows PowerShell -> cmd.
+/// A missing explicit override fails rather than silently choosing another
+/// shell. Called from a background desktop action and revalidated by Host.
+pub fn resolve_windows_terminal_shell(
+    configured: Option<&str>,
+    workspace: &Path,
+) -> io::Result<WindowsTerminalShell> {
+    if !cfg!(windows) {
+        return Err(io::Error::new(
+            io::ErrorKind::Unsupported,
+            "PowerShell 7 override is Windows-only",
+        ));
+    }
     let system = local_env("SystemRoot").or_else(|| local_env("WINDIR"));
-    select_from(configured, workspace, candidates, system.as_deref())
+    select_from(
+        configured,
+        workspace,
+        installed_pwsh_candidates(),
+        system.as_deref(),
+    )
+}
+
+/// PowerShell for one cross-host launch. pwsh, then Windows PowerShell.
+/// Never cmd, and never the user's terminal preference.
+pub fn resolve_peer_powershell(workspace: &Path) -> io::Result<WindowsTerminalShell> {
+    if !cfg!(windows) {
+        return Err(io::Error::new(
+            io::ErrorKind::Unsupported,
+            "Peer PowerShell is Windows-only",
+        ));
+    }
+    let system = local_env("SystemRoot").or_else(|| local_env("WINDIR"));
+    let mut shell = select_powershell(workspace, installed_pwsh_candidates(), system.as_deref())?;
+    // cmd /d skips AutoRun. -NoProfile is the same idea: a profile must not
+    // read the typed task before PowerShell parses it.
+    shell.arguments = vec!["-NoLogo".into(), "-NoProfile".into()];
+    Ok(shell)
+}
+
+fn select_powershell(
+    workspace: &Path,
+    candidates: impl IntoIterator<Item = PathBuf>,
+    system_root: Option<&Path>,
+) -> io::Result<WindowsTerminalShell> {
+    let root = dunce::canonicalize(workspace)?;
+    for path in candidates.into_iter().take(192) {
+        if let Some(executable) = nonempty(checked_executable(&path, "pwsh.exe", &root)) {
+            return Ok(WindowsTerminalShell {
+                executable,
+                arguments: vec![],
+            });
+        }
+    }
+    if let Some(system) = system_root.filter(|path| local_absolute(path)) {
+        let powershell = system.join("System32/WindowsPowerShell/v1.0/powershell.exe");
+        if let Some(executable) = nonempty(checked_executable(&powershell, "powershell.exe", &root))
+        {
+            return Ok(WindowsTerminalShell {
+                executable,
+                arguments: vec![],
+            });
+        }
+    }
+    Err(io::Error::new(
+        io::ErrorKind::NotFound,
+        "PowerShell is not installed",
+    ))
+}
+
+/// App execution aliases are empty files. Launching one opens the Store.
+fn nonempty(path: Option<PathBuf>) -> Option<PathBuf> {
+    path.filter(|path| {
+        std::fs::metadata(path)
+            .is_ok_and(|meta| meta.is_file() && meta.len() > 0)
+    })
 }
 
 #[cfg(test)]
@@ -298,6 +362,29 @@ mod tests {
         assert_eq!(fallback.arguments, ["/d"]);
         assert!(!valid_pwsh_shape("pwsh.exe -Command calc"));
         assert!(!valid_pwsh_shape(&root.join("pwsh.cmd").to_string_lossy()));
+    }
+    #[test]
+    fn peer_dispatch_powershell_prefers_pwsh_and_never_returns_cmd() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = dunce::canonicalize(temp.path()).unwrap();
+        let workspace = root.join("workspace");
+        std::fs::create_dir(&workspace).unwrap();
+        let system = root.join("Windows");
+        let ps5 = file(&system.join("System32/WindowsPowerShell/v1.0/powershell.exe"));
+        let cmd = file(&system.join("System32/cmd.exe"));
+        let pwsh = file(&root.join("PowerShell/7/pwsh.exe"));
+        let inside = file(&workspace.join("pwsh.exe"));
+        let empty = root.join("empty/pwsh.exe");
+        std::fs::create_dir_all(empty.parent().unwrap()).unwrap();
+        std::fs::write(&empty, b"").unwrap();
+        let chosen = select_powershell(&workspace, [inside, empty, pwsh.clone()], Some(&system))
+            .unwrap();
+        assert_eq!(chosen.executable, pwsh);
+        let only_windows = select_powershell(&workspace, [], Some(&system)).unwrap();
+        assert_eq!(only_windows.executable, ps5);
+        std::fs::remove_file(&ps5).unwrap();
+        assert!(select_powershell(&workspace, [], Some(&system)).is_err());
+        let _ = cmd;
     }
     #[test]
     fn saved_shell_restoration_is_exact_and_never_uses_a_new_fallback() {

@@ -85,16 +85,26 @@ impl ServerActor {
         payload: Value,
     ) -> Result<Value, &'static str> {
         let access = &self.account_push.peer_access;
-        let Standing::Allowed(source) = access.standing(&peer).await else {
-            return Err("not_approved");
+        let source = match access.standing(&peer).await {
+            Standing::Allowed(source) => source,
+            Standing::Closed if kind == "peer.stop" => match access.approved_source(&peer).await {
+                Some(source) => source,
+                None => return Err("not_approved"),
+            },
+            _ => return Err("not_approved"),
         };
-        let catalog = access.catalog(&source).await.map_err(|_| "unavailable")?;
+        let catalog = if kind == "peer.stop" {
+            None
+        } else {
+            Some(access.catalog(&source).await.map_err(|_| "unavailable")?)
+        };
         let owner = json!([peer.account_id, peer.runtime_id, peer.public_key]).to_string();
         let store = self.runtime_store.clone();
         let (id, after, stop) = match kind {
             "peer.dispatch" => {
                 let t = task(payload.clone())?;
-                authorize(&catalog, &t)?;
+                let catalog = catalog.as_ref().ok_or("unavailable")?;
+                authorize(catalog, &t)?;
                 (t.command_id, 0, None)
             }
             "peer.events" => {
@@ -118,16 +128,32 @@ impl ServerActor {
         let lookup = || store.peer_command(&owner, &id);
         let existing = lookup().await.map_err(|_| "unavailable")?;
         let assignment = if let Some((assignment, body)) = existing {
-            let saved: Value = serde_json::from_str(&body).map_err(|_| "unavailable")?;
-            authorize(&catalog, &task(saved.clone())?)?;
-            if kind == "peer.dispatch" && saved != payload {
-                return Err("command_conflict");
+            if kind != "peer.stop" {
+                let saved: Value = serde_json::from_str(&body).map_err(|_| "unavailable")?;
+                let catalog = catalog.as_ref().ok_or("unavailable")?;
+                authorize(catalog, &task(saved.clone())?)?;
+                if kind == "peer.dispatch" && saved != payload {
+                    return Err("command_conflict");
+                }
             }
             assignment
         } else {
             if kind != "peer.dispatch" {
                 return Err("not_found");
             }
+            if store
+                .peer_command_rekeyed(
+                    &peer.account_id,
+                    &peer.runtime_id,
+                    &peer.public_key,
+                    &id,
+                )
+                .await
+                .map_err(|_| "unavailable")?
+            {
+                return Err("command_conflict");
+            }
+            let catalog = catalog.as_ref().ok_or("unavailable")?;
             capacity(
                 &catalog,
                 store.peer_counts(&owner).await.map_err(|_| "unavailable")?,
@@ -143,7 +169,13 @@ impl ServerActor {
             .map_err(|_| "invalid_request")?;
             self.start_scoped_worker(request, Some((&owner, &id, &payload.to_string())))
                 .await
-                .map_err(|_| "start_refused")?;
+                .map_err(|error| {
+                    if error.error_code() == Some("shell_not_supported") {
+                        "shell_not_supported"
+                    } else {
+                        "start_refused"
+                    }
+                })?;
             lookup()
                 .await
                 .map_err(|_| "unavailable")?
@@ -166,6 +198,10 @@ impl ServerActor {
         Ok(page)
     }
 }
+
+#[cfg(test)]
+#[path = "peer_work_security_tests.rs"]
+mod security_tests;
 
 #[cfg(test)]
 mod tests {

@@ -402,6 +402,7 @@ mod terminal_contract_tests;
 mod terminal_driver;
 mod terminal_input_requests;
 mod external_attach_requests;
+mod peer_dispatch_shell;
 mod terminal_launch_defaults;
 mod terminal_prompt_rearm;
 mod terminal_pulse;

@@ -86,6 +86,35 @@ impl AleraAccountService {
         self.cloud.base_url().unwrap_or(DEFAULT_ORIGIN)
     }
 
+    /// Writes a sign-in that stays inside the test runtime directory.
+    #[cfg(test)]
+    pub(crate) async fn install_isolated_account(&self, account_id: &str) -> Result<()> {
+        if !self.credentials.is_isolated_test_file() {
+            anyhow::bail!("refusing to write account credentials outside an isolated test file");
+        }
+        let now = Utc::now();
+        let account = LocalAleraAccount {
+            account_id: account_id.to_owned(),
+            email: "peer@example.test".into(),
+            providers: Vec::new(),
+            runtime_id: self.runtime_id.clone(),
+            cloud_base_url: self.base_url().to_owned(),
+            signed_in_at: now,
+            access_token_expires_at: now + Duration::hours(1),
+            push_subscription_count: 0,
+        };
+        self.store.set_alera_account(&account).await?;
+        self.credentials
+            .save(&StoredAccountCredential {
+                account_id: Some(account_id.to_owned()),
+                refresh_token: "isolated-test-refresh".into(),
+                relay_private_key_b64: None,
+                relay_key_version: 1,
+            })
+            .await?;
+        Ok(())
+    }
+
     pub(crate) fn self_hosted_cloud_configured(&self) -> bool {
         self.cloud.base_url().is_some()
     }

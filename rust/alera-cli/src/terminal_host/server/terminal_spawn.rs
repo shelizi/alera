@@ -383,6 +383,21 @@ impl ServerActor {
 
         let mut default_launch =
             default_terminal_launch(&launch_directory, self.effective_login_shell().await).await;
+        // Managed and command-mode launches below both quote with this shell,
+        // and the PTY is the same shell. Switch before either path runs.
+        if tab.payload.get("peerDispatch").and_then(Value::as_bool) == Some(true)
+            && super::peer_dispatch_shell::use_powershell_for_peer_dispatch(
+                &mut default_launch,
+                std::path::Path::new(&launch_directory),
+            )
+            .is_err()
+        {
+            return Err(HostError::conflict(
+                super::peer_dispatch_shell::SHELL_NOT_SUPPORTED,
+                super::peer_dispatch_shell::SHELL_NOT_SUPPORTED_MESSAGE,
+                Value::Null,
+            ));
+        }
         let mut bare_exact_resume = None;
         let mut verified_grok_home = None;
         let mut bare_grok_bootstrap = None;
@@ -481,6 +496,10 @@ impl ServerActor {
             TerminalStartupTabPersistence::new(&self.runtime_store)
                 .mark_local_native_startup(tab, agent).await?;
         }
+        #[cfg(test)]
+        let peer_launch_shell = default_launch.launch.shell.clone();
+        #[cfg(test)]
+        let peer_launch_arguments = default_launch.launch.arguments.clone();
         self.start_new_terminal_session(
             session_id.clone(),
             workspace.id,
@@ -641,6 +660,14 @@ impl ServerActor {
             (_, command) => command,
         };
         if let Some(command) = command {
+            #[cfg(test)]
+            if tab.payload.get("peerDispatch").and_then(Value::as_bool) == Some(true) {
+                super::peer_dispatch_shell::note_peer_launch(
+                    &peer_launch_shell,
+                    &peer_launch_arguments,
+                    &command,
+                );
+            }
             let instance_id = self
                 .sessions
                 .get(&session_id)

@@ -87,6 +87,22 @@ impl PeerAccess {
         self.settings().await.is_some()
     }
 
+    /// Approved even when the allow list is closed. A revoked or changed key is absent.
+    pub(crate) async fn approved_source(&self, peer: &PeerIdentity) -> Option<PeerSource> {
+        match self
+            .store
+            .peer_source_with_key(&peer.account_id, &peer.runtime_id, &peer.public_key)
+            .await
+        {
+            Ok(Some(source)) if source.state == PeerSourceState::Allowed => Some(source),
+            Ok(_) => None,
+            Err(error) => {
+                tracing::warn!("the approval of another computer was not read: {error}");
+                None
+            }
+        }
+    }
+
     pub(crate) async fn standing(&self, peer: &PeerIdentity) -> Standing {
         if !self.is_open().await {
             return Standing::Closed;
