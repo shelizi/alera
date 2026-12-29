@@ -664,6 +664,11 @@ const Map<String, String> _japaneseShell = <String, String>{
 
   'Generate Reading Diff': 'リーディング Diff を生成',
   'Install Update': '更新をインストール',
+  'Hide': '隠す',
+  'Checking for updates.': '更新を確認しています。',
+  'Install and Restart': 'インストールして再起動',
+  'Alera will close and open again. Save your edits first.':
+      'Alera はいったん終了してから再び開きます。編集中の内容を先に保存してください。',
   'Restart Alera': 'Alera を再起動',
   'Run Update': '更新を実行',
   'View Output': '出力を表示',
