@@ -34,8 +34,6 @@ import 'package:alera/src/features/workbench/domain/workbench_layout.dart';
 import 'package:alera/src/features/workbench/domain/workspace.dart';
 import 'package:alera/src/features/workbench/domain/workspace_tab_record.dart';
 import 'package:alera/src/features/workbench/infra/terminal_host/terminal_host_client.dart';
-import 'package:alera/src/rust/api/agent_runtime_overlay.dart'
-    as runtime_overlay;
 import 'package:alera/src/platform/runtime_host/protocol/terminal_host_protocol.dart';
 import 'package:alera/src/features/workbench/application/terminal_runtime_lifecycle.dart';
 import 'package:alera/src/features/workbench/presentation/terminal_runtime.dart';
@@ -255,7 +253,6 @@ void main() {
             codexRuntimeHomeServiceProvider.overrideWithValue(
               CodexRuntimeHomeService(
                 homeDirectory: home.path,
-                applicationSupportDirectory: () async => support,
                 platform: .posix,
                 environment: <String, String>{'HOME': home.path},
               ),
@@ -271,12 +268,6 @@ void main() {
             ),
             agentRuntimeOverlayServiceProvider.overrideWithValue(
               AgentRuntimeOverlayService(
-                homeDirectory: home.path,
-                platform: .posix,
-                environment: <String, String>{
-                  'HOME': home.path,
-                  'SHELL': '/bin/zsh',
-                },
                 applicationSupportDirectory: () async => support,
               ),
             ),
@@ -721,7 +712,6 @@ void main() {
       );
       final codexRuntimeHome = CodexRuntimeHomeService(
         homeDirectory: home.path,
-        applicationSupportDirectory: () async => support,
         platform: .posix,
         environment: <String, String>{'HOME': home.path},
       );
@@ -849,234 +839,7 @@ void main() {
       );
     });
 
-    test(
-      'terminal launch environment composes enabled hook runtimes',
-      () async {
-        final root = await Directory.systemTemp.createTemp(
-          'alera-provider-launch-env-',
-        );
-        addTearDown(() async {
-          if (await root.exists()) {
-            await root.delete(recursive: true);
-          }
-        });
-        final home = Directory(p.join(root.path, 'home'))
-          ..createSync(recursive: true);
-        final support = Directory(p.join(root.path, 'support'))
-          ..createSync(recursive: true);
-        final receiver = AgentHookReceiver(
-          statusSink: _FakeStatusSink(),
-          applicationSupportDirectory: () async => support,
-          token: 'token-1',
-          hookServer: _FakeAgentHookServer(),
-        );
-        addTearDown(receiver.dispose);
-
-        final environment = await terminalLaunchEnvironmentFor(
-          agentHookReceiver: receiver,
-          codexRuntimeHome: CodexRuntimeHomeService(
-            homeDirectory: home.path,
-            applicationSupportDirectory: () async => support,
-            platform: .posix,
-            environment: <String, String>{'HOME': home.path},
-          ),
-          claudeRuntimeHome: ClaudeRuntimeHomeService(
-            homeDirectory: home.path,
-            applicationSupportDirectory: () async => support,
-            platform: .posix,
-            environment: <String, String>{'HOME': home.path},
-            syncMacOSKeychainCredentials: false,
-          ),
-          agentRuntimeOverlay: AgentRuntimeOverlayService(
-            homeDirectory: home.path,
-            platform: .posix,
-            environment: <String, String>{
-              'HOME': home.path,
-              'SHELL': '/bin/zsh',
-            },
-            applicationSupportDirectory: () async => support,
-            nativePreparer: ({required request}) async =>
-                runtime_overlay.AgentRuntimeOverlayResult(
-                  sourceExists: false,
-                  linkedCount: BigInt.zero,
-                  copiedCount: BigInt.zero,
-                  writtenCount: BigInt.zero,
-                  removedCount: BigInt.zero,
-                  warnings: const <String>[],
-                ),
-            nativeCleaner: ({required targets}) async =>
-                runtime_overlay.AgentRuntimeOverlayCleanupResult(
-                  removedCount: BigInt.zero,
-                  warnings: const <String>[],
-                ),
-          ),
-          hooks: const AgentStatusHookSettings(
-            values: {
-              'codex': true,
-              'claude': true,
-              'copilot': true,
-              'cursor': true,
-              'opencode': true,
-              'pi': true,
-              'amp': true,
-            },
-          ),
-          terminalSessionId: 'session-1',
-          workspaceId: 'workspace-1',
-          tabId: 'tab-1',
-        );
-
-        expect(
-          environment,
-          containsPair('ALERA_TERMINAL_SESSION_ID', 'session-1'),
-        );
-        expect(environment, isNot(contains('CODEX_HOME')));
-        expect(environment, isNot(contains('CLAUDE_CONFIG_DIR')));
-        expect(environment, isNot(contains('COPILOT_HOME')));
-        // Cursor uses its user hooks.json and needs no config overlay.
-        expect(environment, isNot(contains('ALERA_CURSOR_PLUGIN_DIR')));
-        expect(environment, contains('OPENCODE_CONFIG_DIR'));
-        expect(environment, isNot(contains('PI_CODING_AGENT_DIR')));
-        expect(environment, contains('ALERA_AMP_CONFIG_DIR'));
-      },
-    );
-
     _registerAppProvidersWrapperPathTests();
-
-    test(
-      'terminal launch environment clears overlays for every overlay hook kind',
-      () async {
-        final root = await Directory.systemTemp.createTemp(
-          'alera-provider-launch-env-overlays-',
-        );
-        addTearDown(() async {
-          if (await root.exists()) {
-            await root.delete(recursive: true);
-          }
-        });
-        final home = Directory(p.join(root.path, 'home'))
-          ..createSync(recursive: true);
-        final support = Directory(p.join(root.path, 'support'))
-          ..createSync(recursive: true);
-        final receiver = AgentHookReceiver(
-          statusSink: _FakeStatusSink(),
-          applicationSupportDirectory: () async => support,
-          token: 'token-1',
-          hookServer: _FakeAgentHookServer(),
-        );
-        addTearDown(receiver.dispose);
-        final overlay = AgentRuntimeOverlayService(
-          homeDirectory: home.path,
-          platform: .posix,
-          environment: <String, String>{'HOME': home.path, 'SHELL': '/bin/zsh'},
-          applicationSupportDirectory: () async => support,
-        );
-        final codex = CodexRuntimeHomeService(
-          homeDirectory: home.path,
-          applicationSupportDirectory: () async => support,
-          platform: .posix,
-          environment: <String, String>{'HOME': home.path},
-        );
-        final claude = ClaudeRuntimeHomeService(
-          homeDirectory: home.path,
-          applicationSupportDirectory: () async => support,
-          platform: .posix,
-          environment: <String, String>{'HOME': home.path},
-          syncMacOSKeychainCredentials: false,
-        );
-
-        for (final hooks in const <AgentStatusHookSettings>[
-          AgentStatusHookSettings(values: {'copilot': true}),
-          AgentStatusHookSettings(values: {'opencode': true}),
-          AgentStatusHookSettings(values: {'pi': true}),
-          AgentStatusHookSettings(values: {'amp': true}),
-        ]) {
-          final environment = await terminalLaunchEnvironmentFor(
-            agentHookReceiver: receiver,
-            codexRuntimeHome: codex,
-            claudeRuntimeHome: claude,
-            agentRuntimeOverlay: overlay,
-            hooks: hooks,
-            terminalSessionId: 'session-${hooks.hashCode}',
-            workspaceId: 'workspace-1',
-            tabId: 'tab-1',
-          );
-
-          expect(environment, isNotNull);
-        }
-      },
-    );
-
-    test(
-      'terminal launch environment keeps hook metadata on runtime errors',
-      () async {
-        final root = await Directory.systemTemp.createTemp(
-          'alera-provider-launch-error-',
-        );
-        addTearDown(() async {
-          if (await root.exists()) {
-            await root.delete(recursive: true);
-          }
-        });
-        final home = Directory(p.join(root.path, 'home'))
-          ..createSync(recursive: true);
-        final support = Directory(p.join(root.path, 'support'))
-          ..createSync(recursive: true);
-        final receiver = AgentHookReceiver(
-          statusSink: _FakeStatusSink(),
-          applicationSupportDirectory: () async => support,
-          token: 'token-1',
-          hookServer: _FakeAgentHookServer(),
-        );
-        addTearDown(receiver.dispose);
-        Future<Directory> failingSupport() async => throw StateError('boom');
-
-        final environment = await terminalLaunchEnvironmentFor(
-          agentHookReceiver: receiver,
-          codexRuntimeHome: CodexRuntimeHomeService(
-            homeDirectory: home.path,
-            applicationSupportDirectory: failingSupport,
-            platform: .posix,
-            environment: <String, String>{'HOME': home.path},
-          ),
-          claudeRuntimeHome: ClaudeRuntimeHomeService(
-            homeDirectory: home.path,
-            applicationSupportDirectory: failingSupport,
-            platform: .posix,
-            environment: <String, String>{'HOME': home.path},
-            syncMacOSKeychainCredentials: false,
-          ),
-          agentRuntimeOverlay: AgentRuntimeOverlayService(
-            homeDirectory: home.path,
-            platform: .posix,
-            environment: <String, String>{'HOME': home.path},
-            applicationSupportDirectory: failingSupport,
-          ),
-          hooks: const AgentStatusHookSettings(
-            values: {
-              'codex': true,
-              'claude': true,
-              'copilot': true,
-              'cursor': true,
-              'opencode': true,
-              'pi': true,
-              'amp': true,
-            },
-          ),
-          terminalSessionId: 'session-1',
-          workspaceId: 'workspace-1',
-          tabId: 'tab-1',
-        );
-
-        expect(
-          environment,
-          containsPair('ALERA_TERMINAL_SESSION_ID', 'session-1'),
-        );
-        expect(environment, isNot(contains('CODEX_HOME')));
-        expect(environment, isNot(contains('CLAUDE_CONFIG_DIR')));
-        expect(environment, isNot(contains('ALERA_AMP_CONFIG_DIR')));
-      },
-    );
 
     test(
       'exit coordinator closes runtime tabs when the workspace is missing',

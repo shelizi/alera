@@ -52,49 +52,12 @@ extension _CodexRuntimeHomeServiceHookPlanning on CodexRuntimeHomeService {
     return entries;
   }
 
-  _RuntimeHookPlan _runtimeHooksWithSystemUserHooks(
-    _CodexRuntimeHookDescriptor descriptor,
-  ) {
-    final systemConfig = _readJsonObject(descriptor.systemConfigPath);
-    if (systemConfig == null || systemConfig['hooks'] is! Map) {
-      return _RuntimeHookPlan(
-        <String, Object?>{},
-        <_MirroredRuntimeUserHookTrustEntry>[],
-      );
-    }
-    final trustedSystemHookSignatures = _trustedSystemUserHookSignatures(
-      descriptor,
-      Map<String, Object?>.from(systemConfig['hooks'] as Map),
-    );
-    final nextHooks = <String, Object?>{};
-    for (final entry in Map<String, Object?>.from(
-      systemConfig['hooks'] as Map,
-    ).entries) {
-      final definitions = _definitionsFromValue(entry.value);
-      final userDefinitions = _removeCodexPluginOnlyHookCommands(
-        _removeManagedCommands(definitions, descriptor.managedScriptFileNames),
-      );
-      if (userDefinitions.isNotEmpty) {
-        nextHooks[entry.key] = _dedupeHookDefinitions(userDefinitions);
-      }
-    }
-    return _RuntimeHookPlan(
-      nextHooks,
-      _collectMirroredRuntimeUserHookTrustEntries(
-        runtimeConfigPath: descriptor.configPath,
-        runtimeHooks: nextHooks,
-        trustedSystemHookSignatures: trustedSystemHookSignatures,
-        managedScriptFileNames: descriptor.managedScriptFileNames,
-      ),
-    );
-  }
-
   Map<String, bool> _trustedSystemUserHookSignatures(
     _CodexRuntimeHookDescriptor descriptor,
     Map<String, Object?> systemHooks,
   ) {
     final signatures = <String, bool>{};
-    final trustEntries = _readHookTrustEntries(descriptor.systemTomlPath);
+    final trustEntries = _readHookTrustEntries(descriptor.tomlPath);
     final trustedHashesByEvent = _trustedSystemHookHashesByEvent(
       descriptor,
       trustEntries,
@@ -117,7 +80,7 @@ extension _CodexRuntimeHomeServiceHookPlanning on CodexRuntimeHomeService {
             continue;
           }
           final entry = _createTrustEntry(
-            sourcePath: descriptor.systemConfigPath,
+            sourcePath: descriptor.configPath,
             eventName: eventEntry.key,
             groupIndex: groupIndex,
             handlerIndex: handlerIndex,
@@ -150,9 +113,7 @@ extension _CodexRuntimeHomeServiceHookPlanning on CodexRuntimeHomeService {
     Map<String, _CodexHookTrustState> trustEntries,
   ) {
     final trustedHashesByEvent = <String, Map<String, bool>>{};
-    final canonicalSystemHooksPath = _canonicalTrustPath(
-      descriptor.systemConfigPath,
-    );
+    final canonicalSystemHooksPath = _canonicalTrustPath(descriptor.configPath);
     for (final entry in trustEntries.entries) {
       final parsed = _parseTrustKey(entry.key);
       final trustedHash = entry.value.trustedHash;
@@ -319,30 +280,6 @@ extension _CodexRuntimeHomeServiceHookPlanning on CodexRuntimeHomeService {
     if (updated != existing) {
       _writeTextAtomically(configPath, updated);
     }
-  }
-
-  void _removeStaleRuntimeTrustEntries({
-    required String tomlPath,
-    required String runtimeHooksPath,
-    required List<_CodexHookTrustEntry> expectedEntries,
-  }) {
-    final expected = <String, String>{
-      for (final entry in expectedEntries)
-        _computeTrustKey(entry): _computeTrustedHash(entry),
-    };
-    final canonicalRuntimeHooksPath = _canonicalTrustPath(runtimeHooksPath);
-    final stale = <String>[];
-    for (final entry in _readHookTrustEntries(tomlPath).entries) {
-      final parsed = _parseTrustKey(entry.key);
-      if (parsed == null ||
-          _canonicalTrustPath(parsed.sourcePath) != canonicalRuntimeHooksPath) {
-        continue;
-      }
-      if (expected[entry.key] != entry.value.trustedHash) {
-        stale.add(entry.key);
-      }
-    }
-    _removeHookTrustEntries(tomlPath, stale);
   }
 
   void _removeMatchingTrustEntries(

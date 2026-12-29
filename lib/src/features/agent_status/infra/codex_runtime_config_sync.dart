@@ -1,32 +1,6 @@
 part of 'codex_runtime_home_service.dart';
 
 extension _CodexRuntimeHomeServiceConfigSync on CodexRuntimeHomeService {
-  void _syncSystemConfig(Directory runtimeHome) {
-    final systemPath = p.join(_systemHomePath, 'config.toml');
-    final runtimePath = p.join(runtimeHome.path, 'config.toml');
-    final systemExists = File(systemPath).existsSync();
-    final runtimeExists = File(runtimePath).existsSync();
-    final systemConfig = _normalizeDeprecatedHookFeatureFlag(
-      systemExists ? _readTextFile(systemPath) : '',
-    );
-    if (!runtimeExists) {
-      _writeTextAtomically(
-        runtimePath,
-        _ensureHooksFeatureEnabled(
-          _stripRuntimeOwnedTomlSections(systemConfig),
-        ),
-      );
-      return;
-    }
-    final runtimeConfig = _readTextFile(runtimePath);
-    final merged = _ensureHooksFeatureEnabled(
-      _mergeSystemConfigIntoRuntime(runtimeConfig, systemConfig),
-    );
-    if (merged != runtimeConfig) {
-      _writeTextAtomically(runtimePath, merged);
-    }
-  }
-
   String _normalizeDeprecatedHookFeatureFlag(String config) {
     if (!config.contains('codex_hooks')) {
       return config;
@@ -63,25 +37,6 @@ extension _CodexRuntimeHomeServiceConfigSync on CodexRuntimeHomeService {
       }
     }
     return lines.join('\n');
-  }
-
-  String _mergeSystemConfigIntoRuntime(
-    String runtimeConfig,
-    String systemConfig,
-  ) {
-    final runtimeSections = _tomlSections(runtimeConfig);
-    final systemProjectKeys = _tomlSections(systemConfig)
-        .where((section) => _isProjectSection(section.header))
-        .map((section) => _sectionHeaderKey(section.header))
-        .toSet();
-    return _joinTomlBlocks(<String>[
-      _stripRuntimeOwnedTomlSections(systemConfig),
-      for (final section in runtimeSections)
-        if (_isHookStateSection(section.header) ||
-            (_isProjectSection(section.header) &&
-                !systemProjectKeys.contains(_sectionHeaderKey(section.header))))
-          section.block,
-    ]);
   }
 
   String _ensureHooksFeatureEnabled(String config) {
@@ -125,18 +80,5 @@ extension _CodexRuntimeHomeServiceConfigSync on CodexRuntimeHomeService {
     }
     lines.insert(insertIndex, 'hooks = true');
     return _joinTomlBlocks(<String>[lines.join('\n')]);
-  }
-
-  String _stripRuntimeOwnedTomlSections(String config) {
-    final sections = _tomlSections(config);
-    final firstStart = sections.isEmpty ? -1 : sections.first.start;
-    final preamble = firstStart < 0
-        ? config
-        : config.split('\n').take(firstStart).join('\n');
-    return _joinTomlBlocks(<String>[
-      preamble,
-      for (final section in sections)
-        if (!_isHookStateSection(section.header)) section.block,
-    ]);
   }
 }

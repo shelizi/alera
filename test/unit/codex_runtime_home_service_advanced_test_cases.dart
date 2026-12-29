@@ -1,38 +1,23 @@
 part of 'codex_runtime_home_service_test.dart';
 
 void _registerCodexRuntimeHomeServiceAdvancedTests() {
-  test(
-    'uses native resume state directly without creating runtime links',
-    () async {
-      final sessions = Directory(p.join(home.path, '.codex', 'sessions'))
-        ..createSync(recursive: true);
-      final history = File(p.join(home.path, '.codex', 'history.jsonl'))
-        ..writeAsStringSync('{"session":"native"}\n');
-      var linkAttempts = 0;
-      final directService = CodexRuntimeHomeService(
-        homeDirectory: home.path,
-        applicationSupportDirectory: () async => support,
-        platform: .posix,
-        environment: <String, String>{'HOME': home.path},
-        resourceLinkCreator: ({required sourcePath, required targetPath}) {
-          linkAttempts += 1;
-        },
-      );
+  test('keeps native resume state in place', () async {
+    final sessions = Directory(p.join(home.path, '.codex', 'sessions'))
+      ..createSync(recursive: true);
+    final history = File(p.join(home.path, '.codex', 'history.jsonl'))
+      ..writeAsStringSync('{"session":"native"}\n');
+    final directService = CodexRuntimeHomeService(
+      homeDirectory: home.path,
+      platform: .posix,
+      environment: <String, String>{'HOME': home.path},
+    );
 
-      final preparation = await directService.prepareForTerminalLaunch();
+    final codexHome = await _install(directService);
 
-      expect(preparation.runtimeHomePath, p.join(home.path, '.codex'));
-      expect(preparation.environment, isEmpty);
-      expect(linkAttempts, 0);
-      expect(sessions.existsSync(), isTrue);
-      expect(history.readAsStringSync(), '{"session":"native"}\n');
-      expect(
-        Directory(p.join(support.path, 'agent-runtime-homes', 'codex'))
-            .existsSync(),
-        isFalse,
-      );
-    },
-  );
+    expect(codexHome, p.join(home.path, '.codex'));
+    expect(sessions.existsSync(), isTrue);
+    expect(history.readAsStringSync(), '{"session":"native"}\n');
+  });
 
   test(
     'uses an explicit CODEX_HOME directly without an Alera overlay',
@@ -43,21 +28,16 @@ void _registerCodexRuntimeHomeServiceAdvancedTests() {
         ..writeAsStringSync('{"session":"custom"}\n');
       final customService = CodexRuntimeHomeService(
         homeDirectory: home.path,
-        applicationSupportDirectory: () async => support,
         platform: .posix,
         environment: <String, String>{
           'HOME': home.path,
           'CODEX_HOME': customHome.path,
         },
-        resourceLinkCreator: ({required sourcePath, required targetPath}) {
-          fail('direct custom CODEX_HOME must not create runtime links');
-        },
       );
 
-      final preparation = await customService.prepareForTerminalLaunch();
+      final codexHome = await _install(customService);
 
-      expect(preparation.runtimeHomePath, customHome.path);
-      expect(preparation.environment, isEmpty);
+      expect(codexHome, customHome.path);
       expect(customSession.readAsStringSync(), '{"session":"custom"}\n');
       expect(File(p.join(customHome.path, 'hooks.json')).existsSync(), isTrue);
       expect(File(p.join(customHome.path, 'config.toml')).existsSync(), isTrue);
@@ -67,26 +47,6 @@ void _registerCodexRuntimeHomeServiceAdvancedTests() {
       );
     },
   );
-
-  test('removes mirrored auth when system auth disappears', () async {
-    final systemAuth = File(p.join(home.path, '.codex', 'auth.json'))
-      ..createSync(recursive: true)
-      ..writeAsStringSync('{"token":"system"}\n');
-
-    final preparation = await service.prepareForTerminalLaunch();
-    final runtimeAuth = File(p.join(preparation.runtimeHomePath, 'auth.json'));
-
-    expect(runtimeAuth.existsSync(), isTrue);
-    expect(runtimeAuth.readAsStringSync(), systemAuth.readAsStringSync());
-
-    systemAuth.deleteSync();
-    await service.prepareForTerminalLaunch();
-
-    expect(
-      FileSystemEntity.typeSync(runtimeAuth.path, followLinks: false),
-      FileSystemEntityType.notFound,
-    );
-  });
 
   test('mirrors trusted user hook state into the runtime config', () async {
     final systemHooksPath = p.join(home.path, '.codex', 'hooks.json');
@@ -114,13 +74,13 @@ void _registerCodexRuntimeHomeServiceAdvancedTests() {
         'trusted_hash = "$systemTrustedHash"\n',
       );
 
-    final preparation = await service.prepareForTerminalLaunch();
+    final codexHome = await _install(service);
 
-    final runtimeHooksPath = p.join(preparation.runtimeHomePath, 'hooks.json');
+    final runtimeHooksPath = p.join(codexHome, 'hooks.json');
     final canonicalRuntimeHooksPath = File(runtimeHooksPath)
         .resolveSymbolicLinksSync();
     final runtimeTrustKey = '$canonicalRuntimeHooksPath:pre_tool_use:0:0';
-    final runtimeToml = File(p.join(preparation.runtimeHomePath, 'config.toml'))
+    final runtimeToml = File(p.join(codexHome, 'config.toml'))
         .readAsStringSync();
     expect(
       runtimeToml,
@@ -133,11 +93,8 @@ void _registerCodexRuntimeHomeServiceAdvancedTests() {
   test(
     'parses escaped TOML trust strings while checking runtime status',
     () async {
-      final preparation = await service.prepareForTerminalLaunch();
-      final runtimeTomlPath = p.join(
-        preparation.runtimeHomePath,
-        'config.toml',
-      );
+      final codexHome = await _install(service);
+      final runtimeTomlPath = p.join(codexHome, 'config.toml');
       File(runtimeTomlPath).writeAsStringSync(r'''
 [hooks.state."escaped\n\r\t\b\f\"\\z:stop:0:0"]
 enabled = true
@@ -151,8 +108,8 @@ trusted_hash = "sha256:escaped\n\r\t\b\f\"\\z"
   );
 
   test('parses unknown TOML escapes and EOF trust blocks', () async {
-    final preparation = await service.prepareForTerminalLaunch();
-    final runtimeTomlPath = p.join(preparation.runtimeHomePath, 'config.toml');
+    final codexHome = await _install(service);
+    final runtimeTomlPath = p.join(codexHome, 'config.toml');
     File(runtimeTomlPath).writeAsStringSync(
       '\n[hooks.state."unknown\\q:stop:0:0"]\n'
       'enabled = true',
@@ -167,17 +124,11 @@ trusted_hash = "sha256:escaped\n\r\t\b\f\"\\z"
   test(
     'preserves unrelated trust entries when managed hooks refresh',
     () async {
-      final preparation = await service.prepareForTerminalLaunch();
-      final runtimeHooksPath = p.join(
-        preparation.runtimeHomePath,
-        'hooks.json',
-      );
+      final codexHome = await _install(service);
+      final runtimeHooksPath = p.join(codexHome, 'hooks.json');
       final canonicalRuntimeHooksPath = File(runtimeHooksPath)
           .resolveSymbolicLinksSync();
-      final runtimeTomlPath = p.join(
-        preparation.runtimeHomePath,
-        'config.toml',
-      );
+      final runtimeTomlPath = p.join(codexHome, 'config.toml');
       File(runtimeTomlPath).writeAsStringSync(
         _trustBlock(
           key: '$canonicalRuntimeHooksPath:stop:99:99',
@@ -187,7 +138,7 @@ trusted_hash = "sha256:escaped\n\r\t\b\f\"\\z"
         mode: .append,
       );
 
-      await service.prepareForTerminalLaunch();
+      await service.install();
 
       expect(
         File(runtimeTomlPath).readAsStringSync(),
@@ -208,9 +159,9 @@ trusted_hash = "sha256:escaped\n\r\t\b\f\"\\z"
         '[features]\n'
         'codex_hooks = true\n',
       );
-    final preparation = await service.prepareForTerminalLaunch();
+    final codexHome = await _install(service);
 
-    final runtimeToml = File(p.join(preparation.runtimeHomePath, 'config.toml'))
+    final runtimeToml = File(p.join(codexHome, 'config.toml'))
         .readAsStringSync();
     expect(runtimeToml, contains('[hooks.state."fake-system"]'));
     expect(runtimeToml, contains('trusted_hash = "not-a-section"'));
@@ -257,11 +208,10 @@ trusted_hash = "sha256:escaped\n\r\t\b\f\"\\z"
           '[[broken.array] trailing text\n',
         );
 
-      final preparation = await service.prepareForTerminalLaunch();
+      final codexHome = await _install(service);
 
-      final runtimeToml = File(
-        p.join(preparation.runtimeHomePath, 'config.toml'),
-      ).readAsStringSync();
+      final runtimeToml = File(p.join(codexHome, 'config.toml'))
+          .readAsStringSync();
       expect(runtimeToml.codeUnitAt(0), isNot(0xfeff));
       expect(runtimeToml, contains('hooks = true'));
       expect(runtimeToml, isNot(contains('codex_hooks')));
@@ -302,13 +252,13 @@ trusted_hash = "sha256:escaped\n\r\t\b\f\"\\z"
         '"""\n',
       );
 
-    final preparation = await service.prepareForTerminalLaunch();
+    final codexHome = await _install(service);
 
-    final runtimeHooksPath = p.join(preparation.runtimeHomePath, 'hooks.json');
+    final runtimeHooksPath = p.join(codexHome, 'hooks.json');
     final canonicalRuntimeHooksPath = File(runtimeHooksPath)
         .resolveSymbolicLinksSync();
     final managedTrustKey = '$canonicalRuntimeHooksPath:pre_tool_use:1:0';
-    final runtimeToml = File(p.join(preparation.runtimeHomePath, 'config.toml'))
+    final runtimeToml = File(p.join(codexHome, 'config.toml'))
         .readAsStringSync();
     expect(
       runtimeToml,
@@ -324,12 +274,10 @@ trusted_hash = "sha256:escaped\n\r\t\b\f\"\\z"
     'resolves Codex home from USERPROFILE and current directory fallbacks',
     () {
       final profileService = CodexRuntimeHomeService(
-        applicationSupportDirectory: () async => support,
         platform: .posix,
         environment: <String, String>{'HOME': '', 'USERPROFILE': home.path},
       );
       final currentFallbackService = CodexRuntimeHomeService(
-        applicationSupportDirectory: () async => support,
         platform: .posix,
         environment: const <String, String>{},
       );

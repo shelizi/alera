@@ -4,7 +4,6 @@ void _registerCodexRuntimeHomeServiceDuplicateTrustTests() {
   test('reconciles shared runtime and legacy Codex hooks together', () async {
     final windowsService = CodexRuntimeHomeService(
       homeDirectory: home.path,
-      applicationSupportDirectory: () async => support,
       platform: .windows,
       environment: <String, String>{'USERPROFILE': home.path},
     );
@@ -25,8 +24,8 @@ void _registerCodexRuntimeHomeServiceDuplicateTrustTests() {
         trustedHash: 'sha256:wrong-installer',
       ),
     );
-    await windowsService.prepareForTerminalLaunch();
-    await windowsService.prepareForTerminalLaunch();
+    await windowsService.install();
+    await windowsService.install();
     final commands = _commandsFor(_hooks(hooksPath), 'PreToolUse');
     expect(commands, hasLength(2));
     expect(commands.first, 'echo user-hook');
@@ -54,18 +53,17 @@ void _registerCodexRuntimeHomeServiceDuplicateTrustTests() {
       ..createSync();
     final windowsService = CodexRuntimeHomeService(
       homeDirectory: spacedHome.path,
-      applicationSupportDirectory: () async => support,
       platform: .windows,
       environment: <String, String>{'USERPROFILE': spacedHome.path},
     );
-    final preparation = await windowsService.prepareForTerminalLaunch();
+    final codexHome = await _install(windowsService);
     final script = File(
       p.join(spacedHome.path, '.alera', 'agent-hooks', 'alera-codex-hook.cmd'),
     );
     script.writeAsStringSync(
       '@echo off\r\necho %ALERA_AGENT_HOOK_EVENT%\r\nexit /b 0\r\n',
     );
-    final hooks = _hooks(p.join(preparation.runtimeHomePath, 'hooks.json'));
+    final hooks = _hooks(p.join(codexHome, 'hooks.json'));
     for (final event in <String>['UserPromptSubmit', 'PreToolUse', 'Stop']) {
       final probe = File(p.join(root.path, 'probe.cmd'));
       probe.writeAsStringSync(
@@ -85,12 +83,11 @@ void _registerCodexRuntimeHomeServiceDuplicateTrustTests() {
     test('repairs duplicate semantic trust keys on $platform', () async {
       final localService = CodexRuntimeHomeService(
         homeDirectory: home.path,
-        applicationSupportDirectory: () async => support,
         platform: platform,
         environment: <String, String>{'HOME': home.path},
       );
-      final preparation = await localService.prepareForTerminalLaunch();
-      final file = File(p.join(preparation.runtimeHomePath, 'config.toml'));
+      final codexHome = await _install(localService);
+      final file = File(p.join(codexHome, 'config.toml'));
       final original = file.readAsStringSync();
       final literal = _literalTrustHeaders(original);
       final duplicateBlocks = literal.substring(
@@ -118,14 +115,14 @@ void _registerCodexRuntimeHomeServiceDuplicateTrustTests() {
       }
       file.writeAsStringSync(corrupted);
 
-      await localService.prepareForTerminalLaunch();
+      await localService.install();
       final repaired = file.readAsStringSync();
       final parsed = TomlDocument.parse(repaired).toMap();
       final states = (parsed['hooks'] as Map)['state'] as Map;
       expect(states, hasLength(9));
       expect(states['user:stop:99:0']['enabled'], false);
       expect(parsed['note'], contains(managedHeader));
-      final hooks = _hooks(p.join(preparation.runtimeHomePath, 'hooks.json'));
+      final hooks = _hooks(p.join(codexHome, 'hooks.json'));
       for (final event in <String>[
         'SessionStart',
         'UserPromptSubmit',
@@ -141,7 +138,7 @@ void _registerCodexRuntimeHomeServiceDuplicateTrustTests() {
 
       file.setLastModifiedSync(DateTime(2020));
       final modified = file.lastModifiedSync();
-      await localService.prepareForTerminalLaunch();
+      await localService.install();
       expect(file.readAsStringSync(), repaired);
       expect(file.lastModifiedSync(), modified);
       expect(

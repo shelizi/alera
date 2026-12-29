@@ -1,5 +1,7 @@
 # A3 agent overlay repeated-unchanged fast path handoff
 
+> The overlay preparation described here was removed on 2026-12-29: the Host prepares Agents at launch. Only `clear_agent_runtime_overlays` is left, for folders that earlier versions wrote.
+
 ## Scope
 
 - Work package: `A3` from `docs/rust-heavy-operation-parallel-work-plan.md`.
