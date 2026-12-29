@@ -21,9 +21,12 @@ String? quickOpenAbsolutePath(String query, {p.Context? pathContext}) {
     return null;
   } on UnsupportedError {
     return null;
+    // Documented for toFilePath, but no link is known to reach it.
+    // coverage:ignore-start
   } on ArgumentError {
     return null;
   }
+  // coverage:ignore-end
 }
 
 String _unquoted(String query) {

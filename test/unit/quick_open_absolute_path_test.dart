@@ -115,4 +115,26 @@ void main() {
     await Future<void>.delayed(const Duration(milliseconds: 5));
     expect(check.status, QuickOpenPathStatus.missing);
   });
+
+  test('uses the paths of the running system by default', () {
+    final here = p.join(p.current, 'a.txt');
+    expect(quickOpenAbsolutePath(here), here);
+  });
+
+  test('ignores file links that do not name a local path', () {
+    for (final style in <p.Style>[p.Style.windows, p.Style.posix]) {
+      final context = p.Context(style: style);
+      for (final link in <String>[
+        'file:///%FF',
+        'file://[broken',
+        'file:///a%2Fb',
+      ]) {
+        expect(
+          quickOpenAbsolutePath(link, pathContext: context),
+          isNull,
+          reason: '$style $link',
+        );
+      }
+    }
+  });
 }
