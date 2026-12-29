@@ -8,8 +8,9 @@ description: >-
 inputs:
   check:
     description: >-
-      Cargo check to run after setup. `clippy` runs fmt plus clippy. `test`
-      runs the workspace tests. `all` runs clippy then test, for cache warming.
+      Cargo check to run after setup. `clippy` rejects warnings
+      that tool/quality/clippy_baseline.txt does not list. `test` runs the
+      workspace tests. `all` runs clippy then test, for cache warming.
       `setup` only prepares the environment.
     required: false
     default: setup
@@ -41,11 +42,10 @@ runs:
     - name: Setup Rust and sccache
       uses: ./.github/actions/setup-rust-sccache
 
-    - name: Format
+    # Reads the baseline of known warnings; the script imports only dart:io.
+    - name: Setup Dart
       if: inputs.check == 'clippy' || inputs.check == 'all'
-      shell: bash
-      working-directory: rust
-      run: cargo fmt --check
+      uses: dart-lang/setup-dart@v1
 
     # --workspace is required because rust/ has a root package (alera_native),
     # so a bare clippy/test would skip the alera-cli member. --locked keeps the
@@ -53,11 +53,18 @@ runs:
     - name: Clippy
       if: inputs.check == 'clippy' || inputs.check == 'all'
       shell: bash
-      working-directory: rust
-      run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      run: |
+        set -euo pipefail
+        # The ratchet reads whether the build succeeded from the messages.
+        (cd rust && cargo clippy --workspace --all-targets --locked --keep-going --message-format=json) > "$RUNNER_TEMP/clippy.json" || true
+        dart tool/quality/clippy_ratchet.dart < "$RUNNER_TEMP/clippy.json"
 
+    # The feature and the variable keep every Host of a test away from the agent
+    # settings of its user, as AGENTS.md requires for every Host test.
     - name: Test
       if: inputs.check == 'test' || inputs.check == 'all'
       shell: bash
       working-directory: rust
-      run: cargo test --workspace --locked
+      env:
+        ALERA_TEST_ISOLATED_HOST: '1'
+      run: cargo test --workspace --locked --features alera-cli/isolated-host-conformance

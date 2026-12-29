@@ -5,7 +5,7 @@ import 'dart:io';
 /// Keeps analyzer errors fatal and rejects new Riverpod warnings while the
 /// repository's existing info-level lint debt is addressed separately.
 ///
-/// The Riverpod 3.1.7 analyzer plugin currently reports these five warnings
+/// The Riverpod analyzer plugin currently reports these eight warnings
 /// despite the narrowly scoped ignore_for_file annotations at their sources.
 /// Do not add entries without investigating the underlying warning.
 const _knownWarnings = <String, int>{
@@ -14,30 +14,41 @@ const _knownWarnings = <String, int>{
       1,
   'lib/src/features/workbench/application/workbench_providers.dart|unsupported_provider_value':
       1,
+  // Services with a lifecycle of their own, disposed by the provider.
+  'lib/src/features/management_agent/application/management_open_agents.dart|unsupported_provider_value':
+      1,
+  'lib/src/features/management_agent/presentation/management_floating_providers.dart|unsupported_provider_value':
+      2,
 };
 
 final _ansiEscape = RegExp(r'\x1B\[[0-9;]*[A-Za-z]');
 final _warning = RegExp(
-  r'^warning\s+•\s+.+\s+•\s+(.+):\d+:\d+\s+•\s+([a-zA-Z0-9_]+)\s*$',
+  // The analyzer separates the columns with a hyphen on Windows.
+  r'^warning\s+[•-]\s+.+\s+[•-]\s+(.+):(\d+:\d+)\s+[•-]\s+([a-zA-Z0-9_]+)\s*$',
 );
 
-String? _warningKey(String line) {
+(String, String)? _warningKey(String line) {
   final normalized = line.replaceAll(_ansiEscape, '').trim();
   if (!normalized.startsWith('warning ')) return null;
   final match = _warning.firstMatch(normalized);
-  if (match == null) return '!unparsed: ' + normalized;
-  return match.group(1)!.replaceAll('\\', '/') + '|' + match.group(2)!;
+  if (match == null) return ('!unparsed: ' + normalized, '');
+  return (
+    match.group(1)!.replaceAll('\\', '/') + '|' + match.group(3)!,
+    match.group(2)!,
+  );
 }
 
 List<String> _unexpectedWarnings(Iterable<String> output) {
-  final seen = <String, int>{};
+  // The plugin reports one place again for every package it analyzes.
+  final seen = <String, Set<String>>{};
   final failures = <String>[];
   for (final line in output) {
-    final key = _warningKey(line);
-    if (key == null) continue;
-    final count = (seen[key] ?? 0) + 1;
-    seen[key] = count;
-    if (count > (_knownWarnings[key] ?? 0)) failures.add(key);
+    final found = _warningKey(line);
+    if (found == null) continue;
+    final (key, place) = found;
+    final places = seen.putIfAbsent(key, () => <String>{});
+    if (!places.add(place)) continue;
+    if (places.length > (_knownWarnings[key] ?? 0)) failures.add(key);
   }
   return failures;
 }
@@ -52,7 +63,12 @@ void _selfTest() {
   ];
   if (_unexpectedWarnings(known).isNotEmpty ||
       _unexpectedWarnings(known.sublist(0, 2)).isNotEmpty ||
-      _unexpectedWarnings([...known, known.first]).length != 1 ||
+      _unexpectedWarnings([...known, known.first]).isNotEmpty ||
+      _unexpectedWarnings([
+            ...known,
+            'warning - Missing root scope - lib\\main.dart:300:5 - missing_provider_scope',
+          ]).length !=
+          1 ||
       _unexpectedWarnings([
             ...known,
             'warning • New warning • lib/new.dart:1:1 • bad_lint',

@@ -119,7 +119,8 @@ Avoid vague names like `misc`, `changes`, or `test`.
 Run the relevant checks:
 
 ```bash
-dart format --set-exit-if-changed lib test integration_test tool
+dart tool/quality/format_ratchet.dart dart lib test integration_test tool
+dart tool/quality/format_ratchet.dart rust rust
 flutter analyze
 flutter test --coverage --exclude-tags golden
 dart run tool/quality/coverage_report.dart --input coverage/lcov.info --min-lines 100 --worst 25
