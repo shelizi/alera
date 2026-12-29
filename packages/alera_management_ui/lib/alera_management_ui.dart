@@ -21,6 +21,7 @@ import 'src/management_chat_find.dart';
 import 'src/management_chat_name.dart';
 export 'src/management_chat_name.dart';
 import 'src/management_chat_platform.dart';
+import 'src/management_chat_sync_controller.dart';
 import 'src/management_file_access.dart';
 import 'src/management_empty_chat.dart';
 import 'src/management_localizations.dart';
@@ -751,9 +752,36 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
 
   /// A finished request is being confirmed. Nothing is known to be wrong.
   bool _settling = false;
-  List<ManagementJson> _sessions = [];
-  ManagementJson _status = {};
-  ManagementJson _view = {};
+  late final ManagementChatSyncController _sync;
+
+  List<ManagementJson> get _sessions => _sync.sessions;
+  set _sessions(List<ManagementJson> value) => _sync.sessions = value;
+  ManagementJson get _status => _sync.status;
+  set _status(ManagementJson value) => _sync.status = value;
+  ManagementJson get _view => _sync.view;
+  set _view(ManagementJson value) => _sync.view = value;
+  bool get _refreshing => _sync.refreshing;
+  set _refreshing(bool value) => _sync.refreshing = value;
+  bool get _refreshAgain => _sync.refreshAgain;
+  set _refreshAgain(bool value) => _sync.refreshAgain = value;
+  bool get _loadingOlder => _sync.loadingOlder;
+  bool get _fresh => _sync.fresh;
+  set _fresh(bool value) => _sync.fresh = value;
+  bool get _listLoaded => _sync.listLoaded;
+  bool get _listDirty => _sync.listDirty;
+  set _listDirty(bool value) => _sync.listDirty = value;
+  bool get _historyCaughtUp => _sync.historyCaughtUp;
+  set _historyCaughtUp(bool value) => _sync.historyCaughtUp = value;
+  DateTime? get _lastList => _sync.lastList;
+  String? get _error => _sync.error;
+  set _error(String? value) => _sync.error = value;
+  String? get _syncWarning => _sync.syncWarning;
+  set _syncWarning(String? value) => _sync.syncWarning = value;
+  String? get _preparedId => _sync.preparedId;
+  set _preparedId(String? value) => _sync.preparedId = value;
+  Future<String?>? get _preparing => _sync.preparing;
+  set _preparing(Future<String?>? value) => _sync.preparing = value;
+
   ManagementJson? _preferences;
   List<ManagementJson> _providers = [];
   String? _sessionId;
@@ -774,27 +802,12 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
   /// Keeps the shortcuts of the chat after a click beside its text fields.
   final _chatFocus = FocusNode(skipTraversal: true);
   bool _busy = false;
-  bool _refreshing = false;
-  bool _refreshAgain = false;
-  bool _loadingOlder = false;
-  bool _fresh = false;
   bool _disposed = false;
-  bool _listLoaded = false;
-  bool _listDirty = true;
   bool _forceFollow = false;
-  bool _historyCaughtUp = false;
 
   /// What the chat on screen was built with.
   bool _drawnCaughtUp = false;
   int _selectionEpoch = 0;
-  String? _preparedId;
-  Future<String?>? _preparing;
-  DateTime? _lastList;
-  DateTime? _lastHistory;
-  int? _lastSavedCursor;
-  String? _error;
-  String? _syncWarning;
-  Timer? _timer;
   Timer? _probeTimer;
   bool _probePolling = false;
   int _probePolls = 0;
@@ -835,6 +848,13 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
   @override
   void initState() {
     super.initState();
+    _sync = ManagementChatSyncController(
+      client: widget.client,
+      memory: widget.memory,
+      mobile: () => _mobile,
+      canRead: () => _canRead,
+      refresh: _refresh,
+    );
     _onScreen = _shows(WidgetsBinding.instance.lifecycleState);
     _lifecycle = AppLifecycleListener(
       onStateChange: (state) {
@@ -1045,6 +1065,9 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
   @override
   void didUpdateWidget(covariant ManagementAgentPanel oldWidget) {
     super.didUpdateWidget(oldWidget);
+    _sync
+      ..client = widget.client
+      ..memory = widget.memory;
     _rooms?.client = widget.client;
     _attend();
     if (widget.groupRequest != oldWidget.groupRequest &&
@@ -1079,9 +1102,9 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
       _status = {};
       _view = {};
       _listDirty = true;
-      _lastHistory = null;
+      _sync.lastHistory = null;
       _historyCaughtUp = false;
-      _timer?.cancel();
+      _sync.cancelPolling();
       _probeTimer?.cancel();
       _probeEpoch++;
       if (_canControl && _settings) _scheduleProbePoll();
@@ -1110,7 +1133,7 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
     _lifecycle.dispose();
     _work?.dispose();
     _place.remember();
-    _timer?.cancel();
+    _sync.dispose();
     _probeEpoch++;
     _probeTimer?.cancel();
     _draft
@@ -1345,8 +1368,8 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
 
   /// The Host removed messages, so what was read before is not valid.
   void _forgetTranscript() {
-    _lastHistory = null;
-    _lastSavedCursor = null;
+    _sync.lastHistory = null;
+    _sync.lastSavedCursor = null;
     _historyCaughtUp = false;
     _knownAnswers = null;
     _revealed.clear();
@@ -1634,8 +1657,8 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
       _fresh = false;
       _error = null;
       _syncWarning = null;
-      _lastHistory = null;
-      _lastSavedCursor = null;
+      _sync.lastHistory = null;
+      _sync.lastSavedCursor = null;
       _historyCaughtUp = false;
       _place.restoring = true;
       _forceFollow = _held = false;
@@ -1713,24 +1736,6 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
         },
       );
     });
-  }
-
-  /// Reads back to what was on screen when the app was closed.
-  Future<void> _reachPlace(String id, int epoch) async {
-    if (!_memory.places.isReady) await _memory.places.ready;
-    final cache = _memory.cache(id);
-    final place = _memory.places.chat(id);
-    if (place == null) return;
-    for (var pages = 0; pages < 10 && cache.hasOlder; pages++) {
-      if (!_isCurrent(id, epoch) ||
-          cache.messages.any((message) => message.key == place.message)) {
-        return;
-      }
-      final before = cache.beforeSequence!;
-      final page = await widget.client.history(id, before: before, limit: 128);
-      if (!_isCurrent(id, epoch)) return;
-      cache.appendTail(page, before: before);
-    }
   }
 
   void _scrollToLatest(String id, int epoch) =>
@@ -1894,20 +1899,8 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
     if (mounted) setState(() => _settings = false);
   }
 
-  void _schedule({bool immediate = false}) {
-    _timer?.cancel();
-    if (_disposed || !_canRead) return;
-    final delay = immediate
-        ? 0
-        : !_fresh || _syncWarning != null
-        ? 1800
-        : _working || _phase == 'starting'
-        ? (_mobile ? 300 : 150)
-        : _active
-        ? (_mobile ? 650 : 450)
-        : 1800;
-    _timer = Timer(Duration(milliseconds: delay), () => unawaited(_refresh()));
-  }
+  void _schedule({bool immediate = false}) =>
+      _sync.schedule(immediate: immediate);
 
   Future<void> _refresh() async {
     if (_disposed || !_canRead) return;
@@ -1919,35 +1912,21 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
     }
     _refreshing = true;
     _refreshAgain = false;
-    _timer?.cancel();
+    _sync.cancelPolling();
     var statusVerified = false;
     var listFailed = false;
     try {
       if (_listDirty || !_recent(_lastList, 2200)) {
         try {
-          final archived = _memory.includeArchived;
-          final sessions = await widget.client.sessions(
-            includeArchived: archived,
+          final list = await _sync.syncSessionList(
+            isCurrent: () =>
+                mounted && _canRead && requestEpoch == _selectionEpoch,
+            busy: () => _busy,
           );
-          if (!mounted || !_canRead || requestEpoch != _selectionEpoch) return;
-          if (_busy || archived != _memory.includeArchived) {
-            _refreshAgain = true;
-            return;
-          }
-          final ids = <String>{};
-          for (final item in sessions) {
-            final id = managementJson(item['record'])['id'];
-            if (id is! String || !ids.add(id))
-              throw const FormatException('Invalid session list');
-          }
-          final sameList =
-              _listLoaded && managementSameAnswer(_sessions, sessions);
-          _sessions = sessions;
-          _memory.sessionSummaries = List.of(sessions);
-          _listLoaded = true;
-          _listDirty = false;
-          _lastList = DateTime.now();
-          if (!sameList) setState(() {});
+          if (list == null) return;
+          final sessions = list.sessions;
+          final ids = list.ids;
+          if (!list.sameList) setState(() {});
           final pending = _memory.pendingCreate;
           if (_listed && pending != null && ids.contains(pending['id'])) {
             _memory.pendingCreate = null;
@@ -1987,125 +1966,31 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
       }
       requestEpoch = _selectionEpoch;
       final epoch = _selectionEpoch;
-      final view = await widget.client.status(id);
-      if (!_isCurrent(id, epoch) || _busy) {
-        _refreshAgain = true;
-        return;
-      }
-      _syncDraft(id);
-      final record = managementJson(view['record']);
-      if (record['id'] != id)
-        throw const FormatException('Management session changed');
-      final live = managementJson(view['live']);
-      final gen = live['generation'] as String?;
-      if ((gen != null && live['managementSessionId'] != id) ||
-          (gen == null &&
-              [
-                'ready',
-                'starting',
-                'queued',
-                'running',
-                'cancelling',
-              ].contains(live['phase']))) {
-        throw const FormatException('Management generation identity mismatch');
-      }
-      final savedThrough = live['historySavedThroughCursor'] as int?;
-      final rewound = _memory.observeEpoch(
-        id,
-        record['historyEpoch'] as int? ?? 0,
+      final synced = await _sync.syncConversation(
+        id: id,
+        isCurrent: () => _isCurrent(id, epoch),
+        busy: () => _busy,
+        drawnCaughtUp: _drawnCaughtUp,
+        syncDraft: _syncDraft,
+        forgetTranscript: () {
+          _forgetTranscript();
+          _forceFollow = true;
+        },
+        statusApplied: (changed) {
+          if (changed) setState(() {});
+          _trackTurn();
+          _suggest();
+          _prepareAgent();
+        },
+        markStatusVerified: () {
+          statusVerified = true;
+        },
       );
-      if (rewound) {
-        _forgetTranscript();
-        _forceFollow = true;
-      }
-      final cache = _memory.cache(id);
-      final beforeVersion = cache.version;
-      statusVerified = true;
-      // Asked several times a second, and mostly nothing is new. Everything the
-      // chat draws from this answer has to count here.
-      var changed =
-          !_fresh ||
-          _drawnCaughtUp != _historyCaughtUp ||
-          !managementSameStatus(_view, view);
-      _status = live;
-      _view = view;
-      _fresh = true;
-      // Kept until the Host reports the start, so a message sent in between
-      // joins it instead of asking again.
-      if (live['phase'] != 'stopped') _preparing = null;
-      // A verified status may carry a newer durable title while the
-      // lightweight session list is throttled or temporarily unavailable.
-      final revision = record['revision'];
-      if (revision is int && revision >= 0) {
-        final index = _sessions.indexWhere((row) {
-          final previous = managementJson(row['record']);
-          final oldRevision = previous['revision'];
-          return previous['id'] == id &&
-              oldRevision is int &&
-              oldRevision >= 0 &&
-              revision > oldRevision;
-        });
-        if (index >= 0) {
-          _sessions = List.of(_sessions);
-          _sessions[index] = {..._sessions[index], 'record': record};
-          _memory.sessionSummaries = List.of(_sessions);
-          changed = true;
-        }
-      }
-      if (_error?.startsWith('Could not refresh Management Agent') == true) {
-        _error = null;
-        changed = true;
-      }
-      if (changed) setState(() {});
-      _trackTurn();
-      _suggest();
-      _prepareAgent();
-      if (!cache.historyLoaded) {
-        final page = await widget.client.history(id);
-        if (!_isCurrent(id, epoch)) return;
-        cache.appendTail(page);
-        await _reachPlace(id, epoch);
-        if (!_isCurrent(id, epoch)) return;
-        await _readWholeTurns(id, epoch);
-        if (!_isCurrent(id, epoch)) return;
-        _historyCaughtUp = true;
-      } else if (!_historyCaughtUp ||
-          cache.generation != gen ||
-          _lastSavedCursor != savedThrough ||
-          !_recent(_lastHistory, 3000)) {
-        _historyCaughtUp = false;
-        for (var i = 0; i < 4; i++) {
-          final after = cache.afterSequence;
-          final page = await widget.client.history(id, after: after);
-          if (!_isCurrent(id, epoch)) return;
-          cache.appendForward(page, after: after);
-          if (page['hasMore'] != true) {
-            _historyCaughtUp = true;
-            break;
-          }
-        }
-      }
-      if (_historyCaughtUp) {
-        _lastHistory = DateTime.now();
-        _lastSavedCursor = savedThrough;
-        cache.selectGeneration(gen);
-        if (gen != null) {
-          final scope = ManagementScope(id, gen);
-          final latest = live['latestCursor'] as int? ?? 0;
-          // Poll only missing live events; native replay and saved/live
-          // duplicates are removed by the per-session cache.
-          for (var i = 0; i < 4 && cache.liveCursor < latest; i++) {
-            final after = cache.liveCursor;
-            final page = await widget.client.events(scope, after);
-            if (!_isCurrent(id, epoch)) return;
-            cache.appendLive(page, after: after);
-            if (page['hasMore'] != true) break;
-          }
-          if (cache.liveCursor < latest) _refreshAgain = true;
-        }
-      } else {
-        _refreshAgain = true;
-      }
+      if (synced == null) return;
+      final cache = synced.cache;
+      final beforeVersion = synced.beforeVersion;
+      final changed = synced.changed;
+      final arrived = synced.arrived;
       if (!_isCurrent(id, epoch)) return;
       if (_syncWarning != null || listFailed) {
         setState(
@@ -2114,7 +1999,6 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
               : null,
         );
       }
-      final arrived = _settleOutgoing(id, cache.messages);
       final news =
           cache.version != beforeVersion ||
           _place.restoring ||
@@ -2161,7 +2045,7 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
 
   Future<void> _run(Future<void> Function() action) async {
     if (_busy || !_canControl) return;
-    _timer?.cancel();
+    _sync.cancelPolling();
     setState(() {
       _busy = true;
       _showReceiptArchive = false;
@@ -2196,59 +2080,27 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
     }
   }
 
-  /// A page ends anywhere, often inside an answer whose start is then missing.
-  /// Reads on until the oldest row is a message that began a turn.
-  Future<void> _readWholeTurns(String id, int epoch) async {
-    final cache = _memory.cache(id);
-    for (var pages = 0; pages < 4 && cache.hasOlder; pages++) {
-      if (cache.messages.firstOrNull?.startsTurn == true) return;
-      final before = cache.beforeSequence!;
-      final page = await widget.client.history(id, before: before, limit: 128);
-      if (!_isCurrent(id, epoch)) return;
-      cache.appendTail(page, before: before);
-    }
-  }
-
   Future<void> _loadOlder() async {
     final id = _sessionId;
-    final cache = _cache;
-    if (id == null ||
-        cache == null ||
-        !_canRead ||
-        !cache.hasOlder ||
-        _loadingOlder ||
-        _refreshing ||
-        _busy)
-      return;
+    if (id == null) return;
     final epoch = _selectionEpoch;
-    final before = cache.beforeSequence!;
-    _timer?.cancel();
-    setState(() => _loadingOlder = true);
-    try {
-      final page = await widget.client.history(id, before: before);
-      if (!_isCurrent(id, epoch)) return;
-      cache.appendTail(page, before: before);
-      await _readWholeTurns(id, epoch);
-      if (!_isCurrent(id, epoch)) return;
-      // Earlier answers were written long ago; they are not news.
-      _knownAnswers?.addAll([
-        for (final message in cache.messages)
-          if (message.kind == 'assistant' &&
-              !_revealed.containsKey(message.key))
-            ?message.key,
-      ]);
-      // Older rows grow before the center sliver. The viewport keeps its
-      // offset without measuring or estimating the entire preceding page.
-      setState(() {});
-    } catch (_) {
-      if (_isCurrent(id, epoch))
-        setState(() => _error = 'Earlier history could not be loaded.');
-    } finally {
-      if (mounted) {
-        setState(() => _loadingOlder = false);
-        _schedule(immediate: _refreshAgain);
-      }
-    }
+    await _sync.loadOlder(
+      id: id,
+      isCurrent: () => _isCurrent(id, epoch),
+      busy: () => _busy,
+      notify: () {
+        if (mounted) setState(() {});
+      },
+      admitEarlierAnswers: (messages) {
+        // Earlier answers were written long ago; they are not news.
+        _knownAnswers?.addAll([
+          for (final message in messages)
+            if (message.kind == 'assistant' &&
+                !_revealed.containsKey(message.key))
+              ?message.key,
+        ]);
+      },
+    );
   }
 
   Future<void> _create({bool chooseAgent = false, String? provider}) async {
@@ -2600,19 +2452,6 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
     } else {
       _memory.queue(id).restore(message);
     }
-  }
-
-  bool _settleOutgoing(String id, List<ManagementMessage> messages) {
-    final outgoing = _memory.outgoing(id);
-    if (outgoing == null) return false;
-    final accepted = outgoing.acceptedAt;
-    // An accepted message whose event was dropped must not wait forever.
-    if (!outgoing.arrivedIn(messages) &&
-        (accepted == null || _recent(accepted, 5000))) {
-      return false;
-    }
-    _memory.setOutgoing(id, null);
-    return true;
   }
 
   bool _handingOver = false;
@@ -3446,7 +3285,7 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
         ? null
         : () {
             _listDirty = true;
-            _lastHistory = null;
+            _sync.lastHistory = null;
             unawaited(_refresh());
           },
     icon: const Icon(Icons.refresh, size: 18),
