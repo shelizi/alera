@@ -25,13 +25,55 @@ pub(super) fn is_no_answer(text: &str) -> bool {
     text.trim() == NO_ANSWER
 }
 
+/// Posted by the Host after switching an assignment's model or effort.
+static MODEL_CHANGE: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(concat!(
+        r"^Model change for (.+?): ",
+        r"(model [^,()]+(?:, effort [^,()]+)?|effort [^,()]+) ",
+        r"\((confirmed|sent, unconfirmed|saved for next start|failed: .+)\)\.$",
+    ))
+    .expect("valid pattern")
+});
+
 /// What the Host wrote into a message, in the language of the app. The words
 /// of anyone else stay as they are.
 pub(super) fn host_words(locale: UiLocale, text: &str) -> String {
-    match is_no_answer(text) {
-        true => management_tr(locale, NO_ANSWER),
-        false => close_question(locale, text),
+    if is_no_answer(text) {
+        return management_tr(locale, NO_ANSWER);
     }
+    if let Some(changed) = model_change_notice(locale, text) {
+        return changed;
+    }
+    close_question(locale, text)
+}
+
+fn model_change_notice(locale: UiLocale, text: &str) -> Option<String> {
+    let matched = MODEL_CHANGE.captures(text)?;
+    let title = matched.get(1)?.as_str();
+    let raw_changes = matched.get(2)?.as_str();
+    let raw_outcome = matched.get(3)?.as_str();
+    let changes = raw_changes
+        .split(", ")
+        .map(|part| {
+            if let Some(model) = part.strip_prefix("model ") {
+                management_template(locale, "model {model}", &[("model", model)])
+            } else if let Some(effort) = part.strip_prefix("effort ") {
+                management_template(locale, "effort {effort}", &[("effort", effort)])
+            } else {
+                part.to_owned()
+            }
+        })
+        .collect::<Vec<_>>()
+        .join(", ");
+    let outcome = match raw_outcome.strip_prefix("failed: ") {
+        Some(reason) => management_template(locale, "failed: {reason}", &[("reason", reason)]),
+        None => management_tr(locale, raw_outcome),
+    };
+    Some(management_template(
+        locale,
+        "Model change for {title}: {changes} ({outcome}).",
+        &[("title", title), ("changes", &changes), ("outcome", &outcome)],
+    ))
 }
 
 /// Anything else stays as it is.
@@ -78,5 +120,21 @@ mod tests {
         assert_eq!(told("Close Codex?"), "要關閉 Codex 嗎？");
         assert_eq!(told("Close the door? Or not."), "Close the door? Or not.");
         assert!(!asks_to_close("Which database?"));
+        assert_eq!(
+            said("Model change for Helper task: model claude-opus, effort high (confirmed)."),
+            "已調整「Helper task」：模型 claude-opus, 思考程度 high（已確認）。"
+        );
+        assert_eq!(
+            said("Model change for Pi worker: effort max (sent, unconfirmed)."),
+            "已調整「Pi worker」：思考程度 max（已送出，未確認）。"
+        );
+        assert_eq!(
+            said("Model change for ACP bot: model gpt-5 (saved for next start)."),
+            "已調整「ACP bot」：模型 gpt-5（已存供下次啟動使用）。"
+        );
+        assert_eq!(
+            said("Model change for Codex task: model gpt-5 (failed: unsupported)."),
+            "已調整「Codex task」：模型 gpt-5（失敗：unsupported）。"
+        );
     }
 }

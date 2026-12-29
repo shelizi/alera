@@ -1,7 +1,8 @@
 use super::agent_context_copilot::read_model_in;
 use super::agent_model_switch::MODEL_SWITCH;
 use super::agent_model_switch_plan::{
-    parse_transcript_model, terminal_switch_commands, terminal_switch_support,
+    allowed_terminal_efforts, parse_transcript_model, terminal_switch_commands,
+    terminal_switch_support,
 };
 use super::agent_models::{Model, Offered};
 use super::bot_work_requests_tests::tool;
@@ -23,7 +24,7 @@ async fn follow_with_event(agent_type: &str, start_event: &str) -> (Fixture, Bot
     store
         .set_metadata(
             "settings.agents.agentStatusHooks",
-            r#"{"claude":true,"codex":true,"copilot":true,"pi":true}"#,
+            r#"{"claude":true,"codex":true,"copilot":true,"pi":true,"devin":true}"#,
         )
         .await
         .unwrap();
@@ -59,15 +60,17 @@ async fn room_texts(fixture: &Fixture) -> Vec<String> {
 
 #[test]
 fn capability_table_covers_all_terminal_agents_honestly() {
-    for id in ["copilot", "devin", "pi"] {
+    for id in ["copilot", "pi"] {
         let support = terminal_switch_support(id);
         assert!(support.model, "{id} should support model switch");
     }
     assert!(terminal_switch_support("pi").effort);
     assert!(terminal_switch_support("claude").effort);
+    assert_eq!(allowed_terminal_efforts("claude"), &["max"]);
     assert!(!terminal_switch_support("claude").model);
     assert!(terminal_switch_support("copilot").reads_back);
     for unsupported in [
+        "devin",
         "codex",
         "grok",
         "agy",
@@ -87,12 +90,24 @@ fn capability_table_covers_all_terminal_agents_honestly() {
         );
     }
     assert_eq!(
+        terminal_switch_commands("copilot", Some("gpt-5"), None),
+        vec!["/model --session gpt-5"]
+    );
+    assert_eq!(
         terminal_switch_commands("pi", Some("openai/gpt-5"), Some("high")),
         vec!["/model openai/gpt-5", "/thinking high"]
     );
     assert_eq!(
         terminal_switch_commands("claude", None, Some("max")),
         vec!["/effort max"]
+    );
+    assert_eq!(
+        terminal_switch_commands("claude", None, Some("high")),
+        Vec::<String>::new()
+    );
+    assert_eq!(
+        terminal_switch_commands("devin", Some("opus"), None),
+        Vec::<String>::new()
     );
     assert_eq!(
         terminal_switch_commands("codex", Some("gpt-5"), Some("high")),
@@ -190,8 +205,34 @@ async fn refuses_unsupported_agents_foreign_work_and_invalid_choices() {
     .await
     .unwrap_err();
     assert!(
-        err_effort.contains("turbo") && err_effort.contains("high"),
+        err_effort.contains("turbo") && err_effort.contains("max"),
         "{err_effort}"
+    );
+    for persistent in ["low", "medium", "high", "xhigh"] {
+        let err_default = tool(
+            &mut fixture,
+            "alera.set_agent_model",
+            json!({"assignmentId":claude_item.id,"effort":persistent}),
+        )
+        .await
+        .unwrap_err();
+        assert!(
+            err_default.contains("defaults") && err_default.contains("max"),
+            "{persistent}: {err_default}"
+        );
+    }
+
+    let (mut fixture, devin_item) = follow("devin").await;
+    let err_devin = tool(
+        &mut fixture,
+        "alera.set_agent_model",
+        json!({"assignmentId":devin_item.id,"model":"opus"}),
+    )
+    .await
+    .unwrap_err();
+    assert!(
+        err_devin.contains("config.json") && err_devin.to_lowercase().contains("restart"),
+        "{err_devin}"
     );
 }
 
@@ -208,7 +249,7 @@ async fn queues_terminal_switch_while_busy_and_posts_unconfirmed_notice_after_tu
     let receipt = tool(
         &mut fixture,
         "alera.set_agent_model",
-        json!({"assignmentId":item.id,"effort":"high"}),
+        json!({"assignmentId":item.id,"effort":"max"}),
     )
     .await
     .unwrap();
@@ -220,8 +261,8 @@ async fn queues_terminal_switch_while_busy_and_posts_unconfirmed_notice_after_tu
     // Finish the turn so presence becomes Done.
     hook(&mut fixture, "claude", NATIVE, "Stop", "Done").await;
     fixture.actor.tick_model_switches().await;
-    let (_, bytes, submit) = writes().expect("expected /effort high written after turn");
-    assert!(String::from_utf8_lossy(&bytes).contains("/effort high"));
+    let (_, bytes, submit) = writes().expect("expected /effort max written after turn");
+    assert!(String::from_utf8_lossy(&bytes).contains("/effort max"));
     assert_eq!(submit, b"\r");
     fixture
         .actor
@@ -231,7 +272,7 @@ async fn queues_terminal_switch_while_busy_and_posts_unconfirmed_notice_after_tu
     assert!(
         texts
             .iter()
-            .any(|t| t.contains("effort high") && t.contains("sent, unconfirmed")),
+            .any(|t| t.contains("effort max") && t.contains("sent, unconfirmed")),
         "missing notice in {texts:?}"
     );
     // Sanity check MODEL_SWITCH prefix matches room_delivery dispatch.

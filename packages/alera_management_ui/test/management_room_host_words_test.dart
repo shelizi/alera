@@ -1,3 +1,4 @@
+import 'package:alera_management_ui/src/management_close_question.dart';
 import 'package:alera_management_ui/src/management_localizations.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -27,5 +28,67 @@ void main() {
     // Only the exact words of the Host are its own.
     expect(find.textContaining(_noAnswer), findsOneWidget);
     await close(tester);
+  });
+
+  testWidgets('model change notices follow the app language', (tester) async {
+    const lead = {'author': 'bot', 'authorName': 'Scout'};
+    final rooms = Rooms()
+      ..say(
+        'Model change for Helper task: model claude-opus, effort high (confirmed).',
+        more: lead,
+      )
+      ..say(
+        'Model change for Pi worker: effort max (sent, unconfirmed).',
+        more: lead,
+      );
+    await tester.pumpWidget(
+      ManagementLocaleScope(
+        locale: const Locale('zh', 'TW'),
+        child: rooms.panel(),
+      ),
+    );
+    await settle(tester);
+    await tester.tap(find.byKey(entrance));
+    await settle(tester);
+    expect(
+      find.textContaining('已調整「Helper task」：模型 claude-opus, 思考程度 high（已確認）。'),
+      findsOneWidget,
+    );
+    expect(
+      find.textContaining('已調整「Pi worker」：思考程度 max（已送出，未確認）。'),
+      findsOneWidget,
+    );
+    await close(tester);
+
+    late BuildContext ctx;
+    await tester.pumpWidget(
+      ManagementLocaleScope(
+        locale: const Locale('zh', 'TW'),
+        child: Directionality(
+          textDirection: TextDirection.ltr,
+          child: Builder(
+            builder: (context) {
+              ctx = context;
+              return const SizedBox.shrink();
+            },
+          ),
+        ),
+      ),
+    );
+    expect(
+      managementHostWords(
+        ctx,
+        'Model change for ACP bot: model gpt-5 (saved for next start).',
+      ),
+      '已調整「ACP bot」：模型 gpt-5（已存供下次啟動使用）。',
+    );
+    expect(
+      managementHostWords(
+        ctx,
+        'Model change for Codex task: model gpt-5 (failed: unsupported).',
+      ),
+      '已調整「Codex task」：模型 gpt-5（失敗：unsupported）。',
+    );
+    expect(managementHostWords(ctx, 'Plain message.'), 'Plain message.');
   });
 }

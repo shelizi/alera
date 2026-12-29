@@ -2711,4 +2711,15 @@ const managementStrings = <String, List<String>>{
         '组长最多可以让几个 Agent 同时工作，只计算它自己新开的。其他每个 Bot 也各自适用这个上限。内存不足时，它会先问你再开新的。',
         'リーダーが同時に作業させられる Agent の数です。自分で起動したものだけを数えます。ほかの各 Bot にも同じ上限が適用されます。メモリが少ないときは、新しく起動する前に確認します。',
       ],
+  'Model change for {title}: {changes} ({outcome}).': [
+    '已調整「{title}」：{changes}（{outcome}）。',
+    '已调整“{title}”：{changes}（{outcome}）。',
+    '「{title}」を変更：{changes}（{outcome}）。',
+  ],
+  'model {model}': ['模型 {model}', '模型 {model}', 'モデル {model}'],
+  'effort {effort}': ['思考程度 {effort}', '思考程度 {effort}', '思考レベル {effort}'],
+  'confirmed': ['已確認', '已确认', '確認済み'],
+  'sent, unconfirmed': ['已送出，未確認', '已发送，未确认', '送信済み（未確認）'],
+  'saved for next start': ['已存供下次啟動使用', '已存供下次启动使用', '次回起動用に保存済み'],
+  'failed: {reason}': ['失敗：{reason}', '失败：{reason}', '失敗：{reason}'],
 };

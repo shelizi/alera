@@ -6,9 +6,10 @@
 //! and post a Bot-authored status note in the group chat.
 use super::agent_context_copilot;
 use super::agent_model_switch_plan::{
-    acp_effort_option, acp_model_option, acp_options_view, display_name, format_option_values,
-    format_switch_notice, parse_transcript_model, terminal_switch_commands,
-    terminal_switch_support, validate_terminal_effort, validate_terminal_model_id,
+    acp_effort_option, acp_model_option, acp_options_view, allowed_terminal_efforts,
+    display_name, format_option_values, format_switch_notice, parse_transcript_model,
+    terminal_switch_commands, terminal_switch_support, validate_terminal_effort,
+    validate_terminal_model_id,
 };
 use super::bot_chat_delivery::waits_for_user;
 use super::client_delivery::LocalClientRole;
@@ -30,7 +31,6 @@ use crate::terminal_host::orchestration::agent_prompt_injection::{
 use crate::terminal_host::orchestration::message_delivery::DEFERRED_ENTER_DELAY_MS;
 use crate::terminal_host::session::{PtyWriteCompletion, NOT_TYPED};
 use alera_core::agent_descriptor::canonical_agent_id;
-use alera_core::managed_agent_launch::launch_efforts;
 use alera_core::management_acp::management_config_allows;
 use alera_core::runtime::{BotAssignment, RuntimeStore, WorkspaceStatus};
 use chrono::{DateTime, Utc};
@@ -416,7 +416,7 @@ impl ServerActor {
         let runtime = self.runtime_dir.clone();
         let workspace_id = item.workspace_id.clone();
         let look = async move {
-            let offered = if support.model || !launch_efforts(&agent_type).is_empty() {
+            let offered = if support.model {
                 models.find(&store, runtime, &agent_type).await
             } else {
                 Default::default()
@@ -435,7 +435,7 @@ impl ServerActor {
                 (None, None, "unknown")
             };
             let mut available = offered.view();
-            available["efforts"] = json!(launch_efforts(&agent_type));
+            available["efforts"] = json!(allowed_terminal_efforts(&agent_type));
             Ok(json!({
                 "kind": "agentModel",
                 "assignmentId": item.id,
@@ -504,7 +504,7 @@ impl ServerActor {
             return Ok(false);
         }
         let agent = self.resolve_assignment_agent_type(&item).await;
-        if !matches!(agent.as_str(), "devin" | "pi") || self.rooms.models.fresh(&agent).is_some() {
+        if agent != "pi" || self.rooms.models.fresh(&agent).is_some() {
             return Ok(false);
         }
         let (models, store) = (self.rooms.models.clone(), self.runtime_store.clone());

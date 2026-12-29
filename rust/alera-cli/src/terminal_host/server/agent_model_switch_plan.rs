@@ -29,16 +29,16 @@ pub(super) fn terminal_switch_support(agent_type: &str) -> SwitchSupport {
             effort: false,
             method: "terminalSlashCommand",
             reason: Some(
-                "Copilot CLI supports session-only /model <id>. Effort has no verified session-only slash command; restart to change effort.",
+                "Copilot CLI /model --session <id> changes only the current session without touching saved settings (docs: cli-command-reference.md). Effort has no verified session-only slash command; restart to change effort.",
             ),
             reads_back: true,
         },
         "devin" => SwitchSupport {
-            model: true,
+            model: false,
             effort: false,
-            method: "terminalSlashCommand",
+            method: "unsupported",
             reason: Some(
-                "Devin CLI supports session-only /model <id> without changing config.json. Devin has no effort flag.",
+                "Devin CLI docs (models.md, commands.md, config-file.md) do not confirm that /model <name> leaves config.json unchanged. Restart to switch.",
             ),
             reads_back: false,
         },
@@ -47,7 +47,7 @@ pub(super) fn terminal_switch_support(agent_type: &str) -> SwitchSupport {
             effort: true,
             method: "terminalSlashCommand",
             reason: Some(
-                "Pi supports session-only /model <provider/id> and /thinking <level> without changing settings.json.",
+                "Pi /model <provider/id> and /thinking <level> pass persist: false (interactive-mode.ts, docs/models.md) and do not change settings.json defaults.",
             ),
             reads_back: false,
         },
@@ -56,7 +56,7 @@ pub(super) fn terminal_switch_support(agent_type: &str) -> SwitchSupport {
             effort: true,
             method: "terminalSlashCommand",
             reason: Some(
-                "Claude Code /model writes shared settings unless using the interactive picker, so switching model in a running Terminal is unsupported; restart to switch model. /effort <level> is session-only.",
+                "Claude Code /model and /effort low|medium|high|xhigh save to user defaults (code.claude.com/docs/en/model-config.md). Only /effort max is session-only (unless CLAUDE_CODE_EFFORT_LEVEL is set); restart to switch model or other effort levels.",
             ),
             reads_back: false,
         },
@@ -148,6 +148,18 @@ pub(super) fn display_name(agent_type: &str) -> &str {
     agent_descriptor(agent_type).map_or(agent_type, |d| d.display_name)
 }
 
+const CLAUDE_SESSION_ONLY_EFFORTS: &[&str] = &["max"];
+
+/// Only thinking levels verified not to overwrite persistent user defaults.
+pub(super) fn allowed_terminal_efforts(agent_type: &str) -> &'static [&'static str] {
+    let canonical = canonical_agent_id(agent_type).unwrap_or(agent_type);
+    match canonical {
+        "claude" => CLAUDE_SESSION_ONLY_EFFORTS,
+        "pi" => launch_efforts("pi"),
+        _ => &[],
+    }
+}
+
 pub(super) fn terminal_switch_commands(
     agent_type: &str,
     model: Option<&str>,
@@ -157,14 +169,17 @@ pub(super) fn terminal_switch_commands(
     let mut commands = Vec::new();
     if let Some(model) = model {
         match canonical {
-            "copilot" | "devin" | "pi" => commands.push(format!("/model {model}")),
+            "copilot" => commands.push(format!("/model --session {model}")),
+            "pi" => commands.push(format!("/model {model}")),
             _ => {}
         }
     }
     if let Some(effort) = effort {
         match canonical {
             "pi" => commands.push(format!("/thinking {effort}")),
-            "claude" => commands.push(format!("/effort {effort}")),
+            "claude" if CLAUDE_SESSION_ONLY_EFFORTS.contains(&effort) => {
+                commands.push(format!("/effort {effort}"));
+            }
             _ => {}
         }
     }
@@ -201,12 +216,18 @@ pub(super) fn format_option_values(option: &ManagementConfigOption) -> String {
 }
 
 pub(super) fn validate_terminal_effort(agent_type: &str, effort: &str) -> Result<(), String> {
-    let allowed = launch_efforts(agent_type);
+    let canonical = canonical_agent_id(agent_type).unwrap_or(agent_type);
+    let allowed = allowed_terminal_efforts(canonical);
     let name = display_name(agent_type);
     if allowed.is_empty() {
-        return Err(format!("{name} does not have configurable thinking levels."));
+        return Err(format!("{name} does not support live session-only thinking level switching; restart to switch."));
     }
     if !allowed.contains(&effort) {
+        if canonical == "claude" {
+            return Err(format!(
+                "{name} /effort {effort} saves to user defaults in an interactive session (only max is session-only). Restart to switch to {effort}, or use max."
+            ));
+        }
         return Err(format!(
             "{name} does not support thinking level {effort}. It offers: {}.",
             allowed.join(", ")
