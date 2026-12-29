@@ -192,7 +192,11 @@ impl HeartbeatTracker {
 pub(crate) struct ConnectCooldown {
     cooldown: Duration,
     not_before: Option<Instant>,
+    failure: Option<(&'static str, PublishedHosts)>,
 }
+
+/// Which control files were there, to notice that another Host published one.
+pub(crate) type PublishedHosts = [Option<(std::time::SystemTime, u64)>; 2];
 
 impl Default for ConnectCooldown {
     fn default() -> Self {
@@ -205,6 +209,7 @@ impl ConnectCooldown {
         Self {
             cooldown,
             not_before: None,
+            failure: None,
         }
     }
 
@@ -218,6 +223,30 @@ impl ConnectCooldown {
 
     pub(crate) fn record_success(&mut self) {
         self.not_before = None;
+        self.failure = None;
+    }
+
+    pub(crate) fn record_connect_failure(
+        &mut self,
+        now: Instant,
+        reason: &'static str,
+        published: PublishedHosts,
+    ) {
+        self.record_failure(now);
+        self.failure = Some((reason, published));
+    }
+
+    /// Why not to connect now. A Host that is not running must not turn into
+    /// one that is slow, and a Host that appeared meanwhile is asked at once.
+    pub(crate) fn blocked(&self, now: Instant, published: PublishedHosts) -> Option<&'static str> {
+        if self.can_attempt(now) {
+            return None;
+        }
+        match self.failure {
+            Some((_, before)) if before != published => None,
+            Some((reason, _)) => Some(reason),
+            None => Some("timeout"),
+        }
     }
 }
 
@@ -287,6 +316,23 @@ mod tests {
         assert!(!cooldown.can_attempt(start + Duration::from_secs(4)));
         cooldown.record_success();
         assert!(cooldown.can_attempt(start + Duration::from_secs(4)));
+    }
+
+    #[test]
+    fn a_cooldown_repeats_the_reason_until_another_host_appears() {
+        let start = Instant::now();
+        let file = Some((std::time::SystemTime::UNIX_EPOCH, 7));
+        let mut cooldown = ConnectCooldown::default();
+        cooldown.record_connect_failure(start, "not_running", [file, None]);
+        assert_eq!(cooldown.blocked(start, [file, None]), Some("not_running"));
+        assert_eq!(cooldown.blocked(start, [file, file]), None);
+        assert_eq!(
+            cooldown.blocked(start + Duration::from_secs(2), [file, None]),
+            None
+        );
+        cooldown.record_success();
+        cooldown.record_failure(start);
+        assert_eq!(cooldown.blocked(start, [None, None]), Some("timeout"));
     }
 
     #[test]

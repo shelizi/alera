@@ -110,6 +110,16 @@ _version: 2
   zh-TW: "執行環境未啟動"
   zh-CN: "运行时未启动"
   ja: "Runtime は未開始"
+"The Runtime Host is running but did not answer in time":
+  en: "The Runtime Host is running but did not answer in time"
+  zh-TW: "Runtime Host 正在執行，但沒有在時限內回應"
+  zh-CN: "Runtime Host 正在运行，但没有在时限内响应"
+  ja: "Runtime Host は実行中ですが、時間内に応答しませんでした"
+"Alera Runtime Host could not start":
+  en: "Alera Runtime Host could not start"
+  zh-TW: "Alera Runtime Host 無法啟動"
+  zh-CN: "Alera Runtime Host 无法启动"
+  ja: "Alera Runtime Host を開始できませんでした"
 "Try Again":
   en: "Try Again"
   zh-TW: "再試一次"

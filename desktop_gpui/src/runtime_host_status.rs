@@ -106,6 +106,11 @@ impl HostStartup {
         }
         std::mem::take(self) == Self::Wanted && !snapshot.running
     }
+
+    /// The app still waits for a clear answer, so it asks again soon.
+    pub fn waits(self) -> bool {
+        self == Self::Wanted
+    }
 }
 
 pub fn chip_label(snapshot: Option<&RuntimeHostSnapshot>) -> String {
@@ -421,9 +426,11 @@ mod tests {
         let unclear = RuntimeHostSnapshot { error: Some("x".into()), ..Default::default() };
         let mut startup = HostStartup::Wanted;
         assert!(!startup.take(&unclear, false));
+        assert!(startup.waits());
         // The user quits before it was started, then stays after all.
         assert!(!startup.take(&stopped, true));
         assert!(startup.take(&stopped, false));
+        assert!(!startup.waits());
         assert!(!startup.take(&stopped, false));
         let mut startup = HostStartup::Wanted;
         assert!(!startup.take(&running("0.91.2", "0.91.2"), false));

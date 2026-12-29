@@ -18,7 +18,9 @@ use std::time::Duration;
 use crate::runtime_bridge::{wait_with_timeout, RuntimeCliBridge, RuntimeStatus};
 use crate::terminal::{select_registered_host_workspace, CreatedHostTerminal};
 
-const HOST_START_TIMEOUT: Duration = Duration::from_secs(25);
+/// The CLI gives a slow Host 30 seconds, plus the time of its last question.
+/// Ending the CLI earlier would replace its reason with a bare timeout.
+const HOST_START_TIMEOUT: Duration = Duration::from_secs(50);
 const MANAGEMENT_TIMEOUT: Duration = Duration::from_secs(10);
 const MAX_MANAGEMENT_RESPONSE: u64 = 256 * 1024;
 const MAX_PROJECTS: usize = 256;

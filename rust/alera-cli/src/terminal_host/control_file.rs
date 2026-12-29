@@ -45,6 +45,11 @@ use crate::terminal_host::protocol::{
     RUNTIME_HOST_WORKSPACE_SECTIONS_CAPABILITY,
 };
 
+/// Written by a Host that the desktop app started.
+pub(crate) const CONTROL_FILE_NAME: &str = "host.json";
+/// Written by a Host that the CLI started, also for GPUI.
+pub(crate) const RUNTIME_CONTROL_FILE_NAME: &str = "runtime-host.json";
+
 /// Publishes the host's socket metadata to the control file the app reads.
 ///
 /// The JSON is written to a sibling `<path>.tmp` and atomically renamed into
@@ -148,6 +153,25 @@ fn write_value(path: &Path, body: &serde_json::Value) -> std::io::Result<()> {
     set_private_file_permissions(path)
 }
 
+/// A Host that was killed leaves its file behind, and clients that look there
+/// first would never reach the Host that replaced it. Only for the owner of the
+/// runtime, and only when the process of the other file has ended.
+pub(crate) fn delete_dead_control_files(runtime_dir: &Path, own: &Path) {
+    for name in [CONTROL_FILE_NAME, RUNTIME_CONTROL_FILE_NAME] {
+        let path = runtime_dir.join(name);
+        if own.file_name() == Some(name.as_ref()) {
+            continue;
+        }
+        let pid = std::fs::read(&path)
+            .ok()
+            .and_then(|bytes| serde_json::from_slice::<serde_json::Value>(&bytes).ok())
+            .and_then(|control| u32::try_from(control["pid"].as_u64()?).ok());
+        if pid.is_some_and(super::runtime_owner::process_has_exited) {
+            delete_control_file(&path);
+        }
+    }
+}
+
 /// Best-effort removal of the control file on shutdown; errors are swallowed.
 pub fn delete_control_file(path: &Path) {
     let _ = std::fs::remove_file(path);
@@ -163,6 +187,24 @@ fn temp_path(path: &Path) -> PathBuf {
 mod tests {
     use super::*;
     use serde_json::Value;
+
+    #[test]
+    fn only_the_file_of_a_dead_host_is_removed() {
+        let dir = tempfile::tempdir().unwrap();
+        let own = dir.path().join(RUNTIME_CONTROL_FILE_NAME);
+        let other = dir.path().join(CONTROL_FILE_NAME);
+        let publish = |path: &Path, pid: u32| {
+            std::fs::write(path, json!({ "pid": pid }).to_string()).unwrap();
+        };
+        publish(&own, u32::MAX - 3);
+        publish(&other, std::process::id());
+        delete_dead_control_files(dir.path(), &own);
+        assert!(own.exists() && other.exists());
+        // No process has this number.
+        publish(&other, 2_147_483_644);
+        delete_dead_control_files(dir.path(), &own);
+        assert!(own.exists() && !other.exists());
+    }
 
     #[test]
     fn writes_and_reads_back_metadata() {

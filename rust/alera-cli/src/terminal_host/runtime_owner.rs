@@ -268,6 +268,30 @@ pub(crate) fn live_owner_identity(runtime_dir: &Path) -> Result<Option<RuntimeOw
     }
 }
 
+pub(crate) fn process_has_exited(pid: u32) -> bool {
+    matches!(
+        SystemProcessIdentityProbe.lookup(pid),
+        ProcessLookup::Exited
+    )
+}
+
+/// Whether the Host that published a control file is known to be gone, judged
+/// without touching the ownership lock. `false` means only that it may live.
+pub(crate) fn publisher_is_gone(runtime_dir: &Path, pid: u32) -> bool {
+    if process_has_exited(pid) {
+        return true;
+    }
+    // After a restart of the computer the number may belong to any program.
+    matches!(live_owner_identity(runtime_dir), Ok(Some(owner)) if owner.pid != pid)
+}
+
+/// For a published Host that did not answer. A Host holds the lock for its
+/// whole life, so a free one proves that this is not a busy Host. A folder
+/// without an owner record comes from a Host that knew no lock.
+pub(crate) fn has_no_live_owner(runtime_dir: &Path) -> bool {
+    runtime_dir.join(OWNER_FILE_NAME).is_file() && ensure_no_live_owner(runtime_dir).is_ok()
+}
+
 pub(crate) fn terminate_live_owner(runtime_dir: &Path) -> Result<Option<RuntimeOwnerIdentity>> {
     let Some(owner) = live_owner_identity(runtime_dir)? else {
         return Ok(None);

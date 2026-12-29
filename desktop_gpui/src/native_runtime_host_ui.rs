@@ -16,6 +16,8 @@ const STATUS_LABEL_WIDTH: f32 = 116.0;
 const REFRESH_INTERVAL: Duration = Duration::from_secs(15);
 /// A stopped Host has no control file, so this check spawns no process.
 const STOPPED_REFRESH_INTERVAL: Duration = Duration::from_secs(3);
+/// One slow answer is no reason to interrupt the user.
+const UNCLEAR_CHECKS: u8 = 2;
 /// With no Alera window in front, nobody is reading the chip.
 const BACKGROUND_REFRESH_INTERVAL: Duration = Duration::from_secs(60);
 
@@ -30,6 +32,8 @@ pub(super) struct RuntimeHostUi {
     last_refresh: Option<Instant>,
     startup: HostStartup,
     starting: bool,
+    /// How often the app could not tell whether there is a Host.
+    unclear_checks: u8,
     /// The last start failed, so the panel offers another try.
     start_failed: bool,
 }
@@ -93,7 +97,7 @@ impl Workbench {
     pub(super) fn refresh_runtime_host_if_due(&mut self, cx: &mut Context<Self>) {
         let stopped = self.runtime_host_ui.snapshot.as_ref()
             .is_some_and(|snapshot| !snapshot.running && snapshot.error.is_none());
-        let interval = if stopped {
+        let interval = if stopped || self.runtime_host_ui.startup.waits() {
             STOPPED_REFRESH_INTERVAL
         } else if cx.active_window().is_some() {
             REFRESH_INTERVAL
@@ -153,6 +157,12 @@ impl Workbench {
                     ui.action_error = None;
                 }
                 let start = ui.startup.take(&snapshot, quitting);
+                // Nothing works without a Host, so do not keep the reason to
+                // the panel. Once is enough: the user may close it.
+                if ui.startup.waits() && !quitting {
+                    ui.unclear_checks = ui.unclear_checks.saturating_add(1);
+                    ui.pinned |= ui.unclear_checks == UNCLEAR_CHECKS;
+                }
                 ui.snapshot = Some(snapshot);
                 if changed || ui.pinned || ui.hovered {
                     cx.notify();
