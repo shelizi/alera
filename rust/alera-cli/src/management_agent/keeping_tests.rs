@@ -74,10 +74,7 @@ impl Fixture {
         std::fs::write(tools.join("adapter.cjs"), ADAPTER).unwrap();
         let name = provider.launch_preset().executable;
         #[cfg(windows)]
-        let (name, script) = (
-            format!("{name}.cmd"),
-            "@node \"%~dp0adapter.cjs\"\r\n",
-        );
+        let (name, script) = (format!("{name}.cmd"), "@node \"%~dp0adapter.cjs\"\r\n");
         #[cfg(not(windows))]
         let script = "#!/bin/sh\nexec node \"$(dirname \"$0\")/adapter.cjs\"\n";
         let executable = tools.join(name);
