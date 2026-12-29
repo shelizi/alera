@@ -5,6 +5,7 @@ use super::{
     rooms_lead_model::LeadOptions, prompt_queue::PromptRecall, *,
 };
 use alera_gpui_desktop::management_citations::cite;
+use alera_gpui_desktop::management_room_accepted::AcceptedOnCards;
 use alera_gpui_desktop::management_room_notices::{RoomNotice, RoomNotices};
 use alera_gpui_desktop::{
     management_bot_tabs::ROOM_TAB,
@@ -120,6 +121,8 @@ pub(super) struct NativeRooms {
     pub(super) narrow: Rc<std::cell::Cell<bool>>,
     /// The rows that the list shows.
     pub(super) shown: Vec<ManagementHistoryRow>,
+    /// Acceptances that show only in the card right above them.
+    pub(super) accepted: AcceptedOnCards,
     pub(super) source: rooms_kept::RoomSource,
     /// The newest message that was on screen.
     pub(super) seen: std::cell::Cell<i64>,
@@ -205,6 +208,7 @@ impl Default for NativeRooms {
             unfolded: Default::default(),
             narrow: Default::default(),
             shown: Vec::new(),
+            accepted: Default::default(),
             source: Default::default(),
             seen: Default::default(),
             choice: CompletionChoice::default(),
@@ -756,6 +760,7 @@ impl NativeManagementPanel {
             return;
         }
         let given = page.open_messages();
+        let accepted = self.accepted_to_hide(&page);
         let mut next = page
             .messages
             .iter()
@@ -768,6 +773,8 @@ impl NativeManagementPanel {
                     worker.and_then(|id| page.workers.get(id)),
                     worker.is_some_and(|id| page.reachable.contains(id)),
                     page.is_newest_of_worker(message),
+                    accepted.contains_key(&message.id),
+                    accepted.values().any(|card| *card == message.id),
                     page.happened(message),
                     self.not_accepted(message),
                     given.contains(message.id.as_str()),
@@ -816,6 +823,7 @@ impl NativeManagementPanel {
             }
         }
         self.rooms.shown = next;
+        self.rooms.accepted = accepted;
         self.rooms.page = page;
     }
 

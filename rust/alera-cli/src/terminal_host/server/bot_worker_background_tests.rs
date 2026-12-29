@@ -135,6 +135,7 @@ async fn an_agent_that_never_goes_on_is_reported_in_time() {
         link: None,
     }], "");
     assert!(text.contains("in the background: 1 (shell)"), "{text}");
+    assert!(text.contains("Never retell or summarize that"));
     assert!(text.contains("ALERA_OK"));
 }
 

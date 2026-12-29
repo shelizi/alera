@@ -158,6 +158,14 @@ impl NativeManagementPanel {
         .detach();
     }
 
+    /// From an acceptance to its card, however old that is.
+    pub(super) fn show_report(&mut self, id: &str, cx: &mut Context<Self>) {
+        match self.rooms.page.message(id).cloned() {
+            Some(message) => self.open_message(&message, cx),
+            None => self.open_message_link(id, cx),
+        }
+    }
+
     pub(super) fn seek_failed(&mut self, cx: &mut Context<Self>) {
         let seek = self.rooms.seek.take_if(|seek| seek.known.is_some());
         if seek.is_some() {
@@ -189,6 +197,7 @@ impl NativeManagementPanel {
         let Some(RoomSeek { id, pages, known, .. }) = seek else {
             return;
         };
+        let id = self.rooms.accepted.get(&id).cloned().unwrap_or(id);
         let messages = &self.rooms.page.messages;
         if let Some(at) = messages.iter().position(|message| message.id == id) {
             self.rooms.seek = None;

@@ -79,13 +79,14 @@ impl NativeManagementPanel {
         rooms.page = kept.page;
         rooms.rows = kept.rows;
         rooms.shown = kept.shown;
+        rooms.accepted = rooms.page.accepted_on_cards();
         rooms.markdown = kept.markdown;
         rooms.seen.set(kept.seen);
         rooms.loaded = true;
         rooms.reader.placed();
         rooms.reading.go_on(kept.ended);
         if !kept.ended {
-            self.rooms.reading.unread_from = self.first_unread().map(|(_, id)| id);
+            self.rooms.reading.unread_from = self.unread_line_at();
         }
     }
 }

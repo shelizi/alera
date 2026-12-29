@@ -111,7 +111,7 @@ impl NativeManagementPanel {
         self.rooms.reading.in_sight = sight;
         if sight {
             if !self.rooms.reading.arriving {
-                self.rooms.reading.unread_from = self.first_unread().map(|(_, id)| id);
+                self.rooms.reading.unread_from = self.unread_line_at();
                 self.redraw_room_rows();
             }
             if self.rooms.reading.stale {
@@ -136,7 +136,9 @@ impl NativeManagementPanel {
         }
         let key = (open, self.rooms.worktree.clone());
         let top = self.rooms.rows.logical_scroll_top();
-        let row = self.rooms.page.messages.get(top.item_ix);
+        // A hidden one has no height, so the next one is at the same place.
+        let mut rows = self.rooms.page.messages.iter().skip(top.item_ix);
+        let row = rows.find(|message| !self.rooms.accepted.contains_key(&message.id));
         let place = row.filter(|message| message.confirmed() && !at_end(&self.rooms.rows));
         match place.map(|message| (message.id.clone(), top.offset_in_item)) {
             Some(place) => self.rooms.reading.places.insert(key, place),
@@ -178,6 +180,16 @@ impl NativeManagementPanel {
         Some((at, message.id.clone()))
     }
 
+    /// The message below the line about what is new. A hidden one has no place
+    /// for it.
+    pub(super) fn unread_line_at(&self) -> Option<String> {
+        let (at, id) = self.first_unread()?;
+        if !self.rooms.accepted.contains_key(&id) {
+            return Some(id);
+        }
+        self.rooms.page.messages.get(at + 1).map(|message| message.id.clone())
+    }
+
     /// Goes on where reading stopped: further up, or at the last message that
     /// was seen, with the new ones below it.
     /// True when what is shown changed.
@@ -216,19 +228,28 @@ impl NativeManagementPanel {
             self.load_older(cx);
             return true;
         }
-        let found = found.flatten();
+        // An acceptance that is hidden now shows on its card instead.
+        let found = found.flatten().map(|(at, offset)| {
+            let card = self.rooms.accepted.get(&messages[at].id);
+            let card = card.and_then(|id| messages.iter().position(|message| message.id == *id));
+            card.map_or((at, offset), |card| (card, px(0.)))
+        });
         // How far up the lower edge is depends on heights nobody knows yet, so
-        // the list ends there until it was drawn.
-        if let Some((at, id)) = unread.as_ref().filter(|(at, _)| {
-            reading.blank && found.is_none() && *at > 0
+        // the list ends there until it was drawn. That is also true for a card
+        // that got a line because the message below it is hidden.
+        let hidden = |id: &String| self.rooms.accepted.contains_key(id);
+        if let Some((at, _)) = unread.as_ref().filter(|(at, id)| {
+            (reading.blank || hidden(id)) && found.is_none() && *at > 0
         }) {
-            let (at, id) = (*at, id.clone());
+            let at = *at;
+            let line = self.unread_line_at();
             self.rooms.shown.truncate(at);
             let rows = &self.rooms.rows;
             rows.splice(at..rows.item_count(), 0);
             self.rooms.reader.follow(rows);
+            self.redraw_room_rows();
             let reading = &mut self.rooms.reading;
-            reading.unread_from = Some(id);
+            reading.unread_from = line;
             reading.blank = false;
             reading.drawing = Some(1);
             cx.notify();
@@ -260,7 +281,7 @@ impl NativeManagementPanel {
             let last = last.map_or(0, |message| message.sequence);
             self.rooms.seen.set(last);
         }
-        self.rooms.reading.unread_from = unread.map(|(_, id)| id);
+        self.rooms.reading.unread_from = self.unread_line_at();
         self.rooms.reading.arrive();
         cx.notify();
         true

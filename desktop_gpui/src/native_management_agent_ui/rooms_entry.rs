@@ -17,6 +17,10 @@ impl NativeManagementPanel {
         let Some(message) = self.rooms.page.messages.get(index) else {
             return self.room_live_entry(index, cx);
         };
+        // It keeps its row, so nothing else moves and reading goes on from it.
+        if self.rooms.accepted.contains_key(&message.id) {
+            return div().w_full().into_any_element();
+        }
         if self.is_folded(message) {
             return self.folded_entry(message, cx);
         }
@@ -244,7 +248,9 @@ impl NativeManagementPanel {
             muted().text_color(rgb(tint)).child(self.t(label))
         });
         let last = message.assignment_id.as_ref().filter(|_| page.is_last_report(message));
-        let checked = last.and_then(|id| self.evidence_line(page.workers.get(id)?));
+        let checked = last.and_then(|id| {
+            self.evidence_line(page.workers.get(id)?, self.accepted_words(&message.id))
+        });
         entry = entry.children(checked.map(|line| line.pl(px(20.))));
         let actions = self.room_actions(message, peeked, cx);
         if busy.is_some() || delivery.is_some() || taken_back.is_some() || !actions.is_empty() {

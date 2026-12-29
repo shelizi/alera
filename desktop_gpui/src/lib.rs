@@ -121,6 +121,7 @@ pub mod management_cache;
 pub mod shown_places;
 pub mod management_bot_schedules;
 pub mod management_bot_work;
+pub mod management_room_accepted;
 pub mod management_room_notices;
 pub mod management_room_search;
 pub mod management_room_reading;

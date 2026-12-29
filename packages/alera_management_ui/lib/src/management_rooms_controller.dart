@@ -1210,6 +1210,16 @@ class ManagementRoomsController extends ChangeNotifier {
           )
           .firstOrNull
           ?.id;
+
+  /// The card an acceptance is about.
+  String? acceptedReport(ManagementRoomMessage message) =>
+      message.event != ManagementAssignmentState.accepted
+      ? null
+      : switch (worker(message.assignmentId)) {
+          final item? when item.state == ManagementAssignmentState.accepted =>
+            reportOf(item),
+          _ => null,
+        };
   Future<bool> stop(ManagementAssignment item) => _act(
     () => client.stopRoomWork(item.id),
     'The worker could not be stopped. Open its Terminal to check it.',

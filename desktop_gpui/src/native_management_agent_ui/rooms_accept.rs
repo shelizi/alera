@@ -1,9 +1,10 @@
 //! Finished work. Its Bot checks it, so the user only sees that. Work without a
 //! Bot has a button that stands out, with which the user ends it.
-use super::{rooms_working::RoomBusy, *};
+use super::{chat_list::at_end, rooms_working::RoomBusy, *};
 use alera_gpui_desktop::{
     management_bot_work::{Assignment, MARKED_DONE},
-    management_rooms::RoomMessage,
+    management_room_accepted::AcceptedOnCards,
+    management_rooms::{RoomMessage, RoomPage},
 };
 use gpui_kit::component::button::{Button, ButtonCustomVariant};
 
@@ -128,9 +129,46 @@ impl NativeManagementPanel {
     }
 
     /// What the lead checked before it accepted the work.
-    pub(super) fn evidence_line(&self, item: &Assignment) -> Option<gpui::Div> {
-        let words = self.tf("What was checked: {evidence}", &[("evidence", item.checked()?)]);
+    /// `words` is all of it, where the work only has its beginning.
+    pub(super) fn evidence_line(
+        &self,
+        item: &Assignment,
+        words: Option<&str>,
+    ) -> Option<gpui::Div> {
+        let words = words.unwrap_or(item.checked()?);
+        let words = self.tf("What was checked: {evidence}", &[("evidence", words)]);
         Some(div().min_w_0().text_xs().text_color(rgb(AGENT_DONE)).child(words))
+    }
+
+    /// All that was said with an acceptance that shows only in this card.
+    pub(super) fn accepted_words(&self, card: &str) -> Option<&str> {
+        let mut hidden = self.rooms.accepted.iter();
+        let (id, _) = hidden.find(|(_, place)| *place == card)?;
+        Some(self.rooms.page.message(id)?.text.trim())
+    }
+
+    /// What someone looks at further up must not shrink, so a message that is
+    /// on screen stays until it is out of view.
+    pub(super) fn accepted_to_hide(&self, page: &RoomPage) -> AcceptedOnCards {
+        let mut accepted = page.accepted_on_cards();
+        let rows = &self.rooms.rows;
+        if self.rooms.reading.arriving || at_end(rows) {
+            return accepted;
+        }
+        let view = rows.viewport_bounds();
+        for (at, row) in self.rooms.shown.iter().enumerate() {
+            let on_screen = || {
+                let row = rows.bounds_for_item(at);
+                row.is_some_and(|row| row.bottom() > view.top() && row.top() < view.bottom())
+            };
+            if accepted.contains_key(&row.key)
+                && !self.rooms.accepted.contains_key(&row.key)
+                && on_screen()
+            {
+                accepted.remove(&row.key);
+            }
+        }
+        accepted
     }
 
     pub(super) fn list_heading(&self, label: &str) -> gpui::Div {

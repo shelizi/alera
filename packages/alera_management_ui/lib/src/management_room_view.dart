@@ -977,6 +977,7 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
     ManagementRoomMessage message,
     bool newest,
     bool report,
+    bool belowReport,
   ) {
     final control = widget.canControl;
     final worker = _rooms.worker(message.assignmentId);
@@ -1082,6 +1083,10 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
       showQuoted: switch (message.replyTo) {
         final id? when _rooms.message(id) != null || _rooms.showsRelations =>
           () => unawaited(_goTo(id)),
+        _ => null,
+      },
+      showReport: switch (_rooms.acceptedReport(message)) {
+        final id? when !belowReport => () => unawaited(_openLink(id)),
         _ => null,
       },
     );
@@ -1293,7 +1298,12 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
   final _opened = <String>{};
 
   Widget _entry(ManagementRoomMessage message, ManagementRoomMessageLook look) {
-    final actions = _actions(message, look.newest, look.report);
+    final actions = _actions(
+      message,
+      look.newest,
+      look.report,
+      look.belowReport,
+    );
     final folds = managementRoomFolds(message);
     // Whoever looks for it wants to read it.
     if (folds && look.marked) _opened.add(message.id);
@@ -1326,6 +1336,7 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
           onFold: folds ? toggle : null,
           worker: _rooms.worker(message.assignmentId),
           lastReport: look.report,
+          accepted: look.accepted,
           accepting:
               look.report && _rooms.isAccepting(message.assignmentId ?? ''),
           notAccepted: look.report
