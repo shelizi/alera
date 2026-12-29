@@ -383,6 +383,7 @@ mod tests {
             "alera.read_terminal_output",
             "alera.get_action_status",
             "alera.list_agents",
+            "alera.list_agent_quotas",
             "alera.unfollow_agent",
             "alera.show_terminal",
             "alera.show_changes",

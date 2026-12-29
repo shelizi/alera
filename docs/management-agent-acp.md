@@ -217,7 +217,7 @@ A phone gets a file here under the same rules as `namedFiles`, by `ref` and with
 
 **Approvals**. `lead.approval` in `rooms` is the request the lead waits for, with `id`, `title`, `detail` and `since`, the scope that `permission` takes (`managementSessionId`, `generation`, `turnId`) and the request itself in `permission`, as in the status of a conversation. An app answers it with `permission`. A request that is not known completely is not there and has to be decided in the chat of the lead. For Agents in a Terminal `approval` stays null and `approvals` is not offered. The Hooks of Claude Code and Codex give a request no ID and do not tell that it was answered in the Terminal, so an answer from Alera could reach another request, and Codex holds back its own prompt while a Hook runs. The documentation of Copilot describes no later answer to a request either. OpenCode documents a reply to one exact request, but that was not tried with the program, so it is not offered.
 
-The lead exists from the start. An app creates a missing one with `ensureRoomLead` when it starts, not only when the chat is opened: once, with Claude Code, else Codex, else the first Agent that is ready. Without a ready Agent it tries again, after the first minute once a minute, and `room.leadMissing` in `rooms` says why: `looking` while one may still be found, and `problems` with the `nativeProblem` of Claude Code and Codex, each with its `provider`. The apps show it in the group chat, and the Host logs it as `the group chat has no lead yet`. Its settings hold only the instructions and whether it asks before starting workers. The app writes its default instructions, in its own language, only when it creates the lead or when the user picks Restore Default, so a changed default never replaces instructions that are stored. Agent, model and effort are chosen below the message, also before the lead exists. An archived lead comes back only when an Agent is chosen for it.
+The lead exists from the start. An app creates a missing one with `ensureRoomLead` when it starts, not only when the chat is opened: once, with Claude Code, else Codex, else the first Agent that is ready. Without a ready Agent it tries again, after the first minute once a minute, and `room.leadMissing` in `rooms` says why: `looking` while one may still be found, and `problems` with the `nativeProblem` of Claude Code and Codex, each with its `provider`. The apps show it in the group chat, and the Host logs it as `the group chat has no lead yet`. Its settings hold only the instructions and whether it asks before starting workers. The app writes its default instructions, in its own language, only when it creates the lead or when the user picks Restore Default, so a changed default never replaces instructions that are stored. The default tells the lead to call `alera.list_agent_quotas` before a large task and not to give that task to an Agent that is nearly out. Agent, model and effort are chosen below the message, also before the lead exists. An archived lead comes back only when an Agent is chosen for it.
 
 The same place says what helps, with the same words in both desktop apps, on phones and in the browser: the command that installs or updates the program, then the command to sign in (not after an update, which keeps the account), each with **Copy Command**. **Run in Terminal** is only on the computer. It opens a Terminal that the user sees and runs nothing before the click: a dialog in Classic, which looks again once it is closed, and a new tab of the shown worktree in GPUI. **Check Again** sends `ensureRoomLead` with `recheck: true`, which a Host with the room feature `recheckLead` takes. It asks the login shell and the programs again instead of repeating a failure of the last seconds. While the answer has `missing.looking`, the app says that it checks and asks up to ten times, two seconds apart. On Windows a running Host does not learn of a changed PATH, so it also looks in the folders of the npm, Node.js and Claude Code installers.
 
@@ -390,6 +390,27 @@ All five accept query, limit and afterId for bounded projection/pagination.
 They do not call the generic Host dispatcher, impersonate a terminal agent,
 read arbitrary files or execute commands. Existing terminal-backed MCP
 remains unchanged.
+
+`alera.list_agent_quotas` is read-only and takes no arguments. It lists every
+Agent that can be given work, with each quota period, the remaining share,
+the reset time and when the figure was read. A missing figure says why and
+is not a guessed number. It uses the same Host snapshot and the same
+15-minute cache as the desktop quota view, including while the desktop app
+is closed, and it does not start a second fetcher. The reply, the log and
+errors carry no account email, token or other secret. When readings of the same period are at least a minute apart, the Host estimates how long the current pace would last for each period on its own (including amount-only balances without a percent limit): each period's `pace` carries `estimate: true`, `status`, `runsOutAt`, `estimatedRemainingMs`, `limitedBy` (`pace` or `reset`), and when a reset time is known, `resetsInMs` and `runsOutBeforeReset`. The Agent row summarizes the earliest period with `soonestRunsOutAt`, `estimatedRemainingMs`, `soonestPeriod`, `soonestLimitedBy`, `paceIsEstimate: true`, and `hasInsufficientPeriods: true` when another period lacks enough history. History is bounded in memory inside the Host (up to 8 samples per period and 256 periods, never persisted and never exposed), rapid refreshes do not erase an older baseline, and a reset cycle change or usage drop clears that period's history and reports insufficient data. Too little history, a past reset with quota left, or a negative usage delta reports `status: "insufficient"` with a reason.
+`agent_quota_verdict` in `dispatch_reading.rs` is the exhaustion judgment a
+later automatic switch can reuse: each period is tagged with `scope`
+(`blocking`, `model` or `extra`) and `exhausted`. On one account row, any
+exhausted `blocking` period marks the row `exhausted` with the latest reset
+time among those exhausted blocking periods; across multiple accounts,
+`agent_quota_verdict` picks the earliest recovery. Model-specific limits
+(Claude model buckets, Antigravity model groups, Cursor `Auto`/`API`) never
+mark the whole Agent exhausted on their own, and paid extra usage or credit
+balances (`Extra Usage`, Codex credits) never exhaust plan quota at 0 and
+return `unknown` with a reason when plan quota is exhausted while extra
+balance remains or is unknown. `unknown`, a stale reading and an estimate
+do not count as exhaustion. This tool does not change
+`aleraTerminalHostProtocolVersion`.
 
 Settings and reviewed actions:
 
