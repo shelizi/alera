@@ -6,6 +6,8 @@ import 'management_close_question.dart';
 import 'management_colors.dart';
 import 'management_localizations.dart';
 import 'management_main_button.dart';
+import 'management_room_confirm.dart';
+import 'management_room_waiting.dart';
 import 'management_transcript_line.dart';
 
 /// Questions with choices in the group chat. Several are shown one at a time,
@@ -19,6 +21,7 @@ class ManagementRoomQuestionCard extends StatefulWidget {
     required this.choices,
     this.ownAnswers = false,
     this.onAnswer,
+    this.onDismiss,
     this.touch = false,
   });
   final ManagementRoomQuestions asked;
@@ -31,6 +34,9 @@ class ManagementRoomQuestionCard extends StatefulWidget {
   final bool ownAnswers;
   final Future<bool> Function(List<List<int>> choices, List<String?> own)?
   onAnswer;
+
+  /// Closes it without an answer. Gets the words for a Bot that waits for it.
+  final Future<bool> Function(String text)? onDismiss;
   final bool touch;
 
   @override
@@ -113,6 +119,21 @@ class _ManagementRoomQuestionCardState
     if (mounted) setState(() => _sending = false);
   }
 
+  Future<void> _decide(int option) {
+    _choose(0, option);
+    return _send();
+  }
+
+  Future<void> _dismiss() async {
+    final words = managementText(
+      context,
+      'Not needed. Go on without this decision, or end the work.',
+    );
+    setState(() => _sending = true);
+    await widget.onDismiss!(words);
+    if (mounted) setState(() => _sending = false);
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -124,8 +145,17 @@ class _ManagementRoomQuestionCardState
     final open = asked.open && widget.onAnswer != null && !_sending;
     final paged = _count > 1;
     final reviews = paged && (!asked.open || _page >= _count);
+    final confirms = asked.affects != null;
     final button = !asked.open || widget.onAnswer == null
         ? null
+        : confirms && !widget.choices.other[0]
+        ? ManagementConfirmButtons(
+            sending: _sending,
+            touch: widget.touch,
+            onAgree: open ? () => _decide(0) : null,
+            onRefuse: open ? () => _decide(1) : null,
+            onWrite: _takesOwn(0) ? () => _chooseOther(0) : null,
+          )
         : paged && !reviews
         ? ManagementMainButton(
             key: const Key('management-room-next-question'),
@@ -170,19 +200,46 @@ class _ManagementRoomQuestionCardState
           ] else if (_count > 0)
             ..._question(context, paged ? _page : 0, muted, open),
           if (button != null)
-            Align(
-              alignment: AlignmentDirectional.centerStart,
-              child: Padding(
-                padding: const EdgeInsets.only(top: 8),
-                child: button,
+            Padding(
+              padding: const EdgeInsets.only(top: 8),
+              child: Wrap(
+                spacing: 8,
+                runSpacing: 4,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  button,
+                  if (confirms && widget.choices.other[0])
+                    _quiet(
+                      'management-room-write-back',
+                      'Back',
+                      () => setState(() => widget.choices.other[0] = false),
+                    ),
+                  if (widget.onDismiss != null)
+                    _quiet('management-room-dismiss', 'Not Needed', _dismiss),
+                ],
               ),
             )
           else if (!asked.open && asked.answers == null)
-            ManagementText('This question is closed.', style: muted),
+            Padding(
+              padding: const EdgeInsets.only(top: 4),
+              child: ManagementQuestionEnded(asked.ended),
+            ),
         ],
       ),
     );
   }
+
+  Widget _quiet(String key, String label, VoidCallback onPressed) => TextButton(
+    key: Key(key),
+    style: TextButton.styleFrom(
+      minimumSize: Size(0, widget.touch ? 44 : 32),
+      padding: const EdgeInsets.symmetric(horizontal: 10),
+      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+      foregroundColor: Theme.of(context).colorScheme.onSurfaceVariant,
+    ),
+    onPressed: _sending ? null : onPressed,
+    child: ManagementText(label),
+  );
 
   List<Widget> _question(
     BuildContext context,
@@ -191,18 +248,25 @@ class _ManagementRoomQuestionCardState
     bool open,
   ) {
     final item = widget.asked.items[at];
+    final affects = widget.asked.affects;
+    // Buttons take the place of the two choices.
+    final asks = affects != null && widget.asked.open;
     return [
       Text(
         managementCloseQuestion(context, item.question),
         style: managementBody(context),
       ),
-      if (widget.asked.open)
+      if (affects != null) ManagementConfirmAffects(affects),
+      if (widget.asked.open && !asks)
         ManagementText(
           item.multiple ? 'Choose one or more' : 'Choose one',
           style: muted,
         ),
       const SizedBox(height: 4),
-      for (final (option, choice) in item.options.indexed)
+      for (final (option, choice)
+          in asks && widget.onAnswer != null
+              ? const <(int, ManagementRoomOption)>[]
+              : item.options.indexed)
         _option(context, at, option, choice, muted, open),
       if (widget.asked.open ? _takesOwn(at) : _own(at) != null)
         ..._other(context, at, muted, open),
@@ -217,17 +281,19 @@ class _ManagementRoomQuestionCardState
     bool open,
   ) {
     final own = _own(at);
+    final confirms = widget.asked.affects != null && widget.asked.open;
     return [
-      _choice(
-        context,
-        key: ValueKey('management-room-other-$at'),
-        multiple: widget.asked.items[at].multiple,
-        marked: own != null,
-        label: managementText(context, 'Other'),
-        description: widget.asked.open ? '' : own ?? '',
-        muted: muted,
-        onTap: open ? () => _chooseOther(at) : null,
-      ),
+      if (!confirms)
+        _choice(
+          context,
+          key: ValueKey('management-room-other-$at'),
+          multiple: widget.asked.items[at].multiple,
+          marked: own != null,
+          label: managementText(context, 'Other'),
+          description: widget.asked.open ? '' : own ?? '',
+          muted: muted,
+          onTap: open ? () => _chooseOther(at) : null,
+        ),
       if (widget.asked.open && own != null)
         Padding(
           padding: const EdgeInsets.fromLTRB(34, 2, 8, 4),
@@ -370,12 +436,13 @@ class _ManagementRoomQuestionCardState
   ) {
     final item = widget.asked.items[question];
     // Only the Host writes these. Words of an Agent stay as they are.
-    final closes = managementAsksToClose(item.question);
+    final closes =
+        widget.asked.affects != null || managementAsksToClose(item.question);
     String shown(String text) => closes ? managementText(context, text) : text;
     final marked =
         widget.asked.answers?[question].contains(option) ??
         widget.asked.open && _chosen[question].contains(option);
-    return _choice(
+    final shownChoice = _choice(
       context,
       key: ValueKey('management-room-choice-$question-$option'),
       multiple: item.multiple,
@@ -385,6 +452,10 @@ class _ManagementRoomQuestionCardState
       muted: muted,
       onTap: open ? () => _choose(question, option) : null,
     );
+    // Nobody chose anything, so the choices must not look as if they work.
+    return !widget.asked.open && widget.asked.answers == null
+        ? Opacity(opacity: 0.45, child: shownChoice)
+        : shownChoice;
   }
 
   Widget _choice(

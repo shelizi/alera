@@ -88,6 +88,7 @@ impl ServerActor {
                 cloud_device_id: Some(client_id.clone()),
                 relay_client_id: Some(client_id),
                 app_version: None,
+                follows_notices: None,
             },
         );
     }

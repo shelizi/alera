@@ -2,6 +2,8 @@
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
+mod leftover_programs;
+
 /// Read by `user_home.rs`, because Windows ignores HOME for the profile folder.
 pub const TEST_HOME: &str = "ALERA_TEST_HOME";
 
@@ -28,6 +30,7 @@ pub fn alera_command_with_isolated_home(runtime_dir: &Path) -> Command {
 }
 
 fn command_with_home(home: &Path) -> Command {
+    leftover_programs::end_with_this_test_process();
     let _ = std::fs::create_dir_all(home);
     let mut command = alera_core::child_process::windowless_command(env!("CARGO_BIN_EXE_alera"));
     for name in [TEST_HOME, "HOME", "USERPROFILE"] {

@@ -33,6 +33,11 @@ impl NativeManagementPanel {
         state.wakes_a_day.filter(|_| state.can("wakesADay"))
     }
 
+    fn remind_minutes(&self) -> Option<u64> {
+        let state = self.rooms.state.as_ref()?;
+        state.remind_minutes.filter(|_| state.can("reminder"))
+    }
+
     pub(super) fn keep_warm(&self) -> Option<&KeepWarm> {
         let state = self.rooms.state.as_ref()?;
         state.keep_warm.as_ref().filter(|_| state.can("keepWarm"))
@@ -46,6 +51,7 @@ impl NativeManagementPanel {
         let keep = self.keep_warm();
         match number {
             CheckNumber::WakesADay => self.wakes_a_day(),
+            CheckNumber::RemindMinutes => self.remind_minutes(),
             CheckNumber::IdleHours => keep.map(|keep| keep.idle_hours),
             CheckNumber::SilentMinutes => keep.map(|keep| keep.silent_minutes),
             CheckNumber::Agent(kind) => {
@@ -84,6 +90,7 @@ impl NativeManagementPanel {
         }
         let mut numbers = Vec::new();
         numbers.extend(self.wakes_a_day().map(|_| CheckNumber::WakesADay));
+        numbers.extend(self.remind_minutes().map(|_| CheckNumber::RemindMinutes));
         if let Some(keep) = self.keep_warm() {
             let agents = keep.agents.iter();
             numbers.extend(agents.map(|agent| CheckNumber::Agent(agent.kind.clone())));
@@ -148,7 +155,7 @@ impl NativeManagementPanel {
         }
     }
 
-    fn change_checks(&mut self, method: &'static str, request: Value, cx: &mut Context<Self>) {
+    pub(super) fn change_checks(&mut self, method: &'static str, request: Value, cx: &mut Context<Self>) {
         self.rooms.error = None;
         self.rooms.check_changes.waiting.push_back((method, request));
         self.send_check_change(cx);
@@ -218,6 +225,13 @@ impl NativeManagementPanel {
                 self.t("Automatic Turns a Day"),
                 Some("How often each Bot is told about its Agents without you. It then waits until tomorrow."),
                 field(CheckNumber::WakesADay),
+            ));
+        }
+        if self.remind_minutes().is_some() {
+            view = view.child(row(
+                self.t("Remind the Lead of Reports After Minutes"),
+                Some("When a report still waits for the lead to check, it is reminded, and again after the same time. A lead at work is left alone for 10 more minutes."),
+                field(CheckNumber::RemindMinutes),
             ));
         }
         let Some(keep) = self.keep_warm() else {

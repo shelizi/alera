@@ -15,6 +15,61 @@ const MISSING: &str = "This agent was not in the quota reading.";
 const NO_FIGURES: &str = "The reading had no quota figures.";
 const STALE: &str = "The latest lookup failed. These figures are the previous reading.";
 const UNREADABLE: &str = "Quota could not be read.";
+const EXTRA_REMAINS: &str = "Plan quota is exhausted, but paid extra usage or credit balance remains.";
+const EXTRA_UNKNOWN: &str = "Plan quota is exhausted, and extra usage balance is unknown.";
+const EXTRA_ONLY: &str = "Only paid extra usage or credit balance was reported.";
+const MODEL_ONLY_EXHAUSTED: &str =
+    "All reported model-specific quotas are exhausted; no whole-agent quota was reported.";
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum PeriodSource {
+    Window,
+    Bucket,
+    Amount,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum PeriodScope {
+    /// Whole-Agent limit; exhausting any blocking period exhausts the row.
+    Blocking,
+    /// Model, model-group, or routing-pool limit.
+    Model,
+    /// Paid overage or credit balance. Remaining 0 does not block plan quota;
+    /// remaining balance after plan exhaustion is reported as unknown.
+    Extra,
+}
+
+impl PeriodScope {
+    fn as_str(self) -> &'static str {
+        match self {
+            Self::Blocking => "blocking",
+            Self::Model => "model",
+            Self::Extra => "extra",
+        }
+    }
+
+    fn from_value(value: Option<&Value>) -> Self {
+        match value.and_then(Value::as_str) {
+            Some("model") => Self::Model,
+            Some("extra") => Self::Extra,
+            _ => Self::Blocking,
+        }
+    }
+}
+
+fn classify_period(agent: &str, source: PeriodSource, label: &str) -> PeriodScope {
+    match source {
+        PeriodSource::Amount => PeriodScope::Extra,
+        PeriodSource::Bucket => PeriodScope::Model,
+        PeriodSource::Window => {
+            if agent == "cursor" && matches!(label, "Auto" | "API") {
+                PeriodScope::Model
+            } else {
+                PeriodScope::Blocking
+            }
+        }
+    }
+}
 /// Agents whose quota the existing snapshot can read. The others can still be
 /// given work, and the tool says why they have no figure.
 const REPORTS_QUOTA: [&str; 8] = [
@@ -189,7 +244,7 @@ fn project_snapshot(
         row["verdict"] = json!("unknown");
         return row;
     }
-    let periods = periods_of(snapshot);
+    let periods = periods_of(agent, snapshot);
     let estimated = quality == Some("estimated");
     let stale = reading == QuotaReading::Stale;
     if stale {
@@ -272,35 +327,102 @@ fn row_verdict(row: &Value) -> QuotaVerdict {
             reason: NO_FIGURES.to_string(),
         };
     };
-    let mut counted = 0;
-    let mut exhausted = 0;
-    let mut resets_at = None;
-    let mut lowest = None;
+    let mut blocking_counted = 0;
+    let mut blocking_exhausted = 0;
+    let mut blocking_resets_at = None;
+    let mut blocking_lowest = None;
+    let mut model_counted = 0;
+    let mut model_exhausted = 0;
+    let mut model_lowest_available = None;
+    let mut extra_count = 0;
+    let mut extra_has_remaining = false;
+    let mut extra_has_unknown_balance = false;
+
     for period in periods {
-        let Some(full) = period_exhausted(period) else {
-            continue;
-        };
-        counted += 1;
-        if let Some(percent) = period.get("remainingPercent").and_then(Value::as_f64) {
-            if percent.is_finite() {
-                lowest = Some(lowest.map_or(percent, |kept: f64| kept.min(percent)));
+        match PeriodScope::from_value(period.get("scope")) {
+            PeriodScope::Blocking => {
+                let Some(full) = period_exhausted(period) else {
+                    continue;
+                };
+                blocking_counted += 1;
+                if let Some(percent) = finite(period.get("remainingPercent")) {
+                    blocking_lowest =
+                        Some(blocking_lowest.map_or(percent, |kept: f64| kept.min(percent)));
+                }
+                if full {
+                    blocking_exhausted += 1;
+                    // All exhausted blocking windows must reset before the row is usable again.
+                    blocking_resets_at = latest(
+                        blocking_resets_at,
+                        period.get("resetsAt").and_then(Value::as_i64),
+                    );
+                }
+            }
+            PeriodScope::Model => {
+                let Some(full) = period_exhausted(period) else {
+                    continue;
+                };
+                model_counted += 1;
+                if full {
+                    model_exhausted += 1;
+                } else if let Some(percent) = finite(period.get("remainingPercent")) {
+                    model_lowest_available = Some(
+                        model_lowest_available.map_or(percent, |kept: f64| kept.min(percent)),
+                    );
+                }
+            }
+            PeriodScope::Extra => {
+                extra_count += 1;
+                if period.get("balanceUnknown") == Some(&json!(true)) {
+                    extra_has_unknown_balance = true;
+                } else if let Some(full) = period_exhausted(period) {
+                    if !full {
+                        extra_has_remaining = true;
+                    }
+                } else {
+                    extra_has_unknown_balance = true;
+                }
             }
         }
-        if full {
-            exhausted += 1;
-            resets_at = earliest(resets_at, period.get("resetsAt").and_then(Value::as_i64));
+    }
+
+    if blocking_counted > 0 {
+        if blocking_exhausted > 0 {
+            if extra_has_remaining {
+                QuotaVerdict::Unknown {
+                    reason: EXTRA_REMAINS.to_string(),
+                }
+            } else if extra_has_unknown_balance {
+                QuotaVerdict::Unknown {
+                    reason: EXTRA_UNKNOWN.to_string(),
+                }
+            } else {
+                QuotaVerdict::Exhausted {
+                    resets_at: blocking_resets_at,
+                }
+            }
+        } else {
+            QuotaVerdict::Available {
+                lowest_remaining_percent: blocking_lowest,
+            }
         }
-    }
-    if counted == 0 {
-        return QuotaVerdict::Unknown {
-            reason: NO_FIGURES.to_string(),
-        };
-    }
-    if exhausted == counted {
-        QuotaVerdict::Exhausted { resets_at }
+    } else if model_counted > 0 {
+        if model_exhausted < model_counted {
+            QuotaVerdict::Available {
+                lowest_remaining_percent: model_lowest_available,
+            }
+        } else {
+            QuotaVerdict::Unknown {
+                reason: MODEL_ONLY_EXHAUSTED.to_string(),
+            }
+        }
+    } else if extra_count > 0 {
+        QuotaVerdict::Unknown {
+            reason: EXTRA_ONLY.to_string(),
+        }
     } else {
-        QuotaVerdict::Available {
-            lowest_remaining_percent: lowest,
+        QuotaVerdict::Unknown {
+            reason: NO_FIGURES.to_string(),
         }
     }
 }
@@ -321,21 +443,24 @@ fn period_exhausted(period: &Value) -> Option<bool> {
     Some(!room && full)
 }
 
-fn periods_of(snapshot: &Value) -> Vec<Value> {
+fn periods_of(agent: &str, snapshot: &Value) -> Vec<Value> {
     let mut periods = Vec::new();
-    for key in ["windows", "buckets"] {
+    for (key, source) in [
+        ("windows", PeriodSource::Window),
+        ("buckets", PeriodSource::Bucket),
+    ] {
         let Some(items) = snapshot.get(key).and_then(Value::as_array) else {
             continue;
         };
         for item in items {
-            if let Some(period) = percent_period(item) {
+            if let Some(period) = percent_period(agent, source, item) {
                 periods.push(period);
             }
         }
     }
     if let Some(items) = snapshot.get("amounts").and_then(Value::as_array) {
         for item in items {
-            if let Some(period) = amount_period(item) {
+            if let Some(period) = amount_period(agent, item) {
                 periods.push(period);
             }
         }
@@ -343,30 +468,57 @@ fn periods_of(snapshot: &Value) -> Vec<Value> {
     periods
 }
 
-fn percent_period(item: &Value) -> Option<Value> {
+fn percent_period(agent: &str, source: PeriodSource, item: &Value) -> Option<Value> {
     let used = finite(item.get("usedPercent"))?;
+    let label = period_label(item);
+    let scope = classify_period(agent, source, &label);
     let mut period = json!({
-        "label": period_label(item),
+        "label": label,
+        "scope": scope.as_str(),
         "usedPercent": used,
         "remainingPercent": (100.0 - used).clamp(0.0, 100.0),
     });
+    if let Some(full) = period_exhausted(&period) {
+        period["exhausted"] = json!(full);
+    }
     copy_reset(&mut period, item);
     Some(period)
 }
 
-fn amount_period(item: &Value) -> Option<Value> {
-    let remaining = finite(item.get("remainingAmount"))?;
+fn amount_period(agent: &str, item: &Value) -> Option<Value> {
+    let label = period_label(item);
+    let scope = classify_period(agent, PeriodSource::Amount, &label);
+    let remaining = finite(item.get("remainingAmount"));
+    let spent = finite(item.get("spentAmount"));
+    let limit = finite(item.get("limitAmount"));
+    if remaining.is_none() && spent.is_none() && limit.is_none() {
+        return None;
+    }
     let mut period = json!({
-        "label": period_label(item),
-        "remainingAmount": remaining,
+        "label": label,
+        "scope": scope.as_str(),
     });
-    if let Some(limit) = finite(item.get("limitAmount")) {
+    if let Some(remaining) = remaining {
+        period["remainingAmount"] = json!(remaining);
+    } else {
+        period["balanceUnknown"] = json!(true);
+    }
+    if let Some(spent) = spent {
+        period["spentAmount"] = json!(spent);
+    }
+    if let Some(limit) = limit {
         period["limitAmount"] = json!(limit);
-        if limit > 0.0 {
-            let spent = finite(item.get("spentAmount")).unwrap_or((limit - remaining).max(0.0));
-            period["usedPercent"] = json!((spent / limit * 100.0).clamp(0.0, 100.0));
-            period["remainingPercent"] = json!((100.0 - spent / limit * 100.0).clamp(0.0, 100.0));
+        if let Some(remaining) = remaining {
+            if limit > 0.0 {
+                let used_amount = spent.unwrap_or((limit - remaining).max(0.0));
+                period["usedPercent"] = json!((used_amount / limit * 100.0).clamp(0.0, 100.0));
+                period["remainingPercent"] =
+                    json!((100.0 - used_amount / limit * 100.0).clamp(0.0, 100.0));
+            }
         }
+    }
+    if let Some(full) = period_exhausted(&period) {
+        period["exhausted"] = json!(full);
     }
     copy_reset(&mut period, item);
     Some(period)
@@ -513,6 +665,14 @@ fn finite(value: Option<&Value>) -> Option<f64> {
 fn earliest(left: Option<i64>, right: Option<i64>) -> Option<i64> {
     match (left, right) {
         (Some(left), Some(right)) => Some(left.min(right)),
+        (Some(value), None) | (None, Some(value)) => Some(value),
+        (None, None) => None,
+    }
+}
+
+fn latest(left: Option<i64>, right: Option<i64>) -> Option<i64> {
+    match (left, right) {
+        (Some(left), Some(right)) => Some(left.max(right)),
         (Some(value), None) | (None, Some(value)) => Some(value),
         (None, None) => None,
     }
@@ -706,14 +866,17 @@ mod dispatch_reading_tests {
     }
 
     #[test]
-    fn an_amount_without_a_percent_still_decides_exhaustion() {
+    fn any_exhausted_blocking_period_exhausts_row_with_latest_reset() {
         let view = project_dispatch_quotas(
             &json!({"snapshots": [{
                 "provider": "claude",
                 "accountId": "default",
                 "status": "ok",
-                "updatedAt": 5,
-                "amounts": [{"label": "Monthly", "remainingAmount": 0.0, "resetsAt": 90}]
+                "updatedAt": 10,
+                "windows": [
+                    {"label": "5 Hour", "usedPercent": 100.0, "resetsAt": 120},
+                    {"label": "Weekly", "usedPercent": 40.0, "resetsAt": 900}
+                ]
             }]}),
             &["claude".to_string()],
             QuotaReading::Current { from_cache: false },
@@ -722,7 +885,296 @@ mod dispatch_reading_tests {
         assert_eq!(
             agent_quota_verdict(&view, "claude"),
             QuotaVerdict::Exhausted {
+                resets_at: Some(120)
+            }
+        );
+
+        let both = project_dispatch_quotas(
+            &json!({"snapshots": [{
+                "provider": "claude",
+                "accountId": "default",
+                "status": "ok",
+                "updatedAt": 10,
+                "windows": [
+                    {"label": "5 Hour", "usedPercent": 100.0, "resetsAt": 120},
+                    {"label": "Weekly", "usedPercent": 100.0, "resetsAt": 900}
+                ]
+            }]}),
+            &["claude".to_string()],
+            QuotaReading::Current { from_cache: false },
+            &QuotaPaceHistory::default(),
+        );
+        assert_eq!(
+            agent_quota_verdict(&both, "claude"),
+            QuotaVerdict::Exhausted {
+                resets_at: Some(900)
+            }
+        );
+
+        let multi = project_dispatch_quotas(
+            &json!({"snapshots": [
+                {"provider": "codex", "accountId": "work", "status": "ok", "updatedAt": 10,
+                    "windows": [
+                        {"label": "5 Hour", "usedPercent": 100.0, "resetsAt": 100},
+                        {"label": "Weekly", "usedPercent": 100.0, "resetsAt": 500}
+                    ]},
+                {"provider": "codex", "accountId": "home", "status": "ok", "updatedAt": 11,
+                    "windows": [{"label": "5 Hour", "usedPercent": 100.0, "resetsAt": 250}]}
+            ]}),
+            &["codex".to_string()],
+            QuotaReading::Current { from_cache: false },
+            &QuotaPaceHistory::default(),
+        );
+        let rows = multi["agents"].as_array().unwrap();
+        let work = rows.iter().find(|r| r["account"] == "work").unwrap();
+        assert_eq!(work["resetsAt"], 500);
+        // Across accounts, the earliest recovery wins.
+        assert_eq!(
+            agent_quota_verdict(&multi, "codex"),
+            QuotaVerdict::Exhausted {
+                resets_at: Some(250)
+            }
+        );
+    }
+
+    #[test]
+    fn model_specific_exhaustion_is_visible_without_exhausting_agent() {
+        let claude = project_dispatch_quotas(
+            &json!({"snapshots": [{
+                "provider": "claude",
+                "accountId": "default",
+                "status": "ok",
+                "updatedAt": 10,
+                "windows": [
+                    {"label": "5 Hour", "usedPercent": 20.0, "resetsAt": 120},
+                    {"label": "Weekly", "usedPercent": 30.0, "resetsAt": 900}
+                ],
+                "buckets": [
+                    {"name": "Fable Weekly", "usedPercent": 100.0, "resetsAt": 900}
+                ]
+            }]}),
+            &["claude".to_string()],
+            QuotaReading::Current { from_cache: false },
+            &QuotaPaceHistory::default(),
+        );
+        assert_eq!(
+            agent_quota_verdict(&claude, "claude"),
+            QuotaVerdict::Available {
+                lowest_remaining_percent: Some(70.0)
+            }
+        );
+        let claude_row = claude["agents"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|r| r["agent"] == "claude")
+            .unwrap();
+        assert_eq!(claude_row["periods"][2]["label"], "Fable Weekly");
+        assert_eq!(claude_row["periods"][2]["scope"], "model");
+        assert_eq!(claude_row["periods"][2]["exhausted"], true);
+
+        let agy_partial = project_dispatch_quotas(
+            &json!({"snapshots": [{
+                "provider": "agy",
+                "accountId": "default",
+                "status": "ok",
+                "updatedAt": 10,
+                "buckets": [
+                    {"name": "Gemini Models - 5 Hour", "usedPercent": 100.0},
+                    {"name": "Claude And GPT Models - 5 Hour", "usedPercent": 20.0}
+                ]
+            }]}),
+            &["agy".to_string()],
+            QuotaReading::Current { from_cache: false },
+            &QuotaPaceHistory::default(),
+        );
+        assert_eq!(
+            agent_quota_verdict(&agy_partial, "agy"),
+            QuotaVerdict::Available {
+                lowest_remaining_percent: Some(80.0)
+            }
+        );
+        let agy_row = agy_partial["agents"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|r| r["agent"] == "agy")
+            .unwrap();
+        assert_eq!(agy_row["periods"][0]["scope"], "model");
+        assert_eq!(agy_row["periods"][0]["exhausted"], true);
+
+        let agy_all_model_full = project_dispatch_quotas(
+            &json!({"snapshots": [{
+                "provider": "agy",
+                "accountId": "default",
+                "status": "ok",
+                "updatedAt": 10,
+                "buckets": [
+                    {"name": "Gemini Models - 5 Hour", "usedPercent": 100.0},
+                    {"name": "Claude And GPT Models - 5 Hour", "usedPercent": 100.0}
+                ]
+            }]}),
+            &["agy".to_string()],
+            QuotaReading::Current { from_cache: false },
+            &QuotaPaceHistory::default(),
+        );
+        assert_eq!(
+            agent_quota_verdict(&agy_all_model_full, "agy"),
+            QuotaVerdict::Unknown {
+                reason: MODEL_ONLY_EXHAUSTED.to_string()
+            }
+        );
+
+        let cursor = project_dispatch_quotas(
+            &json!({"snapshots": [{
+                "provider": "cursor",
+                "accountId": "default",
+                "status": "ok",
+                "updatedAt": 10,
+                "windows": [
+                    {"label": "Included", "usedPercent": 50.0, "resetsAt": 900},
+                    {"label": "Auto", "usedPercent": 100.0, "resetsAt": 900},
+                    {"label": "API", "usedPercent": 20.0, "resetsAt": 900}
+                ]
+            }]}),
+            &["cursor".to_string()],
+            QuotaReading::Current { from_cache: false },
+            &QuotaPaceHistory::default(),
+        );
+        assert_eq!(
+            agent_quota_verdict(&cursor, "cursor"),
+            QuotaVerdict::Available {
+                lowest_remaining_percent: Some(50.0)
+            }
+        );
+        let cursor_row = cursor["agents"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|r| r["agent"] == "cursor")
+            .unwrap();
+        assert_eq!(cursor_row["periods"][1]["scope"], "model");
+        assert_eq!(cursor_row["periods"][1]["exhausted"], true);
+    }
+
+    #[test]
+    fn extra_usage_zero_does_not_exhaust_and_balance_after_exhaustion_is_unknown() {
+        let extra_zero_plan_ok = project_dispatch_quotas(
+            &json!({"snapshots": [{
+                "provider": "claude",
+                "accountId": "default",
+                "status": "ok",
+                "updatedAt": 5,
+                "windows": [{"label": "5 Hour", "usedPercent": 20.0, "resetsAt": 90}],
+                "amounts": [{"label": "Extra Usage", "remainingAmount": 0.0, "limitAmount": 20.0, "resetsAt": 90}]
+            }]}),
+            &["claude".to_string()],
+            QuotaReading::Current { from_cache: false },
+            &QuotaPaceHistory::default(),
+        );
+        assert_eq!(
+            agent_quota_verdict(&extra_zero_plan_ok, "claude"),
+            QuotaVerdict::Available {
+                lowest_remaining_percent: Some(80.0)
+            }
+        );
+
+        let extra_zero_plan_full = project_dispatch_quotas(
+            &json!({"snapshots": [{
+                "provider": "claude",
+                "accountId": "default",
+                "status": "ok",
+                "updatedAt": 5,
+                "windows": [{"label": "5 Hour", "usedPercent": 100.0, "resetsAt": 90}],
+                "amounts": [{"label": "Extra Usage", "remainingAmount": 0.0, "limitAmount": 20.0, "resetsAt": 90}]
+            }]}),
+            &["claude".to_string()],
+            QuotaReading::Current { from_cache: false },
+            &QuotaPaceHistory::default(),
+        );
+        assert_eq!(
+            agent_quota_verdict(&extra_zero_plan_full, "claude"),
+            QuotaVerdict::Exhausted {
                 resets_at: Some(90)
+            }
+        );
+
+        let extra_remains_plan_full = project_dispatch_quotas(
+            &json!({"snapshots": [{
+                "provider": "claude",
+                "accountId": "default",
+                "status": "ok",
+                "updatedAt": 5,
+                "windows": [{"label": "5 Hour", "usedPercent": 100.0, "resetsAt": 90}],
+                "amounts": [{"label": "Extra Usage", "remainingAmount": 5.0, "limitAmount": 20.0, "resetsAt": 90}]
+            }]}),
+            &["claude".to_string()],
+            QuotaReading::Current { from_cache: false },
+            &QuotaPaceHistory::default(),
+        );
+        assert_eq!(
+            agent_quota_verdict(&extra_remains_plan_full, "claude"),
+            QuotaVerdict::Unknown {
+                reason: EXTRA_REMAINS.to_string()
+            }
+        );
+
+        let extra_unknown_plan_full = project_dispatch_quotas(
+            &json!({"snapshots": [{
+                "provider": "claude",
+                "accountId": "default",
+                "status": "ok",
+                "updatedAt": 5,
+                "windows": [{"label": "5 Hour", "usedPercent": 100.0, "resetsAt": 90}],
+                "amounts": [{"label": "Extra Usage", "spentAmount": 5.0, "resetsAt": 90}]
+            }]}),
+            &["claude".to_string()],
+            QuotaReading::Current { from_cache: false },
+            &QuotaPaceHistory::default(),
+        );
+        assert_eq!(
+            agent_quota_verdict(&extra_unknown_plan_full, "claude"),
+            QuotaVerdict::Unknown {
+                reason: EXTRA_UNKNOWN.to_string()
+            }
+        );
+
+        let extra_only = project_dispatch_quotas(
+            &json!({"snapshots": [{
+                "provider": "claude",
+                "accountId": "default",
+                "status": "ok",
+                "updatedAt": 5,
+                "amounts": [{"label": "Extra Usage", "remainingAmount": 0.0, "resetsAt": 90}]
+            }]}),
+            &["claude".to_string()],
+            QuotaReading::Current { from_cache: false },
+            &QuotaPaceHistory::default(),
+        );
+        assert_eq!(
+            agent_quota_verdict(&extra_only, "claude"),
+            QuotaVerdict::Unknown {
+                reason: EXTRA_ONLY.to_string()
+            }
+        );
+
+        let codex_credits = project_dispatch_quotas(
+            &json!({"snapshots": [{
+                "provider": "codex",
+                "accountId": "default",
+                "status": "ok",
+                "updatedAt": 5,
+                "windows": [{"label": "5 Hour", "usedPercent": 100.0, "resetsAt": 90}],
+                "amounts": [{"label": "Credits balance", "remainingAmount": 12.5}]
+            }]}),
+            &["codex".to_string()],
+            QuotaReading::Current { from_cache: false },
+            &QuotaPaceHistory::default(),
+        );
+        assert_eq!(
+            agent_quota_verdict(&codex_credits, "codex"),
+            QuotaVerdict::Unknown {
+                reason: EXTRA_REMAINS.to_string()
             }
         );
     }

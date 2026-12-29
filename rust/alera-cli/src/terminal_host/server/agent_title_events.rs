@@ -52,6 +52,29 @@ fn hook_name(event: &AgentHookEvent) -> String {
         .to_ascii_lowercase()
 }
 
+fn child_conversation(event: &AgentHookEvent) -> bool {
+    let payload = &event.payload;
+    let named = |key: &str| payload[key].as_str().is_some_and(|id| !id.trim().is_empty());
+    if [
+        "parent_session_id", "parentSessionId", "parentSessionID", "parentThreadId",
+        "parent_thread_id", "parentConversationId", "parent_conversation_id",
+        "parent_agent_id", "parentAgentId",
+    ].into_iter().any(named)
+        || payload["is_subagent"] == true || payload["isSubagent"] == true
+        || matches!(payload["source"].as_str(), Some("subagent" | "sub_agent"))
+    {
+        return true;
+    }
+    // Claude tool and permission events may name work beside the main
+    // conversation. Keep those, but never let a child start or end the tab.
+    let lifecycle = super::agent_title_state::hook_starts_conversation(event)
+        || starts_prompt(event)
+        || crate::agent_status::hook_event_closes_session(event)
+        || hook_name(event) == "stop";
+    lifecycle && matches!(event.agent_type.as_str(), "grok" | "claude" | "codex")
+        && ["agent_id", "agentId", "subagent_id", "subagentId"].into_iter().any(named)
+}
+
 fn starts_prompt(event: &AgentHookEvent) -> bool {
     matches!(
         hook_name(event).as_str(),
@@ -145,16 +168,7 @@ impl ServerActor {
         // subagent: the turn hooks are installed for the main agent alone.
         let may_be_child = event.agent_type != "vibe"
             || matches!(hook_name(event).as_str(), "pretool" | "posttool");
-        if may_be_child && ["parent_session_id", "parentSessionId", "parentThreadId"]
-            .iter()
-            .any(|key| {
-                event
-                    .payload
-                    .get(key)
-                    .and_then(Value::as_str)
-                    .is_some_and(|id| !id.is_empty())
-            })
-        {
+        if may_be_child && child_conversation(event) {
             return HookContextBinding::Ignore;
         }
         if crate::agent_status::hook_event_closes_session(event) {

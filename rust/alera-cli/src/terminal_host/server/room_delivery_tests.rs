@@ -741,6 +741,27 @@ async fn an_agent_that_takes_nothing_while_it_works_says_so() {
 }
 
 #[tokio::test]
+async fn a_room_message_to_a_bot_busy_with_its_own_turn_waits_with_a_reason() {
+    let mut fixture = room().await;
+    let direct = json!({
+        "managementSessionId": fixture.chat,
+        "generation": fixture.generation,
+        "text": "Direct turn",
+    });
+    call(&mut fixture, "prompt", direct).await.unwrap();
+    let bot = json!({"target":{"kind":"bot","id":fixture.bot}});
+    let waiting = post(&mut fixture, "From the room", bot).await.unwrap();
+    assert_eq!(state(&fixture, &waiting).await, Some(RoomDelivery::Queued));
+    let page = call(&mut fixture, "roomMessages", json!({})).await.unwrap();
+    let why = page["messages"][0]["problem"].as_str().unwrap();
+    assert!(why.starts_with("This Agent takes no message while it works"), "{why}");
+    answer(&mut fixture, 1, None, "Done direct.").await;
+    fixture.actor.handle_room_tick(Utc::now()).await;
+    assert_eq!(state(&fixture, &waiting).await, Some(RoomDelivery::Answering));
+    assert_eq!(prompts(&fixture).len(), 2);
+}
+
+#[tokio::test]
 async fn a_chat_of_a_bot_takes_what_the_user_writes_while_it_works() {
     let mut fixture = room().await;
     let bot = json!({"target":{"kind":"bot","id":fixture.bot}});

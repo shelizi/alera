@@ -4,6 +4,8 @@ import 'dart:io';
 
 import 'package:alera/src/core/build_flavor.dart';
 
+import '../testing/changed_tests.dart';
+
 part 'alera_debug_context.dart';
 part 'alera_debug_processes.dart';
 part 'alera_debug_options.dart';
@@ -28,11 +30,12 @@ Future<void> main(List<String> arguments) async {
     return;
   }
   final context = _DebugContext(options);
-  if (const <String>{
+  if (<String>{
     'cli-build',
     'cli-help',
     'runtime-dev-build',
     'rust-test',
+    if (!options.listOnly) 'test-changed',
     'host-debug',
     'app-debug',
     'app-profile',
@@ -51,6 +54,7 @@ Future<void> main(List<String> arguments) async {
     'cli-help' => await context.cliHelp(),
     'runtime-dev-build' => await context.buildRuntimeDev(),
     'rust-test' => await context.testRust(),
+    'test-changed' => await context.testChanged(),
     'host-debug' => await context.hostDebugForeground(),
     'app-debug' => await context.appDebug(),
     'app-profile' => await context.appProfile(),
@@ -85,6 +89,7 @@ Commands:
   app-debug-runtime-dev     Run Alera Dev against the dev runtime bundle.
   debug-processes           List likely Alera UI and host processes.
   host-stop                 Stop the current runtime host from host.json.
+  test-changed              Run the tests that belong to the changes since main.
 
 Make-only targets:
   rust-test                 Format, lint, and test the Rust workspace.

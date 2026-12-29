@@ -63,7 +63,7 @@ impl QuotaPaceHistory {
                 .get("accountId")
                 .and_then(Value::as_str)
                 .and_then(public_account);
-            for period in periods_of(snapshot) {
+            for period in periods_of(agent, snapshot) {
                 let used_percent = finite(period.get("usedPercent"));
                 let remaining_amount = finite(period.get("remainingAmount"));
                 if used_percent.is_none() && remaining_amount.is_none() {
@@ -179,32 +179,43 @@ fn attach_pace(
     let Some(periods) = row.get_mut("periods").and_then(Value::as_array_mut) else {
         return;
     };
+    let has_blocking = periods
+        .iter()
+        .any(|period| PeriodScope::from_value(period.get("scope")) == PeriodScope::Blocking);
     let mut soonest: Option<(i64, i64, String, String)> = None;
     let mut has_insufficient = false;
-    let mut any = false;
+    let mut any_summary_period = false;
     for period in periods.iter_mut() {
         let label = period
             .get("label")
             .and_then(Value::as_str)
             .unwrap_or("Quota")
             .to_string();
+        let scope = PeriodScope::from_value(period.get("scope"));
         let pace = pace_for_period(agent, account, &label, fetched_at, period, history);
-        if let (Some(at), Some(remaining_ms), Some(limited_by)) = (
-            pace.get("runsOutAt").and_then(Value::as_i64),
-            pace.get("estimatedRemainingMs").and_then(Value::as_i64),
-            pace.get("limitedBy").and_then(Value::as_str),
-        ) {
-            let replace = soonest
-                .as_ref()
-                .is_none_or(|(kept_at, _, _, _)| at < *kept_at);
-            if replace {
-                soonest = Some((at, remaining_ms, label, limited_by.to_string()));
+        let include_in_summary = match scope {
+            PeriodScope::Blocking => true,
+            PeriodScope::Model => !has_blocking,
+            PeriodScope::Extra => false,
+        };
+        if include_in_summary {
+            any_summary_period = true;
+            if let (Some(at), Some(remaining_ms), Some(limited_by)) = (
+                pace.get("runsOutAt").and_then(Value::as_i64),
+                pace.get("estimatedRemainingMs").and_then(Value::as_i64),
+                pace.get("limitedBy").and_then(Value::as_str),
+            ) {
+                let replace = soonest
+                    .as_ref()
+                    .is_none_or(|(kept_at, _, _, _)| at < *kept_at);
+                if replace {
+                    soonest = Some((at, remaining_ms, label, limited_by.to_string()));
+                }
+            } else {
+                has_insufficient = true;
             }
-        } else {
-            has_insufficient = true;
         }
         period["pace"] = pace;
-        any = true;
     }
     if let Some((at, remaining_ms, label, limited_by)) = soonest {
         row["soonestRunsOutAt"] = json!(at);
@@ -215,7 +226,7 @@ fn attach_pace(
         if has_insufficient {
             row["hasInsufficientPeriods"] = json!(true);
         }
-    } else if any {
+    } else if any_summary_period {
         row["pace"] = json!("insufficient");
         row["paceReason"] = json!(INSUFFICIENT_PACE);
     }
@@ -540,11 +551,11 @@ mod quota_pace_tests {
             .iter()
             .find(|row| row["agent"] == "codex")
             .unwrap();
-        assert_eq!(row["soonestPeriod"], "Credits");
-        assert_eq!(row["estimatedRemainingMs"], 4 * hour);
-        assert_eq!(row["hasInsufficientPeriods"], true);
+        assert_eq!(row["pace"], "insufficient");
+        assert!(row.get("soonestRunsOutAt").is_none());
         assert_eq!(row["periods"][0]["pace"]["status"], "insufficient");
         assert_eq!(row["periods"][1]["pace"]["status"], "estimated");
+        assert_eq!(row["periods"][1]["pace"]["estimatedRemainingMs"], 4 * hour);
 
         let exhausted = project_dispatch_quotas(
             &snapshot_with_windows(

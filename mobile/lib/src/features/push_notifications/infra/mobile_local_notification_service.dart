@@ -14,6 +14,12 @@ abstract interface class MobileLocalNotificationService {
   });
 
   Future<void> show(PushMessage message);
+
+  /// A screen that continues a running program may have been opened by a
+  /// notification, which only the screen knows.
+  Future<void> checkLaunch({
+    required PushNotificationSelectionHandler onSelected,
+  });
 }
 
 class FlutterMobileLocalNotificationService({
@@ -38,14 +44,19 @@ class FlutterMobileLocalNotificationService({
 
   final FlutterLocalNotificationsPlugin _plugin;
   bool _initialized = false;
+  Future<void>? _initializing;
 
   @override
   Future<void> initialize({
     required PushNotificationSelectionHandler onSelected,
-  }) async {
-    if (_initialized) {
-      return;
-    }
+  }) =>
+      _initializing ??= _initialize(onSelected)
+          .onError((Object error, StackTrace stackTrace) {
+            _initializing = null;
+            Error.throwWithStackTrace(error, stackTrace);
+          });
+
+  Future<void> _initialize(PushNotificationSelectionHandler onSelected) async {
     await _plugin.initialize(
       settings: const InitializationSettings(
         android: AndroidInitializationSettings('@mipmap/ic_launcher'),
@@ -63,13 +74,7 @@ class FlutterMobileLocalNotificationService({
         _selectPayload(payload, onSelected);
       },
     );
-    final launch = await _plugin.getNotificationAppLaunchDetails();
-    final launchPayload = launch?.notificationResponse?.payload;
-    if (launch?.didNotificationLaunchApp == true &&
-        launchPayload != null &&
-        launchPayload.isNotEmpty) {
-      _selectPayload(launchPayload, onSelected);
-    }
+    await checkLaunch(onSelected: onSelected);
     final android = _plugin
         .resolvePlatformSpecificImplementation<
           AndroidFlutterLocalNotificationsPlugin
@@ -77,6 +82,19 @@ class FlutterMobileLocalNotificationService({
     await android?.createNotificationChannel(attentionChannel);
     await android?.createNotificationChannel(activityChannel);
     _initialized = true;
+  }
+
+  @override
+  Future<void> checkLaunch({
+    required PushNotificationSelectionHandler onSelected,
+  }) async {
+    final launch = await _plugin.getNotificationAppLaunchDetails();
+    final payload = launch?.notificationResponse?.payload;
+    if (launch?.didNotificationLaunchApp == true &&
+        payload != null &&
+        payload.isNotEmpty) {
+      _selectPayload(payload, onSelected);
+    }
   }
 
   void _selectPayload(
@@ -143,4 +161,9 @@ class const DisabledMobileLocalNotificationService()
 
   @override
   Future<void> show(PushMessage message) async {}
+
+  @override
+  Future<void> checkLaunch({
+    required PushNotificationSelectionHandler onSelected,
+  }) async {}
 }

@@ -40,6 +40,7 @@ final class RelayRuntimeGateway {
       if (keepsOnlyNewest) {
         // The real relay does this for two connections of one phone.
         for (final older in gateway._sockets) {
+          if (older.closeCode == null) gateway.closeCodes.add(4001);
           unawaited(older.close(4001));
         }
       }
@@ -71,6 +72,9 @@ final class RelayRuntimeGateway {
   final List<String> runtimeCapabilities;
   final Map<String, Object?>? Function(String, Map<String, Object?>)? onRequest;
   int ignoredStatusRequests = 0;
+
+  /// Of the connections this relay ended for a newer one.
+  final List<int> closeCodes = <int>[];
   final List<Map<String, Object?>> hellos = <Map<String, Object?>>[];
   final List<String> renewalOrder = <String>[];
   final Completer<void> runtimeRenewalStarted = Completer<void>();

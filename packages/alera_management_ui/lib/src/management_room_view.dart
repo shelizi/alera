@@ -35,6 +35,8 @@ import 'management_room_pins.dart';
 import 'management_room_place.dart';
 import 'management_room_relations.dart';
 import 'management_room_search.dart';
+import 'management_room_question.dart';
+import 'management_room_waiting.dart';
 import 'management_room_work.dart';
 import 'management_room_working.dart';
 import 'management_rooms_controller.dart';
@@ -921,20 +923,23 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
               message.text.trim().split('\n').first,
             ),
     };
+    // Named by the Host among those that wait.
+    final asking = {for (final bot in _rooms.waiting) bot.botId};
     return [
       for (final MapEntry(key: id, value: (name, title)) in bots.entries)
-        ManagementRoomWork.bot(
-          name: name,
-          title: title,
-          asks: lead?.id == id ? lead?.approval?.title : null,
-          cache: lead?.id == id ? lead?.cache : null,
-          actions: (
-            stop: _stopOf(id),
-            close: null,
-            reopen: null,
-            open: _chatOf(id),
+        if (!asking.contains(id))
+          ManagementRoomWork.bot(
+            name: name,
+            title: title,
+            asks: lead?.id == id ? lead?.approval?.title : null,
+            cache: lead?.id == id ? lead?.cache : null,
+            actions: (
+              stop: _stopOf(id),
+              close: null,
+              reopen: null,
+              open: _chatOf(id),
+            ),
           ),
-        ),
       for (final worker in _rooms.workers)
         if (worker.activity == ManagementWorkerActivity.working ||
             worker.activity == ManagementWorkerActivity.waiting ||
@@ -942,6 +947,56 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
           _work(worker),
     ];
   }
+
+  Future<bool> _answer(
+    ManagementRoomMessage message,
+    List<List<int>> choices,
+    List<String?> own,
+  ) async {
+    final sent = await _rooms.answer(message, choices, own);
+    if (sent) widget.memory.forgetRoomChoices(message.id);
+    return sent;
+  }
+
+  /// What Bots and Agents asked. The card in the list has the same choices as
+  /// the one in the chat.
+  List<ManagementRoomWaitingQuestion> _questions() => [
+    for (final message in _rooms.questions)
+      (
+        message: message,
+        place: _place(
+          message.projectId,
+          _rooms.worker(message.assignmentId)?.workspaceName ?? '',
+        ),
+        open: () => unawaited(_goTo(message.id)),
+        card: widget.canControl
+            ? (context) => ManagementRoomQuestionCard(
+                key: ValueKey('management-waiting-card-${message.id}'),
+                asked: message.question!,
+                choices: widget.memory.roomChoices(
+                  message.id,
+                  message.question!.items.length,
+                ),
+                ownAnswers: _rooms.offers('ownAnswers'),
+                touch: widget.touch,
+                onAnswer: (choices, own) => _answer(message, choices, own),
+                onDismiss: _rooms.canDismiss(message)
+                    ? (text) => _rooms.dismiss(message, text)
+                    : null,
+              )
+            : null,
+      ),
+  ];
+
+  List<ManagementRoomWaitingApproval> _approvals() => [
+    for (final bot in _rooms.waiting)
+      (
+        bot: bot,
+        open: widget.onOpenChat == null
+            ? null
+            : () => widget.onOpenChat!(bot.chatId),
+      ),
+  ];
 
   /// Finished work that somebody still checks. Each leads to its card.
   List<ManagementRoomReport> _reports() => [
@@ -1197,12 +1252,9 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
           ? () => unawaited(_rooms.stop(worker!))
           : null,
       showProject: () => _rooms.open(message.projectId),
-      answer: control
-          ? (choices, own) async {
-              final sent = await _rooms.answer(message, choices, own);
-              if (sent) widget.memory.forgetRoomChoices(message.id);
-              return sent;
-            }
+      answer: control ? (choices, own) => _answer(message, choices, own) : null,
+      dismiss: control && _rooms.canDismiss(message)
+          ? (text) => _rooms.dismiss(message, text)
           : null,
       showQuoted: switch (message.replyTo) {
         final id? when _rooms.message(id) != null || _rooms.showsRelations =>
@@ -1223,6 +1275,8 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
     final messages = _rooms.messages;
     final busy = _busy(messages);
     final reports = _reports();
+    final questions = _questions();
+    final approvals = _approvals();
     final panel = switch (_covered) {
       _Panel.board => ManagementRoomBoard(
         rooms: _rooms,
@@ -1297,8 +1351,13 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
             ],
           ),
         ),
-        if (busy.isNotEmpty || reports.isNotEmpty)
+        if (busy.isNotEmpty ||
+            reports.isNotEmpty ||
+            questions.isNotEmpty ||
+            approvals.isNotEmpty)
           ManagementRoomWorking(
+            questions: questions,
+            approvals: approvals,
             busy: busy,
             reports: reports,
             askLead: widget.canControl

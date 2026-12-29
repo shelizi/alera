@@ -240,6 +240,7 @@ class MobileRuntimeClient._(
   Stream<(Object, StackTrace?)> get connectionFailures =>
       _connectionFailures.stream;
   int get debugPendingRequestCount => _pending.length;
+  bool get hasPendingRequests => _pending.isNotEmpty;
 
   @override
   bool get isConnectionUsable => !_disposed && _closedError == null;

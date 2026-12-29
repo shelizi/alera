@@ -49,6 +49,8 @@ mod chat_reader;
 pub(super) mod chat_review_smoke;
 #[cfg(all(feature = "workbench-graph-smoke", debug_assertions))]
 pub(super) mod file_links_smoke;
+#[cfg(all(feature = "workbench-graph-smoke", debug_assertions))]
+pub(super) mod chat_waiting_smoke;
 mod chat_find;
 #[cfg(all(test, windows, feature = "kit-interaction-smoke"))]
 mod chat_host_smoke;
@@ -92,6 +94,7 @@ mod rooms_agents;
 mod rooms_approval;
 mod rooms_board;
 mod rooms_changes;
+mod rooms_confirm;
 mod rooms_checks;
 mod rooms_drops;
 mod rooms_entry;
@@ -133,6 +136,7 @@ mod rooms_relations;
 mod rooms_terminal;
 mod rooms_undo;
 mod rooms_view;
+mod rooms_waiting;
 mod rooms_work;
 mod rooms_working;
 #[cfg(all(test, windows, feature = "kit-interaction-smoke"))]

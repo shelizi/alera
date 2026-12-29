@@ -13,6 +13,9 @@ const managementLeadInstructions =
 /// The Host counts UTF-16 units and refuses more.
 const _maxInstructions = 500;
 
+/// What the Host accepts. 0 is no limit.
+const managementWorkerLimits = [2, 4, 6, 8, 0];
+
 ManagementLeadDefaults managementLeadDefaults(BuildContext context) => (
   name: managementText(context, 'Lead'),
   instructions: managementText(context, managementLeadInstructions),
@@ -51,6 +54,8 @@ class _ManagementLeadSettingsState extends State<ManagementLeadSettings> {
     text: _original?.instructions,
   );
   late bool _asksFirst = _original?.asksFirst ?? false;
+  late final int? _knownLimit = widget.rooms.workerLimit;
+  late int? _limit = _knownLimit;
 
   bool _saving = false;
   bool _failed = false;
@@ -74,6 +79,7 @@ class _ManagementLeadSettingsState extends State<ManagementLeadSettings> {
     final saved = await widget.rooms.saveLead(
       instructions: _instructions.text.trim(),
       asksFirst: _asksFirst,
+      workerLimit: _limit == _knownLimit ? null : _limit,
     );
     if (!mounted) return;
     if (saved) return _close();
@@ -147,6 +153,30 @@ class _ManagementLeadSettingsState extends State<ManagementLeadSettings> {
                   ? null
                   : (value) => setState(() => _asksFirst = value),
             ),
+            if (_knownLimit != null)
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                title: const ManagementText('Workers at the Same Time'),
+                subtitle: const ManagementText(
+                  'How many Agents the lead may have at work at once, counting only those it started. The same limit counts for each other Bot. When memory is low, it asks you before it starts another one.',
+                ),
+                trailing: DropdownButton<int>(
+                  key: const Key('management-worker-limit'),
+                  value: _limit,
+                  items: [
+                    for (final limit in managementWorkerLimits)
+                      DropdownMenuItem(
+                        value: limit,
+                        child: limit == 0
+                            ? const ManagementText('No Limit')
+                            : Text('$limit'),
+                      ),
+                  ],
+                  onChanged: _saving
+                      ? null
+                      : (value) => setState(() => _limit = value),
+                ),
+              ),
             if (widget.rooms.wakesADay != null || widget.rooms.keepWarm != null)
               Align(
                 alignment: AlignmentDirectional.centerStart,

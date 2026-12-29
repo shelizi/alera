@@ -83,7 +83,7 @@ impl RuntimeStore {
         if ids.is_empty() {
             return Ok(HashMap::new());
         }
-        sqlx::query("SELECT messageId,questions,answers,own,closedAt FROM roomQuestions WHERE messageId IN (SELECT value FROM json_each(?))")
+        sqlx::query("SELECT messageId,questions,answers,own,confirm,ended,closedAt FROM roomQuestions WHERE messageId IN (SELECT value FROM json_each(?))")
             .bind(list(ids)?).fetch_all(self.pool()).await?.iter()
             .map(|row| Ok((row.try_get("messageId")?, questions(row)?)))
             .collect()
@@ -118,9 +118,9 @@ impl RuntimeStore {
     }
 
     /// What a Bot asked in the group chat and nobody answered yet, the newest
-    /// first.
-    pub async fn open_room_questions(&self, bot: &str, limit: i64) -> Result<Vec<RoomMessage>> {
-        sqlx::query("SELECT m.* FROM roomMessages m JOIN roomQuestions q ON q.messageId=m.id WHERE q.closedAt IS NULL AND m.author='bot' AND m.authorId=? ORDER BY m.sequence DESC LIMIT ?")
+    /// first. Without a Bot, those of all.
+    pub async fn open_room_questions(&self, bot: Option<&str>, limit: i64) -> Result<Vec<RoomMessage>> {
+        sqlx::query("SELECT m.* FROM roomMessages m JOIN roomQuestions q ON q.messageId=m.id WHERE q.closedAt IS NULL AND m.author='bot' AND m.authorId=COALESCE(?,m.authorId) ORDER BY m.sequence DESC LIMIT ?")
             .bind(bot)
             .bind(limit)
             .fetch_all(self.pool())

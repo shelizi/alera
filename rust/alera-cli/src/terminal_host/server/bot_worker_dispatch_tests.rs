@@ -116,10 +116,17 @@ impl Fixture {
         }
     }
 
-    async fn propose(&mut self) -> Result<Value, String> {
-        let request = json!({"generation":self.generation,"capability":self.token,
+    pub(super) async fn propose(&mut self) -> Result<Value, String> {
+        self.propose_with(json!({})).await
+    }
+
+    pub(super) async fn propose_with(&mut self, more: Value) -> Result<Value, String> {
+        let mut request = json!({"generation":self.generation,"capability":self.token,
             "tool":"alera.propose_worker","arguments":{"workspaceId":"workspace",
             "profileId":"worker","title":"Fix CI","text":"Fix the failing build"}});
+        for (key, value) in more.as_object().unwrap() {
+            request["arguments"][key] = value.clone();
+        }
         self.actor
             .handle_management_mcp_request(2, "managementMcp.call", &request)
             .await

@@ -3,6 +3,7 @@
 use super::{
     bot_assignment_models::{BotAssignment, BotAssignmentState},
     store::{format_timestamp, parse_timestamp},
+    unaccepted_work_store::TURN_MASK,
     RuntimeStore,
 };
 use anyhow::{bail, Result};
@@ -54,8 +55,13 @@ pub enum BotWakeCause {
     Answered,
     /// Its report waits for long and nobody said why.
     Unaccepted,
+    /// It has been working continuously for long without ending the turn.
+    LongRunning,
     /// The user asks to check its report, see `lead_check_store`.
     CheckRequested,
+    /// A queued message for the worker could not be delivered (or its outcome
+    /// became unknown when the Terminal closed or Agent ended).
+    Undelivered,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -204,6 +210,25 @@ pub(super) async fn enqueue_answered(
     Ok(())
 }
 
+/// `message_id` is the Bot's room message that was not delivered.
+pub(super) async fn enqueue_undelivered(
+    connection: &mut SqliteConnection,
+    assignment: &BotAssignment,
+    message_id: &str,
+    now: DateTime<Utc>,
+) -> Result<()> {
+    let sequence = enqueue_next(connection, assignment, BotWakeCause::Undelivered, now).await?;
+    sqlx::query(
+        "UPDATE botWakes SET messageId=? WHERE assignmentId=? AND cause='undelivered' AND turnSequence=?",
+    )
+    .bind(message_id)
+    .bind(&assignment.id)
+    .bind(sequence)
+    .execute(connection)
+    .await?;
+    Ok(())
+}
+
 impl BotWake {
     /// Whether the notice still says something new about the work. A worker
     /// that went on, or was already accepted, needs no message.
@@ -212,8 +237,9 @@ impl BotWake {
             // Whether it still holds is only seen in the live Terminals.
             return assignment.state == BotAssignmentState::Running;
         }
-        // An answer stays one, whatever became of the work since.
-        if self.cause == BotWakeCause::Answered {
+        // An answer or undelivered notice stays relevant, whatever became of
+        // the work since.
+        if matches!(self.cause, BotWakeCause::Answered | BotWakeCause::Undelivered) {
             return true;
         }
         if self.cause == BotWakeCause::Interrupted {
@@ -224,7 +250,12 @@ impl BotWake {
             BotWakeCause::Unaccepted | BotWakeCause::CheckRequested
         ) {
             return assignment.state == BotAssignmentState::Reported
-                && assignment.turn_sequence == self.turn_sequence;
+                && assignment.turn_sequence == self.turn_sequence & TURN_MASK;
+        }
+        if self.cause == BotWakeCause::LongRunning {
+            return assignment.state == BotAssignmentState::Running
+                && assignment.waiting_since.is_none()
+                && assignment.turn_sequence == self.turn_sequence & TURN_MASK;
         }
         BotWakeCause::after(assignment.state) == Some(self.cause)
             && assignment.turn_sequence == self.turn_sequence

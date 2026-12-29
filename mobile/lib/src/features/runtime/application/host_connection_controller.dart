@@ -8,6 +8,7 @@ import 'package:alera_mobile/src/features/runtime/domain/connection_attempt.dart
 
 import 'package:alera_mobile/src/app/lifecycle/app_lifecycle_controller.dart';
 import 'package:alera_mobile/src/app/lifecycle/network_path_changes.dart';
+import 'package:alera_mobile/src/features/background_notices/application/background_notice_providers.dart';
 import 'package:alera_mobile/src/features/runtime/application/host_connection_client_factory.dart';
 import 'package:alera_mobile/src/features/runtime/domain/host_reachability.dart';
 import 'package:alera_mobile/src/features/runtime/domain/runtime_restart_result.dart';
@@ -174,6 +175,25 @@ class HostConnectionController extends _$HostConnectionController {
     }
   }
 
+  /// Closes the connection while nobody sees the app, done once it is closed.
+  /// Returning to the foreground opens it again.
+  Future<void> releaseForBackground() async {
+    if (_disposed || _lifecycleState == AppLifecycleState.resumed) return;
+    _openingAttempt?.cancel();
+    final client = _client;
+    if (client != null) {
+      _cancelProbeTimer();
+      final closeSub = _closeSub;
+      _closeSub = null;
+      _client = null;
+      _terminalReplayCache?.invalidateSource(client, retire: true);
+      _holdSnapshotRetention(client);
+      _retireClient(client, closeSub);
+      state = const AsyncLoading<MobileRuntimeClient>();
+    }
+    await _retirement;
+  }
+
   Future<void> _recoverAfterRuntimeRestart() async {
     await _retirement;
     await Future.pause(_runtimeRestartReconnectDelay);
@@ -198,7 +218,11 @@ class HostConnectionController extends _$HostConnectionController {
       directTimeout: Duration(seconds: _retryWindow.struggling ? 8 : 3),
     );
     try {
-      return await attempt.run(() => factory.openWithin(attempt));
+      return await attempt.run(() async {
+        // The relay would close one of the two.
+        await ref.read(backgroundConnectionsProvider).yieldToPages(hostId);
+        return factory.openWithin(attempt);
+      });
     } finally {
       attempt.finish();
       if (identical(_openingAttempt, attempt)) _openingAttempt = null;

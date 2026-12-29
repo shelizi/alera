@@ -77,6 +77,8 @@ struct SavedState {
     words: String,
     tool: Option<String>,
     waiting: VecDeque<joining::Waiting>,
+    #[serde(default)]
+    held: VecDeque<joining::HeldPrompt>,
     turn_started: Option<u64>,
     pending: Vec<Permission>,
     tool_reviews: ToolReviewCache,
@@ -120,6 +122,7 @@ impl State {
             words,
             tool,
             waiting,
+            held,
             turn_started,
             suggests_until: _,
             error: _,
@@ -160,6 +163,7 @@ impl State {
             words: words.clone(),
             tool: tool.clone(),
             waiting: waiting.clone(),
+            held: held.clone(),
             turn_started: turn_started.map(|at| clock.moment(at)),
             pending: pending.clone(),
             tool_reviews: tool_reviews.clone(),
@@ -217,6 +221,7 @@ impl State {
         s.images = saved.images;
         s.waiting = saved.waiting;
         s.waiting.truncate(open.1);
+        s.held = saved.held;
         s.pending = saved.pending;
         s.pending.retain(|pending| asked.contains(&pending.id));
         // An answer that was not sent can be given again.
@@ -261,6 +266,7 @@ impl State {
             self.phase,
             Phase::Queued | Phase::Running | Phase::Cancelling
         ) || !self.pending.is_empty()
+            || !self.held.is_empty()
             || self.actions.has_active()
     }
 }

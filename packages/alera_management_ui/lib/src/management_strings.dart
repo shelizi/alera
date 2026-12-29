@@ -2657,4 +2657,64 @@ const managementStrings = <String, List<String>>{
     '还有更多同名文件未列出。',
     '一覧にないファイルがほかにもあります。',
   ],
+  'Waiting for You ({count})': [
+    '待你確認（{count}）',
+    '待你确认（{count}）',
+    '確認待ち（{count}）',
+  ],
+  '{count} Waiting for You': [
+    '{count} 件待你確認',
+    '{count} 件待你确认',
+    '確認待ち {count} 件',
+  ],
+  'Answer': ['回答', '回答', '回答'],
+  'Asks for Approval': ['等你核准', '等你核准', '承認待ち'],
+  'Proposes a Change': ['提出變更，等你核准', '提出更改，等你核准', '変更の提案（承認待ち）'],
+  'Affects: {text}': ['影響：{text}', '影响：{text}', '影響：{text}'],
+  'Agree': ['同意', '同意', '同意する'],
+  'Don\'t': ['不要', '不要', 'しない'],
+  'Type an Answer': ['自己輸入', '自己输入', '自分で入力'],
+  'Not Needed': ['不用處理', '无需处理', '対応不要'],
+  'Back': ['返回', '返回', '戻る'],
+  'Withdrawn: {reason}': ['已註銷：{reason}', '已撤销：{reason}', '取り下げ済み：{reason}'],
+  'Withdrawn by {name}: {reason}': [
+    '{name} 已註銷：{reason}',
+    '{name} 已撤销：{reason}',
+    '{name} が取り下げました：{reason}',
+  ],
+  'Marked as not needed': ['已標為不用處理', '已标为无需处理', '対応不要にしました'],
+  'Asked again in a newer message': ['已改用較新的問題', '已改用较新的问题', '新しい質問に置き換えられました'],
+  'Not needed. Go on without this decision, or end the work.': [
+    '不用處理。請不必等這個決定，繼續做或結束工作。',
+    '无需处理。请不必等这个决定，继续做或结束工作。',
+    '対応不要です。この決定を待たずに続けるか、作業を終えてください。',
+  ],
+  'The question could not be closed. It may be closed already.': [
+    '無法關閉這個問題，可能已經關閉了。',
+    '无法关闭这个问题，可能已经关闭了。',
+    '質問を閉じられませんでした。すでに閉じられている可能性があります。',
+  ],
+  'Remind the Lead of Reports After Minutes': [
+    '幾分鐘後提醒組長檢查回報',
+    '几分钟后提醒组长检查报告',
+    'リーダーに報告の確認を促すまでの分数',
+  ],
+  'When a report still waits for the lead to check, it is reminded, and again after the same time. A lead at work is left alone for 10 more minutes.':
+      [
+        '回報還在等組長檢查時就提醒，仍未處理會每隔同樣時間再提醒。組長正在忙時延後 10 分鐘。',
+        '报告还在等组长检查时就提醒，仍未处理会每隔同样时间再提醒。组长正在忙时延后 10 分钟。',
+        '報告がまだリーダーの確認待ちのとき知らせ、同じ間隔で繰り返します。リーダーが作業中のときは10分延ばします。',
+      ],
+  'Workers at the Same Time': [
+    '同時工作的 Agent 數量',
+    '同时工作的 Agent 数量',
+    '同時に作業する Agent の数',
+  ],
+  'No Limit': ['不限制', '不限制', '制限なし'],
+  'How many Agents the lead may have at work at once, counting only those it started. The same limit counts for each other Bot. When memory is low, it asks you before it starts another one.':
+      [
+        '組長最多可以讓幾個 Agent 同時工作，只計算它自己新開的。其他每個 Bot 也各自適用這個上限。記憶體不足時，它會先問你再開新的。',
+        '组长最多可以让几个 Agent 同时工作，只计算它自己新开的。其他每个 Bot 也各自适用这个上限。内存不足时，它会先问你再开新的。',
+        'リーダーが同時に作業させられる Agent の数です。自分で起動したものだけを数えます。ほかの各 Bot にも同じ上限が適用されます。メモリが少ないときは、新しく起動する前に確認します。',
+      ],
 };

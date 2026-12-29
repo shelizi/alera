@@ -4,6 +4,8 @@ use std::path::Path;
 use git2::{BranchType, ErrorCode, Repository, WorktreeAddOptions, WorktreePruneOptions};
 
 use crate::git_cli::git_in_dir;
+mod acceptance_check;
+mod acceptance_risk_scan;
 mod archive_operations;
 mod branch_extended_operations;
 mod branch_operations;
@@ -30,6 +32,11 @@ mod repository_metadata;
 mod review_base;
 mod tag_operations;
 mod work_snapshot;
+pub use acceptance_check::{
+    inspect_acceptance_git, AcceptanceCommit, AcceptanceConflict, AcceptanceFileChange,
+    AcceptanceGitCheck, MAX_CHECK_COMMITS, MAX_CHECK_CONFLICTS, MAX_CHECK_FILES,
+};
+pub use acceptance_risk_scan::{scan_acceptance_risks, AcceptanceRisk, RiskScanResult, ScannedFile, MAX_CHECK_RISKS};
 pub use archive_operations::{create_archive, GitArchiveFormat};
 pub use branch_extended_operations::{
     checkout_remote_branch, create_branch_at_commit, rename_branch,

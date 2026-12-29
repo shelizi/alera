@@ -321,4 +321,9 @@ class _FakeLocalNotifications implements MobileLocalNotificationService {
   Future<void> show(PushMessage message) async {
     messages.add(message);
   }
+
+  @override
+  Future<void> checkLaunch({
+    required PushNotificationSelectionHandler onSelected,
+  }) async {}
 }

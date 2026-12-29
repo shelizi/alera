@@ -96,18 +96,21 @@ impl ServerActor {
             .collect())
     }
 
-    /// The questions of a Bot that still wait for the user.
+    /// The questions of a Bot that still wait for the user, or of all Bots for
+    /// the lead.
     pub(super) async fn asked_by(&self, bot: &str) -> HostResult<Vec<Value>> {
+        let state = self.runtime_store.room_state().await.map_err(stored)?;
+        let leads = state.lead_bot_id.as_deref() == Some(bot);
         let asked = self
             .runtime_store
-            .open_room_questions(bot, MAX_QUESTIONS)
+            .open_room_questions((!leads).then_some(bot), MAX_QUESTIONS)
             .await
             .map_err(stored)?;
         Ok(asked
             .iter()
             .map(|message| {
                 json!({"link":message_link(&message.id),"question":start_of(&message.text, 300),
-                    "askedAt":message.created_at})
+                    "askedAt":message.created_at,"askedBy":message.author_name})
             })
             .collect())
     }

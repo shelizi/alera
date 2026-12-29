@@ -23,6 +23,7 @@ These settings are compared one by one: the name, the instructions, the picture 
 - The whole text is shown before it is uploaded, with the note that the server and its backups can read it. Possible keys, addresses with a password and paths of this computer are pointed at line by line. The user can change the text, keep it on this computer or upload it anyway. A text that was edited has to be checked again. The check finds what looks like a secret and cannot find every one.
 - An Agent that is not installed here is kept as the wish of the account, and the lead goes on with the one it has. The wish is used for the next new conversation once it can be. Choosing another Agent or model beside Send replaces it on this computer.
 - Automatic Turns A Day and Automatic Checks count on each computer alone, so two computers together use twice as much.
+- Workers at the Same Time depends on the memory of a computer. It is not shared, and each computer keeps its own.
 
 Nothing is applied in the middle of an answer: the Agent reads its instructions again with the next message. When another computer uploaded a version that was not reviewed here, the settings of the lead say so. The Host asks for it at most once an hour and only while the chat is shown.
 

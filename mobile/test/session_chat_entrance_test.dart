@@ -587,10 +587,12 @@ void main() {
       'route': 'groupChat',
       'workspaceId': 'workspace-1',
       'tabId': 'a',
+      'messageId': 'message-7',
     });
     // It is kept as JSON until the app is ready.
     final kept = PushNavigationIntent.fromData(intent.toJson());
     expect(kept.eventKind, PushEventKind.roomNotice);
+    expect(kept.messageId, 'message-7');
     unawaited(routePushIntent(appRef, kept));
     await settle(tester);
     expect(find.byType(WorkspaceTabsScreen), findsNothing);

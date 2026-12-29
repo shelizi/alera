@@ -2064,6 +2064,14 @@ impl Scenario {
             if self.waited > 100 { return Err(format!("file links step {} timed out", self.step)); }
             return Ok(self.step >= smoke::STEPS);
         }
+        if std::env::var("ALERA_GPUI_GRAPH_SMOKE_SUITE").as_deref() == Ok("chat-waiting") {
+            use crate::native_management_agent_ui::chat_waiting_smoke as smoke;
+            let done = smoke::advance(self.step, &fixture.root, entity, window, cx).map_err(|error| format!("chat waiting step {}: {error}", self.step))?;
+            self.waited += 1;
+            if done { self.step += 1; self.waited = 0; }
+            if self.waited > 100 { return Err(format!("chat waiting step {} timed out", self.step)); }
+            return Ok(self.step >= smoke::STEPS);
+        }
         if std::env::var("ALERA_GPUI_GRAPH_SMOKE_SUITE").as_deref() == Ok("dropped-files") {
             use crate::native_dropped_files_smoke as smoke;
             let done = smoke::advance(self.step, &fixture.root, entity, window, cx).map_err(|error| format!("dropped files step {}: {error}", self.step))?;

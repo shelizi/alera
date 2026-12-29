@@ -1,7 +1,8 @@
 //! A question with choices in the group chat.
 use super::rooms_close_question::{asks_to_close, close_question};
+use super::rooms_confirm::QuestionCard;
 use super::rooms_own_answer::{all_answered, fits, is_answered, NOT_WRITTEN};
-use super::{rooms_accept::main_button, *};
+use super::{rooms_waiting::spot, *};
 use alera_gpui_desktop::management_rooms::{RoomMessage, RoomQuestions};
 use std::collections::BTreeSet;
 
@@ -23,7 +24,7 @@ impl NativeManagementPanel {
         option: usize,
         cx: &mut Context<Self>,
     ) {
-        let asked = self.rooms.page_with(message).message(message);
+        let asked = self.asked_message(message);
         let Some(asked) = asked.and_then(|message| message.question.as_ref()) else {
             return;
         };
@@ -51,7 +52,7 @@ impl NativeManagementPanel {
     }
 
     pub(super) fn send_room_choices(&mut self, message: &str, cx: &mut Context<Self>) {
-        let asked = self.rooms.page_with(message).message(message);
+        let asked = self.asked_message(message);
         let Some(asked) = asked.and_then(|message| message.question.as_ref()) else {
             return;
         };
@@ -60,7 +61,28 @@ impl NativeManagementPanel {
         if !asked.open || !all_answered(&chosen, &own) {
             return;
         }
+        self.send_answer(message, chosen, own, cx);
+    }
+
+    /// Agrees to what is asked with 0, and refuses it with 1.
+    pub(super) fn decide_in_room(&mut self, message: &str, option: usize, cx: &mut Context<Self>) {
+        let asked = self.asked_message(message);
+        let asked = asked.and_then(|message| message.question.as_ref());
+        if asked.is_some_and(|asked| asked.open && asked.is_confirmation()) {
+            self.send_answer(message, vec![BTreeSet::from([option])], vec![None], cx);
+        }
+    }
+
+    fn send_answer(
+        &mut self,
+        message: &str,
+        chosen: Vec<BTreeSet<usize>>,
+        own: Vec<Option<String>>,
+        cx: &mut Context<Self>,
+    ) {
         let id = message.to_owned();
+        // The chat stays where it is when the list of what waits is used.
+        let listed = self.listed_card() == Some(message);
         let mut request =
             json!({"messageId":uuid::Uuid::new_v4().to_string(),"questionId":id,"choices":chosen});
         // An older Host refuses what it does not know.
@@ -73,11 +95,9 @@ impl NativeManagementPanel {
             NOT_ANSWERED,
             move |panel, sent, _| {
                 if sent.is_some() {
-                    panel.rooms.choices.remove(&id);
-                    panel.rooms.question_pages.remove(&id);
-                    panel.rooms.own_answers.retain(|(message, _), _| *message != id);
+                    panel.question_is_done(&id);
                     // Above the chat, everything below stays where it is.
-                    if panel.rooms.peek.is_none() {
+                    if panel.rooms.peek.is_none() && !listed {
                         panel.rooms.reader.follow(&panel.rooms.rows);
                     }
                 }
@@ -91,29 +111,6 @@ impl NativeManagementPanel {
         self.resize_entry(message);
         self.rooms.question_pages.insert(message.to_owned(), page);
         cx.notify();
-    }
-
-    fn question_button(
-        &self,
-        message: &RoomMessage,
-        next: Option<usize>,
-        ready: bool,
-        cx: &mut Context<Self>,
-    ) -> gpui::Div {
-        let id = message.id.clone();
-        let (key, label, glyph) = match next {
-            Some(_) => ("next", "Next", UiIcon::ArrowRight),
-            None => ("answer", "Send Answer", UiIcon::ArrowUp),
-        };
-        let key = gpui::SharedString::from(format!("room-{key}-{id}"));
-        let ready = ready && !self.rooms.busy;
-        let button = main_button(key, self.t(label), glyph, AGENT_WORKING, ready, cx);
-        div()
-            .flex()
-            .child(button.on_click(cx.listener(move |panel, _, _, cx| match next {
-                Some(page) => panel.show_question(&id, page, cx),
-                None => panel.send_room_choices(&id, cx),
-            })))
     }
 
     /// One for each question, and one for all answers.
@@ -224,16 +221,20 @@ impl NativeManagementPanel {
     }
 
     /// Several questions are shown one at a time, and all answers once more
-    /// before they are sent, so the card stays short.
+    /// before they are sent, so the card stays short. `listed` in the list of
+    /// what waits for the user.
     pub(super) fn room_question(
         &self,
         message: &RoomMessage,
         asked: &RoomQuestions,
+        listed: bool,
         cx: &mut Context<Self>,
     ) -> gpui::AnyElement {
         let chosen = self.room_choices(&message.id, asked);
         let own = self.own_answers(&message.id, asked, cx);
         let muted = || div().text_xs().text_color(rgb(MUTED));
+        let confirms = asked.is_confirmation();
+        let unanswered = !asked.open && asked.answers.is_none();
         let mut card = div()
             .ml(px(20.))
             .max_w(px(560.))
@@ -266,8 +267,8 @@ impl NativeManagementPanel {
                 continue;
             }
             // Only the Host writes these. Words of an Agent stay as they are.
-            let closes = asks_to_close(&item.question);
-            let shown = |text: &String| if closes { self.t(text) } else { text.clone() };
+            let hosts = confirms || asks_to_close(&item.question);
+            let shown = |text: &String| if hosts { self.t(text) } else { text.clone() };
             let words = close_question(self.locale, &item.question);
             card = card.child(match message.file_links.is_empty() {
                 true => div().child(words),
@@ -276,6 +277,17 @@ impl NativeManagementPanel {
                     div().child(self.words_with_files(key, words, None, &message.file_links, cx))
                 }
             });
+            if let Some(affects) = asked.affects.as_ref().filter(|_| confirms) {
+                let affects = self.tf("Affects: {text}", &[("text", affects)]);
+                card = card.child(muted().child(affects));
+            }
+            if confirms && asked.open {
+                // Buttons take the place of the two choices.
+                let own = own.get(at).and_then(Option::as_ref);
+                let field = own.and_then(|own| self.own_field(&message.id, at, own, listed));
+                card = card.children(field);
+                continue;
+            }
             if asked.open {
                 card = card.child(muted().child(self.t(if item.multiple {
                     "Choose one or more"
@@ -289,8 +301,13 @@ impl NativeManagementPanel {
                     .is_some_and(|marked| marked.contains(&option));
                 let mark = choice_mark(marked, item.multiple);
                 let id = message.id.clone();
+                let place = if listed { "list" } else { "chat" };
+                let spot = spot(format!("{place}:choice:{id}:{at}:{option}"));
                 card = card.child(
                     div()
+                        .relative()
+                        .children(spot)
+                        .when(unanswered, |row| row.opacity(0.5))
                         .id(gpui::SharedString::from(format!(
                             "room-choice-{id}-{at}-{option}"
                         )))
@@ -320,17 +337,14 @@ impl NativeManagementPanel {
                         }),
                 );
             }
-            card = card.children(self.own_answer(message, asked, at, own.get(at), cx));
+            card = card.children(self.own_answer(message, asked, at, own.get(at), listed, cx));
         }
         if asked.open {
             let next = (paged && !reviews).then_some(page + 1);
-            let ready = match next {
-                Some(_) => is_answered(&chosen, &own, page),
-                None => all_answered(&chosen, &own),
-            };
-            card = card.child(self.question_button(message, next, ready, cx));
-        } else if asked.answers.is_none() {
-            card = card.child(muted().child(self.t("This question is closed.")));
+            let parts = QuestionCard { message, asked, chosen: &chosen, own: &own, listed };
+            card = card.child(self.question_buttons(&parts, next, page, cx));
+        } else if unanswered {
+            card = card.child(muted().child(self.question_end(asked)));
         }
         card.into_any_element()
     }
