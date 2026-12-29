@@ -101,6 +101,8 @@ jobs:
 
       - name: Analyze
         run: |
+          # It has its own packages, and the analyzer covers it too.
+          (cd web_app && flutter pub get --enforce-lockfile)
           dart tool/quality/pr_analyzer.dart --self-test
           dart tool/quality/pr_analyzer.dart
 
