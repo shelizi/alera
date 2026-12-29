@@ -1,4 +1,7 @@
-use std::process::Command;
+use std::path::PathBuf;
+
+#[path = "build_git_watch.rs"]
+mod build_git_watch;
 
 fn main() {
     println!("cargo:rerun-if-env-changed=ALERA_BUILD_COMMIT");
@@ -10,12 +13,11 @@ fn main() {
         // stack reservation it receives by default on Unix hosts.
         println!("cargo:rustc-link-arg-bin=alera=/STACK:8388608");
     }
-    watch_git_state();
 
     let commit = std::env::var("ALERA_BUILD_COMMIT")
         .ok()
         .filter(|value| !value.trim().is_empty())
-        .or_else(git_commit)
+        .or_else(checked_out_commit)
         .unwrap_or_else(|| "unknown".to_string());
     println!("cargo:rustc-env=ALERA_BUILD_COMMIT={commit}");
 
@@ -26,41 +28,10 @@ fn main() {
     }
 }
 
-fn git_commit() -> Option<String> {
-    git_output(&["rev-parse", "HEAD"])
-}
-
-fn watch_git_state() {
-    for name in ["HEAD", "refs", "packed-refs"] {
-        if let Some(path) = git_output(&["rev-parse", "--path-format=absolute", "--git-path", name])
-        {
-            println!("cargo:rerun-if-changed={path}");
-        }
+fn checked_out_commit() -> Option<String> {
+    let directory = PathBuf::from(std::env::var_os("CARGO_MANIFEST_DIR")?);
+    for path in build_git_watch::git_paths_to_watch(&directory) {
+        println!("cargo:rerun-if-changed={}", path.display());
     }
-    if let Some(reference) = git_output(&["symbolic-ref", "-q", "HEAD"]) {
-        if let Some(path) = git_output(&[
-            "rev-parse",
-            "--path-format=absolute",
-            "--git-path",
-            &reference,
-        ]) {
-            println!("cargo:rerun-if-changed={path}");
-        }
-    }
-}
-
-// Build script: it runs under cargo in a console, so the console-window
-// suppression in `alera_core::child_process` does not apply.
-#[allow(clippy::disallowed_methods)]
-fn git_output(arguments: &[&str]) -> Option<String> {
-    let output = Command::new("git")
-        .args(arguments)
-        .current_dir(std::env::var_os("CARGO_MANIFEST_DIR")?)
-        .output()
-        .ok()?;
-    output
-        .status
-        .success()
-        .then(|| String::from_utf8_lossy(&output.stdout).trim().to_string())
-        .filter(|value| !value.is_empty())
+    build_git_watch::git_commit(&directory)
 }
