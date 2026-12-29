@@ -50,6 +50,8 @@ pub(super) fn chat_text(locale: UiLocale, source: &str) -> String {
         "Pasted Picture" => ["貼上的圖片", "粘贴的图片", "貼り付けた画像"],
         "This Agent does not take pictures, so it gets a link to the file." => ["這個 Agent 不接受圖片，所以會收到檔案連結。", "这个 Agent 不接受图片，所以会收到文件链接。", "この Agent は画像を受け取れないため、ファイルへのリンクを送ります。"],
         "A message can carry up to 10 files." => ["一則訊息最多可附加 10 個檔案。", "一条消息最多可附加 10 个文件。", "1 件のメッセージに添付できるファイルは 10 個までです。"],
+        "Previous Picture" => ["上一張圖片", "上一张图片", "前の画像"],
+        "Next Picture" => ["下一張圖片", "下一张图片", "次の画像"],
         "The picture could not be attached." => ["無法附加這張圖片。", "无法附加这张图片。", "画像を添付できませんでした。"],
         "Send Now" => ["立即傳送", "立即发送", "今すぐ送信"],
         "{current} of {count}" => ["{current} / {count}", "{current} / {count}", "{current} / {count}"],

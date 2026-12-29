@@ -40,6 +40,7 @@ mod chat_content;
 #[cfg(all(test, windows, feature = "kit-interaction-smoke"))]
 mod chat_features_smoke;
 mod chat_files;
+mod chat_pictures;
 mod chat_list;
 mod chat_place;
 mod chat_reader;
@@ -327,6 +328,8 @@ pub(super) struct NativeManagementPanel {
     chat_places: chat_place::ChatPlaces,
     /// The workers of that Bot, which the dock follows for every page.
     work: Option<std::sync::Arc<BotWork>>,
+    /// Which of its pictures a message shows, unless it is the first.
+    shown_pictures: HashMap<String, usize>,
     /// The message that was just copied.
     copied: Option<String>,
     quick_agent_choices: Option<Vec<String>>,
@@ -581,6 +584,7 @@ impl NativeManagementPanel {
             messages: std::sync::Arc::default(),
             history_revision: 0,
             markdown: HashMap::new(),
+            shown_pictures: HashMap::new(),
             markdown_highlighting: false,
             markdown_pending: false,
             partial_answer: None,

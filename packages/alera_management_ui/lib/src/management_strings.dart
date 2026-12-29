@@ -1229,6 +1229,8 @@ const managementStrings = <String, List<String>>{
   'Searching…': ['搜尋中…', '搜索中…', '検索中…'],
   'No matches': ['沒有符合的結果', '没有匹配的结果', '一致なし'],
   'Find in Chat': ['在聊天中尋找', '在聊天中查找', 'チャット内を検索'],
+  'Previous Picture': ['上一張圖片', '上一张图片', '前の画像'],
+  'Next Picture': ['下一張圖片', '下一张图片', '次の画像'],
   'Previous Match': ['上一個結果', '上一个结果', '前の一致'],
   'Next Match': ['下一個結果', '下一个结果', '次の一致'],
   'Tasks {done}/{count}': [

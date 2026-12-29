@@ -44,12 +44,16 @@ fn files_step(
                 image::Rgb([(x * 255 / 600) as u8, (y * 255 / 480) as u8, 140])
             });
             drawn.save(&picture).expect("write the picture");
+            let high = std::env::temp_dir().join("alera-room-files-high.png");
+            let drawn = image::RgbImage::from_pixel(300, 600, image::Rgb([240, 240, 240]));
+            drawn.save(&high).expect("write the picture");
             page.update(cx, |panel, cx| {
                 show_room(panel, json!({"workers":[]}), cx);
                 panel.center = true;
                 panel.rooms.page = RoomPage::default();
                 let files = json!([{"name":"shot.png","path":picture,"image":true},
-                    {"name":"notes.txt","path":"C:/work/notes.txt"}]);
+                    {"name":"notes.txt","path":"C:/work/notes.txt"},
+                    {"name":"high.png","path":high,"image":true}]);
                 panel.show_page(
                     RoomPage::read(&json!({"hasMore":false,"assignments":[],"messages":[
                         {"sequence":1,"id":"files","projectId":"p","author":"user","authorName":"You",
@@ -61,22 +65,28 @@ fn files_step(
             });
         }
         1..=3 => {}
-        _ => {
-            // On the picture.
-            click(700., 400., window, cx);
-        }
+        // On the picture.
+        4 | 6 => click(724., 420., window, cx),
+        // On the arrow at its right.
+        5 => click(917., 421., window, cx),
+        _ => {}
     }
     window.draw(cx).clear(cx);
-    if step == 5 && !OPENED.with_borrow(|opened| opened.iter().any(|name| name == "shot.png")) {
-        return vec!["a click on a picture does not open it"];
+    let opened = OPENED.with_borrow(Clone::clone);
+    let shown = page.read(cx).shown_pictures.get("room-files").copied();
+    match step {
+        // What a click opens is told after its step.
+        5 if opened != ["shot.png"] => vec!["a click on a picture does not open it"],
+        5 if shown != Some(1) => vec!["the arrow does not switch the picture"],
+        7 if opened != ["shot.png", "high.png"] => vec!["the second picture does not open"],
+        _ => Vec::new(),
     }
-    Vec::new()
 }
 
 #[test]
 #[ignore = "requires Windows GPUI; run alone with kit-interaction-smoke"]
 fn native_room_files_hidden_window() {
-    run_steps("room-files", 6, view("ready"), transcript(), files_step);
+    run_steps("room-files", 8, view("ready"), transcript(), files_step);
 }
 
 /// The scene that the Classic app has a picture of.
