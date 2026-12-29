@@ -4,6 +4,7 @@ use super::{
     bot_assignment_models::BotAssignment,
     bot_assignment_store::find as assignment_in,
     bot_lead_work_store::works_of,
+    room_notice_store::{note, RoomNoticeKind},
     room_store::{
         find, insert_step, origin_of, post, prune, NewRoomMessage, RoomChat, RoomDelivery,
         RoomMessage,
@@ -213,9 +214,9 @@ async fn keep(
         .bind(message)
         .bind(assignment)
         .bind(serde_json::to_string(items)?)
-        .execute(connection)
+        .execute(&mut *connection)
         .await?;
-    Ok(())
+    note(connection, message, RoomNoticeKind::Question).await
 }
 
 /// What a Bot shows while it works on a message, as an answer to it.

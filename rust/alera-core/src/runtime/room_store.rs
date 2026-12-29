@@ -13,6 +13,7 @@ use super::{
     bot_wake_store::{enqueue_answered, from_column, to_column},
     room_attachment_store::{attach, RoomAttachment, ROOM_ATTACHMENT_TABLE},
     room_copy_store::{copy_for, keep_also_answered, ROOM_COPY_TABLES},
+    room_notice_store::{note, RoomNoticeKind, ROOM_NOTICE_TABLE},
     room_outline_store::ROOM_OUTLINE_TABLE,
     room_question_store::{close, ROOM_QUESTION_TABLE},
     room_search_store::ROOM_PIN_TABLE,
@@ -143,6 +144,7 @@ pub(super) async fn migrate_rooms(pool: &SqlitePool) -> Result<()> {
             .await?;
     }
     tx.commit().await?;
+    sqlx::query(ROOM_NOTICE_TABLE).execute(pool).await?;
     sqlx::query(ROOM_ATTACHMENT_TABLE).execute(pool).await?;
     sqlx::query(ROOM_PIN_TABLE).execute(pool).await?;
     sqlx::query(ROOM_OUTLINE_TABLE).execute(pool).await?;
@@ -575,13 +577,17 @@ pub(super) async fn post_assignment_event(
         Some(answered) => Some(answered),
         None => origin_of(connection, &item.id).await?,
     };
+    let id = uuid::Uuid::new_v4().to_string();
     // The project may be gone while its worker still ends.
-    sqlx::query("INSERT INTO roomMessages(id,projectId,workspaceId,author,authorId,authorName,text,replyTo,event,assignmentId,turnSequence,createdAt) SELECT ?1,NULLIF(?2,''),NULLIF(?3,''),'worker',?4,?5,?6,?7,?8,?9,?10,?11 WHERE ?12='' OR EXISTS(SELECT 1 FROM projects WHERE id=?12) ON CONFLICT(assignmentId,event,turnSequence) DO NOTHING")
-        .bind(uuid::Uuid::new_v4().to_string())
+    let stored = sqlx::query("INSERT INTO roomMessages(id,projectId,workspaceId,author,authorId,authorName,text,replyTo,event,assignmentId,turnSequence,createdAt) SELECT ?1,NULLIF(?2,''),NULLIF(?3,''),'worker',?4,?5,?6,?7,?8,?9,?10,?11 WHERE ?12='' OR EXISTS(SELECT 1 FROM projects WHERE id=?12) ON CONFLICT(assignmentId,event,turnSequence) DO NOTHING")
+        .bind(&id)
         .bind(&item.project_id).bind(&item.workspace_id).bind(&item.id).bind(&item.profile_name)
         .bind(shorten(&text)).bind(origin).bind(to_column(item.state)?).bind(&item.id)
         .bind(item.turn_sequence).bind(format_timestamp(now)).bind(&item.project_id)
         .execute(&mut *connection).await?;
+    if let Some(kind) = RoomNoticeKind::of_event(item.state).filter(|_| stored.rows_affected() == 1) {
+        note(connection, &id, kind).await?;
+    }
     prune(connection, item.project()).await
 }
 
@@ -1136,6 +1142,7 @@ impl RuntimeStore {
             let id = uuid::Uuid::new_v4().to_string();
             let to = quoted.as_ref().map(|quoted| quoted.id.clone());
             insert_answer(&mut tx, &id, chat, answer, quoted, now).await?;
+            note(&mut tx, &id, RoomNoticeKind::Reply).await?;
             keep_also_answered(&mut tx, &id, questions, to.as_deref()).await?;
             if pinned.is_some() {
                 sqlx::query("INSERT INTO roomPins(messageId,pinnedAt) VALUES(?,?)")
@@ -1173,6 +1180,7 @@ impl RuntimeStore {
         let quoted = find(&mut tx, last).await?;
         let id = uuid::Uuid::new_v4().to_string();
         insert_answer(&mut tx, &id, chat, answer, quoted, now).await?;
+        note(&mut tx, &id, RoomNoticeKind::Reply).await?;
         keep_also_answered(&mut tx, &id, questions, Some(last)).await?;
         tx.commit().await?;
         Ok(true)

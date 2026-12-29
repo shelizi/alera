@@ -173,6 +173,7 @@ impl ServerActor {
         let changed = event("roomsChanged", payload);
         self.broadcast_authenticated_local(changed.clone());
         self.broadcast_authenticated_mobile(changed);
+        self.look_for_notices();
     }
 
     pub(super) async fn handle_room_request(
