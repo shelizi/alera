@@ -17,8 +17,13 @@ abstract final class ManagementColors {
   static const progress = Color(0xFF94A3B8);
 
   /// Behind marked words. The gray of the theme is hard to read on the grounds
-  /// of the entries.
-  static const selection = Color(0x803B82F6);
+  /// of the entries. A ground that a text has of its own is painted above it,
+  /// so that has to let it through.
+  static const selection = Color(0x993B82F6);
+
+  /// Behind words of code within a line.
+  static Color code(ColorScheme colors) =>
+      colors.onSurface.withValues(alpha: 0.08);
 }
 
 /// What an entry of the group chat is to the reader, which its look tells.

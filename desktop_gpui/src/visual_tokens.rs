@@ -17,6 +17,8 @@ pub const ACTIVE: u32 = 0x303030;
 /// Behind marked text. The blue of the chats of Classic on the main surface:
 /// lighter would make gray text on it hard to read.
 pub const SELECTION: u32 = 0x264983;
+/// The same in a chat, whose entries have lighter grounds of many colors.
+pub const CHAT_SELECTION: u32 = 0x2d5aa8;
 // Classic AgentStatusDot uses AleraTokens.info/warning/error/success.
 pub const AGENT_WORKING: u32 = 0x60A5FA;
 pub const AGENT_WAITING: u32 = 0xF59E0B;
@@ -247,6 +249,11 @@ mod tests {
         for ground in [BG, TOOLBAR, PANEL, ELEVATED] {
             assert!(contrast(SELECTION, ground) > 1.7, "{ground:06x}");
         }
+        // The entries of the group chat: 12 % of their color on the surface.
+        for ground in [TOOLBAR, PANEL, ELEVATED, 0x202930, 0x29262f, 0x1a2e2c, 0x262729, 0x322717, 0x322323] {
+            assert!(contrast(CHAT_SELECTION, ground) > 2., "{ground:06x}");
+        }
+        assert!(contrast(CHAT_SELECTION, TEXT) > 4.5);
         assert!(contrast(SELECTION, TEXT) > 7. && contrast(SELECTION, MUTED) > 3.);
         let terminal = crate::terminal_theme::theme_for_name("Alera Dark");
         assert_eq!(terminal.selection, SELECTION);

@@ -167,7 +167,7 @@ class _ManagementMarkdownState extends State<ManagementMarkdown> {
       'del' => style.copyWith(decoration: TextDecoration.lineThrough),
       'code' => style.copyWith(
         fontFamily: 'JetBrains Mono',
-        backgroundColor: colors.secondaryContainer,
+        backgroundColor: ManagementColors.code(colors),
       ),
       'a' => style.copyWith(
         color: ManagementColors.link,

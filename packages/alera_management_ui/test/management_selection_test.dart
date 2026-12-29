@@ -4,6 +4,7 @@ import 'package:alera_management_ui/src/management_colors.dart';
 import 'package:alera_management_ui/src/management_markdown.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -254,6 +255,70 @@ void main() {
     await close(tester);
   }, variant: desktop);
 
+  testWidgets('code and quotes in a line show that they are marked', (
+    tester,
+  ) async {
+    final key = GlobalKey();
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: ThemeData.dark(),
+        home: Scaffold(
+          body: RepaintBoundary(
+            key: key,
+            child: const ManagementMarkdown(source: '`a b`'),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    // Letters are squares in tests, so the ground alone is between the words.
+    Future<Color> ground() async {
+      final box = key.currentContext!.findRenderObject()!;
+      final color = await tester.runAsync(() async {
+        final image = await (box as RenderRepaintBoundary).toImage();
+        final data = (await image.toByteData())!;
+        final line = tester.getRect(words('a b'));
+        final origin = tester.getTopLeft(find.byKey(key));
+        final at = line.centerLeft - origin + const Offset(21, 0);
+        final byte = (at.dy.floor() * image.width + at.dx.floor()) * 4;
+        return Color.fromARGB(
+          data.getUint8(byte + 3),
+          data.getUint8(byte),
+          data.getUint8(byte + 1),
+          data.getUint8(byte + 2),
+        );
+      });
+      return color!;
+    }
+
+    final before = await ground();
+    tester
+        .state<SelectableRegionState>(find.byType(SelectableRegion))
+        .selectAll();
+    await tester.pump();
+    final after = await ground();
+    expect(after.b - after.r, greaterThan(before.b - before.r + 0.2));
+  });
+
+  testWidgets('what the user wrote to a Bot is marked in the same blue', (
+    tester,
+  ) async {
+    await open(tester);
+    final host = Host();
+    host.events.add({'kind': 'userPrompt', 'text': 'question'});
+    await tester.pumpWidget(chat(host));
+    await wait(tester);
+    final question = find.descendant(
+      of: find.widgetWithText(SelectableText, 'question'),
+      matching: find.byType(EditableText),
+    );
+    expect(
+      tester.widget<EditableText>(question).selectionColor,
+      ManagementColors.selection,
+    );
+    await close(tester);
+  });
+
   test('marked words stay readable on the ground of every entry', () {
     double contrast(Color a, Color b) {
       final (one, two) = (a.computeLuminance(), b.computeLuminance());
@@ -268,7 +333,11 @@ void main() {
         );
         final marked = Color.alphaBlend(ManagementColors.selection, ground);
         expect(contrast(colors.onSurface, marked), greaterThan(4.5));
-        expect(contrast(ground, marked), greaterThan(1.5));
+        expect(
+          contrast(ground, marked),
+          greaterThan(colors.brightness == .dark ? 2.2 : 1.8),
+          reason: '${colors.brightness} $kind',
+        );
       }
     }
   });
