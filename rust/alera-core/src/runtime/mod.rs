@@ -120,6 +120,7 @@ mod settings_store;
 mod settings_store_tests;
 mod store;
 mod store_error;
+mod test_command_records;
 #[cfg(test)]
 mod store_lock_contention_tests;
 mod text_actions_validation;
@@ -219,6 +220,10 @@ pub use runtime_file_security::*;
 pub use settings_models::*;
 pub use store::*;
 pub use store_error::*;
+pub use test_command_records::{
+    bound_test_history, extract_test_commands_from_jsonl, is_test_command,
+    read_test_commands_from_transcript, TestCommandHistory, TestCommandRecord, MAX_TEST_RUNS,
+};
 pub use text_actions_validation::{validate_text_actions_settings, AI_ASSIST_AGENTS};
 pub use worker_report_summary::{
     clip_full_report, escape_worker_report_tags, extract_worker_summary, page_report,

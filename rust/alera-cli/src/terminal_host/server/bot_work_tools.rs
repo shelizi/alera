@@ -148,7 +148,8 @@ impl ServerActor {
             }
             WorkRequest::ListBots => self.list_bots(generation).await,
             WorkRequest::AssignBot(work) => self.assign_bot(generation, work).await,
-            WorkRequest::Changes { .. }
+            WorkRequest::CheckAssignment { .. }
+            | WorkRequest::Changes { .. }
             | WorkRequest::CloseAgent { .. }
             | WorkRequest::AgentModels { .. }
             | WorkRequest::Health => {

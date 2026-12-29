@@ -289,6 +289,7 @@ mod bot_work_tools;
 #[cfg(test)]
 mod bot_work_tools_tests;
 mod host_problems;
+mod acceptance_check_lookup;
 mod management_lookups;
 #[cfg(test)]
 mod bot_worker_tracking_tests;

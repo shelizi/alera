@@ -290,3 +290,89 @@ async fn changes_and_health_say_only_what_is_known() {
     assert_eq!(health["relay"]["state"], "disabled");
     assert!(health["host"]["uptimeSeconds"].is_i64() || health["host"]["uptimeSeconds"].is_u64());
 }
+
+#[tokio::test]
+async fn acceptance_check_returns_one_page_of_git_risk_and_transcript_facts() {
+    let (mut fixture, item) = followed().await;
+    let folder = fixture.dir.path().join("project");
+    let repo = git2::Repository::init(&folder).unwrap();
+    std::fs::write(folder.join("lib.rs"), "pub fn a() {}\n").unwrap();
+    std::fs::write(folder.join(".env.local"), "DUMMY=1\n").unwrap();
+    let mut index = repo.index().unwrap();
+    index.add_path(std::path::Path::new("lib.rs")).unwrap();
+    index.write().unwrap();
+    let tree = repo.find_tree(index.write_tree().unwrap()).unwrap();
+    let sig = git2::Signature::now("Worker", "worker@example.com").unwrap();
+    let oid = repo
+        .commit(Some("HEAD"), &sig, &sig, "init", &tree, &[])
+        .unwrap();
+    repo.branch("main", &repo.find_commit(oid).unwrap(), true)
+        .unwrap();
+
+    // Update assignment with a non-git transcript unavailable check first.
+    let check = WorkRequest::CheckAssignment {
+        assignment_id: item.id.clone(),
+        target_branch: Some("main".into()),
+    };
+    let page = look(&fixture, check).await;
+    assert_eq!(page["kind"], "assignmentCheck");
+    assert_eq!(page["repository"], true);
+    assert_eq!(page["targetBranch"], "main");
+    assert_eq!(page["targetConflict"]["status"], "sameCommit");
+    assert_eq!(page["riskSummary"]["secret"], 1);
+    assert_eq!(page["tests"]["verified"], false);
+    assert_eq!(page["tests"]["source"], "unavailable");
+
+    // Foreign assignment ID is rejected.
+    let foreign = WorkRequest::CheckAssignment {
+        assignment_id: NATIVE.into(),
+        target_branch: None,
+    };
+    assert!(fixture
+        .actor
+        .management_lookup(&fixture.generation, foreign)
+        .await
+        .is_err());
+
+    // Direct call to build_acceptance_check with a verified Claude transcript extracts raw test output.
+    let store = fixture.actor.runtime_store.clone();
+    let workspace = store.find_workspace(&item.workspace_id).await.unwrap().unwrap();
+    let claude_root = fixture.dir.path().join(".claude/projects");
+    let proj_dir = claude_root.join("-project");
+    std::fs::create_dir_all(&proj_dir).unwrap();
+    let transcript = proj_dir.join(format!("{NATIVE}.jsonl"));
+    let ts_now = (Utc::now() + chrono::Duration::seconds(5)).to_rfc3339();
+    let lines = [
+        json!({"type":"user","sessionId":NATIVE,"cwd":folder,"timestamp":ts_now,"message":{"role":"user","content":"Check"}}),
+        json!({"type":"assistant","sessionId":NATIVE,"timestamp":ts_now,"message":{"role":"assistant","content":[{"type":"tool_use","id":"tu1","name":"Bash","input":{"command":"cargo test -p alera-core"}}]}}),
+        json!({"type":"user","sessionId":NATIVE,"timestamp":ts_now,"message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"tu1","is_error":true,"content":"test result: FAILED. 0 passed; 1 failed"}]}}),
+    ];
+    std::fs::write(
+        &transcript,
+        lines
+            .iter()
+            .map(Value::to_string)
+            .collect::<Vec<_>>()
+            .join("\n"),
+    )
+    .unwrap();
+    let roots = vec![crate::agent_session_history_scan::ProviderHistoryRoot {
+        provider: "claude",
+        account_id: "default".into(),
+        path: claude_root,
+    }];
+    let with_tests = super::acceptance_check_lookup::build_acceptance_check(
+        &item,
+        Some(workspace),
+        Some(NATIVE.into()),
+        roots,
+        Some("main".into()),
+    );
+    assert_eq!(with_tests["tests"]["source"], "nativeTranscript");
+    assert_eq!(with_tests["tests"]["verified"], false);
+    assert_eq!(with_tests["tests"]["runs"][0]["isError"], true);
+    assert!(with_tests["tests"]["runs"][0]["output"]
+        .as_str()
+        .unwrap()
+        .contains("FAILED. 0 passed; 1 failed"));
+}
