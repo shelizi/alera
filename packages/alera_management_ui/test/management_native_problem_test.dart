@@ -1,5 +1,6 @@
 import 'package:alera_management/alera_management.dart';
 import 'package:alera_management_ui/alera_management_ui.dart';
+import 'package:alera_management_ui/src/management_native_problem.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -108,5 +109,43 @@ void main() {
     expect(find.text('Update it with: codex update'), findsOneWidget);
     expect(find.text('codex 0.170.2 is too old.'), findsNothing);
     await close(tester);
+  });
+
+  testWidgets('a chat through the adapter says why and what helps', (
+    tester,
+  ) async {
+    final host = Host()
+      ..live['connection'] = 'acp'
+      ..live['nativeProblem'] = outdated
+      ..provider = 'codex';
+    await tester.pumpWidget(chat(host));
+    await wait(tester);
+    expect(
+      find.textContaining('This chat uses the ACP adapter'),
+      findsOneWidget,
+    );
+    expect(find.textContaining('0.170.2 is too old'), findsOneWidget);
+    expect(find.text('Update it with: codex update'), findsOneWidget);
+    expect(find.textContaining('This chat keeps its adapter'), findsOneWidget);
+    await close(tester);
+  });
+
+  testWidgets('a program that does not start is not called slow', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: ManagementNativeProblem(
+          problem: {
+            'problem': 'broken',
+            'command': 'npm install -g @openai/codex',
+          },
+          agent: 'Codex',
+        ),
+      ),
+    );
+    expect(find.text('Codex is installed but does not start.'), findsOneWidget);
+    expect(find.textContaining('Install it again with'), findsOneWidget);
+    expect(find.textContaining('adapter'), findsNothing);
   });
 }

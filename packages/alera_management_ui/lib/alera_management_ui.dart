@@ -2595,6 +2595,12 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
                 ? 'Connected directly to the installed program.'
                 : 'Connected through the ACP adapter.',
           ),
+        if (provider?['connection'] == 'acp' &&
+            provider?['configuredPath'] is String &&
+            const {'claude', 'codex'}.contains(_prefProvider))
+          const ManagementText(
+            'You chose this adapter. Clear its path to connect directly to the installed program.',
+          ),
         if (switch (probe['signIn']) {
               'subscription' => 'Signed in with a subscription.',
               'usage' => 'Signed in with an API key, billed by usage.',
@@ -4900,6 +4906,7 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
                   child: ManagementNativeProblem(
                     problem: problem,
                     agent: _providerName(_record?['provider']),
+                    usesAdapter: _status['connection'] == 'acp',
                   ),
                 )
               else if (_status['error'] is String)

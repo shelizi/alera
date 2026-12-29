@@ -104,8 +104,12 @@ impl NativeManagementPanel {
                 }
             )));
         }
-        let lines =
+        let mut lines =
             self.native_problem_lines(&field(&record, "provider"), &live["nativeProblem"]);
+        if !lines.is_empty() && live["connection"] == "acp" {
+            lines.insert(0, self.t("This chat uses the ACP adapter, which may offer fewer models and options.").into());
+            lines.push(self.t("This chat keeps its adapter. A new chat connects directly once this is fixed.").into());
+        }
         if !lines.is_empty() {
             for line in lines {
                 chat = chat.child(div().px_3().text_xs().child(line));

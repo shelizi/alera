@@ -468,6 +468,12 @@ fn claude_text_is_not_repeated_and_helpers_stay_silent() {
     assert_eq!(texts(&program(&mut claude, delta("a", "One"))), "One");
     assert_eq!(texts(&program(&mut claude, whole("a", "One"))), "");
     assert_eq!(texts(&program(&mut claude, start("b"))), "\n\n");
+    // Older versions name the message only where it starts.
+    let old = |event: Value| json!({"type":"stream_event","parent_tool_use_id":null,"event":event});
+    program(&mut claude, old(json!({"type":"message_start","message":{"id":"d"}})));
+    let block = json!({"type":"content_block_delta","delta":{"type":"text_delta","text":"Two"}});
+    assert_eq!(texts(&program(&mut claude, old(block))), "Two");
+    assert_eq!(texts(&program(&mut claude, whole("d", "Two"))), "");
     let mut helper = whole("c", "Helper");
     helper["parent_tool_use_id"] = json!("x");
     assert!(program(&mut claude, helper).to_client.is_empty());
@@ -739,4 +745,44 @@ fn claude_suggests_only_where_it_is_shown() {
     let update = &out.to_client[0]["params"]["update"];
     assert_eq!(update["sessionUpdate"], "prompt_suggestion");
     assert_eq!(update["suggestion"], "Run the tests");
+}
+
+/// Each way a program can disappoint, and what a new chat then does.
+#[test]
+fn an_old_copy_on_path_does_not_hide_a_newer_one() {
+    use installed::Told::{Nonsense, Nothing, Version};
+    let program = ManagementProvider::Claude.native_program().unwrap();
+    let [major, minor, patch] = program.minimum;
+    let (old, older) = ([major, minor, patch - 1], [major, minor - 1, 0]);
+    let choose = |told: &[Told]| {
+        let files = (0..told.len()).map(|at| PathBuf::from(at.to_string())).collect();
+        choose_program(program, files, |file| told[file.to_str().unwrap().parse::<usize>().unwrap()])
+    };
+    let good = Version(program.minimum);
+    assert_eq!(choose(&[good, good]), Ok("0".into()));
+    for first in [Version(old), Nothing, Nonsense] {
+        assert_eq!(choose(&[first, good]), Ok("1".into()));
+    }
+    assert_eq!(choose(&[]), Err(NativeProblem::Missing(program)));
+    assert_eq!(choose(&[Nonsense]), Err(NativeProblem::Broken(program)));
+    let newest = Err(NativeProblem::Outdated(program, old));
+    assert_eq!(choose(&[Version(older), Version(old), Nonsense]), newest);
+    // The slow one may be the right one, so nobody settles for the adapter.
+    assert_eq!(choose(&[Version(old), Nothing]), Err(NativeProblem::Unanswered(program)));
+}
+
+#[test]
+fn only_a_lasting_problem_leads_to_the_adapter() {
+    let program = ManagementProvider::Claude.native_program().unwrap();
+    let slow = Some(NativeProblem::Unanswered(program));
+    let old = Some(NativeProblem::Outdated(program, [2, 0, 0]));
+    let native = Some(ManagementConnection::Native);
+    let acp = Some(ManagementConnection::Acp);
+    assert!(!may_use_adapter(None, slow, Patience::Start));
+    assert!(may_use_adapter(None, slow, Patience::Look));
+    assert!(may_use_adapter(None, old, Patience::Start));
+    assert!(may_use_adapter(None, None, Patience::Start));
+    // A conversation keeps what it began with.
+    assert!(!may_use_adapter(native, old, Patience::Start));
+    assert!(may_use_adapter(acp, None, Patience::Start));
 }

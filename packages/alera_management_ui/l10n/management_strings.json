@@ -3959,6 +3959,36 @@
     "更新命令：{command}",
     "更新コマンド：{command}"
   ],
+  "{agent} is installed but does not start.": [
+    "{agent} 已安裝，但無法啟動。",
+    "{agent} 已安装，但无法启动。",
+    "{agent} はインストールされていますが、起動しません。"
+  ],
+  "Install it again with: {command}": [
+    "重新安裝指令：{command}",
+    "重新安装命令：{command}",
+    "再インストールコマンド：{command}"
+  ],
+  "This chat uses the ACP adapter, which may offer fewer models and options.": [
+    "這個對話使用 ACP 介接器，可選的模型和設定可能較少。",
+    "此对话使用 ACP 适配器，可选的模型和设置可能较少。",
+    "このチャットは ACP アダプターを使用しており、選べるモデルや設定が少ない場合があります。"
+  ],
+  "This chat keeps its adapter. A new chat connects directly once this is fixed.": [
+    "這個對話會繼續使用介接器。處理好之後，新對話就會直接連線。",
+    "此对话会继续使用适配器。处理好之后，新对话就会直接连接。",
+    "このチャットはアダプターを使い続けます。解決すると、新しいチャットは直接接続します。"
+  ],
+  "You chose this adapter. Clear its path to connect directly to the installed program.": [
+    "這是你指定的介接器。清空路徑就會直接連線到已安裝的程式。",
+    "这是你指定的适配器。清空路径就会直接连接到已安装的程序。",
+    "指定されたアダプターを使用しています。パスを消去すると、インストール済みのプログラムに直接接続します。"
+  ],
+  "The Agent waits for an answer. The message is sent after that.": [
+    "Agent 正在等你回答，之後才會送出這則訊息。",
+    "Agent 正在等你回答，之后才会发送这条消息。",
+    "エージェントが回答を待っています。メッセージはその後に送信されます。"
+  ],
   "Install it with: {command}": [
     "安裝指令：{command}",
     "安装命令：{command}",

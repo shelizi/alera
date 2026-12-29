@@ -24,7 +24,7 @@ mod tests;
 
 pub(crate) use bridge::{connect, reconnect, Bridge, Connect, Kept};
 pub(crate) use installed::{NativeProblem, Patience};
-use installed::version_of;
+use installed::{version_of, Told};
 pub(crate) use ledger::{Ledger, Progress};
 
 /// Where a tested connection reports its kind of sign-in.
@@ -247,8 +247,7 @@ pub(crate) fn find_launch(
             Err(why) => problem = Some(why),
         }
     }
-    // A conversation never changes its connection.
-    let launch = (kept != Some(ManagementConnection::Native))
+    let launch = may_use_adapter(kept, problem, patience)
         .then(|| crate::management_agent::resolve_preset(provider, adapter).ok())
         .flatten()
         .map(|executable| Launch {
@@ -258,20 +257,48 @@ pub(crate) fn find_launch(
     Found { launch, problem }
 }
 
+/// A conversation never changes its connection. So a program that is only slow
+/// right now must not make a new one use the adapter for good.
+fn may_use_adapter(
+    kept: Option<ManagementConnection>,
+    problem: Option<NativeProblem>,
+    patience: Patience,
+) -> bool {
+    let slow = patience == Patience::Start && matches!(problem, Some(NativeProblem::Unanswered(_)));
+    kept != Some(ManagementConnection::Native) && !slow
+}
+
 fn installed_program(
     program: NativeProgram,
     patience: Patience,
 ) -> Result<PathBuf, NativeProblem> {
-    let file = search_path()
-        .and_then(|path| {
-            crate::management_agent::find_installed_program(program.executable, &path)
-        })
-        .ok_or(NativeProblem::Missing(program))?;
-    match version_of(&file, program.minimum, patience) {
-        None => Err(NativeProblem::Unanswered(program)),
-        Some(found) if found < program.minimum => Err(NativeProblem::Outdated(program, found)),
-        Some(_) => Ok(file),
+    let path = search_path().unwrap_or_default();
+    let files = crate::management_agent::installed_programs(program.executable, &path);
+    choose_program(program, files, |file| {
+        version_of(file, program.minimum, patience)
+    })
+}
+
+/// The first one that is recent enough: an old copy from another installer
+/// must not hide it. Otherwise what is closest to a program that works.
+fn choose_program(
+    program: NativeProgram,
+    files: Vec<PathBuf>,
+    version: impl Fn(&std::path::Path) -> Told,
+) -> Result<PathBuf, NativeProblem> {
+    let mut problem = NativeProblem::Missing(program);
+    for file in files {
+        let found = match version(&file) {
+            Told::Version(found) if found >= program.minimum => return Ok(file),
+            Told::Version(found) => NativeProblem::Outdated(program, found),
+            Told::Nothing => NativeProblem::Unanswered(program),
+            Told::Nonsense => NativeProblem::Broken(program),
+        };
+        if found.hope() > problem.hope() {
+            problem = found;
+        }
     }
+    Err(problem)
 }
 
 /// A Host started from the desktop does not have the PATH of the person's shell.

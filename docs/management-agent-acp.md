@@ -198,7 +198,7 @@ Apps show files, commands, stopping an answer, changed files, closing and reopen
 
 ### Claude Code and Codex without an adapter
 
-A new conversation with Claude Code or Codex uses the program itself when it is on PATH and recent enough (Claude Code 2.1.358, Codex 0.178.0). Otherwise it uses the ACP adapter. Saving an adapter path in Settings keeps new conversations on that adapter.
+A new conversation with Claude Code or Codex uses the program itself when it is on PATH and recent enough (Claude Code 2.1.120, Codex 0.145.0). Every copy on PATH counts, so an old one from another installer does not hide a newer one. Otherwise it uses the ACP adapter. Saving an adapter path in Settings keeps new conversations on that adapter.
 
 - `managementSessions.connection` is written with the launch fence when a conversation begins with its Agent. It never changes afterwards, so a native conversation whose program disappeared fails instead of continuing through an adapter. Older conversations are `acp`. Switching the Agent, or rewinding, begins a new native conversation and decides again.
 - `rust/alera-cli/src/management_native` speaks `codex app-server` or `claude -p` with streamed JSON, and presents the ACP vocabulary to `AcpSession`. Chats, dispatching, schedules and approvals therefore have one path and do not know the connection. The translators are plain state machines without input or output; `bridge.rs` owns the process.
@@ -206,7 +206,9 @@ A new conversation with Claude Code or Codex uses the program itself when it is 
 - The token of the management MCP travels over stdin, never in the arguments or the environment of the program.
 - Both start in the mode the adapters use: Codex in `workspace-write` with automatic review, Claude Code in `auto` unless the person chose a default mode of their own.
 - Codex offers its skills and `/compact` as commands. The other commands of `codex-acp` (`/status`, `/review`, `/plan`, `/goal`, `/mcp`, `/rename`, `/logout`) are not offered. Questions that need a form are declined, and Claude Code asks in the chat, or with `alera.ask_user` in the group chat, instead of using `AskUserQuestion`.
-- When neither the program nor an adapter can be used, `nativeProblem` in `providers` says why (not found, too old, or its version could not be read). The apps show that reason instead of asking for an adapter, and look again by themselves.
+- `nativeProblem` in `providers` says why the program cannot be used: `missing`, `outdated`, `broken` (it ends without a version) or `unanswered` (no version in time). It is also in the status of a conversation, and stays there when the conversation uses an adapter instead, so both desktop apps show the reason and what helps. They look again by themselves.
+- `unanswered` passes, but the connection of a conversation does not. A new conversation therefore fails then, with that reason, instead of using the adapter from now on. Trying again helps.
+- The minimum versions are in `native_program` (`management_acp.rs`). They are the lowest ones that passed `installed_agent_supports_a_whole_chat` (`bot_live_probe.rs`), which starts and resumes a chat, sends messages while it works and while it asks, changes model and effort, and stops a turn.
 - `managementAgent.providers` and the status of a conversation report `connection` (`native` or `acp`). A connection test reports `signIn` (`subscription`, `usage` or `provider`) for native connections, which Settings shows. All are additive.
 - The version check runs `<program> --version` once for each installed file. This is the only thing that discovery runs.
 

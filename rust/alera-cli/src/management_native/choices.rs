@@ -50,14 +50,20 @@ impl Choices {
     }
 
     pub(super) fn options(&self) -> Value {
-        let Some(model) = self.current() else {
+        if self.models.is_empty() {
             return json!([]);
-        };
-        let models = self
+        }
+        let mut models: Vec<_> = self
             .models
             .iter()
             .map(|m| json!({"value":m.id,"name":m.name}))
             .collect();
+        // An older Codex does not know a newer model from the settings. It
+        // must still be possible to choose one that it knows.
+        let Some(model) = self.current() else {
+            models.insert(0, json!({"value":self.model,"name":self.model}));
+            return json!([select("model", "Model", "model", &self.model, models)]);
+        };
         let mut options = vec![select("model", "Model", "model", &self.model, models)];
         if self.offers_effort(&self.effort) {
             let efforts = model
@@ -74,5 +80,29 @@ impl Choices {
             ));
         }
         json!(options)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_model_the_program_does_not_know_can_be_replaced() {
+        let known = Model {
+            id: "known".into(),
+            name: "Known".into(),
+            ..Model::default()
+        };
+        let choices = Choices {
+            models: vec![known],
+            model: "newer".into(),
+            effort: String::new(),
+        };
+        let options = choices.options();
+        assert_eq!(options[0]["currentValue"], "newer");
+        assert_eq!(options[0]["options"][1]["value"], "known");
+        assert!(choices.offers("model", "known"));
+        assert_eq!(Choices::default().options(), json!([]));
     }
 }

@@ -320,3 +320,154 @@ async fn installed_agent_takes_files_while_it_works() {
     );
     owner.shutdown().await;
 }
+
+/// Everything a chat needs from a program, with few and short messages. Put
+/// the version to test first on PATH.
+#[tokio::test]
+#[ignore = "uses the installed Agent named by ALERA_BOT_PROBE and its account"]
+async fn installed_agent_supports_a_whole_chat() {
+    let env = |name: &str| std::env::var(name).unwrap_or_default();
+    let provider = ManagementProvider::ALL
+        .into_iter()
+        .find(|p| json!(p) == json!(env("ALERA_BOT_PROBE")))
+        .expect("ALERA_BOT_PROBE names an Agent");
+    let root = tempfile::tempdir_in(env("ALERA_BOT_PROBE_ROOT")).unwrap();
+    let folder = dunce::canonicalize(root.path()).unwrap();
+    let id = uuid::Uuid::new_v4().to_string();
+    let store = RuntimeStore::open(&folder.join("db")).await.unwrap();
+    let record = store
+        .create_management_session(&id, provider, "Chat probe", false)
+        .await
+        .unwrap();
+    let mut owner = ManagementAgent::default();
+    let work = folder.join("chat");
+    // Otherwise the settings of the user decide whether Claude Code asks.
+    std::fs::create_dir_all(work.join(".claude")).unwrap();
+    let rules = json!({"permissions":{"ask":["Write","Bash(ping*)","PowerShell(ping*)"]}});
+    std::fs::write(work.join(".claude/settings.json"), rules.to_string()).unwrap();
+    let start = |owner: &mut ManagementAgent, record: &_| {
+        owner
+            .start_named(record, store.clone(), chosen_adapter(provider), work.clone(), || {})
+            .unwrap();
+    };
+    start(&mut owner, &record);
+    wait_ready(&owner, &id).await;
+    let status = owner.named_status(&id).unwrap();
+    let generation = status["generation"].as_str().unwrap().to_owned();
+    let mut report = json!({"provider":provider,"connection":status["connection"]});
+
+    let mut chosen = serde_json::Map::new();
+    for (option, wish) in [("model", env("ALERA_BOT_PROBE_MODEL")), ("effort", "low".into())] {
+        let status = owner.named_status(&id).unwrap();
+        let options = status["configOptions"].as_array().cloned().unwrap_or_default();
+        let value = options
+            .iter()
+            .find(|found| found["id"] == option)
+            .and_then(|found| {
+                let mut values = found["options"].as_array()?.iter();
+                values.find_map(|v| v["value"].as_str().filter(|v| v.contains(&wish)))
+            });
+        let Some(value) = value else {
+            chosen.insert(option.into(), json!({"notOffered":options}));
+            continue;
+        };
+        owner.set_config_option(&generation, option, value).unwrap();
+        let settled = timeout(Duration::from_secs(20), async {
+            loop {
+                let status = owner.named_status(&id).unwrap();
+                if status["configChangePending"] == false {
+                    return status["configChangeError"].clone();
+                }
+                tokio::time::sleep(Duration::from_millis(50)).await;
+            }
+        });
+        let error = settled.await.expect("the option settles");
+        chosen.insert(option.into(), json!({"value":value,"error":error}));
+    }
+    report["chosen"] = json!(chosen);
+
+    let first = ask(&owner, &id, "The word is WILLOW. Reply only with OK.").await;
+    report["first"] = json!(first.text);
+
+    // A message while it works, and one while it asks.
+    let task = "Run the shell command `ping -n 7 127.0.0.1` in the foreground. After it, create the \
+        file made.txt with the text hi. Then reply with DONE and whatever else I asked for meanwhile.";
+    owner.prompt(&generation, task.into()).unwrap();
+    let run_state = || owner.exact(&generation).unwrap().shared.clone();
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(120);
+    let (mut told, mut told_asking, mut asked) = (false, false, Vec::new());
+    loop {
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        assert!(tokio::time::Instant::now() < deadline, "the turn did not end");
+        let status = owner.named_status(&id).unwrap();
+        if status["phase"] == "ready" {
+            break;
+        }
+        assert_eq!(status["phase"], "running", "{}", status["error"]);
+        let open = status["permissions"].as_array().into_iter().flatten();
+        let open: Vec<_> = open.filter(|item| item["submitted"] == false).cloned().collect();
+        if !told && status["turnElapsedMs"].as_u64() > Some(4000) && open.is_empty() {
+            told = true;
+            report["takesMore"] = status["takesMore"].clone();
+            owner.tell_meanwhile(&generation, "Also say PEAR.".into(), Vec::new()).unwrap();
+        }
+        for item in open {
+            asked.push(item["params"]["toolCall"]["title"].clone());
+            if told && !told_asking {
+                told_asking = true;
+                report["takesMoreAsking"] = status["takesMore"].clone();
+                owner.tell_meanwhile(&generation, "Also say PLUM.".into(), Vec::new()).unwrap();
+                tokio::time::sleep(Duration::from_secs(1)).await;
+            }
+            let options = item["params"]["options"].as_array().unwrap();
+            let once = options.iter().find(|option| option["kind"] == "allow_once").unwrap();
+            let turn = status["turnId"].as_str().unwrap();
+            owner
+                .permission(&generation, turn, item["key"].as_str().unwrap(),
+                    once["optionId"].as_str().map(str::to_owned))
+                .unwrap();
+        }
+    }
+    // What it did not read within the turn is the next one.
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    wait_ready(&owner, &id).await;
+    let (mut read, mut said) = (Vec::new(), String::new());
+    for event in state(&run_state()).events.iter().map(|event| &event.value) {
+        if event["kind"] == "userPrompt" {
+            read.push(json!([event["text"].as_str().unwrap().chars().take(16).collect::<String>(), event["joined"]]));
+        }
+        if event["update"]["sessionUpdate"] == "agent_message_chunk" {
+            said.push_str(event["update"]["content"]["text"].as_str().unwrap_or_default());
+        }
+    }
+    report["asked"] = json!(asked);
+    report["made"] = json!(work.join("made.txt").exists());
+    report["read"] = json!(read);
+    report["said"] = json!(said);
+
+    owner.prompt(&generation, "Count from 1 to 3000, one number per line, without tools.".into()).unwrap();
+    tokio::time::sleep(Duration::from_secs(3)).await;
+    let before = owner.named_status(&id).unwrap();
+    if before["phase"] == "running" {
+        let turn = before["turnId"].as_str().unwrap().to_owned();
+        let at = tokio::time::Instant::now();
+        owner.cancel(&generation, &turn).unwrap();
+        wait_ready(&owner, &id).await;
+        let last = state(&run_state()).events.iter().rev()
+            .find(|event| event.value["stopReason"].is_string())
+            .map(|event| event.value["stopReason"].clone());
+        report["stopped"] = json!([last, at.elapsed().as_millis() as u64]);
+    } else {
+        report["stopped"] = json!("it had ended");
+    }
+    owner.shutdown().await;
+
+    let record = store.management_session(&id).await.unwrap().unwrap();
+    let mut owner = ManagementAgent::default();
+    start(&mut owner, &record);
+    wait_ready(&owner, &id).await;
+    let resumed = ask(&owner, &id, "Reply only with the word I told you first.").await;
+    report["resumed"] = json!(resumed.text);
+    owner.shutdown().await;
+    println!("CHAT_PROBE {report}");
+}
