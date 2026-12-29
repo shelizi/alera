@@ -220,18 +220,7 @@ jobs:
       # --total-shards/--shard-index: that flag slices the tests inside each
       # suite after loading it, so every shard would still compile every file.
       - name: Test
-        shell: bash
-        run: |
-          set -euo pipefail
-          mapfile -t files < <(dart tool/ci/select_test_shard.dart --total ${{ env.TEST_SHARDS }} --index "${{ matrix.shard }}" --skip test/golden)
-          # Process substitution swallows the selector's exit code, and an empty
-          # list would make flutter test silently run everything instead.
-          if [ "${#files[@]}" -eq 0 ]; then
-            echo "Shard ${{ matrix.shard }} selected no test files." >&2
-            exit 1
-          fi
-          echo "shard ${{ matrix.shard }}: ${#files[@]} test files"
-          flutter test --coverage --coverage-path "coverage/lcov-shard-${{ matrix.shard }}.info" "${files[@]}"
+        run: dart tool/ci/run_test_shard.dart --total ${{ env.TEST_SHARDS }} --index "${{ matrix.shard }}" --skip test/golden
 
       - name: Upload shard coverage
         uses: actions/upload-artifact@v7
