@@ -477,7 +477,7 @@ impl AleraAccountService {
     pub(crate) async fn relay_grant(&self) -> Result<super::cloud_client::RelayGrant> {
         let _ = self.relay_identity().await?;
         let token = self.access_token().await?;
-        match self.cloud.relay_grant(&token, &self.runtime_id).await {
+        match self.cloud.relay_grant(&token, &self.runtime_id, None).await {
             Err(error)
                 if error
                     .downcast_ref::<CloudRequestError>()
@@ -493,10 +493,35 @@ impl AleraAccountService {
                     }
                 }
                 let refreshed = self.access_token().await?;
-                self.cloud.relay_grant(&refreshed, &self.runtime_id).await
+                self.cloud.relay_grant(&refreshed, &self.runtime_id, None).await
             }
             result => result,
         }
+    }
+
+    /// For one connection to another Host of the account.
+    pub(crate) async fn peer_grant(
+        &self,
+        target: &str,
+    ) -> Result<super::cloud_client::RelayGrant> {
+        let token = self.access_token().await?;
+        self.cloud.relay_grant(&token, target, Some("peer")).await
+    }
+
+    /// The other approved Hosts of the account, connected or not.
+    pub(crate) async fn peer_hosts(&self) -> Result<Vec<super::PeerHost>> {
+        #[derive(serde::Deserialize)]
+        struct Listed {
+            hosts: Vec<super::PeerHost>,
+        }
+        // Without a registered key nobody could approve this computer.
+        self.relay_identity().await?;
+        let token = self.access_token().await?;
+        let listed: Listed = self
+            .cloud
+            .json(reqwest::Method::GET, "/v1/runtime/peers", Some(&token), None)
+            .await?;
+        Ok(listed.hosts)
     }
 
     async fn persist_subscription_count(&self, count: i64) -> Result<usize> {

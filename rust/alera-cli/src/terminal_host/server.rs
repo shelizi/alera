@@ -185,6 +185,9 @@ mod room_delivery_tests;
 mod room_lead;
 mod room_lead_changes;
 mod lead_settings_requests;
+mod peer_access_requests;
+#[cfg(test)]
+mod peer_access_interop_tests;
 #[cfg(test)]
 mod lead_settings_requests_tests;
 mod room_lead_options;
@@ -548,6 +551,12 @@ impl ServerActor {
             | ServerCommand::RelayStatus { .. }
             | ServerCommand::RelayClientConnected { .. }
             | ServerCommand::RelayClientLine { .. }) => self.handle_relay_command(command).await,
+            ServerCommand::PeerAccessChanged => self.peer_access_changed(),
+            ServerCommand::PeerHostAsked {
+                client_id,
+                request_id,
+                result,
+            } => self.peer_host_asked(client_id, request_id, result),
             ServerCommand::ClientConnected { id, handle, kind } => {
                 self.clients.insert(
                     id,

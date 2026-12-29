@@ -127,13 +127,18 @@ impl ServerActor {
                 return;
             }
         }
-        // Report the missing sign-in even when the local mobile gateway is
-        // off, but never spawn a remote relay without that gateway.
-        if self.mobile_gateway.is_none() {
+        // Report the missing sign-in even when nobody may connect, but never
+        // spawn a remote relay without phones or other computers to serve.
+        let audience = relay_runtime::RelayAudience {
+            phones: self.mobile_gateway.is_some(),
+            hosts: self.account_push.peer_access.clone(),
+        };
+        if !audience.phones && !audience.hosts.is_open().await {
             return;
         }
         self.account_push.relay_status = json!({"state":"connecting","enabled":true});
         let (task, stop) = relay_runtime::spawn(
+            audience,
             service.clone(),
             service.runtime_id().to_owned(),
             self.inbox.clone(),

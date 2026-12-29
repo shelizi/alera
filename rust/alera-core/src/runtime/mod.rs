@@ -94,6 +94,9 @@ mod orchestration_stall_store_tests;
 #[cfg(test)]
 mod orchestration_store_tests;
 mod orchestration_task_store;
+mod peer_access_store;
+#[cfg(test)]
+mod peer_access_store_tests;
 mod project_clone_job_store;
 mod project_clone_models;
 mod runtime_file_security;
@@ -146,6 +149,10 @@ pub use bot_assignment_models::*;
 pub use bot_assignment_store::{
     BOT_ASSIGNMENT_LIMIT, BOT_PAUSED_BY_USER, BOT_WORKTREE_BUSY, BOT_WORK_PAUSED, MAX_ACTIVE_BOT_ASSIGNMENTS,
     MAX_BOT_FAILURES_IN_A_ROW,
+};
+pub use peer_access_store::{
+    PeerAccessSettings, PeerAuditEntry, PeerAuditRecord, PeerSource, PeerSourceState, PeerTarget,
+    MAX_PEER_CONCURRENT, MAX_PEER_DAILY,
 };
 pub use agent_activity_store::{AgentActivity, AgentActivityMark, FinishedAgentTurn};
 pub use lead_settings_store::{

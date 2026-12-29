@@ -190,7 +190,7 @@ async fn verify_grant(verifier: &GrantVerifier, token: &str) -> anyhow::Result<G
         .iter()
         .all(|value| !value.is_empty() && value.len() <= 128)
         || claims.key_version <= 0
-        || !matches!(claims.role.as_str(), "mobile" | "runtime")
+        || !matches!(claims.role.as_str(), "mobile" | "runtime" | "peer")
         || decode_fixed(&claims.client_public_key).is_err()
         || decode_fixed(&claims.runtime_public_key).is_err()
     {

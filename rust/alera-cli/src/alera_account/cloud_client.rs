@@ -160,6 +160,17 @@ pub(crate) struct RelayGrant {
     pub(crate) runtime_public_key: Option<String>,
 }
 
+/// Another approved computer of the account.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct PeerHost {
+    pub(crate) id: String,
+    pub(crate) name: String,
+    pub(crate) last_seen_at: chrono::DateTime<chrono::Utc>,
+    pub(crate) relay_public_key: String,
+    pub(crate) online: bool,
+}
+
 #[derive(Clone)]
 pub(crate) struct CloudAccountClient {
     base_url: String,
@@ -401,13 +412,18 @@ impl CloudAccountClient {
         &self,
         access_token: &str,
         runtime_id: &str,
+        role: Option<&str>,
     ) -> Result<RelayGrant> {
+        let mut body = serde_json::json!({ "runtimeId": runtime_id });
+        if let Some(role) = role {
+            body["role"] = role.into();
+        }
         let grant: RelayGrant = self
             .json(
                 Method::POST,
                 "/v1/relay/grants",
                 Some(access_token),
-                Some(serde_json::json!({ "runtimeId": runtime_id })),
+                Some(body),
             )
             .await?;
         relay_matches_cloud_origin(&self.base_url, &grant.relay_url)?;

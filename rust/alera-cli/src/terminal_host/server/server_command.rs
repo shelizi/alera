@@ -25,6 +25,13 @@ pub enum ServerCommand {
         generation: u64,
         payload: Value,
     },
+    /// Another computer asks to connect.
+    PeerAccessChanged,
+    PeerHostAsked {
+        client_id: u64,
+        request_id: i64,
+        result: HostResult<super::peer_access_requests::OutgoingQuestion>,
+    },
     ClientConnected {
         id: u64,
         handle: ClientHandle,

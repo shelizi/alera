@@ -1,0 +1,51 @@
+# Work From Other Computers
+
+This describes how one Host lets another Host of the same account connect, and what it lets it do. It covers the connection and the permissions. Giving out work over this connection is not implemented yet, so a connected Host can read names and nothing else.
+
+## Words
+
+The computer that gives out work asks for the connection. The accepting computer is the one whose Agents would run. Each direction has its own approval.
+
+## What Is Needed
+
+- A private server that knows `role: "peer"` and `GET /v1/runtime/peers`, with private cloud enabled and both Hosts signed in and approved in the account. An older server answers without a code, and `peerHosts.list` then reports `serverOutdated`.
+- On the accepting computer the switch is on and at least one project is chosen. Both are off by default, and this is separate from phone access. With phone access off the relay runs for other computers only and refuses every phone.
+- Both users compare six digits once. The accepting computer then stores the ID and the public key of the other, and the asking one does the same.
+
+## Rules For The Accepting Host
+
+- The Host decides alone. A grant of the server only lets the frames through. The approval, the switch, the projects and the profiles are read from the runtime database again for every request, and settings that cannot be read allow nothing.
+- Requests of another Host end in `terminal_host/peer_access/requests.rs`. They MUST NOT reach the dispatcher of phones and apps, and a new kind of request has to be added there by name. Unknown requests and unknown fields are refused.
+- `peer.hello`, `peer.pair.start`, `peer.pair.reveal` and `peer.catalog` are the only requests. The catalog holds IDs and names of the chosen projects, their worktrees and the allowed profiles. It MUST NOT hold a path, branch, command or credential.
+- A profile whose Agent acts without asking needs its own consent (`scope.rs`). The consent names the risks the user saw. When the profile gets another risk, or another command line, it is not allowed until the user agrees again. A free command line and an Agent without a known approval setting always need it.
+- A source can be limited to fewer projects and profiles than the settings allow, never to more.
+- Another public key under a known ID turns the approval off, even when the old key comes back. Signing out of a computer changes its key.
+- Revoking a source or turning the switch off closes open connections at once. A revoked source stays in the list and cannot ask again until the user removes it. Turning the computer off in the account closes its connections with the next check of the server.
+- Another Host can neither change nor read these settings, and neither can a phone, a Bot or the management MCP. They are never synchronized.
+- Every connection, refusal and change of the user is recorded for 90 days with the time, the other Host, the action, the result and the reason. Paths and contents are not recorded. Each source has its own limit of entries, so one cannot push out the traces of another.
+
+## The Six Digits
+
+The server hands out the public keys, so it could place its own key between two computers. The digits are a hash over the account, both IDs, both public keys as each side sees them and one random part of each side. The asking computer sends a commitment to its random part first and reveals it after it has the other one. Nobody can therefore search for a key that leads to the same digits, and every try is one guess in a million. One question is open at a time, it expires after five minutes, a source has five tries in ten minutes, and a refused one waits as long. An answer names the question and the digits that were shown, so it never counts for another question.
+
+Both users have to compare the digits. Without the check on the asking side, a false Host could tell it that the approval was given and would receive the work.
+
+## Connection
+
+The asking Host opens a connection for one purpose and closes it. It lives at most as long as its grant of 120 seconds. The handshake is that of phones, with a transcript label of its own that also names the account, so a session of one kind never fits the other. The route `~host/<id>` and the signed role have to agree. See `docs/remote-access-relay.md`.
+
+## Limits Of The Protection
+
+- An Agent runs with the rights of the user of the accepting computer. The project decides where it starts, not what it can reach.
+- A program that already runs as this user can use the local socket of the Host and change these settings, as it can change every other setting.
+- Whoever controls an approved computer can do everything this computer allows it.
+- A profile that asks may still be made silent by the own configuration files of the Agent, which Alera does not read.
+- The server sees the names of the computers, times and sizes, and it can block a connection.
+
+## Local Requests
+
+`peerAccess.status`, `update`, `answer`, `limitSource`, `revoke`, `forgetSource` and `audit` belong to the accepting side. `peerHosts.list`, `connect`, `confirm`, `refresh` and `forget` belong to the asking side. Only a client on the same computer may use them. `peerAccessChanged` tells the apps to read the status again.
+
+## Test With Two Hosts
+
+`server/peer_access_interop_tests.rs` runs two Hosts with folders of their own against the real private server on this computer, without a keyring or a real account. Build the server with `cargo build` in `cloud/`, set `ALERA_TEST_CLOUD` to the program and run the ignored test `two_hosts_connect_only_as_far_as_the_accepting_one_allows`.
