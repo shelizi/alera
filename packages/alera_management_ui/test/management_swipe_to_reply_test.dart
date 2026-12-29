@@ -2,7 +2,7 @@ import 'package:alera_management_ui/src/management_end_viewport.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-import 'management_rooms_test.dart' show Rooms, close, settle;
+import 'management_rooms_test.dart' show Rooms, close, input, settle;
 
 final replying = find.textContaining('↪');
 const far = Offset(-90, 0);
@@ -41,7 +41,7 @@ void main() {
       expect(replying, findsNothing);
       await swipe(tester, start, far);
       expect(replying, findsOneWidget);
-      expect(find.text('To: Codex'), findsOneWidget);
+      expect(tester.widget<TextField>(input).controller!.text, '@Codex ');
       // It is back in its place.
       expect(tester.getCenter(words(at).first).dx, start.dx);
       await close(tester);

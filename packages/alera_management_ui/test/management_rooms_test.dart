@@ -774,7 +774,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('Reply'));
     await tester.pumpAndSettle();
-    expect(find.text('To: Codex'), findsOneWidget);
+    expect(tester.widget<TextField>(input).controller!.text, '@Codex ');
     await close(tester);
   });
 
