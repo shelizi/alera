@@ -1,4 +1,5 @@
 pub mod agent_descriptor;
+pub mod agent_order;
 pub mod child_process;
 pub mod desktop_settings_contract;
 pub mod git;

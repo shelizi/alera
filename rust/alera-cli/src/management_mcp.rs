@@ -191,7 +191,7 @@ pub(crate) enum ExtraRequest {
     },
     StartWorker {
         workspace_id: String,
-        profile_id: String,
+        profile_id: Option<String>,
         choice: WorkerChoice,
         title: Option<String>,
         text: String,
@@ -284,13 +284,13 @@ fn extra_catalog() -> Vec<Value> {
             json!({"path":string()}),&["path"],true),
         schema("alera.propose_settings","Apply one validated atomic batch of safe setting edits using current Host values. Direct mode applies the action automatically; manual mode returns a pending proposal. Check the exact action receipt before claiming success.",
             json!({"changes":{"type":"array","minItems":1,"maxItems":12,"items":{"type":"object",
-                "properties":{"path":string(),"value":{"type":["boolean","integer","number","string"]}},
+                "properties":{"path":string(),"value":{"type":["boolean","integer","number","string","array"]}},
                 "required":["path","value"],"additionalProperties":false}}}),&["changes"],false),
         schema("alera.propose_open_terminal","Open a real Terminal in the exact active registered workspace using Host shell defaults. No command execution. Direct mode applies automatically; manual mode returns a pending proposal.",
             json!({"workspaceId":string()}),&["workspaceId"],false),
-        schema("alera.propose_worker","Hand one task to a new Agent. For more work on something an Agent did before, use alera.message_worker with that work, also when it was accepted. The new Agent is named by an id of alera.list_agent_profiles, in the exact active registered workspace. The optional title names the task for the user in a few words, in its tab and in the group chat. The optional model and effort, an id and a thinking level of alera.list_agent_models, count for this start only: they come before what the profile says and never change it. Leave them out unless the user asked for a model or a thinking level or the task clearly needs another one. A value the Agent does not take is refused with those it takes, and modelNote says when Alera could not check the model. It opens in its own Terminal tab and starts with this text, to which Alera only adds that the Agent does the work itself, so include everything it needs. When this computer is short of memory the start is refused once: tell the user, and set despiteLowMemory only after they said yes. Direct mode applies automatically; manual mode returns a pending proposal. The receipt has the tab and session to follow with alera.read_terminal_output; it never means the task is complete.",
+        schema("alera.propose_worker","Hand one task to a new Agent. For more work on something an Agent did before, use alera.message_worker with that work, also when it was accepted. Pass profileId (from alera.list_agent_profiles) to start that exact Agent without auto-swapping. Omit profileId to let Alera pick the first available Agent from agents.dispatchOrder, skipping Agents that are not installed, waiting at a confirmation screen, or known to be out of quota; the receipt reports who was selected, who was skipped, and why. The optional title names the task for the user in a few words, in its tab and in the group chat. The optional model and effort, an id and a thinking level of alera.list_agent_models, count for this start only: they come before what the profile says and never change it. Leave them out unless the user asked for a model or a thinking level or the task clearly needs another one. A value the Agent does not take is refused with those it takes, and modelNote says when Alera could not check the model. It opens in its own Terminal tab and starts with this text, to which Alera only adds that the Agent does the work itself, so include everything it needs. When this computer is short of memory the start is refused once: tell the user, and set despiteLowMemory only after they said yes. Direct mode applies automatically; manual mode returns a pending proposal. The receipt has the tab and session to follow with alera.read_terminal_output; it never means the task is complete.",
             json!({"workspaceId":string(),"profileId":string(),"model":{"type":"string","minLength":1,"maxLength":256},"effort":{"type":"string","minLength":1,"maxLength":32},"title":{"type":"string","maxLength":80},"text":{"type":"string","minLength":1,"maxLength":4096},"despiteLowMemory":{"type":"boolean"}}),
-            &["workspaceId","profileId","text"],false),
+            &["workspaceId","text"],false),
         schema("alera.propose_agent_message","Send an exact text instruction to a verified Agent conversation in a running Terminal, also while the Agent works: it reads the text within its turn or right after it. In direct mode, a Bot queues the message in order (visible in alera.list_sent_messages and cancellable with alera.cancel_sent_message) instead of rejecting when the Agent is busy, temporarily unknown, being typed into, waiting on a phone draft, changing worktree, or stopped at a confirmation/trust/login screen; it is never typed into a confirmation screen. Manual mode returns a pending proposal. No raw shell input, automatic retries or answering approval prompts. A delivered receipt only means the PTY write completed, not Agent task completion. The optional title says in a few words what the Agent works on from now on. Its tab and the group chat show it once the Agent reads this text. Give one for other work, and leave it out for a supplement or a correction of the same work.",
             json!({"workspaceId":string(),"tabId":string(),"handle":string(),"title":{"type":"string","maxLength":80},"text":{"type":"string","minLength":1,"maxLength":4096}}),
             &["workspaceId","tabId","handle","text"],false),
@@ -565,7 +565,10 @@ impl ExtraRequest {
             },
             "alera.propose_worker" => Self::StartWorker {
                 workspace_id: required("workspaceId")?,
-                profile_id: required("profileId")?,
+                profile_id: match args.get("profileId") {
+                    None | Some(Value::Null) => None,
+                    Some(_) => Some(required("profileId")?),
+                },
                 choice: WorkerChoice {
                     model: chosen("model")?,
                     effort: chosen("effort")?,
@@ -1316,10 +1319,19 @@ mod tests {
             &json!({"changes":[{"path":"editor.tabSize","value":2}]})
         )
         .is_ok());
+        assert!(ExtraRequest::parse(
+            "alera.propose_settings",
+            &json!({"changes":[{"path":"agents.dispatchOrder","value":[{"agent":"claude","model":"sonnet"}]}]})
+        )
+        .is_ok());
         assert!(InventoryKind::from_name("alera.execute_command").is_none());
         assert!(matches!(
             ExtraRequest::parse("alera.propose_worker",&json!({"workspaceId":"w","profileId":"p","text":"Fix CI"})),
-            Ok(ExtraRequest::StartWorker { ref text, .. }) if text == "Fix CI"
+            Ok(ExtraRequest::StartWorker { profile_id: Some(ref id), ref text, .. }) if id == "p" && text == "Fix CI"
+        ));
+        assert!(matches!(
+            ExtraRequest::parse("alera.propose_worker",&json!({"workspaceId":"w","text":"Fix CI"})),
+            Ok(ExtraRequest::StartWorker { profile_id: None, ref text, .. }) if text == "Fix CI"
         ));
         assert!(matches!(
             ExtraRequest::parse("alera.propose_worker",&json!({"workspaceId":"w","profileId":"p","title":" CI ","text":"Fix CI"})),
@@ -1330,7 +1342,7 @@ mod tests {
             Ok(ExtraRequest::StartWorker { ref choice, .. })
                 if choice.model.as_deref() == Some("opus") && choice.effort.as_deref() == Some("high")
         ));
-        for bad in [json!({"workspaceId":"w","profileId":"p"}),json!({"workspaceId":"w","profileId":"p","text":"x","model":""}),
+        for bad in [json!({"workspaceId":"w","profileId":"p"}),json!({"workspaceId":"w","profileId":"","text":"x"}),json!({"workspaceId":"w","profileId":"p","text":"x","model":""}),
             json!({"workspaceId":"w","profileId":"p","text":"x","effort":3}),json!({"workspaceId":"w","profileId":"p","text":"x","command":"rm"}),
             json!({"workspaceId":"w","profileId":"p","text":"x","title":""}),json!({"workspaceId":"w","profileId":"p","text":"x","title":"a\nb"}),
             json!({"workspaceId":"w","profileId":"p","text":"x","title":"a".repeat(81)}),json!({"workspaceId":"w","profileId":"p","text":"x","despiteLowMemory":"yes"})] {

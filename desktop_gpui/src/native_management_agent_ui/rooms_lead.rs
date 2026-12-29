@@ -1,6 +1,9 @@
 //! The one lead of the group chat: it exists by default, and its settings are
 //! its instructions. The Agent and the model are chosen below the chat.
 use super::{rooms_lead_model::NOT_CHANGED, *};
+#[path = "rooms_dispatch_order.rs"]
+mod dispatch_order;
+use alera_core::agent_order::AgentOrderEntry;
 use alera_gpui_desktop::management_rooms::RoomLead;
 use gpui_kit::component::switch::Switch;
 
@@ -16,6 +19,8 @@ pub(super) struct LeadForm {
     pub asks_first: bool,
     /// None from an older Host, and 0 for no limit.
     pub worker_limit: Option<u64>,
+    /// None from an older Host.
+    pub dispatch_order: Option<Vec<dispatch_order::DispatchOrderRow>>,
 }
 
 /// The Agent of a lead that has none yet.
@@ -152,16 +157,56 @@ impl NativeManagementPanel {
             field
         });
         cx.observe(&input, |_, _, cx| cx.notify()).detach();
+        let model_hint = self.t("Model (Optional)");
+        let effort_hint = self.t("Effort (Optional)");
+        let dispatch_order = self.dispatch_order().map(|entries| {
+            entries
+                .into_iter()
+                .map(|entry| {
+                    dispatch_order::DispatchOrderRow::new(
+                        entry,
+                        model_hint.clone(),
+                        effort_hint.clone(),
+                        cx,
+                    )
+                })
+                .collect()
+        });
         self.rooms.lead_form = Some(LeadForm {
             instructions: input,
             asks_first,
             worker_limit: self.worker_limit(),
+            dispatch_order,
         });
     }
 
     fn worker_limit(&self) -> Option<u64> {
         let state = self.rooms.state.as_ref()?;
         state.worker_limit.filter(|_| state.can("workerLimit"))
+    }
+
+    fn dispatch_order(&self) -> Option<Vec<AgentOrderEntry>> {
+        let state = self.rooms.state.as_ref()?;
+        state
+            .dispatch_order
+            .clone()
+            .filter(|_| state.can("dispatchOrder"))
+    }
+
+    fn dispatch_order_request(&self, cx: &gpui::App) -> Result<Option<Value>, &'static str> {
+        let Some(rows) = self
+            .rooms
+            .lead_form
+            .as_ref()
+            .and_then(|form| form.dispatch_order.as_deref())
+        else {
+            return Ok(None);
+        };
+        let next = dispatch_order::collect_and_validate(rows, cx)?;
+        if self.dispatch_order().as_deref() == Some(next.as_slice()) {
+            return Ok(None);
+        }
+        Ok(Some(json!({"order": next})))
     }
 
     /// None while it stays as it is.
@@ -175,7 +220,11 @@ impl NativeManagementPanel {
     pub(super) fn lead_request(&self, cx: &gpui::App) -> Option<Value> {
         let form = self.rooms.lead_form.as_ref()?;
         let instructions = form.instructions.read(cx);
-        if instructions.composing() || !fits(instructions.query()) {
+        let order_composing = form
+            .dispatch_order
+            .as_deref()
+            .is_some_and(|rows| rows.iter().any(|row| row.composing(cx)));
+        if instructions.composing() || order_composing || !fits(instructions.query()) {
             return None;
         }
         let lead = RoomLead {
@@ -190,15 +239,27 @@ impl NativeManagementPanel {
         let Some(request) = self.lead_request(cx) else {
             return;
         };
+        let order = match self.dispatch_order_request(cx) {
+            Ok(order) => order,
+            Err(error) => {
+                self.rooms.error = Some(error);
+                return cx.notify();
+            }
+        };
         let limit = self.limit_request();
-        // The lead cannot change while it answers, but the limit can.
+        // The lead cannot change while it answers, but the limit and order can.
         let same = self.known_lead().is_some_and(|lead| {
             request["instructions"] == lead.instructions.as_str()
                 && request["asksFirst"] == lead.asks_first
         });
-        if let Some(limit) = limit.clone().filter(|_| same && !self.rooms.busy) {
+        if same && !self.rooms.busy && (limit.is_some() || order.is_some()) {
             self.rooms.lead_form = None;
-            self.change_checks("setBotWorkerLimit", limit, cx);
+            if let Some(limit) = limit {
+                self.change_checks("setBotWorkerLimit", limit, cx);
+            }
+            if let Some(order) = order {
+                self.change_checks("setBotDispatchOrder", order, cx);
+            }
             return cx.notify();
         }
         let saved = self.lead_form_id();
@@ -213,6 +274,9 @@ impl NativeManagementPanel {
                 panel.take_lead(&answer);
                 if let Some(limit) = limit {
                     panel.change_checks("setBotWorkerLimit", limit, cx);
+                }
+                if let Some(order) = order {
+                    panel.change_checks("setBotDispatchOrder", order, cx);
                 }
                 // The room may have been left and the form opened again.
                 if panel.lead_form_id() == saved {
@@ -305,6 +369,10 @@ impl NativeManagementPanel {
                     "How many Agents the lead may have at work at once, counting only those it started. The same limit counts for each other Bot. When memory is low, it asks you before it starts another one.",
                 )))
         });
+        let order = form
+            .dispatch_order
+            .as_deref()
+            .map(|rows| dispatch_order::render_dispatch_order(self, rows, busy, cx));
         let checks = self.has_checks().then(|| {
             let open = action("management-lead-checks", self.t("Automatic Checks"), true)
                 .on_click(cx.listener(|panel, _, _, cx| panel.open_checks(cx)));
@@ -334,6 +402,7 @@ impl NativeManagementPanel {
                 "The lead asks in the group chat and waits for your answer. This is an instruction to it, not a lock.",
             )))
             .children(limits)
+            .children(order)
             .children(checks)
     }
 }

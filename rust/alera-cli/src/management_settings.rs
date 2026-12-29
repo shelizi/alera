@@ -337,6 +337,14 @@ const SPECS: &[Spec] = &[
         "Default coding Agent profile (not the management provider)",
         "stringOrNull",
     ),
+    Spec {
+        path: alera_core::agent_order::DISPATCH_ORDER_PATH,
+        description: "Ordered fallback list of Agents for alera.propose_worker when profileId is omitted; each item is {agent, model?, effort?}",
+        value_type: "array",
+        writable: true,
+        range: None,
+        choices: &[],
+    },
     boolean(
         "agents.builtinMcpEnabled",
         "Built-in Agent MCP integration",
@@ -426,6 +434,9 @@ pub(crate) fn valid_writable_value(path: &str, value: &Value) -> bool {
     }
     // Share the same typed validation as the actual owner. Explicit older
     // basic fields below mirror the small non-extended owner contract.
+    if path == alera_core::agent_order::DISPATCH_ORDER_PATH {
+        return alera_core::agent_order::validate_agent_order_json(value);
+    }
     if terminal_runtime_preference(path) {
         return valid_terminal_runtime_preference(path, value);
     }
@@ -570,6 +581,14 @@ mod tests {
         assert!(!valid_writable_value("terminal.fontSize", &json!(100)));
         assert!(valid_writable_value("editor.tabSize", &json!(2)));
         assert!(!valid_writable_value("editor.tabSize", &json!(2.5)));
+        assert!(valid_writable_value(
+            alera_core::agent_order::DISPATCH_ORDER_PATH,
+            &json!([{"agent":"claude","model":"sonnet"},{"agent":"codex"}])
+        ));
+        assert!(!valid_writable_value(
+            alera_core::agent_order::DISPATCH_ORDER_PATH,
+            &json!([{"agent":"claude"},{"agent":"claude"}])
+        ));
     }
     #[test]
     fn review_records_actual_prior_values_and_elides_no_ops() {

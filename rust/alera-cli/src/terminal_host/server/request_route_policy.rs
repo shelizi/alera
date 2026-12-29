@@ -423,6 +423,7 @@ pub(super) fn request_route_policy(request_type: &str) -> RequestRoutePolicy {
         | "mobile.management.setBotWakesADay"
         | "mobile.management.setRoomReminder"
         | "mobile.management.setBotWorkerLimit"
+        | "mobile.management.setBotDispatchOrder"
         | "mobile.management.setRoomKeepWarm"
         | "mobile.management.sessions"
         | "mobile.management.sessionStatus"

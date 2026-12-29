@@ -77,6 +77,12 @@ pub(super) struct RoomCourier {
     /// What a test says is free.
     #[cfg(test)]
     pub(super) memory: Option<super::bot_worker_limit::Memory>,
+    /// Optional quota exhaustion source for dispatch order selection.
+    pub(super) quota_lookup: Option<std::sync::Arc<dyn super::bot_dispatch_order::QuotaExhaustedLookup>>,
+    /// Deterministic profile lookup override for dispatch order unit tests.
+    #[cfg(test)]
+    pub(super) dispatch_profile_lookup:
+        Option<std::sync::Arc<dyn Fn(&str) -> Option<alera_core::runtime::AgentProfile> + Send + Sync>>,
     pub(super) live: super::room_live_replies::LiveReplies,
     pub(super) begun: super::attachment_content::Begun,
     pub(super) updates: super::room_updates::RoomUpdates,

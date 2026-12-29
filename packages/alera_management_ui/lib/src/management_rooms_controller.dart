@@ -329,19 +329,21 @@ class ManagementRoomsController extends ChangeNotifier {
 
   /// The caller explains a failure, because it still holds what was entered.
   /// [workerLimit] is null when it stays as it is, and 0 for no limit.
+  /// [dispatchOrder] is null when it stays as it is.
   Future<bool> saveLead({
     required String instructions,
     required bool asksFirst,
     int? workerLimit,
+    List<ManagementDispatchOrderEntry>? dispatchOrder,
   }) async {
     final lead = this.lead;
     final provider = lead?.provider;
     if (lead == null || provider == null) return false;
-    // The lead cannot change while it answers, but the limit can.
+    // The lead cannot change while it answers, but the limit and order can.
     final same =
         lead.instructions == instructions && lead.asksFirst == asksFirst;
     try {
-      if (workerLimit == null || !same) {
+      if ((workerLimit == null && dispatchOrder == null) || !same) {
         await client.saveRoomLead(
           name: lead.name,
           instructions: instructions,
@@ -351,6 +353,9 @@ class ManagementRoomsController extends ChangeNotifier {
       }
       if (workerLimit != null) {
         await client.setBotWorkerLimit(workerLimit == 0 ? null : workerLimit);
+      }
+      if (dispatchOrder != null) {
+        await client.setBotDispatchOrder(dispatchOrder);
       }
     } catch (_) {
       return false;
@@ -804,6 +809,10 @@ class ManagementRoomsController extends ChangeNotifier {
   /// Null for an older Host, and 0 for no limit.
   int? get workerLimit =>
       offers('workerLimit') ? (_state?.workerLimit ?? 0) : null;
+
+  /// Null for an older Host.
+  List<ManagementDispatchOrderEntry>? get dispatchOrder =>
+      offers('dispatchOrder') ? (_state?.dispatchOrder ?? const []) : null;
 
   int? get wakesADay => offers('wakesADay') ? _state?.wakesADay : null;
   int? get remindMinutes => offers('reminder') ? _state?.remindMinutes : null;
