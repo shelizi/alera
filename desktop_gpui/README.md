@@ -95,6 +95,12 @@ Click Branch to filter, favorite or create branches. Right-click the Branch chip
 
 Action results appear as toasts in the bottom-right corner, as in Classic: at most three at once with later ones queued, each for four seconds, and clicks pass through them. Progress text and results the window already shows, such as a tab that opened, stay silent. Results from detached windows appear in the main window. Messages without a translation are shown in English.
 
+## Scrolling in Settings
+
+The page and the page list each show a scrollbar that stays visible whenever there is more to see. PageUp, PageDown, Home, End and the arrow keys move the page unless a text field or menu uses them, and Ctrl+PageUp or Ctrl+PageDown opens the previous or next page. The project list scrolls to its end before the page below it moves. In a short window the description and the jump buttons are left out so the settings keep their room.
+
+`ALERA_GPUI_GRAPH_SMOKE_SUITE=settings-scroll` checks this in a hidden window, for every page and eight window and text sizes, with the wheel, the scrollbar and the keyboard. `ALERA_SETTINGS_SCROLL_SIZE=0` to `7` runs one size, so several can run side by side, and `ALERA_SETTINGS_CAPTURE_DIR` saves pictures when `terminal-visual-smoke` is built in.
+
 ## GPUI Bots
 
 The expanded left sidebar shows **Bots** above **Projects**. Bots own their conversations, start and stop their Agents automatically and open as tabs in the main work area. `docs/classic-bots-v1.md` describes the behavior shared with Classic.

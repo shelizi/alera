@@ -1871,6 +1871,15 @@ impl Scenario {
         window: &mut Window,
         cx: &mut App,
     ) -> Result<bool, String> {
+        if std::env::var("ALERA_GPUI_GRAPH_SMOKE_SUITE").as_deref()==Ok("settings-scroll") {
+            use crate::native_settings_ui::scroll_smoke as smoke;
+            match smoke::advance(self.step,self.waited,entity,window,cx) {
+                Ok(true)=>{self.step+=1;self.waited=0;}
+                Ok(false)=>{self.waited+=1;if self.waited>100{return Err(format!("settings scroll step {} timed out at {:?}",self.step,window.viewport_size()));}}
+                Err(error)=>return Err(format!("settings scroll: {error}")),
+            }
+            return Ok(self.step>=smoke::steps());
+        }
         if std::env::var("ALERA_GPUI_GRAPH_SMOKE_SUITE").as_deref()==Ok("lead-settings") {
             use crate::native_lead_settings_ui::smoke;
             match smoke::advance(self.step,self.waited,entity,window,cx) {
