@@ -987,6 +987,7 @@ class ManagementRoomsController extends ChangeNotifier {
     String text, {
     required String project,
     ManagementRoomTarget? target,
+    List<ManagementRoomTarget> alsoTo = const [],
     String? replyTo,
     String? startIn,
     ManagementWorkerChoice choice = (model: null, effort: null),
@@ -1009,6 +1010,7 @@ class ManagementRoomsController extends ChangeNotifier {
           join?.workspaceId ??
           (worker == null && project == _project ? _worktree : null),
       target: target,
+      alsoTo: alsoTo,
       replyTo: replyTo,
       quote: answered == null
           ? null
@@ -1086,6 +1088,7 @@ class ManagementRoomsController extends ChangeNotifier {
               workspaceId: outgoing.workspaceId,
               text: outgoing.text,
               target: outgoing.target,
+              alsoTo: outgoing.alsoTo,
               replyTo: outgoing.replyTo,
               attachments: outgoing.attachments,
               undo: undoes ?? false,

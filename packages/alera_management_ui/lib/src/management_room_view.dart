@@ -139,6 +139,9 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
   final _looked = ManagementRoomSearchState();
   ManagementRoomTarget? _target;
 
+  /// More Bots that get the message, each on its own.
+  List<ManagementRoomTarget> _alsoTo = const [];
+
   /// The recipient is an Agent that starts with this message.
   bool _starts = false;
   String? _startIn;
@@ -333,6 +336,7 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
 
   void _clearRecipient() {
     _target = null;
+    _alsoTo = const [];
     _replyTo = null;
     _starts = false;
     _startIn = null;
@@ -359,14 +363,36 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
     }
   }
 
-  /// Deleting the name leaves the message to the lead, also as an answer.
+  /// Everyone the message is for, when somebody was chosen.
+  List<ManagementRoomTarget> get _recipients => [?_target, ..._alsoTo];
+
+  void _keepRecipients(List<ManagementRoomTarget> kept) {
+    _target = kept.first;
+    _alsoTo = kept.sublist(1);
+  }
+
+  /// Deleting the last name leaves the message to the lead, also as an answer.
   void _tagDeleted() {
+    final named = _draft.tags;
+    final kept = [
+      for (final target in _recipients)
+        if (named.contains('@${target.name}')) target,
+    ];
+    if (kept.isNotEmpty) return _keepRecipients(kept);
     final reply = _replyTo;
     _clearRecipient();
     if (reply == null) return;
     _replyTo = reply;
     _target = _rooms.leadTarget;
   }
+
+  void _drop(ManagementRoomTarget target) => setState(() {
+    _keepRecipients([
+      for (final each in _recipients)
+        if (each != target) each,
+    ]);
+    _offer();
+  });
 
   void _removeRecipient() {
     setState(_clearRecipient);
@@ -379,6 +405,7 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
   bool get _leadAnswers =>
       _rooms.canSaveLead &&
       !_starts &&
+      _alsoTo.isEmpty &&
       (_target == null || _target!.bot && _target!.id == _rooms.lead?.id);
 
   /// Shown faintly in the empty composer, and never sent by itself.
@@ -481,7 +508,8 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
     _commands.update(
       _rooms,
       _draft.words,
-      !_starts && target?.bot == true ? target!.id : null,
+      // What a command means depends on the one that gets it.
+      !_starts && _alsoTo.isEmpty && target?.bot == true ? target!.id : null,
     );
     final place = _draft.atTag ? null : managementCompletion(_draft.value);
     final project = _draft.atTag
@@ -597,6 +625,23 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
     worktree,
   ].where((part) => part.isNotEmpty).join(' / ');
 
+  /// How many Bots one message can have, as the Host counts them.
+  static const _maxBots = 10;
+
+  /// Whether the choice joins the Bots named before instead of taking their
+  /// place. On a phone only a name in the text counts as named.
+  bool _joins(_Offer offer) =>
+      _rooms.offers('severalBots') &&
+      !offer.project &&
+      !offer.starts &&
+      offer.join == null &&
+      offer.target.bot &&
+      !_starts &&
+      _join == null &&
+      _target?.bot == true &&
+      (!widget.touch || _draft.tag != null) &&
+      _recipients.length < _maxBots;
+
   void _take(_Offer offer) => setState(() {
     if (offer.project) {
       _about = offer.target.id;
@@ -631,9 +676,18 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
     final start = offer.project
         ? managementProjectCompletion(_draft.value)?.start
         : managementCompletion(_draft.value)?.start;
-    _take(offer);
-    if (start != null && widget.touch && !offer.project) {
-      _draft.address(offer.target.name, start: start);
+    final joins = _joins(offer);
+    final known = joins && _recipients.any((to) => to.id == offer.target.id);
+    if (!joins) {
+      _take(offer);
+    } else if (!known) {
+      setState(() {
+        _alsoTo = [..._alsoTo, offer.target];
+        _offer();
+      });
+    }
+    if (start != null && widget.touch && !offer.project && !known) {
+      _draft.address(offer.target.name, start: start, added: joins);
     } else if (start != null) {
       // The choice is shown beside the text, not inside it.
       final value = _draft.value;
@@ -685,6 +739,7 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
       text,
       project: _project,
       target: _target,
+      alsoTo: _alsoTo,
       replyTo: _replyTo?.id,
       startIn: _starts ? _startIn : null,
       choice: _choice,
@@ -837,10 +892,14 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
     final bots = <String, (String, String)>{
       if (lead != null && lead.works) lead.id: (lead.name, ''),
       for (final message in messages)
-        if (message.delivery == ManagementRoomDelivery.answering &&
-            message.problem == null)
-          if (message.target case final target? when target.bot)
-            target.id: (target.name, message.text.trim().split('\n').first),
+        for (final sent in message.sent)
+          if (sent.delivery == ManagementRoomDelivery.answering &&
+              sent.problem == null &&
+              sent.target.bot)
+            sent.target.id: (
+              sent.target.name,
+              message.text.trim().split('\n').first,
+            ),
     };
     return [
       for (final MapEntry(key: id, value: (name, title)) in bots.entries)
@@ -918,15 +977,15 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
 
   bool _takesBack(ManagementRoomMessage message) =>
       _mine(message) &&
-      message.takenBack == null &&
+      message.sent.every((each) => each.takenBack == null) &&
       _rooms.offers('recall') &&
-      const {
+      message.isAny(const {
         ManagementRoomDelivery.answering,
         ManagementRoomDelivery.delivered,
         ManagementRoomDelivery.answered,
         ManagementRoomDelivery.interrupted,
         ManagementRoomDelivery.uncertain,
-      }.contains(message.delivery);
+      });
 
   /// Brings the words back into the composer, before those written since.
   Future<void> _undo(ManagementRoomMessage message) async {
@@ -940,6 +999,7 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
       setState(() {
         _clearRecipient();
         _target = message.target;
+        _alsoTo = [for (final each in message.targets.skip(1)) each.target];
         _replyTo = _rooms.message(message.replyTo);
         _about = message.projectId.isEmpty ? null : message.projectId;
         _offer();
@@ -950,7 +1010,16 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
       text: text,
       selection: TextSelection.collapsed(offset: message.text.length),
     );
-    if (fresh) _tagRecipient();
+    if (fresh) {
+      _tagRecipient();
+      if (widget.touch && _alsoTo.isNotEmpty) {
+        // The lead is named too, because it is not the only one.
+        if (_draft.tag == null) _draft.address(_target!.name);
+        for (final each in _alsoTo) {
+          _draft.address(each.name, added: true);
+        }
+      }
+    }
     _focus.requestFocus();
   }
 
@@ -1027,10 +1096,10 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
       // Later it is in the menu only, where nobody presses it by mistake.
       takeBack:
           takesBack &&
-              const {
+              message.isAny(const {
                 ManagementRoomDelivery.answering,
                 ManagementRoomDelivery.delivered,
-              }.contains(message.delivery)
+              })
           ? () => unawaited(_rooms.takeBack(message))
           : null,
       reply: answers == null ? null : () => _reply(message, answers),
@@ -1046,12 +1115,14 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
           ? () => unawaited(_rooms.sendNow(message))
           : null,
       cancel:
-          control && !held && message.delivery == ManagementRoomDelivery.queued
+          control &&
+              !held &&
+              message.isAny(const {ManagementRoomDelivery.queued})
           ? () => unawaited(_rooms.cancel(message))
           : null,
       retry:
           control &&
-              message.delivery == ManagementRoomDelivery.failed &&
+              message.isAny(const {ManagementRoomDelivery.failed}) &&
               (outgoing ||
                   target?.bot != false ||
                   _rooms.isReachable(target?.id))
@@ -1969,6 +2040,56 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
     );
   }
 
+  /// Each can be taken out alone.
+  Widget _severalBots(BuildContext context) => Wrap(
+    crossAxisAlignment: WrapCrossAlignment.center,
+    spacing: 6,
+    runSpacing: 4,
+    children: [
+      for (final target in _recipients)
+        Container(
+          key: ValueKey('management-recipient-${target.id}'),
+          padding: const EdgeInsets.only(left: 8),
+          decoration: BoxDecoration(
+            border: Border.all(
+              color: Theme.of(context).colorScheme.outlineVariant,
+            ),
+            borderRadius: BorderRadius.circular(6),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 160),
+                child: Text(
+                  '@${target.name}',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: Theme.of(context).textTheme.bodySmall
+                      ?.copyWith(color: ManagementColors.link),
+                ),
+              ),
+              IconButton(
+                tooltip: managementText(context, 'Remove {name}', {
+                  'name': target.name,
+                }),
+                padding: EdgeInsets.zero,
+                constraints: const BoxConstraints.tightFor(
+                  width: 24,
+                  height: 24,
+                ),
+                style: IconButton.styleFrom(
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                ),
+                icon: const Icon(Icons.close, size: 12),
+                onPressed: () => _drop(target),
+              ),
+            ],
+          ),
+        ),
+    ],
+  );
+
   Widget _removeButton(BuildContext context) => IconButton(
     tooltip: managementText(context, 'Remove Recipient'),
     visualDensity: VisualDensity.compact,
@@ -2003,31 +2124,35 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
         const Spacer(),
       ] else
         Expanded(
-          child: Text(
-            name == null
-                ? managementText(context, 'Note: nobody is asked to act')
-                : managementText(
-                    context,
-                    _starts
-                        ? 'New: {name}'
-                        : _join != null
-                        ? 'Add to Chat and Send to: {name}'
-                        : 'To: {name}',
-                    {'name': name},
+          child: _alsoTo.isNotEmpty
+              ? _severalBots(context)
+              : Text(
+                  name == null
+                      ? managementText(context, 'Note: nobody is asked to act')
+                      : managementText(
+                          context,
+                          _starts
+                              ? 'New: {name}'
+                              : _join != null
+                              ? 'Add to Chat and Send to: {name}'
+                              : 'To: {name}',
+                          {'name': name},
+                        ),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: name == null
+                        ? colors.onSurfaceVariant
+                        : ManagementColors.link,
                   ),
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: theme.textTheme.bodySmall?.copyWith(
-              color: name == null
-                  ? colors.onSurfaceVariant
-                  : ManagementColors.link,
-            ),
-          ),
+                ),
         ),
       if (_starts) _worktreeChoice(context),
+      if (_alsoTo.isNotEmpty && !widget.touch) const SizedBox(width: 8),
       if (tellsWho && (_startWorktree == null || !_starts))
         ?_projectChoice(context),
-      if (widget.touch ? untagged : target != null || _replyTo != null)
+      if (_alsoTo.isEmpty &&
+          (widget.touch ? untagged : target != null || _replyTo != null))
         _removeButton(context),
     ];
     // These give way, so the send button always stays in reach.

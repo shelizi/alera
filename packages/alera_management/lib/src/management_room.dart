@@ -203,6 +203,14 @@ typedef ManagementRoomCitation = ({
   String text,
 });
 
+/// What became of a message at one of the Bots it was for.
+typedef ManagementRoomSent = ({
+  ManagementRoomTarget target,
+  ManagementRoomDelivery? delivery,
+  String? problem,
+  ManagementRoomTakeBack? takenBack,
+});
+
 class ManagementRoomMessage {
   const ManagementRoomMessage({
     required this.sequence,
@@ -217,6 +225,7 @@ class ManagementRoomMessage {
     this.event,
     this.assignmentId,
     this.target,
+    this.targets = const [],
     this.delivery,
     this.problem,
     this.createdAt,
@@ -263,19 +272,17 @@ class ManagementRoomMessage {
                 orElse: () => ManagementAssignmentState.unknown,
               ),
         assignmentId: json['assignmentId'] as String?,
-        target: target is Map
-            ? (
-                bot: target['kind'] == 'bot',
-                id: target['id'] as String? ?? '',
-                name: target['name'] as String? ?? '',
-              )
-            : null,
-        delivery: json['delivery'] == null
-            ? null
-            : ManagementRoomDelivery.values.firstWhere(
-                (state) => state.name == json['delivery'],
-                orElse: () => ManagementRoomDelivery.unknown,
-              ),
+        target: target is Map ? _target(target) : null,
+        targets: [
+          for (final each in managementItems(json['targets']))
+            (
+              target: _target(each),
+              delivery: _delivery(each['delivery']),
+              problem: each['problem'] as String?,
+              takenBack: _takenBack(each['recall']),
+            ),
+        ],
+        delivery: _delivery(json['delivery']),
         wakes: switch (json['wakes']) {
           {'used': final int used, 'limit': final int limit} => (
             used: used,
@@ -304,16 +311,31 @@ class ManagementRoomMessage {
         terminal: _terminal(json['opensTerminal']),
         held: json['heldUntil'] != null,
         citations: _citations(json['citations']),
-        takenBack: json['recall'] == null
-            ? null
-            : ManagementRoomTakeBack.values.firstWhere(
-                (state) => state.name == json['recall'],
-                orElse: () => ManagementRoomTakeBack.requested,
-              ),
+        takenBack: _takenBack(json['recall']),
       );
     }
     return null;
   }
+
+  static ManagementRoomTarget _target(Map<Object?, Object?> json) => (
+    bot: json['kind'] == 'bot',
+    id: json['id'] as String? ?? '',
+    name: json['name'] as String? ?? '',
+  );
+
+  static ManagementRoomDelivery? _delivery(Object? name) => name == null
+      ? null
+      : ManagementRoomDelivery.values.firstWhere(
+          (state) => state.name == name,
+          orElse: () => ManagementRoomDelivery.unknown,
+        );
+
+  static ManagementRoomTakeBack? _takenBack(Object? name) => name == null
+      ? null
+      : ManagementRoomTakeBack.values.firstWhere(
+          (state) => state.name == name,
+          orElse: () => ManagementRoomTakeBack.requested,
+        );
 
   /// What it refers to with links, by message. Empty for an older Host.
   final Map<String, ManagementRoomCitation> citations;
@@ -368,8 +390,30 @@ class ManagementRoomMessage {
   final ManagementAssignmentState? event;
   final String? assignmentId;
   final ManagementRoomTarget? target;
+
+  /// Every Bot a message was for, [target] first. Empty when there is only one,
+  /// and for an older Host.
+  final List<ManagementRoomSent> targets;
   final ManagementRoomDelivery? delivery;
   final String? problem;
+
+  /// Everyone it was for, one or several.
+  List<ManagementRoomSent> get sent => targets.isNotEmpty
+      ? targets
+      : [
+          if (target case final target?)
+            (
+              target: target,
+              delivery: delivery,
+              problem: problem,
+              takenBack: takenBack,
+            ),
+        ];
+
+  /// Whether that is how far it came at any of them.
+  bool isAny(Set<ManagementRoomDelivery> states) =>
+      states.contains(delivery) ||
+      targets.any((each) => states.contains(each.delivery));
 
   /// Waits a moment before it leaves, so it can still be undone.
   final bool held;
@@ -413,6 +457,7 @@ class ManagementRoomOutgoing {
     required this.projectId,
     this.workspaceId,
     this.target,
+    this.alsoTo = const [],
     this.replyTo,
     this.quote,
     this.startIn,
@@ -428,6 +473,9 @@ class ManagementRoomOutgoing {
   final String projectId;
   final String? workspaceId;
   ManagementRoomTarget? target;
+
+  /// More Bots that get it, beside [target].
+  final List<ManagementRoomTarget> alsoTo;
   final String? replyTo;
   final ({String author, String text})? quote;
 
@@ -448,6 +496,10 @@ class ManagementRoomOutgoing {
   /// Above every number the Host gives.
   static const sequence = 1 << 52;
 
+  ManagementRoomDelivery get _delivery => problem == null
+      ? ManagementRoomDelivery.sending
+      : ManagementRoomDelivery.failed;
+
   ManagementRoomMessage get message => ManagementRoomMessage(
     sequence: sequence,
     id: id,
@@ -457,11 +509,14 @@ class ManagementRoomOutgoing {
     authorName: 'You',
     text: text,
     target: target,
+    targets: [
+      if (alsoTo.isNotEmpty)
+        for (final each in [?target, ...alsoTo])
+          (target: each, delivery: _delivery, problem: null, takenBack: null),
+    ],
     replyTo: replyTo,
     quote: quote,
-    delivery: problem == null
-        ? ManagementRoomDelivery.sending
-        : ManagementRoomDelivery.failed,
+    delivery: _delivery,
     problem: problem,
     createdAt: sentAt,
     attachments: attachments,
@@ -905,6 +960,7 @@ extension ManagementRoomRequests on ManagementAgentClient {
     String? workspaceId,
     String? replyTo,
     ManagementRoomTarget? target,
+    List<ManagementRoomTarget> alsoTo = const [],
     List<ManagementAttachment> attachments = const [],
     bool undo = false,
   }) async => _stored(
@@ -916,6 +972,7 @@ extension ManagementRoomRequests on ManagementAgentClient {
       'replyTo': ?replyTo,
       if (target != null)
         'target': {'kind': target.bot ? 'bot' : 'assignment', 'id': target.id},
+      if (alsoTo.isNotEmpty) 'alsoTo': [for (final bot in alsoTo) bot.id],
       if (undo) 'undo': true,
       ..._files(attachments),
     }),

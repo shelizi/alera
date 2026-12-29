@@ -8,6 +8,9 @@ use alera_core::runtime::{
 use chrono::{Duration, Utc};
 use serde_json::{json, Value};
 
+#[path = "room_several_bots_tests.rs"]
+mod several_bots;
+
 /// "Scout" leads. "Helper" answers in a chat of its own.
 pub(super) struct Team {
     pub fixture: Fixture,

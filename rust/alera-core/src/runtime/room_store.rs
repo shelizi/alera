@@ -12,6 +12,7 @@ use super::{
     lead_settings_store::SYNCED_BOTS_TABLE,
     bot_wake_store::{enqueue_answered, from_column, to_column},
     room_attachment_store::{attach, RoomAttachment, ROOM_ATTACHMENT_TABLE},
+    room_copy_store::{copy_for, ROOM_COPY_TABLES},
     room_outline_store::ROOM_OUTLINE_TABLE,
     room_question_store::{close, ROOM_QUESTION_TABLE},
     room_search_store::ROOM_PIN_TABLE,
@@ -147,7 +148,7 @@ pub(super) async fn migrate_rooms(pool: &SqlitePool) -> Result<()> {
     sqlx::query(KEEP_WARM_TABLE).execute(pool).await?;
     sqlx::query(SYNCED_BOTS_TABLE).execute(pool).await?;
     sqlx::query(BOT_WAKE_NOTICE_TABLE).execute(pool).await?;
-    for statement in ROOM_UNDO_TABLES {
+    for statement in ROOM_UNDO_TABLES.iter().chain(ROOM_COPY_TABLES) {
         sqlx::query(*statement).execute(pool).await?;
     }
     for statement in ROOM_INDEXES {
@@ -401,9 +402,10 @@ pub(super) fn shorten(text: &str) -> String {
     format!("{}\n[...]", &text[..end])
 }
 
-/// A message that is still on its way always stays.
+/// A message that is still on its way always stays, and so do all copies of
+/// it. They go together.
 pub(super) async fn prune(connection: &mut SqliteConnection, project: Option<&str>) -> Result<()> {
-    sqlx::query("DELETE FROM roomMessages WHERE projectId IS ? AND (delivery IS NULL OR delivery NOT IN ('queued','sending','answering')) AND id NOT IN (SELECT messageId FROM roomPins) AND sequence<=(SELECT sequence FROM roomMessages WHERE projectId IS ? ORDER BY sequence DESC LIMIT 1 OFFSET ?)")
+    sqlx::query("DELETE FROM roomMessages WHERE projectId IS ? AND (delivery IS NULL OR delivery NOT IN ('queued','sending','answering')) AND id NOT IN (SELECT messageId FROM roomPins) AND id NOT IN (SELECT messageId FROM roomMessageCopies) AND id NOT IN (SELECT c.originalId FROM roomMessageCopies c JOIN roomMessages m ON m.id=c.messageId WHERE m.delivery IN ('queued','sending','answering')) AND sequence<=(SELECT sequence FROM roomMessages WHERE projectId IS ? ORDER BY sequence DESC LIMIT 1 OFFSET ?)")
         .bind(project).bind(project).bind(KEEP_PER_PROJECT)
         .execute(connection).await?;
     Ok(())
@@ -726,7 +728,7 @@ impl RuntimeStore {
 
     /// The newest messages before a point, oldest first.
     pub async fn room_messages(&self, page: RoomPage<'_>) -> Result<Vec<RoomMessage>> {
-        let mut messages = sqlx::query("SELECT * FROM roomMessages WHERE (?1 IS NULL OR projectId=?1) AND (?2 IS NULL OR workspaceId=?2) AND (?3 IS NULL OR sequence<?3) ORDER BY sequence DESC LIMIT ?4")
+        let mut messages = sqlx::query("SELECT * FROM roomMessages WHERE (?1 IS NULL OR projectId=?1) AND (?2 IS NULL OR workspaceId=?2) AND (?3 IS NULL OR sequence<?3) AND id NOT IN (SELECT messageId FROM roomMessageCopies) ORDER BY sequence DESC LIMIT ?4")
             .bind(page.project).bind(page.workspace).bind(page.before).bind(page.limit)
             .fetch_all(self.pool()).await?
             .iter().map(message).collect::<Result<Vec<_>>>()?;
@@ -766,13 +768,17 @@ impl RuntimeStore {
     /// to it, oldest first. Of a long story the part around it.
     pub async fn room_relations(&self, id: &str, limit: usize) -> Result<Vec<RoomMessage>> {
         let mut story: Vec<RoomMessage> = sqlx::query(
-            "WITH RECURSIVE before(id,sequence,replyTo) AS (
-               SELECT id,sequence,replyTo FROM roomMessages WHERE id=?1
-               UNION SELECT m.id,m.sequence,m.replyTo FROM roomMessages m JOIN before b ON m.id=b.replyTo AND m.sequence<b.sequence),
+            // The copies for further Bots join their answers to the message.
+            "WITH RECURSIVE link(id,sequence,parent) AS MATERIALIZED (
+               SELECT id,sequence,replyTo FROM roomMessages
+               UNION ALL SELECT m.id,m.sequence,c.originalId FROM roomMessageCopies c JOIN roomMessages m ON m.id=c.messageId),
+             before(id,sequence,parent) AS (
+               SELECT id,sequence,parent FROM link WHERE id=?1
+               UNION SELECT l.id,l.sequence,l.parent FROM link l JOIN before b ON l.id=b.parent AND l.sequence<b.sequence),
              story(id,sequence) AS (
                SELECT * FROM (SELECT id,sequence FROM before ORDER BY sequence LIMIT 1)
-               UNION SELECT m.id,m.sequence FROM roomMessages m JOIN story s ON m.replyTo=s.id AND m.sequence>s.sequence)
-             SELECT * FROM roomMessages WHERE id IN (SELECT id FROM story) ORDER BY sequence",
+               UNION SELECT l.id,l.sequence FROM link l JOIN story s ON l.parent=s.id AND l.sequence>s.sequence)
+             SELECT * FROM roomMessages WHERE id IN (SELECT id FROM story) AND id NOT IN (SELECT messageId FROM roomMessageCopies) ORDER BY sequence",
         )
         .bind(id)
         .fetch_all(self.pool())
@@ -807,7 +813,7 @@ impl RuntimeStore {
         new: NewRoomMessage,
         now: DateTime<Utc>,
     ) -> Result<RoomMessage> {
-        self.post_message(new, false, now).await
+        self.post_message(new, &[], false, now).await
     }
 
     /// The message stays for the time in which the user may undo it.
@@ -816,12 +822,25 @@ impl RuntimeStore {
         new: NewRoomMessage,
         now: DateTime<Utc>,
     ) -> Result<RoomMessage> {
-        self.post_message(new, true, now).await
+        self.post_message(new, &[], true, now).await
+    }
+
+    /// The same message for more Bots, each of which gets and answers it on its
+    /// own. Repeating the request changes nothing.
+    pub async fn post_room_message_to_all(
+        &self,
+        new: NewRoomMessage,
+        others: &[RoomTarget],
+        held: bool,
+        now: DateTime<Utc>,
+    ) -> Result<RoomMessage> {
+        self.post_message(new, others, held, now).await
     }
 
     async fn post_message(
         &self,
         new: NewRoomMessage,
+        others: &[RoomTarget],
         held: bool,
         now: DateTime<Utc>,
     ) -> Result<RoomMessage> {
@@ -830,6 +849,9 @@ impl RuntimeStore {
         let (stored, added) = post(&mut tx, &new, delivery, now).await?;
         if added && held {
             hold(&mut tx, &new.id, now).await?;
+        }
+        if added {
+            copy_for(&mut tx, &new, others, held, now).await?;
         }
         // What the user tells a worker counts like its task.
         if let Some(target) = new

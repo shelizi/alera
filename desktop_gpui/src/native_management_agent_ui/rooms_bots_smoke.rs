@@ -1,6 +1,6 @@
 //! Hidden-window test: other Bots that work for the lead in the group chat.
 use super::{chat_smoke::*, rooms_smoke::sample_page, rooms_tools_smoke::*, *};
-use alera_gpui_desktop::{management_bot_work, management_rooms::RoomPage};
+use alera_gpui_desktop::{management_bot_work, management_rooms::{RoomPage, RoomTarget}};
 
 fn bot_work(id: &str, name: &str, state: &str, more: Value) -> Value {
     let mut work = json!({"id":id,"title":"Sort the open issues","botId":BOT,"workerBotId":id,
@@ -41,6 +41,23 @@ fn given() -> RoomPage {
                 "event":"reported","text":"The notes are ready."})),
             say(4, json!({"author":"user","authorName":"You","text":"Only those of this week",
                 "target":to("one", "Issues"),"delivery":"queued"}))]}))
+    .unwrap()
+}
+
+/// A message for two Bots, one of which has answered.
+fn asked_two() -> RoomPage {
+    let to = |id: &str, name: &str, delivery: &str| {
+        json!({"kind":"bot","id":id,"name":name,"delivery":delivery,"problem":null,"recall":null})
+    };
+    RoomPage::read(&json!({"hasMore":false,"chats":[],"assignments":[],"messages":[
+        {"sequence":1,"id":"a","projectId":"p","author":"user","authorName":"You",
+            "createdAt":"2026-12-29T10:00:00Z","text":"Can the release go out today?",
+            "target":{"kind":"bot","id":"issues","name":"Issues"},"delivery":"answered",
+            "targets":[to("issues", "Issues", "answered"), to("writer", "Writer", "answering")]},
+        {"sequence":3,"id":"c","projectId":"p","author":"bot","authorId":"issues",
+            "authorName":"Issues","createdAt":"2026-12-29T10:01:00Z","replyTo":"a",
+            "quote":{"authorName":"You","text":"Can the release go out today?"},
+            "text":"Yes. No open issue blocks it."}]}))
     .unwrap()
 }
 
@@ -92,6 +109,33 @@ fn bots_step(
             take(panel, json!({"workers":[]}), sample_page("running"), cx);
             check(panel.room_busy().is_empty(), "an older Host shows a Bot at work");
         }
+        3 => {
+            let room = json!({"workers":[],"features":["severalBots","recall"]});
+            show_room(panel, room.clone(), cx);
+            take(panel, room, asked_two(), cx);
+            panel.rooms.working_open = true;
+            let names: Vec<_> = panel.room_busy().into_iter().map(|one| one.name).collect();
+            check(names == ["Writer"], "not the one Bot that still answers");
+            let message = panel.rooms.page.messages[0].clone();
+            let labels = panel.room_actions(&message, false, cx).len();
+            check(labels == 1, "it cannot be taken back once for all");
+            let bot = |id: &str, name: &str| RoomTarget {
+                bot: true,
+                id: id.into(),
+                name: name.into(),
+            };
+            panel.rooms.target = Some(bot("issues", "Issues"));
+            panel.rooms.also_to = vec![bot("writer", "Writer")];
+            check(!panel.goes_to_lead(), "it seems to go to the lead");
+        }
+        // The picture of this step shows two answers and two recipients.
+        4 => {
+            panel.drop_recipient("issues", cx);
+            let left: Vec<_> = panel.recipients().map(|to| to.name.clone()).collect();
+            check(left == ["Writer"], "the wrong recipient is left");
+            panel.clear_recipient();
+            check(panel.recipients().next().is_none(), "a recipient stays");
+        }
         _ => {}
     });
     page.update(cx, |_, cx| cx.notify());
@@ -102,5 +146,5 @@ fn bots_step(
 #[test]
 #[ignore = "requires Windows GPUI; run alone with kit-interaction-smoke"]
 fn native_room_bots_hidden_window() {
-    run_steps("room-bots", 3, view("ready"), transcript(), bots_step);
+    run_steps("room-bots", 5, view("ready"), transcript(), bots_step);
 }

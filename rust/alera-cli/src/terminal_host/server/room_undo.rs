@@ -64,7 +64,26 @@ impl ServerActor {
         Ok(store.room_state().await.map_err(stored)?.undo_seconds > 0)
     }
 
+    /// Of several Bots, those that can still be asked are.
     pub(super) async fn recall_room_message(&mut self, id: &str) -> HostResult<RoomMessage> {
+        let mut refused = None;
+        let mut asked = false;
+        for each in self.room_message_and_copies(id).await? {
+            match self.recall_from_one(&each).await {
+                Ok(()) => asked = true,
+                Err(error) => refused = refused.or(Some(error)),
+            }
+        }
+        match refused.filter(|_| !asked) {
+            Some(error) => Err(error),
+            None => {
+                let message = self.runtime_store.room_message(id).await.map_err(stored)?;
+                message.ok_or_else(|| HostError::state("Message not found."))
+            }
+        }
+    }
+
+    async fn recall_from_one(&mut self, id: &str) -> HostResult<()> {
         use RoomDelivery::{Cancelled, Failed, Queued};
         let store = self.runtime_store.clone();
         let missing = || HostError::state("Message not found.");
@@ -117,7 +136,7 @@ impl ServerActor {
         }
         self.notice_room(message.project_id.as_deref());
         self.look_at_rooms();
-        find().await
+        Ok(())
     }
 
     /// Goes before the messages that wait: it is about an earlier one.

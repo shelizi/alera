@@ -14,6 +14,7 @@ impl NativeManagementPanel {
             .as_ref()
             .is_none_or(|target| target.bot && target.id == lead.id);
         let free = to_lead
+            && rooms.also_to.is_empty()
             && rooms.reply.is_none()
             && !rooms.starts
             && !rooms.busy

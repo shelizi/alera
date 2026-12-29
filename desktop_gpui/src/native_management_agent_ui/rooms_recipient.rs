@@ -1,6 +1,6 @@
 //! Who gets a message: Bots, workers, or an Agent that starts with it. And
 //! which project it is about.
-use super::{chat_completion::*, *};
+use super::{chat_completion::*, rooms_view::LINK, *};
 use alera_gpui_desktop::{
     management_bot_work::Assignment,
     management_room_agents::RoomAgent,
@@ -33,6 +33,9 @@ pub(super) struct RoomOffer {
     pub join: Option<RoomAgent>,
 }
 
+/// How many Bots one message can have, as the Host counts them.
+const MAX_BOTS: usize = 10;
+
 impl RoomOffer {
     pub fn matches(&self, wanted: &str) -> bool {
         self.target.name.to_lowercase().contains(wanted)
@@ -43,12 +46,76 @@ impl RoomOffer {
 impl NativeManagementPanel {
     pub(super) fn clear_recipient(&mut self) {
         self.rooms.target = None;
+        self.rooms.also_to.clear();
         self.rooms.reply = None;
         self.rooms.starts = false;
         self.rooms.start_in = None;
         self.rooms.worker.choice = Default::default();
         self.rooms.worker.menu = false;
         self.rooms.join = None;
+    }
+
+    /// Everyone the message is for, when somebody was chosen.
+    pub(super) fn recipients(&self) -> impl Iterator<Item = &RoomTarget> {
+        self.rooms.target.iter().chain(&self.rooms.also_to)
+    }
+
+    /// Whether the choice joins the Bots named before instead of taking their
+    /// place.
+    fn joins_recipients(&self, offer: &RoomOffer) -> bool {
+        self.room_can("severalBots")
+            && offer.target.bot
+            && !offer.starts
+            && offer.join.is_none()
+            && self.rooms.target.as_ref().is_some_and(|target| target.bot)
+            && self.recipients().count() < MAX_BOTS
+    }
+
+    pub(super) fn drop_recipient(&mut self, id: &str, cx: &mut Context<Self>) {
+        let mut left = self.recipients().filter(|target| target.id != id).cloned();
+        let first = left.next();
+        let rest = left.collect();
+        self.rooms.target = first;
+        self.rooms.also_to = rest;
+        self.load_room_commands(cx);
+        cx.notify();
+    }
+
+    /// Several Bots, above the words. Each can be taken out alone.
+    pub(super) fn several_recipients(&self, cx: &mut Context<Self>) -> Option<gpui::Div> {
+        if self.rooms.also_to.is_empty() {
+            return None;
+        }
+        let chips = self.recipients().map(|target| {
+            let id = target.id.clone();
+            let remove = self.tf("Remove {name}", &[("name", &target.name)]);
+            div()
+                .flex()
+                .items_center()
+                .gap_1()
+                .max_w(px(220.))
+                .pl_2()
+                .rounded_md()
+                .border_1()
+                .border_color(rgb(BORDER_ACTIVE))
+                .bg(rgb(TOOLBAR))
+                .text_xs()
+                .text_color(rgb(LINK))
+                .child(div().min_w_0().truncate().child(format!("@{}", target.name)))
+                .child(
+                    icon_button(
+                        gpui::SharedString::from(format!("management-room-drop-{id}")),
+                        UiIcon::Close,
+                        remove,
+                        false,
+                    )
+                    .xsmall()
+                    .on_click(cx.listener(move |panel, _, _, cx| {
+                        panel.drop_recipient(&id, cx);
+                    })),
+                )
+        });
+        Some(div().flex().flex_wrap().gap_1().px_1().children(chips.collect::<Vec<_>>()))
     }
 
     /// Another worker may have taken the chosen worktree in the meantime.
@@ -182,7 +249,9 @@ impl NativeManagementPanel {
     /// The Bot whose Agent gets the command being written.
     fn commanded_bot(&self, cx: &gpui::App) -> Option<String> {
         let text = self.room_draft()?.read(cx).query();
-        if self.rooms.starts || !text.starts_with('/') || !self.room_can("commands") {
+        // What a command means depends on the one that gets it.
+        let one = self.rooms.also_to.is_empty();
+        if self.rooms.starts || !one || !text.starts_with('/') || !self.room_can("commands") {
             return None;
         }
         match &self.rooms.target {
@@ -326,6 +395,10 @@ impl NativeManagementPanel {
             }
             if offer.project {
                 self.rooms.about = Some(offer.target.id);
+            } else if self.joins_recipients(&offer) {
+                if self.recipients().all(|target| target.id != offer.target.id) {
+                    self.rooms.also_to.push(offer.target);
+                }
             } else {
                 self.clear_recipient();
                 if !offer.starts && !offer.target.bot {

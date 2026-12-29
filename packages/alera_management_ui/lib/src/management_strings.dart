@@ -1554,6 +1554,8 @@ const managementStrings = <String, List<String>>{
   'Note: nobody is asked to act': ['備註：不會通知任何人', '备注：不会通知任何人', 'メモ：誰にも依頼しません'],
   'To: {name}': ['傳給：{name}', '发给：{name}', '宛先：{name}'],
   'Remove Project from Message': ['移除訊息的專案', '移除消息的项目', 'メッセージのプロジェクトを解除'],
+  'Answered': ['已回覆', '已回复', '回答済み'],
+  'Remove {name}': ['移除 {name}', '移除 {name}', '{name} を削除'],
   'Remove Recipient': ['移除對象', '移除对象', '宛先を削除'],
   'The message could not be sent. The recipient may be gone.': [
     '無法送出訊息，對方可能已不存在。',

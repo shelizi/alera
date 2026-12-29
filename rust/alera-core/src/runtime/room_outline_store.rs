@@ -62,6 +62,8 @@ impl RuntimeStore {
         let until = held.map_or(newest, |held| held - 1).max(after);
         const LISTED: &str = "FROM roomMessages m WHERE m.sequence>?1 AND m.sequence<=?2
             AND m.id NOT IN (SELECT value FROM json_each(?3))
+            AND m.id NOT IN (SELECT messageId FROM roomMessageCopies)
+            AND NOT EXISTS(SELECT 1 FROM roomMessageCopies c JOIN roomMessages o ON o.id=c.messageId WHERE c.originalId=m.id AND (o.targetId IS ?4 OR o.id IN (SELECT value FROM json_each(?3))))
             AND NOT (m.author='bot' AND m.authorId IS ?4)
             AND NOT (m.targetKind IS 'bot' AND m.targetId IS ?4)
             AND (m.delivery IS NULL OR m.delivery<>'cancelled')

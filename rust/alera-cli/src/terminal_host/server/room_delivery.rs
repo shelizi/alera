@@ -559,7 +559,9 @@ impl ServerActor {
         let text = if command {
             message.text.clone()
         } else {
+            let others = self.others_asked(&message.id).await?;
             let place = Place {
+                others: &others,
                 project: project.as_deref(),
                 worktree: worktree.as_deref(),
                 work: work.as_ref(),
@@ -584,6 +586,20 @@ impl ServerActor {
         }
         self.notice_room(message.project_id.as_deref());
         Ok(())
+    }
+
+    /// The names of the other Bots that got the same message.
+    async fn others_asked(&self, id: &str) -> Result<Vec<String>> {
+        let store = &self.runtime_store;
+        let original = store.room_originals(&[id]).await?.remove(id);
+        let original = original.unwrap_or_else(|| id.to_owned());
+        let copies = store.room_copies(&[&original]).await?;
+        let first = store.room_message(&original).await?;
+        let all = first.into_iter().chain(copies.into_values().flatten());
+        Ok(all
+            .filter(|message| message.id != id)
+            .filter_map(|message| Some(format!("Bot {}", message.target?.name)))
+            .collect())
     }
 
     /// Work of the lead is never a command, however it begins.

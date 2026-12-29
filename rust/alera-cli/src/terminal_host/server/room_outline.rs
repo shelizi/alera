@@ -4,7 +4,7 @@ use super::room_requests::stored;
 use super::ServerActor;
 use crate::management_room_mcp::message_link;
 use crate::terminal_host::host_error::{HostError, HostResult};
-use alera_core::runtime::{Project, RoomAuthor, RoomMessage, RoomOutline};
+use alera_core::runtime::{Project, RoomAuthor, RoomMessage, RoomOutline, RuntimeStore};
 use anyhow::Result;
 use chrono::{Local, Utc};
 use serde_json::{json, Value};
@@ -32,7 +32,7 @@ fn who(message: &RoomMessage) -> String {
         RoomAuthor::Worker => format!("Worker {name}"),
     };
     match &message.target {
-        Some(target) => format!("{from} to {}", one_line(&target.name, 80)),
+        Some(target) => format!("{from} to {}", one_line(&target.name, 160)),
         None => from,
     }
 }
@@ -75,6 +75,23 @@ pub(super) fn written(outline: &RoomOutline, projects: &[Project]) -> String {
     text
 }
 
+/// A message for several Bots is listed once.
+async fn name_all_recipients(store: &RuntimeStore, messages: &mut [RoomMessage]) -> Result<()> {
+    let ids: Vec<&str> = messages.iter().map(|message| message.id.as_str()).collect();
+    let copies = store.room_copies(&ids).await?;
+    for message in messages {
+        let more = copies.get(&message.id).into_iter().flatten();
+        let more = more.filter_map(|copy| copy.target.as_ref());
+        if let Some(target) = &mut message.target {
+            for other in more {
+                target.name.push_str(", ");
+                target.name.push_str(&other.name);
+            }
+        }
+    }
+    Ok(())
+}
+
 impl ServerActor {
     /// `thread` is what the Bot reads in full anyway.
     pub(super) async fn outline_for(
@@ -85,9 +102,10 @@ impl ServerActor {
     ) -> Result<(String, i64)> {
         let store = &self.runtime_store;
         let known: Vec<&str> = thread.iter().map(|message| message.id.as_str()).collect();
-        let outline = store
+        let mut outline = store
             .room_outline(bot, chat, &known, MAX_LINES, Utc::now())
             .await?;
+        name_all_recipients(store, &mut outline.messages).await?;
         let projects = store.list_projects().await?;
         Ok((written(&outline, &projects), outline.until))
     }
@@ -102,7 +120,10 @@ impl ServerActor {
         let store = &self.runtime_store;
         let held = store.room_holds(Utc::now()).await.map_err(stored)?;
         let recalled = store.room_recalls(&[id]).await.map_err(stored)?;
-        let message = store.room_message(id).await.map_err(stored)?;
+        let mut message = store.room_message(id).await.map_err(stored)?;
+        name_all_recipients(store, message.as_mut_slice())
+            .await
+            .map_err(stored)?;
         // The user can still undo it, or has.
         let message = message
             .filter(|_| !held.contains_key(id) && !recalled.contains_key(id))

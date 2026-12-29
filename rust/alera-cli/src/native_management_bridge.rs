@@ -142,7 +142,7 @@ fn check_scope(method: &str, payload: &Value) -> Result<()> {
             false,
         ),
         "postRoomMessage" => (
-            &["messageId", "projectId", "workspaceId", "text", "replyTo", "target", "note", "attachments", "undo"],
+            &["messageId", "projectId", "workspaceId", "text", "replyTo", "target", "alsoTo", "note", "attachments", "undo"],
             false,
             false,
         ),

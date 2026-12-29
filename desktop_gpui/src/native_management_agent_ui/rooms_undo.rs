@@ -38,7 +38,7 @@ impl NativeManagementPanel {
                 panel.undo_message(&id, cx);
             })));
         }
-        let fresh = matches!(message.delivery.as_deref(), Some("answering" | "delivered"));
+        let fresh = message.is_any(&["answering", "delivered"]);
         (fresh && self.takes_back(message)).then(|| {
             button("Take Back").on_click(cx.listener(move |panel, _, _, cx| {
                 panel.take_back(&id, cx);
@@ -77,6 +77,8 @@ impl NativeManagementPanel {
             let project = message.project_id.clone();
             self.rooms.about = Some(project.clone()).filter(|id| !id.is_empty());
             self.rooms.target = message.target.clone();
+            let more = message.targets.iter().skip(1);
+            self.rooms.also_to = more.map(|each| each.target.clone()).collect();
             self.rooms.reply = message.reply_to.clone().map(|id| {
                 let known = self.rooms.page.message(&id).map(|answered| &answered.text);
                 let text = known.or(message.quote.as_ref().map(|(_, text)| text));

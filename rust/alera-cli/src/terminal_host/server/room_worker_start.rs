@@ -212,7 +212,9 @@ impl ServerActor {
         // It only skips the wait. Nobody has to be interrupted for that.
         let holds = store.room_holds(Utc::now()).await.map_err(stored)?;
         if holds.contains_key(id) {
-            store.end_room_hold(id).await.map_err(stored)?;
+            for each in self.room_message_and_copies(id).await? {
+                store.end_room_hold(&each).await.map_err(stored)?;
+            }
             self.notice_room(message.project_id.as_deref());
             self.look_at_rooms();
             return Ok(message);

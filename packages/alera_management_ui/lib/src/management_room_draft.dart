@@ -2,27 +2,34 @@ import 'package:flutter/material.dart';
 
 import 'management_colors.dart';
 
-/// The words of a message, which can hold the recipient as one tag. A change
-/// inside the tag takes all of it, so it never names somebody halfway.
+/// The words of a message, which can hold each recipient as one tag. A change
+/// inside a tag takes all of it, so it never names somebody halfway.
 class ManagementRoomDraft extends TextEditingController {
-  TextRange? _tag;
+  /// In the order of the text.
+  List<TextRange> _tags = const [];
   bool _lost = false;
 
-  /// With the `@`, or null without a tag.
-  String? get tag => _tag?.textInside(text);
+  /// Each with the `@`.
+  List<String> get tags => [for (final tag in _tags) tag.textInside(text)];
 
-  /// Whether the tag was deleted since the last time this was asked.
+  /// The first one, or null without a tag.
+  String? get tag => tags.firstOrNull;
+
+  /// Whether a tag was deleted since the last time this was asked.
   bool takeLost() {
     final lost = _lost;
     _lost = false;
     return lost;
   }
 
-  /// What is written beside the tag.
-  String get untagged => switch (_tag) {
-    final tag? => _without(value, _spaced(tag)).text,
-    null => text,
-  };
+  /// What is written beside the tags.
+  String get untagged {
+    var rest = value;
+    for (final tag in _tags.reversed) {
+      rest = _without(rest, _spaced(tag));
+    }
+    return rest.text;
+  }
 
   /// With the space that was written after it.
   TextRange _spaced(TextRange tag) => TextRange(
@@ -30,12 +37,12 @@ class ManagementRoomDraft extends TextEditingController {
     end: tag.end < text.length && text[tag.end] == ' ' ? tag.end + 1 : tag.end,
   );
 
-  /// Without a tag in front, which only addresses the message. Inside a
-  /// sentence the name belongs to the words.
+  /// Without the tags in front, which only address the message. Inside a
+  /// sentence the names belong to the words, and then all of them stay, so
+  /// each reader sees what is meant for whom.
   TextEditingValue get words {
-    final tag = _tag;
-    if (tag == null || tag.textBefore(text).trim().isNotEmpty) return value;
-    final end = _spaced(tag).end;
+    final end = _front;
+    if (_tags.isEmpty || _tags.last.start > end) return value;
     int place(int offset) => offset <= end ? 0 : offset - end;
     return TextEditingValue(
       text: text.substring(end),
@@ -48,7 +55,17 @@ class ManagementRoomDraft extends TextEditingController {
     );
   }
 
-  /// Changes [words] and keeps the tag in front of them.
+  /// Where the tags in front of everything end.
+  int get _front {
+    var end = 0;
+    for (final tag in _tags) {
+      if (text.substring(end, tag.start).trim().isNotEmpty) break;
+      end = _spaced(tag).end;
+    }
+    return end;
+  }
+
+  /// Changes [words] and keeps the tags in front of them.
   set words(TextEditingValue next) {
     final front = text.length - words.text.length;
     final selection = next.selection;
@@ -63,65 +80,79 @@ class ManagementRoomDraft extends TextEditingController {
     );
   }
 
-  /// Whether the caret is at or in the tag, where nobody else is looked for.
-  bool get atTag {
-    final tag = _tag;
-    return tag != null &&
-        selection.isValid &&
-        selection.baseOffset > tag.start &&
-        selection.baseOffset <= tag.end;
-  }
+  /// Whether the caret is at or in a tag, where nobody else is looked for.
+  bool get atTag =>
+      selection.isValid &&
+      _tags.any(
+        (tag) =>
+            selection.baseOffset > tag.start && selection.baseOffset <= tag.end,
+      );
 
   /// Names [name] in place of what is between [start] and the caret, or in
-  /// front of everything. There is only one recipient, so an earlier tag goes.
-  void address(String name, {int? start}) {
+  /// front of everything. Earlier tags go, unless this one is [added] to them.
+  void address(String name, {int? start, bool added = false}) {
     var next = value;
-    var from = start ?? 0;
-    var to = start == null ? 0 : selection.baseOffset;
-    if (_tag case final old?) {
-      final gone = _spaced(old);
-      next = _without(next, gone);
-      final length = gone.end - gone.start;
-      if (from >= gone.end) {
-        from -= length;
-        to -= length;
+    var from = start ?? (added ? _front : 0);
+    var to = start == null ? from : selection.baseOffset;
+    if (!added) {
+      for (final old in _tags.reversed) {
+        final gone = _spaced(old);
+        next = _without(next, gone);
+        final length = gone.end - gone.start;
+        if (from >= gone.end) {
+          from -= length;
+          to -= length;
+        }
       }
     }
     final after = next.text.substring(to);
-    final tag = '@$name';
-    final caret = from + tag.length + 1;
-    _tag = TextRange(start: from, end: from + tag.length);
+    final tag = '@$name${after.startsWith(' ') ? '' : ' '}';
+    final grown = tag.length - (to - from);
+    _tags = [
+      if (added)
+        for (final old in _tags)
+          if (old.end <= from) old,
+      TextRange(start: from, end: from + name.length + 1),
+      if (added)
+        for (final old in _tags)
+          if (old.start >= to) _moved(old, grown),
+    ];
+    final caret = next.selection.baseOffset;
     super.value = TextEditingValue(
-      text:
-          '${next.text.substring(0, from)}$tag'
-          '${after.startsWith(' ') ? '' : ' '}$after',
+      text: '${next.text.substring(0, from)}$tag$after',
       selection: TextSelection.collapsed(
-        offset: start == null && next.selection.isValid
-            ? next.selection.baseOffset + tag.length + 1
+        offset: start != null || !next.selection.isValid
+            ? from + name.length + 2
+            : caret >= from
+            ? caret + grown
             : caret,
       ),
     );
   }
 
-  /// Takes the tag out without telling that it was deleted.
+  static TextRange _moved(TextRange range, int by) =>
+      TextRange(start: range.start + by, end: range.end + by);
+
+  /// Takes the tags out without telling that they were deleted.
   void unaddress() {
-    final old = _tag;
-    if (old == null) return;
-    final gone = _spaced(old);
-    _tag = null;
-    super.value = _without(value, gone);
+    if (_tags.isEmpty) return;
+    var next = value;
+    for (final old in _tags.reversed) {
+      next = _without(next, _spaced(old));
+    }
+    _tags = const [];
+    super.value = next;
   }
 
   @override
   void clear() {
-    _tag = null;
+    _tags = const [];
     super.clear();
   }
 
   @override
   set value(TextEditingValue next) {
-    final tag = _tag;
-    if (tag == null || next.text == text) {
+    if (_tags.isEmpty || next.text == text) {
       super.value = next;
       return;
     }
@@ -137,38 +168,43 @@ class ManagementRoomDraft extends TextEditingController {
         old[old.length - 1 - tail] == now[now.length - 1 - tail]) {
       tail++;
     }
-    if (head >= tag.end) {
-      super.value = next;
-      return;
+    final behindHead = tail > shortest - head ? shortest - head : tail;
+    final kept = <TextRange>[];
+    // What the change left of a tag goes too.
+    final rests = <TextRange>[];
+    for (final tag in _tags) {
+      if (head >= tag.end) {
+        kept.add(tag);
+        continue;
+      }
+      if (tail >= old.length - tag.start) {
+        kept.add(_moved(tag, now.length - old.length));
+        continue;
+      }
+      _lost = true;
+      final replaced =
+          selection.isValid &&
+          !selection.isCollapsed &&
+          selection.start <= tag.start &&
+          selection.end >= tag.end;
+      if (replaced) continue;
+      if (head > tag.start) rests.add(TextRange(start: tag.start, end: head));
+      final behind = tag.end - (old.length - behindHead);
+      if (behind > 0) {
+        final from = now.length - behindHead;
+        rests.add(TextRange(start: from, end: from + behind));
+      }
     }
-    if (tail >= old.length - tag.start) {
-      final moved = now.length - old.length;
-      _tag = TextRange(start: tag.start + moved, end: tag.end + moved);
-      super.value = next;
-      return;
-    }
-    _tag = null;
-    _lost = true;
-    final replaced =
-        selection.isValid &&
-        !selection.isCollapsed &&
-        selection.start <= tag.start &&
-        selection.end >= tag.end;
-    if (replaced) {
-      super.value = next;
-      return;
-    }
-    // What the change left of the tag goes too.
-    if (tail > shortest - head) tail = shortest - head;
     var rest = next;
-    final behind = tag.end - (old.length - tail);
-    if (behind > 0) {
-      final from = now.length - tail;
-      rest = _without(rest, TextRange(start: from, end: from + behind));
+    for (final gone in rests.reversed) {
+      rest = _without(rest, gone);
+      for (final (index, tag) in kept.indexed) {
+        if (tag.start >= gone.end) {
+          kept[index] = _moved(tag, gone.start - gone.end);
+        }
+      }
     }
-    if (head > tag.start) {
-      rest = _without(rest, TextRange(start: tag.start, end: head));
-    }
+    _tags = kept;
     super.value = rest;
   }
 
@@ -196,8 +232,7 @@ class ManagementRoomDraft extends TextEditingController {
     TextStyle? style,
     required bool withComposing,
   }) {
-    final tag = _tag;
-    if (tag == null) {
+    if (_tags.isEmpty) {
       return super.buildTextSpan(
         context: context,
         style: style,
@@ -209,8 +244,7 @@ class ManagementRoomDraft extends TextEditingController {
         : TextRange.empty;
     final cuts = {
       0,
-      tag.start,
-      tag.end,
+      for (final tag in _tags) ...[tag.start, tag.end],
       if (composing.isValid) ...[composing.start, composing.end],
       text.length,
     }.toList()..sort();
@@ -221,7 +255,10 @@ class ManagementRoomDraft extends TextEditingController {
           TextSpan(
             text: text.substring(cuts[i - 1], cuts[i]),
             style: TextStyle(
-              color: cuts[i - 1] >= tag.start && cuts[i] <= tag.end
+              color:
+                  _tags.any(
+                    (tag) => cuts[i - 1] >= tag.start && cuts[i] <= tag.end,
+                  )
                   ? ManagementColors.link
                   : null,
               decoration:

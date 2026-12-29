@@ -129,6 +129,7 @@ async fn groups_of_projects_become_one() {
         .unwrap();
     // The tables as they were when each project had its own group.
     for statement in [
+        "DROP TABLE roomMessageCopies",
         "DROP TABLE roomMessages",
         "DROP TABLE roomChats",
         "DROP TABLE roomState",

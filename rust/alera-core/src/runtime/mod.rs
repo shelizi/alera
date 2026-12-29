@@ -58,6 +58,7 @@ mod room_reading_store;
 mod room_reading_store_tests;
 mod room_search_store;
 mod room_outline_store;
+mod room_copy_store;
 #[cfg(test)]
 mod room_search_store_tests;
 mod keep_warm_store;

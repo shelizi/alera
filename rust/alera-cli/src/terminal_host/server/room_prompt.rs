@@ -37,6 +37,8 @@ pub(super) struct Place<'a> {
     pub worktree: Option<&'a str>,
     /// The work of the lead it belongs to.
     pub work: Option<&'a BotAssignment>,
+    /// The other Bots that got the same message.
+    pub others: &'a [String],
 }
 
 /// How work of the lead is done. Alera enforces the second sentence.
@@ -77,6 +79,13 @@ pub(super) fn compose(
     }
     if let Some(worktree) = place.worktree {
         text.push_str(&format!(" It is about the worktree {}.", name(worktree)));
+    }
+    if !place.others.is_empty() {
+        let others: Vec<_> = place.others.iter().map(|other| name(other)).collect();
+        text.push_str(&format!(
+            " The same message went to {}. Each of you answers on its own, so speak for yourself, and do only what is meant for you when the message divides the work.",
+            others.join(" and to ")
+        ));
     }
     if place.work.is_some() && !working {
         text.push_str(WORK);
