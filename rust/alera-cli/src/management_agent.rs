@@ -1,6 +1,6 @@
 //! Host-owned, global ACP conversation. UI connections are observers, not
 //! process owners. No Terminal handle or Workspace identity is manufactured.
-use crate::management_acp_transport::{AcpError, AcpEvent, AcpProcess, AcpSession};
+use crate::management_acp_transport::{AcpError, AcpEvent, AcpProcess, AcpSession, Steering};
 use crate::management_actions::{ActionBook, Decision, ManagementAction, Outcome};
 use crate::management_native::{find_launch, Launch, NativeProblem, Patience};
 use crate::management_permission_review::{self, ToolReviewCache};
@@ -118,6 +118,8 @@ struct State {
     native_bound: bool,
     provider: ManagementProvider,
     connection: Option<ManagementConnection>,
+    /// How an ACP Agent takes a message while it works.
+    steering: Steering,
     phase: Phase,
     native_session_id: Option<String>,
     config_options: Vec<ManagementConfigOption>,
@@ -175,6 +177,7 @@ impl State {
             native_bound: false,
             provider,
             connection: None,
+            steering: Steering::default(),
             phase: Phase::Starting,
             native_session_id: None,
             config_options: Vec::new(),
@@ -1376,6 +1379,7 @@ async fn run_process(
         let mut process =
             AcpProcess::launch(provider, &launch, &cwd, env!("CARGO_PKG_VERSION"), false,
                 keeping::kept(&cwd, persistence.as_ref())).await?;
+        state(&shared).steering = process.session.steering();
         let result = async {
             let generation = state(&shared).generation.clone();
             let servers = management_mcp_servers(&shared, &cwd, provider)?;

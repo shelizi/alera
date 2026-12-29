@@ -95,7 +95,7 @@ A turn that Alera began to tell a Bot about its workers may end without a messag
 
 What a worker says on its way is read from its transcript, which still ends with the turn before when a new one begins. Only words that are newer than the end of the last turn (`agentActivity`) and than the assignment are posted, so neither a new turn, a resume, a Host restart nor following the same Agent again repeats an old report.
 
-A Bot on Claude Code or Codex gets a message at once, also while it works (`management_agent/joining.rs`). The program decides when it reads it, as it does in a terminal: Claude Code gets it on its input and Codex through `turn/steer`. A message read within the running turn is in the history as a `userPrompt` with `joined`, and what the Agent says next is posted as its answer, before the turn ends. One that was not read by then starts the next turn. Other Agents have no such way in ACP, so their messages wait for the end of the turn.
+A Bot on Claude Code or Codex gets a message at once, also while it works (`management_agent/joining.rs`). The program decides when it reads it, as it does in a terminal: Claude Code gets it on its input and Codex through `turn/steer`. A message read within the running turn is in the history as a `userPrompt` with `joined`, and what the Agent says next is posted as its answer, before the turn ends. One that was not read by then starts the next turn. ACP has no such way of its own, so for other connections it depends on the Agent, see "Messages for an ACP Agent that is working".
 
 A message is marked `sending` before it leaves, and becomes `uncertain` when the Host ends meanwhile. It is then never sent again by itself. Only a Bot that goes on under the next Host can tell whether it arrived.
 
@@ -195,6 +195,24 @@ Apps show files, commands, stopping an answer, changed files, closing and reopen
 | Devin | devin | devin acp |
 | Grok | grok | grok agent stdio |
 | Mistral Vibe | vibe | vibe-acp |
+
+### Messages for an ACP Agent that is working
+
+`management_acp_transport/steering.rs` decides from the answer to `initialize` how an Agent takes a message during a turn. Nothing is guessed: an Agent that does not say so, or whose behavior is not documented, gets the message when the turn is done.
+
+| Agent | How it says so | What is sent |
+| --- | --- | --- |
+| Codex adapter from 2.4.0, Claude adapter from 0.90.0, Pi adapter | `_meta.steering.supported` | `_session/steering` with `idleBehavior: promptRequired` |
+| Devin | `agentCapabilities._meta["cognition.ai/midTurnPrompts"]` | another `session/prompt` |
+| Antigravity from 1.5.31 | documented for `agy acp`, recognized by its name and version | another `session/prompt` |
+| Grok, Mistral Vibe, older versions | not at all | nothing until the turn is done |
+
+- Older Codex adapters start a turn of their own when they are idle, which Alera could not follow. Older Claude adapters cancel an open question. Antigravity steers since 1.5.0, but a steered turn could hang before 1.5.31.
+- `injected` means that the message is part of the running turn. After `promptRequired`, or a refusal, the Agent does not have it, and it is sent once as the next turn. When the turn ended before that answer, the next message waits for it.
+- With several prompts, only the last answer ends the turn. Antigravity answers the older ones early and Devin all of them at the end. A prompt that fails after it may have run is reported as rejected and never sent again.
+- Antigravity refuses a prompt while it asks for permission, so with that way messages wait until the question is answered. Steering goes on, like in a native connection.
+- `takesMore` tells the apps whether a message is delivered now.
+- Grok has `_x.ai/interject`, but it does not announce it, never says that a message was read, and drops waiting ones silently when the turn is stopped. Mistral Vibe refuses a second prompt.
 
 ### Claude Code and Codex without an adapter
 

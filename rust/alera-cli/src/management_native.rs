@@ -24,6 +24,7 @@ mod tests;
 
 pub(crate) use bridge::{connect, reconnect, Bridge, Connect, Kept};
 pub(crate) use installed::{NativeProblem, Patience};
+pub(crate) use installed::parse_version;
 use installed::{version_of, Told};
 pub(crate) use ledger::{Ledger, Progress};
 
