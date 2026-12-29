@@ -158,6 +158,7 @@ pub use lead_settings_store::{
 pub use keep_warm_store::{default_warm_minutes, AgentWarmth, KeepWarmSettings, WarmthInForce};
 pub use bot_wake_limit_store::{BotWakeNotice, BOT_WAKES_A_DAY};
 pub use background_work_store::HeldTurn;
+pub use continued_assignment_store::ContinuedTurn;
 pub use unaccepted_work_store::MAX_OPEN_REASON_CHARS;
 pub use bot_wake_store::{BotWake, BotWakeCause, BotWakeState};
 pub use room_undo_store::{RoomRecall, ROOM_UNDO_SECONDS};

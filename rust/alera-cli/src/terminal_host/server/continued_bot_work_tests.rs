@@ -53,13 +53,23 @@ async fn work_that_goes_on_after_it_was_accepted_is_told_once_and_accepted_again
     assert_eq!(all(&fixture).await.len(), 1);
 
     hook(&mut fixture, "claude", &native, "UserPromptSubmit", "").await;
-    assert_eq!(all(&fixture).await.len(), 1, "it has not finished anything");
+    let begun = all(&fixture).await;
+    assert_eq!((begun.len(), begun[0].state), (2, State::Running));
+    assert_eq!(begun[1], accepted, "what was accepted stays as it is");
+    assert_eq!(wakes(&fixture).await, 0, "nothing was finished yet");
+    let told = events(&mut fixture).await.len();
+    let state = call(&mut fixture, "rooms", json!({})).await.unwrap();
+    let worker = &state["room"]["workers"][0];
+    assert_eq!((&worker["id"], &worker["state"]), (&json!(begun[0].id), &json!("running")));
+    assert_eq!(worker["activity"]["state"], "working");
     hook(&mut fixture, "claude", &native, "Stop", "Second").await;
     hook(&mut fixture, "claude", &native, "Stop", "Second").await;
     let found = all(&fixture).await;
     assert_eq!(found.len(), 2);
     let next = found[0].clone();
-    assert_eq!(next.state, State::Reported);
+    assert_eq!(next.id, begun[0].id, "one turn is one card");
+    assert_eq!(events(&mut fixture).await.len(), told + 1);
+    assert_eq!((next.state, next.turn_sequence), (State::Reported, 1));
     assert_eq!(next.report.as_deref(), Some("Second"));
     assert_eq!(
         (&next.bot_id, &next.title),
@@ -84,8 +94,113 @@ async fn work_that_goes_on_after_it_was_accepted_is_told_once_and_accepted_again
     assert_eq!((found.len(), found[0].state), (3, State::Reported));
 }
 
+/// The user asks for something in the Terminal, or background work ends.
+async fn asks(fixture: &mut Fixture, native: &str, prompt: &str) {
+    let tab_id = fixture.actor.sessions["recipient"].tab_id.clone();
+    let event = crate::agent_status::AgentHookEvent {
+        terminal_session_id: "recipient".into(),
+        workspace_id: "workspace".into(),
+        tab_id,
+        agent_type: "claude".into(),
+        event_name: Some("UserPromptSubmit".into()),
+        payload: json!({"hook_event_name":"UserPromptSubmit","session_id":native,"prompt":prompt}),
+    };
+    fixture.actor.handle_agent_hook_event(event).await;
+}
+
+const NOTICE: &str = "<task-notification>\n<status>completed</status>\n</task-notification>";
+
+async fn accepted(native: &str) -> Fixture {
+    let mut fixture = working("claude").await;
+    hook(&mut fixture, "claude", native, "UserPromptSubmit", "").await;
+    hook(&mut fixture, "claude", native, "Stop", "First").await;
+    accept(&mut fixture, "assignment").await;
+    fixture
+}
+
 #[tokio::test]
-async fn an_interrupted_turn_after_the_acceptance_is_no_progress() {
+async fn a_remark_about_background_work_is_no_new_work() {
+    let native = id();
+    let mut fixture = accepted(&native).await;
+    asks(&mut fixture, &native, NOTICE).await;
+    hook(&mut fixture, "claude", &native, "PostToolUse", "").await;
+    assert_eq!(all(&fixture).await.len(), 1);
+    hook(&mut fixture, "claude", &native, "Stop", "The build has ended").await;
+    let found = all(&fixture).await;
+    assert_eq!((found.len(), found[0].state), (1, State::Accepted));
+    assert_eq!(wakes(&fixture).await, 0);
+    let shown = page(&mut fixture).await;
+    let last = shown["messages"].as_array().unwrap().last().unwrap().clone();
+    assert_eq!((&last["text"], &last["event"]), (&json!("The build has ended"), &Value::Null));
+
+    // What the user asks for next is work again, also within such a turn.
+    asks(&mut fixture, &native, NOTICE).await;
+    asks(&mut fixture, &native, "Now add the docs").await;
+    let found = all(&fixture).await;
+    assert_eq!((found.len(), found[0].state), (2, State::Running));
+    assert_eq!(found[0].task, "Now add the docs");
+    hook(&mut fixture, "claude", &native, "Stop", "Docs added").await;
+    let found = all(&fixture).await;
+    assert_eq!((found.len(), found[0].state), (2, State::Reported));
+    assert_eq!(wakes(&fixture).await, 1);
+}
+
+#[tokio::test]
+async fn an_agent_that_works_on_for_long_after_background_work_is_told() {
+    for shown_before in [true, false] {
+        let native = id();
+        let mut fixture = accepted(&native).await;
+        asks(&mut fixture, &native, NOTICE).await;
+        let long_ago = chrono::Utc::now() - Duration::minutes(5);
+        fixture.actor.agent_presence.test_began("recipient", long_ago);
+        if shown_before {
+            hook(&mut fixture, "claude", &native, "PostToolUse", "").await;
+            let found = all(&fixture).await;
+            assert_eq!((found.len(), found[0].state), (2, State::Running));
+        }
+        hook(&mut fixture, "claude", &native, "Stop", "Fixed what it found").await;
+        let found = all(&fixture).await;
+        assert_eq!((found.len(), found[0].state), (2, State::Reported));
+        assert_eq!(found[0].title, found[1].title);
+        assert_eq!(wakes(&fixture).await, 1);
+    }
+}
+
+#[tokio::test]
+async fn a_turn_whose_beginning_was_not_seen_is_told_at_its_end() {
+    let native = id();
+    let mut fixture = accepted(&native).await;
+    hook(&mut fixture, "claude", &native, "UserPromptSubmit", "").await;
+    let store = fixture.actor.runtime_store.clone();
+    sqlx::query("DELETE FROM botAssignments WHERE id<>'assignment'")
+        .execute(store.pool())
+        .await
+        .unwrap();
+    hook(&mut fixture, "claude", &native, "Stop", "Second").await;
+    let found = all(&fixture).await;
+    assert_eq!((found.len(), found[0].state), (2, State::Reported));
+    assert_eq!(wakes(&fixture).await, 1);
+}
+
+#[tokio::test]
+async fn a_subagent_that_speaks_later_begins_no_new_work() {
+    let native = id();
+    let mut fixture = accepted(&native).await;
+    let tab_id = fixture.actor.sessions["recipient"].tab_id.clone();
+    let event = crate::agent_status::AgentHookEvent {
+        terminal_session_id: "recipient".into(),
+        workspace_id: "workspace".into(),
+        tab_id,
+        agent_type: "claude".into(),
+        event_name: Some("PostToolUse".into()),
+        payload: json!({"hook_event_name":"PostToolUse","session_id":native,"agent_id":"sub"}),
+    };
+    fixture.actor.handle_agent_hook_event(event).await;
+    assert_eq!(all(&fixture).await.len(), 1);
+}
+
+#[tokio::test]
+async fn another_conversation_in_the_same_terminal_is_no_progress() {
     let native = id();
     let mut fixture = working("claude").await;
     hook(&mut fixture, "claude", &native, "UserPromptSubmit", "").await;
@@ -125,6 +240,10 @@ async fn accepted_work_goes_on_in_another_tab_and_after_the_host_was_started_aga
             assert_eq!(opened[0].updated_at, before.updated_at);
         }
         says(&mut fixture, "later", agent, &native, "UserPromptSubmit").await;
+        let begun = all(&fixture).await;
+        // Codex names its conversation only once it has written it down.
+        let known = if agent == "codex" { (1, State::Accepted) } else { (2, State::Running) };
+        assert_eq!((begun.len(), begun[0].state), known, "{agent}");
         says(&mut fixture, "later", agent, &native, "Stop").await;
         let found = all(&fixture).await;
         assert_eq!(found.len(), 2, "{agent}");

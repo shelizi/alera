@@ -296,6 +296,8 @@ impl ServerActor {
                     // turn was busy with it.
                     was_busy: was_busy || (taken_up && mid_turn),
                     report,
+                    prompt: Some(fresh_prompt).filter(|prompt| !prompt.trim().is_empty()),
+                    began: normalized.state == AgentPresenceState::Working && !was_busy,
                     questions: asked_questions(&event),
                     background,
                     waiting,

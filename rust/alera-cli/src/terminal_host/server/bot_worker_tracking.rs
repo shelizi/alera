@@ -4,13 +4,20 @@
 use super::{ServerActor, ServerCommand};
 use crate::agent_status::AgentHookEvent;
 use crate::terminal_host::orchestration::agent_presence::AgentPresenceState;
-use alera_core::runtime::{BotAssignment, BotAssignmentEvent, BotAssignmentState, HeldTurn, RoomQuestion};
+use alera_core::runtime::{BotAssignment, BotAssignmentEvent, BotAssignmentState, ContinuedTurn, HeldTurn, RoomQuestion};
 use anyhow::Result;
 use chrono::{DateTime, Utc};
 use std::time::Duration;
 
 /// Many approvals are answered within seconds, and each notice costs a turn.
 const ASK_AFTER: Duration = Duration::from_secs(60);
+/// Claude Code tells itself in a prompt when background work is done. What it
+/// does then is new work only when it takes longer than a closing remark.
+const REMARK: chrono::Duration = chrono::Duration::minutes(2);
+
+fn is_background_notice(prompt: &str) -> bool {
+    prompt.trim_start().starts_with("<task-notification>")
+}
 
 /// One status an Agent reported from its own Terminal.
 pub(super) struct WorkerStatus<'a> {
@@ -22,6 +29,10 @@ pub(super) struct WorkerStatus<'a> {
     /// they are idle before they have received their task.
     pub was_busy: bool,
     pub report: Option<String>,
+    /// What this status itself says the Agent was asked.
+    pub prompt: Option<&'a str>,
+    /// Whether its Terminal was idle, or not heard of, before it works now.
+    pub began: bool,
     /// The question with choices its Terminal shows.
     pub questions: Option<Vec<RoomQuestion>>,
     /// The ID and the kind of what still runs at the end of the turn.
@@ -167,44 +178,78 @@ impl ServerActor {
         fresh
     }
 
-    /// What was accepted stays accepted. Only a further turn that really ended
-    /// is news, and it is told as work of its own.
+    /// What was accepted stays accepted. A further turn is work of its own,
+    /// which is there from its beginning and told when it ends.
     async fn follow_accepted_work(
         &self,
         item: &BotAssignment,
         status: &WorkerStatus<'_>,
         now: DateTime<Utc>,
     ) -> Result<()> {
-        if status.state == AgentPresenceState::Working && !status.was_busy {
-            self.remember_work_start(item).await;
+        let seen = self.agent_presence.get(status.session);
+        // Before the end of a turn it is still known what began it.
+        let asked = match (status.prompt, seen) {
+            (Some(prompt), _) => Some(prompt),
+            (None, Some(seen)) if !status.began => Some(seen.prompt.as_str()),
+            _ => None,
+        };
+        let remark = asked.is_some_and(is_background_notice)
+            && (status.began
+                || seen.is_some_and(|seen| now - seen.state_started_at < REMARK));
+        let asked = asked.filter(|asked| !is_background_notice(asked));
+        if status.state == AgentPresenceState::Working {
+            // A subagent may still say something after its Agent has ended.
+            let begins = status.began || status.prompt.is_some() || asked.is_none();
+            if status.beside || !begins {
+                return Ok(());
+            }
+            if remark {
+                if status.began {
+                    self.remember_work_start(item).await;
+                }
+                return Ok(());
+            }
+            let next = self
+                .runtime_store
+                .continue_accepted_assignment(&item.id, asked, ContinuedTurn::Begun, now)
+                .await?;
+            if let Some(next) = next {
+                self.remember_work_start(&next).await;
+                self.notice_bot_work(&next.bot_id);
+            }
+            return Ok(());
         }
         // An end that is told again was not busy before.
         let ended = status.state == AgentPresenceState::Done && !status.interrupted;
         if !ended || !status.was_busy {
             return Ok(());
         }
-        // Claude Code tells itself in a prompt when background work is done.
-        let asked = self
-            .agent_presence
-            .get(status.session)
-            .filter(|seen| !seen.prompt.trim_start().starts_with("<task-notification>"));
         let (tasks, until) = self
             .note_background_work(item, &status.background, now)
             .await?;
-        let held = until.map(|until| HeldTurn {
-            tasks: &tasks,
-            until,
-            waiting: &status.waiting,
-        });
+        let report = status.report.as_deref();
+        if remark {
+            let words = report.unwrap_or_default();
+            self.runtime_store.post_accepted_words(&item.id, words, now).await?;
+            self.notice_room(Some(&item.project_id));
+            return Ok(());
+        }
+        let turn = match until {
+            Some(until) => ContinuedTurn::Held(
+                report,
+                HeldTurn {
+                    tasks: &tasks,
+                    until,
+                    waiting: &status.waiting,
+                },
+            ),
+            None => ContinuedTurn::Ended(report),
+        };
+        // Its beginning was not seen, for example because the Host started
+        // in between.
         let next = self
             .runtime_store
-            .continue_accepted_assignment(
-                &item.id,
-                asked.map(|seen| seen.prompt.as_str()),
-                status.report.as_deref(),
-                held,
-                now,
-            )
+            .continue_accepted_assignment(&item.id, asked, turn, now)
             .await?;
         if let Some(next) = next {
             if next.state == BotAssignmentState::Reported {
