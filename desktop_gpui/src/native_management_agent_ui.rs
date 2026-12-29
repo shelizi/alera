@@ -47,6 +47,8 @@ mod chat_project;
 mod chat_reader;
 #[cfg(all(feature = "workbench-graph-smoke", debug_assertions))]
 pub(super) mod chat_review_smoke;
+#[cfg(all(feature = "workbench-graph-smoke", debug_assertions))]
+pub(super) mod file_links_smoke;
 mod chat_find;
 #[cfg(all(test, windows, feature = "kit-interaction-smoke"))]
 mod chat_host_smoke;
@@ -93,6 +95,7 @@ mod rooms_changes;
 mod rooms_checks;
 mod rooms_drops;
 mod rooms_entry;
+mod rooms_file_links;
 mod rooms_folded;
 mod rooms_kinds;
 mod rooms_peek;

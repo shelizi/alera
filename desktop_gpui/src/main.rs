@@ -63,6 +63,7 @@ mod native_workspace_switch_smoke;
 mod native_chat_cover_smoke;
 #[cfg(all(feature = "workbench-graph-smoke", debug_assertions))]
 mod native_dropped_files_smoke;
+mod native_chat_file_spot_ui;
 mod native_chat_file_ui;
 mod native_chat_review_ui;
 mod native_detached_editor_ui;
@@ -10673,6 +10674,7 @@ impl Workbench {
         inventory_current: bool,
         show_task_summaries: bool,
         locale: UiLocale,
+        open_place: &str,
         cx: &mut Context<Self>,
     ) -> gpui::AnyElement {
         let secondary = pane == PaneSlot::Secondary;
@@ -10777,6 +10779,8 @@ impl Workbench {
         let outside = tab.outside_path.is_some();
         if let Some(path) = &tab.outside_path {
             tab_tooltip_title = format!("{}\n{}", path.display(), tr(locale, "Outside the project"));
+        } else if !open_place.is_empty() && matches!(tab.kind, WorkbenchTabKind::Editor | WorkbenchTabKind::MarkdownPreview) {
+            tab_tooltip_title.push_str(&format!("\n{open_place}"));
         }
         let outside_tooltip = tab_tooltip_title.clone();
         let for_click = identity.clone();
@@ -13290,6 +13294,7 @@ impl Render for Workbench {
             Some((label, preview))
         });
         let mixed_drag_generation = self.workspace_generation;
+        let open_place = self.open_place_text();
         let filename = self
             .model
             .selected_path()
@@ -14641,7 +14646,7 @@ impl Render for Workbench {
                                                     &self.terminals.sessions,
                                                     &self.host_pin_snapshots,
                                                     !self.terminals.session_list_is_stale(),
-                                                    show_agent_task_summaries, self.settings_menu_locale,
+                                                    show_agent_task_summaries, self.settings_menu_locale, &open_place,
                                                     cx,
                                                 )
                                             })))
@@ -14679,7 +14684,7 @@ impl Render for Workbench {
                                                 let preview = self.is_preview_tab(&tab.identity);
                                                 Self::render_mixed_tab_chip(
                                                     index, tab, PaneSlot::Primary, selected, pinned, preview,
-                                                    mixed_drag_generation, &self.terminals.sessions, &self.host_pin_snapshots, !self.terminals.session_list_is_stale(), show_agent_task_summaries, self.settings_menu_locale, cx,
+                                                    mixed_drag_generation, &self.terminals.sessions, &self.host_pin_snapshots, !self.terminals.session_list_is_stale(), show_agent_task_summaries, self.settings_menu_locale, &open_place, cx,
                                                 )
                                             }))
                                             .children(git_original_tabs.into_iter().enumerate().map(|(index, tab)| {
@@ -14845,7 +14850,7 @@ impl Render for Workbench {
                                                                     &self.terminals.sessions,
                                                                     &self.host_pin_snapshots,
                                                                     !self.terminals.session_list_is_stale(),
-                                                                    show_agent_task_summaries, self.settings_menu_locale,
+                                                                    show_agent_task_summaries, self.settings_menu_locale, &open_place,
                                                                     cx,
                                                                 )
                                                             })))
@@ -14880,7 +14885,7 @@ impl Render for Workbench {
                                                                 let preview = self.is_preview_tab(&tab.identity);
                                                                 Self::render_mixed_tab_chip(
                                                                     index, tab, PaneSlot::Secondary, selected, pinned, preview,
-                                                                    mixed_drag_generation, &self.terminals.sessions, &self.host_pin_snapshots, !self.terminals.session_list_is_stale(), show_agent_task_summaries, self.settings_menu_locale, cx,
+                                                                    mixed_drag_generation, &self.terminals.sessions, &self.host_pin_snapshots, !self.terminals.session_list_is_stale(), show_agent_task_summaries, self.settings_menu_locale, &open_place, cx,
                                                                 )
                                                             }))
                                                             .child(
@@ -15031,7 +15036,7 @@ impl Render for Workbench {
                                                                     &self.terminals.sessions,
                                                                     &self.host_pin_snapshots,
                                                                     !self.terminals.session_list_is_stale(),
-                                                                    show_agent_task_summaries, self.settings_menu_locale,
+                                                                    show_agent_task_summaries, self.settings_menu_locale, &open_place,
                                                                     cx,
                                                                 )
                                                             })))
@@ -15067,7 +15072,7 @@ impl Render for Workbench {
                                                                 let preview = self.is_preview_tab(&tab.identity);
                                                                 Self::render_mixed_tab_chip(
                                                                     index, tab, PaneSlot::Secondary, selected, pinned, preview,
-                                                                    mixed_drag_generation, &self.terminals.sessions, &self.host_pin_snapshots, !self.terminals.session_list_is_stale(), show_agent_task_summaries, self.settings_menu_locale, cx,
+                                                                    mixed_drag_generation, &self.terminals.sessions, &self.host_pin_snapshots, !self.terminals.session_list_is_stale(), show_agent_task_summaries, self.settings_menu_locale, &open_place, cx,
                                                                 )
                                                             }))
                                                             .child(

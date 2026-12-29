@@ -2,6 +2,7 @@
 //! saved, and cover the workspace like the chat does.
 use super::*;
 use crate::editor_ui::{ensure_kit_grammars, kit_language, KitEditorState};
+use crate::native_chat_file_spot_ui::ChatFileSpot;
 use crate::native_chat_review_ui::ChatReview;
 use crate::native_markdown_preview_ui::{MarkdownPreview, PreviewEvent};
 use alera_gpui_desktop::{
@@ -19,17 +20,23 @@ pub(crate) struct ChatFileLink {
     pub name: String,
     pub path: Option<PathBuf>,
     pub picture: Option<Arc<gpui::Image>>,
+    /// Where a name in the words leads. The open worktree then stays.
+    pub spot: Option<ChatFileSpot>,
 }
 
-enum Shown {
+pub(crate) enum Shown {
     Picture(gpui::ImageSource),
     Text(Entity<KitEditorState>),
     Document(Entity<MarkdownPreview>),
 }
 
 pub(crate) struct ChatFileView {
-    link: ChatFileLink,
-    shown: Shown,
+    pub(crate) link: ChatFileLink,
+    pub(crate) shown: Shown,
+    /// Waits until the text has a place on the screen.
+    pub(crate) line: Option<usize>,
+    /// Lines below it are in view already.
+    pub(crate) made_room: bool,
     cut: bool,
     locale: UiLocale,
     zoom: f32,
@@ -163,7 +170,8 @@ impl ChatFileView {
 }
 
 impl gpui::Render for ChatFileView {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.go_to_line(window, cx);
         let locale = self.locale;
         let words = |source| management_tr(locale, source);
         let zooms = matches!(self.shown, Shown::Picture(_));
@@ -194,6 +202,7 @@ impl gpui::Render for ChatFileView {
             .gap_1()
             .border_b_1()
             .border_color(rgb(BORDER))
+            .children(self.spot_label())
             .child(
                 div()
                     .flex_1()
@@ -254,7 +263,9 @@ impl Workbench {
         let Some(window) = self.main_window_handle() else {
             return;
         };
-        let mut roots = vec![self.model.root().to_path_buf()];
+        let open = self.model.root().to_path_buf();
+        let stays = link.spot.is_some();
+        let mut roots = vec![open.clone()];
         let known = self.runtime_catalog.iter().flat_map(|catalog| &catalog.workspaces);
         roots.extend(known.filter(|one| !one.is_archived).map(|one| one.path.clone()));
         cx.spawn(async move |view, cx| {
@@ -269,7 +280,8 @@ impl Workbench {
                     // Pictures have no tab in the workspace.
                     let home = matches!(found, ChatFile::Text { .. } | ChatFile::Document { .. })
                         .then(|| home_of(&path, roots))
-                        .flatten();
+                        .flatten()
+                        .filter(|(root, _)| !stays || *root == open);
                     (found, home)
                 })
                 .await;
@@ -288,11 +300,17 @@ impl Workbench {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        let line = link.spot.as_ref().and_then(|spot| spot.line);
         if let Some((root, path)) = home {
-            if self.show_in_worktree(root, &path, window, cx) {
+            if self.show_in_worktree(root, &path, line, window, cx) {
                 return;
             }
         }
+        let found = match found {
+            // Only the source has lines.
+            ChatFile::Document { text, cut } if line.is_some() => ChatFile::Text { text, cut },
+            found => found,
+        };
         let path = link.path.clone();
         let (shown, cut) = match (found, path) {
             (ChatFile::Picture, path) => match (link.picture.clone(), path) {
@@ -304,7 +322,7 @@ impl Workbench {
                 (Shown::Text(text_view(text, path.as_deref(), window, cx)), cut)
             }
             (ChatFile::Document { text, cut }, Some(path)) => {
-                (Shown::Document(self.document_view(text, &path, cx)), cut)
+                (Shown::Document(self.document_view(text, &path, link.spot.clone(), cx)), cut)
             }
             (ChatFile::Missing, _) => {
                 let gone = management_tr(self.settings_menu_locale, "The file is no longer there.");
@@ -320,7 +338,11 @@ impl Workbench {
             Some((id, view)) => {
                 view.update(cx, |view, cx| {
                     // The file may have changed since.
-                    (view.shown, view.cut) = (shown, cut);
+                    (view.shown, view.cut, view.line) = (shown, cut, line);
+                    view.made_room = false;
+                    if link.spot.is_some() {
+                        view.link = link;
+                    }
                     cx.notify();
                 });
                 id
@@ -330,6 +352,8 @@ impl Workbench {
                 let view = cx.new(|_| ChatFileView {
                     link,
                     shown,
+                    line,
+                    made_room: false,
                     cut,
                     locale,
                     zoom: 1.,
@@ -348,6 +372,7 @@ impl Workbench {
         &mut self,
         root: PathBuf,
         path: &Path,
+        line: Option<usize>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
@@ -362,7 +387,10 @@ impl Workbench {
         }
         self.uncover_workspace();
         self.global_agent_maximized = false;
-        self.open_explorer_file_in_alera(path, window, cx);
+        match line {
+            Some(line) => self.open_source_at_line(path, line, window, cx),
+            None => self.open_explorer_file_in_alera(path, window, cx),
+        }
         true
     }
 
@@ -370,6 +398,7 @@ impl Workbench {
         &mut self,
         text: String,
         path: &Path,
+        spot: Option<ChatFileSpot>,
         cx: &mut Context<Self>,
     ) -> Entity<MarkdownPreview> {
         let folder = path.parent().unwrap_or(Path::new("")).to_path_buf();
@@ -385,7 +414,8 @@ impl Workbench {
             PreviewEvent::OpenReference(reference) => {
                 let path = folder.join(&reference.path);
                 let name = path.file_name().unwrap_or_default().to_string_lossy().into_owned();
-                view.open_chat_file(ChatFileLink { name, path: Some(path), picture: None }, cx);
+                let spot = spot.clone().map(|spot| ChatFileSpot { line: None, ..spot });
+                view.open_chat_file(ChatFileLink { name, path: Some(path), picture: None, spot }, cx);
             }
             PreviewEvent::Message { text, error } => {
                 let tone = if *error { ToastTone::Error } else { ToastTone::Success };
@@ -509,6 +539,10 @@ impl Workbench {
             let link = &view.read(cx).link;
             let place = link.path.as_ref().map(|path| path.to_string_lossy().into_owned());
             let place = place.unwrap_or_else(|| link.name.clone());
+            let place = match &link.spot {
+                Some(spot) => format!("{}\n{place}", spot.place),
+                None => place,
+            };
             (id, link.name.clone(), place)
         });
         let row = row.collect::<Vec<_>>().into_iter().map(|(id, name, place)| {

@@ -160,7 +160,7 @@ fn outside(root: &Path, name: &str) -> Result<ChatFileLink, String> {
     } else if name != "gone.txt" {
         std::fs::write(&path, "fn main() {\n    println!(\"hello\");\n}\n").map_err(text)?;
     }
-    Ok(ChatFileLink { name: name.into(), path: Some(path), picture: None })
+    Ok(ChatFileLink { name: name.into(), path: Some(path), picture: None, spot: None })
 }
 
 /// Files of messages in tabs beside the chat, and the way back.
@@ -194,7 +194,7 @@ fn files(
             9 => {
                 capture(window, "chat-file-text");
                 let path = root.join("chat-cover/one.rs");
-                let link = ChatFileLink { name: "one.rs".into(), path: Some(path), picture: None };
+                let link = ChatFileLink { name: "one.rs".into(), path: Some(path), picture: None, spot: None };
                 view.open_chat_file(link, cx);
             }
             10 => {

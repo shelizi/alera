@@ -12,6 +12,10 @@ const NOT_ACCEPTED: &str = "The work could not be marked as done. Its state may 
 /// Dark words are easier to read on the bright colors of a state.
 const ON_BRIGHT: u32 = 0x101010;
 
+pub(super) fn evidence(words: impl IntoElement) -> gpui::Div {
+    div().min_w_0().text_xs().text_color(rgb(AGENT_DONE)).child(words)
+}
+
 /// The one thing a card waits for, so it stands out from its other buttons.
 pub(super) fn main_button(
     id: impl Into<gpui::ElementId>,
@@ -134,17 +138,16 @@ impl NativeManagementPanel {
         &self,
         item: &Assignment,
         words: Option<&str>,
-    ) -> Option<gpui::Div> {
+    ) -> Option<String> {
         let words = words.unwrap_or(item.checked()?);
-        let words = self.tf("What was checked: {evidence}", &[("evidence", words)]);
-        Some(div().min_w_0().text_xs().text_color(rgb(AGENT_DONE)).child(words))
+        Some(self.tf("What was checked: {evidence}", &[("evidence", words)]))
     }
 
-    /// All that was said with an acceptance that shows only in this card.
-    pub(super) fn accepted_words(&self, card: &str) -> Option<&str> {
+    /// The acceptance that shows only in this card.
+    pub(super) fn accepted_words(&self, card: &str) -> Option<&RoomMessage> {
         let mut hidden = self.rooms.accepted.iter();
         let (id, _) = hidden.find(|(_, place)| *place == card)?;
-        Some(self.rooms.page.message(id)?.text.trim())
+        self.rooms.page.message(id)
     }
 
     /// What someone looks at further up must not shrink, so a message that is

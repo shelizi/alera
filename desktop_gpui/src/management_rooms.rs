@@ -4,6 +4,7 @@ use crate::management_room_agents::RoomAgent;
 use crate::management_cache::{Cache, KeepWarm};
 use crate::management_bot_work::{Assignment, AssignmentState};
 use crate::worktree_review::ReviewTarget;
+use crate::message_file_links::{read_file_links, FileLinks};
 use crate::management_center::{ManagementAttachment, ManagementFileChange};
 use serde_json::{json, Value};
 use std::{
@@ -224,6 +225,8 @@ pub struct RoomMessage {
     pub attachments: Vec<ManagementAttachment>,
     /// Files the words name, which the Host has found.
     pub named_files: Vec<ManagementAttachment>,
+    /// Names in the words that lead to a file. More may be found later.
+    pub file_links: FileLinks,
     /// What the work behind a report did to its worktree.
     pub changes: Option<RoomChanges>,
     /// Waits a moment before it leaves, so it can still be undone.
@@ -502,6 +505,7 @@ impl RoomMessage {
             }),
             attachments: files(&value["attachments"]),
             named_files: files(&value["namedFiles"]),
+            file_links: read_file_links(&value["fileLinks"]),
             changes: RoomChanges::read(&value["changes"]),
             wakes: wakes(value),
             terminal: known(&value["opensTerminal"], "workspaceId")
@@ -925,6 +929,7 @@ impl RoomDraft {
             quote: None,
             attachments: self.attachments.clone(),
             named_files: Vec::new(),
+            file_links: Vec::new(),
             changes: None,
             held: false,
             taken_back: None,

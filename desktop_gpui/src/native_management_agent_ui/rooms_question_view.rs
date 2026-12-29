@@ -268,7 +268,14 @@ impl NativeManagementPanel {
             // Only the Host writes these. Words of an Agent stay as they are.
             let closes = asks_to_close(&item.question);
             let shown = |text: &String| if closes { self.t(text) } else { text.clone() };
-            card = card.child(div().child(close_question(self.locale, &item.question)));
+            let words = close_question(self.locale, &item.question);
+            card = card.child(match message.file_links.is_empty() {
+                true => div().child(words),
+                false => {
+                    let key = format!("room-question-words-{}-{at}", message.id);
+                    div().child(self.words_with_files(key, words, None, &message.file_links, cx))
+                }
+            });
             if asked.open {
                 card = card.child(muted().child(self.t(if item.multiple {
                     "Choose one or more"

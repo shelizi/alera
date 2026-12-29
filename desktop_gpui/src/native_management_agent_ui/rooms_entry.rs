@@ -3,8 +3,8 @@
 use super::{
     rooms_close_question::{asks_to_close, host_words, is_no_answer},
     center_tabs::BotChatEvent, markdown_view::markdown_blocks, rooms_kinds::EntryKind,
-    rooms_undo::taken_back_label,
-    rooms_view::{event_tint, first_line, LINK}, selectable_text::selectable,
+    rooms_accept::evidence, rooms_undo::taken_back_label,
+    rooms_view::{event_tint, first_line, LINK},
     transcript_view::column, *,
 };
 use alera_gpui_desktop::{
@@ -255,7 +255,15 @@ impl NativeManagementPanel {
         });
         let last = message.assignment_id.as_ref().filter(|_| page.is_last_report(message));
         let checked = last.and_then(|id| {
-            self.evidence_line(page.workers.get(id)?, self.accepted_words(&message.id))
+            let accepted = self.accepted_words(&message.id);
+            let words = accepted.map(|accepted| accepted.text.trim());
+            let line = self.evidence_line(page.workers.get(id)?, words)?;
+            let links = &accepted.unwrap_or(message).file_links;
+            if links.is_empty() {
+                return Some(evidence(line));
+            }
+            let key = format!("room-{}-evidence", message.id);
+            Some(evidence(self.words_with_files(key, line, None, links, cx)))
         });
         entry = entry.children(checked.map(|line| line.pl(px(20.))));
         let actions = self.room_actions(message, peeked, cx);
@@ -487,10 +495,12 @@ impl NativeManagementPanel {
         div()
             .min_w_0()
             .when(message.author != RoomAuthor::User, |words| words.pl(px(20.)))
-            .child(selectable(
+            .child(self.words_with_files(
                 format!("room-{}-text", message.id),
                 text,
                 (mention > 0).then_some((0..mention, color)),
+                &message.file_links,
+                cx,
             ))
             .into_any_element()
     }

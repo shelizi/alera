@@ -501,6 +501,6 @@ impl Render for NativeManagementPanel {
                 self.chat(!self.center, cx)
             });
         }
-        panel.into_any_element()
+        panel.children(self.file_menu(false)).into_any_element()
     }
 }

@@ -983,6 +983,8 @@ mod tests {
             "{name} could not be opened.",
             "At most {count} files open at once. The rest were not opened.",
             "Currently open",
+            "There are more files with this name.",
+            "Several files have this name. Click to choose one.",
         ];
         for source in labels {
             assert_eq!(tr(UiLocale::English, source), source);
