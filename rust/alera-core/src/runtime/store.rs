@@ -210,6 +210,7 @@ impl RuntimeStore {
             sqlx::query(*statement).execute(&self.pool).await?;
         }
         self.migrate_background_work().await?;
+        self.migrate_bot_work().await?;
         sqlx::query(super::unaccepted_work_store::OPEN_REASON_TABLE)
             .execute(&self.pool)
             .await?;

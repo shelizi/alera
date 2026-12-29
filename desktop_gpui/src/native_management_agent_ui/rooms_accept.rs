@@ -1,6 +1,6 @@
 //! Finished work. Its Bot checks it, so the user only sees that. Work without a
 //! Bot has a button that stands out, with which the user ends it.
-use super::{chat_list::at_end, rooms_working::RoomBusy, *};
+use super::{chat_list::at_end, *};
 use alera_gpui_desktop::{
     management_bot_work::{Assignment, MARKED_DONE},
     management_room_accepted::AcceptedOnCards,
@@ -186,7 +186,7 @@ impl NativeManagementPanel {
         (item, message): &(Assignment, String),
         cx: &mut Context<Self>,
     ) -> gpui::Stateful<gpui::Div> {
-        let one = RoomBusy::worker(item);
+        let one = self.busy_worker(item);
         let mut text = one.name.clone();
         if !one.title.is_empty() {
             text.push_str(" · ");

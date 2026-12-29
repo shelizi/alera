@@ -113,6 +113,12 @@ impl ServerActor {
                 )
             }
             WorkRequest::SearchRoom(lookup) => self.search_room_for_bot(generation, lookup).await,
+            WorkRequest::ReadRoomMessage { message_id } => {
+                self.read_room_message_for_bot(generation, &message_id)
+                    .await
+            }
+            WorkRequest::ListBots => self.list_bots(generation).await,
+            WorkRequest::AssignBot(work) => self.assign_bot(generation, work).await,
             WorkRequest::Changes { .. }
             | WorkRequest::CloseAgent { .. }
             | WorkRequest::AgentModels { .. }

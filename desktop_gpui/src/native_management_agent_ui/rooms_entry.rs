@@ -9,7 +9,7 @@ use super::{
 };
 use alera_gpui_desktop::{
     management_bot_schedules::local_time, management_bot_work::AssignmentState,
-    management_rooms::{RoomAuthor, RoomMessage},
+    management_rooms::{RoomAuthor, RoomMessage, RoomSent},
 };
 
 impl NativeManagementPanel {
@@ -217,7 +217,11 @@ impl NativeManagementPanel {
         let changes = self.room_changes(message, cx);
         entry = entry.children(changes.map(|card| card.when(!mine, |card| card.pl(px(20.)))));
         entry = entry.children(files.map(|files| files.when(!mine, |files| files.pl(px(20.)))));
-        if let Some(problem) = &message.problem {
+        let apart = mine && message.is_apart();
+        if apart {
+            entry = entry.children(message.targets.iter().map(|each| self.sent_line(each)));
+        }
+        if let Some(problem) = message.problem.as_ref().filter(|_| !apart) {
             entry = entry.child(
                 muted()
                     .when(!mine, |line| line.pl(px(20.)))
@@ -239,11 +243,11 @@ impl NativeManagementPanel {
             let line = div().max_w_full().min_w_0().flex().gap_2().pl(px(20.)).child(line);
             entry = entry.child(line.children(busy.as_ref().map(|busy| self.busy_mark(busy))));
         }
-        let (busy, delivery) = match mine {
+        let (busy, delivery) = match mine && !apart {
             true => (busy, delivery),
             false => (None, None),
         };
-        let taken_back = message.taken_back.map(taken_back_label);
+        let taken_back = message.taken_back.filter(|_| !apart).map(taken_back_label);
         let taken_back = taken_back.map(|(label, tint)| {
             muted().text_color(rgb(tint)).child(self.t(label))
         });
@@ -427,6 +431,31 @@ impl NativeManagementPanel {
         self.tf(text, &[("name", name), ("used", &used), ("limit", &limit)])
     }
 
+    /// How far a message came at one of the Bots it was for.
+    fn sent_line(&self, sent: &RoomSent) -> gpui::Div {
+        let words = |text: String, tint: u32| div().text_xs().text_color(rgb(tint)).child(text);
+        let line = div()
+            .flex()
+            .flex_wrap()
+            .items_center()
+            .gap_2()
+            .child(words(sent.target.name.clone(), MUTED));
+        let line = match sent.taken_back.map(taken_back_label) {
+            Some((label, tint)) => line.child(words(self.t(label), tint)),
+            None if sent.answers() => line.child(self.busy_mark(&Default::default())),
+            None => {
+                let tint = match sent.delivery.as_deref() {
+                    Some("failed") => AGENT_BLOCKED,
+                    Some("uncertain" | "interrupted") => AGENT_WAITING,
+                    _ => MUTED,
+                };
+                line.child(words(self.t(sent.delivery_label()), tint))
+            }
+        };
+        let problem = sent.problem.as_ref();
+        line.children(problem.map(|problem| words(self.t(problem), MUTED)))
+    }
+
     fn room_words(&self, message: &RoomMessage, cx: &mut Context<Self>) -> gpui::AnyElement {
         let words = self.rooms.markdown.get(&message.id);
         if let Some(blocks) = words
@@ -442,12 +471,13 @@ impl NativeManagementPanel {
                 .child(markdown_blocks(self.locale, blocks, &prefix, cx))
                 .into_any_element();
         }
-        let name = message
-            .target
-            .as_ref()
-            .map(|target| format!("@{} ", target.name));
-        let mention = name.as_ref().map_or(0, String::len);
-        let text = format!("{}{}", name.unwrap_or_default(), self.said(message));
+        let names: String = message
+            .sent()
+            .iter()
+            .map(|each| format!("@{} ", each.target.name))
+            .collect();
+        let mention = names.len();
+        let text = format!("{names}{}", self.said(message));
         let color = gpui::HighlightStyle {
             color: Some(rgb(LINK).into()),
             ..Default::default()

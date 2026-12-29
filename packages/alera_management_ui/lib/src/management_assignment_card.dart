@@ -38,6 +38,9 @@ typedef ManagementAssignmentActions = ({
 
 /// What to say about [item], which also depends on who checks its result.
 String managementWorkLabel(ManagementAssignment item) => switch (item.state) {
+  // Nothing starts for a Bot. It ends what it does before.
+  ManagementAssignmentState.preparing when item.workerBotId != null =>
+    'Waiting for Its Turn',
   ManagementAssignmentState.reported when item.ofUser =>
     item.continues == null
         ? 'Not Marked as Done'

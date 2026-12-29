@@ -46,6 +46,11 @@ impl BotAssignment {
     pub fn is_followed(&self) -> bool {
         self.profile_id == FOLLOWED_AGENT
     }
+
+    /// None when it is about no project, which only work of a Bot can be.
+    pub fn project(&self) -> Option<&str> {
+        Some(self.project_id.as_str()).filter(|id| !id.is_empty())
+    }
 }
 
 impl RuntimeStore {
@@ -171,13 +176,13 @@ impl RuntimeStore {
     ) -> Result<RoomMessage> {
         let id = uuid::Uuid::new_v4().to_string();
         let mut tx = self.pool().begin_with("BEGIN IMMEDIATE").await?;
-        sqlx::query("INSERT INTO roomMessages(id,projectId,workspaceId,author,authorId,authorName,text,replyTo,targetKind,targetId,targetName,delivery,createdAt) VALUES(?,?,?,'bot',?,?,?,?,'assignment',?,?,?,?)")
+        sqlx::query("INSERT INTO roomMessages(id,projectId,workspaceId,author,authorId,authorName,text,replyTo,targetKind,targetId,targetName,delivery,createdAt) VALUES(?,NULLIF(?,''),NULLIF(?,''),'bot',?,?,?,?,'assignment',?,?,?,?)")
             .bind(&id).bind(&item.project_id).bind(&item.workspace_id).bind(&item.bot_id)
             .bind(bot_name).bind(text).bind(about).bind(&item.id).bind(&item.profile_name)
             .bind(to_column(RoomDelivery::Queued)?).bind(format_timestamp(now))
             .execute(&mut *tx).await?;
         add_requirement(&mut tx, &item.id, text, Some(&id), now).await?;
-        prune(&mut tx, Some(&item.project_id)).await?;
+        prune(&mut tx, item.project()).await?;
         let stored = find_message(&mut tx, &id)
             .await?
             .context("Room message was not stored")?;

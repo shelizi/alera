@@ -321,7 +321,15 @@ impl ServerActor {
                 "This Bot is paused. Only the user can resume it.",
             ));
         }
-        let item = self.bring_back_worker(item).await?;
+        let item = match item.is_of_a_bot() {
+            true if can_be_told(&item) => item,
+            true => {
+                return Err(HostError::state(
+                    "This work of the Bot has ended. Give it new work with alera.assign_bot.",
+                ))
+            }
+            false => self.bring_back_worker(item).await?,
+        };
         let chat = self.management_agent.mcp_session_owner(generation);
         let about = match chat.map_err(action_error)? {
             Some(chat) => self.message_behind(&chat, Some(id)).await.map_err(stored)?,
@@ -348,7 +356,7 @@ impl ServerActor {
                     target.kind == RoomTargetKind::Assignment && target.id == id
                 })
             });
-        if first.is_some_and(|first| first.id == message.id) {
+        if first.is_some_and(|first| first.id == message.id) && !item.is_of_a_bot() {
             if let Err(error) = self.tell_room_worker(&message, id).await {
                 tracing::warn!("a message of a Bot waits for the next look: {error}");
             }
@@ -357,6 +365,10 @@ impl ServerActor {
         let now = store.room_message(&message.id).await.map_err(stored)?;
         let waits = now.filter(|now| now.delivery == Some(RoomDelivery::Queued));
         let (kind, note) = match waits {
+            Some(_) if item.is_of_a_bot() => (
+                "messageQueued",
+                "The Bot gets it in a moment, or when it has finished what it does now.".to_owned(),
+            ),
             None => ("messageSent", "It was handed to the Agent, which reads it as soon as it can, also while it works.".to_owned()),
             Some(waits) => ("messageQueued", format!(
                 "It was not sent yet and is sent by itself. {}",
@@ -374,8 +386,9 @@ impl ServerActor {
             .as_deref()
             .and_then(|id| self.sessions.get(id));
         can_be_told(item)
-            && live.is_some_and(|live| {
-                live.running() && Some(live.instance_id()) == item.session_instance
-            })
+            && (item.is_of_a_bot()
+                || live.is_some_and(|live| {
+                    live.running() && Some(live.instance_id()) == item.session_instance
+                }))
     }
 }

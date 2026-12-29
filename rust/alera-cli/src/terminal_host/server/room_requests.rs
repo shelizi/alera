@@ -14,11 +14,13 @@ use serde_json::{json, Value};
 
 pub(super) const MAX_PAGE: i64 = 60;
 /// What an app may offer. An older Host sends none of it.
-const FEATURES: &[&str] = &["attachments", "attachmentContent", "close", "reopen", "board", "commands", "stopAnswer", "changes", "search", "pins", "undo", "recall", "wakesADay", "keepWarm", "ensureLead", "accept", "stopWork", "updates", "followAgents", "ownAnswers"];
+const FEATURES: &[&str] = &["attachments", "attachmentContent", "close", "reopen", "board", "commands", "stopAnswer", "changes", "search", "pins", "undo", "recall", "wakesADay", "keepWarm", "ensureLead", "accept", "stopWork", "updates", "followAgents", "ownAnswers", "severalBots"];
 /// Decided at the computer only, so a phone is not told about it.
 pub(super) const DESKTOP_FEATURES: &[&str] = &["close", "reopen", "approvals"];
 /// What one verified instruction to an Agent may hold.
 pub(super) const MAX_WORKER_TEXT_BYTES: usize = 4096;
+/// Each Bot begins a turn of its own, so one message cannot start many.
+const MAX_OTHER_BOTS: usize = 9;
 
 pub(super) fn is_room_request(method: &str) -> bool {
     matches!(
@@ -80,6 +82,9 @@ struct Post {
     text: String,
     reply_to: Option<String>,
     target: Option<Target>,
+    /// More Bots that get it, beside the one in `target`.
+    #[serde(default)]
+    also_to: Vec<String>,
     /// Only written down, even when there is a lead.
     #[serde(default)]
     note: bool,
@@ -148,11 +153,13 @@ pub(super) fn check_text(id: &str, text: &str) -> HostResult<String> {
 /// Whether the worker can still be given another instruction.
 pub(super) fn can_be_told(item: &BotAssignment) -> bool {
     use BotAssignmentState as State;
-    item.session_id.is_some()
-        && matches!(
-            item.state,
-            State::Running | State::NeedsInput | State::Reported | State::Stopped
-        )
+    let open = matches!(
+        item.state,
+        State::Running | State::NeedsInput | State::Reported | State::Stopped
+    );
+    // A Bot reads what comes before it began in the same order.
+    item.is_of_a_bot() && (open || item.state == State::Preparing)
+        || item.session_id.is_some() && open
 }
 
 impl ServerActor {
@@ -359,6 +366,22 @@ impl ServerActor {
                 return Err(HostError::state("Workspace not found in this project."));
             }
         }
+        let mut others: Vec<RoomTarget> = Vec::new();
+        if !request.also_to.is_empty() {
+            let first = request.target.as_ref();
+            let Some(first) = first.filter(|target| target.kind == RoomTargetKind::Bot) else {
+                return Err(HostError::format("Only Bots can get a message together."));
+            };
+            if request.also_to.len() > MAX_OTHER_BOTS {
+                return Err(HostError::format("A message can go to 10 Bots at most."));
+            }
+            for id in &request.also_to {
+                if *id != first.id && others.iter().all(|other| other.id != *id) {
+                    let bot = self.room_target(RoomTargetKind::Bot, id.clone(), &text).await?;
+                    others.push(bot.0);
+                }
+            }
+        }
         let target = match request.target {
             Some(_) if request.note => {
                 return Err(HostError::format("A note is for nobody."));
@@ -372,8 +395,9 @@ impl ServerActor {
                 let (target, work) = self.room_target(kind, id, &with_files(&text, &files)).await?;
                 // What a worker is told belongs to its work.
                 if let Some(work) = work {
-                    project = Some(work.project_id);
-                    workspace = Some(work.workspace_id);
+                    let known = |id: String| Some(id).filter(|id| !id.is_empty());
+                    project = known(work.project_id);
+                    workspace = known(work.workspace_id);
                 }
                 Some(target)
             }
@@ -389,11 +413,10 @@ impl ServerActor {
             attachments: files,
         };
         let now = Utc::now();
-        let message = if request.undo && self.can_be_undone(&new).await? {
-            store.post_held_room_message(new, now).await
-        } else {
-            store.post_room_message(new, now).await
-        };
+        let held = request.undo && self.can_be_undone(&new).await?;
+        let message = store
+            .post_room_message_to_all(new, &others, held, now)
+            .await;
         let message = message.map_err(stored)?;
         self.notice_room(message.project_id.as_deref());
         self.look_at_rooms();
@@ -484,6 +507,13 @@ impl ServerActor {
         Ok((RoomTarget { kind, id, name }, work))
     }
 
+    /// What the user does to a message concerns every Bot that got it.
+    pub(super) async fn room_message_and_copies(&self, id: &str) -> HostResult<Vec<String>> {
+        let copies = self.runtime_store.room_copies(&[id]).await.map_err(stored)?;
+        let copies = copies.into_values().flatten().map(|copy| copy.id);
+        Ok(std::iter::once(id.to_owned()).chain(copies).collect())
+    }
+
     async fn change_room_message(
         &mut self,
         payload: &Value,
@@ -492,10 +522,11 @@ impl ServerActor {
     ) -> HostResult<Value> {
         let request: OfMessage = parse(payload)?;
         let store = self.runtime_store.clone();
-        let changed = store
-            .move_room_message(&request.message_id, from, to, None)
-            .await
-            .map_err(stored)?;
+        let mut changed = false;
+        for id in self.room_message_and_copies(&request.message_id).await? {
+            let moved = store.move_room_message(&id, from, to, None).await;
+            changed |= moved.map_err(stored)?;
+        }
         let message = store
             .room_message(&request.message_id)
             .await

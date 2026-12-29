@@ -85,6 +85,8 @@ impl ServerActor {
         let name = payload["tool"]
             .as_str()
             .ok_or_else(|| HostError::format("Unknown management MCP tool."))?;
+        self.check_handing_on(generation, name, &payload["arguments"])
+            .await?;
         let Some(kind) = InventoryKind::from_name(name) else {
             let extra =
                 ExtraRequest::parse(name, &payload["arguments"]).map_err(HostError::format)?;
@@ -159,7 +161,7 @@ mod tests {
             .handle_management_mcp_request(1, "managementMcp.catalog", &proof)
             .await
             .unwrap();
-        assert_eq!(catalog["tools"].as_array().unwrap().len(), 54);
+        assert_eq!(catalog["tools"].as_array().unwrap().len(), 57);
         let mut call = proof.clone();
         call["tool"] = json!("alera.list_projects");
         call["arguments"] = json!({});

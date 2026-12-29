@@ -188,7 +188,7 @@ impl NativeManagementPanel {
     }
 
     fn work_card(&self, item: &Assignment, cx: &mut Context<Self>) -> gpui::Div {
-        let one = RoomBusy::worker(item);
+        let one = self.busy_worker(item);
         let works = item.is_busy();
         let (label, tint) = if works {
             busy_label(one.waits)

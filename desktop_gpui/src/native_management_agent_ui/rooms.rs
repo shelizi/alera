@@ -38,6 +38,8 @@ pub(super) struct NativeRooms {
     pub loaded: bool,
     pub draft: Option<Entity<QuickOpenInput>>,
     pub target: Option<RoomTarget>,
+    /// More Bots that get the message, each on its own.
+    pub also_to: Vec<RoomTarget>,
     /// The recipient is an Agent profile that starts with this message.
     pub starts: bool,
     pub start_in: Option<String>,
@@ -159,6 +161,7 @@ impl Default for NativeRooms {
             loaded: false,
             draft: None,
             target: None,
+            also_to: Vec::new(),
             starts: false,
             start_in: None,
             worker: Default::default(),
@@ -364,7 +367,8 @@ impl NativeManagementPanel {
     pub(super) fn goes_to_lead(&self) -> bool {
         let lead = self.known_lead().map(|lead| lead.id.as_str());
         let target = self.rooms.target.as_ref();
-        target.is_none_or(|target| target.bot && Some(target.id.as_str()) == lead)
+        self.rooms.also_to.is_empty()
+            && target.is_none_or(|target| target.bot && Some(target.id.as_str()) == lead)
     }
 
     /// Who gets a reply to this message: whoever wrote it, or whoever an own
@@ -939,6 +943,7 @@ impl NativeManagementPanel {
             text,
             reply_to: self.rooms.reply.as_ref().map(|(id, ..)| id.clone()),
             target: self.rooms.target.clone(),
+            also_to: self.rooms.also_to.clone(),
             start_in: self.rooms.start_in.clone().filter(|_| self.rooms.starts),
             choice: self.rooms.worker.choice.clone(),
             join: self.rooms.join.clone(),

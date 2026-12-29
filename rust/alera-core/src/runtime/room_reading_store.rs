@@ -48,7 +48,7 @@ impl RuntimeStore {
               SELECT p.id AS placeId,p.name AS placeName,p.updatedAt AS changed,p.rowid AS nr,MAX(COALESCE(r.readSequence,0),?1) AS seen
               FROM projects p LEFT JOIN rooms r ON r.projectId=p.id)
             SELECT place.*,(SELECT COUNT(*) FROM roomMessages n WHERE n.projectId=placeId AND n.sequence>seen AND n.author<>'user') AS unread,m.*
-            FROM place LEFT JOIN roomMessages m ON m.sequence=(SELECT MAX(l.sequence) FROM roomMessages l WHERE l.projectId=placeId)
+            FROM place LEFT JOIN roomMessages m ON m.sequence=(SELECT MAX(l.sequence) FROM roomMessages l WHERE l.projectId=placeId AND l.id NOT IN (SELECT messageId FROM roomMessageCopies))
             ORDER BY changed DESC,placeName COLLATE NOCASE,nr")
             .bind(state.read_sequence).fetch_all(self.pool()).await?;
         rows.iter()

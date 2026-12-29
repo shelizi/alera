@@ -75,6 +75,16 @@ fn section(update: &Update) -> String {
     let status = match update.cause {
         BotWakeCause::Unaccepted => &waits,
         BotWakeCause::Reported => "reported",
+        BotWakeCause::NeedsInput if item.is_of_a_bot() => {
+            "it asked the user something in the group chat and goes on with the answer"
+        }
+        BotWakeCause::Answered if item.is_of_a_bot() => {
+            "it answered your message and goes on with its work, so it is not done"
+        }
+        BotWakeCause::Failed if item.is_of_a_bot() => "the Bot never got it",
+        BotWakeCause::Uncertain if item.is_of_a_bot() => {
+            "unknown, the Bot may or may not have got it; do not give it out again without looking"
+        }
         BotWakeCause::NeedsInput if item.conversation_id.is_none() => {
             "nothing heard since it started; its Terminal may show a question that only the user can answer"
         }
@@ -92,13 +102,21 @@ fn section(update: &Update) -> String {
         }
     };
     let mut text = format!(
-        "\n{ABOUT}{}\nTitle: {}\nStatus: {status}\nAgent: {}\nWorktree: {} / {}\n",
+        "\n{ABOUT}{}\nTitle: {}\nStatus: {status}\n{}: {}\n",
         item.id,
         line(&item.title),
+        if item.is_of_a_bot() { "Bot" } else { "Agent" },
         line(&item.profile_name),
-        line(&update.project),
-        line(&item.workspace_name),
     );
+    if !item.workspace_id.is_empty() {
+        text.push_str(&format!(
+            "Worktree: {} / {}\n",
+            line(&update.project),
+            line(&item.workspace_name)
+        ));
+    } else if item.project().is_some() {
+        text.push_str(&format!("Project: {}\n", line(&update.project)));
+    }
     if let Some(link) = &update.link {
         text.push_str(&format!("Link: {link}\n"));
     }
@@ -147,6 +165,9 @@ fn section(update: &Update) -> String {
                 "\n{REPORT_HEAD}\n<worker-report>\n{}\n</worker-report>\n",
                 quoted(report)
             )),
+            None if item.is_of_a_bot() => {
+                text.push_str("\nThe Bot ended its turn without a readable report.\n");
+            }
             None => text.push_str(
                 "\nThe worker ended its turn without a readable report. Look at its Terminal.\n",
             ),

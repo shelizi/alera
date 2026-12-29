@@ -59,6 +59,7 @@ pub(crate) fn mobile_fields(method: &str) -> Option<(&'static [&'static str], bo
                 "text",
                 "replyTo",
                 "target",
+                "alsoTo",
                 "note",
                 "attachments",
                 "undo",

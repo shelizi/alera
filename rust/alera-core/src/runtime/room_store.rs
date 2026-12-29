@@ -5,12 +5,15 @@ use super::{
     agent_activity_store::turn_end,
     bot_assignment_models::{BotAssignment, BotAssignmentState, USER_ASSIGNMENTS},
     bot_assignment_store::excerpt,
+    bot_lead_work_store::{end_work_turn, works_of},
     bot_requirement_store::add_requirement,
     bot_wake_limit_store::BOT_WAKE_NOTICE_TABLE,
     keep_warm_store::KEEP_WARM_TABLE,
     lead_settings_store::SYNCED_BOTS_TABLE,
     bot_wake_store::{enqueue_answered, from_column, to_column},
     room_attachment_store::{attach, RoomAttachment, ROOM_ATTACHMENT_TABLE},
+    room_copy_store::{copy_for, ROOM_COPY_TABLES},
+    room_outline_store::ROOM_OUTLINE_TABLE,
     room_question_store::{close, ROOM_QUESTION_TABLE},
     room_search_store::ROOM_PIN_TABLE,
     room_terminal_store::ROOM_TERMINAL_TABLE,
@@ -140,11 +143,12 @@ pub(super) async fn migrate_rooms(pool: &SqlitePool) -> Result<()> {
     tx.commit().await?;
     sqlx::query(ROOM_ATTACHMENT_TABLE).execute(pool).await?;
     sqlx::query(ROOM_PIN_TABLE).execute(pool).await?;
+    sqlx::query(ROOM_OUTLINE_TABLE).execute(pool).await?;
     sqlx::query(ROOM_TERMINAL_TABLE).execute(pool).await?;
     sqlx::query(KEEP_WARM_TABLE).execute(pool).await?;
     sqlx::query(SYNCED_BOTS_TABLE).execute(pool).await?;
     sqlx::query(BOT_WAKE_NOTICE_TABLE).execute(pool).await?;
-    for statement in ROOM_UNDO_TABLES {
+    for statement in ROOM_UNDO_TABLES.iter().chain(ROOM_COPY_TABLES) {
         sqlx::query(*statement).execute(pool).await?;
     }
     for statement in ROOM_INDEXES {
@@ -386,7 +390,7 @@ pub(super) async fn find(
         .transpose()
 }
 
-fn shorten(text: &str) -> String {
+pub(super) fn shorten(text: &str) -> String {
     let text = text.trim();
     if text.len() <= MAX_ROOM_TEXT_BYTES {
         return text.to_owned();
@@ -398,9 +402,10 @@ fn shorten(text: &str) -> String {
     format!("{}\n[...]", &text[..end])
 }
 
-/// A message that is still on its way always stays.
+/// A message that is still on its way always stays, and so do all copies of
+/// it. They go together.
 pub(super) async fn prune(connection: &mut SqliteConnection, project: Option<&str>) -> Result<()> {
-    sqlx::query("DELETE FROM roomMessages WHERE projectId IS ? AND (delivery IS NULL OR delivery NOT IN ('queued','sending','answering')) AND id NOT IN (SELECT messageId FROM roomPins) AND sequence<=(SELECT sequence FROM roomMessages WHERE projectId IS ? ORDER BY sequence DESC LIMIT 1 OFFSET ?)")
+    sqlx::query("DELETE FROM roomMessages WHERE projectId IS ? AND (delivery IS NULL OR delivery NOT IN ('queued','sending','answering')) AND id NOT IN (SELECT messageId FROM roomPins) AND id NOT IN (SELECT messageId FROM roomMessageCopies) AND id NOT IN (SELECT c.originalId FROM roomMessageCopies c JOIN roomMessages m ON m.id=c.messageId WHERE m.delivery IN ('queued','sending','answering')) AND sequence<=(SELECT sequence FROM roomMessages WHERE projectId IS ? ORDER BY sequence DESC LIMIT 1 OFFSET ?)")
         .bind(project).bind(project).bind(KEEP_PER_PROJECT)
         .execute(connection).await?;
     Ok(())
@@ -462,20 +467,22 @@ async fn answer_delivered(
     Ok(answered)
 }
 
-async fn insert_step(
+/// Without `id` it gets one of its own.
+pub(super) async fn insert_step(
     connection: &mut SqliteConnection,
     item: &BotAssignment,
+    id: Option<&str>,
     text: &str,
     origin: Option<String>,
     now: DateTime<Utc>,
 ) -> Result<Option<String>> {
-    let id = uuid::Uuid::new_v4().to_string();
-    let stored = sqlx::query("INSERT INTO roomMessages(id,projectId,workspaceId,author,authorId,authorName,text,replyTo,assignmentId,createdAt) SELECT ?,?,?,'worker',?,?,?,?,?,? WHERE EXISTS(SELECT 1 FROM projects WHERE id=?)")
+    let id = id.map_or_else(|| uuid::Uuid::new_v4().to_string(), str::to_owned);
+    let stored = sqlx::query("INSERT INTO roomMessages(id,projectId,workspaceId,author,authorId,authorName,text,replyTo,assignmentId,createdAt) SELECT ?1,NULLIF(?2,''),NULLIF(?3,''),'worker',?4,?5,?6,?7,?8,?9 WHERE ?10='' OR EXISTS(SELECT 1 FROM projects WHERE id=?10)")
         .bind(&id).bind(&item.project_id).bind(&item.workspace_id)
         .bind(&item.id).bind(&item.profile_name).bind(text).bind(origin).bind(&item.id)
         .bind(format_timestamp(now)).bind(&item.project_id)
         .execute(&mut *connection).await?;
-    prune(connection, Some(&item.project_id)).await?;
+    prune(connection, item.project()).await?;
     Ok((stored.rows_affected() == 1).then_some(id))
 }
 
@@ -513,7 +520,7 @@ pub(super) async fn post_progress(
                 Some(answered) => Some(answered),
                 None => origin_of(connection, &item.id).await?,
             };
-            insert_step(connection, item, &text, origin, now).await?
+            insert_step(connection, item, None, &text, origin, now).await?
         }
     };
     if let Some(step) = step.filter(|_| answered.asked_by_bot && item.bot_id != USER_ASSIGNMENTS) {
@@ -563,13 +570,13 @@ pub(super) async fn post_assignment_event(
         None => origin_of(connection, &item.id).await?,
     };
     // The project may be gone while its worker still ends.
-    sqlx::query("INSERT INTO roomMessages(id,projectId,workspaceId,author,authorId,authorName,text,replyTo,event,assignmentId,turnSequence,createdAt) SELECT ?,?,?,'worker',?,?,?,?,?,?,?,? WHERE EXISTS(SELECT 1 FROM projects WHERE id=?) ON CONFLICT(assignmentId,event,turnSequence) DO NOTHING")
+    sqlx::query("INSERT INTO roomMessages(id,projectId,workspaceId,author,authorId,authorName,text,replyTo,event,assignmentId,turnSequence,createdAt) SELECT ?1,NULLIF(?2,''),NULLIF(?3,''),'worker',?4,?5,?6,?7,?8,?9,?10,?11 WHERE ?12='' OR EXISTS(SELECT 1 FROM projects WHERE id=?12) ON CONFLICT(assignmentId,event,turnSequence) DO NOTHING")
         .bind(uuid::Uuid::new_v4().to_string())
         .bind(&item.project_id).bind(&item.workspace_id).bind(&item.id).bind(&item.profile_name)
         .bind(shorten(&text)).bind(origin).bind(to_column(item.state)?).bind(&item.id)
         .bind(item.turn_sequence).bind(format_timestamp(now)).bind(&item.project_id)
         .execute(&mut *connection).await?;
-    prune(connection, Some(&item.project_id)).await
+    prune(connection, item.project()).await
 }
 
 /// Stores what the user wrote. False when it was stored before.
@@ -681,6 +688,7 @@ pub(super) async fn forget_bot(connection: &mut SqliteConnection, bot: &str) -> 
         "UPDATE roomState SET leadBotId=NULL WHERE leadBotId=?",
         "UPDATE roomMessages SET delivery='failed',problem='The Bot was removed.' WHERE targetKind='bot' AND targetId=? AND delivery='queued'",
         "UPDATE roomMessages SET delivery='interrupted',problem='The Bot was removed.' WHERE targetKind='bot' AND targetId=? AND delivery='answering'",
+        "UPDATE roomMessages SET delivery=CASE delivery WHEN 'queued' THEN 'failed' ELSE 'interrupted' END,problem='The Bot was removed.' WHERE delivery IN ('queued','answering') AND targetKind='assignment' AND targetId IN (SELECT id FROM botAssignments WHERE workerBotId=?)",
     ] {
         sqlx::query(statement)
             .bind(bot)
@@ -720,7 +728,7 @@ impl RuntimeStore {
 
     /// The newest messages before a point, oldest first.
     pub async fn room_messages(&self, page: RoomPage<'_>) -> Result<Vec<RoomMessage>> {
-        let mut messages = sqlx::query("SELECT * FROM roomMessages WHERE (?1 IS NULL OR projectId=?1) AND (?2 IS NULL OR workspaceId=?2) AND (?3 IS NULL OR sequence<?3) ORDER BY sequence DESC LIMIT ?4")
+        let mut messages = sqlx::query("SELECT * FROM roomMessages WHERE (?1 IS NULL OR projectId=?1) AND (?2 IS NULL OR workspaceId=?2) AND (?3 IS NULL OR sequence<?3) AND id NOT IN (SELECT messageId FROM roomMessageCopies) ORDER BY sequence DESC LIMIT ?4")
             .bind(page.project).bind(page.workspace).bind(page.before).bind(page.limit)
             .fetch_all(self.pool()).await?
             .iter().map(message).collect::<Result<Vec<_>>>()?;
@@ -760,13 +768,17 @@ impl RuntimeStore {
     /// to it, oldest first. Of a long story the part around it.
     pub async fn room_relations(&self, id: &str, limit: usize) -> Result<Vec<RoomMessage>> {
         let mut story: Vec<RoomMessage> = sqlx::query(
-            "WITH RECURSIVE before(id,sequence,replyTo) AS (
-               SELECT id,sequence,replyTo FROM roomMessages WHERE id=?1
-               UNION SELECT m.id,m.sequence,m.replyTo FROM roomMessages m JOIN before b ON m.id=b.replyTo AND m.sequence<b.sequence),
+            // The copies for further Bots join their answers to the message.
+            "WITH RECURSIVE link(id,sequence,parent) AS MATERIALIZED (
+               SELECT id,sequence,replyTo FROM roomMessages
+               UNION ALL SELECT m.id,m.sequence,c.originalId FROM roomMessageCopies c JOIN roomMessages m ON m.id=c.messageId),
+             before(id,sequence,parent) AS (
+               SELECT id,sequence,parent FROM link WHERE id=?1
+               UNION SELECT l.id,l.sequence,l.parent FROM link l JOIN before b ON l.id=b.parent AND l.sequence<b.sequence),
              story(id,sequence) AS (
                SELECT * FROM (SELECT id,sequence FROM before ORDER BY sequence LIMIT 1)
-               UNION SELECT m.id,m.sequence FROM roomMessages m JOIN story s ON m.replyTo=s.id AND m.sequence>s.sequence)
-             SELECT * FROM roomMessages WHERE id IN (SELECT id FROM story) ORDER BY sequence",
+               UNION SELECT l.id,l.sequence FROM link l JOIN story s ON l.parent=s.id AND l.sequence>s.sequence)
+             SELECT * FROM roomMessages WHERE id IN (SELECT id FROM story) AND id NOT IN (SELECT messageId FROM roomMessageCopies) ORDER BY sequence",
         )
         .bind(id)
         .fetch_all(self.pool())
@@ -801,7 +813,7 @@ impl RuntimeStore {
         new: NewRoomMessage,
         now: DateTime<Utc>,
     ) -> Result<RoomMessage> {
-        self.post_message(new, false, now).await
+        self.post_message(new, &[], false, now).await
     }
 
     /// The message stays for the time in which the user may undo it.
@@ -810,12 +822,25 @@ impl RuntimeStore {
         new: NewRoomMessage,
         now: DateTime<Utc>,
     ) -> Result<RoomMessage> {
-        self.post_message(new, true, now).await
+        self.post_message(new, &[], true, now).await
+    }
+
+    /// The same message for more Bots, each of which gets and answers it on its
+    /// own. Repeating the request changes nothing.
+    pub async fn post_room_message_to_all(
+        &self,
+        new: NewRoomMessage,
+        others: &[RoomTarget],
+        held: bool,
+        now: DateTime<Utc>,
+    ) -> Result<RoomMessage> {
+        self.post_message(new, others, held, now).await
     }
 
     async fn post_message(
         &self,
         new: NewRoomMessage,
+        others: &[RoomTarget],
         held: bool,
         now: DateTime<Utc>,
     ) -> Result<RoomMessage> {
@@ -824,6 +849,9 @@ impl RuntimeStore {
         let (stored, added) = post(&mut tx, &new, delivery, now).await?;
         if added && held {
             hold(&mut tx, &new.id, now).await?;
+        }
+        if added {
+            copy_for(&mut tx, &new, others, held, now).await?;
         }
         // What the user tells a worker counts like its task.
         if let Some(target) = new
@@ -921,7 +949,24 @@ impl RuntimeStore {
             (None, Some(work)) => latest_event(&mut tx, work).await?,
             (None, None) => None,
         };
-        insert_answer(&mut tx, id, chat, step, quoted, now).await?;
+        let asked: Vec<String> = question.map(str::to_owned).into_iter().collect();
+        match works_of(&mut tx, &asked).await?.first() {
+            Some(work) => {
+                let item = super::bot_assignment_store::find(&mut tx, work)
+                    .await?
+                    .context("Assignment not found")?;
+                insert_step(
+                    &mut tx,
+                    &item,
+                    Some(id),
+                    &shorten(&step.text),
+                    question.map(str::to_owned),
+                    now,
+                )
+                .await?;
+            }
+            None => insert_answer(&mut tx, id, chat, step, quoted, now).await?,
+        }
         tx.commit().await?;
         Ok(true)
     }
@@ -955,7 +1000,7 @@ impl RuntimeStore {
             return Ok(false);
         }
         let origin = origin_of(&mut tx, &item.id).await?;
-        let stored = insert_step(&mut tx, item, &text, origin, now).await?;
+        let stored = insert_step(&mut tx, item, None, &text, origin, now).await?;
         tx.commit().await?;
         Ok(stored.is_some())
     }
@@ -1056,6 +1101,23 @@ impl RuntimeStore {
             .execute(&mut *tx)
             .await?;
         let last = settle_answered(&mut tx, questions, state).await?;
+        let work = works_of(&mut tx, questions).await?;
+        if !work.is_empty() {
+            // The end of work is its report, and is not said a second time.
+            let said = answer.as_ref().map_or("", |answer| answer.text.as_str());
+            for work in &work {
+                end_work_turn(&mut tx, work, said, state == RoomDelivery::Answered, now).await?;
+                if pinned.is_some() {
+                    sqlx::query("INSERT OR IGNORE INTO roomPins(messageId,pinnedAt) SELECT id,?1 FROM roomMessages WHERE assignmentId=?2 ORDER BY sequence DESC LIMIT 1")
+                        .bind(&pinned)
+                        .bind(work)
+                        .execute(&mut *tx)
+                        .await?;
+                }
+            }
+            tx.commit().await?;
+            return Ok(true);
+        }
         if let Some(answer) = answer {
             // An answer about a worker quotes what the worker did last. That the
             // Bot accepted it is not news from the worker.
@@ -1091,6 +1153,14 @@ impl RuntimeStore {
         let Some(last) = settle_answered(&mut tx, questions, RoomDelivery::Answered).await? else {
             return Ok(false);
         };
+        let work = works_of(&mut tx, questions).await?;
+        if !work.is_empty() {
+            for work in &work {
+                end_work_turn(&mut tx, work, &answer.text, true, now).await?;
+            }
+            tx.commit().await?;
+            return Ok(true);
+        }
         let quoted = find(&mut tx, last).await?;
         let id = uuid::Uuid::new_v4().to_string();
         insert_answer(&mut tx, &id, chat, answer, quoted, now).await?;

@@ -183,9 +183,18 @@ impl ServerActor {
             (Some(generation), Some(token))
                 if self.management_agent.authorize_mcp(generation, token, true)
         );
-        let waits = match recipient(&payload).filter(|_| allowed) {
-            Some(recipient) => self.agent_message_waits(&recipient).await,
-            None => Ok(false),
+        // Refused before a Terminal is opened for it.
+        let refused = match (payload["generation"].as_str(), payload["tool"].as_str()) {
+            (Some(generation), Some(tool)) if allowed => {
+                self.check_handing_on(generation, tool, &payload["arguments"])
+                    .await
+            }
+            _ => Ok(()),
+        };
+        let waits = match (refused, recipient(&payload).filter(|_| allowed)) {
+            (Err(error), _) => Err(error),
+            (_, Some(recipient)) => self.agent_message_waits(&recipient).await,
+            (_, None) => Ok(false),
         };
         let result = match waits {
             Ok(true) if Instant::now() < until => {

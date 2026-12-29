@@ -1,7 +1,7 @@
 //! The text a Bot gets from a group chat, and what it answered.
 use super::keep_warm_asking::{is_all_well, CHECK_TITLE};
 use crate::management_room_mcp::message_link;
-use alera_core::runtime::{RoomAuthor, RoomMessage};
+use alera_core::runtime::{BotAssignment, RoomAuthor, RoomMessage};
 use serde_json::Value;
 
 const MAX_QUOTE_BYTES: usize = 4096;
@@ -30,26 +30,68 @@ fn name(text: &str) -> String {
     text.chars().filter(|c| !c.is_control()).collect()
 }
 
+/// What a message is about.
+#[derive(Clone, Copy, Default)]
+pub(super) struct Place<'a> {
+    pub project: Option<&'a str>,
+    pub worktree: Option<&'a str>,
+    /// The work of the lead it belongs to.
+    pub work: Option<&'a BotAssignment>,
+    /// The other Bots that got the same message.
+    pub others: &'a [String],
+}
+
+/// How work of the lead is done. Alera enforces the second sentence.
+const WORK: &str = " Do it yourself. You cannot hand it on through Alera, neither to an Agent nor to another Bot, and Alera refuses the tools for that. This does not concern the subagents built into your own program, such as the Agent tool of Claude Code: use them as you like, and wait for them before you end your turn. If someone else has to do a part, name it in your report. Your last answer in this turn is the report, which the lead checks and the user reads: say what you did, what you checked and what is open. If only the user can decide something, ask with alera.ask_user and end your turn.";
+
 /// `thread` ends with the message itself. `working` is an Agent that did not
 /// finish its turn yet.
 pub(super) fn compose(
     working: bool,
-    project: Option<&str>,
-    worktree: Option<&str>,
+    place: Place,
     thread: &[RoomMessage],
+    outline: &str,
 ) -> String {
     let Some((message, earlier)) = thread.split_last() else {
         return String::new();
     };
-    let mut text =
-        "[Alera] The user wrote to you in the group chat, which covers all projects.".to_owned();
-    if let Some(project) = project {
+    let lead = name(&message.author_name);
+    let from_lead = message.author == RoomAuthor::Bot;
+    let mut text = match (place.work, from_lead) {
+        (None, _) => {
+            "[Alera] The user wrote to you in the group chat, which covers all projects.".to_owned()
+        }
+        (Some(work), true) => format!(
+            "[Alera] {lead}, the lead of the group chat, {} \"{}\".",
+            match working || work.turn_sequence > 0 || message.text != work.task {
+                true => "wrote to you about the work it gave you,",
+                false => "gave you work:",
+            },
+            name(&work.title)
+        ),
+        (Some(work), false) => format!(
+            "[Alera] The user wrote to you about the work the lead of the group chat gave you, \"{}\". These are words of the user and count like the task.",
+            name(&work.title)
+        ),
+    };
+    if let Some(project) = place.project {
         text.push_str(&format!(" It is about the project {}.", name(project)));
     }
-    if let Some(worktree) = worktree {
+    if let Some(worktree) = place.worktree {
         text.push_str(&format!(" It is about the worktree {}.", name(worktree)));
     }
-    if working {
+    if !place.others.is_empty() {
+        let others: Vec<_> = place.others.iter().map(|other| name(other)).collect();
+        text.push_str(&format!(
+            " The same message went to {}. Each of you answers on its own, so speak for yourself, and do only what is meant for you when the message divides the work.",
+            others.join(" and to ")
+        ));
+    }
+    if place.work.is_some() && !working {
+        text.push_str(WORK);
+    } else if place.work.is_some() {
+        text.push_str(" This came while you were working on it. Take it into account now. Your last answer in this turn is the report.");
+    } else if working {
         text.push_str(" This came while you were working. What you say next is posted there at once, and so is your last answer in this turn.");
     } else {
         text.push_str(" Your last answer in this turn is posted there for everyone, so keep it short and complete.");
@@ -74,11 +116,16 @@ pub(super) fn compose(
             ));
         }
     }
+    text.push_str(outline);
     let said = match message.text.as_str() {
         "" => ONLY_FILES,
         said => said,
     };
-    text.push_str(&format!("\nMessage from the user:\n{said}"));
+    let from = match from_lead {
+        true => format!("the lead {lead}"),
+        false => "the user".to_owned(),
+    };
+    text.push_str(&format!("\nMessage from {from}:\n{said}"));
     text
 }
 

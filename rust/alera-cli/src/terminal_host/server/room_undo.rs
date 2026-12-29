@@ -64,7 +64,26 @@ impl ServerActor {
         Ok(store.room_state().await.map_err(stored)?.undo_seconds > 0)
     }
 
+    /// Of several Bots, those that can still be asked are.
     pub(super) async fn recall_room_message(&mut self, id: &str) -> HostResult<RoomMessage> {
+        let mut refused = None;
+        let mut asked = false;
+        for each in self.room_message_and_copies(id).await? {
+            match self.recall_from_one(&each).await {
+                Ok(()) => asked = true,
+                Err(error) => refused = refused.or(Some(error)),
+            }
+        }
+        match refused.filter(|_| !asked) {
+            Some(error) => Err(error),
+            None => {
+                let message = self.runtime_store.room_message(id).await.map_err(stored)?;
+                message.ok_or_else(|| HostError::state("Message not found."))
+            }
+        }
+    }
+
+    async fn recall_from_one(&mut self, id: &str) -> HostResult<()> {
         use RoomDelivery::{Cancelled, Failed, Queued};
         let store = self.runtime_store.clone();
         let missing = || HostError::state("Message not found.");
@@ -117,7 +136,7 @@ impl ServerActor {
         }
         self.notice_room(message.project_id.as_deref());
         self.look_at_rooms();
-        find().await
+        Ok(())
     }
 
     /// Goes before the messages that wait: it is about an earlier one.
@@ -149,9 +168,14 @@ impl ServerActor {
                 }
                 _ => {}
             }
-            match (target.kind, state) {
+            let work = self.lead_work_of(&message.id).await?;
+            let (kind, reader) = match work.as_ref().and_then(|work| work.worker_bot_id.as_ref()) {
+                Some(bot) => (RoomTargetKind::Bot, bot),
+                None => (target.kind, &target.id),
+            };
+            match (kind, state) {
                 (RoomTargetKind::Bot, Queued) => {
-                    let working = self.working_room_bot(&target.id).await?;
+                    let working = self.working_room_bot(reader).await?;
                     if let Some((chat, generation)) = working {
                         if message.chat_id.as_ref() == Some(&chat) {
                             self.recall_from_bot(&message, &generation, true).await?;
@@ -166,7 +190,7 @@ impl ServerActor {
                         other.delivery == Some(Answering) && other.target.as_ref() == Some(target)
                     });
                     if !answers {
-                        self.tell_room_bot(all, &message, true, now).await?;
+                        self.tell_room_bot(all, reader, &message, true, now).await?;
                     }
                 }
                 (RoomTargetKind::Assignment, Queued) => {

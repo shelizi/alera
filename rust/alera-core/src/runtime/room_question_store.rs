@@ -2,8 +2,11 @@
 //! question as text, so an app that knows no choices still shows all of it.
 use super::{
     bot_assignment_models::BotAssignment,
+    bot_assignment_store::find as assignment_in,
+    bot_lead_work_store::works_of,
     room_store::{
-        find, origin_of, post, prune, NewRoomMessage, RoomChat, RoomDelivery, RoomMessage,
+        find, insert_step, origin_of, post, prune, NewRoomMessage, RoomChat, RoomDelivery,
+        RoomMessage,
     },
     store::format_timestamp,
     RuntimeStore,
@@ -243,6 +246,39 @@ pub(super) async fn post_in_turn(
     Ok((id, project))
 }
 
+/// Nobody can answer what was asked in this work any more. False when nothing
+/// was open.
+pub(super) async fn close_of_work(
+    connection: &mut SqliteConnection,
+    assignment: &str,
+    now: DateTime<Utc>,
+) -> Result<bool> {
+    let closed = sqlx::query(
+        "UPDATE roomQuestions SET closedAt=? WHERE assignmentId=? AND closedAt IS NULL",
+    )
+    .bind(format_timestamp(now))
+    .bind(assignment)
+    .execute(connection)
+    .await?;
+    Ok(closed.rows_affected() > 0)
+}
+
+/// Shows the question as one of the worker, in place of an earlier one.
+async fn ask_of_work(
+    connection: &mut SqliteConnection,
+    item: &BotAssignment,
+    items: &[RoomQuestion],
+    now: DateTime<Utc>,
+) -> Result<Option<String>> {
+    close_of_work(connection, &item.id, now).await?;
+    let origin = origin_of(connection, &item.id).await?;
+    let id = insert_step(connection, item, None, &written(items), origin, now).await?;
+    if let Some(id) = &id {
+        keep(connection, id, Some(&item.id), items).await?;
+    }
+    Ok(id)
+}
+
 impl RuntimeStore {
     pub async fn room_questions(&self, message: &str) -> Result<Option<RoomQuestions>> {
         read(&mut *self.pool().acquire().await?, message).await
@@ -258,6 +294,18 @@ impl RuntimeStore {
     ) -> Result<String> {
         check_room_questions(items)?;
         let mut tx = self.pool().begin_with("BEGIN IMMEDIATE").await?;
+        // What it asks about work of the lead belongs to that work.
+        let asked: Option<String> = sqlx::query_scalar("SELECT id FROM roomMessages WHERE chatId=? AND delivery IN ('sending','answering') ORDER BY sequence DESC LIMIT 1")
+            .bind(&chat.chat_id).fetch_optional(&mut *tx).await?;
+        let asked: Vec<String> = asked.into_iter().collect();
+        if let Some(work) = works_of(&mut tx, &asked).await?.first() {
+            let item = assignment_in(&mut tx, work)
+                .await?
+                .context("Assignment not found")?;
+            let id = ask_of_work(&mut tx, &item, items, now).await?;
+            tx.commit().await?;
+            return id.context("The project of this work was removed");
+        }
         let text = written(items);
         let (id, project) = post_in_turn(&mut tx, chat, bot_name, &text, now).await?;
         keep(&mut tx, &id, None, items).await?;
@@ -285,27 +333,10 @@ impl RuntimeStore {
         if shown.as_deref() == Some(&serde_json::to_string(items)?) {
             return Ok(false);
         }
-        sqlx::query(
-            "UPDATE roomQuestions SET closedAt=? WHERE assignmentId=? AND closedAt IS NULL",
-        )
-        .bind(format_timestamp(now))
-        .bind(&item.id)
-        .execute(&mut *tx)
-        .await?;
-        let id = Uuid::new_v4().to_string();
-        let origin = origin_of(&mut tx, &item.id).await?;
         // The project may be gone while its worker still asks.
-        let added = sqlx::query("INSERT INTO roomMessages(id,projectId,workspaceId,author,authorId,authorName,text,replyTo,assignmentId,createdAt) SELECT ?,?,?,'worker',?,?,?,?,?,? WHERE EXISTS(SELECT 1 FROM projects WHERE id=?)")
-            .bind(&id).bind(&item.project_id).bind(&item.workspace_id).bind(&item.id)
-            .bind(&item.profile_name).bind(written(items)).bind(origin).bind(&item.id)
-            .bind(format_timestamp(now)).bind(&item.project_id)
-            .execute(&mut *tx).await?.rows_affected() == 1;
-        if added {
-            keep(&mut tx, &id, Some(&item.id), items).await?;
-            prune(&mut tx, Some(&item.project_id)).await?;
-        }
+        let added = ask_of_work(&mut tx, item, items, now).await?;
         tx.commit().await?;
-        Ok(added)
+        Ok(added.is_some())
     }
 
     /// The worker went on, so nobody can answer it here any more.
@@ -314,15 +345,7 @@ impl RuntimeStore {
         assignment: &str,
         now: DateTime<Utc>,
     ) -> Result<bool> {
-        Ok(sqlx::query(
-            "UPDATE roomQuestions SET closedAt=? WHERE assignmentId=? AND closedAt IS NULL",
-        )
-        .bind(format_timestamp(now))
-        .bind(assignment)
-        .execute(self.pool())
-        .await?
-        .rows_affected()
-            > 0)
+        close_of_work(&mut *self.pool().acquire().await?, assignment, now).await
     }
 
     /// What the answer will say, for a check before it is stored.

@@ -987,6 +987,7 @@ class ManagementRoomsController extends ChangeNotifier {
     String text, {
     required String project,
     ManagementRoomTarget? target,
+    List<ManagementRoomTarget> alsoTo = const [],
     String? replyTo,
     String? startIn,
     ManagementWorkerChoice choice = (model: null, effort: null),
@@ -1009,6 +1010,7 @@ class ManagementRoomsController extends ChangeNotifier {
           join?.workspaceId ??
           (worker == null && project == _project ? _worktree : null),
       target: target,
+      alsoTo: alsoTo,
       replyTo: replyTo,
       quote: answered == null
           ? null
@@ -1086,6 +1088,7 @@ class ManagementRoomsController extends ChangeNotifier {
               workspaceId: outgoing.workspaceId,
               text: outgoing.text,
               target: outgoing.target,
+              alsoTo: outgoing.alsoTo,
               replyTo: outgoing.replyTo,
               attachments: outgoing.attachments,
               undo: undoes ?? false,
@@ -1225,7 +1228,9 @@ class ManagementRoomsController extends ChangeNotifier {
         };
   Future<bool> stop(ManagementAssignment item) => _act(
     () => client.stopRoomWork(item.id),
-    'The worker could not be stopped. Open its Terminal to check it.',
+    item.workerBotId == null
+        ? 'The worker could not be stopped. Open its Terminal to check it.'
+        : 'The answer could not be stopped. Try again.',
   );
 
   /// Answers on their way, and those the Host took but has not caught up with.

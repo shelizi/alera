@@ -95,7 +95,8 @@ impl ServerActor {
             RoomAuthor::User => return Err(HostError::state("Question not found")),
         };
         let author = question.author_id.clone().unwrap_or_default();
-        let (target, _) = self.room_target(kind, author, &text).await?;
+        let (target, work) = self.room_target(kind, author, &text).await?;
+        let in_terminal = work.is_some_and(|work| !work.is_of_a_bot());
         let (message, new) = store
             .answer_room_question(
                 NewRoomMessage {
@@ -114,7 +115,7 @@ impl ServerActor {
             .await
             .map_err(stored)?;
         self.notice_room(message.project_id.as_deref());
-        if kind == RoomTargetKind::Assignment && new {
+        if in_terminal && new {
             // The question fills the Terminal, so it is closed before the
             // answer is written. If that fails the message stays and says so.
             match self.send_room_message_now(&message.id, true).await {

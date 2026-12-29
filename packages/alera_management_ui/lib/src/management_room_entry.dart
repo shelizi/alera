@@ -207,12 +207,18 @@ class ManagementRoomEntry extends StatelessWidget {
         : message.held
         ? 'Sending…'
         : _deliveryLabel(message.delivery);
-    final takenBack = switch (message.takenBack) {
-      null => null,
-      ManagementRoomTakeBack.requested => 'Taking Back…',
-      ManagementRoomTakeBack.delivered => 'Asked to Ignore This',
-      ManagementRoomTakeBack.failed => 'Not Taken Back',
-    };
+    final takenBack = _takenBackLabel(message.takenBack);
+    // Several Bots get along at their own pace, unless nothing differs yet.
+    final apart =
+        !message.held &&
+        (answering ||
+            message.targets.any(
+              (each) =>
+                  each.delivery != message.delivery ||
+                  each.takenBack != message.takenBack ||
+                  each.problem != null,
+            )) &&
+        message.targets.isNotEmpty;
     final time = message.createdAt?.toLocal();
     final local = MaterialLocalizations.of(context);
     final when = time == null
@@ -500,12 +506,15 @@ class ManagementRoomEntry extends StatelessWidget {
           if (busy != null && !_mine)
             Padding(padding: const EdgeInsets.only(left: 20), child: busy),
         ],
-        if (message.problem case final problem?)
+        if (apart)
+          for (final each in message.targets)
+            _eachBot(context, each, muted, colors),
+        if (message.problem case final problem? when !apart)
           Padding(
             padding: const EdgeInsets.only(top: 2),
             child: ManagementText(problem, style: muted),
           ),
-        if (_mine && (busy ?? delivery ?? takenBack) != null ||
+        if (_mine && !apart && (busy ?? delivery ?? takenBack) != null ||
             actions.accept != null ||
             buttons.isNotEmpty)
           Padding(
@@ -522,13 +531,13 @@ class ManagementRoomEntry extends StatelessWidget {
                     touch: touch,
                     busy: accepting,
                   ),
-                if (_mine) ?busy,
-                if (delivery case final delivery? when _mine)
+                if (_mine && !apart) ?busy,
+                if (delivery case final delivery? when _mine && !apart)
                   Padding(
                     padding: const EdgeInsets.symmetric(vertical: 4),
                     child: ManagementText(delivery, style: muted),
                   ),
-                if (takenBack case final takenBack?)
+                if (takenBack case final takenBack? when !apart)
                   Padding(
                     padding: const EdgeInsets.symmetric(vertical: 4),
                     child: ManagementText(
@@ -591,6 +600,57 @@ class ManagementRoomEntry extends StatelessWidget {
     );
   }
 
+  static String? _takenBackLabel(ManagementRoomTakeBack? state) =>
+      switch (state) {
+        null => null,
+        ManagementRoomTakeBack.requested => 'Taking Back…',
+        ManagementRoomTakeBack.delivered => 'Asked to Ignore This',
+        ManagementRoomTakeBack.failed => 'Not Taken Back',
+      };
+
+  /// How far the message came at one of the Bots it was for.
+  Widget _eachBot(
+    BuildContext context,
+    ManagementRoomSent sent,
+    TextStyle? muted,
+    ColorScheme colors,
+  ) {
+    final works =
+        sent.delivery == ManagementRoomDelivery.answering &&
+        sent.problem == null;
+    final state =
+        _takenBackLabel(sent.takenBack) ??
+        switch (sent.delivery) {
+          ManagementRoomDelivery.answering when works => null,
+          ManagementRoomDelivery.answered => 'Answered',
+          final delivery => _deliveryLabel(delivery),
+        };
+    return Padding(
+      key: ValueKey('management-sent-to-${message.id}-${sent.target.id}'),
+      padding: const EdgeInsets.only(top: 4),
+      child: Wrap(
+        crossAxisAlignment: WrapCrossAlignment.center,
+        spacing: 8,
+        children: [
+          Text(sent.target.name, style: muted),
+          if (state != null)
+            ManagementText(
+              state,
+              style: muted?.copyWith(
+                color: sent.takenBack != null
+                    ? ManagementColors.waiting
+                    : managementDeliveryTint(colors, sent.delivery),
+              ),
+            )
+          else if (works)
+            const ManagementBusyMark(waits: false),
+          if (sent.problem case final problem?)
+            ManagementText(problem, style: muted),
+        ],
+      ),
+    );
+  }
+
   /// Leads to the Terminal of the worker that [child] names.
   Widget _toWorker(BuildContext context, bool names, Widget child) {
     final open = names ? actions.openWorker : null;
@@ -617,9 +677,9 @@ class ManagementRoomEntry extends StatelessWidget {
       child: Text.rich(
         TextSpan(
           children: [
-            if (message.target case final target?)
+            for (final sent in message.sent)
               TextSpan(
-                text: '@${target.name} ',
+                text: '@${sent.target.name} ',
                 style: const TextStyle(color: ManagementColors.link),
               ),
             TextSpan(
