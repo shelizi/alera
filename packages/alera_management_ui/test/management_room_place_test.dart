@@ -22,6 +22,11 @@ void main() {
     rooms.changes.add(null);
   }
 
+  /// How far above the lower edge the line stands.
+  double underLine(WidgetTester tester) =>
+      tester.getRect(find.byType(ManagementChatScrollView).first).bottom -
+      tester.getTopLeft(line).dy;
+
   Future<void> rest(WidgetTester tester) async {
     await settle(tester);
     await tester.pump(const Duration(milliseconds: 400));
@@ -31,40 +36,42 @@ void main() {
   for (final phone in [false, true]) {
     final device = phone ? 'phone' : 'desktop';
 
-    testWidgets('$device: opens at the first new message', (tester) async {
-      final rooms = LongRoom();
-      await open(tester, rooms, phone: phone);
-      expect(entry('Entry 39').hitTestable(), findsOneWidget);
-      expect(line, findsNothing);
-      await close(tester);
-      arrive(rooms, 40, 70);
-      await tester.pump();
-      expect(rooms.readUpTo, 40);
+    testWidgets(
+      '$device: opens at the last seen message, with the new ones below',
+      (tester) async {
+        final rooms = LongRoom();
+        await open(tester, rooms, phone: phone);
+        expect(entry('Entry 39').hitTestable(), findsOneWidget);
+        expect(line, findsNothing);
+        await close(tester);
+        arrive(rooms, 40, 70);
+        await tester.pump();
+        expect(rooms.readUpTo, 40);
 
-      await open(tester, rooms, phone: phone);
-      await rest(tester);
-      expect(fromTop(tester, line), inInclusiveRange(0, 40));
-      expect(entry('Entry 40').hitTestable(), findsOneWidget);
-      expect(entry('Entry 69').hitTestable(), findsNothing);
-      expect(newMessages, findsOneWidget);
-      // Only what was on screen counts as seen.
-      expect(rooms.readUpTo, inInclusiveRange(41, 60));
+        await open(tester, rooms, phone: phone);
+        await rest(tester);
+        expect(entry('Entry 39').hitTestable(), findsOneWidget);
+        expect(underLine(tester), inInclusiveRange(0, 40));
+        expect(entry('Entry 69').hitTestable(), findsNothing);
+        expect(newMessages, findsOneWidget);
+        // Only what was on screen counts as seen.
+        expect(rooms.readUpTo, 40);
 
-      // More of it with every step down, and all of it at the end.
-      final seen = rooms.readUpTo;
-      await wheel(tester, 400);
-      await rest(tester);
-      expect(rooms.readUpTo, inInclusiveRange(seen + 1, 69));
-      await tester.tap(newMessages);
-      await rest(tester);
-      expect(rooms.readUpTo, 70);
-      expect(entry('Entry 69').hitTestable(), findsOneWidget);
-      await close(tester);
-      await open(tester, rooms, phone: phone);
-      expect(line, findsNothing);
-      expect(entry('Entry 69').hitTestable(), findsOneWidget);
-      await close(tester);
-    });
+        // More of it with every step down, and all of it at the end.
+        await wheel(tester, 400);
+        await rest(tester);
+        expect(rooms.readUpTo, inInclusiveRange(41, 69));
+        await tester.tap(newMessages);
+        await rest(tester);
+        expect(rooms.readUpTo, 70);
+        expect(entry('Entry 69').hitTestable(), findsOneWidget);
+        await close(tester);
+        await open(tester, rooms, phone: phone);
+        expect(line, findsNothing);
+        expect(entry('Entry 69').hitTestable(), findsOneWidget);
+        await close(tester);
+      },
+    );
 
     testWidgets('$device: comes back to where someone read', (tester) async {
       final rooms = LongRoom();
@@ -85,15 +92,20 @@ void main() {
     });
   }
 
-  testWidgets('a few new messages are all seen at once', (tester) async {
+  testWidgets('a few new messages do not move what was seen last', (
+    tester,
+  ) async {
     final rooms = LongRoom();
     await open(tester, rooms);
     await close(tester);
     arrive(rooms, 40, 42);
     await open(tester, rooms);
     await rest(tester);
-    expect(line.hitTestable(), findsOneWidget);
-    expect(entry('Entry 41').hitTestable(), findsOneWidget);
+    expect(entry('Entry 39').hitTestable(), findsOneWidget);
+    expect(entry('Entry 41').hitTestable(), findsNothing);
+    expect(newMessages, findsOneWidget);
+    await wheel(tester, 400);
+    await rest(tester);
     expect(newMessages, findsNothing);
     expect(rooms.readUpTo, 42);
     await close(tester);
@@ -130,8 +142,8 @@ void main() {
     arrive(rooms, 40, 200);
     await open(tester, rooms);
     await rest(tester);
-    expect(fromTop(tester, line), inInclusiveRange(0, 40));
-    expect(entry('Entry 40').hitTestable(), findsOneWidget);
+    expect(entry('Entry 39').hitTestable(), findsOneWidget);
+    expect(underLine(tester), inInclusiveRange(0, 40));
     await close(tester);
   });
 
@@ -147,8 +159,8 @@ void main() {
     rooms.host.answers['rooms'] = answer;
     rooms.changes.add(null);
     await rest(tester);
-    expect(fromTop(tester, line), inInclusiveRange(0, 40));
-    expect(rooms.readUpTo, inInclusiveRange(41, 60));
+    expect(underLine(tester), inInclusiveRange(0, 40));
+    expect(rooms.readUpTo, 40);
     await close(tester);
   });
 
@@ -190,9 +202,9 @@ void main() {
       ..handleAppLifecycleStateChanged(AppLifecycleState.inactive)
       ..handleAppLifecycleStateChanged(AppLifecycleState.resumed);
     await rest(tester);
-    expect(fromTop(tester, line), inInclusiveRange(0, 40));
-    expect(entry('Entry 40').hitTestable(), findsOneWidget);
-    expect(rooms.readUpTo, inInclusiveRange(41, 60));
+    expect(entry('Entry 39').hitTestable(), findsOneWidget);
+    expect(underLine(tester), inInclusiveRange(0, 40));
+    expect(rooms.readUpTo, 40);
     await close(tester);
   });
 
@@ -213,8 +225,8 @@ void main() {
     expect(rooms.readUpTo, 40);
     await tester.pumpWidget(tab(0));
     await rest(tester);
-    expect(fromTop(tester, line), inInclusiveRange(0, 40));
-    expect(entry('Entry 40').hitTestable(), findsOneWidget);
+    expect(entry('Entry 39').hitTestable(), findsOneWidget);
+    expect(underLine(tester), inInclusiveRange(0, 40));
     await close(tester);
   });
 }

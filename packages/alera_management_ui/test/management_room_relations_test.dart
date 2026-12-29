@@ -184,6 +184,8 @@ void main() {
     };
     await _open(tester, rooms);
     expect(find.text('The first question'), findsNothing);
+    await tester.tap(find.byTooltip('Jump to latest message'));
+    await settle(tester);
     await tester.tap(find.byKey(const ValueKey('management-quote-answer')));
     for (var i = 0; i < 60; i++) {
       await tester.pump(const Duration(milliseconds: 20));

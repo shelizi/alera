@@ -1,4 +1,7 @@
+import 'dart:async';
+
 import 'package:alera_management/alera_management.dart';
+import 'package:alera_mobile/src/features/management_agent/infra/mobile_management_places.dart';
 import 'package:flutter/foundation.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
@@ -7,6 +10,11 @@ part 'mobile_management_memories.g.dart';
 /// Unsent text, attachments and queued messages of each paired Host. They
 /// outlive the pages of the Host, so going back does not discard them.
 class MobileManagementMemories {
+  MobileManagementMemories({this.placesOf});
+
+  /// Keeps the places in some chats over a restart. Null keeps them until then.
+  final MobileManagementPlaces Function(String chats)? placesOf;
+
   /// Conversations shown in a sheet right now. The page of the Host below it
   /// shows the same ones, and gives way so that only one of them writes.
   final inSheets = ValueNotifier<Set<ManagementSessionMemory>>(const {});
@@ -28,11 +36,26 @@ class MobileManagementMemories {
     if (known == null || known.identity != identity) {
       known?.clear();
       known = _hosts[hostId] = _HostMemory(identity);
+      if (placesOf case final placesOf?) {
+        known.agent.places.keepIn(placesOf('$hostId.agent'));
+        known.bots.places.keepIn(placesOf('$hostId.bots'));
+      }
     }
     return (agent: known.agent, bots: known.bots);
   }
 
-  void forget(String hostId) => _hosts.remove(hostId)?.clear();
+  void forget(String hostId) {
+    final known = _hosts.remove(hostId);
+    known?.clear();
+    known?.agent.places.clear();
+    known?.bots.places.clear();
+    if (placesOf case final placesOf?) {
+      for (final chats in ['$hostId.agent', '$hostId.bots']) {
+        // Without them there is nothing to remove.
+        unawaited(placesOf(chats).remove().catchError((Object _) {}));
+      }
+    }
+  }
 }
 
 class _HostMemory {
@@ -54,4 +77,4 @@ class _HostMemory {
 
 @Riverpod(keepAlive: true)
 MobileManagementMemories mobileManagementMemories(Ref ref) =>
-    MobileManagementMemories();
+    MobileManagementMemories(placesOf: MobileManagementPlaces.new);

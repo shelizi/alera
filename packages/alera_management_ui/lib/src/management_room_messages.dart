@@ -11,6 +11,7 @@ import 'management_room_working.dart';
 import 'management_rooms_controller.dart';
 import 'management_transcript_scroll.dart';
 import 'management_transcript_view.dart';
+import 'management_unread_line.dart';
 
 /// How a message is shown in the group chat.
 typedef ManagementRoomMessageLook = ({
@@ -42,7 +43,7 @@ class ManagementRoomMessages extends StatefulWidget {
   final bool touch;
 
   /// Where someone read further up, kept while this is closed.
-  final Map<String, ManagementRoomPlaceSeen> places;
+  final ManagementPlaces places;
 
   /// Whether something else is shown over them, so nobody reads them.
   final bool Function()? covered;
@@ -164,7 +165,7 @@ class ManagementRoomMessagesState extends State<ManagementRoomMessages> {
       // What was there before shows until the new messages are read. They must
       // not move it before it is known where reading goes on.
       if (_rooms.messages.lastOrNull case final last?
-          when !_rooms.loaded && widget.places[_view] == null) {
+          when !_rooms.loaded && widget.places.room(_view) == null) {
         _blank = _follows = false;
         _left = _known = last.id;
       }
@@ -207,10 +208,17 @@ class ManagementRoomMessagesState extends State<ManagementRoomMessages> {
     _look();
   }
 
-  /// Goes on where reading stopped: further up, or at the first new message.
+  /// How much of what is new shows below the last message that was seen: the
+  /// line that tells about it.
+  static const _newInView = 36.0;
+
+  /// Goes on where reading stopped: further up, or at the last message that was
+  /// seen, with the new ones below it.
   Future<void> _arrive(int arrival) async {
     bool current() => mounted && arrival == _arrival;
-    final saved = widget.places[_view];
+    if (!widget.places.isReady) await widget.places.ready;
+    if (!current()) return;
+    final saved = widget.places.room(_view);
     var (id, bottom) = (saved?.id, saved?.bottom);
     if (id != null && !await _rooms.reach(id)) id = null;
     if (!current()) return;
@@ -221,7 +229,7 @@ class ManagementRoomMessagesState extends State<ManagementRoomMessages> {
     final at = messages.indexWhere((message) => message.id == unread);
     if (id == null && at >= 0) {
       id = messages[math.max(0, at - 1)].id;
-      bottom = at == 0 ? null : 0;
+      bottom = at == 0 ? null : double.infinity;
     }
     setState(() {
       _blind = _rooms.missesRead;
@@ -238,6 +246,7 @@ class ManagementRoomMessagesState extends State<ManagementRoomMessages> {
     _place.placeAt(
       id,
       bottom,
+      below: _newInView,
       still: current,
       onThere: () {
         setState(_arrived);
@@ -265,11 +274,7 @@ class ManagementRoomMessagesState extends State<ManagementRoomMessages> {
         _looking = false;
         if (!mounted || _arriving || !_seen) return;
         final top = _follows ? null : _place.topRow;
-        if (top == null) {
-          widget.places.remove(_view);
-        } else {
-          widget.places[_view] = top;
-        }
+        widget.places.setRoom(_view, top);
         final after = _place.position?.extentAfter ?? 0;
         if (_follows || after < ManagementFollowPhysics.jumpDistance) {
           _readTimer?.cancel();
@@ -434,7 +439,10 @@ class ManagementRoomMessagesState extends State<ManagementRoomMessages> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    if (key == _unreadFrom) const _UnreadLine(),
+                    if (key == _unreadFrom)
+                      const ManagementUnreadLine(
+                        key: Key('management-room-unread'),
+                      ),
                     message == null
                         ? ManagementRoomLiveEntry(
                             reply: live[index - messages.length],
@@ -494,34 +502,5 @@ class ManagementRoomMessagesState extends State<ManagementRoomMessages> {
       ),
     );
     return Opacity(opacity: _blank ? 0 : 1, child: view);
-  }
-}
-
-/// Above the first message nobody had seen.
-class _UnreadLine extends StatelessWidget {
-  const _UnreadLine();
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final color = theme.colorScheme.primary;
-    final line = Expanded(
-      child: Divider(height: 1, color: color.withValues(alpha: 0.4)),
-    );
-    return Padding(
-      key: const Key('management-room-unread'),
-      padding: const EdgeInsets.only(bottom: 12),
-      child: Row(
-        spacing: 8,
-        children: [
-          line,
-          ManagementText(
-            'Unread Messages',
-            style: theme.textTheme.labelSmall?.copyWith(color: color),
-          ),
-          line,
-        ],
-      ),
-    );
   }
 }

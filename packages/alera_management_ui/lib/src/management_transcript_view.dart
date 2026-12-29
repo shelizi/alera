@@ -95,7 +95,7 @@ class ManagementTranscriptView extends StatelessWidget {
       onNotification: (notification) {
         if (notification.depth == 0 &&
             notification.metrics.axis == Axis.vertical) {
-          scroll.metricsChanged(notification.metrics);
+          scroll.metricsChanged();
         }
         return false;
       },
@@ -123,6 +123,8 @@ class ManagementTranscriptView extends StatelessWidget {
                       : ScrollViewKeyboardDismissBehavior.manual,
                   anchor: hangsAtEnd ? 1 : 0,
                   center: center,
+                  holding: () => !scroll.restoring && !scroll.following,
+                  covered: () => view.viewInsets.bottom / view.devicePixelRatio,
                   slivers: [
                     SliverPadding(
                       padding: EdgeInsets.fromLTRB(
@@ -133,9 +135,6 @@ class ManagementTranscriptView extends StatelessWidget {
                       ),
                       sliver: ManagementHeldList(
                         holding: () => !scroll.restoring && !scroll.following,
-                        hangsAtEnd: hangsAtEnd,
-                        covered: () =>
-                            view.viewInsets.bottom / view.devicePixelRatio,
                         delegate: older,
                       ),
                     ),

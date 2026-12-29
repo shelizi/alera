@@ -198,6 +198,7 @@ void main() {
   testWidgets('the menu of the group chat copies marked lines', (tester) async {
     await open(tester);
     final rooms = Rooms()
+      ..unread = 0
       ..say('First line\nSecond line')
       ..report('A paragraph\n\n- an item');
     rooms.host.memory.selectedRoom = '';

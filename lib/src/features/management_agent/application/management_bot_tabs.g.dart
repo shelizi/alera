@@ -109,6 +109,54 @@ final class ManagementDockChoiceRepositoryProvider
 String _$managementDockChoiceRepositoryHash() =>
     r'e2bc23076a02b81c6e8165bfe5b4af4c577a87be';
 
+@ProviderFor(managementPlaceStore)
+final managementPlaceStoreProvider = ManagementPlaceStoreProvider._();
+
+final class ManagementPlaceStoreProvider
+    extends
+        $FunctionalProvider<
+          ManagementPlaceStore,
+          ManagementPlaceStore,
+          ManagementPlaceStore
+        >
+    with $Provider<ManagementPlaceStore> {
+  ManagementPlaceStoreProvider._()
+    : super(
+        from: null,
+        argument: null,
+        retry: null,
+        name: r'managementPlaceStoreProvider',
+        isAutoDispose: false,
+        dependencies: null,
+        $allTransitiveDependencies: null,
+      );
+
+  @override
+  String debugGetCreateSourceHash() => _$managementPlaceStoreHash();
+
+  @$internal
+  @override
+  $ProviderElement<ManagementPlaceStore> $createElement(
+    $ProviderPointer pointer,
+  ) => $ProviderElement(pointer);
+
+  @override
+  ManagementPlaceStore create(Ref ref) {
+    return managementPlaceStore(ref);
+  }
+
+  /// {@macro riverpod.override_with_value}
+  Override overrideWithValue(ManagementPlaceStore value) {
+    return $ProviderOverride(
+      origin: this,
+      providerOverride: $SyncValueProvider<ManagementPlaceStore>(value),
+    );
+  }
+}
+
+String _$managementPlaceStoreHash() =>
+    r'68cfa5707aa5aaf342166b8312b65f81e9216bc1';
+
 /// The chat in the main work area of this window. Closing its tab only closes
 /// the view: the conversation, its Agent and the draft are untouched.
 
@@ -148,7 +196,7 @@ final class ManagementBotTabsProvider
   }
 }
 
-String _$managementBotTabsHash() => r'f10d4efcc057552fd0690a99a8158fbde48f67d1';
+String _$managementBotTabsHash() => r'c37d605d011825554ea5d0f45e1be265ed69afdf';
 
 /// The chat in the main work area of this window. Closing its tab only closes
 /// the view: the conversation, its Agent and the draft are untouched.

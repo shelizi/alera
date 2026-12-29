@@ -32,12 +32,15 @@ class ManagementFollowPhysics extends ScrollPhysics {
         );
 }
 
-/// Whether the reader still follows the end after a scroll update.
+/// Whether the reader still follows the end after a scroll update. A view that
+/// goes back to the end because something became shorter does not begin it.
 bool managementFollowsAfterScroll({
   required bool following,
   required double delta,
   required double extentAfter,
 }) {
-  if (extentAfter <= ManagementFollowPhysics.rearmDistance) return true;
+  if (extentAfter <= ManagementFollowPhysics.rearmDistance) {
+    return following || delta > 0;
+  }
   return delta < 0 ? false : following;
 }

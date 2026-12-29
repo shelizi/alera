@@ -44,6 +44,7 @@ import 'src/management_tool_line.dart';
 import 'src/management_transcript_line.dart';
 import 'src/management_transcript_rows.dart';
 import 'src/management_transcript_scroll.dart';
+import 'src/management_unread_line.dart';
 import 'src/management_transcript_view.dart';
 import 'src/management_turn_bar.dart';
 import 'src/management_turn_status.dart';
@@ -642,17 +643,38 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
       widget.connected &&
       widget.active &&
       (!_mobile || widget.mobileAccess!['enabled'] == true);
-  late final _place = ManagementTranscriptScroll(
-    followsEnd: () => _sessionId == null || _memory.followsEnd(_sessionId!),
+  late final ManagementTranscriptScroll _place = ManagementTranscriptScroll(
+    followsEnd: () =>
+        _sessionId == null || !_held && _memory.followsEnd(_sessionId!),
     saveFollowsEnd: (follows) {
-      if (_sessionId case final id?) _memory.saveFollowsEnd(id, follows);
+      final id = _sessionId;
+      if (id == null) return;
+      if (follows) {
+        _leftAt = null;
+      } else if (_place.following) {
+        _leftAt = _cache?.messages.lastOrNull?.key;
+      }
+      _held = false;
+      _memory.saveFollowsEnd(id, follows);
     },
-    saveOffset: (offset) {
-      if (_showSessions || _settings || _showReceiptArchive) return;
-      if (_sessionId case final id?) _memory.saveScroll(id, offset);
-    },
+    saveOffset: (_) => _look(),
     railKeyOf: _railKeyOf,
   );
+
+  /// The end was followed until nobody could see it any more. It is again when
+  /// nothing was written in the meantime.
+  bool _held = false;
+  bool _wasRead = false;
+  bool _onScreen = true;
+  bool _uncovered = true;
+  bool _looking = false;
+  late final AppLifecycleListener _lifecycle;
+
+  /// The first message that came while nobody looked.
+  String? _unreadFrom;
+
+  /// The newest message when the reader left the end.
+  String? _leftAt;
   late final _files = ManagementFileAccess(
     platform: () => widget.platform,
     local: !_mobile,
@@ -793,6 +815,13 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
   @override
   void initState() {
     super.initState();
+    _onScreen = _shows(WidgetsBinding.instance.lifecycleState);
+    _lifecycle = AppLifecycleListener(
+      onStateChange: (state) {
+        _onScreen = _shows(state);
+        _attendPlace();
+      },
+    );
     _sessions = List.of(_memory.sessionSummaries);
     _sessionId = widget.onlySessionId ?? _memory.selectedId;
     if (widget.sessionsElsewhere.contains(_sessionId)) _sessionId = null;
@@ -826,6 +855,102 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
       _focusComposer();
     }
     unawaited(_refresh());
+  }
+
+  static bool _shows(AppLifecycleState? state) =>
+      state == null ||
+      state == AppLifecycleState.resumed ||
+      state == AppLifecycleState.inactive;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    // Another page or tab may be shown over it.
+    _uncovered = Visibility.of(context) && TickerMode.valuesOf(context).enabled;
+    _attendPlace();
+  }
+
+  /// Whether someone can see the messages of the chat.
+  bool get _reads =>
+      _onScreen &&
+      _uncovered &&
+      widget.active &&
+      !_inRoom &&
+      !_showSessions &&
+      !_settings &&
+      !_showReceiptArchive;
+
+  /// Out of view the end is not followed, so what comes in the meantime starts
+  /// below what was seen last.
+  void _attendPlace() {
+    final reads = _reads;
+    if (reads == _wasRead) return;
+    _wasRead = reads;
+    if (reads) {
+      if (_held) unawaited(_refresh());
+    } else if (_place.following && _sessionId != null) {
+      _held = true;
+    }
+  }
+
+  /// Remembers what is on screen after the next frame.
+  void _look() {
+    if (_looking) return;
+    _looking = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _looking = false;
+      if (mounted) _attendPlace();
+      final (id, messages) = (_sessionId, _cache?.messages);
+      if (!mounted ||
+          _place.restoring ||
+          _held ||
+          !_reads ||
+          id == null ||
+          messages == null ||
+          messages.isEmpty) {
+        return;
+      }
+      final top = _place.topRow;
+      if (top == null) return;
+      final row = _place.rowKeys.indexOf(top.id);
+      if (row >= _rows.length || _rows[row].start >= messages.length) return;
+      final last = messages.last;
+      if ((messages[_rows[row].start].key, last.key) case (
+        final message?,
+        final key?,
+      )) {
+        _memory.places.setChat(id, (
+          message: message,
+          bottom: top.bottom,
+          last: key,
+          length: last.text.length,
+          ended: _place.following,
+        ));
+      }
+    });
+  }
+
+  /// Once all that is new was read: follows the end again when there is
+  /// nothing, and stays at what was seen last otherwise.
+  void _settleHeld() {
+    final id = _sessionId;
+    if (!_held || !_reads || id == null || !_historyCaughtUp) return;
+    final messages = _cache?.messages ?? const <ManagementMessage>[];
+    final place = _memory.places.chat(id);
+    final at = place == null
+        ? -1
+        : messages.indexWhere((message) => message.key == place.last);
+    final more = at >= 0 && at < messages.length - 1;
+    if (!more && (at < 0 || messages[at].text.length <= (place?.length ?? 0))) {
+      _place.setFollowing(true);
+      return _scrollToLatest(id, _selectionEpoch);
+    }
+    setState(() {
+      _place.setFollowing(false);
+      _leftAt = place!.last;
+      _unreadFrom = more ? messages[at + 1].key : null;
+    });
+    _place.updateJump();
   }
 
   void _workChanged() {
@@ -956,6 +1081,7 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
   @override
   void dispose() {
     _disposed = true;
+    _lifecycle.dispose();
     _work?.dispose();
     _place.remember();
     _timer?.cancel();
@@ -1444,7 +1570,8 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
       _lastSavedCursor = null;
       _historyCaughtUp = false;
       _place.restoring = true;
-      _forceFollow = false;
+      _forceFollow = _held = false;
+      _unreadFrom = _leftAt = null;
       _place.userScrolling = false;
       _knownAnswers = null;
       _revealed.clear();
@@ -1474,19 +1601,68 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
     if (!_showSessions) _restoreScroll();
   }
 
+  /// Shows what was on screen last, or the end when that is not known. While
+  /// the messages are not loaded this waits for the next refresh.
   void _restoreScroll() {
     final id = _sessionId;
     if (id == null) return;
     final epoch = _selectionEpoch;
-    _place.restore(
-      _memory.followsEnd(id) ? null : _memory.scroll(id),
-      // If the cache has not loaded yet, retain the requested scroll
-      // position until the initial durable page arrives.
-      ready: () =>
-          _isCurrent(id, epoch) &&
-          (_memory.cache(id).historyLoaded ||
-              _memory.cache(id).messages.isNotEmpty),
-    );
+    final cache = _memory.cache(id);
+    if (!_memory.places.isReady ||
+        !cache.historyLoaded && cache.messages.isEmpty) {
+      return;
+    }
+    final place = _memory.places.chat(id);
+    final at = place == null
+        ? -1
+        : cache.messages.indexWhere((message) => message.key == place.message);
+    if (at < 0) {
+      _held = false;
+      _memory.saveFollowsEnd(id, true);
+      return _place.restore(null, ready: () => _isCurrent(id, epoch));
+    }
+    setState(() {
+      // The rows are built from there on, however far up it is.
+      _memory
+        ..saveHistoryOrigin(id, place!.message)
+        ..saveFollowsEnd(id, place.ended);
+      _held = place.ended;
+      _leftAt ??= place.last;
+    });
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!_isCurrent(id, epoch) || !_place.restoring) return;
+      final row = _rows.indexWhere((row) => row.end > at);
+      if (row < 0 || row >= _place.rowKeys.length) return;
+      _place.placeAt(
+        _place.rowKeys[row],
+        place!.bottom,
+        start: 0,
+        still: () => _isCurrent(id, epoch),
+        onThere: () {
+          _place.updateJump();
+          _settleHeld();
+          _look();
+        },
+      );
+    });
+  }
+
+  /// Reads back to what was on screen when the app was closed.
+  Future<void> _reachPlace(String id, int epoch) async {
+    if (!_memory.places.isReady) await _memory.places.ready;
+    final cache = _memory.cache(id);
+    final place = _memory.places.chat(id);
+    if (place == null) return;
+    for (var pages = 0; pages < 10 && cache.hasOlder; pages++) {
+      if (!_isCurrent(id, epoch) ||
+          cache.messages.any((message) => message.key == place.message)) {
+        return;
+      }
+      final before = cache.beforeSequence!;
+      final page = await widget.client.history(id, before: before, limit: 128);
+      if (!_isCurrent(id, epoch)) return;
+      cache.appendTail(page, before: before);
+    }
   }
 
   void _scrollToLatest(String id, int epoch) =>
@@ -1808,6 +1984,8 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
         final page = await widget.client.history(id);
         if (!_isCurrent(id, epoch)) return;
         cache.appendTail(page);
+        await _reachPlace(id, epoch);
+        if (!_isCurrent(id, epoch)) return;
         await _readWholeTurns(id, epoch);
         if (!_isCurrent(id, epoch)) return;
         _historyCaughtUp = true;
@@ -1870,6 +2048,7 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
           _scrollToLatest(id, epoch);
         }
       }
+      if (!_place.restoring) _settleHeld();
       _forceFollow = false;
       _sendNextQueued(id);
     } catch (_) {
@@ -4567,6 +4746,9 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
     ];
 
     final newest = historyRows.lastIndexWhere((row) => row.endsAnswer);
+    final unreadAt = _unreadFrom == null
+        ? -1
+        : messages.indexWhere((message) => message.key == _unreadFrom);
     Widget historyRow(BuildContext context, int index) {
       if (index < historyRows.length) {
         final row = historyRows[index];
@@ -4612,7 +4794,7 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
             newest: index == newest,
           ),
         };
-        return ManagementColumn(
+        final column = ManagementColumn(
           key: ValueKey(historyKey(index)),
           child: Padding(
             padding: EdgeInsets.only(
@@ -4637,6 +4819,16 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
               child: child,
             ),
           ),
+        );
+        if (unreadAt < row.start || unreadAt >= row.end) return column;
+        return Column(
+          key: column.key,
+          children: [
+            const ManagementColumn(
+              child: ManagementUnreadLine(key: Key('management-chat-unread')),
+            ),
+            ManagementColumn(child: column.child),
+          ],
         );
       }
       index -= historyRows.length;
@@ -4950,6 +5142,7 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
                   rail: rail,
                   onRail: _showMessage,
                   onUserScroll: () => _forceFollow = false,
+                  news: () => _leftAt != null && messages.last.key != _leftAt,
                   onNearStart: () {
                     if (!earlier || _loadingOlder || _refreshing || _busy) {
                       return;
@@ -5470,6 +5663,7 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
 
   @override
   Widget build(BuildContext context) {
+    _look();
     return ManagementFileScope(
       access: _files,
       child: Material(

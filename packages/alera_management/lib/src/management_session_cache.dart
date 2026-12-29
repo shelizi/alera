@@ -2,6 +2,7 @@ import 'dart:collection';
 import 'dart:convert';
 import 'dart:typed_data';
 
+import 'management_places.dart';
 import 'management_room.dart';
 
 typedef ManagementJson = Map<String, Object?>;
@@ -871,8 +872,6 @@ class ManagementPromptQueue {
   }
 }
 
-typedef ManagementRoomPlaceSeen = ({String id, double bottom});
-
 class _Conversations {
   List<ManagementJson> summaries = const [];
   bool includeArchived = false;
@@ -881,7 +880,6 @@ class _Conversations {
   final drafts = <String, String>{};
   final attachments = <String, List<ManagementAttachment>>{};
   final epochs = <String, int>{};
-  final scrolls = <String, double>{};
   final historyOrigins = <String, String>{};
   final prompts = <String, ManagementPendingPrompt>{};
   final outgoing = <String, ManagementOutgoing>{};
@@ -899,12 +897,14 @@ class _Conversations {
 class ManagementSessionMemory {
   ManagementSessionMemory({this.maxCachedSessions = 4})
     : assert(maxCachedSessions > 0),
+      places = ManagementPlaces(),
       _conversations = _Conversations();
 
   /// For a second view. It shows something else, but what is known and written
   /// in a conversation is the same in both.
   ManagementSessionMemory.beside(ManagementSessionMemory other)
     : maxCachedSessions = other.maxCachedSessions,
+      places = ManagementPlaces.beside(other.places),
       _conversations = other._conversations;
   final int maxCachedSessions;
   final _Conversations _conversations;
@@ -914,7 +914,6 @@ class ManagementSessionMemory {
   Map<String, List<ManagementAttachment>> get _attachments =>
       _conversations.attachments;
   Map<String, int> get _epochs => _conversations.epochs;
-  Map<String, double> get _scrolls => _conversations.scrolls;
   Map<String, String> get _historyOrigins => _conversations.historyOrigins;
   Map<String, ManagementPendingPrompt> get _prompts => _conversations.prompts;
   Map<String, ManagementOutgoing> get _outgoing => _conversations.outgoing;
@@ -934,10 +933,9 @@ class ManagementSessionMemory {
     return id;
   }
 
-  /// Where someone read further up in the group chat, by what was shown: the
-  /// uppermost message and how far below the upper edge it ended. Whoever was
-  /// at the end has none.
-  final roomPlaces = <String, ManagementRoomPlaceSeen>{};
+  /// Where someone was in each chat. Whoever was at the end of the group chat
+  /// has none there, because the Host knows what they have read.
+  final ManagementPlaces places;
   String get roomDraft => _conversations.roomDraft;
   set roomDraft(String value) => _conversations.roomDraft = value;
 
@@ -984,7 +982,7 @@ class ManagementSessionMemory {
     if (known == null || known == epoch) return false;
     _caches.remove(id);
     _historyOrigins.remove(id);
-    _scrolls.remove(id);
+    places.setChat(id, null);
     _readingBack.remove(id);
     return true;
   }
@@ -1047,26 +1045,20 @@ class ManagementSessionMemory {
   void saveFollowsEnd(String id, bool follows) =>
       follows ? _readingBack.remove(id) : _readingBack.add(id);
 
-  double? scroll(String id) => _scrolls[id];
-  void saveScroll(String id, double offset) {
-    if (offset.isFinite) _scrolls[id] = offset;
-  }
-
   String? historyOrigin(String id) => _historyOrigins[id];
   void saveHistoryOrigin(String id, String key) => _historyOrigins[id] = key;
 
+  /// The places stay, so whoever is let in again goes on where they were.
   void clear() {
     _caches.clear();
     _drafts.clear();
     _attachments.clear();
     _epochs.clear();
-    _scrolls.clear();
     _historyOrigins.clear();
     _prompts.clear();
     _outgoing.clear();
     _queues.clear();
     _readingBack.clear();
-    roomPlaces.clear();
     _conversations.roomChoices.clear();
     selectedId = null;
     sessionSummaries = const [];

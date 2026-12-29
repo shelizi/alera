@@ -130,15 +130,14 @@ void main() {
     expect(host.controller.error, isNull);
     expect(host.shown, [('answer', null)]);
 
-    // More than one page came in between, so none of it is skipped silently.
+    // More than one page came in between. All of it joins what was there, so
+    // whoever reads that does not lose the place.
     host.rooms.page = 2;
     for (final text in ['a', 'b', 'c']) {
       host.rooms.say(text);
     }
     host.controller.refresh();
     await pumpEventQueue();
-    expect(host.shown, [('b', null), ('c', null)]);
-    await host.controller.loadOlder();
     expect(host.shown.map((message) => message.$1), ['answer', 'a', 'b', 'c']);
     host.controller.dispose();
   });
