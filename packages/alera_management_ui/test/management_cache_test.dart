@@ -80,8 +80,9 @@ void main() {
           'cache': _cache(const Duration(minutes: 30)),
         }
         ..extra = {
-          'features': ['wakesADay', 'keepWarm'],
+          'features': ['wakesADay', 'reminder', 'keepWarm'],
           'wakesADay': 200,
+          'remindMinutes': 10,
           'keepWarm': {
             'enabled': true,
             'idleHours': 5,
@@ -106,6 +107,10 @@ void main() {
       rooms.host.answers['setBotWakesADay'] = (request) {
         asked.add(request);
         rooms.extra = {...rooms.extra, 'wakesADay': request['limit']};
+        return {'saved': true};
+      };
+      rooms.host.answers['setRoomReminder'] = (request) {
+        asked.add(request);
         return {'saved': true};
       };
       rooms.host.answers['setRoomKeepWarm'] = (request) {
@@ -141,6 +146,24 @@ void main() {
       await tester.testTextInput.receiveAction(TextInputAction.done);
       await tester.pumpAndSettle();
       expect(asked, hasLength(1));
+      await close(tester);
+    });
+
+    testWidgets('the time until a reminder stays within its limits', (
+      tester,
+    ) async {
+      await open(tester);
+      final minutes = find.byKey(const Key('management-remind-minutes'));
+      expect(
+        find.descendant(of: minutes, matching: find.text('10')),
+        findsOneWidget,
+      );
+      await tester.enterText(minutes, '2');
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pumpAndSettle();
+      expect(asked, [
+        {'minutes': 5},
+      ]);
       await close(tester);
     });
 

@@ -1,18 +1,28 @@
 //! Reminds a Bot of reports it has neither accepted nor explained. The Bot
 //! still checks each result itself; nothing is accepted here.
+use super::bot_chat_delivery::waits_for_user;
 use super::bot_wake_message::line;
 use super::bot_work_requests::stored;
-use super::ServerActor;
+use super::room_requests::parse;
+use super::{ServerActor, ServerCommand};
 use crate::management_room_mcp::message_link;
 use crate::terminal_host::host_error::HostResult;
 use alera_core::runtime::BotAssignment;
+use anyhow::Result;
 use chrono::{DateTime, Duration, Utc};
+use serde::Deserialize;
 use serde_json::{json, Value};
 use std::collections::HashMap;
 
-/// Without any other news for the Bot.
-const REMIND_AFTER: Duration = Duration::minutes(30);
+/// A Bot at work is not interrupted. It is looked at again after this time.
+const BUSY_FOR: Duration = Duration::minutes(10);
 const MAX_NAMED: usize = 5;
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct Reminder {
+    minutes: i64,
+}
 
 pub(super) fn ago(since: DateTime<Utc>, now: DateTime<Utc>) -> String {
     let minutes = (now - since).num_minutes().max(0);
@@ -59,17 +69,102 @@ pub(super) fn also_unaccepted(
 impl ServerActor {
     /// Returns when to look again. Without such reports nothing is timed.
     pub(super) async fn remind_of_unaccepted_work(
-        &self,
+        &mut self,
         now: DateTime<Utc>,
     ) -> Option<DateTime<Utc>> {
-        let store = &self.runtime_store;
-        match store.remind_of_unaccepted_work(REMIND_AFTER, now).await {
+        match self.queue_due_reminders(now).await {
             Ok(next) => next,
             Err(error) => {
                 tracing::warn!("reports that wait were not looked for: {error}");
                 Some(now + Duration::minutes(1))
             }
         }
+    }
+
+    async fn queue_due_reminders(&mut self, now: DateTime<Utc>) -> Result<Option<DateTime<Utc>>> {
+        let store = self.runtime_store.clone();
+        let waiting = store.waiting_reports().await?;
+        if waiting.is_empty() {
+            self.bot_wakes.reminders_wait.clear();
+            return Ok(None);
+        }
+        let after = Duration::minutes(store.remind_after_minutes().await?);
+        let mut next: Option<DateTime<Utc>> = None;
+        let mut look = |at: DateTime<Utc>| next = Some(next.map_or(at, |known| known.min(at)));
+        let mut chats: Vec<(String, String, Vec<(BotAssignment, DateTime<Utc>)>)> = Vec::new();
+        for (item, since) in waiting {
+            let Some(since) = since else {
+                // Its notice is still on its way.
+                look(now + after);
+                continue;
+            };
+            let same = |(bot, chat, _): &&mut (String, String, _)| {
+                *bot == item.bot_id && *chat == item.chat_id
+            };
+            match chats.iter_mut().find(same) {
+                Some((_, _, items)) => items.push((item, since)),
+                None => {
+                    chats.push((item.bot_id.clone(), item.chat_id.clone(), vec![(item, since)]));
+                }
+            }
+        }
+        let due = |since: &DateTime<Utc>| *since + after <= now;
+        let mut held = HashMap::new();
+        for (bot, chat, items) in chats {
+            if !items.iter().any(|(_, since)| due(since)) {
+                items.iter().for_each(|(_, since)| look(*since + after));
+                continue;
+            }
+            let mut until = self.bot_wakes.reminders_wait.remove(&chat);
+            if until.is_none_or(|until| until <= now) {
+                let busy = self.bot_is_busy(&bot, &chat).await?;
+                until = busy.then(|| now + BUSY_FOR);
+            }
+            if let Some(until) = until {
+                look(until);
+                held.insert(chat, until);
+                continue;
+            }
+            for (item, since) in items {
+                // What is due soon comes along, so several reports do not
+                // cost the Bot one turn each.
+                if since + after / 2 <= now {
+                    store.queue_reminder(&item, now).await?;
+                    look(now + after);
+                } else {
+                    look(since + after);
+                }
+            }
+        }
+        self.bot_wakes.reminders_wait = held;
+        Ok(next)
+    }
+
+    /// Whether the chat that would get the reminder does something, or waits
+    /// for the user. One that is closed is free.
+    async fn bot_is_busy(&self, bot: &str, chat: &str) -> Result<bool> {
+        let all = self.bots().await.map_err(|error| anyhow::anyhow!("{error}"))?;
+        let Some(bot) = all.bot(bot) else {
+            return Ok(false);
+        };
+        let Some(target) = self.wake_target(&all, bot, chat).await? else {
+            return Ok(false);
+        };
+        Ok(self.management_agent.named_status(&target).is_some_and(|live| {
+            let phase = live["phase"].as_str().unwrap_or_default();
+            !matches!(phase, "" | "ready" | "stopped" | "failed") || waits_for_user(&live)
+        }))
+    }
+
+    pub(super) async fn set_report_reminder(&self, payload: &Value) -> HostResult<Value> {
+        let request: Reminder = parse(payload)?;
+        self.runtime_store
+            .set_remind_after_minutes(request.minutes)
+            .await
+            .map_err(stored)?;
+        self.notice_room(None);
+        let _ = self.inbox.send(ServerCommand::BotWakeTick);
+        Ok(json!({"saved":true}))
     }
 
     pub(super) async fn keep_own_assignment_open(
@@ -94,7 +189,9 @@ impl ServerActor {
 mod tests {
     use super::super::bot_wake_message::{compose, Update};
     use super::super::bot_worker_dispatch_tests::Fixture;
+    use super::super::bot_wake_queue_tests::{report, sent, tick, waiting, waking};
     use super::super::bot_worker_tracking_tests::{hook, working};
+    use super::super::room_delivery_tests::call;
     use super::*;
     use alera_core::runtime::BotWakeCause;
 
@@ -160,13 +257,17 @@ mod tests {
 
     #[tokio::test]
     async fn a_reminder_says_how_long_the_report_waits() {
-        let (fixture, item) = reported().await;
-        let actor = &fixture.actor;
-        let store = &actor.runtime_store;
+        let (mut fixture, item) = reported().await;
+        let store = fixture.actor.runtime_store.clone();
         store.consume_bot_assignment_wakes(&item.id).await.unwrap();
         let at = item.reported_at.unwrap();
-        assert_eq!(actor.remind_of_unaccepted_work(at).await, Some(at + REMIND_AFTER));
-        assert_eq!(actor.remind_of_unaccepted_work(at + REMIND_AFTER).await, None);
+        let after = Duration::minutes(10);
+        let actor = &mut fixture.actor;
+        assert_eq!(actor.remind_of_unaccepted_work(at).await, Some(at + after));
+        assert!(store.queued_bot_wakes().await.unwrap().is_empty());
+        actor.remind_of_unaccepted_work(at + after).await;
+        // Looking twice queues it once.
+        actor.remind_of_unaccepted_work(at + after).await;
         let wakes = store.queued_bot_wakes().await.unwrap();
         assert_eq!(wakes.len(), 1);
         assert!(wakes[0].is_current(&item));
@@ -174,56 +275,117 @@ mod tests {
         assert_eq!(detail.unwrap().as_deref(), Some("2 hours ago"));
     }
 
+    fn told(fixture: &Fixture) -> String {
+        let last = sent(fixture).pop().unwrap();
+        last["text"].as_str().unwrap().to_owned()
+    }
+
+    /// Queues, collects and sends.
+    async fn ticks(fixture: &mut Fixture, at: DateTime<Utc>) {
+        for seconds in [0, 11, 14] {
+            tick(fixture, at + Duration::seconds(seconds)).await;
+        }
+    }
+
     #[tokio::test]
-    async fn a_quiet_bot_is_told_once_and_only_within_its_limits() {
-        use super::super::bot_wake_queue_tests::{report, sent, tick, waiting, waking};
+    async fn a_free_bot_is_reminded_until_it_decides() {
         let mut fixture = waking().await;
         let start = Utc::now();
-        let at = |minutes, seconds| start + Duration::minutes(minutes) + Duration::seconds(seconds);
-        let text = |fixture: &Fixture| {
-            let last = sent(fixture).pop().unwrap();
-            last["text"].as_str().unwrap().to_owned()
-        };
+        let at = |minutes| start + Duration::minutes(minutes);
+        let free = |fixture: &Fixture| fixture.actor.management_agent.test_end_turn(&fixture.generation);
         report(&fixture, 1, "First", start).await;
-        tick(&mut fixture, at(0, 10)).await;
-        tick(&mut fixture, at(0, 12)).await;
-        assert!(!text(&fixture).contains("Also reported"));
-        fixture.actor.management_agent.test_end_turn(&fixture.generation);
+        ticks(&mut fixture, start).await;
+        free(&fixture);
+        // Other news names it, and does not start the time anew.
+        report(&fixture, 2, "Second", at(4)).await;
+        ticks(&mut fixture, at(4)).await;
+        assert!(told(&fixture).contains("not accepted yet: 1\n- Task 1 (work-1), reported 4 minutes ago"));
+        free(&fixture);
+        ticks(&mut fixture, at(9)).await;
+        assert_eq!(sent(&fixture).len(), 2);
 
-        // Other news names it, and starts the quiet time anew.
-        report(&fixture, 2, "Second", at(20, 0)).await;
-        tick(&mut fixture, at(20, 10)).await;
-        tick(&mut fixture, at(20, 12)).await;
-        assert!(text(&fixture).contains("not accepted yet: 1\n- Task 1 (work-1), reported 20 minutes ago"));
-        fixture.actor.management_agent.test_end_turn(&fixture.generation);
-        tick(&mut fixture, at(40, 0)).await;
+        // The second is due soon and comes along.
+        ticks(&mut fixture, at(10)).await;
+        assert_eq!(sent(&fixture).len(), 3);
+        let text = told(&fixture);
+        assert!(text.contains("Title: Task 1") && text.contains("Title: Task 2"), "{text}");
+        assert!(!text.contains("Also reported"), "{text}");
+        free(&fixture);
+        ticks(&mut fixture, at(15)).await;
+        assert_eq!(sent(&fixture).len(), 3);
+
+        // One is explained. The other is brought up again.
+        let store = fixture.actor.runtime_store.clone();
+        store.note_open_reason("work-2", "Waits for a release", at(16)).await.unwrap();
+        ticks(&mut fixture, at(21)).await;
+        assert_eq!(sent(&fixture).len(), 4);
+        let text = told(&fixture);
+        assert!(text.contains("Title: Task 1") && !text.contains("Title: Task 2"), "{text}");
+        free(&fixture);
+        store.note_open_reason("work-1", "Waits as well", at(22)).await.unwrap();
+        ticks(&mut fixture, at(300)).await;
+        assert_eq!(sent(&fixture).len(), 4);
         assert!(waiting(&fixture).await.is_empty());
+    }
 
+    #[tokio::test]
+    async fn a_busy_bot_is_looked_at_again_ten_minutes_later() {
+        let mut fixture = waking().await;
+        let start = Utc::now();
+        let at = |minutes| start + Duration::minutes(minutes);
+        report(&fixture, 1, "First", start).await;
+        ticks(&mut fixture, start).await;
+        // Its turn goes on.
+        for minutes in [10, 19] {
+            ticks(&mut fixture, at(minutes)).await;
+            assert!(waiting(&fixture).await.is_empty(), "{minutes}");
+        }
+        ticks(&mut fixture, at(20)).await;
+        fixture.actor.management_agent.test_end_turn(&fixture.generation);
+        // Free again, and still not before the time is over.
+        ticks(&mut fixture, at(29)).await;
+        assert_eq!(sent(&fixture).len(), 1);
+        ticks(&mut fixture, at(30)).await;
+        assert_eq!(sent(&fixture).len(), 2);
+        assert!(told(&fixture).contains("reported 30 minutes ago, not accepted yet"));
+    }
+
+    #[tokio::test]
+    async fn a_paused_bot_gets_one_reminder_afterwards() {
+        let mut fixture = waking().await;
+        let start = Utc::now();
+        let at = |minutes| start + Duration::minutes(minutes);
+        report(&fixture, 1, "First", start).await;
+        ticks(&mut fixture, start).await;
+        fixture.actor.management_agent.test_end_turn(&fixture.generation);
         let store = fixture.actor.runtime_store.clone();
         store.pause_bot_dispatch(&fixture.bot).await.unwrap();
-        tick(&mut fixture, at(51, 0)).await;
-        tick(&mut fixture, at(51, 10)).await;
-        tick(&mut fixture, at(51, 12)).await;
+        for minutes in [10, 20, 40] {
+            ticks(&mut fixture, at(minutes)).await;
+        }
+        assert_eq!(sent(&fixture).len(), 1);
+        assert_eq!(waiting(&fixture).await.len(), 1);
+        store.resume_bot_dispatch(&fixture.bot, at(41)).await.unwrap();
+        ticks(&mut fixture, at(41)).await;
         assert_eq!(sent(&fixture).len(), 2);
-        assert!(waiting(&fixture).await.iter().all(Option::is_some));
-        store.resume_bot_dispatch(&fixture.bot, at(52, 0)).await.unwrap();
-        tick(&mut fixture, at(52, 0)).await;
-        tick(&mut fixture, at(52, 3)).await;
-        assert_eq!(sent(&fixture).len(), 3);
-        let told = text(&fixture);
-        assert!(told.contains("Title: Task 1") && told.contains("Title: Task 2"), "{told}");
-        assert!(!told.contains("Also reported"), "{told}");
-        fixture.actor.management_agent.test_end_turn(&fixture.generation);
+    }
 
-        for hours in 2..6 {
-            tick(&mut fixture, at(hours * 60, 0)).await;
-            tick(&mut fixture, at(hours * 60, 10)).await;
-        }
-        assert_eq!(sent(&fixture).len(), 3);
-        assert!(waiting(&fixture).await.is_empty());
-        for id in ["work-1", "work-2"] {
-            let item = store.bot_assignment(id).await.unwrap().unwrap();
-            assert_eq!(item.state, alera_core::runtime::BotAssignmentState::Reported);
-        }
+    #[tokio::test]
+    async fn the_time_is_a_setting_of_the_group_chat() {
+        let mut fixture = waking().await;
+        let rooms = call(&mut fixture, "rooms", json!({})).await.unwrap();
+        assert_eq!(rooms["room"]["remindMinutes"], 10);
+        assert!(call(&mut fixture, "setRoomReminder", json!({"minutes":2})).await.is_err());
+        call(&mut fixture, "setRoomReminder", json!({"minutes":25})).await.unwrap();
+        let rooms = call(&mut fixture, "rooms", json!({})).await.unwrap();
+        assert_eq!(rooms["room"]["remindMinutes"], 25);
+        let start = Utc::now();
+        report(&fixture, 1, "First", start).await;
+        ticks(&mut fixture, start).await;
+        fixture.actor.management_agent.test_end_turn(&fixture.generation);
+        ticks(&mut fixture, start + Duration::minutes(24)).await;
+        assert_eq!(sent(&fixture).len(), 1);
+        ticks(&mut fixture, start + Duration::minutes(25)).await;
+        assert_eq!(sent(&fixture).len(), 2);
     }
 }

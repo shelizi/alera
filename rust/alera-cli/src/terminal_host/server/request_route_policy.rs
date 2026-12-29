@@ -420,6 +420,7 @@ pub(super) fn request_route_policy(request_type: &str) -> RequestRoutePolicy {
         | "mobile.management.setRoomLiveReplies"
         | "mobile.management.setRoomUndo"
         | "mobile.management.setBotWakesADay"
+        | "mobile.management.setRoomReminder"
         | "mobile.management.setRoomKeepWarm"
         | "mobile.management.sessions"
         | "mobile.management.sessionStatus"

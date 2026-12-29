@@ -735,6 +735,7 @@ class ManagementRoomsController extends ChangeNotifier {
   String? get settingsNews => _state?.settingsNews;
 
   int? get wakesADay => offers('wakesADay') ? _state?.wakesADay : null;
+  int? get remindMinutes => offers('reminder') ? _state?.remindMinutes : null;
   ManagementKeepWarm? get keepWarm =>
       offers('keepWarm') ? _state?.keepWarm : null;
 

@@ -2597,4 +2597,15 @@ const managementStrings = <String, List<String>>{
     '无法关闭这个问题，可能已经关闭了。',
     '質問を閉じられませんでした。すでに閉じられている可能性があります。',
   ],
+  'Remind the Lead of Reports After Minutes': [
+    '幾分鐘後提醒組長檢查回報',
+    '几分钟后提醒组长检查报告',
+    'リーダーに報告の確認を促すまでの分数',
+  ],
+  'When a report still waits for the lead to check, it is reminded, and again after the same time. A lead at work is left alone for 10 more minutes.':
+      [
+        '回報還在等組長檢查時就提醒，仍未處理會每隔同樣時間再提醒。組長正在忙時延後 10 分鐘。',
+        '报告还在等组长检查时就提醒，仍未处理会每隔同样时间再提醒。组长正在忙时延后 10 分钟。',
+        '報告がまだリーダーの確認待ちのとき知らせ、同じ間隔で繰り返します。リーダーが作業中のときは10分延ばします。',
+      ],
 };

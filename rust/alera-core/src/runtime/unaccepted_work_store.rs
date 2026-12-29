@@ -1,6 +1,6 @@
-//! Reports nobody has decided on. A Bot is reminded of each once, unless it
-//! wrote down why the work cannot be accepted yet. Both belong to one report,
-//! so the next one starts anew.
+//! Reports nobody has decided on. A Bot is reminded of each again and again,
+//! unless it wrote down why the work cannot be accepted yet. Both belong to one
+//! report, so the next one starts anew.
 use super::{
     bot_assignment_models::{BotAssignment, BotAssignmentState},
     bot_assignment_store::{assignment, find},
@@ -8,11 +8,19 @@ use super::{
     store::{format_timestamp, parse_timestamp},
     RuntimeStore,
 };
-use anyhow::{bail, Context, Result};
-use chrono::{DateTime, Duration, Utc};
+use anyhow::{bail, ensure, Context, Result};
+use chrono::{DateTime, Utc};
 use std::collections::HashMap;
 
 pub const MAX_OPEN_REASON_CHARS: usize = 500;
+pub const REMIND_AFTER_MINUTES: i64 = 10;
+const REMIND_MINUTES: std::ops::RangeInclusive<i64> = 5..=240;
+const REMIND_KEY: &str = "bots.remindAfterMinutes";
+
+/// A notice is unique by its turn, and a report can be brought up several
+/// times. The number of the reminder stands above the turn of the report.
+const TURN_BITS: u32 = 32;
+pub(super) const TURN_MASK: i64 = (1 << TURN_BITS) - 1;
 
 pub(super) const OPEN_REASON_TABLE: &str = "CREATE TABLE IF NOT EXISTS botOpenReasons (
     assignmentId TEXT PRIMARY KEY REFERENCES botAssignments(id) ON DELETE CASCADE,
@@ -69,44 +77,57 @@ impl RuntimeStore {
         Ok(rows.into_iter().collect())
     }
 
-    /// Queues one reminder for each report that waited for `idle` while its
-    /// Bot heard nothing else. Returns when to look again.
-    pub async fn remind_of_unaccepted_work(
-        &self,
-        idle: Duration,
-        now: DateTime<Utc>,
-    ) -> Result<Option<DateTime<Utc>>> {
-        let mut next: Option<DateTime<Utc>> = None;
-        let mut heard: HashMap<String, (i64, Option<String>)> = HashMap::new();
+    /// Minutes until a Bot is reminded of a report, and then again.
+    pub async fn remind_after_minutes(&self) -> Result<i64> {
+        let saved = self.get_metadata(REMIND_KEY).await?;
+        let saved = saved.and_then(|minutes| minutes.parse().ok());
+        Ok(saved.filter(|minutes| REMIND_MINUTES.contains(minutes)).unwrap_or(REMIND_AFTER_MINUTES))
+    }
+
+    pub async fn set_remind_after_minutes(&self, minutes: i64) -> Result<()> {
+        ensure!(REMIND_MINUTES.contains(&minutes), "Choose from 5 to 240 minutes.");
+        sqlx::query("INSERT INTO runtimeMetadata(key,value,updatedAt) VALUES(?,?,strftime('%Y-%m-%dT%H:%M:%fZ','now')) ON CONFLICT(key) DO UPDATE SET value=excluded.value,updatedAt=excluded.updatedAt")
+            .bind(REMIND_KEY)
+            .bind(minutes.to_string())
+            .execute(self.pool())
+            .await?;
+        Ok(())
+    }
+
+    /// Reports nobody has decided on, each with the time from which its Bot
+    /// was left alone with it: the report itself, or the last reminder. None
+    /// while a notice about it is still on its way.
+    pub async fn waiting_reports(&self) -> Result<Vec<(BotAssignment, Option<DateTime<Utc>>)>> {
+        let mut waiting = Vec::new();
         for item in self.unaccepted_bot_work(None).await? {
-            let known: i64 = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM botWakes WHERE assignmentId=? AND cause='unaccepted' AND turnSequence=?)")
+            let (queued, last): (i64, Option<String>) = sqlx::query_as("SELECT COALESCE(SUM(state IN ('queued','sending')),0),MAX(CASE WHEN cause='unaccepted' THEN COALESCE(sentAt,createdAt) END) FROM botWakes WHERE assignmentId=? AND cause IN ('reported','unaccepted') AND (turnSequence & ?)=?")
                 .bind(&item.id)
+                .bind(TURN_MASK)
                 .bind(item.turn_sequence)
                 .fetch_one(self.pool())
                 .await?;
-            if known != 0 {
-                continue;
-            }
-            if !heard.contains_key(&item.bot_id) {
-                let row = sqlx::query_as("SELECT COALESCE(SUM(state IN ('queued','sending')),0),MAX(sentAt) FROM botWakes WHERE botId=?")
-                    .bind(&item.bot_id)
-                    .fetch_one(self.pool())
-                    .await?;
-                heard.insert(item.bot_id.clone(), row);
-            }
-            let (open, last) = &heard[&item.bot_id];
             let last = last.as_deref().map(parse_timestamp);
             let since = item.reported_at.unwrap_or(item.updated_at).max(last.unwrap_or_default());
-            // What waits already names this work at its end.
-            let due = if *open > 0 { now + idle } else { since + idle };
-            if due > now {
-                next = Some(next.map_or(due, |known| known.min(due)));
-                continue;
-            }
-            let mut connection = self.pool().acquire().await?;
-            enqueue(&mut connection, &item, BotWakeCause::Unaccepted, now).await?;
+            waiting.push((item, (queued == 0).then_some(since)));
         }
-        Ok(next)
+        Ok(waiting)
+    }
+
+    pub async fn queue_reminder(&self, item: &BotAssignment, now: DateTime<Utc>) -> Result<()> {
+        let mut tx = self.pool().begin_with("BEGIN IMMEDIATE").await?;
+        let before: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM botWakes WHERE assignmentId=? AND cause='unaccepted' AND (turnSequence & ?)=?")
+            .bind(&item.id)
+            .bind(TURN_MASK)
+            .bind(item.turn_sequence)
+            .fetch_one(&mut *tx)
+            .await?;
+        let numbered = BotAssignment {
+            turn_sequence: (before << TURN_BITS) | item.turn_sequence,
+            ..item.clone()
+        };
+        enqueue(&mut tx, &numbered, BotWakeCause::Unaccepted, now).await?;
+        tx.commit().await?;
+        Ok(())
     }
 }
 
@@ -116,7 +137,14 @@ mod tests {
     use super::*;
     use BotAssignmentState as State;
 
-    const IDLE: Duration = Duration::minutes(30);
+    use chrono::Duration;
+
+    const IDLE: Duration = Duration::minutes(10);
+
+    async fn since(store: &RuntimeStore) -> Vec<Option<DateTime<Utc>>> {
+        let waiting = store.waiting_reports().await.unwrap();
+        waiting.into_iter().map(|(_, since)| since).collect()
+    }
 
     async fn told(store: &RuntimeStore, now: DateTime<Utc>) {
         let wakes = store.queued_bot_wakes().await.unwrap();
@@ -133,28 +161,45 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn each_report_is_brought_up_once_when_nothing_else_is_news() {
+    async fn a_report_is_brought_up_again_from_its_last_reminder() {
         let (_dir, store) = store().await;
         let one = reach(&store, 1, 1, &[State::Running, State::Reported]).await;
         let two = reach(&store, 1, 2, &[State::Running, State::Reported]).await;
         reach(&store, 1, 3, &[State::Running, State::Reported, State::Accepted]).await;
         let at = one.reported_at.unwrap().max(two.reported_at.unwrap());
         // Their first notice still waits.
-        store.remind_of_unaccepted_work(IDLE, at + IDLE).await.unwrap();
-        assert!(reminded(&store).await.is_empty());
+        assert_eq!(since(&store).await, [None, None]);
+        // It does not start the time anew, and neither does other news.
         told(&store, at + IDLE).await;
-        let due = store.remind_of_unaccepted_work(IDLE, at + IDLE).await.unwrap();
-        assert_eq!(due, Some(at + IDLE + IDLE));
-        assert!(reminded(&store).await.is_empty());
+        assert_eq!(since(&store).await, [one.reported_at, two.reported_at]);
 
-        assert_eq!(store.remind_of_unaccepted_work(IDLE, due.unwrap()).await.unwrap(), None);
-        assert_eq!(reminded(&store).await, [one.id.clone(), two.id.clone()]);
-        told(&store, due.unwrap()).await;
-        let later = due.unwrap() + Duration::days(3);
-        assert_eq!(store.remind_of_unaccepted_work(IDLE, later).await.unwrap(), None);
-        assert!(reminded(&store).await.is_empty());
+        for round in 1..4 {
+            let now = at + IDLE * round;
+            store.queue_reminder(&one, now).await.unwrap();
+            assert_eq!(reminded(&store).await, [one.id.clone()]);
+            assert_eq!(since(&store).await, [None, two.reported_at]);
+            let wakes = store.queued_bot_wakes().await.unwrap();
+            assert!(wakes[0].is_current(&one));
+            let later = BotAssignment { turn_sequence: one.turn_sequence + 1, ..one.clone() };
+            assert!(!wakes[0].is_current(&later));
+            told(&store, now).await;
+            assert_eq!(since(&store).await, [Some(now), two.reported_at]);
+        }
+        // Each one counts for the day.
+        assert_eq!(store.bot_wake_batches_since(&id(1), at).await.unwrap(), 4);
         assert_eq!(store.unaccepted_bot_work(Some(&id(1))).await.unwrap().len(), 2);
         assert!(store.unaccepted_bot_work(Some(&id(2))).await.unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn the_time_can_be_chosen() {
+        let (_dir, store) = store().await;
+        assert_eq!(store.remind_after_minutes().await.unwrap(), 10);
+        store.set_remind_after_minutes(45).await.unwrap();
+        for wrong in [4, 241] {
+            assert!(store.set_remind_after_minutes(wrong).await.is_err());
+        }
+        assert_eq!(store.remind_after_minutes().await.unwrap(), 45);
     }
 
     #[tokio::test]
@@ -174,14 +219,12 @@ mod tests {
         assert!(store.queued_bot_wakes().await.unwrap().is_empty());
         assert_eq!(store.open_reasons(&id(1)).await.unwrap()[&item.id], reason);
         let later = start() + Duration::days(1);
-        assert_eq!(store.remind_of_unaccepted_work(IDLE, later).await.unwrap(), None);
-        assert!(reminded(&store).await.is_empty());
+        assert!(since(&store).await.is_empty());
 
         store.advance_bot_assignment(&item.id, Event::Resumed, later).await.unwrap();
         report(later).await.unwrap();
         assert!(store.open_reasons(&id(1)).await.unwrap().is_empty());
         told(&store, later).await;
-        store.remind_of_unaccepted_work(IDLE, later + IDLE).await.unwrap();
-        assert_eq!(reminded(&store).await, [item.id.clone()]);
+        assert_eq!(since(&store).await, [Some(later)]);
     }
 }

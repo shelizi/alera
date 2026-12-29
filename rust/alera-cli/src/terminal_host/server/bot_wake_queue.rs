@@ -40,6 +40,8 @@ pub(super) struct BotWakeQueue {
     /// Chats that could not be opened.
     retry: HashMap<String, DateTime<Utc>>,
     sendable: bool,
+    /// Chats that were busy when a reminder was due, and when to look again.
+    pub(super) reminders_wait: HashMap<String, DateTime<Utc>>,
     pub(super) hooks_looked_at: Option<DateTime<Utc>>,
     timer: Option<tokio::task::JoinHandle<()>>,
 }
@@ -223,7 +225,7 @@ impl ServerActor {
     }
 
     /// The chat that gave the work out, or else the Bot's Home Chat.
-    async fn wake_target(
+    pub(super) async fn wake_target(
         &self,
         all: &ManagementBots,
         bot: &ManagementBot,

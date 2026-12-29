@@ -49,6 +49,8 @@ pub struct RoomState {
     pub undo_seconds: u64,
     /// How often a Bot may be told about its Agents in one day.
     pub wakes_a_day: Option<u64>,
+    /// When the lead is reminded of a report it has not checked.
+    pub remind_minutes: Option<u64>,
     /// The computer that uploaded lead settings which were not reviewed here.
     pub settings_news: Option<String>,
     pub keep_warm: Option<KeepWarm>,
@@ -91,6 +93,7 @@ impl RoomState {
             shows_live: room["liveReplies"].as_bool(),
             undo_seconds: room["undoSeconds"].as_u64().unwrap_or(0),
             wakes_a_day: room["wakesADay"].as_u64(),
+            remind_minutes: room["remindMinutes"].as_u64(),
             settings_news: known(&room["settingsNews"], "deviceName"),
             keep_warm: KeepWarm::read(&room["keepWarm"]),
             live: room["live"]
