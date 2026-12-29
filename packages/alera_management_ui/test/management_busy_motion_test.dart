@@ -31,7 +31,7 @@ void main() {
     await tester.pumpWidget(_busy());
     final before = at();
     expect(tester.binding.hasScheduledFrame, isFalse);
-    await tester.pump(const Duration(milliseconds: 59));
+    await tester.pump(const Duration(milliseconds: 119));
     expect(at(), before);
     await tester.pump(const Duration(milliseconds: 1));
     expect(at(), isNot(before));
