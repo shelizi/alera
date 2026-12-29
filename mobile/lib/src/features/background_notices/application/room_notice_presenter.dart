@@ -74,6 +74,7 @@ class RoomNoticePresenter {
             ? hiddenRoomNoticeText(locale())
             : roomNoticeText(locale(), notice),
         intent: _intent(runtimeId, notice),
+        at: notice.createdAt,
         quiet: quiet,
       );
 
@@ -94,6 +95,7 @@ class RoomNoticePresenter {
       }),
       body: roomNoticeCounts(locale(), notices),
       intent: _intent(runtimeId, first),
+      at: notices.last.createdAt,
       quiet: quiet,
     );
   }

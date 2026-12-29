@@ -23,6 +23,7 @@ class const RoomNotice({
   required final String text,
   final String? title,
   final String? projectName,
+  final DateTime? createdAt,
 
   /// It was read elsewhere, or nobody waits for the answer any more.
   final bool settled = false,
@@ -48,6 +49,7 @@ class const RoomNotice({
         text: text,
         title: value['title'] as String?,
         projectName: value['projectName'] as String?,
+        createdAt: DateTime.tryParse('${value['createdAt']}'),
         settled: value['settled'] == true,
       );
     }

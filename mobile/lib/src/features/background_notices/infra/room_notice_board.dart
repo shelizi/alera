@@ -10,6 +10,9 @@ class const RoomNotification({
   required final String body,
   required final PushNavigationIntent intent,
 
+  /// When it happened, which may be long before it is shown.
+  final DateTime? at,
+
   /// Shown again with other words. The phone stays silent.
   final bool quiet = false,
 });
@@ -76,6 +79,7 @@ class LocalRoomNoticeBoard implements RoomNoticeBoard {
         priority: .high,
         category: .message,
         visibility: .private,
+        when: notification.at?.millisecondsSinceEpoch,
         onlyAlertOnce: notification.quiet,
         styleInformation: BigTextStyleInformation(notification.body),
       ),
