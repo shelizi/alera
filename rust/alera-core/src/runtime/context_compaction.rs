@@ -1,6 +1,7 @@
-//! Pure response-slimming helpers for Alera MCP tools. Every omission is
-//! marked with counts and lookup hints, and compaction errors fall back to the
-//! original payload without dropping information.
+//! Pure response-slimming helpers for Alera MCP tools. Compaction applies
+//! only when the resulting JSON is strictly shorter than the original payload;
+//! otherwise the original is returned unchanged with no omission metadata.
+//! Compaction errors fall back to the original payload without dropping data.
 use super::bot_assignment_models::{BotAssignment, BotAssignmentState};
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
@@ -32,6 +33,18 @@ pub fn preview_text(text: &str, max_chars: usize) -> TextPreview {
         original_chars,
         omitted_chars: original_chars - max_chars,
         truncated: true,
+    }
+}
+
+fn serialized_len(value: &Value) -> usize {
+    serde_json::to_string(value).map_or(usize::MAX, |s| s.len())
+}
+
+fn pick_shorter(original: &Value, candidate: Value) -> Value {
+    if serialized_len(&candidate) < serialized_len(original) {
+        candidate
+    } else {
+        original.clone()
     }
 }
 
@@ -135,21 +148,16 @@ pub fn assignment_omission_note(
             .map(|(state, count)| format!("{count} {state}"))
             .collect::<Vec<_>>()
             .join(", ");
-        parts.push(format!(
-            "omitted {omitted_ended_count} ended ({breakdown}); pass includeCompleted=true to see all"
-        ));
+        parts.push(format!("omitted {omitted_ended_count} ({breakdown}); includeCompleted=true"));
     }
     if truncated_by_limit > 0 {
-        parts.push(format!(
-            "{truncated_by_limit} more open assignments not shown (limit reached)"
-        ));
+        parts.push(format!("{truncated_by_limit} more open omitted"));
     }
-    parts.push("use alera.get_assignment with assignmentId for full details".to_owned());
     Some(parts.join("; "))
 }
 
-/// Removes `action.text` from MCP receipts while keeping enough metadata to
-/// retrieve the full text through `alera.get_action_status`.
+/// Removes `action.text` from MCP receipts only when doing so strictly shrinks
+/// the serialized JSON payload.
 pub fn omit_action_text(receipt: &Value) -> Result<Value, &'static str> {
     let mut out = receipt.as_object().cloned().ok_or("Expected receipt object")?;
     let Some(action) = out.get_mut("action").and_then(Value::as_object_mut) else {
@@ -161,19 +169,12 @@ pub fn omit_action_text(receipt: &Value) -> Result<Value, &'static str> {
         action.insert("textOmitted".into(), json!(true));
         action.insert("textChars".into(), json!(text_chars));
         action.insert("readWith".into(), json!("alera.get_action_status"));
-        if !out.contains_key("note") {
-            out.insert(
-                "note".into(),
-                json!("Original action text omitted from receipt. Pass includeText=true to alera.get_action_status with actionId to read it."),
-            );
-        }
+        return Ok(pick_shorter(receipt, Value::Object(out)));
     }
     Ok(Value::Object(out))
 }
 
-/// Slims a sent-message JSON entry. Receipt callers pass `omit_text = true` to
-/// drop the original body entirely; list callers get a short preview by
-/// default or the caller-provided text when `include_text = true`.
+/// Slims a sent-message JSON entry only when strictly shorter than `original`.
 pub fn slim_sent_message_json(
     original: &Value,
     include_text: bool,
@@ -191,24 +192,24 @@ pub fn slim_sent_message_json(
         out.insert("textOmitted".into(), json!(true));
         out.insert("textChars".into(), json!(text_chars));
         out.insert("readWith".into(), json!("alera.read_room_message"));
-        return Ok(Value::Object(out));
+        return Ok(pick_shorter(original, Value::Object(out)));
     }
     if include_text {
-        out.insert("textChars".into(), json!(text_chars));
-        return Ok(Value::Object(out));
+        return Ok(original.clone());
     }
     let preview = preview_text(&text, DEFAULT_MESSAGE_PREVIEW_CHARS);
-    out.insert("text".into(), json!(preview.text));
-    if preview.truncated {
-        out.insert("textTruncated".into(), json!(true));
-        out.insert("textChars".into(), json!(preview.original_chars));
-        out.insert("omittedChars".into(), json!(preview.omitted_chars));
-        out.insert("readWith".into(), json!("alera.read_room_message"));
+    if !preview.truncated {
+        return Ok(original.clone());
     }
-    Ok(Value::Object(out))
+    out.insert("text".into(), json!(preview.text));
+    out.insert("textTruncated".into(), json!(true));
+    out.insert("textChars".into(), json!(preview.original_chars));
+    out.insert("omittedChars".into(), json!(preview.omitted_chars));
+    out.insert("readWith".into(), json!("alera.read_room_message"));
+    Ok(pick_shorter(original, Value::Object(out)))
 }
 
-/// Slims one requirement JSON entry unless full text is requested.
+/// Slims one requirement JSON entry only when strictly shorter than `original`.
 pub fn slim_requirement_json(original: &Value, include_full: bool) -> Result<Value, &'static str> {
     let mut out = original
         .as_object()
@@ -223,19 +224,20 @@ pub fn slim_requirement_json(original: &Value, include_full: bool) -> Result<Val
         .ok_or("Missing requirement text")?
         .to_owned();
     let preview = preview_text(&text, DEFAULT_REQUIREMENT_PREVIEW_CHARS);
-    if preview.truncated {
-        out.insert("text".into(), json!(preview.text));
-        out.insert("textTruncated".into(), json!(true));
-        out.insert("textChars".into(), json!(preview.original_chars));
-        out.insert("omittedChars".into(), json!(preview.omitted_chars));
-        let lookup = if out.get("messageId").is_some_and(|v| !v.is_null()) {
-            "alera.read_room_message"
-        } else {
-            "task"
-        };
-        out.insert("readWith".into(), json!(lookup));
+    if !preview.truncated {
+        return Ok(original.clone());
     }
-    Ok(Value::Object(out))
+    out.insert("text".into(), json!(preview.text));
+    out.insert("textTruncated".into(), json!(true));
+    out.insert("textChars".into(), json!(preview.original_chars));
+    out.insert("omittedChars".into(), json!(preview.omitted_chars));
+    let lookup = if out.get("messageId").is_some_and(|v| !v.is_null()) {
+        "alera.read_room_message"
+    } else {
+        "task"
+    };
+    out.insert("readWith".into(), json!(lookup));
+    Ok(pick_shorter(original, Value::Object(out)))
 }
 
 #[cfg(test)]
@@ -330,40 +332,63 @@ mod tests {
     }
 
     #[test]
-    fn omits_action_and_sent_message_text_with_lookup_hints() {
-        let receipt = json!({"actionId":"a1","status":"pendingApproval","action":{"kind":"agentMessage","text":"長訊息測試內容"}});
-        let slim = omit_action_text(&receipt).unwrap();
+    fn keeps_short_text_unchanged_and_omits_long_text() {
+        let short_receipt = json!({"actionId":"a0","status":"applied","action":{"kind":"agentMessage","text":"Fix CI"}});
+        let kept = omit_action_text(&short_receipt).unwrap();
+        assert_eq!(kept, short_receipt);
+
+        let long_text = "Detailed instruction about updating the Host module. ".repeat(4);
+        let long_receipt = json!({"actionId":"a1","status":"pendingApproval","action":{"kind":"agentMessage","text":long_text}});
+        let slim = omit_action_text(&long_receipt).unwrap();
         assert!(slim["action"].get("text").is_none());
         assert_eq!(slim["action"]["textOmitted"], true);
-        assert_eq!(slim["action"]["textChars"], 7);
+        assert_eq!(slim["action"]["textChars"], long_text.chars().count());
         assert_eq!(slim["action"]["readWith"], "alera.get_action_status");
+        assert!(serialized_len(&slim) < serialized_len(&long_receipt));
 
-        let long_msg = json!({"messageId":"m1","text":"x".repeat(200)});
+        let short_msg = json!({"messageId":"m0","text":"one"});
+        assert_eq!(slim_sent_message_json(&short_msg, false, true).unwrap(), short_msg);
+        assert_eq!(slim_sent_message_json(&short_msg, false, false).unwrap(), short_msg);
+
+        let slightly_long_msg = json!({"messageId":"m2","text":"a".repeat(95)});
+        assert_eq!(
+            slim_sent_message_json(&slightly_long_msg, false, false).unwrap(),
+            slightly_long_msg,
+            "preview metadata would make a 95-char message longer"
+        );
+
+        let long_msg = json!({"messageId":"m1","text":"x".repeat(220)});
         let preview = slim_sent_message_json(&long_msg, false, false).unwrap();
         assert_eq!(preview["text"].as_str().unwrap().len(), 80);
         assert_eq!(preview["textTruncated"], true);
-        assert_eq!(preview["omittedChars"], 120);
+        assert_eq!(preview["omittedChars"], 140);
         assert_eq!(preview["readWith"], "alera.read_room_message");
+        assert!(serialized_len(&preview) < serialized_len(&long_msg));
 
         let omitted = slim_sent_message_json(&long_msg, false, true).unwrap();
         assert!(omitted.get("text").is_none());
         assert_eq!(omitted["textOmitted"], true);
-        assert_eq!(omitted["textChars"], 200);
+        assert_eq!(omitted["textChars"], 220);
+        assert!(serialized_len(&omitted) < serialized_len(&long_msg));
     }
 
     #[test]
-    fn requirement_preview_marks_lookup_source() {
-        let req = json!({"requirementId":"r1","messageId":"m1","text":"a".repeat(150)});
+    fn requirement_preview_applies_only_when_shorter() {
+        let borderline = json!({"requirementId":"r0","messageId":"m1","text":"a".repeat(140)});
+        assert_eq!(slim_requirement_json(&borderline, false).unwrap(), borderline);
+
+        let req = json!({"requirementId":"r1","messageId":"m1","text":"a".repeat(260)});
         let slim = slim_requirement_json(&req, false).unwrap();
         assert_eq!(slim["textTruncated"], true);
-        assert_eq!(slim["omittedChars"], 30);
+        assert_eq!(slim["omittedChars"], 140);
         assert_eq!(slim["readWith"], "alera.read_room_message");
+        assert!(serialized_len(&slim) < serialized_len(&req));
 
-        let task_req = json!({"requirementId":"r0","messageId":null,"text":"a".repeat(150)});
+        let task_req = json!({"requirementId":"r0","messageId":null,"text":"a".repeat(260)});
         let slim_task = slim_requirement_json(&task_req, false).unwrap();
         assert_eq!(slim_task["readWith"], "task");
 
         let full = slim_requirement_json(&req, true).unwrap();
-        assert_eq!(full["text"].as_str().unwrap().len(), 150);
+        assert_eq!(full["text"].as_str().unwrap().len(), 260);
     }
 }

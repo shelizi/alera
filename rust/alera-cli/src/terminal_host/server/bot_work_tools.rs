@@ -75,7 +75,7 @@ impl ServerActor {
                     .collect();
                 let mut result = json!({"kind":"sentMessages","items":items,"completionConfirmed":false});
                 if items.iter().any(|item| item["textTruncated"] == true) {
-                    result["note"] = json!("Long messages are previewed; pass includeText=true or use alera.read_room_message with messageId/link for full text.");
+                    result["note"] = json!("Previewed; includeText=true or alera.read_room_message.");
                 }
                 Ok(result)
             }
@@ -106,7 +106,9 @@ impl ServerActor {
                 if !changed {
                     result["reason"] = json!("One of these messages is not queued for this worker any more, so nothing changed.");
                 }
-                result["note"] = json!("Message text omitted from receipt; use alera.read_room_message with messageId/link if needed.");
+                if waiting.iter().any(|item| item["textOmitted"] == true) {
+                    result["note"] = json!("Text omitted; use alera.read_room_message.");
+                }
                 Ok(result)
             }
             WorkRequest::SetRequirement {

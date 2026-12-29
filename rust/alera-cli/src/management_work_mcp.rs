@@ -102,7 +102,7 @@ pub(crate) fn catalog() -> Vec<Value> {
             "annotations":{"readOnlyHint":read_only,"destructiveHint":false}})
     };
     vec![
-        tool("alera.list_sent_messages","List what this Bot sent to its workers with alera.message_worker. First comes what still waits, in the order it will leave, then the rest, newest first. Text defaults to an 80-character preview; pass includeText=true for up to 500 characters or use alera.read_room_message for the full text. deliveryStatus is queued, sending, delivered, answered, failed, cancelled or uncertain, and reason says why it waits or failed. An uncertain message may have arrived, so never send it again without looking. Delivered does not mean done.",
+        tool("alera.list_sent_messages","List messages sent with alera.message_worker (queued first, then newest). Long text is previewed unless includeText=true. deliveryStatus: queued, sending, delivered, answered, failed, cancelled or uncertain. Uncertain may have arrived; delivered is not done.",
             json!({"assignmentId":id(),"limit":{"type":"integer","minimum":1,"maximum":100,"default":50},"includeText":{"type":"boolean","default":false}}),&[],true),
         tool("alera.cancel_sent_message","Take back a message of alera.message_worker that is still queued. One that left already stays, and the answer says so.",
             json!({"messageId":id()}),&["messageId"],false),

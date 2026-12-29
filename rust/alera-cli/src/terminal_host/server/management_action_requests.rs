@@ -1550,10 +1550,15 @@ mod tests {
         let proposal = actor.handle_management_mcp_request(2, "managementMcp.call", &propose("Fix CI")).await.unwrap();
         assert_eq!(proposal["status"], "pendingApproval");
         assert_eq!(proposal["action"]["kind"], "startWorker");
-        assert!(proposal["action"]["text"].is_null());
-        assert_eq!(proposal["action"]["textOmitted"], true);
-        assert_eq!(proposal["action"]["textChars"], 6);
+        assert_eq!(proposal["action"]["text"], "Fix CI");
         assert_eq!(proposal["action"]["target"]["profileName"], "Worker");
+        let long_task = "Fix CI and verify the full Host behavior carefully. ".repeat(4);
+        let long_proposal = actor
+            .handle_management_mcp_request(2, "managementMcp.call", &propose(&long_task))
+            .await
+            .unwrap();
+        assert!(long_proposal["action"]["text"].is_null());
+        assert_eq!(long_proposal["action"]["textOmitted"], true);
         let full_status = actor
             .handle_management_mcp_request(
                 2,
@@ -1562,12 +1567,12 @@ mod tests {
                     &generation,
                     &token,
                     "alera.get_action_status",
-                    json!({"actionId":proposal["actionId"],"includeText":true}),
+                    json!({"actionId":long_proposal["actionId"],"includeText":true}),
                 ),
             )
             .await
             .unwrap();
-        assert_eq!(full_status["action"]["text"], "Fix CI");
+        assert_eq!(full_status["action"]["text"], long_task);
         assert!(actor.sessions.is_empty());
         assert!(actor.handle_management_action_decision(2, &decide(&proposal)).await.is_err());
         let receipt = actor.handle_management_action_decision(1, &decide(&proposal)).await.unwrap();

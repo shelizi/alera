@@ -67,9 +67,9 @@ async fn a_bot_sees_moves_and_takes_back_what_still_waits() {
         .map(|entry| entry["messageId"].as_str().unwrap())
         .collect();
     assert_eq!(queued_ids, [three.as_str(), two.as_str(), one.as_str()]);
-    assert!(moved["queued"][0].get("text").is_none());
-    assert_eq!(moved["queued"][0]["textOmitted"], true);
-    assert_eq!(moved["queued"][0]["readWith"], "alera.read_room_message");
+    // Short texts stay intact when omission metadata would be longer.
+    assert_eq!(moved["queued"][0]["text"], "three");
+    assert!(moved["queued"][0].get("textOmitted").is_none());
 
     let gone = tool(
         &mut fixture,
@@ -82,9 +82,8 @@ async fn a_bot_sees_moves_and_takes_back_what_still_waits() {
         (&gone["cancelled"], &gone["deliveryStatus"]),
         (&json!(true), &json!("cancelled"))
     );
-    assert!(gone.get("text").is_none());
-    assert_eq!(gone["textOmitted"], true);
-    assert_eq!(gone["textChars"], 3);
+    assert_eq!(gone["text"], "two");
+    assert!(gone.get("textOmitted").is_none());
     let store = fixture.actor.runtime_store.clone();
     store
         .move_room_message(
@@ -123,8 +122,8 @@ async fn a_bot_sees_moves_and_takes_back_what_still_waits() {
         (&status["deliveryStatus"], &status["reason"]),
         (&json!("failed"), &json!("It closed."))
     );
-    assert!(status.get("text").is_none());
-    assert_eq!(status["textOmitted"], true);
+    assert_eq!(status["text"], "three");
+    assert!(status.get("textOmitted").is_none());
     assert_eq!(status["completionConfirmed"], false);
 
     // Nothing of another Bot is shown or changed.
@@ -192,6 +191,17 @@ async fn an_assignment_shows_each_requirement_and_who_checked_it() {
     assert_eq!(long_entry["textTruncated"], true);
     assert_eq!(long_entry["readWith"], "alera.read_room_message");
     assert_eq!(long_entry["text"].as_str().unwrap().chars().count(), 80);
+
+    let cancelled_long = tool(
+        &mut fixture,
+        "alera.cancel_sent_message",
+        json!({"messageId":long_id}),
+    )
+    .await
+    .unwrap();
+    assert!(cancelled_long.get("text").is_none());
+    assert_eq!(cancelled_long["textOmitted"], true);
+    assert_eq!(cancelled_long["textChars"], long_req.chars().count());
 
     let full_list = tool(
         &mut fixture,
