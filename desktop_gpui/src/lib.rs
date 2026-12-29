@@ -32,6 +32,7 @@ pub mod editor_occurrences;
 pub mod editor_search;
 pub mod editor_session;
 pub mod editor_syntax_theme;
+pub mod dropped_files;
 pub mod editor_tabs;
 pub mod editor_text_runs;
 pub mod explorer_drag;

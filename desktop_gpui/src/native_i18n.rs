@@ -976,6 +976,12 @@ mod tests {
             "Tree limited to 4,000 visible items",
             "Move {count} Explorer items",
             "No tab selected",
+            "Outside the project",
+            "Drop to open the files",
+            "Folders cannot be opened as tabs. Drop them on the Explorer to copy them into the project.",
+            "{name} was not found.",
+            "{name} could not be opened.",
+            "At most {count} files open at once. The rest were not opened.",
         ];
         for source in labels {
             assert_eq!(tr(UiLocale::English, source), source);

@@ -9,7 +9,11 @@ use std::rc::Rc;
 pub(super) struct OpenFileRefresh {
     pub(super) pending: bool,
     loading: bool,
+    outside_checked: Option<Instant>,
 }
+
+/// The project watcher does not see files outside the project.
+const OUTSIDE_FILE_CHECK: Duration = Duration::from_secs(2);
 
 impl Workbench {
     pub(super) fn language_navigation_check(&self, cx: &mut Context<Self>) -> Rc<dyn Fn(&Path, &App) -> bool> {
@@ -24,17 +28,22 @@ impl Workbench {
     /// Show the newest text of open files that have no unsaved edits, as
     /// Classic does when an agent or another program rewrites them.
     pub(super) fn refresh_open_files(&mut self, cx: &mut Context<Self>) {
-        if !self.open_file_refresh.pending || self.open_file_refresh.loading {
+        let outside_due = self.open_file_refresh.outside_checked.is_none_or(|at| at.elapsed() >= OUTSIDE_FILE_CHECK);
+        if !(self.open_file_refresh.pending || outside_due) || self.open_file_refresh.loading {
             return;
         }
-        self.open_file_refresh.pending = false;
+        let project_changed = std::mem::take(&mut self.open_file_refresh.pending);
+        self.open_file_refresh.outside_checked = Some(Instant::now());
         let files = self.all_editor_owners()
             .flat_map(|owner| {
                 let id = owner.entity_id();
-                owner.read(cx).clean_file_tabs().into_iter().map(move |file| (id, file))
+                owner.read(cx).clean_file_tabs().into_iter()
+                    .filter(|(_, path, _)| project_changed || !path.starts_with(self.model.root()))
+                    .map(move |file| (id, file))
+                    .collect::<Vec<_>>()
             })
             .collect::<Vec<_>>();
-        let previews = self.model.text_previews();
+        let previews = if project_changed { self.model.text_previews() } else { Vec::new() };
         if files.is_empty() && previews.is_empty() {
             return;
         }

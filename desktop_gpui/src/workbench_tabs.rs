@@ -75,6 +75,8 @@ pub struct WorkbenchTab {
     pub running: bool,
     pub agent_state: Option<AgentActivityState>,
     pub interrupted: bool,
+    /// Set for an open file outside the project.
+    pub outside_path: Option<std::path::PathBuf>,
 }
 
 impl WorkbenchTab {
@@ -406,6 +408,7 @@ mod tests {
         dock.open(handle);
         (
             WorkbenchTab {
+                outside_path: None,
                 identity: WorkbenchTabIdentity::Host(dock.context_target_at(0).unwrap()),
                 kind: if agent {
                     WorkbenchTabKind::Agent
@@ -424,6 +427,7 @@ mod tests {
 
     fn editor(epoch: u64, instance: u64) -> WorkbenchTab {
         WorkbenchTab {
+            outside_path: None,
             identity: WorkbenchTabIdentity::Editor {
                 editor_epoch: epoch,
                 instance,
@@ -440,6 +444,7 @@ mod tests {
     #[test]
     fn git_history_is_one_view_only_tab_and_pin_does_not_survive_close() {
         let graph = WorkbenchTab {
+            outside_path: None,
             identity: WorkbenchTabIdentity::GitHistory,
             kind: WorkbenchTabKind::GitHistory,
             title: "Git Graph".into(),
@@ -867,6 +872,7 @@ mod tests {
         let first = editor(3, 11);
         let second = editor(3, 12);
         let graph = WorkbenchTab {
+            outside_path: None,
             identity: WorkbenchTabIdentity::GitHistory,
             kind: WorkbenchTabKind::GitHistory,
             title: "Git Graph".into(),

@@ -234,6 +234,6 @@ pub(crate) fn note_place(tab: impl IntoElement) -> gpui::Div {
     div().relative().child(tab).child(note.absolute().size_full().top_0().left_0())
 }
 
-fn chat_tab_at() -> Result<gpui::Point<gpui::Pixels>, String> {
+pub(crate) fn chat_tab_at() -> Result<gpui::Point<gpui::Pixels>, String> {
     PLACE.take().map(|place| place.center()).ok_or_else(|| "the chat tab was not drawn".into())
 }

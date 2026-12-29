@@ -61,6 +61,8 @@ mod native_workspace_unsaved_files_ui;
 mod native_workspace_switch_smoke;
 #[cfg(all(feature = "workbench-graph-smoke", debug_assertions))]
 mod native_chat_cover_smoke;
+#[cfg(all(feature = "workbench-graph-smoke", debug_assertions))]
+mod native_dropped_files_smoke;
 mod native_chat_file_ui;
 mod native_detached_editor_ui;
 mod native_room_agents_ui;
@@ -124,6 +126,7 @@ mod native_tray;
 mod native_ui_language;
 #[cfg(windows)]
 mod native_document_preview_ui;
+mod native_dropped_files_ui;
 mod native_text_references;
 mod native_quick_open_ui;
 mod native_tab_file_actions;
@@ -284,6 +287,7 @@ use alera_gpui_desktop::vt_screen::StyledRow;
 use alera_gpui_desktop::workbench_layout_store::{
     scratch_layout_key, SavedWorkbenchAxis, SavedWorkbenchHostTab, SavedWorkbenchLayoutV1,
     SavedWorkbenchPane, SCRATCH_EDITOR_KEY_PREFIX, WORKBENCH_LAYOUT_VERSION,
+    outside_layout_key, outside_path_from_layout_key,
 };
 use alera_gpui_desktop::workbench_panes::{
     is_open_beside_chord, plan_open_beside, primary_pinned_row_visible, OpenBesidePlan,
@@ -1783,7 +1787,7 @@ impl Workbench {
     }
 
     fn open_default_workspace_file(&mut self, path: &Path, cx: &mut Context<Self>) {
-        let root = self.model.root().to_path_buf();
+        let root = alera_gpui_desktop::dropped_files::document_root(self.model.root(), path);
         let Some(relative) = path.strip_prefix(&root).ok().map(Path::to_path_buf) else {
             self.model.set_status("Select an existing file to open externally");
             cx.notify();
@@ -10044,16 +10048,18 @@ impl Workbench {
         let mut keys = Vec::new();
         for editor in self.all_editor_owners() {
                 for (instance, path) in editor.read(cx).file_backed_tab_instances() {
-                    let Ok(relative) = path.strip_prefix(self.model.root()) else {
-                        continue;
+                    let key = match path.strip_prefix(self.model.root()) {
+                        Ok(relative) => Self::valid_editor_layout_key(relative)
+                            .then(|| relative.to_string_lossy().into_owned()),
+                        Err(_) => outside_layout_key(&path),
                     };
-                    if Self::valid_editor_layout_key(relative) {
+                    if let Some(key) = key {
                         keys.push((
                             WorkbenchTabIdentity::Editor {
                                 editor_epoch: self.editor_epoch,
                                 instance,
                             },
-                            relative.to_string_lossy().into_owned(),
+                            key,
                         ));
                     }
                 }
@@ -10382,6 +10388,11 @@ impl Workbench {
             // EditorDraftStore. Their opaque layout keys are never paths
             // and must not trigger filesystem reads or duplicate buffers.
             if key.starts_with(SCRATCH_EDITOR_KEY_PREFIX) {
+                continue;
+            }
+            if let Some(outside) = outside_path_from_layout_key(key) {
+                let folder = alera_gpui_desktop::dropped_files::document_root(&root, outside);
+                restored += usize::from(self.open_restored_file(&folder, outside, cx).is_ok());
                 continue;
             }
             let relative = Path::new(key);
@@ -10760,6 +10771,11 @@ impl Workbench {
         if let Some(status) = title_status {
             tab_tooltip_title.push_str(&format!("\n{}", tr(locale, status)));
         }
+        let outside = tab.outside_path.is_some();
+        if let Some(path) = &tab.outside_path {
+            tab_tooltip_title = format!("{}\n{}", path.display(), tr(locale, "Outside the project"));
+        }
+        let outside_tooltip = tab_tooltip_title.clone();
         let for_click = identity.clone();
         let for_middle = identity.clone();
         let for_right = identity.clone();
@@ -10822,6 +10838,11 @@ impl Workbench {
                                 gpui_kit::component::tooltip::Tooltip::new(tooltip.clone()).build(window, cx)
                             }).child("MCP"))
                     })
+                    .when(outside, |entry| entry.child(div().id(("mixed-tab-outside", index)).flex_shrink_0()
+                        .tooltip(move |window, cx| {
+                            gpui_kit::component::tooltip::Tooltip::new(outside_tooltip.clone()).build(window, cx)
+                        })
+                        .child(icon(UiIcon::External, 12.0, MUTED))))
                     .when(tab.dirty, |entry| entry.child(div().text_xs().child("●")))
                     .when(pinned, |entry| entry.child(icon(UiIcon::Pin, 12.0, MUTED)))
                     .when(stopped_label.is_some(), |entry| {
@@ -10899,6 +10920,7 @@ impl Workbench {
             });
             let is_agent = agent_session.is_some_and(|session| session.agent_type.is_some());
             observed.push(WorkbenchTab {
+                outside_path: None,
                 identity: identity.clone(),
                 kind: if is_agent {
                     WorkbenchTabKind::Agent
@@ -10930,6 +10952,9 @@ impl Workbench {
                 let editor = editor.read(cx);
                 let active = editor.active_tab_instance();
                 for (instance, label) in editor.tab_instances() {
+                    let outside_path = editor.file_path_for_instance(instance)
+                        .filter(|path| !path.starts_with(self.model.root()))
+                        .map(Path::to_path_buf);
                     let identity = WorkbenchTabIdentity::Editor {
                         editor_epoch: self.editor_epoch,
                         instance,
@@ -10941,6 +10966,7 @@ impl Workbench {
                         preferred = Some(identity.clone());
                     }
                     observed.push(WorkbenchTab {
+                        outside_path,
                         identity,
                         kind: WorkbenchTabKind::Editor,
                         title: label.title,
@@ -10954,6 +10980,7 @@ impl Workbench {
         }
         if self.git_history_tab_open {
             observed.push(WorkbenchTab {
+                outside_path: None,
                 identity: WorkbenchTabIdentity::GitHistory,
                 kind: WorkbenchTabKind::GitHistory,
                 title: self.git_history_options.file_path.as_deref().or(self.git_history_options.git_diff_root.as_deref())
@@ -10970,6 +10997,7 @@ impl Workbench {
         }
         for tab in self.git_compare_tabs.entries() {
             observed.push(WorkbenchTab {
+                outside_path: None,
                 identity: WorkbenchTabIdentity::GitFileCompare(tab.instance),
                 kind: WorkbenchTabKind::GitFileCompare,
                 title: tab.title(),
@@ -10981,6 +11009,7 @@ impl Workbench {
         }
         for tab in self.working_diffs.entries() {
             observed.push(WorkbenchTab {
+                outside_path: None,
                 identity: WorkbenchTabIdentity::GitWorkingDiff(tab.instance),
                 kind: WorkbenchTabKind::GitFileCompare,
                 title: tab.key.title(self.settings_menu_locale),
@@ -10991,11 +11020,12 @@ impl Workbench {
             });
         }
         for tab in &self.git_branch_range_tabs {
-            observed.push(WorkbenchTab { identity: WorkbenchTabIdentity::GitBranchCompare(tab.instance), kind: WorkbenchTabKind::GitFileCompare, title: tab.title(self.settings_menu_locale), dirty: false, running: true, agent_state: None, interrupted: false });
+            observed.push(WorkbenchTab { outside_path: None, identity: WorkbenchTabIdentity::GitBranchCompare(tab.instance), kind: WorkbenchTabKind::GitFileCompare, title: tab.title(self.settings_menu_locale), dirty: false, running: true, agent_state: None, interrupted: false });
         }
         observed.extend(self.markdown_previews.observed(cx));
         for tab in self.pinned_conflict_tabs.entries() {
             observed.push(WorkbenchTab {
+                outside_path: None,
                 identity: WorkbenchTabIdentity::GitConflictCompare(tab.instance),
                 kind: WorkbenchTabKind::GitConflictCompare,
                 title: tab.title(),
@@ -13553,6 +13583,13 @@ impl Render for Workbench {
         let split_height = mixed_has_secondary && !mixed_split_horizontal;
         let primary_width = content_width / if split_width { 2.0 } else { 1.0 };
         let show_center_git_conflict = !git_original_is_active && self.center_git_conflict_visible();
+        let primary_covers_terminal = graph_in_primary || compare_in_primary.is_some() || branch_range_in_primary.is_some() || working_diff_in_primary.is_some() || markdown_in_primary.is_some() || conflict_in_primary.is_some() || center_is_editor || show_center_git_conflict;
+        // A terminal takes the paths of dropped files itself.
+        let primary_opens_files = primary_covers_terminal || !has_terminal_preview;
+        let secondary_opens_files = graph_in_secondary || conflict_in_secondary.is_some()
+            || markdown_in_secondary.is_some() || working_diff_in_secondary.is_some()
+            || branch_range_in_secondary.is_some() || compare_in_secondary.is_some()
+            || secondary_native_editor.is_some();
         #[cfg(windows)]
         self.prepare_native_document_preview(native_document_selected && !self.global_agent_maximized && !self.bot_chat_visible()
             && !graph_in_primary && compare_in_primary.is_none() && branch_range_in_primary.is_none() && working_diff_in_primary.is_none() && markdown_in_primary.is_none()
@@ -14570,6 +14607,7 @@ impl Render for Workbench {
                             .child(
                                 div()
                                     .id("mixed-primary-pinned-tab-strip")
+                                    .map(|strip| Self::strip_takes_dropped_files(strip, PaneSlot::Primary, cx))
                                     .when(shared_pinned_row, |row| {
                                         row.h(px(TAB_STRIP_HEIGHT))
                                             .min_w_0()
@@ -14609,6 +14647,7 @@ impl Render for Workbench {
                             .child(
                                 div()
                                     .id("mixed-workbench-tab-strip")
+                                    .map(|strip| Self::strip_takes_dropped_files(strip, PaneSlot::Primary, cx))
                                     // Flutter Classic uses ONE 44px mixed content
                                     // strip. Terminal/Editor are tab kinds, not
                                     // top-level navigation modes.
@@ -14772,6 +14811,7 @@ impl Render for Workbench {
                                             .child(
                                                 div()
                                                     .id("mixed-secondary-pinned-tab-strip")
+                                                    .map(|strip| Self::strip_takes_dropped_files(strip, PaneSlot::Secondary, cx))
                                                     .when(shared_pinned_row, |row| {
                                                         row.h(px(TAB_STRIP_HEIGHT))
                                                             .min_w_0()
@@ -14811,6 +14851,7 @@ impl Render for Workbench {
                                             .child(
                                                 div()
                                                     .id("mixed-secondary-toolbar")
+                                                    .map(|strip| Self::strip_takes_dropped_files(strip, PaneSlot::Secondary, cx))
                                                     .h(px(TAB_STRIP_HEIGHT))
                                                     .pr_2()
                                                     .flex()
@@ -14955,6 +14996,7 @@ impl Render for Workbench {
                                             .child(
                                                 div()
                                                     .id("mixed-secondary-pinned-tab-strip")
+                                                    .map(|strip| Self::strip_takes_dropped_files(strip, PaneSlot::Secondary, cx))
 
                                                     .when(secondary_two_rows, |row| {
                                                         row.h(px(TAB_STRIP_HEIGHT))
@@ -14995,6 +15037,7 @@ impl Render for Workbench {
                                             .child(
                                                 div()
                                                     .id("mixed-secondary-toolbar")
+                                                    .map(|strip| Self::strip_takes_dropped_files(strip, PaneSlot::Secondary, cx))
 
                                                     .h(px(TAB_STRIP_HEIGHT))
                                                     .pr_2()
@@ -15127,6 +15170,7 @@ impl Render for Workbench {
                                             .child(
                                         div()
                                             .id("mixed-primary-pane")
+                                            .when(primary_opens_files, |pane| Self::content_takes_dropped_files(pane, PaneSlot::Primary, self.settings_menu_locale, cx))
                                             .relative()
                                             .flex_1()
                                             .min_w_0()
@@ -15215,7 +15259,7 @@ impl Render for Workbench {
                                     .min_h_0()
                                     .flex()
                                     .flex_col()
-                                    .when(graph_in_primary || compare_in_primary.is_some() || branch_range_in_primary.is_some() || working_diff_in_primary.is_some() || markdown_in_primary.is_some() || conflict_in_primary.is_some() || center_is_editor || show_center_git_conflict, |panel| panel.hidden())
+                                    .when(primary_covers_terminal, |panel| panel.hidden())
                                     .border_t_1()
                                     .border_color(rgb(BORDER))
                                     // Match the VT viewport, including the 12px text inset,
@@ -15474,7 +15518,7 @@ impl Render for Workbench {
                                     .min_h_0()
                                     .flex()
                                     // Last, because a later flex() would show the panel again.
-                                    .when(graph_in_primary || compare_in_primary.is_some() || branch_range_in_primary.is_some() || working_diff_in_primary.is_some() || markdown_in_primary.is_some() || conflict_in_primary.is_some() || center_is_editor || show_center_git_conflict, |panel| panel.hidden())
+                                    .when(primary_covers_terminal, |panel| panel.hidden())
                                     .items_center()
                                     .justify_center()
                                     .bg(rgb(BG))
@@ -15489,6 +15533,7 @@ impl Render for Workbench {
                                     .child(if let Some((_, preview)) = mixed_secondary_preview {
                                         div()
                                             .id("mixed-secondary-pane")
+                                            .when(secondary_opens_files, |pane| Self::content_takes_dropped_files(pane, PaneSlot::Secondary, self.settings_menu_locale, cx))
                                             .relative()
                                             .flex_1()
                                             .min_w_0()

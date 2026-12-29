@@ -62,7 +62,9 @@ impl Workbench {
                 })
         });
         let navigation = self.language_navigation_check(cx);
+        let project = self.model.root().to_path_buf();
         editor.update(cx, |editor, _| {
+            editor.set_workspace_root(&project);
             editor.set_workspace_save_as_guard(guard);
             editor.set_language_navigation(navigation);
             if self.detached_editor_window.is_some() {

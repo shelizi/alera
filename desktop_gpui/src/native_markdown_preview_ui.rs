@@ -509,6 +509,7 @@ impl MarkdownPreviews {
         self.tabs.iter().map(|(id, preview)| {
             let name = preview.read(cx).relative().file_name().unwrap_or_default().to_string_lossy().into_owned();
             WorkbenchTab {
+                outside_path: None,
                 identity: WorkbenchTabIdentity::MarkdownPreview(*id),
                 kind: WorkbenchTabKind::MarkdownPreview,
                 title: name,

@@ -161,6 +161,7 @@ mod tests {
         }
         let entries = (0..dock.tabs.len())
             .map(|index| WorkbenchTab {
+                outside_path: None,
                 identity: WorkbenchTabIdentity::Host(dock.context_target_at(index).unwrap()),
                 kind: WorkbenchTabKind::Terminal,
                 title: dock.tabs[index].title.clone(),
