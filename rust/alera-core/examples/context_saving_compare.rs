@@ -1,12 +1,15 @@
 //! Offline comparison harness for Alera context-saving batch 1.
-//! Runs either the legacy (`old`) or new (`new`) formatting over the same
-//! JSON sample file and prints what the lead would receive, with byte/char counts.
+//! `old` mirrors `c482c5a73` (`get_assignment_changes` has commit/file names
+//! only, without patches or transcripts); `new` calls the production helpers
+//! in `alera-core`. Reports per-turn size, full-report re-read cost, and fixed
+//! catalog/prompt deltas separately.
 use alera_core::git::{scan_acceptance_risks, ScannedFile};
 use alera_core::runtime::{
     assignment_omission_note, bound_test_history, clip_full_report, compact_with_fallback,
-    escape_worker_report_tags, extract_test_commands_from_jsonl, filter_assignments_by_completion,
-    omit_action_text, report_block_for_lead, slim_requirement_json, slim_sent_message_json,
-    BotAssignment, BotAssignmentState, WorkChain,
+    escape_worker_report_tags, extract_test_commands_from_jsonl, extract_worker_summary,
+    filter_assignments_by_completion, omit_action_text, page_report, report_block_for_lead,
+    slim_requirement_json, slim_sent_message_json, BotAssignment, BotAssignmentState, WorkChain,
+    DEFAULT_REPORT_PAGE_CHARS,
 };
 use chrono::{DateTime, Utc};
 use serde::Deserialize;
@@ -124,6 +127,35 @@ fn make_assignment(sample: &SampleAssignment, now: DateTime<Utc>) -> BotAssignme
     }
 }
 
+fn for_bot_list_item(item: &BotAssignment, omit_nulls: bool) -> Value {
+    let mut value = json!({
+        "assignmentId": item.id,
+        "title": item.title,
+        "state": item.state,
+        "agent": item.profile_name,
+        "projectId": item.project_id,
+        "workspaceId": item.workspace_id,
+        "workspaceName": item.workspace_name,
+        "tabId": item.tab_id,
+        "handle": item.session_id,
+        "createdAt": item.created_at,
+        "updatedAt": item.updated_at,
+        "lastError": item.last_error,
+    });
+    if omit_nulls {
+        if let Some(map) = value.as_object_mut() {
+            if map.get("lastError").is_some_and(Value::is_null) {
+                map.remove("lastError");
+            }
+        }
+    } else {
+        value["openReason"] = Value::Null;
+        value["progress"] = Value::Null;
+        value["link"] = Value::Null;
+    }
+    value
+}
+
 fn clip_legacy_500(value: &Value) -> Value {
     let mut out = value.clone();
     if let Some(text) = out.get("text").and_then(Value::as_str) {
@@ -133,7 +165,7 @@ fn clip_legacy_500(value: &Value) -> Value {
     out
 }
 
-fn render_old(case: &SampleCase, now: DateTime<Utc>) -> Value {
+fn render_old(case: &SampleCase, now: DateTime<Utc>) -> (Value, usize) {
     let (excerpt, truncated) = legacy_excerpt(&case.report);
     let wake_report = format!(
         "\n{LEGACY_REPORT_HEAD}\n<worker-report>\n{}\n</worker-report>\n",
@@ -143,32 +175,61 @@ fn render_old(case: &SampleCase, now: DateTime<Utc>) -> Value {
         .assignments
         .iter()
         .take(50)
-        .map(|item| {
-            json!({
-                "assignmentId": item.id,
-                "title": item.title,
-                "state": item.state,
-                "workspaceName": "context-saving",
-                "createdAt": now,
-                "updatedAt": now,
-                "lastError": Value::Null,
-            })
-        })
+        .map(|item| for_bot_list_item(&make_assignment(item, now), false))
         .collect();
     let list_assignments = json!({
         "kind": "assignments",
         "items": assignments,
         "total": case.assignments.len(),
+        "openQuestions": [],
     });
     let sent_messages: Vec<Value> = case.sent_messages.iter().map(clip_legacy_500).collect();
     let requirements: Vec<Value> = case.requirements.iter().map(clip_legacy_500).collect();
-    let files: Vec<Value> = case
+    // Matches `management_lookups::changes` at c482c5a73: file names and metadata
+    // only, without unified patches or transcript tool logs.
+    let committed_files: Vec<&str> = case
         .changed_files
         .iter()
-        .map(|f| json!({"path": f.path, "change": f.change, "patch": f.patch_text}))
+        .map(|f| f.path.as_str())
         .collect();
-    let raw_transcript: Vec<&Value> = case.transcript_jsonl.iter().collect();
-    json!({
+    let inspection = json!({
+        "kind": "assignmentChanges",
+        "assignmentId": case.id,
+        "state": "reported",
+        "since": case.since,
+        "workspaceId": "ws-sample",
+        "workspaceName": "context-saving",
+        "repository": true,
+        "committed": true,
+        "uncommitted": false,
+        "pushState": "notPushed",
+        "git": {
+            "branch": "feat/sample",
+            "hasRemote": true,
+            "commits": [],
+            "commitCount": 1,
+            "unpushedCount": 1,
+            "committedFiles": committed_files,
+            "committedFileCount": committed_files.len(),
+            "uncommittedFiles": [],
+            "uncommittedFileCount": 0,
+        },
+        "tests": {
+            "verified": false,
+            "note": "Alera runs no tests. Only the report of the worker can mention results.",
+        },
+        "workerReport": excerpt,
+        "workerReportTruncated": truncated,
+        "untrustedReport": true,
+        "deployment": "unknown",
+    });
+    // Re-reading the assignment at c482c5a73 returns the 4 KB excerpt.
+    let reread = json!({
+        "report": excerpt,
+        "reportTruncated": truncated,
+    });
+    let reread_bytes = serde_json::to_string(&reread).unwrap().len();
+    let output = json!({
         "caseId": case.id,
         "kind": case.kind,
         "mode": "old",
@@ -179,22 +240,18 @@ fn render_old(case: &SampleCase, now: DateTime<Utc>) -> Value {
         "listSentMessages": {"kind": "sentMessages", "items": sent_messages},
         "cancelSentMessage": clip_legacy_500(&case.cancelled_message),
         "requirements": requirements,
-        "inspection": {
-            "kind": "assignmentChanges",
-            "workerReport": excerpt,
-            "files": files,
-            "rawTranscript": raw_transcript,
-            "tests": {"verified": false, "note": "Alera runs no tests."},
-        },
-    })
+        "inspection": inspection,
+        "rereadFullReportBytes": reread_bytes,
+    });
+    (output, reread_bytes)
 }
 
-fn render_new(case: &SampleCase, now: DateTime<Utc>) -> Value {
+fn render_new(case: &SampleCase, now: DateTime<Utc>) -> (Value, usize) {
     let (clipped, original_bytes, storage_truncated) = clip_full_report(&case.report);
-    let (_, legacy_truncated) = legacy_excerpt(&case.report);
+    let (legacy_text, legacy_truncated) = legacy_excerpt(&case.report);
     let wake_report = report_block_for_lead(
         Some(&clipped),
-        Some(&legacy_excerpt(&case.report).0),
+        Some(&legacy_text),
         Some(original_bytes),
         storage_truncated,
         legacy_truncated,
@@ -210,14 +267,7 @@ fn render_new(case: &SampleCase, now: DateTime<Utc>) -> Value {
     let items: Vec<Value> = filtered
         .items
         .iter()
-        .map(|item| {
-            json!({
-                "assignmentId": item.id,
-                "title": item.title,
-                "state": item.state,
-                "workspaceName": item.workspace_name,
-            })
-        })
+        .map(|item| for_bot_list_item(item, true))
         .collect();
     let mut list_assignments = json!({
         "kind": "assignments",
@@ -225,6 +275,7 @@ fn render_new(case: &SampleCase, now: DateTime<Utc>) -> Value {
         "total": model_assignments.len(),
         "includeCompleted": false,
         "omittedCount": filtered.omitted_ended_count,
+        "openQuestions": [],
     });
     if !filtered.omitted_by_state.is_empty() {
         list_assignments["omittedByState"] = json!(filtered.omitted_by_state);
@@ -241,7 +292,11 @@ fn render_new(case: &SampleCase, now: DateTime<Utc>) -> Value {
     let sent_messages: Vec<Value> = case
         .sent_messages
         .iter()
-        .map(|msg| compact_with_fallback(clip_legacy_500(msg), |v| slim_sent_message_json(v, false, false)))
+        .map(|msg| {
+            compact_with_fallback(clip_legacy_500(msg), |v| {
+                slim_sent_message_json(v, false, false)
+            })
+        })
         .collect();
     let cancel_receipt = compact_with_fallback(clip_legacy_500(&case.cancelled_message), |v| {
         slim_sent_message_json(v, false, true)
@@ -298,7 +353,38 @@ fn render_new(case: &SampleCase, now: DateTime<Utc>) -> Value {
         since,
     ));
 
-    json!({
+    // Cost of re-reading page 0 of the full saved report via `alera.get_assignment`.
+    let page = page_report(
+        &clipped,
+        original_bytes,
+        storage_truncated,
+        0,
+        DEFAULT_REPORT_PAGE_CHARS,
+    );
+    let mut reread = json!({
+        "report": page.text,
+        "reportTruncated": storage_truncated,
+        "reportPage": {
+            "offset": page.offset,
+            "limit": page.limit,
+            "returnedChars": page.returned_chars,
+            "totalChars": page.total_chars,
+            "totalBytes": page.total_bytes,
+            "originalBytes": page.original_bytes,
+            "nextOffset": page.next_offset,
+            "hasMore": page.has_more,
+            "fullReportSaved": true,
+            "storageTruncated": page.storage_truncated,
+        },
+    });
+    if page.has_more {
+        if let Some(summary) = extract_worker_summary(&clipped).summary {
+            reread["reportSummary"] = json!(summary);
+        }
+    }
+    let reread_bytes = serde_json::to_string(&reread).unwrap().len();
+
+    let output = json!({
         "caseId": case.id,
         "kind": case.kind,
         "mode": "new",
@@ -318,17 +404,27 @@ fn render_new(case: &SampleCase, now: DateTime<Utc>) -> Value {
             "riskSummary": risks.summary,
             "tests": tests,
         },
-    })
+        "rereadFullReportBytes": reread_bytes,
+    });
+    (output, reread_bytes)
 }
 
-fn parse_args() -> Result<(String, PathBuf), String> {
+fn parse_args() -> Result<(String, PathBuf, i64), String> {
     let mut args = std::env::args().skip(1);
     let mut mode = None;
     let mut input = None;
+    let mut fixed_delta = 0i64;
     while let Some(arg) = args.next() {
         match arg.as_str() {
             "--mode" => mode = args.next(),
             "--input" => input = args.next().map(PathBuf::from),
+            "--fixed-delta" => {
+                fixed_delta = args
+                    .next()
+                    .ok_or("Missing value for --fixed-delta")?
+                    .parse::<i64>()
+                    .map_err(|_| "Invalid integer for --fixed-delta")?;
+            }
             other => return Err(format!("Unknown argument: {other}")),
         }
     }
@@ -337,13 +433,13 @@ fn parse_args() -> Result<(String, PathBuf), String> {
         return Err(format!("Expected --mode old or new, got {mode}"));
     }
     let input = input.ok_or("Missing --input <path>")?;
-    Ok((mode, input))
+    Ok((mode, input, fixed_delta))
 }
 
 fn main() {
-    let (mode, input) = parse_args().unwrap_or_else(|err| {
+    let (mode, input, fixed_delta) = parse_args().unwrap_or_else(|err| {
         eprintln!("{err}");
-        eprintln!("Usage: context_saving_compare --mode old|new --input <sample.json>");
+        eprintln!("Usage: context_saving_compare --mode old|new --input <sample.json> [--fixed-delta <bytes>]");
         std::process::exit(2);
     });
     let raw = fs::read_to_string(&input).unwrap_or_else(|err| {
@@ -357,17 +453,17 @@ fn main() {
     let now = DateTime::parse_from_rfc3339("2026-12-30T02:00:00Z")
         .unwrap()
         .with_timezone(&Utc);
-    let outputs: Vec<Value> = bundle
-        .cases
-        .iter()
-        .map(|case| {
-            if mode == "old" {
-                render_old(case, now)
-            } else {
-                render_new(case, now)
-            }
-        })
-        .collect();
+    let mut outputs = Vec::new();
+    let mut reread_total = 0usize;
+    for case in &bundle.cases {
+        let (out, reread_bytes) = if mode == "old" {
+            render_old(case, now)
+        } else {
+            render_new(case, now)
+        };
+        reread_total += reread_bytes;
+        outputs.push(out);
+    }
     let mut section_bytes: BTreeMap<&'static str, usize> = BTreeMap::new();
     let mut total_bytes = 0usize;
     let mut total_chars = 0usize;
@@ -394,6 +490,10 @@ fn main() {
         "totalBytes": total_bytes,
         "totalChars": total_chars,
         "sectionBytes": section_bytes,
+        "rereadFullReportBytes": reread_total,
+        "effectiveTotalBytesWithReread": total_bytes + reread_total,
+        "fixedCatalogAndPromptDeltaBytes": fixed_delta,
+        "effectiveTotalBytesWithRereadAndFixedDelta": (total_bytes + reread_total) as i64 + fixed_delta,
         "cases": outputs,
     });
     println!("{}", serde_json::to_string_pretty(&envelope).unwrap());
