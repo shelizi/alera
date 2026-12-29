@@ -1,6 +1,6 @@
 # Work From Other Computers
 
-This describes how one Host lets another Host of the same account connect, and what it lets it do. It covers the connection and the permissions. Giving out work over this connection is not implemented yet, so a connected Host can read names and nothing else.
+This describes how one Host lets another Host of the same account connect, and what it lets it do. An approved computer can dispatch a user task, read its changes and stop it. The desktop UI, lead dispatch and file transfer are separate stages.
 
 ## Words
 
@@ -45,6 +45,19 @@ The asking Host opens a connection for one purpose and closes it. It lives at mo
 ## Local Requests
 
 `peerAccess.status`, `update`, `answer`, `limitSource`, `revoke`, `forgetSource` and `audit` belong to the accepting side. `peerHosts.list`, `connect`, `confirm`, `refresh` and `forget` belong to the asking side. Only a client on the same computer may use them. `peerAccessChanged` tells the apps to read the status again.
+
+## User Work
+
+These local requests require a desktop client, private cloud access and a confirmed target. Each takes the target `runtimeId`.
+
+- `peerHosts.dispatch` also takes a stable canonical UUID `commandId`, `projectId`, `workspaceId`, `profileId` and `text` (at most 4096 bytes). Attachments are refused. Save the same UUID across retries. A different task needs a new UUID.
+- `peerHosts.work` returns the locally saved tasks and their latest versions. Version zero with `pending` means confirmation is outstanding. Version zero without it means no delivery was confirmed. A new dispatch is never queued.
+- `peerHosts.events` takes `commandId` and an optional exclusive `after` sequence. Read the local history in pages of 64. Each event has a sequence, state, remote timestamp and an optional report. The highest saved sequence is the cursor.
+- `peerHosts.stop` takes `commandId` and the last seen `version`. A stale version only fetches changes. Check the resulting state before showing a successful stop.
+
+Only `peer.dispatch`, `peer.events` and `peer.stop` cross the encrypted connection for work. The receiver derives the source from the authenticated account, runtime and pinned public key. It checks the current catalog on every request. It reserves the command in the same transaction as the assignment and room message. The peer mapping identifies the origin while the assignment uses the user worker lifecycle so no local lead is woken. Per-source daily limits use UTC days.
+
+Changes are recorded in the assignment transaction. The sending Host polls pending assignments after startup and every 15 seconds after the previous pass. It only requests missing events, never a new launch. Event rows are unique by paired target, command and sequence. Remote copies stay separate from local sessions. A report can be followed by further local work, so polling continues until acceptance, failure, loss or stop.
 
 ## Test With Two Hosts
 
