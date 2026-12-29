@@ -7,6 +7,7 @@ import 'package:alera/src/features/management_agent/application/management_bot_w
 import 'package:alera/src/features/management_agent/application/management_chat_files.dart';
 import 'package:alera/src/features/management_agent/application/management_open_agents.dart';
 import 'package:alera/src/features/management_agent/presentation/management_file_views.dart';
+import 'package:alera/src/features/management_agent/presentation/management_review_view.dart';
 import 'package:alera/src/features/projects/application/project_providers.dart';
 import 'package:alera/src/features/workbench/application/global_agent_dashboard_navigation.dart';
 import 'package:alera/src/features/workbench/application/workbench_controller.dart';
@@ -77,6 +78,13 @@ ManagementChatPlatform managementDesktopChatPlatform(
   showFile: (file) {
     ref.read(globalAgentDashboardNavigationProvider.notifier).close();
     ref.read(managementBotTabsProvider.notifier).openFile(file);
+    onWorkerShown?.call();
+  },
+  openReview: (target, view) {
+    ref.read(globalAgentDashboardNavigationProvider.notifier).close();
+    ref
+        .read(managementBotTabsProvider.notifier)
+        .openFile(managementReviewTab(client, target, view));
     onWorkerShown?.call();
   },
   openFile: (path) async =>

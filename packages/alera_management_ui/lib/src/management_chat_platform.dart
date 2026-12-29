@@ -4,6 +4,7 @@ import 'package:alera_management/alera_management.dart';
 import 'package:flutter/widgets.dart';
 
 import 'management_empty_chat.dart';
+import 'management_review_buttons.dart';
 import 'management_suggestions.dart';
 
 /// What the surrounding app can do for a chat. Anything left out is hidden.
@@ -23,6 +24,7 @@ class ManagementChatPlatform {
     this.openRoom,
     this.openRoomMessage,
     this.openWorker,
+    this.openReview,
     this.openWorkspaceFile,
     this.showFile,
     this.openFile,
@@ -84,6 +86,9 @@ class ManagementChatPlatform {
   /// Shows the Terminal of a worker. False when it is gone.
   final Future<bool> Function(ManagementAssignment worker)? openWorker;
 
+  /// Shows the changes or the Git Graph of a worktree beside the chat.
+  final ManagementReviewOpener? openReview;
+
   /// Opens a file that belongs to a worktree in its own tab there. False when
   /// it belongs to none.
   final Future<bool> Function(String path)? openWorkspaceFile;
@@ -114,8 +119,16 @@ class ManagementOpenFile {
     required this.id,
     required this.name,
     required this.view,
+    this.icon,
+    this.place,
   });
   final String id;
   final String name;
   final Widget view;
+
+  /// Instead of the one that fits [name].
+  final IconData? icon;
+
+  /// Where it is, for a tooltip.
+  final String? place;
 }

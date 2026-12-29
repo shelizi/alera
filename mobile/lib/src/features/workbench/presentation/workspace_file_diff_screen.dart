@@ -19,6 +19,9 @@ class const WorkspaceFileDiffScreen({
   required final String relativePath,
   final MobileGitDiffArea? area,
   final bool Function(String path)? editTargetBlocked,
+
+  /// Offers no staging and no editing.
+  final bool readOnly = false,
 }) extends ConsumerStatefulWidget {
   @override
   ConsumerState<WorkspaceFileDiffScreen> createState() =>
@@ -163,6 +166,7 @@ class _WorkspaceFileDiffScreenState
                       fullContext: _fullContext,
                       refreshEpoch: _refreshEpoch,
                       editTargetBlocked: widget.editTargetBlocked,
+                      readOnly: widget.readOnly,
                       errorPrefix: 'Unable to load Git diff',
                       emptyMessage: widget.area == null
                           ? 'No tracked changes from HEAD.'

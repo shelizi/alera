@@ -42,15 +42,17 @@ class const ChangeList({
   required final Set<String> collapsed,
   required final ValueChanged<String> onToggle,
   required final ValueChanged<ChangeRow> onOpen,
-  required final void Function(ChangeRow change, Offset position) onMenu,
+  final void Function(ChangeRow change, Offset position)? onMenu,
 
   /// Null while nothing can be staged or unstaged.
-  required final void Function(List<String> paths, {required bool stage})?
-  onStage,
-  required final ValueChanged<List<String>>? onDiscard,
+  final void Function(List<String> paths, {required bool stage})? onStage,
+  final ValueChanged<List<String>>? onDiscard,
 
   /// All changes that are shown, for the actions of a group or a folder.
   required final List<ChangeRow> changes,
+
+  /// Only to look at, for a worktree that is not the open one.
+  final bool readOnly = false,
 }) extends StatelessWidget {
   static const _rowHeight = 26.0;
 
@@ -73,6 +75,7 @@ class const ChangeList({
       );
 
   List<Widget> _actions(Iterable<ChangeRow> changes, {String of = ''}) {
+    if (readOnly) return const [];
     List<String> paths(bool Function(MobileGitDiffArea area) wanted) => [
       for (final (item, area) in changes)
         if (wanted(area)) item.relativePath,
@@ -188,59 +191,59 @@ class const ChangeList({
     final cut = path.lastIndexOf('/');
     final text = Theme.of(context).textTheme.bodySmall;
     final status = area == .untracked ? 'untracked' : item.status;
-    return GestureDetector(
-      key: ValueKey((path, area)),
-      onSecondaryTapDown: (tap) => onMenu(line.change, tap.globalPosition),
-      child: PathDraggable(
-        path: path,
-        child: Tooltip(
-          message: '$path - ${context.tr(area.label)}',
-          child: InkWell(
-            onTap: () => onOpen(line.change),
-            onLongPress: isTouchDevice
-                ? () {
-                    final box = context.findRenderObject()! as RenderBox;
-                    onMenu(line.change, box.localToGlobal(.zero));
-                  }
-                : null,
-            child: HoverBuilder(
-              builder: (context, hovered) => Padding(
-                padding: _indent(line.depth ?? 0),
-                child: Row(
-                  spacing: AleraTokens.space6,
-                  children: [
-                    FileIcon(path: path, size: AleraWebTokens.iconMd),
-                    Expanded(
-                      child: Text.rich(
-                        TextSpan(
-                          text: path.substring(cut + 1),
-                          style: status == 'deleted'
-                              ? const TextStyle(decoration: .lineThrough)
-                              : null,
-                          children: [
-                            if (line.depth == null && cut > 0)
-                              TextSpan(
-                                text: '  ${path.substring(0, cut)}',
-                                style: const TextStyle(
-                                  color: AleraTokens.foregroundFaint,
-                                ),
-                              ),
-                          ],
-                        ),
-                        maxLines: 1,
-                        overflow: .ellipsis,
-                        style: text,
-                      ),
+    final row = Tooltip(
+      message: '$path - ${context.tr(area.label)}',
+      child: InkWell(
+        onTap: () => onOpen(line.change),
+        onLongPress: isTouchDevice && onMenu != null
+            ? () {
+                final box = context.findRenderObject()! as RenderBox;
+                onMenu!(line.change, box.localToGlobal(.zero));
+              }
+            : null,
+        child: HoverBuilder(
+          builder: (context, hovered) => Padding(
+            padding: _indent(line.depth ?? 0),
+            child: Row(
+              spacing: AleraTokens.space6,
+              children: [
+                FileIcon(path: path, size: AleraWebTokens.iconMd),
+                Expanded(
+                  child: Text.rich(
+                    TextSpan(
+                      text: path.substring(cut + 1),
+                      style: status == 'deleted'
+                          ? const TextStyle(decoration: .lineThrough)
+                          : null,
+                      children: [
+                        if (line.depth == null && cut > 0)
+                          TextSpan(
+                            text: '  ${path.substring(0, cut)}',
+                            style: const TextStyle(
+                              color: AleraTokens.foregroundFaint,
+                            ),
+                          ),
+                      ],
                     ),
-                    if (hovered || isTouchDevice) ..._actions([line.change]),
-                    ChangeStatus(status),
-                  ],
+                    maxLines: 1,
+                    overflow: .ellipsis,
+                    style: text,
+                  ),
                 ),
-              ),
+                if (hovered || isTouchDevice) ..._actions([line.change]),
+                ChangeStatus(status),
+              ],
             ),
           ),
         ),
       ),
+    );
+    return GestureDetector(
+      key: ValueKey((path, area)),
+      onSecondaryTapDown: onMenu == null
+          ? null
+          : (tap) => onMenu!(line.change, tap.globalPosition),
+      child: readOnly ? row : PathDraggable(path: path, child: row),
     );
   }
 }

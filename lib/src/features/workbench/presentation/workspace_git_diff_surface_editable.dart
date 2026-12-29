@@ -1066,7 +1066,7 @@ extension _WorkspaceGitDiffEditable on _WorkspaceGitDiffSurfaceState {
     required WorkspaceSourceControlScope sourceControlScope,
     required int loadGeneration,
   }) async {
-    if (!_canEditWorkingTreeFile(file)) return;
+    if (_reviewing || !_canEditWorkingTreeFile(file)) return;
     final relativePath = sourceControlScope.toWorkspaceRelativePath(file.path);
     if (relativePath == null || _editableDocuments.containsKey(file.path)) {
       return;

@@ -117,6 +117,7 @@ extension _WorkspaceGitHistoryMergedFilters
   }
 
   Future<void> _persistMergedBranchFilter() async {
+    if (_reviewing) return;
     try {
       await ref
           .read(workbenchControllerProvider.notifier)

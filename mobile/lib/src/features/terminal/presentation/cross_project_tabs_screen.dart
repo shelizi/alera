@@ -121,7 +121,7 @@ class _CrossProjectTabsScreenState extends ConsumerState<CrossProjectTabsScreen>
   void _showWorker(MobileWorkerPlace place) {
     if (!mounted || _closing) return;
     final entry = _entries
-        .where((entry) => entry.tab.id == place.tab.id)
+        .where((entry) => entry.tab.id == place.tab?.id)
         .firstOrNull;
     if (entry == null) {
       unawaited(

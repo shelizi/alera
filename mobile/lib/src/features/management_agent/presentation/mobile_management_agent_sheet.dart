@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:alera_management/alera_management.dart';
 import 'package:alera_management_ui/alera_management_ui.dart';
 import 'package:alera_mobile/src/app/theme/alera_tokens.dart';
@@ -8,6 +10,7 @@ import 'package:alera_mobile/src/features/management_agent/infra/mobile_clipboar
 import 'package:alera_mobile/src/features/management_agent/presentation/mobile_agent_icon.dart';
 import 'package:alera_mobile/src/features/management_agent/presentation/mobile_chat_files.dart';
 import 'package:alera_mobile/src/features/management_agent/presentation/mobile_management_gate.dart';
+import 'package:alera_mobile/src/features/management_agent/presentation/mobile_management_review.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -26,11 +29,17 @@ typedef MobileWorkerOpener = Future<VoidCallback?> Function(
   ManagementAssignment worker,
 );
 
+/// The same for a worktree that was looked at.
+typedef MobileWorktreeOpener = Future<VoidCallback?> Function(
+  ManagementReview review,
+);
+
 Future<void> showMobileManagementAgent(
   BuildContext context,
   PairedHostProfile host,
   ManagementSessionMemory memory, {
   MobileWorkerOpener? openWorker,
+  MobileWorktreeOpener? openWorktree,
 }) => showModalBottomSheet<void>(
   context: context,
   isScrollControlled: true,
@@ -39,6 +48,7 @@ Future<void> showMobileManagementAgent(
     host: host,
     memory: memory,
     openWorker: openWorker,
+    openWorktree: openWorktree,
   ),
 );
 
@@ -47,6 +57,8 @@ ManagementChatPlatform mobileManagementChatPlatform(
   BuildContext context,
   MobileManagementScope scope, {
   Future<bool> Function(ManagementAssignment worker)? openWorker,
+  required String hostId,
+  Future<bool> Function(ManagementReview review)? openWorktree,
 }) => ManagementChatPlatform(
   pickFiles: () => pickMobileChatFiles(context),
   pastedFiles: supportsMobileClipboardPictures
@@ -60,6 +72,17 @@ ManagementChatPlatform mobileManagementChatPlatform(
   roomChanges: scope.roomChanges,
   agentChanges: scope.agentChanges,
   openWorker: openWorker,
+  openReview: (target, view) => unawaited(
+    Navigator.of(context).push(
+      mobileManagementReviewRoute(
+        hostId: hostId,
+        client: scope.client,
+        target: target,
+        view: view,
+        openWorktree: openWorktree,
+      ),
+    ),
+  ),
 );
 
 class MobileManagementAgentSheet extends ConsumerStatefulWidget {
@@ -68,10 +91,12 @@ class MobileManagementAgentSheet extends ConsumerStatefulWidget {
     required this.host,
     required this.memory,
     this.openWorker,
+    this.openWorktree,
   });
   final PairedHostProfile host;
   final ManagementSessionMemory memory;
   final MobileWorkerOpener? openWorker;
+  final MobileWorktreeOpener? openWorktree;
   @override
   ConsumerState<MobileManagementAgentSheet> createState() =>
       _MobileManagementAgentSheetState();
@@ -116,6 +141,24 @@ class _MobileManagementAgentSheetState
     return true;
   }
 
+  /// Closes the page that looked at it and the chat below.
+  Future<bool> _openWorktree(ManagementReview review) async {
+    final VoidCallback? go;
+    try {
+      go = await widget.openWorktree!(review);
+    } on Object {
+      return false;
+    }
+    if (go == null) return false;
+    if (!mounted) return true;
+    final sheet = ModalRoute.of(context);
+    Navigator.of(context)
+      ..popUntil((route) => route == sheet)
+      ..pop();
+    go();
+    return true;
+  }
+
   @override
   Widget build(BuildContext context) {
     final keyboard = MediaQuery.viewInsetsOf(context).bottom;
@@ -150,6 +193,8 @@ class _MobileManagementAgentSheetState
               context,
               scope,
               openWorker: widget.openWorker == null ? null : _openWorker,
+              hostId: widget.host.id,
+              openWorktree: widget.openWorktree == null ? null : _openWorktree,
             ),
             onClose: () => Navigator.of(context).pop(),
             onToggleSize: () => setState(() => _expanded = !_expanded),

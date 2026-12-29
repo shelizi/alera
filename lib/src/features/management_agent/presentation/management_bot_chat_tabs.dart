@@ -84,6 +84,8 @@ class ManagementBotTabStrip extends ConsumerWidget {
                         _Tab(
                           key: ValueKey('management-file-tab-${file.id}'),
                           label: file.name,
+                          icon: file.icon,
+                          place: file.place,
                           selected:
                               !covered &&
                               state.showsFile &&
@@ -106,6 +108,8 @@ class _Tab extends StatelessWidget {
   const _Tab({
     super.key,
     required this.label,
+    this.icon,
+    this.place,
     required this.selected,
     required this.onTap,
     required this.onClose,
@@ -114,6 +118,8 @@ class _Tab extends StatelessWidget {
   static const double _maxLabelWidth = 180;
 
   final String label;
+  final IconData? icon;
+  final String? place;
   final bool selected;
   final VoidCallback onTap;
   final VoidCallback onClose;
@@ -147,14 +153,17 @@ class _Tab extends StatelessWidget {
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    AleraFileIcon(pathOrName: label, kind: .file, size: 14),
+                    if (icon case final icon?)
+                      Icon(icon, size: 14, color: color)
+                    else
+                      AleraFileIcon(pathOrName: label, kind: .file, size: 14),
                     const SizedBox(width: AleraTokens.space6),
                     ConstrainedBox(
                       constraints: const BoxConstraints(
                         maxWidth: _maxLabelWidth,
                       ),
                       child: Tooltip(
-                        message: label,
+                        message: [label, ?place].join('\n'),
                         child: Text(
                           label,
                           maxLines: 1,

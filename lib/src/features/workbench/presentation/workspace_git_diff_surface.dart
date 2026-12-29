@@ -40,6 +40,7 @@ import 'package:alera/src/features/workbench/presentation/terminal_path_drop.dar
 import 'package:alera/src/features/workbench/presentation/workspace_editor_surface.dart';
 import 'package:alera/src/features/workbench/presentation/workspace_git_diff_image_row.dart';
 import 'package:alera/src/features/workbench/presentation/workspace_git_diff_pdf_preview.dart';
+import 'package:alera/src/features/workbench/presentation/workspace_git_review_scope.dart';
 import 'package:alera/src/features/workbench/presentation/workspace_native_document_preview.dart';
 import 'package:alera/src/rust/api/workspace_files.dart' as native;
 import 'package:alera/src/shared/infra/git/git_backend.dart';
@@ -220,6 +221,8 @@ class _WorkspaceGitDiffSurfaceState
       return GitDiffWhitespaceMode.normal;
     }
   }
+
+  bool get _reviewing => WorkspaceGitReviewScope.maybeOf(context) != null;
 
   void _updateDiffState(VoidCallback update) => setState(update);
 
@@ -414,6 +417,7 @@ class _WorkspaceGitDiffSurfaceState
             aiAssistEnabled: aiAssistEnabled && !_isFileRevisionDiff,
             onCodeReview:
                 aiAssistEnabled &&
+                    !_reviewing &&
                     _isCommitBackedDiff &&
                     _loadedResult?.files.isNotEmpty == true &&
                     widget.tab.gitDiffCommitOid != null
@@ -484,9 +488,10 @@ class _WorkspaceGitDiffSurfaceState
                         );
                       }
                       if (result == null || result.files.isEmpty) {
-                        return const _DiffMessage(
-                          message: 'No diff available.',
-                        );
+                        final review = WorkspaceGitReviewScope.maybeOf(context);
+                        return review != null && !_isCommitBackedDiff
+                            ? Center(child: review.unchanged)
+                            : const _DiffMessage(message: 'No diff available.');
                       }
                       final isCommitDiff = _isCommitBackedDiff;
                       final singleBinaryPreview = _buildSingleBinaryPreview(
@@ -622,6 +627,7 @@ class _WorkspaceGitDiffSurfaceState
   }
 
   bool get _canOpenFile {
+    if (_reviewing) return false;
     if (_isCommitBackedDiff && widget.branchCompareCache == null) {
       return false;
     }

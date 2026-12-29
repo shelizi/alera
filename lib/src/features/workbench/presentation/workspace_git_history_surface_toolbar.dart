@@ -82,8 +82,11 @@ extension _WorkspaceGitHistoryToolbar on _WorkspaceGitHistorySurfaceState {
                               const SizedBox(width: AleraTokens.space8),
                               _buildMergedTargetMenu(theme),
                             ],
-                            const SizedBox(width: AleraTokens.space8),
-                            if (compactActions)
+                            if (!_reviewing)
+                              const SizedBox(width: AleraTokens.space8),
+                            if (_reviewing)
+                              const SizedBox.shrink()
+                            else if (compactActions)
                               Tooltip(
                                 message: 'Compare Branches',
                                 child: OutlinedButton(

@@ -2483,4 +2483,69 @@ const managementStrings = <String, List<String>>{
     '这一轮结束了，但没有回答。',
     'このターンは回答がないまま終了しました。',
   ],
+  'View Changes': ['檢視變更', '查看更改', '変更を表示'],
+  'Git Graph': ['Git Graph', 'Git Graph', 'Git Graph'],
+  'vs {base}': ['與 {base} 比較', '与 {base} 比较', '{base} と比較'],
+  'This Branch': ['這個分支', '这个分支', 'このブランチ'],
+  'This Work': ['這次工作', '这次工作', 'この作業'],
+  'Uncommitted': ['未提交', '未提交', '未コミット'],
+  'Open in This Worktree': [
+    '到這個 worktree 開啟',
+    '到这个 worktree 打开',
+    'このワークツリーで開く',
+  ],
+  'This worktree could not be opened.': [
+    '無法開啟這個 worktree。',
+    '无法打开这个 worktree。',
+    'このワークツリーを開けませんでした。',
+  ],
+  'The worktree could not be read.': [
+    '無法讀取這個 worktree。',
+    '无法读取这个 worktree。',
+    'ワークツリーを読み取れませんでした。',
+  ],
+  'This worktree was removed, so there is nothing to show.': [
+    '這個 worktree 已經刪除，沒有內容可以顯示。',
+    '这个 worktree 已经删除，没有内容可以显示。',
+    'このワークツリーは削除されたため、表示するものがありません。',
+  ],
+  'This folder is not in Git, so there are no changes to compare.': [
+    '這個資料夾不在 Git 裡，沒有變更可以比較。',
+    '这个文件夹不在 Git 里，没有更改可以比较。',
+    'このフォルダーは Git 管理外のため、比較する変更がありません。',
+  ],
+  'This repository has no commits yet.': [
+    '這個儲存庫還沒有任何提交。',
+    '这个仓库还没有任何提交。',
+    'このリポジトリにはまだコミットがありません。',
+  ],
+  'This worktree is on the base branch {branch} itself. Look at Uncommitted instead.':
+      [
+        '這個 worktree 就在基準分支 {branch} 上，請改看「未提交」。',
+        '这个 worktree 就在基准分支 {branch} 上，请改看“未提交”。',
+        'このワークツリーは基準ブランチ {branch} 上にあります。「未コミット」をご覧ください。',
+      ],
+  'No base branch to compare with was found.': [
+    '找不到可以比較的基準分支。',
+    '找不到可以比较的基准分支。',
+    '比較する基準ブランチが見つかりませんでした。',
+  ],
+  'This branch has no commits that {base} does not have.': [
+    '這個分支沒有 {base} 沒有的提交，內容沒有差異。',
+    '这个分支没有 {base} 没有的提交，内容没有差异。',
+    'このブランチには {base} にないコミットはありません。',
+  ],
+  'There are no uncommitted changes.': [
+    '沒有未提交的變更。',
+    '没有未提交的更改。',
+    '未コミットの変更はありません。',
+  ],
+  'Staged': ['已暫存', '已暂存', 'ステージ済み'],
+  'Unstaged': ['未暫存', '未暂存', '未ステージ'],
+  'Untracked': ['未追蹤', '未跟踪', '未追跡'],
+  'Only the first changed files are shown.': [
+    '只顯示前面一部分變更的檔案。',
+    '只显示前面一部分更改的文件。',
+    '変更されたファイルの先頭部分だけを表示しています。',
+  ],
 };

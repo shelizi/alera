@@ -71,6 +71,7 @@ class ManagementRoomEntry extends StatelessWidget {
     this.marked = false,
     this.localFiles = false,
     this.changes,
+    this.review,
     this.touch = false,
     this.tools = const [],
     this.folded = false,
@@ -108,6 +109,9 @@ class ManagementRoomEntry extends StatelessWidget {
 
   /// The files its work changed.
   final Widget? changes;
+
+  /// Leads to the worktree it is about.
+  final Widget? review;
 
   /// Whether it was just looked for.
   final bool marked;
@@ -477,6 +481,7 @@ class ManagementRoomEntry extends StatelessWidget {
               padding: const EdgeInsets.only(left: 20, top: 6),
               child: changes,
             ),
+          ?review,
           if (lastReport && ManagementWorkEvidence.of(worker))
             ManagementWorkEvidence(worker!, words: accepted),
           // What a Bot tells a worker is on its way like a message of the user.

@@ -31,6 +31,7 @@ import 'src/management_permission_card.dart';
 import 'src/management_picture_paste.dart';
 import 'src/management_host_reason.dart';
 import 'src/management_native_problem.dart';
+import 'src/management_project_tag.dart';
 import 'src/management_queue_cards.dart';
 import 'src/management_room_entrance.dart';
 import 'src/management_recall.dart';
@@ -64,6 +65,10 @@ export 'src/management_picture_paste.dart' show managementPicture;
 export 'src/management_lead_starter.dart';
 export 'src/management_room_agents_controller.dart';
 export 'src/management_room_agents_panel.dart' show managementRoomAgentProblem;
+export 'src/management_place_line.dart';
+export 'src/management_review_buttons.dart'
+    show ManagementReviewOpener, ManagementReviewView;
+export 'src/management_review_page.dart';
 export 'src/management_room_view.dart';
 export 'src/management_rooms_controller.dart';
 export 'src/management_suggestions.dart' show ManagementSuggestion;
@@ -1096,7 +1101,8 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
     if ((_editing, _sessionId) case (final editing?, final id?)) {
       _memory
         ..saveDraft(id, editing.aside.text)
-        ..saveAttachments(id, editing.aside.attachments);
+        ..saveAttachments(id, editing.aside.attachments)
+        ..saveProject(id, editing.aside.project);
     }
     _suggestions.dispose();
     _find.dispose();
@@ -1164,14 +1170,47 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
   void _suggest() {
     final id = _sessionId;
     final search = widget.platform.findFiles;
+    final names =
+        id != null &&
+        _status['takesProject'] == true &&
+        managementProjectCompletion(_draft.value) != null;
+    if (names && !_namesProject) unawaited(_loadProjects());
+    _namesProject = names;
     _suggestions.update(
       _draft.value,
       managementCommands(_status['commands']),
       id == null || search == null ? null : (query) => search(id, query),
+      projects: names ? _projects : null,
     );
   }
 
+  /// To choose from after a `#`, as in the group chat.
+  List<ManagementProjectRef> _projects = const [];
+  bool _namesProject = false;
+
+  Future<void> _loadProjects() async {
+    try {
+      final (rooms, _) = await widget.client.rooms();
+      _projects = [
+        for (final room in rooms)
+          if (room.projectId.isNotEmpty) (id: room.projectId, name: room.name),
+      ];
+      if (mounted) _suggest();
+    } catch (_) {
+      // The name can still be written.
+    }
+  }
+
   void _choose(ManagementSuggestion item) {
+    if ((_suggestions.projectOf(item), _sessionId) case (
+      final project?,
+      final id?,
+    )) {
+      setState(() => _memory.saveProject(id, project));
+      _draft.value = _suggestions.withoutName(_draft.value);
+      _draftFocus.requestFocus();
+      return;
+    }
     _draft.value = _suggestions.choose(_draft.value, item);
     _draftFocus.requestFocus();
   }
@@ -1179,7 +1218,8 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
   void _setDraft(String id, ManagementDraftMessage message) {
     _memory
       ..saveDraft(id, message.text)
-      ..saveAttachments(id, message.attachments);
+      ..saveAttachments(id, message.attachments)
+      ..saveProject(id, message.project);
     if (_sessionId == id) _syncDraft(id);
   }
 
@@ -1200,7 +1240,7 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
       ManagementDraftMessage(message.text, [
         for (final file in message.attachments)
           if (file.ready) file,
-      ]);
+      ], message.project);
 
   void _startEditing(ManagementMessage message) {
     final id = _sessionId!;
@@ -1209,7 +1249,11 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
         message: message,
         aside:
             _editing?.aside ??
-            ManagementDraftMessage(_draft.text, _memory.attachments(id)),
+            ManagementDraftMessage(
+              _draft.text,
+              _memory.attachments(id),
+              _memory.project(id),
+            ),
       );
       _setDraft(id, _again(message));
     });
@@ -1259,6 +1303,7 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
                 message.text,
                 cache.messages,
                 message.attachments,
+                message.project,
               ),
             );
           });
@@ -1268,7 +1313,8 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
           handedOver = await _deliver(id, message);
           if (handedOver &&
               _memory.draft(id).isEmpty &&
-              _memory.attachments(id).isEmpty) {
+              _memory.attachments(id).isEmpty &&
+              _memory.project(id) == null) {
             _setDraft(id, editing.aside);
           }
         } finally {
@@ -1313,7 +1359,8 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
     if (own) {
       _memory
         ..saveDraft(target, message.text)
-        ..saveAttachments(target, _again(message).attachments);
+        ..saveAttachments(target, _again(message).attachments)
+        ..saveProject(target, message.project);
     }
     if (!mounted) return;
     _listDirty = true;
@@ -2347,6 +2394,7 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
         scope,
         message.text,
         message.attachments,
+        message.project?.id,
       );
       if (reply['accepted'] != true)
         throw const FormatException('Prompt admission was not confirmed');
@@ -2436,7 +2484,11 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
       return;
     }
     final queue = _memory.queue(id);
-    final message = ManagementDraftMessage(text, _attached);
+    final message = ManagementDraftMessage(
+      text,
+      _attached,
+      _memory.project(id),
+    );
     final editing = _editing;
     final now =
         _canSubmitDraft && (editing != null || queue.isEmpty || queue.paused);
@@ -2472,7 +2524,12 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
   void _submitMessage(String id, ManagementDraftMessage message) {
     _memory.setOutgoing(
       id,
-      ManagementOutgoing(message.text, _cache!.messages, message.attachments),
+      ManagementOutgoing(
+        message.text,
+        _cache!.messages,
+        message.attachments,
+        message.project,
+      ),
     );
     _place.restoring = false;
     _place.setFollowing(true);
@@ -2491,11 +2548,14 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
 
   void _giveBack(String id, ManagementDraftMessage message) {
     _memory.setOutgoing(id, null);
-    if (_memory.draft(id).isEmpty && _memory.attachments(id).isEmpty) {
+    if (_memory.draft(id).isEmpty &&
+        _memory.attachments(id).isEmpty &&
+        _memory.project(id) == null) {
       if (_disposed) {
         _memory
           ..saveDraft(id, message.text)
-          ..saveAttachments(id, message.attachments);
+          ..saveAttachments(id, message.attachments)
+          ..saveProject(id, message.project);
       } else {
         _setDraft(id, message);
       }
@@ -2541,7 +2601,12 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
                   ? file
                   : await widget.client.upload(id, const Uuid().v4(), file),
           ];
-          await widget.client.promptMeanwhile(scope!, message.text, files);
+          await widget.client.promptMeanwhile(
+            scope!,
+            message.text,
+            files,
+            message.project?.id,
+          );
           _listDirty = true;
         } catch (error) {
           // Without an answer it may have arrived, so nobody sends it again
@@ -2639,7 +2704,7 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
             : await widget.client.upload(id, const Uuid().v4(), file),
     ];
     if (!_isCurrent(id, epoch) || !_canControl) return false;
-    final message = ManagementDraftMessage(draft.text, files);
+    final message = ManagementDraftMessage(draft.text, files, draft.project);
     // A send is explicitly tied to this session, this text and the
     // generation returned by Start (or the already starting adapter).
     if (_phase == 'ready') {
@@ -4068,6 +4133,7 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
         return ManagementUserBubble(
           localFiles: !_mobile,
           attachments: message.attachments,
+          project: message.project?.name,
           actions: [
             if (branches)
               (
@@ -4411,6 +4477,14 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
                 ? null
                 : (value) => setOption(mode, value),
           ),
+        if (_memory.project(_sessionId ?? '') case final about?)
+          Flexible(
+            child: ManagementProjectTag(
+              name: about.name,
+              onRemove: () =>
+                  setState(() => _memory.saveProject(_sessionId!, null)),
+            ),
+          ),
         const SizedBox(width: 6),
         Expanded(
           child: Align(
@@ -4457,6 +4531,7 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
     localFiles: !_mobile,
     onOpenChat: _select,
     openWorker: widget.platform.openWorker,
+    openReview: widget.platform.openReview,
     agentIcon: widget.platform.agentIcon,
     pickFiles: widget.platform.pickFiles,
     pastedFiles: widget.platform.pastedFiles,
@@ -4649,6 +4724,7 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
           child: ManagementUserBubble(
             text: outgoing.text,
             attachments: outgoing.attachments,
+            project: outgoing.project?.name,
             touch: _touch,
             localFiles: !_mobile,
             sending: true,
@@ -4857,7 +4933,12 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
           when unread.isNotEmpty)
         ManagementUnreadMessages(
           texts: [
-            for (final item in unread) '${managementJson(item)['text'] ?? ''}',
+            for (final item in unread.map(managementJson))
+              [
+                if (managementProjectRef(item['project']) case final about?)
+                  '# ${about.name}',
+                item['text'] ?? '',
+              ].join(' '),
           ],
         ),
       if (!_memory.queue(id).isEmpty)
@@ -4869,7 +4950,10 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
             open: _queueOpen,
             onToggle: () => setState(() => _queueOpen = !_queueOpen),
             onSendNow: _canSendNow ? (index) => _sendNow(id, index) : null,
-            onEdit: _draft.text.isEmpty && _attached.isEmpty
+            onEdit:
+                _draft.text.isEmpty &&
+                    _attached.isEmpty &&
+                    _memory.project(id) == null
                 ? (index) => setState(() {
                     _setDraft(id, _memory.queue(id).removeAt(index));
                     _draftFocus.requestFocus();
@@ -5497,6 +5581,12 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
           event is KeyDownEvent &&
           key == LogicalKeyboardKey.escape) {
         if (!_busy) _stopEditing();
+        return KeyEventResult.handled;
+      }
+      if (event is KeyDownEvent &&
+          key == LogicalKeyboardKey.escape &&
+          _memory.project(id) != null) {
+        setState(() => _memory.saveProject(id, null));
         return KeyEventResult.handled;
       }
       if (event is KeyDownEvent &&

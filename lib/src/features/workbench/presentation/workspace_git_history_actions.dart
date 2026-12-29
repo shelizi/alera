@@ -54,6 +54,7 @@ Future<GitHistoryCommitMenuAction?> showGitHistoryCommitMenu(
   GitHistoryItem item,
   Offset globalPosition, {
   String? currentBranchName,
+  bool readOnly = false,
 }) async {
   final position = _gitHistoryMenuPosition(context, globalPosition);
   if (position == null) {
@@ -90,99 +91,101 @@ Future<GitHistoryCommitMenuAction?> showGitHistoryCommitMenu(
         localizeLabel: true,
         leading: Icon(AleraIcons.copy, size: 16),
       ),
-      const PopupMenuDivider(),
-      const AleraDropdownEntry<GitHistoryCommitMenuAction>(
-        value: .addTag,
-        label: 'Add Tag…',
-        localizeLabel: true,
-        leading: Icon(AleraIcons.tag, size: 16),
-      ),
-      const AleraDropdownEntry<GitHistoryCommitMenuAction>(
-        value: .createBranch,
-        label: 'Create Branch Here…',
-        localizeLabel: true,
-        leading: Icon(AleraIcons.gitBranch, size: 16),
-      ),
-      const AleraDropdownEntry<GitHistoryCommitMenuAction>(
-        value: .openInWorktree,
-        label: 'Create Worktree Here…',
-        localizeLabel: true,
-        leading: Icon(AleraIcons.folderSpecial, size: 16),
-      ),
-      const AleraDropdownEntry<GitHistoryCommitMenuAction>(
-        value: .checkoutCommit,
-        label: 'Checkout Commit',
-        localizeLabel: true,
-        leading: Icon(AleraIcons.forward, size: 16),
-      ),
-      const AleraDropdownEntry<GitHistoryCommitMenuAction>(
-        value: .cherryPick,
-        label: 'Cherry Pick',
-        localizeLabel: true,
-        leading: Icon(AleraIcons.gitCommit, size: 16),
-      ),
-      const AleraDropdownEntry<GitHistoryCommitMenuAction>(
-        value: .revertCommit,
-        label: 'Revert Commit',
-        localizeLabel: true,
-        leading: Icon(AleraIcons.restore, size: 16),
-      ),
-      AleraDropdownEntry<GitHistoryCommitMenuAction>(
-        value: .dropCommit,
-        label: 'Drop Commit',
-        localizeLabel: true,
-        enabled: item.parentIds.isNotEmpty,
-        leading: const Icon(AleraIcons.delete, size: 16),
-      ),
-      AleraDropdownEntry<GitHistoryCommitMenuAction>(
-        value: .mergeIntoCurrentBranch,
-        label: 'Merge Into Current Branch',
-        localizeLabel: true,
-        enabled: currentBranchName?.trim().isNotEmpty ?? false,
-        leading: const Icon(AleraIcons.gitMerge, size: 16),
-      ),
-      AleraDropdownEntry<GitHistoryCommitMenuAction>(
-        value: .rebaseCurrentBranch,
-        label: 'Rebase Current Branch Onto This Commit',
-        localizeLabel: true,
-        enabled: currentBranchName?.trim().isNotEmpty ?? false,
-        leading: const Icon(AleraIcons.gitFork, size: 16),
-      ),
-      const PopupMenuDivider(),
-      const AleraDropdownSubmenuEntry<
-        GitHistoryCommitMenuAction,
-        GitHistoryCommitMenuAction
-      >(
-        primaryValue: .resetMixed,
-        label: 'Reset Current Branch Here',
-        localizeLabel: true,
-        leading: Icon(AleraIcons.restart, size: 16),
-        childResult: _resetModeResult,
-        children: <PopupMenuEntry<GitHistoryCommitMenuAction>>[
-          AleraDropdownEntry<GitHistoryCommitMenuAction>(
-            value: .resetSoft,
-            label: 'Soft',
-            localizeLabel: true,
-          ),
-          AleraDropdownEntry<GitHistoryCommitMenuAction>(
-            value: .resetMixed,
-            label: 'Mixed',
-            localizeLabel: true,
-            selected: true,
-          ),
-          AleraDropdownEntry<GitHistoryCommitMenuAction>(
-            value: .resetHard,
-            label: 'Hard',
-            localizeLabel: true,
-          ),
-        ],
-      ),
-      const AleraDropdownEntry<GitHistoryCommitMenuAction>(
-        value: .createArchive,
-        label: 'Create Archive…',
-        localizeLabel: true,
-        leading: Icon(AleraIcons.archive, size: 16),
-      ),
+      if (!readOnly) ...<PopupMenuEntry<GitHistoryCommitMenuAction>>[
+        const PopupMenuDivider(),
+        const AleraDropdownEntry<GitHistoryCommitMenuAction>(
+          value: .addTag,
+          label: 'Add Tag…',
+          localizeLabel: true,
+          leading: Icon(AleraIcons.tag, size: 16),
+        ),
+        const AleraDropdownEntry<GitHistoryCommitMenuAction>(
+          value: .createBranch,
+          label: 'Create Branch Here…',
+          localizeLabel: true,
+          leading: Icon(AleraIcons.gitBranch, size: 16),
+        ),
+        const AleraDropdownEntry<GitHistoryCommitMenuAction>(
+          value: .openInWorktree,
+          label: 'Create Worktree Here…',
+          localizeLabel: true,
+          leading: Icon(AleraIcons.folderSpecial, size: 16),
+        ),
+        const AleraDropdownEntry<GitHistoryCommitMenuAction>(
+          value: .checkoutCommit,
+          label: 'Checkout Commit',
+          localizeLabel: true,
+          leading: Icon(AleraIcons.forward, size: 16),
+        ),
+        const AleraDropdownEntry<GitHistoryCommitMenuAction>(
+          value: .cherryPick,
+          label: 'Cherry Pick',
+          localizeLabel: true,
+          leading: Icon(AleraIcons.gitCommit, size: 16),
+        ),
+        const AleraDropdownEntry<GitHistoryCommitMenuAction>(
+          value: .revertCommit,
+          label: 'Revert Commit',
+          localizeLabel: true,
+          leading: Icon(AleraIcons.restore, size: 16),
+        ),
+        AleraDropdownEntry<GitHistoryCommitMenuAction>(
+          value: .dropCommit,
+          label: 'Drop Commit',
+          localizeLabel: true,
+          enabled: item.parentIds.isNotEmpty,
+          leading: const Icon(AleraIcons.delete, size: 16),
+        ),
+        AleraDropdownEntry<GitHistoryCommitMenuAction>(
+          value: .mergeIntoCurrentBranch,
+          label: 'Merge Into Current Branch',
+          localizeLabel: true,
+          enabled: currentBranchName?.trim().isNotEmpty ?? false,
+          leading: const Icon(AleraIcons.gitMerge, size: 16),
+        ),
+        AleraDropdownEntry<GitHistoryCommitMenuAction>(
+          value: .rebaseCurrentBranch,
+          label: 'Rebase Current Branch Onto This Commit',
+          localizeLabel: true,
+          enabled: currentBranchName?.trim().isNotEmpty ?? false,
+          leading: const Icon(AleraIcons.gitFork, size: 16),
+        ),
+        const PopupMenuDivider(),
+        const AleraDropdownSubmenuEntry<
+          GitHistoryCommitMenuAction,
+          GitHistoryCommitMenuAction
+        >(
+          primaryValue: .resetMixed,
+          label: 'Reset Current Branch Here',
+          localizeLabel: true,
+          leading: Icon(AleraIcons.restart, size: 16),
+          childResult: _resetModeResult,
+          children: <PopupMenuEntry<GitHistoryCommitMenuAction>>[
+            AleraDropdownEntry<GitHistoryCommitMenuAction>(
+              value: .resetSoft,
+              label: 'Soft',
+              localizeLabel: true,
+            ),
+            AleraDropdownEntry<GitHistoryCommitMenuAction>(
+              value: .resetMixed,
+              label: 'Mixed',
+              localizeLabel: true,
+              selected: true,
+            ),
+            AleraDropdownEntry<GitHistoryCommitMenuAction>(
+              value: .resetHard,
+              label: 'Hard',
+              localizeLabel: true,
+            ),
+          ],
+        ),
+        const AleraDropdownEntry<GitHistoryCommitMenuAction>(
+          value: .createArchive,
+          label: 'Create Archive…',
+          localizeLabel: true,
+          leading: Icon(AleraIcons.archive, size: 16),
+        ),
+      ],
     ],
   );
 }

@@ -22,6 +22,7 @@ const mobileManagementReads = {
   'roomAgents',
   'roomCommands',
   'roomChangeDiff',
+  'roomReview',
   'searchRoomMessages',
   'toolDetail',
   'attachmentContent',

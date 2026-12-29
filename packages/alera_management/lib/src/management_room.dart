@@ -2,6 +2,7 @@ import 'management_agent_client.dart';
 import 'management_assignment.dart';
 import 'management_cache.dart';
 import 'management_lead_approval.dart';
+import 'management_review.dart';
 import 'management_room_agent.dart';
 import 'management_room_updates.dart';
 
@@ -238,6 +239,7 @@ class ManagementRoomMessage {
     this.takenBack,
     this.wakes,
     this.terminal,
+    this.shows,
     this.citations = const {},
   });
 
@@ -309,6 +311,7 @@ class ManagementRoomMessage {
         ),
         changes: ManagementRoomChanges.fromJson(json['changes']),
         terminal: _terminal(json['opensTerminal']),
+        shows: ManagementReviewTarget.fromJson(json['showsWorktree']),
         held: json['heldUntil'] != null,
         citations: _citations(json['citations']),
         takenBack: _takenBack(json['recall']),
@@ -446,6 +449,9 @@ class ManagementRoomMessage {
 
   /// A Terminal the user asked a Bot to open.
   final ManagementAssignment? terminal;
+
+  /// A worktree it offers to look at.
+  final ManagementReviewTarget? shows;
 }
 
 /// What the user sent and the Host has not confirmed yet. It is shown at once,

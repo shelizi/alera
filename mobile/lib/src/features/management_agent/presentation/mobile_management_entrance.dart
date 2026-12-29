@@ -81,6 +81,13 @@ class _MobileManagementEntranceState
               : await findMobileWorker(client, worker);
           return place == null ? null : () => widget.showWorker(place);
         },
+        openWorktree: (review) async {
+          final client = _connected(identity);
+          final place = client == null
+              ? null
+              : await findMobileWorktree(client, review);
+          return place == null ? null : () => widget.showWorker(place);
+        },
       );
     } finally {
       changed?.call(false);
