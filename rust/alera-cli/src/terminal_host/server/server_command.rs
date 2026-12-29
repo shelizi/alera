@@ -339,6 +339,9 @@ pub enum ServerCommand {
         session_instance_id: u64,
         interactive_shell: String,
         command: String,
+        /// Task text from another computer. It is pasted after `command`, never
+        /// typed as part of that command.
+        peer_prompt: Option<String>,
     },
     TerminalStartupSubmit {
         session_id: String,

@@ -207,10 +207,12 @@ impl ServerActor {
         let before = self.workspace_tab_ids(&workspace.workspace_id).await;
         let mut outcome = match self.launch_agent_profile(client_id, request).await {
             Ok(result) => self.started_worker(&workspace.workspace_id, &result),
-            Err(error) if error.error_code() == Some("shell_not_supported") => {
+            Err(error)
+                if error.error_code() == Some(super::peer_dispatch_shell::PROMPT_NOT_DELIVERABLE) =>
+            {
                 // No PTY was started. Leave the caller to drop the unused row.
                 return Outcome::Failed(json!({
-                    "code": "shell_not_supported",
+                    "code": super::peer_dispatch_shell::PROMPT_NOT_DELIVERABLE,
                     "message": error.wire_message(),
                 }));
             }

@@ -5,7 +5,7 @@ use super::bot_worker_dispatch::refusal;
 use super::dispatch_profiles::{dispatch_profile, dispatch_profiles, is_saved};
 use super::room_attachments::with_files;
 use super::room_delivery::ROOM_GENERATION;
-use super::room_requests::{check_text, stored};
+use super::room_requests::{check_peer_task_text, check_text, stored};
 use super::worker_choices::launch_choices;
 use super::{ServerActor, ServerCommand};
 use crate::management_actions::{Outcome, WorkerChoice, WorkerTarget};
@@ -99,7 +99,11 @@ impl ServerActor {
         request: Start,
         peer: Option<(&str, &str, &str)>,
     ) -> HostResult<RoomMessage> {
-        let text = check_text(&request.message_id, &request.text)?;
+        let text = if peer.is_some() {
+            check_peer_task_text(&request.message_id, &request.text)?
+        } else {
+            check_text(&request.message_id, &request.text)?
+        };
         let files = self.room_files(request.attachments).await?;
         let task = with_files(&text, &files);
         let store = self.runtime_store.clone();
@@ -193,14 +197,14 @@ impl ServerActor {
                 .await;
             if peer.is_some() {
                 if let Outcome::Failed(receipt) = &outcome {
-                    if receipt["code"] == "shell_not_supported" {
+                    if receipt["code"] == super::peer_dispatch_shell::PROMPT_NOT_DELIVERABLE {
                         store
                             .forget_unstarted_peer_work(&id, &request.message_id)
                             .await
                             .map_err(stored)?;
                         return Err(HostError::conflict(
-                            super::peer_dispatch_shell::SHELL_NOT_SUPPORTED,
-                            super::peer_dispatch_shell::SHELL_NOT_SUPPORTED_MESSAGE,
+                            super::peer_dispatch_shell::PROMPT_NOT_DELIVERABLE,
+                            super::peer_dispatch_shell::PROMPT_NOT_DELIVERABLE_MESSAGE,
                             Value::Null,
                         ));
                     }

@@ -176,41 +176,6 @@ mod tests {
     }
 
     #[test]
-    fn peer_dispatch_powershell_percent_is_literal() {
-        let shell = r"C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe";
-        let prompt = "repeat %USERNAME%";
-        let command = command_with_initial_prompt(descriptor("codex"), "codex", prompt, shell);
-        assert!(
-            command.contains("'repeat %USERNAME%'"),
-            "{command}"
-        );
-        assert!(!super::super::managed_launch_shell_rendering::is_cmd_shell(shell));
-        assert!(super::super::managed_launch_shell_rendering::is_cmd_shell(
-            r"C:\Windows\System32\cmd.exe"
-        ));
-        assert!(!crate::terminal_host::orchestration::agent_prompt_injection::shell_supports_bracketed_paste(shell));
-        let delivered = String::from_utf8(
-            crate::terminal_host::orchestration::agent_prompt_injection::build_plain_startup_command_bytes(&command),
-        )
-        .unwrap();
-        assert!(delivered.contains("%USERNAME%"), "{delivered}");
-        assert!(delivered.ends_with('\r'), "{delivered:?}");
-        let managed = super::super::managed_launch_shell_rendering::render_managed_launch(
-            &alera_core::managed_agent_launch::ManagedAgentLaunch {
-                executable: "codex".into(),
-                arguments: vec!["--".into(), prompt.into()],
-            },
-            shell,
-        );
-        assert!(managed.contains("'repeat %USERNAME%'"), "{managed}");
-        let managed_bytes = String::from_utf8(
-            crate::terminal_host::orchestration::agent_prompt_injection::build_plain_startup_command_bytes(&managed),
-        )
-        .unwrap();
-        assert!(managed_bytes.contains("%USERNAME%"), "{managed_bytes}");
-    }
-
-    #[test]
     fn terminates_cmd_options_before_a_dash_prefixed_prompt() {
         assert_eq!(
             command_with_initial_prompt(

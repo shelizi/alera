@@ -14,6 +14,7 @@ impl ServerActor {
         session_instance_id: u64,
         interactive_shell: String,
         command: String,
+        peer_prompt: Option<String>,
     ) -> HostResult<()> {
         let inbox = self.inbox.clone();
         self.deferred_admission.schedule_delayed(
@@ -27,6 +28,7 @@ impl ServerActor {
                     session_instance_id,
                     interactive_shell,
                     command,
+                    peer_prompt,
                 });
             },
         )
@@ -38,7 +40,45 @@ impl ServerActor {
         session_instance_id: u64,
         interactive_shell: String,
         command: String,
+        peer_prompt: Option<String>,
     ) {
+        if peer_prompt.is_some() {
+            // The fixed command goes out first, with its own Enter. The task
+            // follows through the same paste a message uses, after the shell
+            // has consumed that command. A `.cmd` shim otherwise reparses it.
+            let message = {
+                let Some(session) = self.sessions.get_mut(&session_id) else {
+                    return;
+                };
+                if session.instance_id() != session_instance_id || !session.running() {
+                    return;
+                }
+                if session.initial_agent_prompt_delivered {
+                    return;
+                }
+                let prompt = peer_prompt.as_deref().unwrap_or_default();
+                let command_bytes = crate::terminal_host::orchestration::agent_prompt_injection::build_plain_startup_command_bytes(&command);
+                let paste_bytes = crate::terminal_host::orchestration::agent_prompt_injection::build_agent_prompt_paste_bytes(prompt);
+                match session.queue_write_deferred(
+                    PtyWriteCompletion::StartupPaste {
+                        session_instance_id,
+                    },
+                    &command_bytes,
+                    std::time::Duration::from_millis(STARTUP_SUBMIT_DELAY_MS),
+                    &paste_bytes,
+                ) {
+                    Ok(()) => {
+                        session.initial_agent_prompt_delivered = true;
+                        None
+                    }
+                    Err(error) => Some(error.wire_message()),
+                }
+            };
+            if let Some(message) = message {
+                self.broadcast_terminal_error(&session_id, message);
+            }
+            return;
+        }
         let Some(session) = self.sessions.get_mut(&session_id) else {
             return;
         };

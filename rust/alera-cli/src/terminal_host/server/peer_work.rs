@@ -34,7 +34,7 @@ pub(super) fn task(body: Value) -> Result<Task, &'static str> {
         .iter()
         .any(|id| id.is_empty() || id.len() > 256 || id.trim() != id.as_str())
         || t.text.len() > 4096
-        || super::room_requests::check_text(&t.command_id, &t.text).is_err()
+        || super::room_requests::check_peer_task_text(&t.command_id, &t.text).is_err()
     {
         return Err("invalid_request");
     }
@@ -170,8 +170,10 @@ impl ServerActor {
             self.start_scoped_worker(request, Some((&owner, &id, &payload.to_string())))
                 .await
                 .map_err(|error| {
-                    if error.error_code() == Some("shell_not_supported") {
-                        "shell_not_supported"
+                    if error.error_code()
+                        == Some(super::peer_dispatch_shell::PROMPT_NOT_DELIVERABLE)
+                    {
+                        super::peer_dispatch_shell::PROMPT_NOT_DELIVERABLE
                     } else {
                         "start_refused"
                     }

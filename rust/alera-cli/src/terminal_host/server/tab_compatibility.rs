@@ -26,7 +26,8 @@ const HOST_OWNED_TAB_PAYLOAD_KEYS: [&str; 16] = [
     "terminalSessionId",
     "terminalExecutionWorkspaceId",
     "terminalExecutionWorkingDirectory",
-    // Cross-host work must keep using PowerShell after a client tab update.
+    // Cross-host work must keep this flag, so a rename cannot put the task
+    // back on the command line.
     "peerDispatch",
 ];
 

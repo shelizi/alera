@@ -945,11 +945,13 @@ impl ServerActor {
                 session_instance_id,
                 interactive_shell,
                 command,
+                peer_prompt,
             } => self.handle_terminal_startup_input(
                 session_id,
                 session_instance_id,
                 interactive_shell,
                 command,
+                peer_prompt,
             ),
             ServerCommand::TerminalStartupSubmit {
                 session_id,

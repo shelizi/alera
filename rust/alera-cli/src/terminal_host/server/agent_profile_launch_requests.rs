@@ -327,7 +327,13 @@ impl ServerActor {
             AgentInitialDeliveryReplayV1::Once,
         )
         .map_err(HostError::format)?;
-        let prompt_after_ready = !open_only && verified_history.is_none()
+        // Work from another computer is pasted after the fixed command. It
+        // must not also wait for a ready hook, or an Agent that was never
+        // asked anything never finishes that wait.
+        let peer_dispatch = payload.get("peerDispatch") == Some(&Value::Bool(true));
+        let prompt_after_ready = !peer_dispatch
+            && !open_only
+            && verified_history.is_none()
             && launch_snapshot.initial_delivery.mechanism
                 == AgentInitialDeliveryMechanismV1::TerminalAfterReady;
         let id = uuid::Uuid::new_v4().to_string();
@@ -346,7 +352,7 @@ impl ServerActor {
             "automationOwned": automation_owned,
             "agyAccountId": selected_agy_account,
         });
-        if payload.get("peerDispatch") == Some(&Value::Bool(true)) {
+        if peer_dispatch {
             tab_payload["peerDispatch"] = Value::Bool(true);
         }
         if let Some(fields) = installed {
