@@ -80,6 +80,7 @@ pub(crate) enum WorkRequest {
     },
     ListBots,
     AssignBot(WorkForBot),
+    Lead(crate::management_lead_tools_mcp::LeadToolRequest),
 }
 
 /// These read files, so they are answered away from the server actor.
@@ -95,7 +96,7 @@ pub(crate) fn catalog() -> Vec<Value> {
             "inputSchema":{"type":"object","properties":props,"required":required,"additionalProperties":false},
             "annotations":{"readOnlyHint":read_only,"destructiveHint":false}})
     };
-    vec![
+    let mut tools = vec![
         tool("alera.list_sent_messages","List what this Bot sent to its workers with alera.message_worker. First comes what still waits, in the order it will leave, then the rest, newest first. deliveryStatus is queued, sending, delivered, answered, failed, cancelled or uncertain, and reason says why it waits or failed. An uncertain message may have arrived, so never send it again without looking. Delivered does not mean done.",
             json!({"assignmentId":id(),"limit":{"type":"integer","minimum":1,"maximum":100,"default":50}}),&[],true),
         tool("alera.cancel_sent_message","Take back a message of alera.message_worker that is still queued. One that left already stays, and the answer says so.",
@@ -122,7 +123,9 @@ pub(crate) fn catalog() -> Vec<Value> {
             json!({"botId":id(),"title":{"type":"string","maxLength":80},"projectId":name(),"workspaceId":name(),"text":{"type":"string","minLength":1,"maxLength":4096}}),&["botId","text"],false),
         room::definition(),
         room::reading(),
-    ]
+    ];
+    tools.extend(crate::management_lead_tools_mcp::catalog());
+    tools
 }
 
 pub(crate) fn argument_names(name: &str) -> Option<&'static [&'static str]> {
@@ -140,7 +143,7 @@ pub(crate) fn argument_names(name: &str) -> Option<&'static [&'static str]> {
         ASSIGN_BOT => &["botId", "title", "projectId", "workspaceId", "text"],
         room::SEARCH => room::NAMES,
         room::READ => &["message"],
-        _ => return None,
+        _ => return crate::management_lead_tools_mcp::argument_names(name),
     })
 }
 
@@ -277,7 +280,7 @@ impl WorkRequest {
                         )?,
                 })
             }
-            _ => return Err("Unknown management tool"),
+            _ => Self::Lead(crate::management_lead_tools_mcp::LeadToolRequest::parse(name, args)?),
         })
     }
 }
@@ -405,6 +408,12 @@ mod tests {
             "alera.get_agent_message_status",
             "alera.update_setting",
             "alera.open_settings",
+            "alera.list_schedules",
+            "alera.set_schedule",
+            "alera.delete_schedule",
+            "alera.list_todos",
+            "alera.upsert_todo",
+            "alera.delete_todo",
         ];
         for tool in crate::management_mcp::catalog()["tools"]
             .as_array()

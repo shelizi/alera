@@ -114,6 +114,7 @@ pub(super) struct NativeRooms {
     pub(super) search: rooms_search::RoomSearch,
     pub(super) projects: rooms_projects::ProjectMenu,
     pub(super) pins_open: bool,
+    pub(super) todos_open: bool,
     pub(super) diffs: rooms_changes::RoomDiffs,
     /// Waits for the user before it closes an Agent.
     pub(super) closing: Option<RoomClosing>,
@@ -215,6 +216,7 @@ impl Default for NativeRooms {
             search: Default::default(),
             projects: Default::default(),
             pins_open: false,
+            todos_open: false,
             diffs: Default::default(),
             closing: None,
             left_behind: None,
@@ -883,6 +885,37 @@ impl NativeManagementPanel {
             });
         })
         .detach();
+    }
+
+    pub(super) fn move_room_todo(&mut self, id: String, order: usize, cx: &mut Context<Self>) {
+        self.change_room(
+            "saveLeadTodo",
+            json!({"id": id, "order": order}),
+            "Could not update the todo list. Try again.",
+            |_, _, _| {},
+            cx,
+        );
+    }
+
+    pub(super) fn toggle_room_todo(&mut self, id: String, done: bool, cx: &mut Context<Self>) {
+        let status = if done { "completed" } else { "pending" };
+        self.change_room(
+            "saveLeadTodo",
+            json!({"id": id, "status": status}),
+            "Could not update the todo list. Try again.",
+            |_, _, _| {},
+            cx,
+        );
+    }
+
+    pub(super) fn delete_room_todo(&mut self, id: String, cx: &mut Context<Self>) {
+        self.change_room(
+            "deleteLeadTodo",
+            json!({"id": id}),
+            "Could not update the todo list. Try again.",
+            |_, _, _| {},
+            cx,
+        );
     }
 
     pub(super) fn change_room(

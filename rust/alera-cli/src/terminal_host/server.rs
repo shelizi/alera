@@ -288,6 +288,11 @@ mod bot_worker_watch_tests;
 mod bot_work_tools;
 #[cfg(test)]
 mod bot_work_tools_tests;
+mod bot_reminder_message;
+mod lead_schedule_tools;
+mod lead_todo_requests;
+#[cfg(test)]
+mod lead_todo_and_timer_tests;
 mod host_problems;
 mod management_lookups;
 #[cfg(test)]

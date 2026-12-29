@@ -43,6 +43,8 @@ mod bot_requirement_store;
 mod bot_requirement_store_tests;
 mod bot_wake_limit_store;
 mod bot_wake_store;
+mod bot_reminder_store;
+mod lead_todo_store;
 mod agent_activity_store;
 #[cfg(test)]
 mod agent_activity_store_tests;
@@ -150,8 +152,8 @@ pub use automation_templates::*;
 pub use desktop_shared_settings::DesktopSettingChange;
 pub use management_preferences::{ManagementMobileAccess, ManagementPreferences, ManagementPreferencesSnapshot};
 pub use management_bot_store::{
-    group_chat_title, BotScheduleResult, ManagementBot, ManagementBotSchedule, ManagementBots, BOTS_REVISION_CONFLICT,
-    MAX_BOT_NAME,
+    group_chat_title, BotScheduleResult, ManagementBot, ManagementBotSchedule, ManagementBots,
+    BOTS_REVISION_CONFLICT, MAX_BOT_NAME, MAX_COUNTDOWN_SECONDS,
 };
 pub use bot_assignment_models::*;
 pub use bot_assignment_store::{
@@ -170,6 +172,12 @@ pub use background_work_store::HeldTurn;
 pub use continued_assignment_store::ContinuedTurn;
 pub use unaccepted_work_store::MAX_OPEN_REASON_CHARS;
 pub use bot_wake_store::{BotWake, BotWakeCause, BotWakeState};
+pub use bot_reminder_store::{BotReminder, BotReminderKind};
+pub use lead_todo_store::{
+    lead_todo_dedupe_key, lead_todo_reminder_key, plan_lead_todo_reminders, LeadTodo,
+    LeadTodoPatch, LeadTodoReminderCandidate, LeadTodoStatus, MAX_LEAD_TODOS,
+    MAX_LEAD_TODO_CONTENT_CHARS,
+};
 pub use room_undo_store::{RoomRecall, ROOM_UNDO_SECONDS};
 pub use bot_requirement_store::{BotProgress, BotRequirement, BotRequirementState};
 pub use bot_closing_store::ClosingAgent;

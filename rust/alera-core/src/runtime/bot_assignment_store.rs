@@ -339,6 +339,8 @@ pub(super) async fn forget_bots(
         forget_bot(connection, bot).await?;
         for statement in [
             "DELETE FROM botWakes WHERE botId=?",
+            "DELETE FROM botReminders WHERE botId=?",
+            "DELETE FROM leadTodos WHERE botId=?",
             "DELETE FROM botAssignments WHERE botId=?",
             "DELETE FROM botDispatchState WHERE botId=?",
             "DELETE FROM syncedBots WHERE botId=?",

@@ -9,7 +9,7 @@ use crate::terminal_host::protocol::event;
 use alera_core::management_acp::ManagementProvider;
 use alera_core::runtime::{
     validate_schedule, AutomationSchedule, BotScheduleResult, ManagementBot, ManagementBotSchedule,
-    ManagementBots, ManagementSessionRecord, BOTS_REVISION_CONFLICT,
+    ManagementBots, ManagementSessionRecord, BOTS_REVISION_CONFLICT, MAX_COUNTDOWN_SECONDS,
 };
 use chrono::{DateTime, Utc};
 use serde::Deserialize;
@@ -48,6 +48,10 @@ impl BotScheduler {
     /// Whether a scheduled run is on its way to this chat.
     pub(super) fn uses(&self, session: &str) -> bool {
         self.runs.iter().any(|run| run.delivery.session == session)
+    }
+
+    pub(super) fn forget(&mut self, schedule_id: &str) {
+        self.runs.retain(|run| run.schedule != schedule_id);
     }
 }
 
@@ -112,6 +116,10 @@ struct SaveSchedule {
     prompt: String,
     schedule: AutomationSchedule,
     enabled: bool,
+    #[serde(default)]
+    deliver_to_group_chat: Option<bool>,
+    #[serde(default)]
+    countdown_seconds: Option<u64>,
 }
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -142,7 +150,7 @@ fn read_file(directory: &Path, source: &str, name: &str) -> Option<Vec<Managemen
 }
 
 /// An empty time zone means the one of this computer.
-fn local_zone(schedule: &mut AutomationSchedule) {
+pub(super) fn local_zone(schedule: &mut AutomationSchedule) {
     let (AutomationSchedule::OneTime { timezone, .. }
     | AutomationSchedule::Recurring { timezone, .. }) = schedule;
     if timezone.trim().is_empty() {
@@ -410,6 +418,12 @@ impl ServerActor {
                 let mut request: SaveSchedule = parse(payload)?;
                 local_zone(&mut request.schedule);
                 validate_schedule(&request.schedule).map_err(HostError::format)?;
+                if request
+                    .countdown_seconds
+                    .is_some_and(|seconds| !(1..=MAX_COUNTDOWN_SECONDS).contains(&seconds))
+                {
+                    return Err(HostError::format("Choose a countdown between 1 second and 30 days."));
+                }
                 let mut item = ManagementBotSchedule {
                     id: request.id,
                     bot_id: request.bot_id,
@@ -422,6 +436,8 @@ impl ServerActor {
                     last_run_at: None,
                     last_result: None,
                     last_error: None,
+                    deliver_to_group_chat: request.deliver_to_group_chat.unwrap_or(false),
+                    countdown_seconds: request.countdown_seconds,
                 };
                 if item.enabled {
                     // A date that never comes scans years ahead.
@@ -434,10 +450,28 @@ impl ServerActor {
                         return Err(HostError::format("Choose a time in the future."));
                     }
                 }
+                let deliver_override = request.deliver_to_group_chat;
+                let countdown_override = request.countdown_seconds;
+                let saved_id = item.id.clone();
+                let cancel_queued = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+                let cancel_flag = cancel_queued.clone();
                 let saved = self
                     .edit_bots(None, move |all| {
                         match all.schedules.iter_mut().find(|known| known.id == item.id) {
                             Some(known) if known.bot_id == item.bot_id => {
+                                item.deliver_to_group_chat =
+                                    deliver_override.unwrap_or(known.deliver_to_group_chat);
+                                item.countdown_seconds = countdown_override.or_else(|| {
+                                    (known.schedule == item.schedule)
+                                        .then_some(known.countdown_seconds)
+                                        .flatten()
+                                });
+                                let changed = (known.enabled && !item.enabled)
+                                    || known.schedule != item.schedule
+                                    || known.deliver_to_group_chat != item.deliver_to_group_chat;
+                                if changed {
+                                    cancel_flag.store(true, std::sync::atomic::Ordering::Relaxed);
+                                }
                                 item.session_id = known.session_id.take();
                                 item.last_run_at = known.last_run_at;
                                 item.last_result = known.last_result;
@@ -450,6 +484,9 @@ impl ServerActor {
                         Ok(())
                     })
                     .await?;
+                if cancel_queued.load(std::sync::atomic::Ordering::Relaxed) {
+                    let _ = self.runtime_store.consume_schedule_reminders(&saved_id).await;
+                }
                 self.wake_bot_schedules();
                 Ok(json!(saved))
             }
@@ -458,6 +495,7 @@ impl ServerActor {
                 self.bot_schedules
                     .runs
                     .retain(|run| run.schedule != request.id);
+                let _ = self.runtime_store.consume_schedule_reminders(&request.id).await;
                 let saved = self
                     .edit_bots(None, |all| {
                         all.schedules.retain(|item| item.id != request.id);
@@ -484,7 +522,41 @@ impl ServerActor {
                     .find(|item| item.id == request.id)
                     .cloned()
                     .ok_or_else(|| HostError::state("Schedule not found."))?;
-                self.begin_bot_run(item).await;
+                if item.deliver_to_group_chat {
+                    let now = Utc::now();
+                    let key = format!("schedule:{}:manual:{}", item.id, now.timestamp_millis());
+                    match self.enqueue_schedule_group_reminder(&item, &key, now).await {
+                        Ok(true) => {
+                            self.finish_bot_run(
+                                &item.id,
+                                Some(now),
+                                BotScheduleResult::Running,
+                                None,
+                            )
+                            .await;
+                        }
+                        Ok(false) => {
+                            self.finish_bot_run(
+                                &item.id,
+                                None,
+                                BotScheduleResult::Failed,
+                                Some("The Bot is archived.".into()),
+                            )
+                            .await;
+                        }
+                        Err(error) => {
+                            self.finish_bot_run(
+                                &item.id,
+                                None,
+                                BotScheduleResult::Failed,
+                                Some(error.to_string()),
+                            )
+                            .await;
+                        }
+                    }
+                } else {
+                    self.begin_bot_run(item).await;
+                }
                 self.wake_bot_schedules();
                 Ok(json!(self.bots().await?))
             }
@@ -496,6 +568,20 @@ impl ServerActor {
     /// on when its Bot did.
     pub(super) async fn start_bot_schedules(&mut self, heard: &HashMap<String, Heard>) {
         let mut runs = Vec::new();
+        let mut still_queued = std::collections::HashSet::new();
+        if let Ok(all) = self.bots().await {
+            for item in &all.schedules {
+                if item.deliver_to_group_chat
+                    && self
+                        .runtime_store
+                        .has_queued_schedule_reminder(&item.id)
+                        .await
+                        .unwrap_or(false)
+                {
+                    still_queued.insert(item.id.clone());
+                }
+            }
+        }
         let settled = self
             .runtime_store
             .edit_management_bots(None, |all| {
@@ -504,6 +590,9 @@ impl ServerActor {
                         item.last_result,
                         Some(BotScheduleResult::Running | BotScheduleResult::NeedsYou)
                     ) {
+                        if item.deliver_to_group_chat && still_queued.contains(&item.id) {
+                            continue;
+                        }
                         let chat = item.session_id.as_ref();
                         let turn = chat.and_then(|chat| heard.get(chat)?.turn.as_ref());
                         let turn = turn.filter(|turn| {
@@ -611,7 +700,33 @@ impl ServerActor {
             })
             .await?;
             if !missed && !busy {
-                self.begin_bot_run(item).await;
+                if item.deliver_to_group_chat {
+                    let due_at = item.next_run_at.unwrap_or(now);
+                    let key = format!("schedule:{}:{}", item.id, due_at.to_rfc3339());
+                    match self.enqueue_schedule_group_reminder(&item, &key, now).await {
+                        Ok(true) => {
+                            self.finish_bot_run(
+                                &item.id,
+                                Some(now),
+                                BotScheduleResult::Running,
+                                None,
+                            )
+                            .await;
+                        }
+                        Ok(false) => {}
+                        Err(error) => {
+                            self.finish_bot_run(
+                                &item.id,
+                                None,
+                                BotScheduleResult::Failed,
+                                Some(error.to_string()),
+                            )
+                            .await;
+                        }
+                    }
+                } else {
+                    self.begin_bot_run(item).await;
+                }
             }
         }
         let all = self.bots().await?;
@@ -629,12 +744,12 @@ impl ServerActor {
         let session = match self.bot_run_session(&item).await {
             Ok(session) => session,
             Err(error) => {
-                self.finish_bot_run(&item.id, None, BotScheduleResult::Failed, Some(error))
+                self.finish_bot_run_in(&item.id, None, BotScheduleResult::Failed, Some(error))
                     .await;
                 return;
             }
         };
-        self.finish_bot_run(
+        self.finish_bot_run_in(
             &item.id,
             Some((session.clone(), now)),
             BotScheduleResult::Running,
@@ -683,7 +798,31 @@ impl ServerActor {
         Ok(id)
     }
 
-    async fn finish_bot_run(
+    pub(super) async fn finish_bot_run(
+        &mut self,
+        schedule: &str,
+        run_at: Option<DateTime<Utc>>,
+        result: BotScheduleResult,
+        error: Option<String>,
+    ) {
+        let saved = self
+            .edit_bots(None, |all| {
+                if let Some(item) = all.schedules.iter_mut().find(|item| item.id == schedule) {
+                    if let Some(at) = run_at {
+                        item.last_run_at = Some(at);
+                    }
+                    item.last_result = Some(result);
+                    item.last_error = error.map(|text| text.chars().take(300).collect());
+                }
+                Ok(())
+            })
+            .await;
+        if let Err(error) = saved {
+            tracing::warn!("Bot schedule result was not saved: {error}");
+        }
+    }
+
+    async fn finish_bot_run_in(
         &mut self,
         schedule: &str,
         started: Option<(String, DateTime<Utc>)>,
@@ -725,7 +864,7 @@ impl ServerActor {
                 Some(BotScheduleResult::Done | BotScheduleResult::Failed)
             );
             if let Some(result) = result {
-                self.finish_bot_run(&run.schedule, None, result, error)
+                self.finish_bot_run_in(&run.schedule, None, result, error)
                     .await;
             }
             if goes_on {
@@ -926,7 +1065,7 @@ mod tests {
             .await
             .unwrap();
         actor
-            .finish_bot_run(&id(50), None, BotScheduleResult::Running, None)
+            .finish_bot_run_in(&id(50), None, BotScheduleResult::Running, None)
             .await;
         // The Bot went on with this run, or with something else.
         for (prompt, result) in [
@@ -935,7 +1074,7 @@ mod tests {
         ] {
             let started = Some((id(9), Utc::now()));
             actor
-                .finish_bot_run(&id(50), started, BotScheduleResult::Running, None)
+                .finish_bot_run_in(&id(50), started, BotScheduleResult::Running, None)
                 .await;
             let turn = crate::management_agent::keeping::HeardTurn {
                 generation: id(60),
@@ -951,7 +1090,7 @@ mod tests {
             assert_eq!(runs.len(), usize::from(result == BotScheduleResult::Running));
         }
         actor
-            .finish_bot_run(&id(50), None, BotScheduleResult::Running, None)
+            .finish_bot_run_in(&id(50), None, BotScheduleResult::Running, None)
             .await;
         actor.start_bot_schedules(&HashMap::new()).await;
         assert!(actor.bot_schedules.keeps_host);
