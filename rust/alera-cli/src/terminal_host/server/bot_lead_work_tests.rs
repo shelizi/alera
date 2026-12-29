@@ -336,7 +336,10 @@ async fn a_bot_cannot_hand_work_of_the_lead_on_but_all_else_stays_open() {
     let store = team.fixture.actor.runtime_store.clone();
     let joined = to_helper["messageId"].as_str().unwrap();
     let (from, to) = (RoomDelivery::Answering, RoomDelivery::Answered);
-    assert!(store.move_room_message(joined, from, to, None).await.unwrap());
+    assert!(store
+        .move_room_message(joined, from, to, None)
+        .await
+        .unwrap());
     team.end(&message, "Done.", "end_turn").await;
 
     // What the user asks directly may be handed on as before.

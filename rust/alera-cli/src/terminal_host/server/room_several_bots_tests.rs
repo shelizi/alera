@@ -107,7 +107,10 @@ async fn undo_and_take_back_concern_all_of_them() {
     call(&mut team.fixture, "sendRoomMessageNow", message)
         .await
         .unwrap();
-    team.fixture.actor.handle_room_tick(chrono::Utc::now()).await;
+    team.fixture
+        .actor
+        .handle_room_tick(chrono::Utc::now())
+        .await;
     assert_eq!(prompts(&team.fixture).len(), 1);
     assert_eq!(team.read_by_helper().len(), 1);
 
