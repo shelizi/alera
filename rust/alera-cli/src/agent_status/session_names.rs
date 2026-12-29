@@ -98,7 +98,7 @@ impl SessionNames {
         let title = match read {
             Some(at) => {
                 names.untold = None;
-                names.next.drain(..=at).last().map(|(_, title)| title)
+                names.next.drain(..=at).next_back().map(|(_, title)| title)
             }
             None => names.untold.take(),
         }?;
