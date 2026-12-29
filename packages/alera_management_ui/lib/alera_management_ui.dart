@@ -542,6 +542,7 @@ class ManagementAgentPanel extends StatefulWidget {
     this.leading,
     this.trailing,
     this.connected = true,
+    this.disconnectedMessage = 'Disconnected · cached history only',
     this.active = true,
     this.navigationTarget,
     this.onlySessionId,
@@ -577,6 +578,9 @@ class ManagementAgentPanel extends StatefulWidget {
   final Widget? leading;
   final Widget? trailing;
   final bool connected;
+
+  /// Explains why nothing can be sent while [connected] is false.
+  final String disconnectedMessage;
   final bool active;
   final ({Object request, String id})? navigationTarget;
 
@@ -5732,9 +5736,9 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
                 ),
               ),
             if (_mobile && !_canRead)
-              const Padding(
-                padding: EdgeInsets.all(6),
-                child: ManagementText('Disconnected · cached history only'),
+              Padding(
+                padding: const EdgeInsets.all(6),
+                child: ManagementText(widget.disconnectedMessage),
               ),
             if (_mobile && _canRead && !_canControl)
               const Padding(

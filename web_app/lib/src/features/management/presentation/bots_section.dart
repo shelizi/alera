@@ -75,8 +75,10 @@ class _BotsSectionState extends ConsumerState<BotsSection> {
                       .read(managementAccessProvider(widget.runtimeId).notifier)
                       .check,
                 )
-              else
+              else ...[
+                if (scope.isSlow) _Note(scope.message),
                 ..._content(commands, connected: scope.connected),
+              ],
             const Divider(height: 1, color: AleraTokens.borderSubtle),
           ],
         );
