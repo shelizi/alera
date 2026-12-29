@@ -121,7 +121,7 @@
 - 做法：先定一份詞彙表並加檢查。元件只抽無平台差異的，例如 `review_comment_task_list.dart`、`workspace_parent_selection_order.dart`、`log_redaction.dart`、`rotating_log_sink.dart`。
 - 工作量：中，可以很小批進行。風險：低。測試保護：要補詞彙檢查；網頁不能帶入 `dart:io`。
 
-### 第 11 項：網頁版效能優化
+### 11. 網頁版效能優化
 
 使用者的方向：**「共用功能可以慢慢推到host」**。原因是使用者覺得網頁版「蠻占用CPU的」。這次只量測和找原因，沒有改產品程式。
 
@@ -181,6 +181,180 @@
 - 建議二：權限查詢不排在寫入後面，改用已讀出的設定回答；找 Agent 移到背景。工作量：中。風險：中，權限撤銷必須立刻生效。
 - 建議三：Host 記錄處理超過 1 秒的請求名稱，之後才能確定實際原因。目前只記錄超過 1 秒的資料庫指令（`runtime.log` 的 `slow statement`）。工作量：小，建議先做。
 - 線索：測試 Host 在終端機大量輸出後，刪除舊輸出的指令（`history_store.rs` 的 `trim_output_rows`）有兩次花了 6.4 秒。沒有確認它會不會擋住其他請求。
+
+### 12. 測試分級：平常只跑相關的，整套留到合併前
+
+這一項只盤點和建議，沒有刪測試，也沒有改規定、工具或 GitHub 檢查。
+
+**結論**
+
+1. 真的可以刪的測試很少，全部加起來省不到 1 分鐘。拖慢開發的不是多餘的測試，而是「每次都跑全部」和「Host 不必要的重編」。
+2. 最划算的是修 Host 的重編條件。現在只要任何一個工作目錄有人提交，所有工作目錄的 `alera-cli` 下次都要重編。
+3. 其次是依修改的檔案挑測試。模擬最近 80 個有改 Dart 的提交，經典版平均只需跑 700 個測試檔中的 65 個。
+
+時間來源：GitHub 在 2026-12-29 對 `383297e7d` 的檢查（Linux，除非另外註明），以及同一天本機的測試紀錄（Windows，當時還有其他編譯在跑，所以偏慢）。沒有為了這次盤點再跑整套。Rust 模組和各檔案的時間是用紀錄裡每項完成的時刻推算，適合比較大小，不是精確值。
+
+#### 時間花在哪裡
+
+| 測試 | 數量 | 執行 | 編譯或準備 |
+| --- | ---: | --- | --- |
+| Host `alera-cli` 主程式 | 2,458 | GitHub 177 秒，本機 530 秒 | 整個 Rust 工作區共 4 分 52 秒；本機只重編改動約 2 分 47 秒 |
+| Host 整合測試（13 個程式） | 149（Windows 較少） | GitHub 約 42 秒，本機約 46 秒 | 含在上面 |
+| 核心 `alera-core` | 665 | GitHub 69 秒，本機 149 秒 | 含在上面 |
+| 原生橋接 `rust/src` | 388 | GitHub 5 秒，本機 69 秒 | 含在上面 |
+| 舊版 Host 相容檢查（v0.49.0） | 1 | 0.4 秒 | 約 220 秒，幾乎全是編譯舊版和重編新版 |
+| GPUI 無畫面測試 | 約 1,510 | Linux 9 秒，Windows 19 秒 | Linux 1 分 45 秒，Windows 2 分 19 秒 |
+| GPUI 隱藏視窗測試（只在本機） | 39 | 349 秒 | 約 6 分鐘 |
+| 經典版 | 5,738 | GitHub 分 4 台，每台 365 到 450 秒；本機約 11 分鐘以上 | 每台另有 73 到 154 秒準備 |
+| 手機 | 1,832 | GitHub 504 秒，本機 257 秒 | 很少 |
+| 共用聊天面板 | 408 | 約 110 秒 | 很少 |
+| 網頁 | 209 | GitHub 約 75 秒，本機 36 秒 | 很少 |
+| 共用設定 | 26 | 2 秒 | 很少 |
+
+最慢的部分：
+
+| 測試 | 時間 | 原因 |
+| --- | --- | --- |
+| `alera-core` 的 `all_supported_raster_formats_produce_bounded_pngs` | GitHub 約 10 秒，本機單獨跑 15.7 秒 | 未最佳化的程式壓縮四張 1024×1024 的雜訊圖 |
+| 手機 `host_connection_stress_test.dart` 等 3 個連線測試檔 | 本機 57、54、27 秒，共 17 項 | 真的等待：心跳那項固定等 32 秒 |
+| 經典版 `alera_shell_page_test.dart` | GitHub 約 43 秒，137 項 | 每一項都建立整個主畫面 |
+| 經典版 `settings_dialog_test.dart` | GitHub 約 24 秒，59 項 | 每一項都打開整個設定視窗 |
+| 手機 `mobile_file_git_touch_ux_test.dart`、`mobile_nested_git_scope_test.dart` | GitHub 約 29、17 秒，共 181 項 | 完整畫面加多種尺寸 |
+| 經典版 `settings_ownership_test.dart` | GitHub 約 16 秒，6 項 | 沒有查原因 |
+
+Host 主程式的 177 秒沒有特別慢的一塊：最大的模組只佔 9 秒。時間平均分散在 2,458 項，多數各自建立一個資料庫。
+
+#### 平常跑哪些
+
+三個等級：
+
+| 等級 | 什麼時候 | 跑什麼 | 大約時間 |
+| --- | --- | --- | --- |
+| 一、改動中 | 每次修改 | 只跑新增或修改的測試，加上直接相關的模組 | 幾秒到 2 分鐘，Rust 另加編譯 |
+| 二、提交前 | 每次提交到自己的分支 | 下表對應的測試，加上格式、靜態分析和守門檢查 | 2 到 6 分鐘 |
+| 三、合併前 | 一批分支合併進 `main` 時跑一次；換版和發布前 | 所有單元和畫面測試，以及 E2E | 30 到 45 分鐘 |
+
+改到哪裡就跑哪些（第二級）：
+
+| 修改的位置 | 要跑的測試 | 連帶要跑 |
+| --- | --- | --- |
+| `rust/alera-cli/src/terminal_host/server/room_*`、`bot_*` | `cargo test -p alera-cli --bin alera room_`（或 `bot_`） | 改了對外欄位時：`packages/alera_management_ui` 和 GPUI 的對應測試 |
+| `rust/alera-cli/src/terminal_host/session/**`、`pty_*` | `--bin alera terminal_host::session`，加上 `--test terminal_host_conformance` | `--test orchestration_review_regressions`、`--test terminal_host_headless_runtime` |
+| `rust/alera-cli/src/terminal_host/server/mobile_*` | `--bin alera mobile_` | 手機和網頁裡使用該請求的測試 |
+| `rust/alera-cli/src/terminal_host/orchestration/**` | `--bin alera orchestration`，加上 `--test orchestration_conformance` | `--test orchestration_review_regressions` |
+| `rust/alera-cli/src/agent_status/**` | `--bin alera agent_status` | 經典版 `test/unit` 裡 Agent 狀態的測試 |
+| `rust/alera-core/src/runtime/**`（資料庫） | `cargo test -p alera-core runtime::` 全部 | `--bin alera` 裡使用該資料表的模組。改到資料表結構就跑第三級的 Rust 全部 |
+| `rust/alera-core` 的其他部分 | `cargo test -p alera-core <模組>` | GPUI 無畫面測試，因為它直接使用這個套件 |
+| `rust/src/api/**` | `cargo test -p alera_native <模組>` | 重新產生橋接，再跑使用它的經典版測試 |
+| Host 協定、能力清單、`hello` | `--bin alera host_status`、`wire_fixture` 和 `control_file` 相關 | 舊版 Host 相容檢查，以及經典版 `terminal_host_client_test.dart`、手機 `mobile_runtime_*`、GPUI `runtime_bridge` |
+| `lib/**` | 依 import 關係挑出的 `test/**` | 改到 `lib/src/design_system` 時加上 `test/golden` |
+| `packages/alera_management_ui/**` | 該套件自己的 408 項 | 經典版、手機、網頁中用到它的測試，由 import 關係挑出 |
+| 其他 `packages/**` | 該套件自己的測試 | 同上 |
+| `mobile/lib/**` | 依 import 關係挑出的 `mobile/test/**` | 改到 `remote_client.dart` 用到的檔案時，加上網頁測試 |
+| `web_app/**` | 全部 209 項，因為只要 36 到 75 秒 | 無 |
+| `desktop_gpui/**` | 無畫面測試全部，執行只要 9 到 19 秒 | 改到畫面時，只跑該畫面的隱藏視窗測試 |
+| `tool/release`、`.github`、`packaging`、`landing` | `test/unit` 裡讀這些檔案的 22 個測試檔，共約 38 秒 | 無 |
+| 只改 `docs/` | 不用跑 | 無 |
+
+共用的地方影響最大，例如 `alera_tokens.dart` 會牽動 314 個經典版測試檔。目前沒有任何一個 `lib/` 檔案會牽動超過一半的測試檔，每個檔案的中位數是 77 個。
+
+用 import 關係模擬最近 80 個有改 Dart 的提交：
+
+| 測試 | 全部檔案 | 平均要跑 | 中位數 |
+| --- | ---: | ---: | ---: |
+| 經典版 | 700 | 65（9%） | 68 |
+| 手機 | 293 | 58（20%） | 49 |
+| 共用聊天面板 | 50 | 26 | 43 |
+| 網頁 | 45 | 17 | 22 |
+
+不建議再縮成「只看兩層 import」。雖然平均只剩 15 個經典版測試檔，但會漏掉經由共用元件影響到的畫面。
+
+#### E2E、整合和畫面測試
+
+| 種類 | 位置 | 什麼時候跑 |
+| --- | --- | --- |
+| 真正的 Host 和終端機 | `rust/alera-cli/tests/`，13 個程式 | 改到終端機、派工或啟動流程時跑對應的程式；合併前全部 |
+| 舊版 Host 相容 | `tool/ci/host_compatibility.sh` | 改到協定、資料庫或控制檔時；合併前。不能在這台電腦上跑 |
+| Windows 終端機工作 | `windows-pty-job.yml`、`terminal-worker-cross-platform.yml` | 改到 `session/**` 時；換版前 |
+| 桌面 App | `integration_test/` | 發布前。其中檔名有 `benchmark` 的只在查效能時跑 |
+| GPUI 隱藏視窗 | `desktop_gpui` 標為 `ignore` 的測試 | 改到該畫面時只跑那幾項；發布 GPUI 前全部 |
+| GPUI 連真正的 Host | `desktop_gpui/tests/live_runtime_host.rs` | 改到 `runtime_bridge` 或協定時；合併前 |
+| 真正的模型和雙視窗 | `tool/testing/` | 只在改到 MCP 時手動跑。會花模型額度，不要自動跑 |
+| 畫面比對 | `test/golden` | 改到 `design_system` 或主題時；合併前 |
+| 啟動速度 | `startup-performance.yml` | 維持合併後記錄，不要擋住合併 |
+
+#### 可以移除的
+
+| 項目 | 理由 | 誰還在保護 | 省多少 |
+| --- | --- | --- | --- |
+| `Warm CI caches` 裡的 `warm rust test` 執行測試的部分 | 同一次推送，`PR Checks` 已經對同一個版本跑過一樣的測試。它只需要編譯來填快取，可改成 `cargo test --no-run` | `PR Checks` 的 `rust test` | 每次約 4 分鐘的 GitHub 機器時間。只有改到鎖定檔或 `.github/actions` 時才會觸發 |
+| `gpui-desktop.yml` 分開下的兩個 `cargo test` 指令 | 兩項測試本身都留，因為只有這裡在 Windows 上跑它們。但第二個指令會把同一個測試程式再編一次，可以合成一個指令 | 測試不變 | 約 2 分 45 秒。修好 Host 的重編條件後，這一項可能自動解決 |
+| `detached_tab_entrypoint_compile_test.dart` 的第一項 | 只確認 `main` 不是空的。同一個檔案的其他項目也匯入 `main.dart`，編不過就全部失敗 | 同檔其他 5 項、靜態分析 | 接近 0 |
+| `merge_queue_workflow_config_test.dart`（1 項） | 檢查 `merge-queue.yml` 的一段文字。這個流程只在 PR 時跑，在這個 fork 上最近兩次（11 月 5 日）都是略過 | 沒有。要先決定以後還用不用 merge queue，還要用就留著 | 約 1 秒 |
+
+後兩項幾乎不省時間，不值得單獨做，下次改到同一個檔案時再順手處理即可。
+
+名稱相同但不能刪的：掃過經典版、手機、網頁和共用面板，跨檔案同名的測試只有 19 個。它們多半測的是經典版和手機各自的一份程式，例如 `alera_message_queue.dart` 兩邊並不相同；共用面板裡同名的兩項，一個測聊天，一個測群組聊天。只有 `workspace_parent_selection_order.dart` 兩邊完全相同，要先把程式移到共用套件，才能少掉一份測試（每份不到 1 秒）。
+
+#### 不移除，但可以變快
+
+| 項目 | 證據 | 做法 | 大約省多少 |
+| --- | --- | --- | --- |
+| Host 不必要的重編 | 已實測：`rust/alera-cli/build.rs` 監看整個 Git `refs` 資料夾和 `packed-refs`。用小專案驗證，監看的資料夾多一個檔案，或監看的檔案不存在，cargo 就會重編，即使結果一樣。這個專案有 28 個工作目錄共用同一個 `refs`，過去 24 小時有 126 個 commit。GitHub 上也看得到：Windows 工作的第二個指令沒有任何修改，仍重編 2 分 45 秒，推測是剛取出的專案沒有 `packed-refs` | 只監看目前分支的那個檔案，不監看不存在的檔案；開發版也可以不寫入 commit，只在發布時寫入 | 每次不必要的重編約 2 到 6 分鐘 |
+| 每項測試各自跑一次資料庫升級 | 看程式確認：`RuntimeStore::open` 每次都執行全部建表和升級。單獨跑一項核心測試要 0.2 到 0.6 秒 | 先準備一個升級好的空資料庫，測試時複製。升級本身的測試要維持從舊版開始 | 推測可省 Host 和核心測試時間的三成以上，要先量 |
+| 圖片縮圖測試 | 已實測 15.7 秒 | 圖改成 256×256，另留一張大圖測上限；或測試時讓 `image` 套件最佳化 | 約 9 到 14 秒 |
+| 手機連線測試真的等待 | 看程式確認：等 32、8、6 秒等 | 讓心跳和重試時間可以注入，改用短時間或假時鐘 | 約 1 到 2 分鐘的測試時間 |
+| 檔案清單連點兩下 | 已發生：`workspace_explorer.dart:1005` 用 `DateTime.now()` 比較 300 毫秒，電腦忙碌時 `second tap on the same file keeps it open` 會失敗 | 注入時鐘 | 不省時間，但少一次重跑整套 |
+| `streaming terminal output batches optional copy-overlay scans` | 已發生：失敗一次，補跑通過，原因未查 | 先查原因，看是不是也用到真實時間 | 同上 |
+| Rust 測試留下約 10 個 `alera.exe` | 已發生兩次。測試的 `HostGuard` 只結束 Host 本身，而終端機工作程式本來就設計成 Host 結束後繼續存在 | 測試用的 Host 放進 Windows Job Object，結束時一起關掉；或先正常關閉終端機再結束 | 不再卡住背景工作和下次編譯 |
+| `PATH` 太長造成 10 項失敗 | 已實測：超過 `cmd` 的 8,191 字就找不到程式 | 新增的測試指令先去除重複的 `PATH` | 少一次誤判和重跑 |
+| 舊版 Host 相容檢查每次重編舊版 | 約 220 秒，測試只要 0.4 秒 | 把編好的 v0.49.0 依標籤快取 | 約 2 分鐘 |
+| 大畫面測試 | `alera_shell_page_test.dart` 137 項、`settings_dialog_test.dart` 59 項 | 只測側邊欄或單一設定頁的項目，改成只建立那一塊 | 推測 GitHub 上約 30 秒，本機更多 |
+
+#### 一定要留
+
+- 資料庫升級和舊資料相容，包括 `migration`、`legacy` 和 Host 換版後接手的測試。
+- 權限、登入、憑證、遮蔽敏感內容、路徑不能跳出工作區，以及 MCP 的授權範圍。
+- 刪除保護：刪除工作區、分支、檔案前的確認和拒絕。
+- 訊息不遺失也不重複：群組聊天、Bot 喚醒、派工、終端機補送輸出。
+- 舊版 Host 和舊版手機的相容、固定的能力清單和 wire 測試資料。
+- `orchestration_review_regressions` 和其他出錯後補上的測試。
+- 上面沒有列在「可以移除」的，都視為保留。沒把握是不是重複的也算在內。
+
+#### 怎麼落實
+
+現有工具只做到一半：`flutter test <檔案>` 和 `cargo test <名稱>` 可以指定範圍，但沒有工具會依修改的檔案挑選。`tool/ci/select_test_shard.dart` 只會平均分配檔案，`gpui-desktop.yml` 已經用 `paths` 篩選。
+
+建議的順序：
+
+1. 修 `build.rs` 的重編條件。小、低風險；要確認發布版仍寫入正確的 commit，Host 版本號要提高。
+2. 新增 `dart tool/testing/changed_tests.dart`，並加上 `make test-changed`：
+   - 比較目前分支和 `main`，加上還沒提交的修改。
+   - Dart 依 import、export 和 part 找出相關測試檔，跨套件一起算。模擬用的小程式約 60 行，已確認可行。
+   - Rust 依上面的對照表選套件和名稱。
+   - 遇到以下情況就改跑整套：`pubspec.lock`、`Cargo.lock`、`test/` 的共用輔助檔、資料表結構，以及對照表沒有的檔案。
+   - 印出選了哪些、為什麼選，並先整理 `PATH`。
+3. `AGENTS.md` 加一節「Test Scope」：平常只跑 `make test-changed`，合併進 `main`、換版和發布前跑整套，回報時寫明跑的是哪一級。`mobile/AGENTS.md:33` 和 `.github/CONTRIBUTING.md:59` 現在寫直接跑 `flutter test`，要一起改。
+4. GitHub 檢查：推送到 `main` 時維持跑整套，當作安全網。PR 可以先用挑選過的測試，但要另外處理兩件事：涵蓋率門檻現在要求 100% 而且需要 4 份結果，只跑一部分會失敗；`pr-ready` 會把略過的工作當成失敗。
+5. macOS 的兩個工作移到各自的流程。GitHub 在 15 分鐘內沒有分到 macOS 機器時，整個檢查會變成失敗，現有的 `continue-on-error` 擋不住這種情況。
+
+#### 能省多少，會漏掉什麼
+
+| 情況 | 現在 | 改後（估計） |
+| --- | --- | --- |
+| 改一個經典版功能 | 約 11 分鐘 | 約 1 到 2 分鐘 |
+| 改一個手機功能 | 約 4 分鐘 | 約 1 分鐘 |
+| 改 Host 的一個功能 | 本機執行約 13 分鐘，加編譯 | 執行不到 1 分鐘，加編譯 |
+| 五個分支各自測完再合併 | 整套跑 6 次 | 整套跑 1 次，每個分支只跑相關的 |
+
+會漏掉的情況，以及怎麼補：
+
+- import 看不到的關係：測試直接讀原始檔、資源檔、JSON 或 Rust 程式。對照表要列出來，目前直接讀專案檔案的測試檔約 22 個。
+- 一邊改 Host 的欄位，另一邊的手機或 GPUI 沒跟著跑。靠協定那一列的規則，以及合併前的整套。
+- 只在同時跑很多測試時才會出現的問題，只有整套才看得到。
+- 如果合併前也不跑整套，問題會一直累積到發布。這一步不能省。
+
+整體風險：中低，前提是合併進 `main` 前的整套，以及推送後的 GitHub 檢查都保留。最初兩週可以同時記錄「挑選過的測試通過、整套卻失敗」的次數，再決定要不要調整對照表。
 
 ## 其他項目
 
