@@ -5664,7 +5664,7 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
   @override
   Widget build(BuildContext context) {
     _look();
-    return ManagementFileScope(
+    final panel = ManagementFileScope(
       access: _files,
       child: Material(
         color: Theme.of(context).colorScheme.surface,
@@ -5822,6 +5822,11 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
           ],
         ),
       ),
+    );
+    // Also for texts that are marked one by one, and what they open.
+    return DefaultSelectionStyle.merge(
+      selectionColor: ManagementColors.selection,
+      child: panel,
     );
   }
 }

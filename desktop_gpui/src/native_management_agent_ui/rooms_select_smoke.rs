@@ -36,7 +36,7 @@ fn words(more: i64) -> RoomPage {
     let bot = || json!({"author":"bot","authorId":BOT,"authorName":"Scout"});
     let mut messages = vec![
         entry(1, "mine alone here", json!({"author":"user","authorName":"You"})),
-        entry(2, "answer alone here\n\n```\ncode alone here\n```\n\n[yours](alera-message:w1) is there", bot()),
+        entry(2, "answer `alone` here\n\n```\ncode alone here\n```\n\n[yours](alera-message:w1) is there", bot()),
         entry(3, "report alone here", json!({"author":"worker","authorName":"Codex",
             "event":"reported","assignmentId":"a3"})),
     ];
@@ -77,6 +77,17 @@ fn pointer(at: Point<Pixels>, down: bool) -> [PlatformInput; 2] {
         }),
     };
     [go, act]
+}
+
+/// Whether the ground behind the code, the second word, is blue.
+#[cfg(feature = "terminal-visual-smoke")]
+fn code_is_marked(place: gpui::Bounds<Pixels>, window: &Window) -> bool {
+    let image = window.render_to_image().expect("read the hidden window back");
+    let scale = window.scale_factor();
+    let x = f32::from(place.left() + px(62.)) * scale;
+    let y = f32::from(place.top() + px(2.)) * scale;
+    let [red, _, blue, _] = image.get_pixel(x as u32, y as u32).0;
+    blue > red.saturating_add(60)
 }
 
 /// Marks each text while messages arrive, then copies it.
@@ -125,6 +136,10 @@ fn copies(
         draw(window, cx);
         if index == 1 {
             capture(window, &format!("room-select-{name}"));
+            #[cfg(feature = "terminal-visual-smoke")]
+            if !code_is_marked(place, window) {
+                failures.push("the ground of code hides that it is marked");
+            }
         }
         // Pressing the keys would write to the clipboard of whoever runs this.
         // The window copies what is marked as long as no field has the keys.

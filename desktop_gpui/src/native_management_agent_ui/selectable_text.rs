@@ -218,7 +218,7 @@ impl Element for SelectableStyledText {
         let layout = self.styled.layout().clone();
         let run = TextSelectionRun::new(self.text.clone(), layout.clone(), bounds);
         let shown = handle.update_runs(&[run], cx);
-        let color = gpui_kit::base::Theme::global(cx).tokens.colors.selection;
+        let color = rgb(alera_gpui_desktop::visual_tokens::CHAT_SELECTION);
         #[cfg(all(test, windows, feature = "kit-interaction-smoke"))]
         MARKED.with_borrow_mut(|marked| {
             let range = shown.ranges().iter().flatten().next().cloned();

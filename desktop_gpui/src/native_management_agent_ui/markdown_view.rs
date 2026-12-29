@@ -33,7 +33,8 @@ fn markdown_inline(
             None => None,
         };
         let ground = if inline.code {
-            Some(rgb(ELEVATED).into())
+            // Marked words are painted below it.
+            Some(gpui::Hsla::from(rgb(TEXT)).opacity(0.08))
         } else {
             cites.then(|| link.opacity(0.14))
         };
