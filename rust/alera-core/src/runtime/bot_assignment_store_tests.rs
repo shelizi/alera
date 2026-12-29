@@ -541,3 +541,100 @@ async fn work_of_an_older_host_can_be_held_and_outlives_a_restart() {
     assert_eq!(held[0].background_until, Some(until));
     assert_eq!((held[0].report.as_deref(), held[0].untold), (Some("They run."), true));
 }
+
+#[tokio::test]
+async fn peer_work_survives_restart_and_replays_once() {
+    let (dir, store) = store().await;
+    let mut work = new(1, 3);
+    work.bot_id = USER_ASSIGNMENTS.into();
+    work.chat_id.clear();
+    let assignment = work.id.clone();
+    let message = || NewRoomMessage {
+        id: id(31),
+        project_id: Some("project".into()),
+        workspace_id: Some("workspace-3".into()),
+        text: "task".into(),
+        reply_to: None,
+        target: Some(RoomTarget {
+            kind: RoomTargetKind::Assignment,
+            id: assignment.clone(),
+            name: "Worker".into(),
+        }),
+        attachments: vec![],
+    };
+    let scope = Some(("origin", "command", "body"));
+    store
+        .create_scoped_assignment(work, message(), start(), scope)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(store.peer_counts("origin").await.unwrap(), (1, 1));
+    assert!(store
+        .peer_command("other", "command")
+        .await
+        .unwrap()
+        .is_none());
+    let mut retry = new(1, 4);
+    retry.bot_id = USER_ASSIGNMENTS.into();
+    assert!(store
+        .create_scoped_assignment(retry, message(), start(), scope)
+        .await
+        .is_err());
+    store
+        .advance_bot_assignment(
+            &assignment,
+            event(State::Preparing, State::Running),
+            start(),
+        )
+        .await
+        .unwrap();
+    store
+        .remember_remote("target", "command", "body")
+        .await
+        .unwrap();
+    assert!(store
+        .remember_remote("target", "command", "other")
+        .await
+        .is_err());
+    let page = store.peer_events(&assignment, 0).await.unwrap();
+    assert_eq!(page["version"], 2);
+    store
+        .save_remote_events("target", "command", 0, page["events"].as_array().unwrap())
+        .await
+        .unwrap();
+    store
+        .advance_bot_assignment(&assignment, event(State::Running, State::Reported), start())
+        .await
+        .unwrap();
+    drop(store);
+    let store = RuntimeStore::open(dir.path()).await.unwrap();
+    let pending = store.remote_pending("target").await.unwrap();
+    assert_eq!(pending[0].1, 2);
+    let page = store.peer_events(&assignment, 2).await.unwrap();
+    let events = page["events"].as_array().unwrap();
+    assert_eq!(events[0]["report"], "Done");
+    assert!(store
+        .save_remote_events("target", "command", 1, events)
+        .await
+        .is_err());
+    for _ in 0..2 {
+        store
+            .save_remote_events("target", "command", 2, events)
+            .await
+            .unwrap();
+    }
+    assert_eq!(
+        store
+            .remote_reports("target", "command", 2)
+            .await
+            .unwrap()
+            .len(),
+        1
+    );
+    assert!(store
+        .remote_reports("other", "command", 0)
+        .await
+        .unwrap()
+        .is_empty());
+    assert_eq!(store.peer_counts("origin").await.unwrap(), (0, 1));
+}

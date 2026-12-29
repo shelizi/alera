@@ -103,6 +103,7 @@ mod orchestration_stall_store_tests;
 mod orchestration_store_tests;
 mod orchestration_task_store;
 mod peer_access_store;
+mod peer_work_store;
 #[cfg(test)]
 mod peer_access_store_tests;
 mod project_clone_job_store;
