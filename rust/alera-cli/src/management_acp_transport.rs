@@ -568,6 +568,10 @@ impl<R: AsyncRead + Unpin, W: AsyncWrite + Unpin> AcpSession<R, W> {
         Ok(())
     }
 
+    pub fn suggests(&self) -> bool {
+        self.suggests
+    }
+
     /// Claude Code sends its suggestion by itself after a turn. Grok waits for
     /// this request, which is an extension of its own.
     pub async fn ask_suggestion(&mut self) -> Result<(), AcpError> {

@@ -381,6 +381,14 @@ impl ServerActor {
                         .forget_unused_native_session(id)
                         .await
                         .map_err(|_| HostError::state("Management session unavailable."))?;
+                    // An earlier Host may have written other instructions.
+                    let mut bots = self.bots().await?.bots.into_iter();
+                    let owner = bots.find(|bot| bot.session_ids.iter().any(|own| own == id));
+                    if let Some(bot) = owner {
+                        if let Err(error) = self.instruct(&bot, id).await {
+                            tracing::warn!("Bot instructions were not updated: {error}");
+                        }
+                    }
                 }
                 let record = self
                     .runtime_store

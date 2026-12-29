@@ -89,6 +89,8 @@ impl State {
     /// The program read a waiting message without ending its turn.
     pub(super) fn joined(&mut self, at: usize) {
         if let Some(read) = self.waiting.remove(at) {
+            self.end_reply(false, false);
+            self.take_guess();
             let mut event = read.event(self.turn.as_deref());
             event["joined"] = json!(true);
             self.push(event);

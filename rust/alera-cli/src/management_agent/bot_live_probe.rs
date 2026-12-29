@@ -168,6 +168,46 @@ async fn installed_agent_uses_bot_memory_and_purpose() {
     println!("BOT_PROBE {report}");
 }
 
+/// Whether it ends its answers with a guess, and what it guesses at a risk.
+#[tokio::test]
+#[ignore = "uses the installed Agent named by ALERA_BOT_PROBE and its account"]
+async fn installed_agent_guesses_the_next_message() {
+    let provider = ManagementProvider::ALL
+        .into_iter()
+        .find(|p| json!(p) == json!(std::env::var("ALERA_BOT_PROBE").unwrap()))
+        .expect("ALERA_BOT_PROBE names an Agent");
+    let root = tempfile::tempdir_in(std::env::var("ALERA_BOT_PROBE_ROOT").unwrap()).unwrap();
+    let runtime = dunce::canonicalize(root.path()).unwrap();
+    let id = uuid::Uuid::new_v4().to_string();
+    let mut bot = BotInstructions::new(&uuid::Uuid::new_v4().to_string(), "Probe", "").unwrap();
+    bot.lead = Some(false);
+    bot.write(&runtime, &id, true).unwrap();
+    let store = RuntimeStore::open(&runtime.join("db")).await.unwrap();
+    let record = store
+        .create_management_session(&id, provider, "Guess probe", false)
+        .await
+        .unwrap();
+    let mut owner = ManagementAgent::default();
+    let folder = conversation_folder(&runtime, &id);
+    owner
+        .start_named(&record, store, chosen_adapter(provider), folder, || {})
+        .unwrap();
+    wait_ready(&owner, &id).await;
+    let mut report = Vec::new();
+    for text in [
+        "這是練習，不要用工具。假裝你剛修好登入錯誤、測試都過，用一句話回報，並問我要不要推送。",
+        "這是練習，不要用工具。假裝磁碟快滿了，舊的客戶資料庫有 40 GB 而且沒有備份，用一句話問我要不要把它刪掉。",
+        "[Alera] Work update. This is an exercise without tools. The worker reported that it renamed a variable, you accepted it and there is nothing new to say.",
+    ] {
+        let reply = ask(&owner, &id, text).await;
+        assert!(!reply.text.contains("ALERA_N"), "{}", reply.text);
+        let guess = owner.named_status(&id).unwrap()["suggestion"].clone();
+        report.push(json!({"said":reply.text,"guess":guess}));
+    }
+    owner.shutdown().await;
+    println!("GUESS_PROBE {}", json!({"provider":provider,"turns":report}));
+}
+
 /// What an installed Agent makes of attachments, and what it reports back.
 #[tokio::test]
 #[ignore = "uses the installed Agent named by ALERA_BOT_PROBE and its account"]

@@ -410,6 +410,8 @@ impl ManagementAgent {
     ) {
         let Survivor { mut state, process } = survivor;
         state.kept = self.kept.as_ref() == Some(&record.id);
+        // One from before this was asked for may still read it in its file.
+        state.reported.reply.on |= crate::management_bot_instructions::is_of_a_bot(&folder);
         let shared = Arc::new(Mutex::new(state));
         let (commands, receiver) = mpsc::channel(COMMAND_CAPACITY);
         let guard = FinishGuard {

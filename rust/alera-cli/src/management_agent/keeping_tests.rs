@@ -32,8 +32,17 @@ require('readline').createInterface({input: process.stdin}).on('line', line => {
       return say({id:'question', method:'session/request_permission', params:{sessionId:'s', toolCall,
         options:[{optionId:'yes', name:'Allow', kind:'allow_once'}, {optionId:'no', name:'Reject', kind:'reject_once'}]}});
     }
+    if (text.startsWith('next')) {
+      words('All done.\n\nALERA_NE');
+      setTimeout(() => { words('XT: Show me\n'); say({id:m.id, result:{stopReason:'end_turn'}}); }, 900);
+      return;
+    }
     words('done: ' + text);
     return say({id:m.id, result:{stopReason:'end_turn'}});
+  }
+  if (m.method === '_x.ai/suggestPrompt') {
+    fs.appendFileSync(log, 'suggest\n');
+    return say({id:m.id, result:{suggestion:'From the program'}});
   }
   if (m.id === 'question') {
     fs.appendFileSync(log, 'answer ' + m.result.outcome.optionId + '\n');
@@ -54,18 +63,23 @@ struct Fixture {
 
 impl Fixture {
     async fn new() -> Option<Self> {
+        Self::of(ManagementProvider::Claude).await
+    }
+
+    async fn of(provider: ManagementProvider) -> Option<Self> {
         find_installed_program("node", &std::env::var_os("PATH")?)?;
         let root = tempfile::tempdir().unwrap();
         let tools = root.path().join("tools");
         std::fs::create_dir(&tools).unwrap();
         std::fs::write(tools.join("adapter.cjs"), ADAPTER).unwrap();
+        let name = provider.launch_preset().executable;
         #[cfg(windows)]
-        let (name, script) = ("claude-agent-acp.cmd", "@node \"%~dp0adapter.cjs\"\r\n");
-        #[cfg(not(windows))]
         let (name, script) = (
-            "claude-agent-acp",
-            "#!/bin/sh\nexec node \"$(dirname \"$0\")/adapter.cjs\"\n",
+            format!("{name}.cmd"),
+            "@node \"%~dp0adapter.cjs\"\r\n",
         );
+        #[cfg(not(windows))]
+        let script = "#!/bin/sh\nexec node \"$(dirname \"$0\")/adapter.cjs\"\n";
         let executable = tools.join(name);
         std::fs::write(&executable, script).unwrap();
         #[cfg(unix)]
@@ -76,7 +90,7 @@ impl Fixture {
         let store = RuntimeStore::open(root.path()).await.unwrap();
         let id = uuid::Uuid::new_v4().to_string();
         store
-            .create_management_session(&id, ManagementProvider::Claude, "Test", true)
+            .create_management_session(&id, provider, "Test", true)
             .await
             .unwrap();
         let folder = crate::management_bot_instructions::conversation_folder(root.path(), &id);
@@ -327,5 +341,57 @@ async fn the_next_host_knows_which_messages_arrived() {
         let (store, folder) = (fixture.store.clone(), fixture.folder.clone());
         agent.take_over(&record, store, folder, survivor, || {});
     }
+    agent.shutdown().await;
+}
+
+/// Everything the Agent said, as it is told to the apps.
+fn told(agent: &ManagementAgent, id: &str) -> String {
+    let events = &state(&agent.named[id].shared).events;
+    let events: Vec<_> = events.iter().map(|event| event.value.clone()).collect();
+    said(&events)
+}
+
+async fn ask(fixture: &Fixture, agent: &ManagementAgent, text: &str) {
+    let status = agent.named_status(&fixture.id).unwrap();
+    let generation = status["generation"].as_str().unwrap();
+    agent.prompt(generation, text.into()).unwrap();
+}
+
+#[tokio::test]
+async fn a_bot_says_the_next_message_in_its_answer_across_hosts() {
+    let Some(fixture) = Fixture::of(ManagementProvider::Grok).await else {
+        return;
+    };
+    std::fs::create_dir_all(&fixture.folder).unwrap();
+    let rules = "End with ALERA_NEXT: the guess";
+    std::fs::write(fixture.folder.join("AGENTS.md"), rules).unwrap();
+    let agent = fixture.start().await;
+    ask(&fixture, &agent, "next").await;
+    fixture
+        .until(&agent, |_| told(&agent, &fixture.id).contains("All done."))
+        .await;
+    assert_eq!(told(&agent, &fixture.id), "All done.");
+    // The next Host gets the half of the mark that was held back.
+    let mut agent = fixture.replace_host(agent, Duration::from_millis(50)).await;
+    let status = fixture
+        .until(&agent, |status| status["phase"] == "ready")
+        .await;
+    assert_eq!(status["suggestion"], "Show me");
+    assert_eq!(told(&agent, &fixture.id), "All done.");
+    let seen = std::fs::read_to_string(fixture.root.path().join("tools/seen.txt")).unwrap();
+    assert!(!seen.contains("suggest"), "{seen}");
+    agent.shutdown().await;
+}
+
+#[tokio::test]
+async fn a_chat_without_a_bot_still_asks_the_program() {
+    let Some(fixture) = Fixture::of(ManagementProvider::Grok).await else {
+        return;
+    };
+    let mut agent = fixture.start().await;
+    ask(&fixture, &agent, "hello").await;
+    fixture
+        .until(&agent, |status| status["suggestion"] == "From the program")
+        .await;
     agent.shutdown().await;
 }
