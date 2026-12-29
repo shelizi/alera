@@ -8,10 +8,14 @@ pub(super) const DEFAULT_INSTRUCTIONS: &str = "Answer short questions yourself. 
 /// Tried from beginning to end with the group chat.
 pub(super) const RECOMMENDED: [&str; 2] = ["claude", "codex"];
 const MAX_INSTRUCTIONS: usize = 500;
+/// What the Host accepts. 0 is no limit.
+const WORKER_LIMITS: [u64; 5] = [2, 4, 6, 8, 0];
 
 pub(super) struct LeadForm {
     pub instructions: Entity<QuickOpenInput>,
     pub asks_first: bool,
+    /// None from an older Host, and 0 for no limit.
+    pub worker_limit: Option<u64>,
 }
 
 /// The Agent of a lead that has none yet.
@@ -151,7 +155,20 @@ impl NativeManagementPanel {
         self.rooms.lead_form = Some(LeadForm {
             instructions: input,
             asks_first,
+            worker_limit: self.worker_limit(),
         });
+    }
+
+    fn worker_limit(&self) -> Option<u64> {
+        let state = self.rooms.state.as_ref()?;
+        state.worker_limit.filter(|_| state.can("workerLimit"))
+    }
+
+    /// None while it stays as it is.
+    pub(super) fn limit_request(&self) -> Option<Value> {
+        let chosen = self.rooms.lead_form.as_ref()?.worker_limit?;
+        let limit = (chosen != 0).then_some(chosen);
+        (self.worker_limit() != Some(chosen)).then(|| json!({"limit":limit}))
     }
 
     /// None while something is missing or still being composed.
@@ -173,16 +190,30 @@ impl NativeManagementPanel {
         let Some(request) = self.lead_request(cx) else {
             return;
         };
+        let limit = self.limit_request();
+        // The lead cannot change while it answers, but the limit can.
+        let same = self.known_lead().is_some_and(|lead| {
+            request["instructions"] == lead.instructions.as_str()
+                && request["asksFirst"] == lead.asks_first
+        });
+        if let Some(limit) = limit.clone().filter(|_| same && !self.rooms.busy) {
+            self.rooms.lead_form = None;
+            self.change_checks("setBotWorkerLimit", limit, cx);
+            return cx.notify();
+        }
         let saved = self.lead_form_id();
         self.change_room(
             "saveRoomLead",
             request,
             NOT_CHANGED,
-            move |panel, answer, _| {
+            move |panel, answer, cx| {
                 let Some(answer) = answer else {
                     return;
                 };
                 panel.take_lead(&answer);
+                if let Some(limit) = limit {
+                    panel.change_checks("setBotWorkerLimit", limit, cx);
+                }
                 // The room may have been left and the form opened again.
                 if panel.lead_form_id() == saved {
                     panel.rooms.lead_form = None;
@@ -239,6 +270,41 @@ impl NativeManagementPanel {
                         cx.notify();
                     })),
             );
+        let limits = form.worker_limit.map(|chosen| {
+            let choices = WORKER_LIMITS.into_iter().map(|limit| {
+                let text = match limit {
+                    0 => self.t("No Limit"),
+                    limit => limit.to_string(),
+                };
+                let id = gpui::SharedString::from(format!("management-worker-limit-{limit}"));
+                action(id, text, !busy)
+                    .xsmall()
+                    .selected(chosen == limit)
+                    .on_click(cx.listener(move |panel, _, _, cx| {
+                        if let Some(form) = panel.rooms.lead_form.as_mut() {
+                            form.worker_limit = Some(limit);
+                        }
+                        cx.notify();
+                    }))
+            });
+            div()
+                .flex()
+                .flex_col()
+                .gap_2()
+                .child(
+                    div()
+                        .flex()
+                        .flex_wrap()
+                        .items_center()
+                        .justify_between()
+                        .gap_2()
+                        .child(label("Workers at the Same Time"))
+                        .child(div().flex().gap_1().children(choices)),
+                )
+                .child(caption(self.t(
+                    "How many Agents the lead may have at work at once, counting only those it started. The same limit counts for each other Bot. When memory is low, it asks you before it starts another one.",
+                )))
+        });
         let checks = self.has_checks().then(|| {
             let open = action("management-lead-checks", self.t("Automatic Checks"), true)
                 .on_click(cx.listener(|panel, _, _, cx| panel.open_checks(cx)));
@@ -267,6 +333,7 @@ impl NativeManagementPanel {
             .child(caption(self.t(
                 "The lead asks in the group chat and waits for your answer. This is an instruction to it, not a lock.",
             )))
+            .children(limits)
             .children(checks)
     }
 }

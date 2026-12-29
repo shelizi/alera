@@ -29,6 +29,8 @@ mod cli_orchestration_runs;
 mod cli_orchestration_terminal;
 mod cli_orchestration_timeouts;
 #[cfg(test)]
+mod build_git_watch_tests;
+#[cfg(test)]
 mod cli_tests;
 mod desktop_settings_commands;
 mod host_tools;

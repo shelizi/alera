@@ -277,6 +277,16 @@ impl ServerActor {
                 .runtime_store
                 .find_project(&assignment.project_id)
                 .await?;
+            let full_report = if matches!(
+                wake.cause,
+                BotWakeCause::Reported | BotWakeCause::CheckRequested
+            ) {
+                self.runtime_store
+                    .assignment_full_report(&wake.assignment_id)
+                    .await?
+            } else {
+                None
+            };
             updates.push(Update {
                 assignment,
                 cause: wake.cause,
@@ -297,6 +307,7 @@ impl ServerActor {
                     .remove(&wake.assignment_id)
                     .map(|id| message_link(&id)),
                 project: project.map_or_else(|| "Removed project".into(), |project| project.name),
+                full_report,
             });
             current.push(wake.id.clone());
         }

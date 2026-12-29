@@ -33,6 +33,7 @@ pub(crate) fn mobile_fields(method: &str) -> Option<(&'static [&'static str], bo
         ),
         "deleteBotSchedule" | "runBotSchedule" => (&["id"], false, false),
         "rooms" => (&["have"], false, false),
+        "roomNotices" => (&["after", "only"], false, false),
         "roomBoard" => (&["projectId"], false, false),
         "acceptAssignment" => (&["assignmentId", "evidence"], false, false),
         "stopAssignment" | "askLeadToCheck" => (&["assignmentId"], false, false),
@@ -88,7 +89,7 @@ pub(crate) fn mobile_fields(method: &str) -> Option<(&'static [&'static str], bo
         "markRoomRead" => (&["projectId", "sequence"], false, false),
         "setRoomLiveReplies" => (&["live"], false, false),
         "setRoomUndo" => (&["enabled"], false, false),
-        "setBotWakesADay" => (&["limit"], false, false),
+        "setBotWakesADay" | "setBotWorkerLimit" => (&["limit"], false, false),
         "setRoomReminder" => (&["minutes"], false, false),
         "setRoomKeepWarm" => (&["enabled", "idleHours", "silentMinutes", "agents"], false, false),
         "setRoomLead" => (&["projectId", "botId"], false, false),
@@ -243,7 +244,7 @@ fn permitted(mode: ManagementMobileAccess, method: &str) -> bool {
     match method {
         "access" => true,
         "sessions" | "sessionStatus" | "sessionHistory" | "actionReceipts" | "attention"
-        | "bots" | "rooms" | "roomMessages" | "roomRelations" | "roomBoard" | "roomAgents" | "roomCommands" | "roomChangeDiff" | "roomReview" | "searchRoomMessages" | "toolDetail" | "attachmentContent"
+        | "bots" | "rooms" | "roomNotices" | "roomMessages" | "roomRelations" | "roomBoard" | "roomAgents" | "roomCommands" | "roomChangeDiff" | "roomReview" | "searchRoomMessages" | "toolDetail" | "attachmentContent"
         | "events" => mode != Disabled,
         "permission" | "actionDecision" => mode == Review,
         "createSession" | "updateSession" | "startSession" | "prompt" | "cancel" | "stopRoomAnswer" | "stop"
@@ -253,7 +254,7 @@ fn permitted(mode: ManagementMobileAccess, method: &str) -> bool {
         | "answerRoomQuestion" | "dismissRoomQuestion" | "pinRoomMessage" | "acceptAssignment" | "stopAssignment"
         | "followRoomAgent" | "unfollowRoomAgent" | "askLeadToCheck"
         | "startRoomWorker" | "roomAgentModels" | "sendRoomMessageNow" | "cancelRoomMessage" | "retryRoomMessage"
-        | "markRoomRead" | "setRoomLiveReplies" | "setRoomUndo" | "setBotWakesADay" | "setRoomReminder" | "setRoomKeepWarm" | "recallRoomMessage" | "setRoomLead" | "ensureRoomLead" | "saveRoomLead" | "roomLeadOptions"
+        | "markRoomRead" | "setRoomLiveReplies" | "setRoomUndo" | "setBotWakesADay" | "setBotWorkerLimit" | "setRoomReminder" | "setRoomKeepWarm" | "recallRoomMessage" | "setRoomLead" | "ensureRoomLead" | "saveRoomLead" | "roomLeadOptions"
         | "setRoomLeadOption" => matches!(mode, Control | Review),
         _ => false,
     }
@@ -430,6 +431,9 @@ impl ServerActor {
                 "mcpEnabled":enabled&&stored.preferences.mcp_enabled,
                 "providers":providers}),
             );
+        }
+        if method == "roomNotices" {
+            return self.room_notices_for(client_id, payload).await;
         }
         if method == "createSession"
             && payload["mcpEnabled"] == true

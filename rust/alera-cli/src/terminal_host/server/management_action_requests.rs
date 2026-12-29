@@ -76,9 +76,12 @@ impl ServerActor {
                 self.bot_worker(handle).await.ok().flatten().map(|work| work.id),
             _ => None,
         };
+        let mut omit_text_in_receipt = false;
         let mut result = match request {
-            ExtraRequest::ListAgents { project_id, limit } =>
-                self.list_all_agents(generation, project_id.as_deref(), limit).await?,
+            ExtraRequest::ListAgents { project_id, limit } => {
+                self.note_agent_identity_request();
+                self.list_all_agents(generation, project_id.as_deref(), limit).await?
+            }
             ExtraRequest::FollowAgent { workspace_id, tab_id, handle, title } =>
                 self.follow_agent(generation, &workspace_id, &tab_id, &handle, title).await?,
             ExtraRequest::UnfollowAgent { assignment_id } =>
@@ -92,9 +95,10 @@ impl ServerActor {
             ExtraRequest::AskUser { ask } => self.ask_user(generation, ask).await?,
             ExtraRequest::WithdrawQuestion { question, reason } =>
                 self.withdraw_question(generation, &question, &reason).await?,
-            ExtraRequest::ListAssignments => self.list_own_assignments(generation).await?,
-            ExtraRequest::GetAssignment { assignment_id } =>
-                self.read_own_assignment(generation, &assignment_id).await?,
+            ExtraRequest::ListAssignments { include_completed, limit } =>
+                self.list_own_assignments(generation, include_completed, limit).await?,
+            ExtraRequest::GetAssignment { assignment_id, report_offset, report_limit, include_full_requirements } =>
+                self.read_own_assignment(generation, &assignment_id, report_offset, report_limit, include_full_requirements).await?,
             ExtraRequest::AcceptAssignment { assignment_id, evidence } =>
                 self.accept_own_assignment(generation, &assignment_id, evidence).await?,
             ExtraRequest::KeepAssignmentOpen { assignment_id, reason } =>
@@ -153,6 +157,23 @@ impl ServerActor {
                 title,
                 text,
             } => {
+                omit_text_in_receipt = true;
+                if let Some(receipt) = self
+                    .propose_or_queue_agent_message(
+                        generation,
+                        &workspace_id,
+                        &tab_id,
+                        &handle,
+                        title.as_deref(),
+                        &text,
+                    )
+                    .await?
+                {
+                    if !self.management_agent.authorize_mcp(generation, token, true) {
+                        return Err(denied());
+                    }
+                    return Ok(receipt);
+                }
                 let workspace = self.management_workspace_target(&workspace_id).await?;
                 let target = self.capture_management_agent_input(workspace, &tab_id, &handle)?;
                 self.management_agent
@@ -160,6 +181,7 @@ impl ServerActor {
                     .map_err(action_error)?
             }
             ExtraRequest::TerminalInput { workspace_id, tab_id, handle, mode, text } => {
+                omit_text_in_receipt = true;
                 let workspace = self.management_workspace_target(&workspace_id).await?;
                 let target = self.capture_management_terminal_target(workspace, &tab_id, &handle, true).await?;
                 let recognized = target.provider.as_deref()
@@ -187,8 +209,9 @@ impl ServerActor {
                     "text":String::from_utf8_lossy(&bytes),"baseCursor":base,"cursor":start,"nextCursor":next,
                     "truncated":requested < base,"untrustedOutput":true,"taskSuccessVerified":false})
             }
-            ExtraRequest::StartWorker { workspace_id, profile_id, choice, title, text } => {
-                self.propose_worker(generation, &workspace_id, profile_id, choice, title, text).await?
+            ExtraRequest::StartWorker { workspace_id, profile_id, choice, title, text, despite_low_memory } => {
+                omit_text_in_receipt = true;
+                self.propose_worker(generation, &workspace_id, profile_id, choice, title, text, despite_low_memory).await?
             }
             ExtraRequest::ResumeSession {
                 provider,
@@ -235,7 +258,8 @@ impl ServerActor {
                     .propose_action(generation, ManagementAction::ResumeSession { target })
                     .map_err(action_error)?
             }
-            ExtraRequest::ActionStatus { action_id } => {
+            ExtraRequest::ActionStatus { action_id, include_text } => {
+                omit_text_in_receipt = !include_text;
                 let live = self.management_agent.action_status(generation, &action_id);
                 let stored = self
                     .runtime_store
@@ -306,10 +330,22 @@ impl ServerActor {
             if let Some(worker) = worker {
                 receipt["assignmentId"] = json!(worker);
             }
+            if omit_text_in_receipt {
+                receipt = alera_core::runtime::compact_with_fallback(
+                    receipt,
+                    alera_core::runtime::omit_action_text,
+                );
+            }
             return Ok(receipt);
         }
         if let Some(worker) = worker {
             result["assignmentId"] = json!(worker);
+        }
+        if omit_text_in_receipt {
+            result = alera_core::runtime::compact_with_fallback(
+                result,
+                alera_core::runtime::omit_action_text,
+            );
         }
         Ok(result)
     }
@@ -600,7 +636,7 @@ impl ServerActor {
         let presence = self.agent_presence.get(handle);
         let declared = super::terminal_startup_commands::tab_agent_type(&tab);
         let observed = presence.map(|p| p.agent_type.as_str());
-        let candidates = [observed, session.verified_history_provider.as_deref(), declared];
+        let candidates = [observed, session.verified_history_provider.as_deref(), session.agent_identity.declared.as_deref(), declared];
         // Prefer any known provider over an unknown label so generic input
         // cannot bypass the verified Agent path when its hook is missing.
         let provider = candidates.into_iter().flatten().find(|p| alera_core::agent_descriptor::agent_descriptor(p).is_some())
@@ -681,27 +717,156 @@ impl ServerActor {
             || self.orchestration_delivery_backpressured.contains(handle)
     }
 
+    /// In direct mode, a Bot shares the durable room delivery queue with
+    /// `alera.message_worker` so busy, waiting, unknown, or accepted-work
+    /// targets queue instead of failing. Returns `None` to fall back to the
+    /// normal `ManagementAction::AgentMessage` path (manual review, non-Bot
+    /// chats, foreign-owned assignments, or ready unfollowed Terminals).
+    async fn propose_or_queue_agent_message(
+        &mut self,
+        generation: &str,
+        workspace_id: &str,
+        tab_id: &str,
+        handle: &str,
+        title: Option<&str>,
+        text: &str,
+    ) -> HostResult<Option<Value>> {
+        let auto_approve = self
+            .runtime_store
+            .management_preferences()
+            .await
+            .is_ok_and(|prefs| prefs.preferences.mcp_auto_approve);
+        if !auto_approve {
+            return Ok(None);
+        }
+        let Ok(bot) = self.calling_bot(generation).await else {
+            return Ok(None);
+        };
+        let chat = self
+            .management_agent
+            .mcp_session_owner(generation)
+            .map_err(action_error)?
+            .ok_or_else(|| HostError::state("Only a chat of a Bot can queue Agent messages."))?;
+        let workspace = self.management_workspace_target(workspace_id).await?;
+        let can_message = |item: &alera_core::runtime::BotAssignment| {
+            super::room_requests::can_be_told(item)
+                || (!item.is_of_a_bot()
+                    && item.session_id.is_some()
+                    && matches!(
+                        item.state,
+                        alera_core::runtime::BotAssignmentState::Accepted
+                            | alera_core::runtime::BotAssignmentState::Preparing
+                    ))
+        };
+        let Some(session) = self.sessions.get(handle) else {
+            let owned = self
+                .runtime_store
+                .bot_assignments(&bot)
+                .await
+                .map_err(super::room_requests::stored)?
+                .into_iter()
+                .find(|item| {
+                    item.workspace_id == workspace_id
+                        && item.tab_id.as_deref() == Some(tab_id)
+                        && item.session_id.as_deref() == Some(handle)
+                        && can_message(item)
+                });
+            if let Some(item) = owned {
+                return self
+                    .message_worker(generation, &item.id, title, text)
+                    .await
+                    .map(Some);
+            }
+            return Ok(None);
+        };
+        if session.workspace_id != workspace_id || session.tab_id != tab_id {
+            return Err(HostError::state(
+                "Agent Terminal changed or is controlled elsewhere.",
+            ));
+        }
+        let instance = session.instance_id();
+        let owned = self
+            .runtime_store
+            .bot_assignment_of_session(handle, instance)
+            .await
+            .map_err(super::room_requests::stored)?;
+        if let Some(item) = owned {
+            if item.bot_id == bot && can_message(&item) {
+                return self
+                    .message_worker(generation, &item.id, title, text)
+                    .await
+                    .map(Some);
+            }
+            return Ok(None);
+        }
+        if !session.running() {
+            return Ok(None);
+        }
+        if text.trim().is_empty()
+            || text.len() > 4096
+            || text
+                .chars()
+                .any(|c| c.is_control() && !matches!(c, '\n' | '\r' | '\t'))
+        {
+            return Err(HostError::format("Reviewed instruction is invalid."));
+        }
+        if self
+            .capture_management_agent_input(workspace, tab_id, handle)
+            .is_ok()
+        {
+            return Ok(None);
+        }
+        let is_agent = self.agent_presence.get(handle).is_some()
+            || session.unreported_agent().is_some()
+            || (session.agent_identity.unheard && self.agent_in(handle).is_some());
+        if !is_agent {
+            return Ok(None);
+        }
+        let paused = self
+            .runtime_store
+            .bot_dispatch_state(&bot)
+            .await
+            .map_err(super::room_requests::stored)?
+            .paused_reason
+            .is_some();
+        if paused {
+            return Err(HostError::state(
+                "This Bot is paused. Only the user can resume it.",
+            ));
+        }
+        let Ok(item) = self
+            .follow_terminal((bot, chat), workspace_id, tab_id, handle, None)
+            .await
+        else {
+            return Ok(None);
+        };
+        self.message_worker(generation, &item.id, title, text)
+            .await
+            .map(Some)
+    }
+
     pub(super) fn capture_management_agent_input(
         &self,
         workspace: WorkspaceTarget,
         tab_id: &str,
         handle: &str,
     ) -> HostResult<AgentInputTarget> {
-        if self.sessions.contains_key(handle) && self.agent_presence.get(handle).is_none() {
-            return Err(HostError::state(
-                "No Agent has reported from this Terminal since it opened. Some report only once the user has sent them a first message there. Nothing was sent.",
-            ));
-        }
-        let provider = self.verify_global_agent_control_target(
-            handle,
-            &json!({
-                "expectedWorkspaceId":workspace.workspace_id,"expectedTabId":tab_id
-            }),
-        )?;
-        let session = self
-            .sessions
-            .get(handle)
+        let session = self.sessions.get(handle)
             .ok_or_else(|| HostError::state("Agent Terminal unavailable."))?;
+        let presence = self.agent_presence.get(handle);
+        let provider = if presence.is_none() {
+            if session.workspace_id != workspace.workspace_id || session.tab_id != tab_id
+                || !session.moved_workspace_fence.is_empty()
+                || matches!(session.driver, crate::terminal_host::session::SessionDriver::Mobile { .. })
+            {
+                return Err(HostError::state("Agent Terminal changed or is controlled elsewhere."));
+            }
+            session.first_message_provider().map_err(HostError::state)?
+        } else {
+            self.verify_global_agent_control_target(handle, &json!({
+                "expectedWorkspaceId":workspace.workspace_id,"expectedTabId":tab_id
+            }))?
+        };
         if session.portable_prepare.is_some() {
             return Err(HostError::state("Agent Terminal is owned by another input driver."));
         }
@@ -710,10 +875,6 @@ impl ServerActor {
                 "A phone uses this Terminal and has text there that was not sent. Nothing was sent.",
             ));
         }
-        let presence = self
-            .agent_presence
-            .get(handle)
-            .ok_or_else(|| HostError::state("Agent presence unavailable."))?;
         if self.agent_presence.asks_the_user(handle) {
             return Err(HostError::state(
                 "The Agent shows a question or an approval in its Terminal, which only the user answers. Nothing was sent.",
@@ -724,6 +885,17 @@ impl ServerActor {
                 "Another message is being typed into this Agent. Nothing was sent; try again in a moment.",
             ));
         }
+        let Some(presence) = presence else {
+            return Ok(AgentInputTarget {
+                workspace,
+                session_id: handle.to_owned(),
+                tab_id: tab_id.to_owned(),
+                session_instance_id: session.instance_id(),
+                provider: provider.to_owned(),
+                conversation_id: String::new(),
+                state_started_at: Default::default(),
+            });
+        };
         if !self.agent_presence.takes_message(handle) {
             return Err(HostError::state(
                 "This Agent takes no message now: it was interrupted, or it does not keep what is typed while it works. Nothing was sent.",
@@ -751,12 +923,13 @@ impl ServerActor {
         target: &AgentInputTarget,
         text: &str,
     ) -> Outcome {
-        let Ok(current) = self.capture_management_agent_input(
+        let current = match self.capture_management_agent_input(
             target.workspace.clone(),
             &target.tab_id,
             &target.session_id,
-        ) else {
-            return failed("Agent is no longer available for the reviewed instruction.");
+        ) {
+            Ok(current) => current,
+            Err(error) => return failed(&error.wire_message()),
         };
         // It may have started or ended a turn since then.
         let same = AgentInputTarget {
@@ -777,10 +950,13 @@ impl ServerActor {
             return failed("Reviewed instruction is invalid.");
         }
         let bytes=crate::terminal_host::orchestration::agent_prompt_injection::build_agent_prompt_paste_bytes(text);
-        let Some(permit) = self
-            .agent_presence
-            .management_input_permit(&target.session_id)
-        else {
+        let first = self.agent_presence.get(&target.session_id).is_none();
+        let permit = if first {
+            self.agent_presence.terminal_management_input_permit(&target.session_id)
+        } else {
+            self.agent_presence.management_input_permit(&target.session_id)
+        };
+        let Some(permit) = permit else {
             return failed("The Agent changed before the instruction was typed.");
         };
         let Some(session) = self.sessions.get_mut(&target.session_id) else {
@@ -805,6 +981,11 @@ impl ServerActor {
             self.agent_presence
                 .revoke_management_input(&target.session_id);
             return failed("PTY input queue did not accept the instruction.");
+        }
+        if first {
+            // The screen was verified above. Only a new gate can cancel Enter.
+            session.agent_identity.first_message_start = Some(session.output_stream_range().1);
+            session.agent_identity.first_message_sent = true;
         }
         let idle = self.agent_presence.is_injection_ready(&target.session_id);
         if idle {
@@ -1534,6 +1715,27 @@ mod tests {
         assert_eq!(proposal["action"]["kind"], "startWorker");
         assert_eq!(proposal["action"]["text"], "Fix CI");
         assert_eq!(proposal["action"]["target"]["profileName"], "Worker");
+        let long_task = "Fix CI and verify the full Host behavior carefully. ".repeat(4);
+        let long_proposal = actor
+            .handle_management_mcp_request(2, "managementMcp.call", &propose(&long_task))
+            .await
+            .unwrap();
+        assert!(long_proposal["action"]["text"].is_null());
+        assert_eq!(long_proposal["action"]["textOmitted"], true);
+        let full_status = actor
+            .handle_management_mcp_request(
+                2,
+                "managementMcp.call",
+                &call(
+                    &generation,
+                    &token,
+                    "alera.get_action_status",
+                    json!({"actionId":long_proposal["actionId"],"includeText":true}),
+                ),
+            )
+            .await
+            .unwrap();
+        assert_eq!(full_status["action"]["text"], long_task);
         assert!(actor.sessions.is_empty());
         assert!(actor.handle_management_action_decision(2, &decide(&proposal)).await.is_err());
         let receipt = actor.handle_management_action_decision(1, &decide(&proposal)).await.unwrap();

@@ -8026,16 +8026,8 @@ const mobileStrings = <String, List<String>>{
         'Worktree 有 {count} 个未提交或未跟踪的文件。请先提交或放弃，再重新删除。',
         'Worktree に未コミットまたは未追跡のファイルが {count} 個あります。コミットするか破棄してから、もう一度削除してください。',
       ],
-  'Also Delete Local Branch': [
-    '同時刪除本機分支',
-    '同时删除本地分支',
-    'ローカルブランチも削除',
-  ],
-  'Remove with Branch': [
-    '連同分支移除',
-    '连同分支移除',
-    'ブランチごと削除',
-  ],
+  'Also Delete Local Branch': ['同時刪除本機分支', '同时删除本地分支', 'ローカルブランチも削除'],
+  'Remove with Branch': ['連同分支移除', '连同分支移除', 'ブランチごと削除'],
   'Delete Unmerged Branch?': [
     '要刪除尚未合併的分支嗎？',
     '要删除尚未合并的分支吗？',
@@ -8051,16 +8043,18 @@ const mobileStrings = <String, List<String>>{
     '这个分支不是随 Worktree 一起创建的。',
     'このブランチは Worktree と一緒に作成されたものではありません。',
   ],
-  'Commits of branch "{branch}" that are neither in the default branch nor pushed: {count}. They are lost when it is deleted.': [
-    '分支「{branch}」有 {count} 個 commit 尚未合併到預設分支，也沒有推送。刪除分支後會遺失這些內容。',
-    '分支“{branch}”有 {count} 个 commit 尚未合并到默认分支，也没有推送。删除分支后会丢失这些内容。',
-    'ブランチ「{branch}」には、デフォルトブランチに未マージで、プッシュもされていないコミットが {count} 件あります。削除すると失われます。',
-  ],
-  'Alera cannot tell whether branch "{branch}" is merged. Commits that exist only there are lost when it is deleted.': [
-    'Alera 無法判斷分支「{branch}」是否已合併。只存在於這個分支的 commit 會在刪除後遺失。',
-    'Alera 无法判断分支“{branch}”是否已合并。只存在于这个分支的 commit 会在删除后丢失。',
-    'ブランチ「{branch}」がマージ済みか判断できません。このブランチにしかないコミットは、削除すると失われます。',
-  ],
+  'Commits of branch "{branch}" that are neither in the default branch nor pushed: {count}. They are lost when it is deleted.':
+      [
+        '分支「{branch}」有 {count} 個 commit 尚未合併到預設分支，也沒有推送。刪除分支後會遺失這些內容。',
+        '分支“{branch}”有 {count} 个 commit 尚未合并到默认分支，也没有推送。删除分支后会丢失这些内容。',
+        'ブランチ「{branch}」には、デフォルトブランチに未マージで、プッシュもされていないコミットが {count} 件あります。削除すると失われます。',
+      ],
+  'Alera cannot tell whether branch "{branch}" is merged. Commits that exist only there are lost when it is deleted.':
+      [
+        'Alera 無法判斷分支「{branch}」是否已合併。只存在於這個分支的 commit 會在刪除後遺失。',
+        'Alera 无法判断分支“{branch}”是否已合并。只存在于这个分支的 commit 会在删除后丢失。',
+        'ブランチ「{branch}」がマージ済みか判断できません。このブランチにしかないコミットは、削除すると失われます。',
+      ],
   'Nothing has been closed or deleted yet. Cancel keeps everything as it is.': [
     '目前還沒有關閉或刪除任何內容。選「取消」會維持原狀。',
     '目前还没有关闭或删除任何内容。选择“取消”会保持原状。',
@@ -8071,31 +8065,36 @@ const mobileStrings = <String, List<String>>{
     '此 Worktree 没有可删除的分支',
     'この Worktree には削除できるブランチがありません',
   ],
-  'Branch "{branch}" is the default branch of the project and cannot be deleted. Keep it, then remove the worktree again.': [
-    '分支「{branch}」是專案的預設分支，不能刪除。請取消刪除分支，再重新移除 Worktree。',
-    '分支“{branch}”是项目的默认分支，不能删除。请取消删除分支，再重新移除 Worktree。',
-    'ブランチ「{branch}」はプロジェクトのデフォルトブランチのため削除できません。ブランチを残して、Worktree をもう一度削除してください。',
-  ],
-  'Branch "{branch}" is also used by another worktree ({path}). Keep it, then remove the worktree again.': [
-    '分支「{branch}」也由另一個 Worktree 使用（{path}）。請取消刪除分支，再重新移除 Worktree。',
-    '分支“{branch}”也由另一个 Worktree 使用（{path}）。请取消删除分支，再重新移除 Worktree。',
-    'ブランチ「{branch}」は別の Worktree（{path}）でも使用中です。ブランチを残して、Worktree をもう一度削除してください。',
-  ],
-  'The worktree folder is removed, but branch "{branch}" has changed and was kept. Remove the worktree again.': [
-    'Worktree 資料夾已移除，但分支「{branch}」有新的變更，因此保留。請再移除一次 Worktree。',
-    'Worktree 文件夹已移除，但分支“{branch}”有新的更改，因此保留。请再移除一次 Worktree。',
-    'Worktree フォルダーは削除しましたが、ブランチ「{branch}」が変更されたため残しました。Worktree をもう一度削除してください。',
-  ],
-  'The worktree folder is removed, but branch "{branch}" could not be deleted. Remove the worktree again': [
-    'Worktree 資料夾已移除，但無法刪除分支「{branch}」。請再移除一次 Worktree',
-    'Worktree 文件夹已移除，但无法删除分支“{branch}”。请再移除一次 Worktree',
-    'Worktree フォルダーは削除しましたが、ブランチ「{branch}」を削除できませんでした。Worktree をもう一度削除してください',
-  ],
-  'The worktree folder is deleted, including files ignored by Git. A worktree with uncommitted or untracked files is not deleted.': [
-    'Worktree 資料夾會刪除，包含被 Git 忽略的檔案。若有未提交或未追蹤的檔案則不會刪除。',
-    'Worktree 文件夹会删除，包含被 Git 忽略的文件。若有未提交或未跟踪的文件则不会删除。',
-    'Worktree フォルダーを、Git が無視するファイルも含めて削除します。未コミットまたは未追跡のファイルがある場合は削除されません。',
-  ],
+  'Branch "{branch}" is the default branch of the project and cannot be deleted. Keep it, then remove the worktree again.':
+      [
+        '分支「{branch}」是專案的預設分支，不能刪除。請取消刪除分支，再重新移除 Worktree。',
+        '分支“{branch}”是项目的默认分支，不能删除。请取消删除分支，再重新移除 Worktree。',
+        'ブランチ「{branch}」はプロジェクトのデフォルトブランチのため削除できません。ブランチを残して、Worktree をもう一度削除してください。',
+      ],
+  'Branch "{branch}" is also used by another worktree ({path}). Keep it, then remove the worktree again.':
+      [
+        '分支「{branch}」也由另一個 Worktree 使用（{path}）。請取消刪除分支，再重新移除 Worktree。',
+        '分支“{branch}”也由另一个 Worktree 使用（{path}）。请取消删除分支，再重新移除 Worktree。',
+        'ブランチ「{branch}」は別の Worktree（{path}）でも使用中です。ブランチを残して、Worktree をもう一度削除してください。',
+      ],
+  'The worktree folder is removed, but branch "{branch}" has changed and was kept. Remove the worktree again.':
+      [
+        'Worktree 資料夾已移除，但分支「{branch}」有新的變更，因此保留。請再移除一次 Worktree。',
+        'Worktree 文件夹已移除，但分支“{branch}”有新的更改，因此保留。请再移除一次 Worktree。',
+        'Worktree フォルダーは削除しましたが、ブランチ「{branch}」が変更されたため残しました。Worktree をもう一度削除してください。',
+      ],
+  'The worktree folder is removed, but branch "{branch}" could not be deleted. Remove the worktree again':
+      [
+        'Worktree 資料夾已移除，但無法刪除分支「{branch}」。請再移除一次 Worktree',
+        'Worktree 文件夹已移除，但无法删除分支“{branch}”。请再移除一次 Worktree',
+        'Worktree フォルダーは削除しましたが、ブランチ「{branch}」を削除できませんでした。Worktree をもう一度削除してください',
+      ],
+  'The worktree folder is deleted, including files ignored by Git. A worktree with uncommitted or untracked files is not deleted.':
+      [
+        'Worktree 資料夾會刪除，包含被 Git 忽略的檔案。若有未提交或未追蹤的檔案則不會刪除。',
+        'Worktree 文件夹会删除，包含被 Git 忽略的文件。若有未提交或未跟踪的文件则不会删除。',
+        'Worktree フォルダーを、Git が無視するファイルも含めて削除します。未コミットまたは未追跡のファイルがある場合は削除されません。',
+      ],
   'Worktree is locked by Git': [
     'Worktree 已被 Git 鎖定',
     'Worktree 已被 Git 锁定',
@@ -9194,4 +9193,127 @@ const mobileStrings = <String, List<String>>{
         '{whole} 完整匹配 · {group} 捕获组 · {named} 命名组 · {dollar} 美元符号字符',
         '{whole} 一致全体 · {group} グループ · {named} 名前付きグループ · {dollar} ドル記号そのもの',
       ],
+  '{name} finished': ['{name} 完成了', '{name} 完成了', '{name} が完了しました'],
+  '{name} failed': ['{name} 失敗了', '{name} 失败了', '{name} が失敗しました'],
+  '{name} is waiting for your answer': [
+    '{name} 在等你回答',
+    '{name} 在等你回答',
+    '{name} が回答を待っています',
+  ],
+  '{name} replied': ['{name} 回覆了', '{name} 回复了', '{name} が返信しました'],
+  'Open Alera to read it.': [
+    '打開 Alera 查看內容。',
+    '打开 Alera 查看内容。',
+    'Alera を開いて確認してください。',
+  ],
+  '{count} waiting for your answer': [
+    '{count} 則等你回答',
+    '{count} 条等你回答',
+    '回答待ち {count} 件',
+  ],
+  '{count} failed': ['{count} 項失敗', '{count} 项失败', '失敗 {count} 件'],
+  '{count} finished': ['{count} 項完成', '{count} 项完成', '完了 {count} 件'],
+  '{count} replies': ['{count} 則回覆', '{count} 条回复', '返信 {count} 件'],
+  ', ': ['、', '、', '、'],
+  '{count} new messages in Alera': [
+    'Alera 有 {count} 則新訊息',
+    'Alera 有 {count} 条新消息',
+    'Alera に新しいメッセージが {count} 件あります',
+  ],
+  'Finished work, questions and replies.': [
+    '完成的工作、問題和回覆。',
+    '完成的工作、问题和回复。',
+    '完了した作業、質問、返信。',
+  ],
+  'Background Connection': ['背景連線', '后台连接', 'バックグラウンド接続'],
+  'No computer is paired.': ['沒有配對的電腦。', '没有配对的电脑。', 'ペアリング済みのコンピューターがありません。'],
+  'Not connected': ['未連線', '未连接', '未接続'],
+  'Alera keeps trying to reach your computer.': [
+    'Alera 會繼續嘗試連到你的電腦。',
+    'Alera 会继续尝试连接你的电脑。',
+    'Alera はコンピューターへの接続を試し続けます。',
+  ],
+  'Connected': ['已連線', '已连接', '接続済み'],
+  '{count} of {total} computers': [
+    '{total} 台電腦中的 {count} 台',
+    '{total} 台电脑中的 {count} 台',
+    '{total} 台中 {count} 台のコンピューター',
+  ],
+  'Background Notifications': ['背景通知', '后台通知', 'バックグラウンド通知'],
+  'Stay connected and hear from the group chat': [
+    '保持連線，收到群組聊天室的通知',
+    '保持连接，接收群组聊天室的通知',
+    '接続を保ち、グループチャットの通知を受け取ります',
+  ],
+  'Stay Connected': ['保持連線', '保持连接', '接続を維持'],
+  'Alera keeps a connection to your computers and tells you what happened in the group chat, also after a restart of the phone.':
+      [
+        'Alera 會保持與電腦的連線，通知你群組聊天室裡發生的事，手機重新開機後也會繼續。',
+        'Alera 会保持与电脑的连接，通知你群组聊天室里发生的事，手机重启后也会继续。',
+        'Alera はコンピューターとの接続を保ち、グループチャットの出来事を知らせます。スマートフォンの再起動後も続きます。',
+      ],
+  'Computers': ['電腦', '电脑', 'コンピューター'],
+  'Update Alera on this computer to be notified.': [
+    '請更新這台電腦上的 Alera，才能收到通知。',
+    '请更新这台电脑上的 Alera，才能收到通知。',
+    '通知を受け取るには、このコンピューターの Alera を更新してください。',
+  ],
+  'Allow Background Use': ['允許在背景使用', '允许后台使用', 'バックグラウンドでの使用を許可'],
+  'The phone saves battery and may close the connection. Allow Alera to run without that limit.':
+      [
+        '手機為了省電可能會關閉連線。請允許 Alera 不受這項限制。',
+        '手机为了省电可能会关闭连接。请允许 Alera 不受此限制。',
+        'スマートフォンは節電のために接続を閉じることがあります。Alera をこの制限から除外してください。',
+      ],
+  'Notify About': ['通知項目', '通知项目', '通知する内容'],
+  'Finished Or Failed Work': ['完成或失敗的工作', '完成或失败的工作', '完了または失敗した作業'],
+  'An Agent of the group chat ended its work.': [
+    '群組聊天室裡的 Agent 結束了工作。',
+    '群组聊天室里的 Agent 结束了工作。',
+    'グループチャットの Agent が作業を終えました。',
+  ],
+  'Questions': ['問題', '问题', '質問'],
+  'Someone waits for your answer.': ['有人在等你回答。', '有人在等你回答。', 'あなたの回答を待っています。'],
+  'Replies': ['回覆', '回复', '返信'],
+  'The lead or a Bot answered in the group chat.': [
+    '負責人或 Bot 在群組聊天室裡回覆了。',
+    '负责人或 Bot 在群组聊天室里回复了。',
+    'リーダーまたは Bot がグループチャットで返信しました。',
+  ],
+  'Show Message Text On Lock Screen': [
+    '在鎖定畫面顯示訊息內容',
+    '在锁屏界面显示消息内容',
+    'ロック画面にメッセージ内容を表示',
+  ],
+  'When off, a locked phone shows only who has news.': [
+    '關閉時，鎖定的手機只顯示誰有新消息。',
+    '关闭时，锁定的手机只显示谁有新消息。',
+    'オフの場合、ロック中は誰からの新着かだけを表示します。',
+  ],
+  'Agents you opened yourself are included only after you added them to the group chat.':
+      [
+        '你自己開的 Agent，加入群組聊天室後才會通知。',
+        '你自己打开的 Agent，加入群组聊天室后才会通知。',
+        '自分で開いた Agent は、グループチャットに追加した後だけ通知されます。',
+      ],
+  'Allow notifications for Alera in the settings of the phone first.': [
+    '請先在手機設定中允許 Alera 的通知。',
+    '请先在手机设置中允许 Alera 的通知。',
+    '先にスマートフォンの設定で Alera の通知を許可してください。',
+  ],
+  'The phone did not allow the background connection.': [
+    '手機不允許背景連線。',
+    '手机不允许后台连接。',
+    'スマートフォンがバックグラウンド接続を許可しませんでした。',
+  ],
+  'Open the battery settings of the phone and choose Alera there.': [
+    '請開啟手機的電池設定，並在那裡選擇 Alera。',
+    '请打开手机的电池设置，并在那里选择 Alera。',
+    'スマートフォンのバッテリー設定を開き、Alera を選択してください。',
+  ],
+  'Could not save. Try again.': [
+    '無法儲存，請再試一次。',
+    '无法保存，请重试。',
+    '保存できませんでした。もう一度お試しください。',
+  ],
 };

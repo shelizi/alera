@@ -177,7 +177,7 @@ impl ServerActor {
         self.broadcast_to(
             self.clients
                 .iter()
-                .filter(|(_, client)| client.authenticated)
+                .filter(|(_, client)| client.authenticated && !client.hears_only_notices())
                 .map(|(id, client)| (*id, client)),
             message,
         );
@@ -202,6 +202,7 @@ impl ServerActor {
             self.clients
                 .iter()
                 .filter(|(id, client)| !covered.contains(*id) && client.authenticated && client.kind == ClientKind::Mobile)
+                .filter(|(_, client)| !client.hears_only_notices())
                 .map(|(id, client)| (*id, client)),
             message,
         );
@@ -391,6 +392,7 @@ mod tests {
                     cloud_device_id: None,
                     relay_client_id: None,
                     app_version: None,
+                    follows_notices: None,
                 },
             )]),
             mobile_prompt_file_uploads: HashMap::new(),

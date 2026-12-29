@@ -6,6 +6,7 @@ use super::{
     bot_assignment_models::{
         BotAssignment, BotAssignmentState, NewBotAssignment, USER_ASSIGNMENTS,
     },
+    bot_assignment_report_store::save_report,
     bot_assignment_store::{excerpt, find, insert},
     bot_wake_store::{enqueue, to_column, BotWakeCause},
     continued_title::continued_title,
@@ -88,6 +89,9 @@ impl RuntimeStore {
         };
         let words = report.unwrap_or_default();
         let (report, truncated) = excerpt(words);
+        if held.is_some() || ended {
+            save_report(&mut tx, &id, 1, words, now).await?;
+        }
         let at = format_timestamp(now);
         sqlx::query("UPDATE botAssignments SET tabId=?,sessionId=?,sessionInstance=?,conversationId=?,state=?,turnSequence=?,report=?,reportTruncated=?,reportedAt=?,background=?,backgroundUntil=?,untold=? WHERE id=?")
             .bind(&old.tab_id).bind(&old.session_id)

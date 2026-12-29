@@ -12,6 +12,10 @@ final class const _Options({
   required final String hostDetachedShutdownSeconds,
   required final String hostScrollbackBytes,
   required final String? appSupportDir,
+  required final String dartExecutable,
+  required final String base,
+  required final bool listOnly,
+  required final int jobs,
 }) {
   factory parse(List<String> arguments) {
     final map = <String, String>{};
@@ -72,6 +76,14 @@ final class const _Options({
       appSupportDir:
           map['app-support-dir'] ??
           Platform.environment['ALERA_APP_SUPPORT_DIR'],
+      dartExecutable: map['dart'] ?? 'dart',
+      base: map['base'] ?? 'main',
+      listOnly: map['list'] == '1',
+      // Leaves room for the app and for the builds of other checkouts.
+      jobs: switch (int.tryParse(map['jobs'] ?? '')) {
+        final jobs? when jobs > 0 => jobs,
+        _ => 4,
+      },
     );
   }
 }

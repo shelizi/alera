@@ -178,6 +178,12 @@ impl ServerActor {
         session_id: &str,
         reason: &str,
     ) {
+        self.fail_unsent_worker_messages(
+            session_id,
+            "Not sent: the Agent ended before it could be delivered.",
+            "The Agent ended while it was sent.",
+        )
+        .await;
         // Revoke UI command authority as soon as this PTY is no longer live,
         // including a retained transferred Tab whose record must survive.
         let had_mcp = self.mcp_ui.connection_status(session_id, true) != "unknown";

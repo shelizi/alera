@@ -3,6 +3,7 @@
 //! limited time, because the Agent may never go on by itself.
 use super::{
     bot_assignment_models::{BackgroundTask, BotAssignment, BotAssignmentState},
+    bot_assignment_report_store::save_report,
     bot_assignment_store::{assignment, excerpt, find},
     room_store::post_progress,
     store::{format_timestamp, parse_timestamp},
@@ -93,6 +94,7 @@ impl RuntimeStore {
         }
         let words = report.unwrap_or_default();
         let (kept, truncated) = excerpt(words);
+        save_report(&mut tx, id, item.turn_sequence + 1, words, now).await?;
         sqlx::query("UPDATE botAssignments SET state='running',waitingSince=NULL,report=?,reportTruncated=?,backgroundUntil=?,untold=1,updatedAt=? WHERE id=?")
             .bind(Some(kept).filter(|kept| !kept.is_empty()))
             .bind(truncated)

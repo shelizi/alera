@@ -8,6 +8,9 @@ mod terminal_host_test_platform;
 
 #[path = "terminal_host_conformance/cli.rs"]
 mod cli;
+#[cfg(windows)]
+#[path = "terminal_host_conformance/leftover_programs_windows.rs"]
+mod leftover_programs_windows;
 #[path = "terminal_host_conformance/lifecycle.rs"]
 mod lifecycle;
 #[path = "terminal_host_conformance/orchestration.rs"]

@@ -4,6 +4,7 @@ use crate::management_room_mcp::{self as room, RoomLookup};
 use alera_core::runtime::{BotRequirementState, MergeCheckKind};
 use serde_json::{json, Map, Value};
 
+pub(crate) const CHECK: &str = "alera.check_assignment";
 pub(crate) const CHANGES: &str = "alera.get_assignment_changes";
 pub(crate) const CLOSE: &str = "alera.close_agent";
 pub(crate) const HEALTH: &str = "alera.get_health";
@@ -49,6 +50,7 @@ pub(crate) enum WorkRequest {
     ListSent {
         assignment_id: Option<String>,
         limit: usize,
+        include_text: bool,
     },
     CancelSent {
         message_id: String,
@@ -62,6 +64,10 @@ pub(crate) enum WorkRequest {
         requirement_id: String,
         state: BotRequirementState,
         note: Option<String>,
+    },
+    CheckAssignment {
+        assignment_id: String,
+        target_branch: Option<String>,
     },
     Changes {
         assignment_id: String,
@@ -90,7 +96,7 @@ pub(crate) enum WorkRequest {
 
 /// These read files, so they are answered away from the server actor.
 pub(crate) fn is_lookup(name: &str) -> bool {
-    matches!(name, CHANGES | CLOSE | HEALTH | MODELS)
+    matches!(name, CHECK | CHANGES | CLOSE | HEALTH | MODELS)
 }
 
 pub(crate) fn catalog() -> Vec<Value> {
@@ -102,8 +108,8 @@ pub(crate) fn catalog() -> Vec<Value> {
             "annotations":{"readOnlyHint":read_only,"destructiveHint":false}})
     };
     vec![
-        tool("alera.list_sent_messages","List what this Bot sent to its workers with alera.message_worker. First comes what still waits, in the order it will leave, then the rest, newest first. deliveryStatus is queued, sending, delivered, answered, failed, cancelled or uncertain, and reason says why it waits or failed. An uncertain message may have arrived, so never send it again without looking. Delivered does not mean done.",
-            json!({"assignmentId":id(),"limit":{"type":"integer","minimum":1,"maximum":100,"default":50}}),&[],true),
+        tool("alera.list_sent_messages","List messages sent with alera.message_worker (queued first, then newest). Long text is previewed unless includeText=true. deliveryStatus: queued, sending, delivered, answered, failed, cancelled or uncertain. Uncertain may have arrived; delivered is not done.",
+            json!({"assignmentId":id(),"limit":{"type":"integer","minimum":1,"maximum":100,"default":50},"includeText":{"type":"boolean","default":false}}),&[],true),
         tool("alera.cancel_sent_message","Take back a message of alera.message_worker that is still queued. One that left already stays, and the answer says so.",
             json!({"messageId":id()}),&["messageId"],false),
         tool("alera.reorder_sent_messages","Change the order in which queued messages of this Bot to one worker leave. messageIds names them in the new order. Messages of the user keep their places. Nothing changes if one of them has left already.",
@@ -112,6 +118,8 @@ pub(crate) fn catalog() -> Vec<Value> {
         tool("alera.set_requirement_state","Record how far one requirement of an assignment is. alera.get_assignment lists them: the task and every later message to the worker. Set done only after you checked the result yourself; a report of the worker is not enough, and Alera never sets it.",
             json!({"assignmentId":id(),"requirementId":id(),"state":{"type":"string","enum":["notStarted","inProgress","done"]},"note":{"type":"string","minLength":1,"maxLength":500}}),
             &["assignmentId","requirementId","state"],false),
+        tool(CHECK,"Read-only assignment check: file line stats, commit/push state, target conflict, transcript test records, and high-risk flags (secrets redacted).",
+            json!({"assignmentId":id(),"targetBranch":name()}),&["assignmentId"],true),
         tool(CHANGES,"Show what happened in the worktree since an assignment of this Bot began: commits, changed files, what is not committed, and what is not pushed as far as this computer knows. The user or other Agents may have made some of it, and uncommitted changes can be older. Test results are only what the worker reported. Alera does not know what was deployed.",
             json!({"assignmentId":id()}),&["assignmentId"],true),
         tool(CLOSE,"Close an Agent the user asked to close: its program ends and its tab goes away, while its files and its conversation stay. Use the exact values from alera.list_agents or alera.list_assignments, and only for an Agent the user named; never decide yourself which one to close, and ask when it is not clear which one is meant. When the Agent still works or waits for an answer, Alera asks the user in the group chat and closes it only after they agreed. Otherwise it is closed at once, also when its worktree has uncommitted changes, which stay as they are: the answer says how many files, so tell the user. Works only in a chat of the group chat. To only interrupt an Agent use alera.propose_terminal_input instead.",
@@ -133,10 +141,11 @@ pub(crate) fn catalog() -> Vec<Value> {
 
 pub(crate) fn argument_names(name: &str) -> Option<&'static [&'static str]> {
     Some(match name {
-        "alera.list_sent_messages" => &["assignmentId", "limit"],
+        "alera.list_sent_messages" => &["assignmentId", "limit", "includeText"],
         "alera.cancel_sent_message" => &["messageId"],
         "alera.reorder_sent_messages" => &["assignmentId", "messageIds"],
         "alera.set_requirement_state" => &["assignmentId", "requirementId", "state", "note"],
+        CHECK => &["assignmentId", "targetBranch"],
         CHANGES => &["assignmentId"],
         CLOSE => &["workspaceId", "tabId", "handle"],
         HEALTH => &[],
@@ -187,6 +196,10 @@ impl WorkRequest {
                         .ok_or("Invalid message limit")?
                         as usize,
                 },
+                include_text: match args.get("includeText") {
+                    None => false,
+                    Some(value) => value.as_bool().ok_or("includeText must be boolean")?,
+                },
             },
             "alera.cancel_sent_message" => Self::CancelSent {
                 message_id: uuid(args.get("messageId"))?,
@@ -230,6 +243,10 @@ impl WorkRequest {
             MODELS => Self::AgentModels {
                 profile_id: exact("profileId")?,
                 query: args.get("query").map(|_| exact("query")).transpose()?,
+            },
+            CHECK => Self::CheckAssignment {
+                assignment_id: assignment_id()?,
+                target_branch: args.get("targetBranch").map(|_| exact("targetBranch")).transpose()?,
             },
             CHANGES => Self::Changes {
                 assignment_id: assignment_id()?,
@@ -385,6 +402,7 @@ mod tests {
             "alera.cancel_sent_message",
             "alera.reorder_sent_messages",
             "alera.set_requirement_state",
+            CHECK,
             CHANGES,
             CLOSE,
             MODELS,

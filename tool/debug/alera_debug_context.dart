@@ -123,6 +123,19 @@ final class _DebugContext(final _Options _options) {
     return 0;
   }
 
+  Future<int> testChanged() => runChangedTests(
+    repoRoot: _repoRoot,
+    base: _options.base,
+    listOnly: _options.listOnly,
+    flutter: _options.flutterExecutable,
+    dart: _options.dartExecutable,
+    cargo: _options.cargoExecutable,
+    jobs: _options.jobs,
+    environment: _options.listOnly
+        ? const <String, String>{}
+        : _buildEnvironment(),
+  );
+
   Future<int> _stageCliBinary(
     String outputDir, {
     required String profile,

@@ -328,20 +328,30 @@ class ManagementRoomsController extends ChangeNotifier {
   }
 
   /// The caller explains a failure, because it still holds what was entered.
+  /// [workerLimit] is null when it stays as it is, and 0 for no limit.
   Future<bool> saveLead({
     required String instructions,
     required bool asksFirst,
+    int? workerLimit,
   }) async {
     final lead = this.lead;
     final provider = lead?.provider;
     if (lead == null || provider == null) return false;
+    // The lead cannot change while it answers, but the limit can.
+    final same =
+        lead.instructions == instructions && lead.asksFirst == asksFirst;
     try {
-      await client.saveRoomLead(
-        name: lead.name,
-        instructions: instructions,
-        provider: provider,
-        asksFirst: asksFirst,
-      );
+      if (workerLimit == null || !same) {
+        await client.saveRoomLead(
+          name: lead.name,
+          instructions: instructions,
+          provider: provider,
+          asksFirst: asksFirst,
+        );
+      }
+      if (workerLimit != null) {
+        await client.setBotWorkerLimit(workerLimit == 0 ? null : workerLimit);
+      }
     } catch (_) {
       return false;
     }
@@ -790,6 +800,10 @@ class ManagementRoomsController extends ChangeNotifier {
 
   /// The computer whose lead settings can be reviewed on this one.
   String? get settingsNews => _state?.settingsNews;
+
+  /// Null for an older Host, and 0 for no limit.
+  int? get workerLimit =>
+      offers('workerLimit') ? (_state?.workerLimit ?? 0) : null;
 
   int? get wakesADay => offers('wakesADay') ? _state?.wakesADay : null;
   int? get remindMinutes => offers('reminder') ? _state?.remindMinutes : null;

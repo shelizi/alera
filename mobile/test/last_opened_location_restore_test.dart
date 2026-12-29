@@ -367,8 +367,11 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.byType(RuntimeWorkspacesScreen), findsNothing);
-    expect(find.byType(HostListScreen), findsOneWidget);
+    expect(find.byType(AgentQuotasScreen), findsNothing);
+    final screen = tester.widget<RuntimeWorkspacesScreen>(
+      find.byType(RuntimeWorkspacesScreen),
+    );
+    expect(screen.initialSection, MobileHostSection.workspaces);
   });
 
   testWidgets('stays on host list when saved host is missing', (tester) async {

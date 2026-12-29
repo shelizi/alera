@@ -3,9 +3,11 @@
 //! together and finished work can never be left without a notice.
 use super::{
     bot_assignment_models::*,
+    bot_assignment_report_store::{delete_orphan_reports, delete_reports_for_bot, save_report},
     bot_followed_store::FOLLOWED_AGENT,
     bot_lead_work_store::WorkChain,
     bot_requirement_store::add_requirement,
+    bot_worker_limit_store::worker_limit,
     bot_wake_store::{enqueue, enqueue_interrupted, from_column, to_column, BotWakeCause},
     management_bot_store::bots_in,
     room_store::{forget_bot, post_assignment_event, post_start, NewRoomMessage},
@@ -16,7 +18,6 @@ use anyhow::{bail, Context, Result};
 use chrono::{DateTime, Duration, Utc};
 use sqlx::{sqlite::SqliteRow, Row, SqliteConnection};
 
-pub const MAX_ACTIVE_BOT_ASSIGNMENTS: usize = 2;
 pub const MAX_BOT_FAILURES_IN_A_ROW: i64 = 3;
 /// Reasons an app or a Bot can tell apart without reading the sentence.
 pub const BOT_ASSIGNMENT_LIMIT: &str = "bot_assignment_limit_reached";
@@ -253,7 +254,7 @@ pub(super) async fn refuse_dispatch(
     .bind(bot)
     .fetch_one(&mut *connection)
     .await?;
-    if active >= MAX_ACTIVE_BOT_ASSIGNMENTS as i64 {
+    if worker_limit(connection).await?.is_some_and(|limit| active >= limit) {
         bail!(BOT_ASSIGNMENT_LIMIT);
     }
     refuse_busy_worktree(connection, workspace).await
@@ -324,9 +325,10 @@ async fn prune(connection: &mut SqliteConnection, bot: &str, now: DateTime<Utc>)
         )))
         .bind(bot)
         .bind(surplus)
-        .execute(connection)
+        .execute(&mut *connection)
         .await?;
     }
+    delete_orphan_reports(connection).await?;
     Ok(())
 }
 
@@ -337,6 +339,7 @@ pub(super) async fn forget_bots(
 ) -> Result<()> {
     for bot in bots {
         forget_bot(connection, bot).await?;
+        delete_reports_for_bot(connection, bot).await?;
         for statement in [
             "DELETE FROM botWakes WHERE botId=?",
             "DELETE FROM botAssignments WHERE botId=?",
@@ -391,7 +394,8 @@ pub(super) async fn advance(
             item.session_instance = Some(session_instance);
         }
         BotAssignmentEvent::Reported { report } => {
-            let (text, truncated) = excerpt(report.as_deref().unwrap_or_default());
+            let raw_report = report.as_deref().unwrap_or_default();
+            let (text, truncated) = excerpt(raw_report);
             // What was held back may be shortened already.
             let held = item.report_truncated && item.report.as_ref() == Some(&text);
             let truncated = truncated || held;
@@ -399,6 +403,9 @@ pub(super) async fn advance(
             item.report_truncated = truncated;
             item.reported_at = Some(now);
             item.turn_sequence += 1;
+            if !held {
+                save_report(connection, id, item.turn_sequence, raw_report, now).await?;
+            }
         }
         BotAssignmentEvent::Accepted { by, evidence } => {
             let evidence = evidence.trim();

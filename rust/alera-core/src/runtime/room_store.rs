@@ -10,9 +10,10 @@ use super::{
     bot_wake_limit_store::BOT_WAKE_NOTICE_TABLE,
     keep_warm_store::KEEP_WARM_TABLE,
     lead_settings_store::SYNCED_BOTS_TABLE,
-    bot_wake_store::{enqueue_answered, from_column, to_column},
+    bot_wake_store::{enqueue_answered, enqueue_undelivered, from_column, to_column},
     room_attachment_store::{attach, RoomAttachment, ROOM_ATTACHMENT_TABLE},
     room_copy_store::{copy_for, keep_also_answered, ROOM_COPY_TABLES},
+    room_notice_store::{note, RoomNoticeKind, ROOM_NOTICE_TABLE},
     room_outline_store::ROOM_OUTLINE_TABLE,
     room_question_store::{close, ROOM_QUESTION_COLUMNS, ROOM_QUESTION_TABLE},
     room_search_store::ROOM_PIN_TABLE,
@@ -148,6 +149,7 @@ pub(super) async fn migrate_rooms(pool: &SqlitePool) -> Result<()> {
         }
     }
     tx.commit().await?;
+    sqlx::query(ROOM_NOTICE_TABLE).execute(pool).await?;
     sqlx::query(ROOM_ATTACHMENT_TABLE).execute(pool).await?;
     sqlx::query(ROOM_PIN_TABLE).execute(pool).await?;
     sqlx::query(ROOM_OUTLINE_TABLE).execute(pool).await?;
@@ -580,13 +582,17 @@ pub(super) async fn post_assignment_event(
         Some(answered) => Some(answered),
         None => origin_of(connection, &item.id).await?,
     };
+    let id = uuid::Uuid::new_v4().to_string();
     // The project may be gone while its worker still ends.
-    sqlx::query("INSERT INTO roomMessages(id,projectId,workspaceId,author,authorId,authorName,text,replyTo,event,assignmentId,turnSequence,createdAt) SELECT ?1,NULLIF(?2,''),NULLIF(?3,''),'worker',?4,?5,?6,?7,?8,?9,?10,?11 WHERE ?12='' OR EXISTS(SELECT 1 FROM projects WHERE id=?12) ON CONFLICT(assignmentId,event,turnSequence) DO NOTHING")
-        .bind(uuid::Uuid::new_v4().to_string())
+    let stored = sqlx::query("INSERT INTO roomMessages(id,projectId,workspaceId,author,authorId,authorName,text,replyTo,event,assignmentId,turnSequence,createdAt) SELECT ?1,NULLIF(?2,''),NULLIF(?3,''),'worker',?4,?5,?6,?7,?8,?9,?10,?11 WHERE ?12='' OR EXISTS(SELECT 1 FROM projects WHERE id=?12) ON CONFLICT(assignmentId,event,turnSequence) DO NOTHING")
+        .bind(&id)
         .bind(&item.project_id).bind(&item.workspace_id).bind(&item.id).bind(&item.profile_name)
         .bind(shorten(&text)).bind(origin).bind(to_column(item.state)?).bind(&item.id)
         .bind(item.turn_sequence).bind(format_timestamp(now)).bind(&item.project_id)
         .execute(&mut *connection).await?;
+    if let Some(kind) = RoomNoticeKind::of_event(item.state).filter(|_| stored.rows_affected() == 1) {
+        note(connection, &id, kind).await?;
+    }
     prune(connection, item.project()).await
 }
 
@@ -902,6 +908,107 @@ impl RuntimeStore {
         Ok(changed.rows_affected() == 1)
     }
 
+    /// Marks one open assignment message as failed or uncertain and wakes its
+    /// owning Bot when the message came from that Bot.
+    pub async fn settle_unsent_assignment_message(
+        &self,
+        id: &str,
+        from: RoomDelivery,
+        to: RoomDelivery,
+        problem: &str,
+        now: DateTime<Utc>,
+    ) -> Result<bool> {
+        let mut tx = self.pool().begin_with("BEGIN IMMEDIATE").await?;
+        let changed =
+            sqlx::query("UPDATE roomMessages SET delivery=?,problem=? WHERE id=? AND delivery=?")
+                .bind(to_column(to)?)
+                .bind(Some(problem).filter(|text| !text.is_empty()))
+                .bind(id)
+                .bind(to_column(from)?)
+                .execute(&mut *tx)
+                .await?;
+        if changed.rows_affected() != 1 {
+            return Ok(false);
+        }
+        if matches!(to, RoomDelivery::Failed | RoomDelivery::Uncertain) {
+            if let Some(msg) = find(&mut tx, id).await? {
+                if msg.author == RoomAuthor::Bot {
+                    if let Some(target) = msg
+                        .target
+                        .as_ref()
+                        .filter(|target| target.kind == RoomTargetKind::Assignment)
+                    {
+                        if let Some(item) =
+                            super::bot_assignment_store::find(&mut tx, &target.id).await?
+                        {
+                            if item.bot_id != USER_ASSIGNMENTS {
+                                enqueue_undelivered(&mut tx, &item, &msg.id, now).await?;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        tx.commit().await?;
+        Ok(true)
+    }
+
+    /// Marks every queued/sending message to `assignment` as failed/uncertain
+    /// (for a closed Terminal or ended Agent) and notifies its owning Bot for
+    /// Bot-authored messages so nothing silently disappears.
+    pub async fn fail_unsent_assignment_messages(
+        &self,
+        assignment: &str,
+        queued_reason: &str,
+        sending_reason: &str,
+        now: DateTime<Utc>,
+    ) -> Result<usize> {
+        let mut tx = self.pool().begin_with("BEGIN IMMEDIATE").await?;
+        let rows = sqlx::query(
+            "SELECT m.* FROM roomMessages m LEFT JOIN roomMessageOrder o ON o.messageId=m.id \
+             WHERE m.targetKind='assignment' AND m.targetId=? AND m.delivery IN ('queued','sending') \
+             ORDER BY COALESCE(o.place,m.sequence)",
+        )
+        .bind(assignment)
+        .fetch_all(&mut *tx)
+        .await?;
+        if rows.is_empty() {
+            return Ok(0);
+        }
+        let item = super::bot_assignment_store::find(&mut tx, assignment).await?;
+        let mut count = 0usize;
+        for row in &rows {
+            let msg = message(row)?;
+            let (from, to, reason) = match msg.delivery {
+                Some(RoomDelivery::Queued) => (RoomDelivery::Queued, RoomDelivery::Failed, queued_reason),
+                Some(RoomDelivery::Sending) => {
+                    (RoomDelivery::Sending, RoomDelivery::Uncertain, sending_reason)
+                }
+                _ => continue,
+            };
+            let changed = sqlx::query(
+                "UPDATE roomMessages SET delivery=?,problem=? WHERE id=? AND delivery=?",
+            )
+            .bind(to_column(to)?)
+            .bind(reason)
+            .bind(&msg.id)
+            .bind(to_column(from)?)
+            .execute(&mut *tx)
+            .await?;
+            if changed.rows_affected() != 1 {
+                continue;
+            }
+            count += 1;
+            if msg.author == RoomAuthor::Bot {
+                if let Some(item) = item.as_ref().filter(|item| item.bot_id != USER_ASSIGNMENTS) {
+                    enqueue_undelivered(&mut tx, item, &msg.id, now).await?;
+                }
+            }
+        }
+        tx.commit().await?;
+        Ok(count)
+    }
+
     /// A Host that ended while it sent a message cannot know whether it
     /// arrived.
     pub async fn settle_interrupted_room_messages(&self) -> Result<()> {
@@ -1141,6 +1248,7 @@ impl RuntimeStore {
             let id = uuid::Uuid::new_v4().to_string();
             let to = quoted.as_ref().map(|quoted| quoted.id.clone());
             insert_answer(&mut tx, &id, chat, answer, quoted, now).await?;
+            note(&mut tx, &id, RoomNoticeKind::Reply).await?;
             keep_also_answered(&mut tx, &id, questions, to.as_deref()).await?;
             if pinned.is_some() {
                 sqlx::query("INSERT INTO roomPins(messageId,pinnedAt) VALUES(?,?)")
@@ -1178,6 +1286,7 @@ impl RuntimeStore {
         let quoted = find(&mut tx, last).await?;
         let id = uuid::Uuid::new_v4().to_string();
         insert_answer(&mut tx, &id, chat, answer, quoted, now).await?;
+        note(&mut tx, &id, RoomNoticeKind::Reply).await?;
         keep_also_answered(&mut tx, &id, questions, Some(last)).await?;
         tx.commit().await?;
         Ok(true)

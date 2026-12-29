@@ -3,6 +3,8 @@ import 'dart:async';
 import 'package:alera_management/alera_management.dart';
 import 'package:alera_management_ui/alera_management_ui.dart';
 import 'package:alera_mobile/src/app/theme/alera_tokens.dart';
+import 'package:alera_mobile/src/features/background_notices/application/background_notice_providers.dart';
+import 'package:alera_mobile/src/features/background_notices/application/rooms_in_view.dart';
 import 'package:alera_mobile/src/features/hosts/application/paired_hosts_controller.dart';
 import 'package:alera_mobile/src/features/hosts/domain/paired_host_profile.dart';
 import 'package:alera_mobile/src/features/management_agent/domain/mobile_management_policy.dart';
@@ -101,6 +103,19 @@ class MobileManagementGateState extends ConsumerState<MobileManagementGate>
   String? _error;
   int _epoch = 0;
   final _disconnectedIdentity = Object();
+  late final RoomsInView _roomsInView = ref.read(roomsInViewProvider);
+  ModalRoute<dynamic>? _route;
+  bool _ticking = true;
+
+  /// Whether someone looks at the group chat, so its news need no
+  /// notification.
+  bool _seesRoom() =>
+      mounted &&
+      _foreground &&
+      _ticking &&
+      _authorizedClient != null &&
+      _route?.isCurrent != false &&
+      widget.memory.selectedRoom != null;
   final _roomChanges = StreamController<String?>.broadcast();
   final _agentChanges = StreamController<Object?>.broadcast();
   StreamSubscription<MobileRuntimeEvent>? _events;
@@ -138,6 +153,13 @@ class MobileManagementGateState extends ConsumerState<MobileManagementGate>
     WidgetsBinding.instance.addPostFrameCallback(
       (_) => unawaited(_checkAccess()),
     );
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _route = ModalRoute.of(context);
+    _ticking = TickerMode.valuesOf(context).enabled;
   }
 
   @override
@@ -309,6 +331,7 @@ class MobileManagementGateState extends ConsumerState<MobileManagementGate>
 
   @override
   void dispose() {
+    _roomsInView.remove(this);
     _epoch++;
     _timer?.cancel();
     unawaited(_events?.cancel());
@@ -320,6 +343,7 @@ class MobileManagementGateState extends ConsumerState<MobileManagementGate>
 
   @override
   Widget build(BuildContext context) {
+    _roomsInView.show(this, widget.host.id, _seesRoom);
     // Watch the existing shared authenticated transport; never make another
     // WebSocket or restart an ACP run on reconnect.
     final state = ref.watch(hostConnectionControllerProvider(widget.host.id));
