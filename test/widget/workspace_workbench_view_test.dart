@@ -31,6 +31,7 @@ import 'package:alera/src/features/workbench/presentation/terminal_path_drop.dar
 import 'package:alera/src/features/workbench/presentation/workspace_workbench_view.dart';
 import 'package:alera/src/shared/infra/git/git_diff_models.dart';
 import 'package:alera/src/shared/infra/git/git_providers.dart';
+import 'package:desktop_drop/desktop_drop.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
@@ -43,6 +44,7 @@ import '../unit/fake_git_backend.dart';
 
 part 'workspace_workbench_view_helper_test_cases.dart';
 part 'workspace_workbench_view_pane_test_cases.dart';
+part 'workspace_workbench_view_file_drop_test_cases.dart';
 part 'workspace_workbench_view_tab_drop_test_cases.dart';
 part 'workspace_workbench_view_tab_test_cases.dart';
 part 'workspace_workbench_view_tab_i18n_test_cases.dart';
@@ -85,5 +87,6 @@ void main() {
     _registerWorkspaceWorkbenchViewTabChipTests();
     _registerWorkspaceWorkbenchViewPreviewTabTests();
     _registerWorkspaceWorkbenchViewTabDropTests();
+    _registerWorkspaceWorkbenchViewFileDropTests();
   });
 }

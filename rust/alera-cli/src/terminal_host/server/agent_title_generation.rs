@@ -359,6 +359,10 @@ impl ServerActor {
             }
         };
         tab.title = title.clone();
+        if let Some(mut state) = AgentTitleState::read(&tab) {
+            state.automatic = Some(title.clone());
+            state.write(&mut tab);
+        }
         // Older clients already honor manualTitle over OSC titles.
         tab.payload["manualTitle"] = json!(true);
         tab.payload["agentTitleSource"] = json!("generated");
@@ -369,6 +373,8 @@ impl ServerActor {
             .upsert(tab)
             .await?;
         self.broadcast_workspace_tabs_changed(Some(&workspace_id));
+        // The work in this tab is shown under the same name.
+        self.notice_room(None);
         Ok(json!({"title": title}))
     }
 

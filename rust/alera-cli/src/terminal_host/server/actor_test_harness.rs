@@ -99,6 +99,7 @@ pub(super) async fn test_actor(
         sessions,
         ssh_bootstrap_jobs: HashMap::new(),
         project_clone_jobs: HashMap::new(),
+        session_names: Default::default(),
         agent_title_jobs: HashMap::new(),
         agent_report_jobs: HashMap::new(),
         agent_report_queue: std::collections::VecDeque::new(),

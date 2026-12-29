@@ -1,5 +1,10 @@
 part of 'codex_runtime_home_service_test.dart';
 
+/// Installs the managed hooks and answers the Codex home they went to.
+Future<String> _install(CodexRuntimeHomeService service) async {
+  return p.dirname((await service.install()).configPath);
+}
+
 Map<String, Object?> _userHook(String command) {
   return _userHookCommands(<String>[command]);
 }

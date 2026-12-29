@@ -228,8 +228,10 @@ async fn workspace_removal_waits_for_a_helper_forked_by_the_shell_hangup_handler
         marker.to_string_lossy().into_owned(),
         fixture.workspace.path.clone(),
     ];
+    // The helper leaves only a folder: a new file would be unsaved work, which
+    // rightly stops the removal.
     let shell = start_terminal(&mut fixture, r#"
-        trap 'trap "" HUP TERM; /bin/sh -c '\''sleep 1; mkdir -p "$2"; : > "$2/late-write"; : > "$1"'\'' helper "$2" "$3" </dev/null >/dev/null 2>&1 & exit 0' HUP
+        trap 'trap "" HUP TERM; /bin/sh -c '\''sleep 1; mkdir -p "$2/late-write"; : > "$1"'\'' helper "$2" "$3" </dev/null >/dev/null 2>&1 & exit 0' HUP
         : > "$1"
         while :; do sleep 1; done
     "#, arguments).await;

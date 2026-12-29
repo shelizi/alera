@@ -310,21 +310,21 @@ pub(super) fn compared_all_files_row(
 /// Shared Kit row; the enclosing viewport revalidates the snapshot on every
 /// action. Nested controls must not also invoke the parent row preview.
 pub(super) fn compared_file_row(
-    locale: UiLocale, index: usize, file: &ComparedFile, selected: bool, center: bool,
+    locale: UiLocale, index: usize, file: &ComparedFile, selected: bool, center: bool, originals: bool,
     action: impl Fn(ComparedFileAction, &mut Window, &mut App) + 'static,
 ) -> ListItem {
-    compared_file_row_impl(locale, index, file, selected, center, false, None, action)
+    compared_file_row_impl(locale, index, file, selected, center, false, originals, None, action)
 }
 
 pub(super) fn compared_file_picker_row(
-    locale: UiLocale, index: usize, file: &ComparedFile, selected: bool,
+    locale: UiLocale, index: usize, file: &ComparedFile, selected: bool, originals: bool,
     action: impl Fn(ComparedFileAction, &mut Window, &mut App) + 'static,
 ) -> ListItem {
-    compared_file_row_impl(locale, index, file, selected, true, true, None, action)
+    compared_file_row_impl(locale, index, file, selected, true, true, originals, None, action)
 }
 
 fn compared_file_row_impl(
-    locale: UiLocale, index: usize, file: &ComparedFile, selected: bool, center: bool, picker: bool,
+    locale: UiLocale, index: usize, file: &ComparedFile, selected: bool, center: bool, picker: bool, originals: bool,
     stats: Option<Option<alera_gpui_desktop::git_branch_compare::CommitFileLineStats>>,
     action: impl Fn(ComparedFileAction, &mut Window, &mut App) + 'static,
 ) -> ListItem {
@@ -374,7 +374,7 @@ fn compared_file_row_impl(
                         preview(ComparedFileAction::Preview, window, cx);
                     })
             ))
-            .when(status != "A", |item| item.child(
+            .when(originals && status != "A", |item| item.child(
                 icon_button(("git-compare-original", index), UiIcon::Open, tr(locale, "Open committed source-side original as a read-only tab"), false)
                     .on_click(move |_, window, cx| {
                         cx.stop_propagation();

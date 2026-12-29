@@ -53,6 +53,10 @@ const String workspaceTabTerminalPulsePayloadKey = 'terminalPulse';
 const String workspaceTabFilePathPayloadKey = 'filePath';
 const String workspaceTabUntitledPayloadKey = 'untitled';
 const String workspaceTabExternalFilePathPayloadKey = 'externalFilePath';
+
+/// Set on a file from outside the project that the user dropped on Alera.
+/// Agents and remote clients may not read such a file through its tab.
+const String workspaceTabPrivateFilePayloadKey = 'privateFile';
 const String workspaceTabFileRolePayloadKey = 'fileRole';
 const String workspaceTabFileRoleMermanPreview = 'mermanPreview';
 const String workspaceTabPreviewPayloadKey = 'preview';
@@ -219,6 +223,8 @@ class WorkspaceTabRecord({
 
   String? get externalFilePath =>
       _nonEmptyPayloadString(workspaceTabExternalFilePathPayloadKey);
+
+  bool get isPrivateFile => payload[workspaceTabPrivateFilePayloadKey] == true;
 
   bool get isMermanPreview {
     return payload[workspaceTabFileRolePayloadKey] ==

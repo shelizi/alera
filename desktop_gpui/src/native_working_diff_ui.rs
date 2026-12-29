@@ -9,6 +9,7 @@ use alera_gpui_desktop::git_working_diff_tabs::{
     is_plain_relative_path, working_diff_area_from_key, working_diff_area_key, WorkingDiffKey, WorkingDiffOpen,
     WorkingDiffTarget,
 };
+use alera_gpui_desktop::git_inspect::GitPatchPage;
 use alera_gpui_desktop::workbench_layout_store::SavedGitDiffTab;
 use native_action_dialog_ui::{git_patch_line_color, parse_git_diff_rows};
 use native_branch_range_ui::reading_ui::Reading;
@@ -289,6 +290,23 @@ impl Workbench {
         true
     }
 
+    /// A diff for a view of another worktree. A newer one takes the place of
+    /// `previous`, and the same one is read again.
+    pub(super) fn review_working_diff(
+        &mut self, previous: Option<u64>, target: WorkingDiffTarget, cx: &mut Context<Self>,
+    ) -> Option<u64> {
+        let key = WorkingDiffKey { root: self.git_root().to_path_buf(), repository: self.git_scope(), target };
+        if let Some(previous) = previous.filter(|id| self.working_diffs.get(*id).is_some_and(|tab| tab.key != key)) {
+            self.working_diffs.close(previous);
+        }
+        let opened = self.working_diffs.open(key, false, None)?;
+        match opened {
+            WorkingDiffOpen::Existing(instance) => self.refresh_working_diff(instance, cx),
+            _ => self.load_working_diff(opened.instance(), 0, Vec::new(), false, cx),
+        }
+        Some(opened.instance())
+    }
+
     pub(super) fn close_working_diff(&mut self, instance: u64) {
         self.working_diffs.close(instance);
         if self.active_working_diff == Some(instance) { self.active_working_diff = None; }
@@ -347,6 +365,9 @@ impl Workbench {
             let (result, document) = cx.background_spawn(async move {
                 let result = match &key.target {
                     WorkingDiffTarget::AllChanges => read_all_changes_diff(&key.root),
+                    WorkingDiffTarget::Recorded { patch, .. } => Ok(GitPatchPage {
+                        text: patch.to_string(), start_line: 0, next_line: None, clipped_long_line: false,
+                    }),
                     WorkingDiffTarget::File { relative, area: Some(area) } =>
                         read_file_diff_page_for_area(&key.root, relative, *area, start_line),
                     WorkingDiffTarget::File { relative, area: None } => read_file_diff_page(&key.root, relative, start_line),
@@ -407,6 +428,7 @@ impl Workbench {
         self.working_diffs.entries().iter().filter_map(|tab| {
             let identity = WorkbenchTabIdentity::GitWorkingDiff(tab.instance);
             let (path, area) = match &tab.key.target {
+                WorkingDiffTarget::Recorded { .. } => return None,
                 WorkingDiffTarget::AllChanges => (None, None),
                 WorkingDiffTarget::File { relative, area } => (
                     Some(relative.to_str()?.replace('\\', "/")),
@@ -489,9 +511,10 @@ impl Workbench {
         let Some(tab) = self.working_diffs.get(instance) else { return div().into_any_element(); };
         let view = &tab.view;
         let loading = view.loading;
-        let all_changes = tab.key.target == WorkingDiffTarget::AllChanges;
+        let all_changes = tab.key.target.relative().is_none();
+        let read_only = self.read_only_view;
         let title = match &tab.key.target {
-            WorkingDiffTarget::AllChanges => tab.key.title(locale),
+            WorkingDiffTarget::AllChanges | WorkingDiffTarget::Recorded { .. } => tab.key.title(locale),
             WorkingDiffTarget::File { relative, .. } => {
                 let path = relative.to_string_lossy().replace('\\', "/");
                 match &tab.key.repository { Some(repository) => format!("{repository}/{path}"), None => path }
@@ -529,7 +552,7 @@ impl Workbench {
         let count = rows.len();
         let scroll = view.scroll.clone();
         let open_path = tab.key.target.relative().map(|relative| tab.key.root.join(relative))
-            .filter(|path| !loading && path.is_file());
+            .filter(|path| !read_only && !loading && path.is_file());
         let (reading_bar, reading_body) = self.working_diff_reading_ui(instance, cx);
         let reading_visible = reading_body.is_some();
         div()

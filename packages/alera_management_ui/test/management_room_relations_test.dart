@@ -157,6 +157,47 @@ void main() {
     await close(tester);
   });
 
+  testWidgets('an answer to several messages shows and leads to each', (
+    tester,
+  ) async {
+    final rooms = Rooms()..page = 20;
+    rooms.say('Which port?', id: 'port');
+    for (var i = 0; i < 50; i++) {
+      rooms.say('Something else $i');
+    }
+    rooms.say(
+      'Both are fine',
+      id: 'answer',
+      more: {
+        'author': 'bot',
+        'authorId': bot,
+        'authorName': 'Scout',
+        'replyTo': 'name',
+        'quote': {'authorName': 'You', 'text': 'Which name?'},
+        'alsoAnswers': [
+          {'messageId': 'port', 'authorName': 'You', 'text': 'Which port?'},
+        ],
+      },
+    );
+    _current(rooms);
+    await _open(tester, rooms);
+    await tester.tap(find.byTooltip('Jump to latest message'));
+    await settle(tester);
+    final port = find.byKey(const ValueKey('management-quote-answer-port'));
+    final name = find.byKey(const ValueKey('management-quote-answer'));
+    expect(tester.getTopLeft(port).dy, lessThan(tester.getTopLeft(name).dy));
+    expect(find.text('You: Which port?'), findsOneWidget);
+    expect(find.text('You: Which name?'), findsOneWidget);
+    await tester.tap(port);
+    for (var i = 0; i < 60; i++) {
+      await tester.pump(const Duration(milliseconds: 20));
+    }
+    expect(find.text('Which port?').hitTestable(), findsOneWidget);
+    expect(find.text('Both are fine').hitTestable(), findsNothing);
+    await tester.pump(const Duration(seconds: 3));
+    await close(tester);
+  });
+
   testWidgets('a quote leads to its message, and the story shows it all', (
     tester,
   ) async {

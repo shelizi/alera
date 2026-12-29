@@ -294,6 +294,15 @@ class TabsController extends _$TabsController {
     if (ref.mounted) ref.invalidateSelf();
   }
 
+  Future<void> useAutomaticTitle(WorkspaceTabSummary tab) async {
+    final client = await ref.read(workspaceClientProvider(hostId).future);
+    if (client is! MobileAutomaticTabTitleClient) {
+      throw UnsupportedError('This runtime cannot name tabs.');
+    }
+    await (client as MobileAutomaticTabTitleClient).useAutomaticTabTitle(tab);
+    if (ref.mounted) ref.invalidateSelf();
+  }
+
   Future<void> setPinned(WorkspaceTabSummary tab, bool pinned) async {
     if (tab.workspaceId != workspaceId || !tab.canPin) {
       throw StateError('Refresh the observed Terminal before pinning.');

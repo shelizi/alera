@@ -1210,6 +1210,18 @@ impl RuntimeCliBridge {
         parse_title_readback(&value, observed, title)
     }
 
+    /// Gives up the name of the user, so the tab shows its work again.
+    pub fn host_tab_use_automatic_title(&self, observed: &HostTabPinSnapshot) -> io::Result<()> {
+        let value = self.desktop_settings_command(&[
+            OsString::from("title-automatic"),
+            OsString::from("--id"), OsString::from(&observed.id),
+        ])?;
+        if value["id"].as_str() != Some(observed.id.as_str()) {
+            return Err(io::Error::new(ErrorKind::InvalidData, "Host title readback mismatch"));
+        }
+        Ok(())
+    }
+
     /// Short queue acknowledgement; the Host owns the model process.
     pub fn host_tab_generate_title(&self, observed: &HostTabPinSnapshot) -> io::Result<HostTabPinSnapshot> {
         let generation = observed.title_generation.as_ref()

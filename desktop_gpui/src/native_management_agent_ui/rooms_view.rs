@@ -130,6 +130,7 @@ impl NativeManagementPanel {
             .children(self.closing_question(cx))
             .children(self.left_behind(cx))
             .children(self.room_approval(cx))
+            .children(self.lead_missing_note(cx).filter(|_| error.is_none()))
             .children(error.map(|error| {
                 div()
                     .px_3()
@@ -399,6 +400,17 @@ impl NativeManagementPanel {
             );
         }
         let own = message.author == RoomAuthor::User;
+        let told = message.target.as_ref().filter(|target| own && !target.bot);
+        let told = told.and_then(|target| page.workers.get(&target.id));
+        let bot = worker.or(told).and_then(|item| item.worker_bot_id.as_ref());
+        if let Some(chat) = bot.and_then(|bot| page.chat_of("", bot)).cloned() {
+            buttons.push(
+                button("Open Chat").on_click(cx.listener(move |panel, _, _, cx| {
+                    panel.rooms.peek = None;
+                    panel.open_room_chat(chat.clone(), cx);
+                })),
+            );
+        }
         let tab = self
             .worker_link(message)
             .filter(|_| peeked || worker.is_some() || own || message.terminal.is_some());
@@ -422,8 +434,7 @@ impl NativeManagementPanel {
         let reported = message.assignment_id.as_ref();
         let reported = reported.filter(|_| page.is_last_report(message));
         let reported = reported.and_then(|id| page.workers.get(id));
-        let own = reported.filter(|item| item.of_user());
-        if let Some(item) = own.filter(|item| item.state == AssignmentState::Reported) {
+        if let Some(item) = reported.filter(|item| item.waits_for_user()) {
             buttons.insert(0, self.accept_button(message, item, cx));
         }
         if let Some(report) = page.report_to_show(message) {
@@ -472,12 +483,17 @@ impl NativeManagementPanel {
             return buttons;
         }
         let own = json!({"messageId":message.id});
-        match message.delivery.as_deref() {
+        let any = |state| message.is_any(&[state]).then_some(state);
+        match any("queued").or(any("failed")) {
             Some("queued") => {
-                // Interrupting must not answer what the worker asks.
+                // Interrupting must not answer what the worker asks. A Bot
+                // reads it after what it does now.
                 let asks = |id: &str| {
                     let worker = page.workers.get(id);
-                    worker.is_some_and(|worker| worker.activity == WorkerActivity::Waiting)
+                    worker.is_some_and(|worker| {
+                        worker.activity == WorkerActivity::Waiting
+                            || worker.worker_bot_id.is_some()
+                    })
                 };
                 if message
                     .target
@@ -528,7 +544,9 @@ impl NativeManagementPanel {
             .target
             .as_ref()
             .map(|target| target.name.as_str());
-        let chosen = target.is_some() || self.rooms.reply.is_some();
+        let several = self.several_recipients(cx);
+        let one = several.is_none();
+        let chosen = one && (target.is_some() || self.rooms.reply.is_some());
         let (to, tint) = match target.or(lead) {
             Some(name) => {
                 let label = if self.rooms.starts {
@@ -542,6 +560,8 @@ impl NativeManagementPanel {
             }
             None => (self.t("Note: nobody is asked to act"), MUTED),
         };
+        // They stand above the words.
+        let to = Some(to).filter(|_| one);
         let files = &self.rooms.files;
         let empty = draft.read(cx).query().trim().is_empty() && files.ready.is_empty();
         let stop = self.stoppable_lead(cx);
@@ -635,6 +655,7 @@ impl NativeManagementPanel {
                     .text_color(rgb(MUTED))
                     .child(format!("↪ {text}"))
             }))
+            .children(several)
             .children(self.draft_files(&self.rooms.files, false, cx))
             .child(draft)
             .child(
@@ -652,7 +673,7 @@ impl NativeManagementPanel {
                             .truncate()
                             .text_xs()
                             .text_color(rgb(tint))
-                            .child(to),
+                            .children(to),
                     )
                     .children(self.start_worktree_choice(cx))
                     .children(self.worker_pill(cx))

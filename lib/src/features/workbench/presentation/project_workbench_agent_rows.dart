@@ -27,6 +27,7 @@ class _AgentRunRowState extends ConsumerState<_AgentRunRow> {
     final isActive = widget.isActive;
     final actionsVisible = _hovered || isActive;
     ref.watch(agentTitleAvailableProvider);
+    ref.watch(automaticTabTitleAvailableProvider);
     final showTabTitle = ref.watch(
       settingsControllerProvider.select(
         (settings) => settings.agents.showTabTitlesInSidebar,
@@ -273,7 +274,10 @@ Future<void> _openAgentRunContextMenu(
   VoidCallback? onClose,
 }) async {
   final titlesAvailable = ref.read(agentTitleAvailableProvider).value == true;
-  if (!titlesAvailable && onClose == null) {
+  final namedByUser =
+      isTabNamedByUser(tab) &&
+      ref.read(automaticTabTitleAvailableProvider).value == true;
+  if (!titlesAvailable && !namedByUser && onClose == null) {
     return;
   }
   final overlay =
@@ -292,6 +296,12 @@ Future<void> _openAgentRunContextMenu(
           enabled: !isAgentTitleGenerating(tab.payload),
           leading: const Icon(AleraIcons.ai, size: 16),
         ),
+      if (namedByUser)
+        const AleraDropdownEntry<String>(
+          value: 'useAutomaticTitle',
+          label: 'Use Automatic Title',
+          leading: Icon(AleraIcons.refresh, size: 16),
+        ),
       if (onClose != null)
         const AleraDropdownEntry<String>(
           value: 'close',
@@ -305,6 +315,17 @@ Future<void> _openAgentRunContextMenu(
   }
   if (selected == 'close') {
     onClose?.call();
+    return;
+  }
+  if (selected == 'useAutomaticTitle') {
+    try {
+      await ref.read(agentTitleServiceProvider).useAutomaticTitle(tab);
+    } on Object catch (error) {
+      AleraToast.publish(
+        message: 'Could not change title: $error',
+        tone: .error,
+      );
+    }
     return;
   }
   if (selected != 'generateTitle') {

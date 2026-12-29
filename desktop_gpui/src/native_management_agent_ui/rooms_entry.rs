@@ -3,13 +3,13 @@
 use super::{
     rooms_close_question::{asks_to_close, host_words, is_no_answer},
     center_tabs::BotChatEvent, markdown_view::markdown_blocks, rooms_kinds::EntryKind,
-    rooms_undo::taken_back_label,
-    rooms_view::{event_tint, first_line, LINK}, selectable_text::selectable,
+    rooms_accept::evidence, rooms_undo::taken_back_label,
+    rooms_view::{event_tint, first_line, LINK},
     transcript_view::column, *,
 };
 use alera_gpui_desktop::{
     management_bot_schedules::local_time, management_bot_work::AssignmentState,
-    management_rooms::{RoomAuthor, RoomMessage},
+    management_rooms::{RoomAuthor, RoomMessage, RoomSent},
 };
 
 impl NativeManagementPanel {
@@ -158,12 +158,20 @@ impl NativeManagementPanel {
             let answered = page.message(message.reply_to.as_deref()?)?;
             Some((answered.author_name.clone(), answered.text.clone()))
         });
-        if let Some((mut author, text)) = quote {
+        let also = message.also_answers.iter().cloned();
+        let quotes = also.map(|(id, author, text)| (Some(id), author, text));
+        let quotes: Vec<_> = quotes
+            .chain(quote.map(|(author, text)| (None, author, text)))
+            .collect();
+        for (other, mut author, text) in quotes {
             if author == "You" {
                 author = self.t("You");
             }
             let line = muted()
-                .id(gpui::SharedString::from(format!("room-quote-{}", message.id)))
+                .id(gpui::SharedString::from(match &other {
+                    Some(other) => format!("room-quote-{}-{other}", message.id),
+                    None => format!("room-quote-{}", message.id),
+                }))
                 .when(!mine, |line| line.ml(px(20.)))
                 .max_w_full()
                 .pl_2()
@@ -171,7 +179,7 @@ impl NativeManagementPanel {
                 .border_color(rgb(BORDER_ACTIVE))
                 .truncate()
                 .child(format!("{author}: {}", first_line(&host_words(self.locale, &text))));
-            let source = message.reply_to.clone().filter(|id| {
+            let source = other.or_else(|| message.reply_to.clone()).filter(|id| {
                 peeked || page.message(id).is_some() || self.shows_relations()
             });
             entry = entry.child(match source {
@@ -194,7 +202,8 @@ impl NativeManagementPanel {
             });
         }
         if let (Some(worker), Some(_)) = (worker, message.event) {
-            let title = [&worker.title, &worker.workspace_name]
+            let title = message.work_title.as_ref().unwrap_or(&worker.title);
+            let title = [title, &worker.workspace_name]
                 .into_iter()
                 .filter(|part| !part.is_empty())
                 .map(String::as_str)
@@ -217,7 +226,13 @@ impl NativeManagementPanel {
         let changes = self.room_changes(message, cx);
         entry = entry.children(changes.map(|card| card.when(!mine, |card| card.pl(px(20.)))));
         entry = entry.children(files.map(|files| files.when(!mine, |files| files.pl(px(20.)))));
-        if let Some(problem) = &message.problem {
+        let review = self.review_buttons(message, cx);
+        entry = entry.children(review.map(|row| row.when(!mine, |row| row.pl(px(16.)))));
+        let apart = mine && message.is_apart();
+        if apart {
+            entry = entry.children(message.targets.iter().map(|each| self.sent_line(each)));
+        }
+        if let Some(problem) = message.problem.as_ref().filter(|_| !apart) {
             entry = entry.child(
                 muted()
                     .when(!mine, |line| line.pl(px(20.)))
@@ -239,17 +254,25 @@ impl NativeManagementPanel {
             let line = div().max_w_full().min_w_0().flex().gap_2().pl(px(20.)).child(line);
             entry = entry.child(line.children(busy.as_ref().map(|busy| self.busy_mark(busy))));
         }
-        let (busy, delivery) = match mine {
+        let (busy, delivery) = match mine && !apart {
             true => (busy, delivery),
             false => (None, None),
         };
-        let taken_back = message.taken_back.map(taken_back_label);
+        let taken_back = message.taken_back.filter(|_| !apart).map(taken_back_label);
         let taken_back = taken_back.map(|(label, tint)| {
             muted().text_color(rgb(tint)).child(self.t(label))
         });
         let last = message.assignment_id.as_ref().filter(|_| page.is_last_report(message));
         let checked = last.and_then(|id| {
-            self.evidence_line(page.workers.get(id)?, self.accepted_words(&message.id))
+            let accepted = self.accepted_words(&message.id);
+            let words = accepted.map(|accepted| accepted.text.trim());
+            let line = self.evidence_line(page.workers.get(id)?, words)?;
+            let links = &accepted.unwrap_or(message).file_links;
+            if links.is_empty() {
+                return Some(evidence(line));
+            }
+            let key = format!("room-{}-evidence", message.id);
+            Some(evidence(self.words_with_files(key, line, None, links, cx)))
         });
         entry = entry.children(checked.map(|line| line.pl(px(20.))));
         let actions = self.room_actions(message, peeked, cx);
@@ -427,6 +450,31 @@ impl NativeManagementPanel {
         self.tf(text, &[("name", name), ("used", &used), ("limit", &limit)])
     }
 
+    /// How far a message came at one of the Bots it was for.
+    fn sent_line(&self, sent: &RoomSent) -> gpui::Div {
+        let words = |text: String, tint: u32| div().text_xs().text_color(rgb(tint)).child(text);
+        let line = div()
+            .flex()
+            .flex_wrap()
+            .items_center()
+            .gap_2()
+            .child(words(sent.target.name.clone(), MUTED));
+        let line = match sent.taken_back.map(taken_back_label) {
+            Some((label, tint)) => line.child(words(self.t(label), tint)),
+            None if sent.answers() => line.child(self.busy_mark(&Default::default())),
+            None => {
+                let tint = match sent.delivery.as_deref() {
+                    Some("failed") => AGENT_BLOCKED,
+                    Some("uncertain" | "interrupted") => AGENT_WAITING,
+                    _ => MUTED,
+                };
+                line.child(words(self.t(sent.delivery_label()), tint))
+            }
+        };
+        let problem = sent.problem.as_ref();
+        line.children(problem.map(|problem| words(self.t(problem), MUTED)))
+    }
+
     fn room_words(&self, message: &RoomMessage, cx: &mut Context<Self>) -> gpui::AnyElement {
         let words = self.rooms.markdown.get(&message.id);
         if let Some(blocks) = words
@@ -442,12 +490,13 @@ impl NativeManagementPanel {
                 .child(markdown_blocks(self.locale, blocks, &prefix, cx))
                 .into_any_element();
         }
-        let name = message
-            .target
-            .as_ref()
-            .map(|target| format!("@{} ", target.name));
-        let mention = name.as_ref().map_or(0, String::len);
-        let text = format!("{}{}", name.unwrap_or_default(), self.said(message));
+        let names: String = message
+            .sent()
+            .iter()
+            .map(|each| format!("@{} ", each.target.name))
+            .collect();
+        let mention = names.len();
+        let text = format!("{names}{}", self.said(message));
         let color = gpui::HighlightStyle {
             color: Some(rgb(LINK).into()),
             ..Default::default()
@@ -455,10 +504,12 @@ impl NativeManagementPanel {
         div()
             .min_w_0()
             .when(message.author != RoomAuthor::User, |words| words.pl(px(20.)))
-            .child(selectable(
+            .child(self.words_with_files(
                 format!("room-{}-text", message.id),
                 text,
                 (mention > 0).then_some((0..mention, color)),
+                &message.file_links,
+                cx,
             ))
             .into_any_element()
     }

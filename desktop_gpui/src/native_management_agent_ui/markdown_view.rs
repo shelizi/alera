@@ -1,8 +1,9 @@
 //! Render management transcript Markdown without changing its parsed content.
 
 use super::{
+    rooms_file_links::file_link,
     rooms_view::LINK,
-    selectable_text::{selectable, SelectableStyledText},
+    selectable_text::{selectable, SelectableStyledText, TextLink},
     transcript_view::TEXT_SIZE,
     *,
 };
@@ -57,12 +58,24 @@ fn markdown_inline(
         (range, look)
     });
     let text = selectable(key, line.text, highlights);
-    if line.links.is_empty() {
+    if line.links.is_empty() && line.files.is_empty() {
         return text;
     }
+    let messages = line.links.iter().map(|(words, _)| TextLink {
+        words: words.clone(),
+        tooltip: None,
+    });
+    let files = line.files.iter().map(|(words, link)| file_link(locale, words.clone(), link));
+    let links = messages.chain(files).collect();
     let owner = cx.entity().downgrade();
-    text.with_links(line.links, move |id, cx| {
-        let _ = owner.update(cx, |panel, cx| panel.peek_message(id, cx));
+    text.with_links(links, move |at, position, window, cx| {
+        let _ = owner.update(cx, |panel, cx| match line.links.get(at) {
+            Some((_, id)) => panel.peek_message(id, cx),
+            None => {
+                let (_, link) = &line.files[at - line.links.len()];
+                panel.follow_file_link(link, position, window, cx)
+            }
+        });
     })
 }
 

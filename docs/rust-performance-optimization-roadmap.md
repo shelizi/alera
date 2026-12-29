@@ -74,8 +74,7 @@ Relevant code:
   - `_copyEntity()` recursively copies files/directories.
   - `_deleteEntity()` synchronously deletes resources.
   - runtime sync/link fallback work is also Dart-side.
-- `lib/src/features/agent_status/infra/codex_runtime_resource_sync.dart`
-  - contains closely related fingerprint/copy/delete logic.
+- `codex_runtime_resource_sync.dart` held closely related fingerprint/copy/delete logic. It was removed on 2026-12-29, because Codex uses the native home of the user.
 
 ### Problem
 

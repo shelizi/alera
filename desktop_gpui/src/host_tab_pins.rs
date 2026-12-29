@@ -66,6 +66,12 @@ impl HostTitleGenerationSnapshot {
 }
 
 impl HostTabPinSnapshot {
+    /// Whether the user gave the tab a name, which no work changes.
+    pub fn named_by_user(&self) -> bool {
+        let generated = self.title_generation.as_ref().map(|state| state.generated);
+        self.manual_title && generated == Some(false)
+    }
+
     pub fn matches_session(&self, session: &TerminalSession) -> bool {
         self.workspace_id == session.workspace_id
             && self.id == session.tab_id
@@ -382,6 +388,13 @@ mod tests {
             failed.title_generation.as_ref().unwrap().status_label(),
             Some("Title generation failed")
         );
+        assert!(!failed.named_by_user());
+        next["manualTitle"] = json!(true);
+        let named =
+            |row: &Value| parse_pin_snapshot(&json!([row]), "ws").unwrap()[0].named_by_user();
+        assert!(!named(&next), "Alera gave it the name");
+        next["titleGeneration"]["generated"] = json!(false);
+        assert!(named(&next));
         next["titleGeneration"]["secret"] = json!("not-a-projection");
         assert!(parse_pin_snapshot(&json!([next]), "ws").is_err());
     }

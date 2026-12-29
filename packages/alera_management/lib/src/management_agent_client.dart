@@ -134,6 +134,11 @@ class ManagementAgentClient {
   Future<void> acceptRoomWork(String id, String evidence) =>
       request('acceptAssignment', {'assignmentId': id, 'evidence': evidence});
 
+  /// Asks the Bot that is responsible for the work, or the lead, to check the
+  /// report. Nothing is accepted by that.
+  Future<void> askLeadToCheck(String id) =>
+      request('askLeadToCheck', {'assignmentId': id});
+
   /// Interrupts the worker and leaves its Terminal open.
   Future<ManagementBotWork> stopAssignment(String id) async =>
       ManagementBotWork.fromJson(
@@ -204,25 +209,30 @@ class ManagementAgentClient {
     ManagementScope scope,
     String text, [
     List<ManagementAttachment> attachments = const [],
-  ]) => _prompt(scope, text, attachments);
+    String? projectId,
+  ]) => _prompt(scope, text, attachments, projectId: projectId);
 
   /// The same while the Agent works, which reads it when it wants to. Only
   /// where the status says `takesMore`.
   Future<ManagementJson> promptMeanwhile(
     ManagementScope scope,
     String text,
-    List<ManagementAttachment> attachments,
-  ) => _prompt(scope, text, attachments, meanwhile: true);
+    List<ManagementAttachment> attachments, [
+    String? projectId,
+  ]) =>
+      _prompt(scope, text, attachments, meanwhile: true, projectId: projectId);
 
   Future<ManagementJson> _prompt(
     ManagementScope scope,
     String text,
     List<ManagementAttachment> attachments, {
     bool meanwhile = false,
+    String? projectId,
   }) => request('prompt', {
     ...scope.fields,
     'text': text,
     if (meanwhile) 'meanwhile': true,
+    'projectId': ?projectId,
     if (attachments.isNotEmpty)
       'attachments': [for (final item in attachments) item.toRequest()],
   });

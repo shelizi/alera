@@ -198,7 +198,7 @@ impl NativeManagementPanel {
                     .chain(waiting)
                     .map(|note| below().child(note)),
             )
-            .children(self.evidence_line(item, None).map(|line| line.pl(px(20.))))
+            .children(self.evidence_line(item, None).map(|line| rooms_accept::evidence(line).pl(px(20.))))
             .child(self.worker_buttons(item, cx))
     }
 

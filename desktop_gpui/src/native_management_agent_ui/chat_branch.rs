@@ -1,5 +1,8 @@
 //! Taking a message back to write it again, and continuing in a new chat.
-use super::{center_tabs::BotChatEvent, chat_sending::turn_active, prompt_queue::Prompt, *};
+use super::{
+    center_tabs::BotChatEvent, chat_project::ChatProject, chat_sending::turn_active,
+    prompt_queue::Prompt, *,
+};
 
 /// The message before which a copy of the chat ends, for a fork after
 /// `answer`. None stands for the whole chat.
@@ -26,6 +29,7 @@ fn prompt_of(message: &ManagementMessage) -> Prompt {
     Prompt {
         text: message.text.clone(),
         files: message.attachments.clone(),
+        project: message.project.clone().map(|(id, name)| ChatProject { id, name }),
     }
 }
 
@@ -91,7 +95,8 @@ impl NativeManagementPanel {
                 if !local.draft_is_empty(cx) {
                     let text = local.draft.read(cx).query().to_owned();
                     let files = std::mem::take(&mut local.chat.files.ready);
-                    local.chat.queue.restore(Prompt { text, files });
+                    let project = local.chat.project.take();
+                    local.chat.queue.restore(Prompt { text, files, project });
                 }
                 local.chat.reveal.reset();
                 local.fill_draft(prompt, cx);

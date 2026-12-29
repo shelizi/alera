@@ -1,5 +1,6 @@
 //! Workers a person starts from a group chat, and messages that do not wait
 //! until a worker is free.
+use super::work_titles::TitleOrigin;
 use super::bot_worker_dispatch::refusal;
 use super::dispatch_profiles::{dispatch_profile, dispatch_profiles, is_saved};
 use super::room_attachments::with_files;
@@ -162,7 +163,14 @@ impl ServerActor {
                 "profileId":target.profile_id,"prompt":super::bot_worker_dispatch::worker_prompt(&task)});
             target.choice.add_to(&mut launch);
             let outcome = self
-                .launch_recorded_worker(None, USER_ASSIGNMENTS, &id, &target, &launch)
+                .launch_recorded_worker(
+                    None,
+                    USER_ASSIGNMENTS,
+                    &id,
+                    TitleOrigin::Derived,
+                    &target,
+                    &launch,
+                )
                 .await;
             let reason = |receipt: &Value| receipt["message"].as_str().map(str::to_owned);
             let (state, problem) = match &outcome {
@@ -212,7 +220,9 @@ impl ServerActor {
         // It only skips the wait. Nobody has to be interrupted for that.
         let holds = store.room_holds(Utc::now()).await.map_err(stored)?;
         if holds.contains_key(id) {
-            store.end_room_hold(id).await.map_err(stored)?;
+            for each in self.room_message_and_copies(id).await? {
+                store.end_room_hold(&each).await.map_err(stored)?;
+            }
             self.notice_room(message.project_id.as_deref());
             self.look_at_rooms();
             return Ok(message);
@@ -224,6 +234,9 @@ impl ServerActor {
             _ => return Err(HostError::state("Only a worker can be interrupted.")),
         };
         let item = item.ok_or_else(|| HostError::state(GONE))?;
+        if item.is_of_a_bot() {
+            return Err(HostError::state("Only an Agent in a Terminal can be interrupted. The Bot gets the message by itself."));
+        }
         let session = self.room_worker_input(&item).await?;
         // The key that interrupts could also answer what it shows.
         if !answers && self.agent_presence.asks_the_user(&session) {

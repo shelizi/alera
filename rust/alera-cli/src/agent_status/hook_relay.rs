@@ -25,6 +25,8 @@ const COMPLETION_EVENTS: &[&str] = &[
 ];
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(1);
 const CONNECT_TIMEOUT: Duration = Duration::from_millis(250);
+/// The name of a conversation, with what is around it.
+const MAX_ANSWER: u64 = 8 * 1024;
 
 struct HookRequest {
     port: u16,
@@ -108,7 +110,8 @@ impl HookRequest {
         }
     }
 
-    fn post(&self, body: &[u8]) -> std::io::Result<bool> {
+    /// What the Host answered, or None when it did not accept it.
+    fn post(&self, body: &[u8]) -> std::io::Result<Option<Vec<u8>>> {
         let deadline = Instant::now() + REQUEST_TIMEOUT;
         let address = SocketAddr::from((Ipv4Addr::LOCALHOST, self.port));
         let mut stream = TcpStream::connect_timeout(&address, CONNECT_TIMEOUT)?;
@@ -132,7 +135,7 @@ impl HookRequest {
                 bytes = &bytes[written..];
             }
         }
-        // Only the status line is needed; never retain a response payload.
+        // The rest is read only for an Agent that reads the answer.
         let mut reader = BufReader::new(stream);
         let mut status = Vec::new();
         while status.len() < 1024 {
@@ -151,26 +154,42 @@ impl HookRequest {
                 break;
             }
         }
-        Ok(std::str::from_utf8(&status)
+        let code = std::str::from_utf8(&status)
             .ok()
             .and_then(|line| line.split_whitespace().nth(1))
-            .and_then(|code| code.parse::<u16>().ok())
-            .is_some_and(|code| (200..300).contains(&code)))
+            .and_then(|code| code.parse::<u16>().ok());
+        if !code.is_some_and(|code| (200..300).contains(&code)) {
+            return Ok(None);
+        }
+        let mut rest = Vec::new();
+        if self.agent == "claude" && code == Some(200) {
+            reader.get_ref().set_read_timeout(Some(remaining()?))?;
+            // The event arrived, so a problem here must not send it again.
+            if reader.take(MAX_ANSWER).read_to_end(&mut rest).is_err() {
+                rest.clear();
+            }
+        }
+        let body = rest.windows(4).position(|end| end == b"\r\n\r\n");
+        Ok(Some(
+            body.map_or_else(Vec::new, |at| rest.split_off(at + 4)),
+        ))
     }
 
-    fn deliver(&self, body: &[u8]) {
+    fn deliver(&self, body: &[u8]) -> Vec<u8> {
         for attempt in 0..self.attempts() {
-            if matches!(self.post(body), Ok(true)) {
-                break;
+            if let Ok(Some(answer)) = self.post(body) {
+                return answer;
             }
             if attempt + 1 < self.attempts() {
                 std::thread::sleep(Duration::from_millis(50 * (attempt as u64 + 1)));
             }
         }
+        Vec::new()
     }
 }
 
-/// Observational hooks remain silent and successful even if the host is gone.
+/// Hooks remain silent and successful even if the host is gone. Only Claude
+/// Code is told something, and only what the Host answers for it.
 pub fn run_hook_relay() {
     let Some(request) = HookRequest::from_environment(|key| std::env::var(key).ok()) else {
         return;
@@ -183,7 +202,11 @@ pub fn run_hook_relay() {
         return;
     };
     drop(input);
-    request.deliver(&body);
+    let answer = request.deliver(&body);
+    // Anything that is not JSON would be added to the prompt of the user.
+    if serde_json::from_slice::<Map<String, Value>>(&answer).is_ok() {
+        let _ = std::io::stdout().write_all(&answer);
+    }
 }
 
 #[cfg(test)]

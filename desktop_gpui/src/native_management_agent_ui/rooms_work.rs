@@ -89,6 +89,14 @@ impl NativeManagementPanel {
         }
         if let Some(item) = &one.item {
             let (id, name) = (item.id.clone(), item.profile_name.clone());
+            // A Bot has no Terminal to close, so its work can be stopped here.
+            if item.worker_bot_id.is_some() && item.state.is_active() {
+                let work = json!({"assignmentId":id});
+                buttons.push(button("Stop").on_click(cx.listener(move |panel, _, _, cx| {
+                    let work = work.clone();
+                    panel.change_room("stopAssignment", work, NOT_STOPPED, |_, _, _| {}, cx);
+                })));
+            }
             if item.can_close && self.room_can("close") {
                 let id = id.clone();
                 buttons.push(button("Close").on_click(cx.listener(move |panel, _, _, cx| {

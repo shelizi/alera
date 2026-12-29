@@ -1,11 +1,14 @@
 export 'src/management_agent_client.dart';
+export 'src/management_answer_changes.dart';
 export 'src/management_assignment.dart';
 export 'src/management_attention.dart';
 export 'src/management_bot.dart';
 export 'src/management_bot_listing.dart';
 export 'src/management_cache.dart';
+export 'src/management_file_link.dart';
 export 'src/management_lead_approval.dart';
 export 'src/management_places.dart';
+export 'src/management_review.dart';
 export 'src/management_room.dart';
 export 'src/management_room_agent.dart';
 export 'src/management_room_tools.dart';

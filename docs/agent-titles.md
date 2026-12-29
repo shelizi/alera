@@ -10,6 +10,21 @@ Use **Generate Title** or **Regenerate Title** in the tab menu on desktop or mob
 
 Manual names take precedence over automatic generation, including when a new conversation starts in the same tab. An explicit regeneration may replace a manual name, but a rename made while that job runs wins. Closing the tab or switching conversations invalidates pending results. Multiple clients cannot start simultaneous jobs for the same tab.
 
+## Titles that follow the work
+
+The tab of an Agent that works for a Bot or for the user in the group chat is named after what it works on, and the tab, the group chat and the lists of the Bot show the same name (`work_titles.rs`, `work_title_store.rs`).
+
+- `alera.propose_worker`, `alera.message_worker` and `alera.propose_agent_message` take an optional `title`. It is given for other work and left out for a supplement or a correction, which changes no name.
+- The name changes when the Agent begins that work, not when the message is sent. Until then the present name stays, also when several messages wait. Claude Code writes down which messages it still holds, so a message it queued counts once it is taken from that queue. For the others, the prompt that reports the text or the end of the turn that read it is that moment, and an Agent without status Hooks is named when it gets the text.
+- The last name stays after the work is done. A report keeps the name its work had when it was reported: `workTitle` on its message is there only when the work has another name by now.
+- `alera.rename_work` changes only the name. Its Agent is told nothing.
+- Without a `title`, accepted work that goes on is named after what was asked (`continued_title.rs`). Such a name is derived, so AI Assist may still find a better one. A given name ends the automatic naming of that conversation.
+- A name of the user is never replaced, and the group chat shows it too. The Host remembers what the tab would be called meanwhile. **Use Automatic Title** in the tab menu, also on the phone and in the browser, gives the name of the user up and shows that one. It is there only for a tab the user named, with a Host that advertises `automaticTabTitleV1`, and it sends `tab.useAutomaticTitle` with the `id` of the tab.
+
+`agentTitleSource` is `assigned` for these names. Older clients see the existing `manualTitle` flag and show the name like any other.
+
+The program can show the name too, as the name of its conversation. The answer to a Hook carries it once: for Claude Code as `hookSpecificOutput.sessionTitle` of `UserPromptSubmit`, which versions before 2.1.94 ignore, and for OpenCode, OpenCode 2 and Pi as `sessionTitle`, which the plugin of Alera passes on to the program. All other Agents keep their own name, and only the title in Alera changes. Copilot takes a name only at launch, and its older versions refuse to start with that option, so Alera does not use it.
+
 ## Conversation detection
 
 Conversation identity is separate from agent activity. Turn completion, another user prompt, reconnection, and idle time do not themselves identify a new conversation. The runtime accepts native conversation, session, or thread identifiers from hooks; OpenCode plugins forward their session identifiers, Pi forwards its session-manager identifier, and Amp already forwards its thread identifier. Hooks explicitly identifying a parent session are ignored for titles so they cannot rename that parent tab. Managed OpenCode plugins resolve session ancestry with a bounded read-only SDK lookup and forward parent identity. If ancestry is unavailable, the event still updates activity but is excluded from title tracking. Other integrations that omit parent identity cannot provide that distinction.

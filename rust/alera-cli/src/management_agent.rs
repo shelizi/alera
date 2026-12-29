@@ -1,5 +1,6 @@
 //! Host-owned, global ACP conversation. UI connections are observers, not
 //! process owners. No Terminal handle or Workspace identity is manufactured.
+pub(crate) use about_project::AboutProject;
 use crate::management_acp_transport::{AcpError, AcpEvent, AcpProcess, AcpSession, Steering};
 use crate::management_actions::{ActionBook, Decision, ManagementAction, Outcome};
 use crate::management_native::{find_launch, Launch, NativeProblem, Patience};
@@ -24,6 +25,7 @@ use tokio::{
 
 #[cfg(test)]
 mod bot_live_probe;
+mod about_project;
 pub(crate) mod attachments;
 pub(crate) mod handoff;
 mod joining;
@@ -137,6 +139,8 @@ struct State {
     alone: bool,
     /// The last message it read, whoever wrote it.
     reads: Option<Value>,
+    /// The message that began this turn, whatever it read since.
+    began: Option<Value>,
     /// What it said since the last tool, and the tool it uses.
     words: String,
     tool: Option<String>,
@@ -192,6 +196,7 @@ impl State {
             answers: None,
             alone: false,
             reads: None,
+            began: None,
             words: String::new(),
             tool: None,
             waiting: VecDeque::new(),
@@ -251,7 +256,7 @@ impl State {
             "phase": self.phase.wire(), "sessionId": self.native_session_id,
             "configOptions": self.config_options,
             "signedOut": self.signed_out,
-            "takesMore": self.takes_more(), "unread": self.unread(),
+            "takesMore": self.takes_more(), "takesProject": true, "unread": self.unread(),
             "configChangePending": self.config_change_pending,
             "configChangeError": self.config_change_error,
             "loadSession": self.load_session, "turnId": self.turn,
@@ -676,6 +681,13 @@ impl ManagementAgent {
         Ok(s.management_session_id.clone())
     }
 
+    /// The saved chat of a program, in whatever phase it is.
+    pub(crate) fn chat_of_program(&self, generation: &str) -> Result<Option<String>, ManagerError> {
+        let run = self.exact(generation)?;
+        let chat = state(&run.shared).management_session_id.clone();
+        Ok(chat)
+    }
+
     pub(crate) fn decide_action_with_source(
         &self, generation: &str, turn: &str, id: &str, approved: bool,
         authorization_source: &'static str,
@@ -1064,7 +1076,7 @@ impl ManagementAgent {
         attached: Vec<attachments::Attachment>,
         origin: Option<&'static str>,
     ) -> Result<Value, ManagerError> {
-        self.prompt_from(generation, text, attached, origin, None)
+        self.prompt_from(generation, text, attached, origin, None, None)
     }
 
     fn prompt_from(
@@ -1074,6 +1086,7 @@ impl ManagementAgent {
         attached: Vec<attachments::Attachment>,
         origin: Option<&'static str>,
         room_message: Option<&str>,
+        project: Option<AboutProject>,
     ) -> Result<Value, ManagerError> {
         if text.trim().is_empty() && attached.is_empty() || text.len() > acp::MAX_PROMPT_BYTES {
             return Err(ManagerError::Input);
@@ -1087,7 +1100,7 @@ impl ManagementAgent {
         run.commands
             .try_send(Command::Prompt {
                 turn: turn.clone(),
-                text: text.clone(),
+                text: about_project::words(&text, project.as_ref()),
                 attached: attached.clone(),
             })
             .map_err(|_| ManagerError::Queue)?;
@@ -1101,6 +1114,9 @@ impl ManagementAgent {
         let mut message = json!({"kind":"userPrompt","turnId":turn,"text":text});
         if !attached.is_empty() {
             message["attachments"] = attachments::listed(&attached);
+        }
+        if let Some(project) = &project {
+            message["project"] = project.event();
         }
         // Older apps show the text and ignore who sent it.
         if let Some(origin) = origin {
@@ -1236,6 +1252,7 @@ fn valid_preset_path(provider: ManagementProvider, path: &Path) -> bool {
 pub(crate) fn resolve_preset(
     provider: ManagementProvider,
     explicit: Option<PathBuf>,
+    path: &std::ffi::OsStr,
 ) -> Result<PathBuf, AcpError> {
     if let Some(p) = explicit {
         return if valid_preset_path(provider, &p) && p.is_file() {
@@ -1244,8 +1261,7 @@ pub(crate) fn resolve_preset(
             Err(AcpError::InvalidLaunch)
         };
     }
-    let path = std::env::var_os("PATH").ok_or(AcpError::InvalidLaunch)?;
-    find_installed_program(provider.launch_preset().executable, &path)
+    find_installed_program(provider.launch_preset().executable, path)
         .ok_or(AcpError::InvalidLaunch)
 }
 
@@ -1284,6 +1300,7 @@ pub(crate) fn adapter_discovery_details(
     provider: ManagementProvider,
     configured: bool,
     available: bool,
+    path: &std::ffi::OsStr,
 ) -> Value {
     let cli = match provider {
         ManagementProvider::Claude => Some(("claude", "@agentclientprotocol/claude-agent-acp")),
@@ -1292,11 +1309,7 @@ pub(crate) fn adapter_discovery_details(
         ManagementProvider::Vibe => Some(("vibe", "mistral-vibe")),
         _ => None,
     };
-    let path = std::env::var_os("PATH");
-    let cli_available = cli.map(|(name, _)| {
-        path.as_deref()
-            .is_some_and(|path| find_installed_program(name, path).is_some())
-    });
+    let cli_available = cli.map(|(name, _)| find_installed_program(name, path).is_some());
     discovery_details(
         configured,
         available,
@@ -2156,7 +2169,7 @@ mod tests {
             std::fs::create_dir(&cwd).unwrap();
             let mut result = json!({"handshakeVerified":false,"sessionVerified":false,
                 "resumeVerified":false,"promptVerified":false,"cleanupConfirmed":false});
-            if let Ok(path) = resolve_preset(provider, None) {
+            if let Ok(path) = resolve_preset(provider, None, &std::env::var_os("PATH").unwrap()) {
                 let checked: Result<(), AcpError> = async {
                     result["stage"] = json!("initialize");
                     let mut process =
@@ -2305,7 +2318,7 @@ mod tests {
         let cwd = root.path().join("adapter");
         std::fs::create_dir(&cwd).unwrap();
         let provider = ManagementProvider::Devin;
-        let executable = resolve_preset(provider, None).expect("Devin adapter unavailable");
+        let executable = resolve_preset(provider, None, &std::env::var_os("PATH").unwrap()).expect("Devin adapter unavailable");
         let id = uuid::Uuid::new_v4().to_string();
         let nonce = format!("ALERA-DIAGNOSTIC-{}", uuid::Uuid::new_v4().simple());
 

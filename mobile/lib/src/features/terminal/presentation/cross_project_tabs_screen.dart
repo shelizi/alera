@@ -113,6 +113,7 @@ class _CrossProjectTabsScreenState extends ConsumerState<CrossProjectTabsScreen>
     hostId: widget.hostId,
     bar: bar,
     showWorker: _showWorker,
+    openWorkspace: () => _selectedEntry(_entries)?.workspace,
     onOpenChanged: (open) {
       if (mounted) setState(() => _chatOpen = open);
     },
@@ -121,7 +122,7 @@ class _CrossProjectTabsScreenState extends ConsumerState<CrossProjectTabsScreen>
   void _showWorker(MobileWorkerPlace place) {
     if (!mounted || _closing) return;
     final entry = _entries
-        .where((entry) => entry.tab.id == place.tab.id)
+        .where((entry) => entry.tab.id == place.tab?.id)
         .firstOrNull;
     if (entry == null) {
       unawaited(
@@ -535,6 +536,10 @@ class _CrossProjectTabsScreenState extends ConsumerState<CrossProjectTabsScreen>
     final canGenerateTitle =
         titleClient is MobileAgentTitleClient &&
         (titleClient as MobileAgentTitleClient).supportsAgentTitles;
+    final canUseAutomaticTitle =
+        titleClient is MobileAutomaticTabTitleClient &&
+        (titleClient as MobileAutomaticTabTitleClient)
+            .supportsAutomaticTabTitle;
     final canPin =
         titleClient is MobileObservedTabPinClient &&
         (titleClient as MobileObservedTabPinClient).supportsTabPin;
@@ -642,6 +647,7 @@ class _CrossProjectTabsScreenState extends ConsumerState<CrossProjectTabsScreen>
                               entry,
                               canRename: canRename,
                               canGenerateTitle: canGenerateTitle,
+                              canUseAutomaticTitle: canUseAutomaticTitle,
                               canPin: canPin,
                             ),
                           ),
@@ -827,6 +833,7 @@ class _CrossProjectTabsScreenState extends ConsumerState<CrossProjectTabsScreen>
                           entry,
                           canRename: canRename,
                           canGenerateTitle: canGenerateTitle,
+                          canUseAutomaticTitle: canUseAutomaticTitle,
                           canPin: canPin,
                         ),
                       );

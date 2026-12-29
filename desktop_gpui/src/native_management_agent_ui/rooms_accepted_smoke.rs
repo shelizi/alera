@@ -125,7 +125,7 @@ fn accepted_step(
                     "the card is gone",
                 );
                 check(
-                    panel.accepted_words("m21") == Some(CHECKED),
+                    panel.accepted_words("m21").map(|said| said.text.trim()) == Some(CHECKED),
                     "the card does not say it",
                 );
                 check(

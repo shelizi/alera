@@ -1093,8 +1093,8 @@ mod tests {
             .split_once(r#".id("terminal-secondary-preview")"#).unwrap().1
             .split_once("fn render_terminal_transcript(").unwrap().0;
         assert!(preview.contains("this.legacy_preview_target_is_current(&focus_target)"));
-        assert!(preview.contains("this.legacy_preview_frame_is_current(&down_target,preview_stamp)"));
-        assert!(preview.contains("this.legacy_preview_frame_is_current(&wheel_target,preview_stamp)"));
+        assert!(preview.contains("this.legacy_preview_frame_is_current(&down_target,preview_dimensions)"));
+        assert!(preview.contains("this.legacy_preview_frame_is_current(&wheel_target,preview_dimensions)"));
         assert!(preview.contains(".on_mouse_up_out(gpui::MouseButton::Left"));
         assert!(preview.contains("this.terminals.context_target_is_live(target)"));
     }

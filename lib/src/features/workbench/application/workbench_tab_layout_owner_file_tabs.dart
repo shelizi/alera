@@ -101,6 +101,22 @@ extension WorkbenchTabLayoutOwnerFileTabs on WorkbenchTabLayoutOwner {
           );
   }
 
+  Future<WorkspaceTabRecord> openExternalFileTab({
+    required Workspace workspace,
+    required String absolutePath,
+    String? targetGroupId,
+  }) => _openReplaceableTab(
+    workspace: workspace,
+    targetGroupId: targetGroupId,
+    preview: false,
+    createTab:
+        ({required workspaceId, required preview, replacePreviewTabId}) =>
+            _host.workspaceTabService.openOrCreateExternalFileTab(
+              workspaceId: workspaceId,
+              absolutePath: absolutePath,
+            ),
+  );
+
   /// Open into the next pane in layout order, or the previous pane at
   /// the last edge. Plan a new right split only if there is one occupied pane.
   Future<WorkspaceTabRecord> openFileTabBeside({

@@ -1,6 +1,10 @@
 //! The list above the composer: commands of the Agent after "/", and files of
-//! the chosen worktree after "@".
-use super::*;
+//! the chosen worktree after "@", and projects after "#".
+use super::{
+    chat_project::{matching_projects, ChatProject},
+    rooms_recipient::project_trigger,
+    *,
+};
 use alera_gpui_desktop::{
     file_search::WorkspaceFileIndex,
     management_bots::{exact_bot_workspace, BotWorktree},
@@ -31,11 +35,13 @@ pub(super) fn trigger(text: &str, caret: usize) -> Option<Trigger<'_>> {
     word.strip_prefix('@').map(Trigger::File)
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub(super) struct CompletionItem {
     pub title: String,
     pub detail: String,
     pub insert: String,
+    /// The message is about it then, and the word goes away.
+    pub project: Option<ChatProject>,
 }
 
 pub(super) struct Completion {
@@ -78,6 +84,7 @@ pub(super) fn matching_commands(commands: &Value, query: &str) -> Vec<Completion
                     title,
                     detail: description,
                     insert,
+                    project: None,
                 };
                 (rank, item)
             })
@@ -98,6 +105,7 @@ fn file_item(path: &Path) -> CompletionItem {
         title: name.to_owned(),
         detail: folder.to_owned(),
         insert: format!("`{shown}` "),
+        project: None,
     }
 }
 
@@ -202,12 +210,17 @@ impl NativeManagementPanel {
     pub(super) fn completion(&self, cx: &gpui::App) -> Option<Completion> {
         let local = self.local.get(self.selected.as_ref()?)?;
         let input = local.draft.read(cx);
-        let (query, items) = match trigger(input.query(), input.caret(cx)?)? {
-            Trigger::Command(name) => (
+        let (text, caret) = (input.query(), input.caret(cx)?);
+        let about = project_trigger(text, caret).filter(|_| self.takes_project());
+        let about = about.map(|(word, name)| (word, matching_projects(&self.projects, name)));
+        let (query, items) = match (about, trigger(text, caret)) {
+            (Some((word, items)), _) => (word.to_owned(), items),
+            (None, None) => return None,
+            (None, Some(Trigger::Command(name))) => (
                 format!("/{name}"),
                 matching_commands(&self.view["live"]["commands"], name),
             ),
-            Trigger::File(name) => {
+            (None, Some(Trigger::File(name))) => {
                 self.files_source()?;
                 let (known, items) = self.files.found.as_ref()?;
                 // The previous answer stays until the next one is there.
@@ -271,8 +284,11 @@ impl NativeManagementPanel {
             return false;
         };
         let item = completion.items.get(index.unwrap_or(completion.selected));
-        let local = self.selected.as_ref().and_then(|id| self.local.get(id));
+        let local = self.selected.as_ref().and_then(|id| self.local.get_mut(id));
         if let (Some(item), Some(local)) = (item, local) {
+            if item.project.is_some() {
+                local.chat.project = item.project.clone();
+            }
             local.draft.clone().update(cx, |input, cx| {
                 input.replace_before_caret(completion.query.len(), &item.insert, window, cx)
             });

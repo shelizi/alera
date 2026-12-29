@@ -5,7 +5,6 @@
 use std::time::Duration;
 
 use alera_core::runtime::{BotAssignment, BotAssignmentState, WorkspaceTabRecord};
-use chrono::Utc;
 use serde_json::Value;
 use tokio::time::Instant;
 
@@ -14,7 +13,7 @@ use crate::management_mcp::ExtraRequest;
 use crate::terminal_host::host_error::{HostError, HostResult};
 use crate::terminal_host::session::Session;
 
-use super::room_closing::{goes_on, OPEN_ELSEWHERE};
+use super::room_closing::{goes_on, CANNOT_REOPEN, OPEN_ELSEWHERE, STARTING, WORKTREE_GONE};
 use super::room_requests::stored;
 use super::terminal_spawn::spawns_on_create;
 use super::terminal_startup_commands::{provider_resume_id, terminal_session_id};
@@ -25,6 +24,11 @@ use super::{ServerActor, ServerCommand};
 pub(super) const HOLD: Duration = Duration::from_secs(45);
 const LOOK_AGAIN: Duration = Duration::from_millis(300);
 const GONE: &str = "The worker is no longer there.";
+const NEVER_STARTED: &str = "This Agent did not start, so there is no conversation to go on with.";
+const ARCHIVED: &str = "The worktree of this Agent is archived.";
+const MOVED: &str = "The Terminal of this Agent was moved to another worktree.";
+const ASKS: &str = "The Agent shows a question or an approval in its Terminal, which only the user answers. Nothing was sent.";
+const CHANGING: &str = "The worktree is being changed.";
 const NOT_READY: &str = "The Terminal of this Agent is open, but the Agent has not said yet that it takes a message. It may ask something there first, or report only after its first prompt. Nothing was sent.";
 
 pub(super) fn can_open_in_background(tab: &WorkspaceTabRecord) -> bool {
@@ -52,6 +56,23 @@ fn recipient(payload: &Value) -> Option<(String, String, String)> {
     }
 }
 
+/// What a Bot does when its worker cannot be reached. The reason alone made it
+/// start another Agent, which knows nothing of what was done.
+pub(super) fn with_next_step(error: HostError) -> HostError {
+    let reason = error.to_string();
+    let next = match reason.as_str() {
+        STARTING | CHANGING => "Use alera.message_worker again in a moment.",
+        ASKS => "Tell the user what waits there.",
+        ARCHIVED => "Ask the user to restore the worktree, then use alera.message_worker again.",
+        WORKTREE_GONE => "Its conversation cannot go on there. When a new Agent has to do the work, tell the user why, and give it what was done so far.",
+        NEVER_STARTED => "Give the work to a new Agent with alera.propose_worker.",
+        MOVED | OPEN_ELSEWHERE => "Find it with alera.list_agents and write to it with alera.propose_agent_message.",
+        GONE | CANNOT_REOPEN => "The conversation of Claude Code or Codex may still be found: look for it with alera.search_agent_sessions, open it with alera.propose_resume_session, and use alera.message_worker again with the same ID. Start a new Agent only when that fails, tell the user why, and give it what was done so far.",
+        _ => "Do not start another Agent for it before you told the user this reason.",
+    };
+    HostError::state(format!("{reason} {next}"))
+}
+
 impl ServerActor {
     fn is_terminal_running(&self, handle: &str) -> bool {
         self.sessions.get(handle).is_some_and(Session::running)
@@ -73,7 +94,7 @@ impl ServerActor {
             .permits_workspace_execution(&store, &tab.workspace_id, None)
             .await;
         if !free {
-            return Err(HostError::state("The worktree is being changed."));
+            return Err(HostError::state(CHANGING));
         }
         let conversation = provider_resume_id(tab).map(|(_, id)| id);
         let tabs = store.list_workspace_tabs(&tab.workspace_id).await;
@@ -98,42 +119,57 @@ impl ServerActor {
         item: BotAssignment,
     ) -> HostResult<BotAssignment> {
         use BotAssignmentState as State;
-        if self.can_reach(&item) {
+        // Accepted work goes on as new work once its Agent begins.
+        let further = item.state == State::Accepted && !item.is_of_a_bot();
+        if self.can_reach(&item) || further && self.runs_in_its_terminal(&item) {
             return Ok(item);
         }
-        let gone = || HostError::state(GONE);
+        let refused = |reason: &str| Err(HostError::state(reason));
+        match item.state {
+            State::Preparing => return refused(STARTING),
+            State::Failed => return refused(NEVER_STARTED),
+            State::Reported | State::Stopped | State::Lost => {}
+            State::Accepted if further => {}
+            _ => return refused(GONE),
+        }
         let (Some(tab), Some(session)) = (&item.tab_id, &item.session_id) else {
-            return Err(gone());
+            return refused(GONE);
         };
-        if !matches!(item.state, State::Reported | State::Stopped | State::Lost) {
-            return Err(gone());
-        }
-        let workspace = self.management_workspace_target(&item.workspace_id).await?;
-        let tab = WorkspaceTabStoreHandler::new(&self.runtime_store)
-            .find(tab)
-            .await?
-            .filter(|tab| {
-                can_open_in_background(tab)
-                    && tab.workspace_id == item.workspace_id
-                    && &terminal_session_id(tab) == session
-                    && workspace.instance_id == item.workspace_instance_id
-            })
-            .ok_or_else(gone)?;
-        self.open_agent_in_background(&tab).await?;
-        // The text would become the answer.
-        if self.agent_presence.asks_the_user(session) {
-            return Err(HostError::state(
-                "The Agent shows a question or an approval in its Terminal, which only the user answers. Nothing was sent.",
-            ));
-        }
-        let live = self.sessions.get(session).filter(|live| live.running());
-        let instance = live.map(Session::instance_id).ok_or_else(gone)?;
         let store = self.runtime_store.clone();
-        store.drop_work_baseline(&item.id).await.map_err(stored)?;
-        let item = store
-            .reopen_bot_assignment(&item.id, session, instance, Utc::now())
+        let place = store
+            .find_workspace(&item.workspace_id)
             .await
             .map_err(stored)?;
+        let Some(place) = place else {
+            return refused(WORKTREE_GONE);
+        };
+        if place.archived_at.is_some() {
+            return refused(ARCHIVED);
+        }
+        let workspace = self.management_workspace_target(&item.workspace_id).await?;
+        if workspace.instance_id != item.workspace_instance_id {
+            return refused(WORKTREE_GONE);
+        }
+        let tab = WorkspaceTabStoreHandler::new(&store).find(tab).await?;
+        let (session, instance) = match tab {
+            Some(tab) if tab.workspace_id != item.workspace_id => return refused(MOVED),
+            Some(tab) if &terminal_session_id(&tab) != session => return refused(GONE),
+            Some(tab) if !can_open_in_background(&tab) => return refused(CANNOT_REOPEN),
+            Some(tab) => {
+                self.open_agent_in_background(&tab).await?;
+                let live = self.sessions.get(session).filter(|live| live.running());
+                let Some(live) = live else {
+                    return refused(GONE);
+                };
+                (session.clone(), live.instance_id())
+            }
+            None => self.open_closed_tab(&item).await?,
+        };
+        // The text would become the answer.
+        if self.agent_presence.asks_the_user(&session) {
+            return refused(ASKS);
+        }
+        let item = self.bind_reopened(&item, &session, instance).await?;
         self.notice_bot_work(&item.bot_id);
         self.notice_room(Some(&item.project_id));
         Ok(item)
@@ -183,9 +219,18 @@ impl ServerActor {
             (Some(generation), Some(token))
                 if self.management_agent.authorize_mcp(generation, token, true)
         );
-        let waits = match recipient(&payload).filter(|_| allowed) {
-            Some(recipient) => self.agent_message_waits(&recipient).await,
-            None => Ok(false),
+        // Refused before a Terminal is opened for it.
+        let refused = match (payload["generation"].as_str(), payload["tool"].as_str()) {
+            (Some(generation), Some(tool)) if allowed => {
+                self.check_handing_on(generation, tool, &payload["arguments"])
+                    .await
+            }
+            _ => Ok(()),
+        };
+        let waits = match (refused, recipient(&payload).filter(|_| allowed)) {
+            (Err(error), _) => Err(error),
+            (_, Some(recipient)) => self.agent_message_waits(&recipient).await,
+            (_, None) => Ok(false),
         };
         let result = match waits {
             Ok(true) if Instant::now() < until => {

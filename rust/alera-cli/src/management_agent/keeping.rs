@@ -72,6 +72,8 @@ struct SavedState {
     answers: Option<String>,
     alone: bool,
     reads: Option<Value>,
+    #[serde(default)]
+    began: Option<Value>,
     words: String,
     tool: Option<String>,
     waiting: VecDeque<joining::Waiting>,
@@ -114,6 +116,7 @@ impl State {
             answers,
             alone,
             reads,
+            began,
             words,
             tool,
             waiting,
@@ -153,6 +156,7 @@ impl State {
             answers: answers.clone(),
             alone: *alone,
             reads: reads.clone(),
+            began: began.clone(),
             words: words.clone(),
             tool: tool.clone(),
             waiting: waiting.clone(),
@@ -201,6 +205,7 @@ impl State {
         s.answers = saved.answers;
         s.alone = saved.alone;
         s.reads = saved.reads;
+        s.began = saved.began;
         s.words = saved.words;
         s.tool = saved.tool;
         s.turn_started = saved.turn_started.map(|at| s.clock.instant(at));

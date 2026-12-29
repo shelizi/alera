@@ -4,12 +4,13 @@ use super::{
     bot_assignment_store::{assignment, find},
     room_question_store::RoomQuestion,
     room_store::RoomChat,
-    store::format_timestamp,
+    store::{format_timestamp, tab_from_row},
     BotAssignment, RuntimeStore, WorkspaceTabRecord,
 };
 use anyhow::{bail, Context, Result};
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
+use sqlx::{Row, SqliteConnection};
 use std::collections::HashMap;
 
 pub(super) const BOT_CLOSING_SCHEMA: &[&str] = &[
@@ -38,6 +39,41 @@ pub struct ClosingAgent {
     pub working_on: Option<String>,
 }
 
+/// The tabs that are about to be removed.
+pub(super) enum LeavingTabs<'a> {
+    One(&'a str),
+    OfWorkspace(&'a str),
+}
+
+/// Keeps the tabs in which somebody's work was done, whoever closes them. Call
+/// it in the transaction that removes them.
+pub(super) async fn keep_tabs_of_work(
+    tx: &mut SqliteConnection,
+    leaving: LeavingTabs<'_>,
+) -> Result<()> {
+    let (condition, id) = match leaving {
+        LeavingTabs::One(id) => ("t.id=?", id),
+        LeavingTabs::OfWorkspace(id) => ("t.workspaceId=?", id),
+    };
+    let rows = sqlx::query(sqlx::AssertSqlSafe(format!(
+        "SELECT a.id AS assignmentId,t.* FROM botAssignments a JOIN workspaceTabs t ON t.id=a.tabId AND t.workspaceId=a.workspaceId WHERE {condition}"
+    )))
+    .bind(id)
+    .fetch_all(&mut *tx)
+    .await?;
+    let now = format_timestamp(Utc::now());
+    for row in rows {
+        let assignment: String = row.try_get("assignmentId")?;
+        sqlx::query("INSERT INTO closedAssignmentTabs(assignmentId,tab,closedAt) VALUES(?,?,?) ON CONFLICT(assignmentId) DO UPDATE SET tab=excluded.tab,closedAt=excluded.closedAt")
+            .bind(assignment)
+            .bind(serde_json::to_string(&tab_from_row(row)?)?)
+            .bind(&now)
+            .execute(&mut *tx)
+            .await?;
+    }
+    Ok(())
+}
+
 impl RuntimeStore {
     /// Everybody's work in one exact Terminal process, whatever its state.
     pub async fn bot_assignments_of_terminal(
@@ -53,22 +89,6 @@ impl RuntimeStore {
             .iter()
             .map(assignment)
             .collect()
-    }
-
-    /// Must commit before the tab is removed.
-    pub async fn keep_closed_tab(
-        &self,
-        assignment: &str,
-        tab: &WorkspaceTabRecord,
-        now: DateTime<Utc>,
-    ) -> Result<()> {
-        sqlx::query("INSERT INTO closedAssignmentTabs(assignmentId,tab,closedAt) VALUES(?,?,?) ON CONFLICT(assignmentId) DO UPDATE SET tab=excluded.tab,closedAt=excluded.closedAt")
-            .bind(assignment)
-            .bind(serde_json::to_string(tab)?)
-            .bind(format_timestamp(now))
-            .execute(self.pool())
-            .await?;
-        Ok(())
     }
 
     pub async fn closed_tabs(
@@ -102,6 +122,33 @@ impl RuntimeStore {
             .bind(instance as i64)
             .bind(format_timestamp(now))
             .bind(format_timestamp(now))
+            .bind(id)
+            .execute(&mut *tx)
+            .await?;
+        if changed.rows_affected() != 1 {
+            bail!("Assignment not found");
+        }
+        sqlx::query("DELETE FROM closedAssignmentTabs WHERE assignmentId=?")
+            .bind(id)
+            .execute(&mut *tx)
+            .await?;
+        let item = find(&mut tx, id).await?.context("Assignment not found")?;
+        tx.commit().await?;
+        Ok(item)
+    }
+
+    /// The same for accepted work, which only learns where its Agent runs now.
+    /// What the Agent does next becomes work of its own.
+    pub async fn reopen_accepted_assignment(
+        &self,
+        id: &str,
+        session: &str,
+        instance: u64,
+    ) -> Result<BotAssignment> {
+        let mut tx = self.pool().begin_with("BEGIN IMMEDIATE").await?;
+        let changed = sqlx::query("UPDATE botAssignments SET sessionId=?,sessionInstance=?,conversationId=NULL WHERE id=? AND state='accepted'")
+            .bind(session)
+            .bind(instance as i64)
             .bind(id)
             .execute(&mut *tx)
             .await?;

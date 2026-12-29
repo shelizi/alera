@@ -203,6 +203,7 @@ class const _WorkspaceTabChip({
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     ref.watch(agentTitleAvailableProvider);
+    ref.watch(automaticTabTitleAvailableProvider);
     final AgentSessionPresentation? presentation;
     if (tab.kind == WorkspaceTabKind.terminal) {
       final preferences = ref.watch(
@@ -251,7 +252,10 @@ class const _WorkspaceTabChip({
     AgentSessionPresentation? presentation,
   ) {
     final caption = presentation?.taskTitle ?? title;
-    final tooltip = presentation == null
+    final externalPath = tab.externalFilePath;
+    final tooltip = externalPath != null
+        ? '$externalPath\n${context.tr('Outside the project')}'
+        : presentation == null
         ? caption
         : agentSessionTooltip(presentation, (label) => context.tr(label));
     return GestureDetector(
@@ -324,6 +328,19 @@ class const _WorkspaceTabChip({
                   ),
                 ),
                 const SizedBox(width: AleraTokens.space4),
+                if (externalPath != null) ...<Widget>[
+                  Tooltip(
+                    message: tooltip,
+                    constraints: const BoxConstraints(maxWidth: 480),
+                    child: const Icon(
+                      AleraIcons.external,
+                      key: Key('workspace-tab-outside-project'),
+                      size: 12,
+                      color: AleraTokens.foregroundFaint,
+                    ),
+                  ),
+                  const SizedBox(width: AleraTokens.space4),
+                ],
                 TerminalExecutionOriginBadge(tab: tab),
                 if (liveStatus &&
                     tab.kind == WorkspaceTabKind.terminal &&
@@ -598,6 +615,7 @@ enum _TabMenuAction {
   closeRight,
   changeTitle,
   generateTitle,
+  useAutomaticTitle,
   toggleChat,
   openExternalTerminal,
   detachWindow,
@@ -617,7 +635,7 @@ class const _WorkspaceTabLeadingIcon({
       WorkspaceTabKind.editor ||
       WorkspaceTabKind.markdownViewer ||
       WorkspaceTabKind.pdf => AleraFileIcon(
-        pathOrName: tab.filePath ?? tab.title,
+        pathOrName: tab.filePath ?? tab.externalFilePath ?? tab.title,
         kind: .file,
         size: 12,
         fallbackColor: color,

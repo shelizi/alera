@@ -29,6 +29,8 @@ mod native_git_graph_compare_ui;
 #[cfg(all(feature = "workbench-graph-smoke", debug_assertions))]
 mod native_git_graph_workbench_smoke;
 #[cfg(all(feature = "workbench-graph-smoke", debug_assertions))]
+mod native_terminal_select_smoke;
+#[cfg(all(feature = "workbench-graph-smoke", debug_assertions))]
 mod native_render_metrics;
 mod native_branch_range_ui;
 mod native_compared_file_ui;
@@ -61,7 +63,11 @@ mod native_workspace_unsaved_files_ui;
 mod native_workspace_switch_smoke;
 #[cfg(all(feature = "workbench-graph-smoke", debug_assertions))]
 mod native_chat_cover_smoke;
+#[cfg(all(feature = "workbench-graph-smoke", debug_assertions))]
+mod native_dropped_files_smoke;
+mod native_chat_file_spot_ui;
 mod native_chat_file_ui;
+mod native_chat_review_ui;
 mod native_detached_editor_ui;
 mod native_room_agents_ui;
 mod native_terminal_driver_ui;
@@ -124,6 +130,7 @@ mod native_tray;
 mod native_ui_language;
 #[cfg(windows)]
 mod native_document_preview_ui;
+mod native_dropped_files_ui;
 mod native_text_references;
 mod native_quick_open_ui;
 mod native_tab_file_actions;
@@ -284,6 +291,7 @@ use alera_gpui_desktop::vt_screen::StyledRow;
 use alera_gpui_desktop::workbench_layout_store::{
     scratch_layout_key, SavedWorkbenchAxis, SavedWorkbenchHostTab, SavedWorkbenchLayoutV1,
     SavedWorkbenchPane, SCRATCH_EDITOR_KEY_PREFIX, WORKBENCH_LAYOUT_VERSION,
+    outside_layout_key, outside_path_from_layout_key,
 };
 use alera_gpui_desktop::workbench_panes::{
     is_open_beside_chord, plan_open_beside, primary_pinned_row_visible, OpenBesidePlan,
@@ -804,6 +812,7 @@ enum GitChangeMenuAction {
 enum MixedContextAction {
     ChangeTitle,
     GenerateTitle,
+    UseAutomaticTitle,
     OpenExternalTerminal,
     DetachWindow,
     SplitRight,
@@ -944,6 +953,8 @@ struct Workbench {
     /// Bot chats in the main work area. They survive Workspace switches.
     bot_tabs: native_management_agent_ui::CenterBotTabs,
     chat_files: native_chat_file_ui::ChatFiles,
+    /// It shows another worktree from the chat and changes nothing.
+    read_only_view: bool,
     shown_places: ShownPlaces<WorkbenchTabIdentity>,
     model: WorkbenchModel,
     agent_context_selection: Option<(String, String, String, String)>,
@@ -1376,6 +1387,8 @@ struct Workbench {
     settings_section: Option<String>,
     settings_modal_focus: gpui::FocusHandle,
     settings_catalog_scroll: ScrollHandle,
+    settings_nav_scroll: ScrollHandle,
+    settings_projects_scroll: ScrollHandle,
     settings_kit_dialog_open: bool,
     /// The preview language changes only visible text, never host settings.
     settings_menu_locale: UiLocale,
@@ -1783,7 +1796,7 @@ impl Workbench {
     }
 
     fn open_default_workspace_file(&mut self, path: &Path, cx: &mut Context<Self>) {
-        let root = self.model.root().to_path_buf();
+        let root = alera_gpui_desktop::dropped_files::document_root(self.model.root(), path);
         let Some(relative) = path.strip_prefix(&root).ok().map(Path::to_path_buf) else {
             self.model.set_status("Select an existing file to open externally");
             cx.notify();
@@ -9160,11 +9173,10 @@ impl Workbench {
             &&self.terminal_panes.interactive_secondary_index(&self.terminals,Some(target)).is_some()
     }
 
-    fn legacy_preview_frame_is_current(&self,target:&TerminalTabContextTarget,stamp:(u64,usize,(u16,u16)))->bool{
+    fn legacy_preview_frame_is_current(&self,target:&TerminalTabContextTarget,dimensions:(u16,u16))->bool{
         self.legacy_preview_target_is_current(target)
             && self.terminals.index_for_context(target).and_then(|i|self.terminals.tabs.get(i))
-                .is_some_and(|tab|tab.screen.search_revision()==stamp.0
-                    &&tab.screen.scrollback_offset()==stamp.1&&tab.screen.dimensions()==stamp.2)
+                .is_some_and(|tab|tab.screen.dimensions()==dimensions)
     }
 
     fn finish_legacy_preview_gesture(&mut self,target:&TerminalTabContextTarget,cx:&mut Context<Self>){
@@ -9202,11 +9214,11 @@ impl Workbench {
             TerminalPointerRoute::Local if button==TerminalPointerButton::Left=>{
                 if clicks==2{self.begin_terminal_word_selection_for_pane(pane,usize::from(sample.row),sample.column,cx);}
                 else if clicks>=3{
-                    self.terminal_line_selection=TerminalLineSelection::begin_line(target,tab.next_cursor,&tab.screen,usize::from(sample.row));
+                    self.terminal_line_selection=TerminalLineSelection::begin_line(target, &tab.screen,usize::from(sample.row));
                     cx.notify();
                 }
                 else{
-                    self.terminal_line_selection=TerminalLineSelection::begin_pointer(target,tab.next_cursor,&tab.screen,usize::from(sample.row),sample.column,modifiers.alt);
+                    self.terminal_line_selection=TerminalLineSelection::begin_pointer(target, &tab.screen,usize::from(sample.row),sample.column,modifiers.alt);
                     cx.notify();
                 }
                 true
@@ -9247,8 +9259,8 @@ impl Workbench {
             }
         }else if button==Some(TerminalPointerButton::Left){
             if let Some(selection)=self.terminal_line_selection.as_mut(){
-                let changed=selection.extend_pointer(&target,tab.next_cursor,&tab.screen,usize::from(sample.row),sample.column);
-                if selection.update_drag_edge(&target,tab.next_cursor,&tab.screen,sample){
+                let changed=selection.extend_pointer(&target, &tab.screen,usize::from(sample.row),sample.column);
+                if selection.update_drag_edge(&target, &tab.screen,sample){
                     self.terminal_drag_edge_pane=Some(pane);
                     self.terminal_drag_edge_clock.arm(cx,|view|&mut view.terminal_drag_edge_clock,Self::tick_terminal_drag_edge);
                 }
@@ -9268,7 +9280,7 @@ impl Workbench {
             let target=self.terminals.context_target_at(index)?;
             let tab=self.terminals.tabs.get_mut(index)?;
             let selection=self.terminal_line_selection.as_mut()?;
-            Some(selection.tick_drag_edge(&target,tab.next_cursor,&mut tab.screen))
+            Some(selection.tick_drag_edge(&target, &mut tab.screen))
         })().unwrap_or(false);
         if result{cx.notify();}else{self.terminal_drag_edge_pane=None;}
         result
@@ -9297,14 +9309,9 @@ impl Workbench {
             TerminalPointerRoute::Local=>{
                 if tab.screen.alternate_screen()||self.terminal_pointer_capture.is_some(){return false;}
                 let tab=&mut self.terminals.tabs[index];
-                let Some(changed)=tab.screen.scroll_ghostty_history_lines(lines) else{return false;};
-                if changed {
-                    let keep=self.terminal_line_selection.as_mut().is_some_and(|selection|{
-                        selection.is_native_pointer()&&selection.is_dragging()
-                            && selection.extend_pointer(&target,tab.next_cursor,&tab.screen,usize::from(sample.row),sample.column)
-                    });
-                    if !keep&&self.terminal_line_selection.as_ref().is_some_and(|selection|selection.belongs_to_target(&target)&&!selection.is_whole_buffer()){
-                        self.terminal_line_selection=None;
+                if tab.screen.scroll_history_lines(lines) {
+                    if let Some(selection)=self.terminal_line_selection.as_mut(){
+                        selection.extend_pointer(&target,&tab.screen,usize::from(sample.row),sample.column);
                     }
                     cx.notify();
                 }
@@ -9360,9 +9367,7 @@ impl Workbench {
             self.terminal_line_selection = None;
             return;
         };
-        self.terminal_line_selection = TerminalLineSelection::begin_on_screen(
-            target, tab.next_cursor, &tab.screen, row,
-        );
+        self.terminal_line_selection = TerminalLineSelection::begin_on_screen(target, &tab.screen, row);
         cx.notify();
     }
 
@@ -9371,20 +9376,10 @@ impl Workbench {
             let target=self.terminals.context_target_at(index)?;
             let tab=self.terminals.tabs.get(index)?;
             let separators=self.settings_extra_values.get("terminal.wordSeparators").and_then(serde_json::Value::as_str);
-            TerminalLineSelection::begin_word(target,tab.next_cursor,&tab.screen,row,column,separators)
+            TerminalLineSelection::begin_word(target, &tab.screen,row,column,separators)
         });
         self.terminal_line_selection=selection;
         cx.notify();
-    }
-
-    fn extend_terminal_line_selection(&mut self, row: usize, cx: &mut Context<Self>) {
-        if self
-            .terminal_line_selection
-            .as_mut()
-            .is_some_and(|s| s.extend(row))
-        {
-            cx.notify();
-        }
     }
 
     fn finish_terminal_line_selection(&mut self, cx: &mut Context<Self>) {
@@ -9429,7 +9424,7 @@ impl Workbench {
                                         .zip(self.terminals.tabs.get(i))
                                 })
                                 .is_some_and(|(target, tab)| {
-                                    selection.copyable_text(&target, tab.next_cursor, &tab.screen).is_some()
+                                    selection.copyable_text(&target, &tab.screen).is_some()
                                 })
                         })
                 });
@@ -9455,7 +9450,7 @@ impl Workbench {
             .is_some_and(|(target, tab)| {
                 self.terminal_line_selection
                     .as_ref()
-                    .and_then(|selection| selection.copyable_text(&target, tab.next_cursor, &tab.screen))
+                    .and_then(|selection| selection.copyable_text(&target, &tab.screen))
                     .is_some()
             })
     }
@@ -9478,7 +9473,7 @@ impl Workbench {
         };
         let text = if let Some(selected) = self.terminal_line_selection.as_ref().and_then(|s| {
             (self.terminals.view_mode == TerminalViewMode::Screen)
-                .then(|| s.copyable_text(&target, tab.next_cursor, &tab.screen))
+                .then(|| s.copyable_text(&target, &tab.screen))
                 .flatten()
         }) {
             selected
@@ -9730,7 +9725,6 @@ impl Workbench {
             } else {
                 format!("Terminal viewing history: {offset} lines above live output")
             };
-            self.terminal_line_selection = None;
             cx.notify();
         }
         true
@@ -10044,16 +10038,18 @@ impl Workbench {
         let mut keys = Vec::new();
         for editor in self.all_editor_owners() {
                 for (instance, path) in editor.read(cx).file_backed_tab_instances() {
-                    let Ok(relative) = path.strip_prefix(self.model.root()) else {
-                        continue;
+                    let key = match path.strip_prefix(self.model.root()) {
+                        Ok(relative) => Self::valid_editor_layout_key(relative)
+                            .then(|| relative.to_string_lossy().into_owned()),
+                        Err(_) => outside_layout_key(&path),
                     };
-                    if Self::valid_editor_layout_key(relative) {
+                    if let Some(key) = key {
                         keys.push((
                             WorkbenchTabIdentity::Editor {
                                 editor_epoch: self.editor_epoch,
                                 instance,
                             },
-                            relative.to_string_lossy().into_owned(),
+                            key,
                         ));
                     }
                 }
@@ -10384,6 +10380,11 @@ impl Workbench {
             if key.starts_with(SCRATCH_EDITOR_KEY_PREFIX) {
                 continue;
             }
+            if let Some(outside) = outside_path_from_layout_key(key) {
+                let folder = alera_gpui_desktop::dropped_files::document_root(&root, outside);
+                restored += usize::from(self.open_restored_file(&folder, outside, cx).is_ok());
+                continue;
+            }
             let relative = Path::new(key);
             if !Self::valid_editor_layout_key(relative) {
                 eprintln!("Alera GPUI: refused unsafe persisted editor path");
@@ -10659,6 +10660,7 @@ impl Workbench {
         inventory_current: bool,
         show_task_summaries: bool,
         locale: UiLocale,
+        open_place: &str,
         cx: &mut Context<Self>,
     ) -> gpui::AnyElement {
         let secondary = pane == PaneSlot::Secondary;
@@ -10760,6 +10762,13 @@ impl Workbench {
         if let Some(status) = title_status {
             tab_tooltip_title.push_str(&format!("\n{}", tr(locale, status)));
         }
+        let outside = tab.outside_path.is_some();
+        if let Some(path) = &tab.outside_path {
+            tab_tooltip_title = format!("{}\n{}", path.display(), tr(locale, "Outside the project"));
+        } else if !open_place.is_empty() && matches!(tab.kind, WorkbenchTabKind::Editor | WorkbenchTabKind::MarkdownPreview) {
+            tab_tooltip_title.push_str(&format!("\n{open_place}"));
+        }
+        let outside_tooltip = tab_tooltip_title.clone();
         let for_click = identity.clone();
         let for_middle = identity.clone();
         let for_right = identity.clone();
@@ -10822,6 +10831,11 @@ impl Workbench {
                                 gpui_kit::component::tooltip::Tooltip::new(tooltip.clone()).build(window, cx)
                             }).child("MCP"))
                     })
+                    .when(outside, |entry| entry.child(div().id(("mixed-tab-outside", index)).flex_shrink_0()
+                        .tooltip(move |window, cx| {
+                            gpui_kit::component::tooltip::Tooltip::new(outside_tooltip.clone()).build(window, cx)
+                        })
+                        .child(icon(UiIcon::External, 12.0, MUTED))))
                     .when(tab.dirty, |entry| entry.child(div().text_xs().child("●")))
                     .when(pinned, |entry| entry.child(icon(UiIcon::Pin, 12.0, MUTED)))
                     .when(stopped_label.is_some(), |entry| {
@@ -10899,6 +10913,7 @@ impl Workbench {
             });
             let is_agent = agent_session.is_some_and(|session| session.agent_type.is_some());
             observed.push(WorkbenchTab {
+                outside_path: None,
                 identity: identity.clone(),
                 kind: if is_agent {
                     WorkbenchTabKind::Agent
@@ -10930,6 +10945,9 @@ impl Workbench {
                 let editor = editor.read(cx);
                 let active = editor.active_tab_instance();
                 for (instance, label) in editor.tab_instances() {
+                    let outside_path = editor.file_path_for_instance(instance)
+                        .filter(|path| !path.starts_with(self.model.root()))
+                        .map(Path::to_path_buf);
                     let identity = WorkbenchTabIdentity::Editor {
                         editor_epoch: self.editor_epoch,
                         instance,
@@ -10941,6 +10959,7 @@ impl Workbench {
                         preferred = Some(identity.clone());
                     }
                     observed.push(WorkbenchTab {
+                        outside_path,
                         identity,
                         kind: WorkbenchTabKind::Editor,
                         title: label.title,
@@ -10954,6 +10973,7 @@ impl Workbench {
         }
         if self.git_history_tab_open {
             observed.push(WorkbenchTab {
+                outside_path: None,
                 identity: WorkbenchTabIdentity::GitHistory,
                 kind: WorkbenchTabKind::GitHistory,
                 title: self.git_history_options.file_path.as_deref().or(self.git_history_options.git_diff_root.as_deref())
@@ -10970,6 +10990,7 @@ impl Workbench {
         }
         for tab in self.git_compare_tabs.entries() {
             observed.push(WorkbenchTab {
+                outside_path: None,
                 identity: WorkbenchTabIdentity::GitFileCompare(tab.instance),
                 kind: WorkbenchTabKind::GitFileCompare,
                 title: tab.title(),
@@ -10981,6 +11002,7 @@ impl Workbench {
         }
         for tab in self.working_diffs.entries() {
             observed.push(WorkbenchTab {
+                outside_path: None,
                 identity: WorkbenchTabIdentity::GitWorkingDiff(tab.instance),
                 kind: WorkbenchTabKind::GitFileCompare,
                 title: tab.key.title(self.settings_menu_locale),
@@ -10991,11 +11013,12 @@ impl Workbench {
             });
         }
         for tab in &self.git_branch_range_tabs {
-            observed.push(WorkbenchTab { identity: WorkbenchTabIdentity::GitBranchCompare(tab.instance), kind: WorkbenchTabKind::GitFileCompare, title: tab.title(self.settings_menu_locale), dirty: false, running: true, agent_state: None, interrupted: false });
+            observed.push(WorkbenchTab { outside_path: None, identity: WorkbenchTabIdentity::GitBranchCompare(tab.instance), kind: WorkbenchTabKind::GitFileCompare, title: tab.title(self.settings_menu_locale), dirty: false, running: true, agent_state: None, interrupted: false });
         }
         observed.extend(self.markdown_previews.observed(cx));
         for tab in self.pinned_conflict_tabs.entries() {
             observed.push(WorkbenchTab {
+                outside_path: None,
                 identity: WorkbenchTabIdentity::GitConflictCompare(tab.instance),
                 kind: WorkbenchTabKind::GitConflictCompare,
                 title: tab.title(),
@@ -11715,6 +11738,12 @@ impl Workbench {
             MixedContextAction::GenerateTitle => {
                 if let Some(observed) = self.agent_title_for_tab(&id).cloned() {
                     self.request_agent_title_generation(observed, cx);
+                }
+                return;
+            }
+            MixedContextAction::UseAutomaticTitle => {
+                if let Some(observed) = self.agent_title_for_tab(&id).cloned() {
+                    self.use_automatic_title(observed, cx);
                 }
                 return;
             }
@@ -13257,6 +13286,7 @@ impl Render for Workbench {
             Some((label, preview))
         });
         let mixed_drag_generation = self.workspace_generation;
+        let open_place = self.open_place_text();
         let filename = self
             .model
             .selected_path()
@@ -13452,8 +13482,8 @@ impl Render for Workbench {
                 (
                     tab.title.clone(),
                     target.clone(),
-                    (tab.screen.search_revision(),tab.screen.scrollback_offset(),tab.screen.dimensions()),
-                    self.terminal_line_selection.as_ref().filter(|selection|selection.is_current_on_screen(&target,tab.next_cursor,&tab.screen))
+                    tab.screen.dimensions(),
+                    self.terminal_line_selection.as_ref().filter(|selection|selection.is_current_on_screen(&target, &tab.screen))
                         .map(|selection|(0..usize::from(tab.screen.dimensions().0)).map(|row|(selection.includes_row(row),selection.word_columns(row))).collect::<Vec<_>>())
                         .unwrap_or_default(),
                     match self.terminals.view_mode {
@@ -13496,7 +13526,7 @@ impl Render for Workbench {
             .and_then(|(target, tab)| {
                 self.terminal_line_selection
                     .as_ref()
-                    .filter(|selection| selection.is_current_on_screen(target, tab.next_cursor,&tab.screen))
+                    .filter(|selection| selection.is_current_on_screen(target, &tab.screen))
             })
             .map(|selection| {
                 (0..terminal_screen_rows.len())
@@ -13513,7 +13543,7 @@ impl Render for Workbench {
                     .and_then(|tab| {
                         self.terminal_line_selection
                             .as_ref()
-                            .filter(|selection| selection.is_current_on_screen(target, tab.next_cursor,&tab.screen))
+                            .filter(|selection| selection.is_current_on_screen(target, &tab.screen))
                     })
             })
             .map(|selection| {
@@ -13553,6 +13583,13 @@ impl Render for Workbench {
         let split_height = mixed_has_secondary && !mixed_split_horizontal;
         let primary_width = content_width / if split_width { 2.0 } else { 1.0 };
         let show_center_git_conflict = !git_original_is_active && self.center_git_conflict_visible();
+        let primary_covers_terminal = graph_in_primary || compare_in_primary.is_some() || branch_range_in_primary.is_some() || working_diff_in_primary.is_some() || markdown_in_primary.is_some() || conflict_in_primary.is_some() || center_is_editor || show_center_git_conflict;
+        // A terminal takes the paths of dropped files itself.
+        let primary_opens_files = primary_covers_terminal || !has_terminal_preview;
+        let secondary_opens_files = graph_in_secondary || conflict_in_secondary.is_some()
+            || markdown_in_secondary.is_some() || working_diff_in_secondary.is_some()
+            || branch_range_in_secondary.is_some() || compare_in_secondary.is_some()
+            || secondary_native_editor.is_some();
         #[cfg(windows)]
         self.prepare_native_document_preview(native_document_selected && !self.global_agent_maximized && !self.bot_chat_visible()
             && !graph_in_primary && compare_in_primary.is_none() && branch_range_in_primary.is_none() && working_diff_in_primary.is_none() && markdown_in_primary.is_none()
@@ -14570,6 +14607,7 @@ impl Render for Workbench {
                             .child(
                                 div()
                                     .id("mixed-primary-pinned-tab-strip")
+                                    .map(|strip| Self::strip_takes_dropped_files(strip, PaneSlot::Primary, cx))
                                     .when(shared_pinned_row, |row| {
                                         row.h(px(TAB_STRIP_HEIGHT))
                                             .min_w_0()
@@ -14600,7 +14638,7 @@ impl Render for Workbench {
                                                     &self.terminals.sessions,
                                                     &self.host_pin_snapshots,
                                                     !self.terminals.session_list_is_stale(),
-                                                    show_agent_task_summaries, self.settings_menu_locale,
+                                                    show_agent_task_summaries, self.settings_menu_locale, &open_place,
                                                     cx,
                                                 )
                                             })))
@@ -14609,6 +14647,7 @@ impl Render for Workbench {
                             .child(
                                 div()
                                     .id("mixed-workbench-tab-strip")
+                                    .map(|strip| Self::strip_takes_dropped_files(strip, PaneSlot::Primary, cx))
                                     // Flutter Classic uses ONE 44px mixed content
                                     // strip. Terminal/Editor are tab kinds, not
                                     // top-level navigation modes.
@@ -14637,7 +14676,7 @@ impl Render for Workbench {
                                                 let preview = self.is_preview_tab(&tab.identity);
                                                 Self::render_mixed_tab_chip(
                                                     index, tab, PaneSlot::Primary, selected, pinned, preview,
-                                                    mixed_drag_generation, &self.terminals.sessions, &self.host_pin_snapshots, !self.terminals.session_list_is_stale(), show_agent_task_summaries, self.settings_menu_locale, cx,
+                                                    mixed_drag_generation, &self.terminals.sessions, &self.host_pin_snapshots, !self.terminals.session_list_is_stale(), show_agent_task_summaries, self.settings_menu_locale, &open_place, cx,
                                                 )
                                             }))
                                             .children(git_original_tabs.into_iter().enumerate().map(|(index, tab)| {
@@ -14772,6 +14811,7 @@ impl Render for Workbench {
                                             .child(
                                                 div()
                                                     .id("mixed-secondary-pinned-tab-strip")
+                                                    .map(|strip| Self::strip_takes_dropped_files(strip, PaneSlot::Secondary, cx))
                                                     .when(shared_pinned_row, |row| {
                                                         row.h(px(TAB_STRIP_HEIGHT))
                                                             .min_w_0()
@@ -14802,7 +14842,7 @@ impl Render for Workbench {
                                                                     &self.terminals.sessions,
                                                                     &self.host_pin_snapshots,
                                                                     !self.terminals.session_list_is_stale(),
-                                                                    show_agent_task_summaries, self.settings_menu_locale,
+                                                                    show_agent_task_summaries, self.settings_menu_locale, &open_place,
                                                                     cx,
                                                                 )
                                                             })))
@@ -14811,6 +14851,7 @@ impl Render for Workbench {
                                             .child(
                                                 div()
                                                     .id("mixed-secondary-toolbar")
+                                                    .map(|strip| Self::strip_takes_dropped_files(strip, PaneSlot::Secondary, cx))
                                                     .h(px(TAB_STRIP_HEIGHT))
                                                     .pr_2()
                                                     .flex()
@@ -14836,7 +14877,7 @@ impl Render for Workbench {
                                                                 let preview = self.is_preview_tab(&tab.identity);
                                                                 Self::render_mixed_tab_chip(
                                                                     index, tab, PaneSlot::Secondary, selected, pinned, preview,
-                                                                    mixed_drag_generation, &self.terminals.sessions, &self.host_pin_snapshots, !self.terminals.session_list_is_stale(), show_agent_task_summaries, self.settings_menu_locale, cx,
+                                                                    mixed_drag_generation, &self.terminals.sessions, &self.host_pin_snapshots, !self.terminals.session_list_is_stale(), show_agent_task_summaries, self.settings_menu_locale, &open_place, cx,
                                                                 )
                                                             }))
                                                             .child(
@@ -14955,6 +14996,7 @@ impl Render for Workbench {
                                             .child(
                                                 div()
                                                     .id("mixed-secondary-pinned-tab-strip")
+                                                    .map(|strip| Self::strip_takes_dropped_files(strip, PaneSlot::Secondary, cx))
 
                                                     .when(secondary_two_rows, |row| {
                                                         row.h(px(TAB_STRIP_HEIGHT))
@@ -14986,7 +15028,7 @@ impl Render for Workbench {
                                                                     &self.terminals.sessions,
                                                                     &self.host_pin_snapshots,
                                                                     !self.terminals.session_list_is_stale(),
-                                                                    show_agent_task_summaries, self.settings_menu_locale,
+                                                                    show_agent_task_summaries, self.settings_menu_locale, &open_place,
                                                                     cx,
                                                                 )
                                                             })))
@@ -14995,6 +15037,7 @@ impl Render for Workbench {
                                             .child(
                                                 div()
                                                     .id("mixed-secondary-toolbar")
+                                                    .map(|strip| Self::strip_takes_dropped_files(strip, PaneSlot::Secondary, cx))
 
                                                     .h(px(TAB_STRIP_HEIGHT))
                                                     .pr_2()
@@ -15021,7 +15064,7 @@ impl Render for Workbench {
                                                                 let preview = self.is_preview_tab(&tab.identity);
                                                                 Self::render_mixed_tab_chip(
                                                                     index, tab, PaneSlot::Secondary, selected, pinned, preview,
-                                                                    mixed_drag_generation, &self.terminals.sessions, &self.host_pin_snapshots, !self.terminals.session_list_is_stale(), show_agent_task_summaries, self.settings_menu_locale, cx,
+                                                                    mixed_drag_generation, &self.terminals.sessions, &self.host_pin_snapshots, !self.terminals.session_list_is_stale(), show_agent_task_summaries, self.settings_menu_locale, &open_place, cx,
                                                                 )
                                                             }))
                                                             .child(
@@ -15127,6 +15170,7 @@ impl Render for Workbench {
                                             .child(
                                         div()
                                             .id("mixed-primary-pane")
+                                            .when(primary_opens_files, |pane| Self::content_takes_dropped_files(pane, PaneSlot::Primary, self.settings_menu_locale, cx))
                                             .relative()
                                             .flex_1()
                                             .min_w_0()
@@ -15215,7 +15259,7 @@ impl Render for Workbench {
                                     .min_h_0()
                                     .flex()
                                     .flex_col()
-                                    .when(graph_in_primary || compare_in_primary.is_some() || branch_range_in_primary.is_some() || working_diff_in_primary.is_some() || markdown_in_primary.is_some() || conflict_in_primary.is_some() || center_is_editor || show_center_git_conflict, |panel| panel.hidden())
+                                    .when(primary_covers_terminal, |panel| panel.hidden())
                                     .border_t_1()
                                     .border_color(rgb(BORDER))
                                     // Match the VT viewport, including the 12px text inset,
@@ -15307,6 +15351,8 @@ impl Render for Workbench {
                                                         .filter_map(|(bytes,current)|Some((native_terminal_grid_ui::columns_of(&row,bytes)?,if *current {terminal_search_current} else {terminal_theme_selection})))
                                                         .chain(word.map(|range|(range,terminal_theme_selection))).collect::<Vec<_>>();
                                                     let hit=native_terminal_grid_ui::RowHit::localized(self.settings_menu_locale);
+                                                    #[cfg(all(feature="workbench-graph-smoke",debug_assertions))]
+                                                    native_terminal_select_smoke::record_row(row_index,&hit,terminal_cell_width_px,terminal_row_height_px);
                                                     let mouse_hit=hit.clone();
                                                     let move_hit=hit.clone();
                                                     let up_hit=hit.clone();
@@ -15474,7 +15520,7 @@ impl Render for Workbench {
                                     .min_h_0()
                                     .flex()
                                     // Last, because a later flex() would show the panel again.
-                                    .when(graph_in_primary || compare_in_primary.is_some() || branch_range_in_primary.is_some() || working_diff_in_primary.is_some() || markdown_in_primary.is_some() || conflict_in_primary.is_some() || center_is_editor || show_center_git_conflict, |panel| panel.hidden())
+                                    .when(primary_covers_terminal, |panel| panel.hidden())
                                     .items_center()
                                     .justify_center()
                                     .bg(rgb(BG))
@@ -15489,6 +15535,7 @@ impl Render for Workbench {
                                     .child(if let Some((_, preview)) = mixed_secondary_preview {
                                         div()
                                             .id("mixed-secondary-pane")
+                                            .when(secondary_opens_files, |pane| Self::content_takes_dropped_files(pane, PaneSlot::Secondary, self.settings_menu_locale, cx))
                                             .relative()
                                             .flex_1()
                                             .min_w_0()
@@ -15942,7 +15989,253 @@ fn main() {
                 options,
                 cx,
                 |window, cx| {
-                    let view = cx.new(|cx| {
+                    let start = WorkbenchStart {
+                        quiet: graph_smoke,
+                        model,
+                        session_store,
+                        runtime_bridge,
+                        recent_workspaces,
+                        saved_projects,
+                        native_settings_store,
+                        native_settings,
+                        native_settings_error,
+                        initial_review_url,
+                        initial_visibility,
+                        initial_native_scrollback_lines,
+                        terminal_engine_ui,
+                        initial_terminal_backend,
+                        open_initial_terminal,
+                        startup_started,
+                    };
+                    let view = cx.new(|cx| workbench_state(start, window, cx));
+                    // Only the settings recorder and the focused search modal's
+                    // bare navigation keys run before Kit's versioned keymap.
+                    // Detached windows and normal editing keep native dispatch.
+                    let recorder = view.downgrade();
+                    let recorder_window = window.window_handle();
+                    cx.intercept_keystrokes(move |event, window, cx| {
+                        if window.window_handle() != recorder_window {
+                            return;
+                        }
+                        let Some(owner) = recorder.upgrade() else { return; };
+                        let recording = owner.read(cx).keyboard_recording.is_some();
+                        let handled = if recording {
+                            owner.update(cx, |view, cx| view.capture_keyboard_recording(event, cx))
+                        } else if let Some(key) = quick_open_ui::search_navigation_key(&event.keystroke) {
+                            owner.update(cx, |view, cx| {
+                                view.handle_committed_file_picker_navigation(key, window, cx)
+                                    || view.handle_palette_navigation(key, window, cx)
+                                    || view.handle_quick_open_navigation(key, window, cx)
+                            })
+                        } else if quick_open_ui::quick_open_beside_key(&event.keystroke) {
+                            owner.update(cx, |view, cx| {
+                                view.handle_quick_open_beside_enter(window, cx)
+                            })
+                        } else {
+                            false
+                        };
+                        if handled {
+                            cx.stop_propagation();
+                        }
+                    }).detach();
+                    view.update(cx, |view, cx| {
+                        // Each GPUI input surface shares one Windows HWND; a
+                        // logical focus switch does not emit WM_KILLFOCUS.
+                        for (pane,input) in [
+                            (PaneSlot::Primary,view.terminal_input.clone()),
+                            (PaneSlot::Secondary,view.secondary_terminal_input.clone()),
+                        ] {
+                            let focus = input.read(cx).focus_handle(cx);
+                            cx.on_focus_in(&focus,window,move|view,window,cx|{
+                                if window.is_window_active(){view.terminal_focus_changed(pane,true,cx);}
+                            }).detach();
+                            cx.on_blur(&focus, window, move|view, _, cx| {
+                                view.terminal_focus_changed(pane,false,cx);
+                                let input=match pane{PaneSlot::Primary=>&view.terminal_input,PaneSlot::Secondary=>&view.secondary_terminal_input};
+                                if input.read(cx).composing(){
+                                    let result=win_ime::cancel_focused_composition();
+                                    if std::env::var_os("ALERA_GPUI_TSF_TRACE").is_some(){
+                                        eprintln!("Alera GPUI TSF: blur cancel={result:?}");
+                                    }
+                                }
+                                // A late blur for A must not clear B's new preedit.
+                                input.update(cx,|input,cx|input.clear(cx));
+                            })
+                            .detach();
+                        }
+                        // All visible form controls now own their composition
+                        // cancellation through the standard Input / Textarea adapter.
+                        if graph_smoke { return; }
+                        view.restore_git_repository(cx);
+                        view.restore_keep_alive(cx);
+                        view.start_terminal_polling(window.window_handle(), cx);
+                        view.start_pull_request_monitor(cx);
+                        view.start_archive_sweep(cx);
+                        view.start_remote_hosts_polling(cx);
+                        view.start_agent_activity_polling(cx);
+                        view.refresh_resources(cx);
+                        // Restore saved Host tab previews immediately after
+                        // Native window startup, rather than waiting for the
+                        // first 1.5s housekeeping session-list tick.
+                        // Uses authenticated CLI --no-start; no PTY is minted.
+                        view.refresh_terminals(cx);
+                        // Terminal inventory is the only startup request
+                        // needed immediately to reconnect visible Host tabs.
+                        // Let the initial window paint before launching several
+                        // independent Git/Host CLI jobs on Windows.
+                        let generation = view.workspace_generation;
+                        cx.spawn(async move |view, cx| {
+                            cx.background_executor()
+                                .timer(Duration::from_millis(180))
+                                .await;
+                            if view.update(cx, |view, cx| {
+                                if view.workspace_generation != generation { return; }
+                                view.refresh_project_tree(cx);
+                                view.refresh_worktrees(cx);
+                                view.start_git_watch(cx);
+                                view.refresh_git(cx);
+                                view.discover_review_url_in_background(cx);
+                            }).is_err() { return; }
+                            // Less-visible optional metadata must not compete
+                            // with the first Terminal reconnect and editor
+                            // restoration for startup CPU, disk and memory.
+                            cx.background_executor()
+                                .timer(Duration::from_millis(220))
+                                .await;
+                            view.update(cx, |view, cx| {
+                                if view.workspace_generation == generation {
+                                    view.refresh_shared_git_favorites(cx);
+                                    view.refresh_agent_profiles(cx);
+                                }
+                                // Window-global discovery and MCP bridge startup must
+                                // survive an early workspace switch.
+                                view.refresh_installed_agent_clis(cx);
+                                view.connect_mcp_ui_bridge(cx);
+                            }).ok();
+                        }).detach();
+                    });
+                    view
+                },
+            )
+            .expect("create native GPUI desktop window");
+            trace_native_startup(startup_started, "native_window_created");
+            if !graph_smoke {
+                let owner = _view.downgrade();
+                if let Err(error) = _handle.update(cx, |_, window, cx| {
+                    #[cfg(windows)]
+                    if let Err(error) = native_tray::install(window) {
+                        eprintln!("Alera Native: system tray unavailable: {error}");
+                    }
+                    #[cfg(windows)]
+                    if let Some(owner) = owner.upgrade() {
+                        native_tray::set_locale(owner.read(cx).settings_menu_locale);
+                    }
+                    window.on_window_should_close(cx, move |window, cx| {
+                        #[cfg(windows)]
+                        let hide = native_tray::request_hide_on_close();
+                        #[cfg(not(windows))]
+                        let hide = false;
+                        if let Some(owner) = owner.upgrade() {
+                            return owner.update(cx, |view, cx| {
+                                view.persist_session();
+                                view.save_mixed_pane_layout(cx);
+                                if hide { false } else { view.request_runtime_quit(window, cx) }
+                            });
+                        }
+                        !hide
+                    });
+                }) {
+                    eprintln!("Alera Native: could not bind tray lifecycle: {error}");
+                }
+                cx.on_app_quit(|_| {
+                    native_tray::shutdown();
+                    async {}
+                }).detach();
+            }
+            #[cfg(all(feature = "workbench-graph-smoke", debug_assertions))]
+            if let Some(fixture) = smoke_fixture {
+                _handle.update(cx, |_, window, _| window.resize(size(px(1200.), px(800.))))
+                    .expect("resize isolated Graph smoke window");
+                cx.spawn(async move |cx| {
+                    let mut scenario = native_git_graph_workbench_smoke::Scenario::new();
+                    #[cfg(windows)]
+                    let mut preview_scenario = native_document_preview_ui::PreviewSmoke::new();
+                    let label = if native_preview_smoke { "WORKBENCH_NATIVE_PREVIEW_SMOKE" } else { "WORKBENCH_GRAPH_SMOKE" };
+                    loop {
+                        cx.background_executor().timer(Duration::from_millis(80)).await;
+                        match _handle.update(cx, |_, window, cx| {
+                            native_components::clear_review_probes();
+                            native_git_graph_workbench_smoke::clear_sidebar_badges();
+                            native_git_graph_workbench_smoke::clear_legacy_preview_rows();
+                            window.draw(cx).clear(cx);
+                            #[cfg(windows)]
+                            if native_preview_smoke {
+                                return preview_scenario.tick(&fixture.root, &_view, window, cx);
+                            }
+                            scenario.tick(&fixture, &_view, window, cx)
+                        }) {
+                            Ok(Ok(true)) => {
+                                println!("{label} PASS");
+                                smoke_result.store(0, std::sync::atomic::Ordering::Release);
+                                break;
+                            }
+                            Ok(Ok(false)) => {}
+                            Ok(Err(error)) => { eprintln!("{label} FAIL: {error}"); break; }
+                            Err(error) => { eprintln!("{label} window error: {error}"); break; }
+                        }
+                    }
+                    let _ = cx.update(|cx| cx.quit());
+                }).detach();
+            }
+            if !graph_smoke || matches!(std::env::var("ALERA_GPUI_GRAPH_SMOKE_SUITE").as_deref(),Ok("ghostty-legacy-preview"|"ghostty-ime")) { cx.activate(true); }
+        });
+    #[cfg(all(feature = "workbench-graph-smoke", debug_assertions))]
+    if graph_smoke {
+        drop(graph_fixture);
+        std::process::exit(smoke_exit.load(std::sync::atomic::Ordering::Acquire));
+    }
+}
+
+/// What the state of a window begins with.
+struct WorkbenchStart {
+    /// Restores and starts nothing, as for tests and for a look at another worktree.
+    quiet: bool,
+    model: WorkbenchModel,
+    session_store: Option<PreviewSessionStore>,
+    runtime_bridge: Option<RuntimeCliBridge>,
+    recent_workspaces: Vec<PathBuf>,
+    saved_projects: Vec<PathBuf>,
+    native_settings_store: Option<NativeSettingsStore>,
+    native_settings: NativeSettings,
+    native_settings_error: Option<String>,
+    initial_review_url: Option<String>,
+    initial_visibility: ExplorerVisibilityOptions,
+    initial_native_scrollback_lines: usize,
+    terminal_engine_ui: native_terminal_engine_ui::TerminalEngineUi,
+    initial_terminal_backend: alera_gpui_desktop::ghostty_backend_policy::GhosttyBackendPolicy,
+    open_initial_terminal: bool,
+    startup_started: Instant,
+}
+
+fn workbench_state(start: WorkbenchStart, window: &mut Window, cx: &mut Context<Workbench>) -> Workbench {
+    let WorkbenchStart {
+        quiet,
+        model,
+        session_store,
+        runtime_bridge,
+        recent_workspaces,
+        saved_projects,
+        native_settings_store,
+        native_settings,
+        native_settings_error,
+        initial_review_url,
+        initial_visibility,
+        initial_native_scrollback_lines,
+        terminal_engine_ui,
+        initial_terminal_backend,
+        open_initial_terminal,
+        startup_started,
+    } = start;
                         let terminal_input = cx.new(QuickOpenInput::terminal);
                         let secondary_terminal_input = cx.new(QuickOpenInput::terminal);
                         let global_agent_inspector_input = cx.new(QuickOpenInput::terminal);
@@ -16158,6 +16451,7 @@ fn main() {
                             management_window: Default::default(),
                             bot_tabs: Default::default(),
                             chat_files: Default::default(),
+                            read_only_view: false,
                             shown_places: Default::default(),
                             tree: WorkspaceTree::new_with_persisted_expansion(model.root(), initial_visibility, session_store.as_ref())
                                 .ok(),
@@ -16493,7 +16787,7 @@ fn main() {
                             detached_host_ticket: 0,
                             runtime_bridge,
                             // Tests of the input share the desktop of the user.
-                            runtime_host_ui: if graph_smoke
+                            runtime_host_ui: if quiet
                                 || std::env::var_os("ALERA_GPUI_ISOLATED_INPUT_MARKER").is_some()
                             {
                                 Default::default()
@@ -16603,6 +16897,8 @@ fn main() {
                             settings_section: None,
                             settings_modal_focus: cx.focus_handle(),
                             settings_catalog_scroll: ScrollHandle::new(),
+                            settings_nav_scroll: ScrollHandle::new(),
+                            settings_projects_scroll: ScrollHandle::new(),
                             settings_kit_dialog_open: false,
                             settings_menu_locale: UiLocale::from_preference("system"),
                             settings_menu_language: "system".into(),
@@ -16797,7 +17093,7 @@ fn main() {
                             terminal_tick: 0,
                         };
                         workbench.install_content_search_observers(cx);
-                        if !graph_smoke {
+                        if !quiet {
                             workbench.install_ui_language(cx);
                             workbench.restore_scratch_tabs(cx);
                             workbench.load_terminal_layout();
@@ -16809,191 +17105,4 @@ fn main() {
                             workbench.refresh_agent_quotas(false, None, cx);
                         }
                         workbench
-                    });
-                    // Only the settings recorder and the focused search modal's
-                    // bare navigation keys run before Kit's versioned keymap.
-                    // Detached windows and normal editing keep native dispatch.
-                    let recorder = view.downgrade();
-                    let recorder_window = window.window_handle();
-                    cx.intercept_keystrokes(move |event, window, cx| {
-                        if window.window_handle() != recorder_window {
-                            return;
-                        }
-                        let Some(owner) = recorder.upgrade() else { return; };
-                        let recording = owner.read(cx).keyboard_recording.is_some();
-                        let handled = if recording {
-                            owner.update(cx, |view, cx| view.capture_keyboard_recording(event, cx))
-                        } else if let Some(key) = quick_open_ui::search_navigation_key(&event.keystroke) {
-                            owner.update(cx, |view, cx| {
-                                view.handle_committed_file_picker_navigation(key, window, cx)
-                                    || view.handle_palette_navigation(key, window, cx)
-                                    || view.handle_quick_open_navigation(key, window, cx)
-                            })
-                        } else if quick_open_ui::quick_open_beside_key(&event.keystroke) {
-                            owner.update(cx, |view, cx| {
-                                view.handle_quick_open_beside_enter(window, cx)
-                            })
-                        } else {
-                            false
-                        };
-                        if handled {
-                            cx.stop_propagation();
-                        }
-                    }).detach();
-                    view.update(cx, |view, cx| {
-                        // Each GPUI input surface shares one Windows HWND; a
-                        // logical focus switch does not emit WM_KILLFOCUS.
-                        for (pane,input) in [
-                            (PaneSlot::Primary,view.terminal_input.clone()),
-                            (PaneSlot::Secondary,view.secondary_terminal_input.clone()),
-                        ] {
-                            let focus = input.read(cx).focus_handle(cx);
-                            cx.on_focus_in(&focus,window,move|view,window,cx|{
-                                if window.is_window_active(){view.terminal_focus_changed(pane,true,cx);}
-                            }).detach();
-                            cx.on_blur(&focus, window, move|view, _, cx| {
-                                view.terminal_focus_changed(pane,false,cx);
-                                let input=match pane{PaneSlot::Primary=>&view.terminal_input,PaneSlot::Secondary=>&view.secondary_terminal_input};
-                                if input.read(cx).composing(){
-                                    let result=win_ime::cancel_focused_composition();
-                                    if std::env::var_os("ALERA_GPUI_TSF_TRACE").is_some(){
-                                        eprintln!("Alera GPUI TSF: blur cancel={result:?}");
-                                    }
-                                }
-                                // A late blur for A must not clear B's new preedit.
-                                input.update(cx,|input,cx|input.clear(cx));
-                            })
-                            .detach();
-                        }
-                        // All visible form controls now own their composition
-                        // cancellation through the standard Input / Textarea adapter.
-                        if graph_smoke { return; }
-                        view.restore_git_repository(cx);
-                        view.restore_keep_alive(cx);
-                        view.start_terminal_polling(window.window_handle(), cx);
-                        view.start_pull_request_monitor(cx);
-                        view.start_archive_sweep(cx);
-                        view.start_remote_hosts_polling(cx);
-                        view.start_agent_activity_polling(cx);
-                        view.refresh_resources(cx);
-                        // Restore saved Host tab previews immediately after
-                        // Native window startup, rather than waiting for the
-                        // first 1.5s housekeeping session-list tick.
-                        // Uses authenticated CLI --no-start; no PTY is minted.
-                        view.refresh_terminals(cx);
-                        // Terminal inventory is the only startup request
-                        // needed immediately to reconnect visible Host tabs.
-                        // Let the initial window paint before launching several
-                        // independent Git/Host CLI jobs on Windows.
-                        let generation = view.workspace_generation;
-                        cx.spawn(async move |view, cx| {
-                            cx.background_executor()
-                                .timer(Duration::from_millis(180))
-                                .await;
-                            if view.update(cx, |view, cx| {
-                                if view.workspace_generation != generation { return; }
-                                view.refresh_project_tree(cx);
-                                view.refresh_worktrees(cx);
-                                view.start_git_watch(cx);
-                                view.refresh_git(cx);
-                                view.discover_review_url_in_background(cx);
-                            }).is_err() { return; }
-                            // Less-visible optional metadata must not compete
-                            // with the first Terminal reconnect and editor
-                            // restoration for startup CPU, disk and memory.
-                            cx.background_executor()
-                                .timer(Duration::from_millis(220))
-                                .await;
-                            view.update(cx, |view, cx| {
-                                if view.workspace_generation == generation {
-                                    view.refresh_shared_git_favorites(cx);
-                                    view.refresh_agent_profiles(cx);
-                                }
-                                // Window-global discovery and MCP bridge startup must
-                                // survive an early workspace switch.
-                                view.refresh_installed_agent_clis(cx);
-                                view.connect_mcp_ui_bridge(cx);
-                            }).ok();
-                        }).detach();
-                    });
-                    view
-                },
-            )
-            .expect("create native GPUI desktop window");
-            trace_native_startup(startup_started, "native_window_created");
-            if !graph_smoke {
-                let owner = _view.downgrade();
-                if let Err(error) = _handle.update(cx, |_, window, cx| {
-                    #[cfg(windows)]
-                    if let Err(error) = native_tray::install(window) {
-                        eprintln!("Alera Native: system tray unavailable: {error}");
-                    }
-                    #[cfg(windows)]
-                    if let Some(owner) = owner.upgrade() {
-                        native_tray::set_locale(owner.read(cx).settings_menu_locale);
-                    }
-                    window.on_window_should_close(cx, move |window, cx| {
-                        #[cfg(windows)]
-                        let hide = native_tray::request_hide_on_close();
-                        #[cfg(not(windows))]
-                        let hide = false;
-                        if let Some(owner) = owner.upgrade() {
-                            return owner.update(cx, |view, cx| {
-                                view.persist_session();
-                                view.save_mixed_pane_layout(cx);
-                                if hide { false } else { view.request_runtime_quit(window, cx) }
-                            });
-                        }
-                        !hide
-                    });
-                }) {
-                    eprintln!("Alera Native: could not bind tray lifecycle: {error}");
-                }
-                cx.on_app_quit(|_| {
-                    native_tray::shutdown();
-                    async {}
-                }).detach();
-            }
-            #[cfg(all(feature = "workbench-graph-smoke", debug_assertions))]
-            if let Some(fixture) = smoke_fixture {
-                _handle.update(cx, |_, window, _| window.resize(size(px(1200.), px(800.))))
-                    .expect("resize isolated Graph smoke window");
-                cx.spawn(async move |cx| {
-                    let mut scenario = native_git_graph_workbench_smoke::Scenario::new();
-                    #[cfg(windows)]
-                    let mut preview_scenario = native_document_preview_ui::PreviewSmoke::new();
-                    let label = if native_preview_smoke { "WORKBENCH_NATIVE_PREVIEW_SMOKE" } else { "WORKBENCH_GRAPH_SMOKE" };
-                    loop {
-                        cx.background_executor().timer(Duration::from_millis(80)).await;
-                        match _handle.update(cx, |_, window, cx| {
-                            native_components::clear_review_probes();
-                            native_git_graph_workbench_smoke::clear_sidebar_badges();
-                            native_git_graph_workbench_smoke::clear_legacy_preview_rows();
-                            window.draw(cx).clear(cx);
-                            #[cfg(windows)]
-                            if native_preview_smoke {
-                                return preview_scenario.tick(&fixture.root, &_view, window, cx);
-                            }
-                            scenario.tick(&fixture, &_view, window, cx)
-                        }) {
-                            Ok(Ok(true)) => {
-                                println!("{label} PASS");
-                                smoke_result.store(0, std::sync::atomic::Ordering::Release);
-                                break;
-                            }
-                            Ok(Ok(false)) => {}
-                            Ok(Err(error)) => { eprintln!("{label} FAIL: {error}"); break; }
-                            Err(error) => { eprintln!("{label} window error: {error}"); break; }
-                        }
-                    }
-                    let _ = cx.update(|cx| cx.quit());
-                }).detach();
-            }
-            if !graph_smoke || matches!(std::env::var("ALERA_GPUI_GRAPH_SMOKE_SUITE").as_deref(),Ok("ghostty-legacy-preview"|"ghostty-ime")) { cx.activate(true); }
-        });
-    #[cfg(all(feature = "workbench-graph-smoke", debug_assertions))]
-    if graph_smoke {
-        drop(graph_fixture);
-        std::process::exit(smoke_exit.load(std::sync::atomic::Ordering::Acquire));
-    }
 }

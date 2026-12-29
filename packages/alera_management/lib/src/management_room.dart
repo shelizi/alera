@@ -1,7 +1,9 @@
+import 'management_file_link.dart';
 import 'management_agent_client.dart';
 import 'management_assignment.dart';
 import 'management_cache.dart';
 import 'management_lead_approval.dart';
+import 'management_review.dart';
 import 'management_room_agent.dart';
 import 'management_room_updates.dart';
 
@@ -203,6 +205,14 @@ typedef ManagementRoomCitation = ({
   String text,
 });
 
+/// What became of a message at one of the Bots it was for.
+typedef ManagementRoomSent = ({
+  ManagementRoomTarget target,
+  ManagementRoomDelivery? delivery,
+  String? problem,
+  ManagementRoomTakeBack? takenBack,
+});
+
 class ManagementRoomMessage {
   const ManagementRoomMessage({
     required this.sequence,
@@ -216,19 +226,24 @@ class ManagementRoomMessage {
     this.replyTo,
     this.event,
     this.assignmentId,
+    this.workTitle,
     this.target,
+    this.targets = const [],
     this.delivery,
     this.problem,
     this.createdAt,
     this.quote,
+    this.alsoAnswers = const [],
     this.question,
     this.attachments = const [],
     this.namedFiles = const [],
+    this.fileLinks = const [],
     this.changes,
     this.held = false,
     this.takenBack,
     this.wakes,
     this.terminal,
+    this.shows,
     this.citations = const {},
   });
 
@@ -263,19 +278,18 @@ class ManagementRoomMessage {
                 orElse: () => ManagementAssignmentState.unknown,
               ),
         assignmentId: json['assignmentId'] as String?,
-        target: target is Map
-            ? (
-                bot: target['kind'] == 'bot',
-                id: target['id'] as String? ?? '',
-                name: target['name'] as String? ?? '',
-              )
-            : null,
-        delivery: json['delivery'] == null
-            ? null
-            : ManagementRoomDelivery.values.firstWhere(
-                (state) => state.name == json['delivery'],
-                orElse: () => ManagementRoomDelivery.unknown,
-              ),
+        workTitle: json['workTitle'] as String?,
+        target: target is Map ? _target(target) : null,
+        targets: [
+          for (final each in managementItems(json['targets']))
+            (
+              target: _target(each),
+              delivery: _delivery(each['delivery']),
+              problem: each['problem'] as String?,
+              takenBack: _takenBack(each['recall']),
+            ),
+        ],
+        delivery: _delivery(json['delivery']),
         wakes: switch (json['wakes']) {
           {'used': final int used, 'limit': final int limit} => (
             used: used,
@@ -291,6 +305,15 @@ class ManagementRoomMessage {
                 text: quote['text'] as String? ?? '',
               )
             : null,
+        alsoAnswers: [
+          for (final each in managementItems(json['alsoAnswers']))
+            if (each case {'messageId': final String id})
+              (
+                id: id,
+                author: each['authorName'] as String? ?? '',
+                text: each['text'] as String? ?? '',
+              ),
+        ],
         question: ManagementRoomQuestions.fromJson(json['question']),
         attachments: ManagementAttachment.listFrom(
           json['attachments'],
@@ -300,20 +323,40 @@ class ManagementRoomMessage {
           json['namedFiles'],
           messageId: json['id'] as String?,
         ),
+        fileLinks: ManagementFileLink.listFrom(
+          json['fileLinks'],
+          messageId: json['id'] as String?,
+        ),
         changes: ManagementRoomChanges.fromJson(json['changes']),
         terminal: _terminal(json['opensTerminal']),
+        shows: ManagementReviewTarget.fromJson(json['showsWorktree']),
         held: json['heldUntil'] != null,
         citations: _citations(json['citations']),
-        takenBack: json['recall'] == null
-            ? null
-            : ManagementRoomTakeBack.values.firstWhere(
-                (state) => state.name == json['recall'],
-                orElse: () => ManagementRoomTakeBack.requested,
-              ),
+        takenBack: _takenBack(json['recall']),
       );
     }
     return null;
   }
+
+  static ManagementRoomTarget _target(Map<Object?, Object?> json) => (
+    bot: json['kind'] == 'bot',
+    id: json['id'] as String? ?? '',
+    name: json['name'] as String? ?? '',
+  );
+
+  static ManagementRoomDelivery? _delivery(Object? name) => name == null
+      ? null
+      : ManagementRoomDelivery.values.firstWhere(
+          (state) => state.name == name,
+          orElse: () => ManagementRoomDelivery.unknown,
+        );
+
+  static ManagementRoomTakeBack? _takenBack(Object? name) => name == null
+      ? null
+      : ManagementRoomTakeBack.values.firstWhere(
+          (state) => state.name == name,
+          orElse: () => ManagementRoomTakeBack.requested,
+        );
 
   /// What it refers to with links, by message. Empty for an older Host.
   final Map<String, ManagementRoomCitation> citations;
@@ -368,8 +411,30 @@ class ManagementRoomMessage {
   final ManagementAssignmentState? event;
   final String? assignmentId;
   final ManagementRoomTarget? target;
+
+  /// Every Bot a message was for, [target] first. Empty when there is only one,
+  /// and for an older Host.
+  final List<ManagementRoomSent> targets;
   final ManagementRoomDelivery? delivery;
   final String? problem;
+
+  /// Everyone it was for, one or several.
+  List<ManagementRoomSent> get sent => targets.isNotEmpty
+      ? targets
+      : [
+          if (target case final target?)
+            (
+              target: target,
+              delivery: delivery,
+              problem: problem,
+              takenBack: takenBack,
+            ),
+        ];
+
+  /// Whether that is how far it came at any of them.
+  bool isAny(Set<ManagementRoomDelivery> states) =>
+      states.contains(delivery) ||
+      targets.any((each) => states.contains(each.delivery));
 
   /// Waits a moment before it leaves, so it can still be undone.
   final bool held;
@@ -381,13 +446,22 @@ class ManagementRoomMessage {
   final ManagementRoomTakeBack? takenBack;
   final DateTime? createdAt;
 
+  /// What its work was called then, when it has another name by now.
+  final String? workTitle;
+
   /// How the message it answers begins, which may not be loaded.
   final ({String author, String text})? quote;
+
+  /// The other messages it answers, when several came in a row.
+  final List<({String id, String author, String text})> alsoAnswers;
   final ManagementRoomQuestions? question;
   final List<ManagementAttachment> attachments;
 
   /// Files the words name and this app may show. The Host has looked for them.
   final List<ManagementAttachment> namedFiles;
+
+  /// Names in the words that lead to a file.
+  final List<ManagementFileLink> fileLinks;
   final ManagementRoomChanges? changes;
 
   /// Everything to show below the words, each file once.
@@ -402,6 +476,9 @@ class ManagementRoomMessage {
 
   /// A Terminal the user asked a Bot to open.
   final ManagementAssignment? terminal;
+
+  /// A worktree it offers to look at.
+  final ManagementReviewTarget? shows;
 }
 
 /// What the user sent and the Host has not confirmed yet. It is shown at once,
@@ -413,6 +490,7 @@ class ManagementRoomOutgoing {
     required this.projectId,
     this.workspaceId,
     this.target,
+    this.alsoTo = const [],
     this.replyTo,
     this.quote,
     this.startIn,
@@ -428,6 +506,9 @@ class ManagementRoomOutgoing {
   final String projectId;
   final String? workspaceId;
   ManagementRoomTarget? target;
+
+  /// More Bots that get it, beside [target].
+  final List<ManagementRoomTarget> alsoTo;
   final String? replyTo;
   final ({String author, String text})? quote;
 
@@ -448,6 +529,10 @@ class ManagementRoomOutgoing {
   /// Above every number the Host gives.
   static const sequence = 1 << 52;
 
+  ManagementRoomDelivery get _delivery => problem == null
+      ? ManagementRoomDelivery.sending
+      : ManagementRoomDelivery.failed;
+
   ManagementRoomMessage get message => ManagementRoomMessage(
     sequence: sequence,
     id: id,
@@ -457,11 +542,14 @@ class ManagementRoomOutgoing {
     authorName: 'You',
     text: text,
     target: target,
+    targets: [
+      if (alsoTo.isNotEmpty)
+        for (final each in [?target, ...alsoTo])
+          (target: each, delivery: _delivery, problem: null, takenBack: null),
+    ],
     replyTo: replyTo,
     quote: quote,
-    delivery: problem == null
-        ? ManagementRoomDelivery.sending
-        : ManagementRoomDelivery.failed,
+    delivery: _delivery,
     problem: problem,
     createdAt: sentAt,
     attachments: attachments,
@@ -730,6 +818,7 @@ class ManagementRoomState {
     this.features = const {},
     this.pins = const [],
     this.settingsNews,
+    this.leadMissing,
     this.source = const {},
   });
 
@@ -752,6 +841,11 @@ class ManagementRoomState {
     wakesADay: json['wakesADay'] as int?,
     settingsNews: switch (json['settingsNews']) {
       {'revision': final int _, 'deviceName': final String device} => device,
+      _ => null,
+    },
+    leadMissing: switch (json['leadMissing']) {
+      {'looking': final bool looking, 'problems': final List<Object?> found} =>
+        (looking: looking, problems: managementItems(found)),
       _ => null,
     },
     keepWarm: ManagementKeepWarm.fromJson(json['keepWarm']),
@@ -809,6 +903,11 @@ class ManagementRoomState {
   /// The computer that uploaded lead settings which were not reviewed here.
   /// Null without any, for a phone and for an older Host.
   final String? settingsNews;
+
+  /// Why the Host could not set up a lead: each of `problems` is like the
+  /// `nativeProblem` of its `provider`. `looking` while one may still be
+  /// found. Null with a lead and for an older Host.
+  final ({bool looking, List<ManagementJson> problems})? leadMissing;
 
   /// What the Bots are saying right now.
   final List<ManagementRoomLiveReply> live;
@@ -905,6 +1004,7 @@ extension ManagementRoomRequests on ManagementAgentClient {
     String? workspaceId,
     String? replyTo,
     ManagementRoomTarget? target,
+    List<ManagementRoomTarget> alsoTo = const [],
     List<ManagementAttachment> attachments = const [],
     bool undo = false,
   }) async => _stored(
@@ -916,6 +1016,7 @@ extension ManagementRoomRequests on ManagementAgentClient {
       'replyTo': ?replyTo,
       if (target != null)
         'target': {'kind': target.bot ? 'bot' : 'assignment', 'id': target.id},
+      if (alsoTo.isNotEmpty) 'alsoTo': [for (final bot in alsoTo) bot.id],
       if (undo) 'undo': true,
       ..._files(attachments),
     }),
@@ -1014,14 +1115,17 @@ extension ManagementRoomRequests on ManagementAgentClient {
   }, const Duration(seconds: 60));
 
   /// Makes a lead when there is none, with Claude Code if it is there. Null
-  /// while no Agent can be used.
+  /// while no Agent can be used. [recheck] asks the programs again instead of
+  /// repeating what they said a moment ago. Only for a Host with `recheckLead`.
   Future<ManagementRoomLead?> ensureRoomLead({
     required String name,
     required String instructions,
+    bool recheck = false,
   }) async {
     final answer = await request('ensureRoomLead', {
       'name': name,
       'instructions': instructions,
+      if (recheck) 'recheck': true,
     }, const Duration(seconds: 60));
     final lead = answer['lead'];
     return lead is Map

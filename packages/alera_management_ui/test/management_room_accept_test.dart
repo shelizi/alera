@@ -2,9 +2,13 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:alera_management_ui/src/management_room_working.dart';
+
 import 'management_rooms_test.dart' hide main;
 
 final accept = find.widgetWithText(FilledButton, 'Mark as Done');
+final askLead = find.widgetWithText(FilledButton, 'Ask the Lead to Check');
+final askFromList = find.widgetWithText(TextButton, 'Ask the Lead to Check');
 const line = Key('management-room-working');
 const row = ValueKey('management-room-report-$worker');
 
@@ -205,6 +209,115 @@ void main() {
     await open(tester);
     expect(find.text('Accepted'), findsOneWidget);
     expect(find.textContaining('What was checked'), findsNothing);
+    await close(tester);
+  });
+
+  for (final owner in ['user', bot]) {
+    for (final phone in [false, true]) {
+      testWidgets('the button asks the lead, work of $owner, phone $phone', (
+        tester,
+      ) async {
+        rooms
+          ..owner = owner
+          ..leadCheck = 'open';
+        await open(tester, phone: phone);
+        expect(accept, findsNothing);
+        expect(find.text('Not Checked Yet'), findsOneWidget);
+        expect(find.text('1 Not Checked Yet'), findsOneWidget);
+        await tester.ensureVisible(askLead);
+        await tester.tap(askLead);
+        await settle(tester);
+        expect(rooms.leadAsked, [
+          {'assignmentId': worker},
+        ]);
+        expect(rooms.state, 'reported', reason: 'nothing is accepted by it');
+        expect(askLead, findsNothing);
+        expect(find.text('Waiting for the Lead to Check'), findsOneWidget);
+        expect(find.text('1 Waiting for the Lead to Check'), findsOneWidget);
+
+        rooms
+          ..leadCheck = 'checking'
+          ..changes.add(null);
+        await settle(tester);
+        expect(askLead, findsNothing);
+        expect(find.text('The Lead Is Checking'), findsOneWidget);
+        // The line and the list say so too, not that it still waits.
+        expect(find.text('The Lead Is Checking 1'), findsOneWidget);
+        expect(find.textContaining('Waiting for the Lead'), findsNothing);
+        await tester.tap(find.byKey(line));
+        await settle(tester);
+        expect(find.text('The Lead Is Checking'), findsNWidgets(2));
+        expect(
+          find.descendant(
+            of: find.byKey(row),
+            matching: find.byType(ManagementBusySign),
+          ),
+          findsOneWidget,
+        );
+        await tester.tap(find.byKey(line));
+        await settle(tester);
+        // It ended its turn without a decision.
+        rooms
+          ..leadCheck = 'open'
+          ..changes.add(null);
+        await settle(tester);
+        expect(askLead, findsOneWidget);
+        expect(tester.takeException(), isNull);
+        await close(tester);
+      });
+
+      testWidgets('the list asks the lead too, work of $owner, phone $phone', (
+        tester,
+      ) async {
+        rooms
+          ..owner = owner
+          ..leadCheck = 'open';
+        await open(tester, phone: phone);
+        await tester.tap(find.byKey(line));
+        await settle(tester);
+        await tester.tap(askFromList);
+        await settle(tester);
+        expect(rooms.leadAsked, hasLength(1));
+        expect(askFromList, findsNothing);
+        expect(find.text('Not Checked Yet'), findsNothing);
+        // The list stays open, now with the other heading.
+        expect(find.text('Waiting for the Lead to Check'), findsNWidgets(2));
+        expect(tester.takeException(), isNull);
+        await close(tester);
+      });
+    }
+  }
+
+  testWidgets('a check that cannot start says why', (tester) async {
+    rooms
+      ..leadCheck = 'open'
+      ..host.answers['askLeadToCheck'] = (_) =>
+          throw StateError('The user paused this Bot.');
+    await open(tester);
+    await tester.ensureVisible(askLead);
+    await tester.tap(askLead);
+    await settle(tester);
+    expect(find.textContaining('The user paused this Bot.'), findsOneWidget);
+    expect(askLead, findsOneWidget);
+
+    rooms
+      ..leadCheck = 'asked'
+      ..leadCheckProblem = 'The Bot is archived.'
+      ..changes.add(null);
+    await settle(tester);
+    expect(askLead, findsNothing);
+    await close(tester);
+  });
+
+  testWidgets('who may only read cannot ask the lead', (tester) async {
+    rooms.leadCheck = 'open';
+    rooms.host.memory.selectedRoom = '';
+    await tester.pumpWidget(rooms.panel(expanded: false, readOnly: true));
+    await settle(tester);
+    expect(askLead, findsNothing);
+    await tester.tap(find.byKey(line));
+    await settle(tester);
+    expect(askFromList, findsNothing);
     await close(tester);
   });
 

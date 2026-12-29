@@ -152,6 +152,7 @@ class _WorkspaceTabsScreenState extends ConsumerState<WorkspaceTabsScreen>
     hostId: widget.hostId,
     bar: bar,
     showWorker: _showWorker,
+    openWorkspace: () => widget.workspace,
     onOpenChanged: (open) {
       if (mounted) setState(() => _chatOpen = open);
     },
@@ -159,12 +160,14 @@ class _WorkspaceTabsScreenState extends ConsumerState<WorkspaceTabsScreen>
 
   void _showWorker(MobileWorkerPlace place) {
     if (!mounted || _closingTabs) return;
+    final tab = place.tab;
     if (place.workspace.id == widget.workspace.id) {
+      if (tab == null) return;
       final tabs = ref
           .read(tabsControllerProvider(widget.hostId, widget.workspace.id))
           .value;
-      if (tabs == null || _selectedTab(tabs)?.id != place.tab.id) {
-        _select(place.tab);
+      if (tabs == null || _selectedTab(tabs)?.id != tab.id) {
+        _select(tab);
       }
       return;
     }
@@ -867,6 +870,10 @@ class _WorkspaceTabsScreenState extends ConsumerState<WorkspaceTabsScreen>
           canGenerateTitle:
               client is MobileAgentTitleClient &&
               (client as MobileAgentTitleClient).supportsAgentTitles,
+          canUseAutomaticTitle:
+              client is MobileAutomaticTabTitleClient &&
+              (client as MobileAutomaticTabTitleClient)
+                  .supportsAutomaticTabTitle,
           canPin:
               client is MobileObservedTabPinClient &&
               (client as MobileObservedTabPinClient).supportsTabPin,
@@ -912,6 +919,7 @@ class _WorkspaceTabsScreenState extends ConsumerState<WorkspaceTabsScreen>
     WorkspaceTabSummary tab, {
     required bool canRename,
     required bool canGenerateTitle,
+    required bool canUseAutomaticTitle,
     required bool canPin,
   }) async {
     if (_closingTabs || _showingTabActions || _savingEditors.isNotEmpty) return;
@@ -999,12 +1007,18 @@ class _WorkspaceTabsScreenState extends ConsumerState<WorkspaceTabsScreen>
                     title: MobileText(
                       tab.payload['agentTitleStatus'] == 'generating'
                           ? 'Generating title...'
-                          : tab.payload['agentTitleSource'] == 'generated'
+                          : tab.isNamedByAlera
                           ? 'Regenerate Title'
                           : 'Generate Title',
                     ),
                     enabled: tab.payload['agentTitleStatus'] != 'generating',
                     onTap: () => Navigator.of(context).pop('generateTitle'),
+                  ),
+                if (canUseAutomaticTitle && tab.isNamedByUser)
+                  ListTile(
+                    leading: const Icon(Icons.restart_alt),
+                    title: const MobileText('Use Automatic Title'),
+                    onTap: () => Navigator.of(context).pop('useAutomaticTitle'),
                   ),
                 if (tab.isTerminal)
                   MobileAgentLinkTile(hostId: widget.hostId, tabId: tab.id),
@@ -1098,6 +1112,30 @@ class _WorkspaceTabsScreenState extends ConsumerState<WorkspaceTabsScreen>
             SnackBar(
               content: MobileText(
                 'Could not generate title: {error}',
+                values: {'error': error},
+              ),
+            ),
+          );
+        }
+      }
+    } else if (action == 'useAutomaticTitle') {
+      final messenger = ScaffoldMessenger.of(context);
+      try {
+        await ref
+            .read(
+              tabsControllerProvider(
+                widget.hostId,
+                widget.workspace.id,
+              ).notifier,
+            )
+            .useAutomaticTitle(tab);
+      } on Object catch (error, stackTrace) {
+        _logger.warning('Could not change the tab title.', error, stackTrace);
+        if (messenger.mounted) {
+          messenger.showSnackBar(
+            SnackBar(
+              content: MobileText(
+                'Could not change title: {error}',
                 values: {'error': error},
               ),
             ),
@@ -1463,6 +1501,10 @@ class _WorkspaceTabsScreenState extends ConsumerState<WorkspaceTabsScreen>
     final canGenerateTitle =
         titleClient is MobileAgentTitleClient &&
         (titleClient as MobileAgentTitleClient).supportsAgentTitles;
+    final canUseAutomaticTitle =
+        titleClient is MobileAutomaticTabTitleClient &&
+        (titleClient as MobileAutomaticTabTitleClient)
+            .supportsAutomaticTabTitle;
     final canPin =
         titleClient is MobileObservedTabPinClient &&
         (titleClient as MobileObservedTabPinClient).supportsTabPin;
@@ -1667,6 +1709,7 @@ class _WorkspaceTabsScreenState extends ConsumerState<WorkspaceTabsScreen>
                             tab,
                             canRename: canRename,
                             canGenerateTitle: canGenerateTitle,
+                            canUseAutomaticTitle: canUseAutomaticTitle,
                             canPin: canPin,
                           ),
                           onNewTab: () => unawaited(_createTab()),

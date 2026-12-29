@@ -3,6 +3,8 @@ use crate::management_citations::{Citation, CitationState};
 use crate::management_room_agents::RoomAgent;
 use crate::management_cache::{Cache, KeepWarm};
 use crate::management_bot_work::{Assignment, AssignmentState};
+use crate::worktree_review::ReviewTarget;
+use crate::message_file_links::{read_file_links, FileLinks};
 use crate::management_center::{ManagementAttachment, ManagementFileChange};
 use serde_json::{json, Value};
 use std::{
@@ -24,6 +26,9 @@ pub struct Room {
 pub struct RoomState {
     /// Who gets the messages that name nobody. It may be archived.
     pub lead: Option<RoomLead>,
+    /// What keeps the Host from setting up a lead, as `nativeProblem` with the
+    /// `provider`. None while it still looks, and from an older Host.
+    pub lead_missing: Option<Vec<Value>>,
     /// An older Host only names a Bot, whose settings are not known.
     pub can_set_lead: bool,
     pub lead_bot: Option<String>,
@@ -73,6 +78,10 @@ impl RoomState {
         let work = room["workers"].as_array()?;
         Some(Self {
             lead: RoomLead::read(&room["lead"]),
+            lead_missing: room["leadMissing"]["problems"]
+                .as_array()
+                .filter(|_| room["lead"].is_null() && room["leadMissing"]["looking"] != true)
+                .cloned(),
             can_set_lead: room.get("lead").is_some(),
             lead_bot: known(room, "leadBotId"),
             unread: room["unread"].as_u64().unwrap_or(0),
@@ -209,7 +218,12 @@ pub struct RoomMessage {
     /// What happened to a worker. It may be in another state by now.
     pub event: Option<AssignmentState>,
     pub assignment_id: Option<String>,
+    /// What its work was called then, when it has another name by now.
+    pub work_title: Option<String>,
     pub target: Option<RoomTarget>,
+    /// Every Bot it was for, `target` first. Empty when there is only one, and
+    /// for an older Host.
+    pub targets: Vec<RoomSent>,
     pub delivery: Option<String>,
     pub problem: Option<String>,
     pub created_at: Option<String>,
@@ -217,9 +231,13 @@ pub struct RoomMessage {
     pub question: Option<RoomQuestions>,
     /// Who wrote the message it answers, and how that begins.
     pub quote: Option<(String, String)>,
+    /// ID, author and beginning of the other messages it answers.
+    pub also_answers: Vec<(String, String, String)>,
     pub attachments: Vec<ManagementAttachment>,
     /// Files the words name, which the Host has found.
     pub named_files: Vec<ManagementAttachment>,
+    /// Names in the words that lead to a file. More may be found later.
+    pub file_links: FileLinks,
     /// What the work behind a report did to its worktree.
     pub changes: Option<RoomChanges>,
     /// Waits a moment before it leaves, so it can still be undone.
@@ -230,8 +248,19 @@ pub struct RoomMessage {
     pub wakes: Option<(u64, u64)>,
     /// The worktree and tab of a Terminal it offers to open.
     pub terminal: Option<(String, String)>,
+    /// A worktree it offers to look at.
+    pub shows: Option<ReviewTarget>,
     /// The messages it refers to with links.
     pub citations: Vec<Citation>,
+}
+
+/// What became of a message at one of the Bots it was for.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct RoomSent {
+    pub target: RoomTarget,
+    pub delivery: Option<String>,
+    pub problem: Option<String>,
+    pub taken_back: Option<TakenBack>,
 }
 
 /// How far taking back a message came.
@@ -370,9 +399,92 @@ fn known(value: &Value, key: &str) -> Option<String> {
     text.map(str::to_owned)
 }
 
+fn target_of(target: &Value) -> Option<RoomTarget> {
+    known(target, "id").map(|id| RoomTarget {
+        bot: target["kind"] == "bot",
+        id,
+        name: known(target, "name").unwrap_or_default(),
+    })
+}
+
+fn taken_back(state: &Value) -> Option<TakenBack> {
+    state.as_str().map(|state| match state {
+        "delivered" => TakenBack::Delivered,
+        "failed" => TakenBack::Failed,
+        _ => TakenBack::Requested,
+    })
+}
+
+fn sent_to(value: &Value) -> Option<RoomSent> {
+    Some(RoomSent {
+        target: target_of(value)?,
+        delivery: known(value, "delivery"),
+        problem: known(value, "problem"),
+        taken_back: taken_back(&value["recall"]),
+    })
+}
+
+impl RoomSent {
+    pub fn answers(&self) -> bool {
+        self.delivery.as_deref() == Some("answering") && self.problem.is_none()
+    }
+
+    pub fn delivery_label(&self) -> &'static str {
+        match self.delivery.as_deref() {
+            Some("answered") => "Answered",
+            state => state.and_then(delivery_label).unwrap_or("State Unknown"),
+        }
+    }
+}
+
+fn delivery_label(state: &str) -> Option<&'static str> {
+    Some(match state {
+        "answered" => return None,
+        "queued" => "Queued",
+        "sending" => "Sending…",
+        "answering" => "Working",
+        "delivered" => "Delivered",
+        "failed" => "Not Sent",
+        "interrupted" => "Not Finished",
+        "cancelled" => "Cancelled",
+        _ => "State Unknown",
+    })
+}
+
 impl RoomMessage {
+    /// Everyone it was for, one or several.
+    pub fn sent(&self) -> Vec<RoomSent> {
+        if !self.targets.is_empty() {
+            return self.targets.clone();
+        }
+        let one = self.target.clone().map(|target| RoomSent {
+            target,
+            delivery: self.delivery.clone(),
+            problem: self.problem.clone(),
+            taken_back: self.taken_back,
+        });
+        one.into_iter().collect()
+    }
+
+    /// Whether that is how far it came at any of them.
+    pub fn is_any(&self, states: &[&str]) -> bool {
+        let own = std::iter::once(&self.delivery);
+        let all = own.chain(self.targets.iter().map(|each| &each.delivery));
+        all.flatten().any(|state| states.contains(&state.as_str()))
+    }
+
+    /// Several Bots get along at their own pace, unless nothing differs yet.
+    pub fn is_apart(&self) -> bool {
+        !self.held
+            && self.targets.iter().any(|each| {
+                each.answers()
+                    || each.delivery != self.delivery
+                    || each.taken_back != self.taken_back
+                    || each.problem.is_some()
+            })
+    }
+
     pub fn read(value: &Value) -> Option<Self> {
-        let target = &value["target"];
         Some(Self {
             sequence: value["sequence"].as_i64()?,
             id: known(value, "id")?,
@@ -390,11 +502,9 @@ impl RoomMessage {
             event: (value["event"].is_string() && wakes(value).is_none())
                 .then(|| AssignmentState::read(&value["event"])),
             assignment_id: known(value, "assignmentId"),
-            target: known(target, "id").map(|id| RoomTarget {
-                bot: target["kind"] == "bot",
-                id,
-                name: known(target, "name").unwrap_or_default(),
-            }),
+            work_title: known(value, "workTitle"),
+            target: target_of(&value["target"]),
+            targets: value["targets"].as_array().into_iter().flatten().filter_map(sent_to).collect(),
             delivery: known(value, "delivery"),
             problem: known(value, "problem"),
             created_at: known(value, "createdAt"),
@@ -405,12 +515,26 @@ impl RoomMessage {
                     text,
                 )
             }),
+            also_answers: value["alsoAnswers"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(|each| {
+                    Some((
+                        known(each, "messageId")?,
+                        known(each, "authorName").unwrap_or_default(),
+                        known(each, "text").unwrap_or_default(),
+                    ))
+                })
+                .collect(),
             attachments: files(&value["attachments"]),
             named_files: files(&value["namedFiles"]),
+            file_links: read_file_links(&value["fileLinks"]),
             changes: RoomChanges::read(&value["changes"]),
             wakes: wakes(value),
             terminal: known(&value["opensTerminal"], "workspaceId")
                 .zip(known(&value["opensTerminal"], "tabId")),
+            shows: ReviewTarget::read(&value["showsWorktree"]),
             held: value["heldUntil"].is_string(),
             citations: value["citations"]
                 .as_array()
@@ -418,34 +542,26 @@ impl RoomMessage {
                 .flatten()
                 .filter_map(citation)
                 .collect(),
-            taken_back: value["recall"].as_str().map(|state| match state {
-                "delivered" => TakenBack::Delivered,
-                "failed" => TakenBack::Failed,
-                _ => TakenBack::Requested,
-            }),
+            taken_back: taken_back(&value["recall"]),
         })
     }
 
     pub fn delivery_label(&self) -> Option<&'static str> {
-        Some(match self.delivery.as_deref()? {
-            _ if self.held => "Sending…",
-            "answered" => return None,
-            "queued" => "Queued",
-            "sending" => "Sending…",
-            "answering" => "Working",
-            "delivered" => "Delivered",
-            "failed" => "Not Sent",
-            "interrupted" => "Not Finished",
-            "cancelled" => "Cancelled",
-            _ => "State Unknown",
-        })
+        match self.delivery.as_deref()? {
+            _ if self.held => Some("Sending…"),
+            state => delivery_label(state),
+        }
     }
 
     /// Whether its reader has it and nobody asked yet to ignore it.
     pub fn can_take_back(&self) -> bool {
         let read = ["answering", "delivered", "answered", "interrupted", "uncertain"];
-        let read = self.delivery.as_deref().is_some_and(|state| read.contains(&state));
-        self.mine() && self.confirmed() && self.taken_back.is_none() && read
+        let asked = self.sent().iter().any(|each| each.taken_back.is_some());
+        self.mine()
+            && self.confirmed()
+            && self.taken_back.is_none()
+            && !asked
+            && self.is_any(&read)
     }
 
     pub fn event_label(&self) -> Option<&'static str> {
@@ -792,6 +908,8 @@ pub struct RoomDraft {
     pub text: String,
     pub reply_to: Option<String>,
     pub target: Option<RoomTarget>,
+    /// More Bots that get it, beside the target.
+    pub also_to: Vec<RoomTarget>,
     /// The target is an Agent profile that starts in this worktree.
     pub start_in: Option<String>,
     pub choice: WorkerChoice,
@@ -805,6 +923,16 @@ pub struct RoomDraft {
 impl RoomDraft {
     /// How it looks before the Host has it, or why it could not be sent.
     pub fn message(&self, sent_at: &str, problem: Option<&str>) -> RoomMessage {
+        let delivery = Some(if problem.is_some() { "failed" } else { "sending" }.to_owned());
+        let all = self.target.iter().chain(&self.also_to);
+        let all = all.filter(|_| !self.also_to.is_empty());
+        let targets = all.map(|target| RoomSent {
+            target: target.clone(),
+            delivery: delivery.clone(),
+            problem: None,
+            taken_back: None,
+        });
+        let targets = targets.collect();
         RoomMessage {
             sequence: UNCONFIRMED,
             id: self.id.clone(),
@@ -816,19 +944,24 @@ impl RoomDraft {
             reply_to: self.reply_to.clone(),
             event: None,
             assignment_id: None,
+            work_title: None,
             target: self.target.clone(),
-            delivery: Some(if problem.is_some() { "failed" } else { "sending" }.into()),
+            targets,
+            delivery,
             problem: problem.map(str::to_owned),
             created_at: Some(sent_at.into()),
             question: None,
             quote: None,
+            also_answers: Vec::new(),
             attachments: self.attachments.clone(),
             named_files: Vec::new(),
+            file_links: Vec::new(),
             changes: None,
             held: false,
             taken_back: None,
             wakes: None,
             terminal: None,
+            shows: None,
             citations: Vec::new(),
         }
     }
@@ -875,6 +1008,9 @@ impl RoomDraft {
         if let Some(target) = &self.target {
             let kind = if target.bot { "bot" } else { "assignment" };
             request["target"] = json!({"kind":kind,"id":target.id});
+        }
+        if !self.also_to.is_empty() {
+            request["alsoTo"] = self.also_to.iter().map(|bot| json!(bot.id)).collect();
         }
         request
     }

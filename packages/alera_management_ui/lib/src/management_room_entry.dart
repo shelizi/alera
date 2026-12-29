@@ -5,6 +5,7 @@ import 'management_assignment_card.dart';
 import 'management_attachments.dart';
 import 'management_close_question.dart';
 import 'management_colors.dart';
+import 'management_file_links.dart';
 import 'management_localizations.dart';
 import 'management_main_button.dart';
 import 'management_markdown.dart';
@@ -34,6 +35,9 @@ typedef ManagementRoomEntryActions = ({
   VoidCallback? showProject,
   Future<bool> Function(List<List<int>> choices, List<String?> own)? answer,
   VoidCallback? showQuoted,
+
+  /// The same for one of several messages it answers.
+  void Function(String id)? showAlso,
 
   /// From an acceptance to the report it is about.
   VoidCallback? showReport,
@@ -71,6 +75,7 @@ class ManagementRoomEntry extends StatelessWidget {
     this.marked = false,
     this.localFiles = false,
     this.changes,
+    this.review,
     this.touch = false,
     this.tools = const [],
     this.folded = false,
@@ -109,6 +114,9 @@ class ManagementRoomEntry extends StatelessWidget {
   /// The files its work changed.
   final Widget? changes;
 
+  /// Leads to the worktree it is about.
+  final Widget? review;
+
   /// Whether it was just looked for.
   final bool marked;
   final bool touch;
@@ -132,6 +140,47 @@ class ManagementRoomEntry extends StatelessWidget {
     return (author, text.trim().split('\n').first);
   }
 
+  Widget _quoted(
+    BuildContext context,
+    Key key,
+    String author,
+    String text,
+    VoidCallback? show,
+  ) {
+    final theme = Theme.of(context);
+    return Padding(
+      padding: EdgeInsets.only(left: _mine ? 0 : 20, top: 4, bottom: 2),
+      child: Tooltip(
+        message: show == null
+            ? ''
+            : managementText(context, 'Go to Original Message'),
+        child: InkWell(
+          key: key,
+          onTap: show,
+          child: Container(
+            padding: const EdgeInsets.only(left: 8),
+            decoration: BoxDecoration(
+              border: Border(
+                left: BorderSide(color: theme.colorScheme.outline, width: 2),
+              ),
+            ),
+            child: Text(
+              [
+                author == 'You' ? managementText(context, author) : author,
+                managementHostWords(context, text),
+              ].where((part) => part.isNotEmpty).join(': '),
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: theme.colorScheme.onSurfaceVariant,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
   /// What became of the report. The message itself never changes.
   (String, ManagementAssignmentState)? get _happened => switch (message.event) {
     null => null,
@@ -145,7 +194,7 @@ class ManagementRoomEntry extends StatelessWidget {
       ManagementAssignmentState.reported => (
         managementWorkLabel(worker!),
         // Nothing the user has to do, so it does not stand out.
-        worker!.ofUser
+        worker!.waitsForUser
             ? ManagementAssignmentState.reported
             : ManagementAssignmentState.running,
       ),
@@ -207,12 +256,18 @@ class ManagementRoomEntry extends StatelessWidget {
         : message.held
         ? 'Sending…'
         : _deliveryLabel(message.delivery);
-    final takenBack = switch (message.takenBack) {
-      null => null,
-      ManagementRoomTakeBack.requested => 'Taking Back…',
-      ManagementRoomTakeBack.delivered => 'Asked to Ignore This',
-      ManagementRoomTakeBack.failed => 'Not Taken Back',
-    };
+    final takenBack = _takenBackLabel(message.takenBack);
+    // Several Bots get along at their own pace, unless nothing differs yet.
+    final apart =
+        !message.held &&
+        (answering ||
+            message.targets.any(
+              (each) =>
+                  each.delivery != message.delivery ||
+                  each.takenBack != message.takenBack ||
+                  each.problem != null,
+            )) &&
+        message.targets.isNotEmpty;
     final time = message.createdAt?.toLocal();
     final local = MaterialLocalizations.of(context);
     final when = time == null
@@ -378,37 +433,24 @@ class ManagementRoomEntry extends StatelessWidget {
             ),
           ),
         if (!folded) ...[
+          for (final each in message.alsoAnswers)
+            _quoted(
+              context,
+              ValueKey('management-quote-${message.id}-${each.id}'),
+              each.author,
+              each.text.trim().split('\n').first,
+              switch (actions.showAlso) {
+                final show? => () => show(each.id),
+                null => null,
+              },
+            ),
           if (_quote case (final author, final text)?)
-            Padding(
-              padding: EdgeInsets.only(left: _mine ? 0 : 20, top: 4, bottom: 2),
-              child: Tooltip(
-                message: actions.showQuoted == null
-                    ? ''
-                    : managementText(context, 'Go to Original Message'),
-                child: InkWell(
-                  key: ValueKey('management-quote-${message.id}'),
-                  onTap: actions.showQuoted,
-                  child: Container(
-                    padding: const EdgeInsets.only(left: 8),
-                    decoration: BoxDecoration(
-                      border: Border(
-                        left: BorderSide(color: colors.outline, width: 2),
-                      ),
-                    ),
-                    child: Text(
-                      [
-                        author == 'You'
-                            ? managementText(context, author)
-                            : author,
-                        managementHostWords(context, text),
-                      ].where((part) => part.isNotEmpty).join(': '),
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: muted,
-                    ),
-                  ),
-                ),
-              ),
+            _quoted(
+              context,
+              ValueKey('management-quote-${message.id}'),
+              author,
+              text,
+              actions.showQuoted,
             ),
           if (progress != null && touch)
             Padding(
@@ -427,7 +469,7 @@ class ManagementRoomEntry extends StatelessWidget {
                       true,
                       Text(
                         [
-                          worker!.title,
+                          message.workTitle ?? worker!.title,
                           if (worker!.workspaceName.isNotEmpty)
                             worker!.workspaceName,
                         ].join(' · '),
@@ -471,6 +513,7 @@ class ManagementRoomEntry extends StatelessWidget {
               padding: const EdgeInsets.only(left: 20, top: 6),
               child: changes,
             ),
+          ?review,
           if (lastReport && ManagementWorkEvidence.of(worker))
             ManagementWorkEvidence(worker!, words: accepted),
           // What a Bot tells a worker is on its way like a message of the user.
@@ -500,12 +543,15 @@ class ManagementRoomEntry extends StatelessWidget {
           if (busy != null && !_mine)
             Padding(padding: const EdgeInsets.only(left: 20), child: busy),
         ],
-        if (message.problem case final problem?)
+        if (apart)
+          for (final each in message.targets)
+            _eachBot(context, each, muted, colors),
+        if (message.problem case final problem? when !apart)
           Padding(
             padding: const EdgeInsets.only(top: 2),
             child: ManagementText(problem, style: muted),
           ),
-        if (_mine && (busy ?? delivery ?? takenBack) != null ||
+        if (_mine && !apart && (busy ?? delivery ?? takenBack) != null ||
             actions.accept != null ||
             buttons.isNotEmpty)
           Padding(
@@ -517,18 +563,20 @@ class ManagementRoomEntry extends StatelessWidget {
               spacing: 4,
               children: [
                 if (actions.accept case final accept?)
-                  ManagementMainButton.accept(
+                  (worker?.leadCheck == null
+                      ? ManagementMainButton.accept
+                      : ManagementMainButton.askLead)(
                     onPressed: accepting ? null : accept,
                     touch: touch,
                     busy: accepting,
                   ),
-                if (_mine) ?busy,
-                if (delivery case final delivery? when _mine)
+                if (_mine && !apart) ?busy,
+                if (delivery case final delivery? when _mine && !apart)
                   Padding(
                     padding: const EdgeInsets.symmetric(vertical: 4),
                     child: ManagementText(delivery, style: muted),
                   ),
-                if (takenBack case final takenBack?)
+                if (takenBack case final takenBack? when !apart)
                   Padding(
                     padding: const EdgeInsets.symmetric(vertical: 4),
                     child: ManagementText(
@@ -591,6 +639,57 @@ class ManagementRoomEntry extends StatelessWidget {
     );
   }
 
+  static String? _takenBackLabel(ManagementRoomTakeBack? state) =>
+      switch (state) {
+        null => null,
+        ManagementRoomTakeBack.requested => 'Taking Back…',
+        ManagementRoomTakeBack.delivered => 'Asked to Ignore This',
+        ManagementRoomTakeBack.failed => 'Not Taken Back',
+      };
+
+  /// How far the message came at one of the Bots it was for.
+  Widget _eachBot(
+    BuildContext context,
+    ManagementRoomSent sent,
+    TextStyle? muted,
+    ColorScheme colors,
+  ) {
+    final works =
+        sent.delivery == ManagementRoomDelivery.answering &&
+        sent.problem == null;
+    final state =
+        _takenBackLabel(sent.takenBack) ??
+        switch (sent.delivery) {
+          ManagementRoomDelivery.answering when works => null,
+          ManagementRoomDelivery.answered => 'Answered',
+          final delivery => _deliveryLabel(delivery),
+        };
+    return Padding(
+      key: ValueKey('management-sent-to-${message.id}-${sent.target.id}'),
+      padding: const EdgeInsets.only(top: 4),
+      child: Wrap(
+        crossAxisAlignment: WrapCrossAlignment.center,
+        spacing: 8,
+        children: [
+          Text(sent.target.name, style: muted),
+          if (state != null)
+            ManagementText(
+              state,
+              style: muted?.copyWith(
+                color: sent.takenBack != null
+                    ? ManagementColors.waiting
+                    : managementDeliveryTint(colors, sent.delivery),
+              ),
+            )
+          else if (works)
+            const ManagementBusyMark(waits: false),
+          if (sent.problem case final problem?)
+            ManagementText(problem, style: muted),
+        ],
+      ),
+    );
+  }
+
   /// Leads to the Terminal of the worker that [child] names.
   Widget _toWorker(BuildContext context, bool names, Widget child) {
     final open = names ? actions.openWorker : null;
@@ -614,21 +713,18 @@ class ManagementRoomEntry extends StatelessWidget {
     padding: const EdgeInsets.only(top: 2),
     child: ManagementSelection(
       mouseOnly: touch,
-      child: Text.rich(
-        TextSpan(
-          children: [
-            if (message.target case final target?)
-              TextSpan(
-                text: '@${target.name} ',
-                style: const TextStyle(color: ManagementColors.link),
-              ),
+      child: ManagementLinkedWords(
+        before: [
+          for (final sent in message.sent)
             TextSpan(
-              text: managementAsksToClose(_quote?.$2 ?? '')
-                  ? managementText(context, message.text)
-                  : message.text,
+              text: '@${sent.target.name} ',
+              style: const TextStyle(color: ManagementColors.link),
             ),
-          ],
-        ),
+        ],
+        text: managementAsksToClose(_quote?.$2 ?? '')
+            ? managementText(context, message.text)
+            : message.text,
+        links: message.fileLinks,
         style: managementBody(context),
       ),
     ),
@@ -648,6 +744,7 @@ class ManagementRoomEntry extends StatelessWidget {
         null => managementHostWords(context, message.text),
       },
       citations: message.citations,
+      files: message.fileLinks,
       mouseOnly: touch,
     ),
   );

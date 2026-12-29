@@ -152,6 +152,7 @@ class _ManagementRoomRelationsState extends State<ManagementRoomRelations> {
                     body: ManagementMarkdown(
                       source: managementHostWords(context, message.text.trim()),
                       citations: message.citations,
+                      files: message.fileLinks,
                       mouseOnly: widget.touch,
                     ),
                   ),

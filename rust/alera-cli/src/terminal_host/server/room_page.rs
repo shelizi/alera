@@ -5,7 +5,9 @@ use super::room_requests::{can_be_told, stored};
 use super::ServerActor;
 use crate::terminal_host::host_error::HostResult;
 use crate::terminal_host::orchestration::agent_presence::AgentPresenceState;
-use alera_core::runtime::{BotAssignment, RoomMessage, RoomTargetKind, WorkspaceTabRecord};
+use alera_core::runtime::{
+    BotAssignment, BotAssignmentState, RoomMessage, RoomTargetKind, WorkspaceTabRecord,
+};
 use chrono::Utc;
 use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet};
@@ -46,19 +48,45 @@ impl ServerActor {
     /// The start of the message each one answers, which may be on another page.
     pub(super) async fn with_quotes(&self, messages: &[RoomMessage]) -> HostResult<Vec<Value>> {
         let store = &self.runtime_store;
+        let ids: Vec<&str> = messages.iter().map(|message| message.id.as_str()).collect();
+        let also = store.room_also_answered(&ids).await.map_err(stored)?;
+        // Every Bot that got a message answers a copy of it, which nobody sees.
+        let answered: Vec<&str> = messages
+            .iter()
+            .filter_map(|message| message.reply_to.as_deref())
+            .chain(also.values().flatten().map(String::as_str))
+            .collect();
+        let originals = store.room_originals(&answered).await.map_err(stored)?;
+        let answered_by = |message: &RoomMessage| {
+            let id = message.reply_to.as_ref()?;
+            Some(originals.get(id).unwrap_or(id).clone())
+        };
+        let also_answered = |message: &RoomMessage| -> Vec<String> {
+            let ids = also.get(&message.id).into_iter().flatten();
+            ids.map(|id| originals.get(id).unwrap_or(id).clone())
+                .collect()
+        };
+        let answered: Vec<String> = messages
+            .iter()
+            .flat_map(|message| {
+                answered_by(message)
+                    .into_iter()
+                    .chain(also_answered(message))
+            })
+            .collect();
         let here: HashMap<&str, &RoomMessage> = messages
             .iter()
             .map(|message| (message.id.as_str(), message))
             .collect();
-        let far: Vec<&str> = messages
+        let far: Vec<&str> = answered
             .iter()
-            .filter_map(|message| message.reply_to.as_deref())
+            .map(String::as_str)
             .filter(|id| !here.contains_key(id))
             .collect();
         let far = store.room_messages_named(&far).await.map_err(stored)?;
-        let quoted: HashMap<&str, &RoomMessage> = messages
+        let quoted: HashMap<&str, &RoomMessage> = answered
             .iter()
-            .filter_map(|message| message.reply_to.as_deref())
+            .map(String::as_str)
             .filter_map(|id| Some((id, here.get(id).copied().or_else(|| far.get(id))?)))
             .collect();
         // Not every event of a worker comes with words.
@@ -77,6 +105,7 @@ impl ServerActor {
         let named = store.room_attachments(&wordless).await.map_err(stored)?;
         let questions = store.room_questions_of(&ids).await.map_err(stored)?;
         let terminals = store.room_terminals(&ids).await.map_err(stored)?;
+        let worktrees = store.shown_worktrees(&ids).await.map_err(stored)?;
         let files = store.room_attachments(&ids).await.map_err(stored)?;
         let named_files = self.files_named_in(messages).await?;
         let key = match files.is_empty() && named_files.is_empty() {
@@ -85,33 +114,78 @@ impl ServerActor {
         };
         let changes = store.room_changes(&ids).await.map_err(stored)?;
         let citations = self.citations_in(messages).await?;
-        let recalls = store.room_recalls(&ids).await.map_err(stored)?;
+        let copies = store.room_copies(&ids).await.map_err(stored)?;
+        let copied = copies.values().flatten().map(|copy| copy.id.as_str());
+        let sent: Vec<&str> = ids.iter().copied().chain(copied).collect();
+        let recalls = store.room_recalls(&sent).await.map_err(stored)?;
         let holds = store.room_holds(Utc::now()).await.map_err(stored)?;
+        let of_work: Vec<&str> = messages
+            .iter()
+            .chain(quoted.values().copied())
+            .filter(|message| message.assignment_id.is_some())
+            .map(|message| message.id.as_str())
+            .collect();
+        let earlier = store.earlier_work_titles(&of_work).await.map_err(stored)?;
         let limits = store.bot_wake_notices().await.map_err(stored)?;
+        let quote_of = |id: &str| {
+            let quoted = quoted.get(id)?;
+            let work = quoted.assignment_id.as_deref();
+            let text = work
+                .filter(|_| quoted.text.trim().is_empty())
+                .and_then(|work| silent.get(work))
+                .map(|work| earlier.get(&quoted.id).unwrap_or(&work.title))
+                .or_else(|| Some(&named.get(&quoted.id)?.first()?.name))
+                .unwrap_or(&quoted.text);
+            Some(json!({"authorName":quoted.author_name,"text":start_of(text, MAX_QUOTE)}))
+        };
         let with = |message: &RoomMessage| {
             let mut value = json!(message);
-            let answered = message.reply_to.as_deref();
-            if let Some(quoted) = answered.and_then(|id| quoted.get(id)) {
-                let work = quoted.assignment_id.as_deref();
-                let text = work
-                    .filter(|_| quoted.text.trim().is_empty())
-                    .and_then(|work| silent.get(work))
-                    .map(|work| &work.title)
-                    .or_else(|| Some(&named.get(&quoted.id)?.first()?.name))
-                    .unwrap_or(&quoted.text);
-                value["quote"] = json!({"authorName":quoted.author_name,
-                    "text":start_of(text, MAX_QUOTE)});
+            let answered = answered_by(message);
+            value["replyTo"] = json!(answered);
+            if let Some(copies) = copies.get(&message.id) {
+                let each = |message: &RoomMessage| {
+                    let mut shown = json!(message.target);
+                    shown["delivery"] = json!(message.delivery);
+                    shown["problem"] = json!(message.problem);
+                    shown["recall"] = json!(recalls.get(&message.id));
+                    shown
+                };
+                let all = std::iter::once(message).chain(copies);
+                value["targets"] = all.map(each).collect();
+            }
+            if let Some(quote) = answered.as_deref().and_then(quote_of) {
+                value["quote"] = quote;
+            }
+            let others: Vec<Value> = also_answered(message)
+                .iter()
+                .filter_map(|id| {
+                    let mut quote = quote_of(id)?;
+                    quote["messageId"] = json!(id);
+                    Some(quote)
+                })
+                .collect();
+            if !others.is_empty() {
+                value["alsoAnswers"] = json!(others);
+            }
+            if let Some(title) = earlier.get(&message.id) {
+                value["workTitle"] = json!(title);
             }
             if let Some(files) = files.get(&message.id) {
                 value["attachments"] = json!(files);
                 add_references(&key, &message.id, &mut value["attachments"]);
             }
-            if let Some((named, readable)) = named_files.get(&message.id) {
-                value["namedFiles"] = json!(named);
+            if let Some(named) = named_files.get(&message.id) {
+                value["namedFiles"] = json!(named.files);
                 add_references(&key, &message.id, &mut value["namedFiles"]);
                 for file in value["namedFiles"].as_array_mut().into_iter().flatten() {
                     let path = file["path"].as_str().unwrap_or_default();
-                    file["remote"] = json!(readable.contains(path));
+                    file["remote"] = json!(named.readable.contains(path));
+                }
+                if !named.links.is_empty() {
+                    value["fileLinks"] = json!(named.links);
+                    for link in value["fileLinks"].as_array_mut().into_iter().flatten() {
+                        add_references(&key, &message.id, &mut link["files"]);
+                    }
                 }
             }
             if let Some(cited) = citations.get(&message.id) {
@@ -135,6 +209,9 @@ impl ServerActor {
             }
             if let Some(terminal) = terminals.get(&message.id) {
                 value["opensTerminal"] = json!(terminal);
+            }
+            if let Some(worktree) = worktrees.get(&message.id) {
+                value["showsWorktree"] = json!(worktree);
             }
             value
         };
@@ -194,7 +271,19 @@ impl ServerActor {
             shown["reportMessageId"] = json!(reports.get(&item.id));
             shown
         };
-        Ok(found.iter().map(show).collect())
+        let mut shown: Vec<Value> = found.iter().map(show).collect();
+        let mut checks = self.checks_of(found.iter()).await?;
+        let mut titles = self.shown_titles(found).await?;
+        for (value, item) in shown.iter_mut().zip(found) {
+            if let Some(title) = titles.remove(&item.id) {
+                value["title"] = json!(title);
+            }
+            if let Some((state, problem)) = checks.remove(&item.id) {
+                value["leadCheck"] = json!(state);
+                value["leadCheckProblem"] = json!(problem);
+            }
+        }
+        Ok(shown)
     }
 
     /// Everything the board shows, with the start of each report.
@@ -217,6 +306,7 @@ impl ServerActor {
         closed: Option<&WorkspaceTabRecord>,
     ) -> Value {
         json!({"id":item.id,"botId":item.bot_id,"chatId":item.chat_id,"title":item.title,
+            "workerBotId":item.worker_bot_id,
             "state":item.state,"projectId":item.project_id,"workspaceId":item.workspace_id,
             "workspaceInstanceId":item.workspace_instance_id,"createdAt":item.created_at,
             "workspaceName":item.workspace_name,"profileName":item.profile_name,
@@ -240,6 +330,16 @@ impl ServerActor {
     /// What the Agent does right now, as its own status says. An Agent without
     /// status has none.
     fn worker_activity(&self, item: &BotAssignment) -> Value {
+        // A Bot works in a chat, whose turns move its work along.
+        if item.is_of_a_bot() {
+            let state = match item.state {
+                BotAssignmentState::Running => AgentPresenceState::Working,
+                BotAssignmentState::NeedsInput => AgentPresenceState::Waiting,
+                BotAssignmentState::Reported => AgentPresenceState::Done,
+                _ => return Value::Null,
+            };
+            return json!({"state":state.as_str(),"since":item.updated_at});
+        }
         let seen = item
             .session_id
             .as_deref()

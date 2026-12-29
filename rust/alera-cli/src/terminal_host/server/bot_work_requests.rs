@@ -89,6 +89,9 @@ fn for_bot(item: &BotAssignment, full: bool) -> Value {
         "agent":item.profile_name,"projectId":item.project_id,"workspaceId":item.workspace_id,
         "workspaceName":item.workspace_name,"tabId":item.tab_id,"handle":item.session_id,
         "createdAt":item.created_at,"updatedAt":item.updated_at,"lastError":item.last_error});
+    if let Some(bot) = &item.worker_bot_id {
+        value["workerBotId"] = json!(bot);
+    }
     if full {
         value["task"] = json!(item.task);
         value["report"] = json!(item.report);
@@ -146,11 +149,15 @@ impl ServerActor {
         let reasons = self.runtime_store.open_reasons(&bot).await.map_err(stored)?;
         let ids: Vec<&str> = all.iter().take(MAX_LISTED).map(|item| &*item.id).collect();
         let links = self.links_of_work(&ids).await?;
+        let titles = self.shown_titles(&all).await?;
         let items: Vec<_> = all
             .iter()
             .take(MAX_LISTED)
             .map(|item| {
                 let mut value = for_bot(item, false);
+                if let Some(title) = titles.get(&item.id) {
+                    value["title"] = json!(title);
+                }
                 value["openReason"] = json!(reasons.get(&item.id));
                 value["progress"] = json!(progress.get(&item.id));
                 value["link"] = json!(links.get(&item.id));
@@ -174,6 +181,9 @@ impl ServerActor {
             .await
             .map_err(stored)?;
         let mut value = for_bot(&item, true);
+        if let Some(title) = self.shown_titles(std::slice::from_ref(&item)).await?.remove(id) {
+            value["title"] = json!(title);
+        }
         let reasons = self.runtime_store.open_reasons(&item.bot_id).await;
         value["openReason"] = json!(reasons.map_err(stored)?.get(id));
         let all = self
@@ -325,6 +335,11 @@ impl ServerActor {
         if !item.state.is_active() {
             return Err(HostError::state("This worker is not active any more."));
         }
+        if item.is_of_a_bot() {
+            self.stop_lead_work(&item).await?;
+            self.notice_bot_work(&item.bot_id);
+            return Ok(item.bot_id);
+        }
         if let Some(session) = item.session_id.as_deref() {
             let same = self.sessions.get(session).is_some_and(|live| {
                 live.running() && Some(live.instance_id()) == item.session_instance
@@ -376,6 +391,10 @@ impl ServerActor {
             }
         }
         for item in store.open_bot_assignments().await? {
+            // It has no Terminal. Its messages say how far it is.
+            if item.is_of_a_bot() {
+                continue;
+            }
             let live = item
                 .session_id
                 .as_deref()

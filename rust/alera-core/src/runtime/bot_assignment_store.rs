@@ -1,9 +1,10 @@
-//! Work that a Bot handed to an Agent. `advance_bot_assignment` is the only
+//! Work that a Bot handed to an Agent. `advance` is the only
 //! place that changes a state, so a state and the wake it causes always commit
 //! together and finished work can never be left without a notice.
 use super::{
     bot_assignment_models::*,
     bot_followed_store::FOLLOWED_AGENT,
+    bot_lead_work_store::WorkChain,
     bot_requirement_store::add_requirement,
     bot_wake_store::{enqueue, enqueue_interrupted, from_column, to_column, BotWakeCause},
     management_bot_store::bots_in,
@@ -128,6 +129,15 @@ pub(super) fn assignment(row: &SqliteRow) -> Result<BotAssignment> {
             .unwrap_or_default(),
         background_until: time("backgroundUntil")?,
         untold: row.try_get("untold")?,
+        worker_bot_id: row.try_get("workerBotId")?,
+        chain: WorkChain {
+            origin_bot_id: row.try_get("originBotId")?,
+            root_id: row.try_get("rootId")?,
+            parent_id: row.try_get("parentId")?,
+            depth: row.try_get("depth")?,
+            origin_host_id: row.try_get("originHostId")?,
+            host_id: row.try_get("hostId")?,
+        },
     })
 }
 
@@ -144,7 +154,7 @@ pub(super) async fn find(
         .transpose()
 }
 
-fn title(given: Option<&str>, task: &str) -> String {
+pub(super) fn title(given: Option<&str>, task: &str) -> String {
     let line = |text: &str| {
         text.lines()
             .map(str::trim)
@@ -225,7 +235,7 @@ async fn forget_failures(
     Ok(())
 }
 
-async fn refuse_dispatch(
+pub(super) async fn refuse_dispatch(
     connection: &mut SqliteConnection,
     bot: &str,
     workspace: &str,
@@ -251,6 +261,10 @@ async fn refuse_dispatch(
 
 /// Another worker would edit the same files just as well, whoever started it.
 async fn refuse_busy_worktree(connection: &mut SqliteConnection, workspace: &str) -> Result<()> {
+    // Work of a Bot may be about no worktree at all.
+    if workspace.is_empty() {
+        return Ok(());
+    }
     let busy: i64 = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
         "SELECT COUNT(*) FROM botAssignments WHERE workspaceId=? AND state IN {ACTIVE} AND profileId<>'{FOLLOWED_AGENT}'"
     )))
@@ -274,11 +288,11 @@ pub(super) async fn insert(
     }
     prune(connection, &new.bot_id, now).await?;
     let at = format_timestamp(now);
-    sqlx::query("INSERT INTO botAssignments(id,botId,chatId,title,task,projectId,workspaceId,workspaceInstanceId,workspaceName,profileId,profileName,agentType,state,createdAt,updatedAt) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,'preparing',?,?)")
+    sqlx::query("INSERT INTO botAssignments(id,botId,chatId,title,task,projectId,workspaceId,workspaceInstanceId,workspaceName,profileId,profileName,agentType,state,createdAt,updatedAt,originBotId,rootId) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,'preparing',?,?,?,?)")
         .bind(&new.id).bind(&new.bot_id).bind(&new.chat_id).bind(title).bind(&new.task)
         .bind(&new.project_id).bind(&new.workspace_id).bind(&new.workspace_instance_id)
         .bind(&new.workspace_name).bind(&new.profile_id).bind(&new.profile_name)
-        .bind(&new.agent_type).bind(&at).bind(&at)
+        .bind(&new.agent_type).bind(&at).bind(&at).bind(&new.bot_id).bind(&new.id)
         .execute(&mut *connection).await?;
     add_requirement(connection, &new.id, &new.task, None, now).await?;
     find(connection, &new.id)
@@ -336,6 +350,114 @@ pub(super) async fn forget_bots(
         }
     }
     Ok(())
+}
+
+/// The only place that changes a state. Runs in the transaction that stores
+/// what led to it.
+pub(super) async fn advance(
+    connection: &mut SqliteConnection,
+    id: &str,
+    event: BotAssignmentEvent,
+    now: DateTime<Utc>,
+) -> Result<(BotAssignment, bool)> {
+    let mut item = find(connection, id)
+        .await?
+        .context("Assignment not found")?;
+    let next = event.state();
+    if item.state == next {
+        return Ok((item, false));
+    }
+    let start = matches!(
+        event,
+        BotAssignmentEvent::Started { .. } | BotAssignmentEvent::Begun
+    );
+    if !item.state.may_become(next)
+        || (next == State::Running && start != (item.state == State::Preparing))
+    {
+        bail!(
+            "An assignment cannot go from {} to {}",
+            to_column(item.state)?,
+            to_column(next)?
+        );
+    }
+    match event {
+        BotAssignmentEvent::Started {
+            tab_id,
+            session_id,
+            session_instance,
+        } => {
+            item.tab_id = Some(tab_id);
+            item.session_id = Some(session_id);
+            item.session_instance = Some(session_instance);
+        }
+        BotAssignmentEvent::Reported { report } => {
+            let (text, truncated) = excerpt(report.as_deref().unwrap_or_default());
+            // What was held back may be shortened already.
+            let held = item.report_truncated && item.report.as_ref() == Some(&text);
+            let truncated = truncated || held;
+            item.report = Some(text).filter(|text| !text.is_empty());
+            item.report_truncated = truncated;
+            item.reported_at = Some(now);
+            item.turn_sequence += 1;
+        }
+        BotAssignmentEvent::Accepted { by, evidence } => {
+            let evidence = evidence.trim();
+            if evidence.is_empty() || evidence.chars().count() > MAX_EVIDENCE_CHARS {
+                bail!("Accepting needs a reason of up to {MAX_EVIDENCE_CHARS} characters");
+            }
+            item.accepted_by = Some(by);
+            item.accepted_evidence = Some(evidence.to_owned());
+            if item.bot_id != USER_ASSIGNMENTS {
+                forget_failures(connection, &item.bot_id, false, now).await?;
+            }
+        }
+        BotAssignmentEvent::Failed { error }
+        | BotAssignmentEvent::Lost { error }
+        | BotAssignmentEvent::Uncertain { error } => {
+            item.last_error = Some(short(&error));
+            if item.bot_id != USER_ASSIGNMENTS {
+                count_failure(connection, &item.bot_id).await?;
+            }
+        }
+        BotAssignmentEvent::NeedsInput
+        | BotAssignmentEvent::Begun
+        | BotAssignmentEvent::Resumed
+        | BotAssignmentEvent::Stopped => {}
+    }
+    let untold = item.untold;
+    // An answer it waits for in between does not end its work.
+    if !matches!(next, State::Running | State::NeedsInput) {
+        item.background_until = None;
+        item.untold = false;
+    }
+    item.waiting_since = (next == State::NeedsInput).then(|| item.waiting_since.unwrap_or(now));
+    let before = item.state;
+    item.state = next;
+    item.updated_at = now;
+    item.ended_at = next.has_ended().then_some(now);
+    sqlx::query("UPDATE botAssignments SET tabId=?,sessionId=?,sessionInstance=?,state=?,waitingSince=?,turnSequence=?,report=?,reportTruncated=?,reportedAt=?,acceptedBy=?,acceptedEvidence=?,lastError=?,updatedAt=?,endedAt=?,backgroundUntil=?,untold=? WHERE id=?")
+        .bind(&item.tab_id).bind(&item.session_id)
+        .bind(item.session_instance.map(|value| value as i64))
+        .bind(to_column(next)?).bind(item.waiting_since.map(format_timestamp))
+        .bind(item.turn_sequence).bind(&item.report).bind(item.report_truncated)
+        .bind(item.reported_at.map(format_timestamp))
+        .bind(item.accepted_by.map(to_column).transpose()?)
+        .bind(&item.accepted_evidence).bind(&item.last_error)
+        .bind(format_timestamp(now)).bind(item.ended_at.map(format_timestamp))
+        .bind(item.background_until.map(format_timestamp)).bind(item.untold).bind(id)
+        .execute(&mut *connection).await?;
+    if let Some(cause) = BotWakeCause::after(next).filter(|_| item.bot_id != USER_ASSIGNMENTS) {
+        enqueue(connection, &item, cause, now).await?;
+    }
+    if next == State::Stopped && untold && item.bot_id != USER_ASSIGNMENTS {
+        enqueue_interrupted(connection, &item, now).await?;
+    }
+    post_assignment_event(connection, &item, before, now).await?;
+    // Stored times keep milliseconds, so return what a later read shows.
+    let stored = find(connection, id)
+        .await?
+        .context("Assignment not found")?;
+    Ok((stored, true))
 }
 
 impl RuntimeStore {
@@ -401,97 +523,9 @@ impl RuntimeStore {
         now: DateTime<Utc>,
     ) -> Result<(BotAssignment, bool)> {
         let mut tx = self.pool().begin_with("BEGIN IMMEDIATE").await?;
-        let mut item = find(&mut tx, id).await?.context("Assignment not found")?;
-        let next = event.state();
-        if item.state == next {
-            return Ok((item, false));
-        }
-        let start = matches!(event, BotAssignmentEvent::Started { .. });
-        if !item.state.may_become(next)
-            || (next == State::Running && start != (item.state == State::Preparing))
-        {
-            bail!(
-                "An assignment cannot go from {} to {}",
-                to_column(item.state)?,
-                to_column(next)?
-            );
-        }
-        match event {
-            BotAssignmentEvent::Started {
-                tab_id,
-                session_id,
-                session_instance,
-            } => {
-                item.tab_id = Some(tab_id);
-                item.session_id = Some(session_id);
-                item.session_instance = Some(session_instance);
-            }
-            BotAssignmentEvent::Reported { report } => {
-                let (text, truncated) = excerpt(report.as_deref().unwrap_or_default());
-                // What was held back may be shortened already.
-                let held = item.report_truncated && item.report.as_ref() == Some(&text);
-                let truncated = truncated || held;
-                item.report = Some(text).filter(|text| !text.is_empty());
-                item.report_truncated = truncated;
-                item.reported_at = Some(now);
-                item.turn_sequence += 1;
-            }
-            BotAssignmentEvent::Accepted { by, evidence } => {
-                let evidence = evidence.trim();
-                if evidence.is_empty() || evidence.chars().count() > MAX_EVIDENCE_CHARS {
-                    bail!("Accepting needs a reason of up to {MAX_EVIDENCE_CHARS} characters");
-                }
-                item.accepted_by = Some(by);
-                item.accepted_evidence = Some(evidence.to_owned());
-                if item.bot_id != USER_ASSIGNMENTS {
-                    forget_failures(&mut tx, &item.bot_id, false, now).await?;
-                }
-            }
-            BotAssignmentEvent::Failed { error }
-            | BotAssignmentEvent::Lost { error }
-            | BotAssignmentEvent::Uncertain { error } => {
-                item.last_error = Some(short(&error));
-                if item.bot_id != USER_ASSIGNMENTS {
-                    count_failure(&mut tx, &item.bot_id).await?;
-                }
-            }
-            BotAssignmentEvent::NeedsInput
-            | BotAssignmentEvent::Resumed
-            | BotAssignmentEvent::Stopped => {}
-        }
-        let untold = item.untold;
-        // An answer it waits for in between does not end its work.
-        if !matches!(next, State::Running | State::NeedsInput) {
-            item.background_until = None;
-            item.untold = false;
-        }
-        item.waiting_since = (next == State::NeedsInput).then(|| item.waiting_since.unwrap_or(now));
-        let before = item.state;
-        item.state = next;
-        item.updated_at = now;
-        item.ended_at = next.has_ended().then_some(now);
-        sqlx::query("UPDATE botAssignments SET tabId=?,sessionId=?,sessionInstance=?,state=?,waitingSince=?,turnSequence=?,report=?,reportTruncated=?,reportedAt=?,acceptedBy=?,acceptedEvidence=?,lastError=?,updatedAt=?,endedAt=?,backgroundUntil=?,untold=? WHERE id=?")
-            .bind(&item.tab_id).bind(&item.session_id)
-            .bind(item.session_instance.map(|value| value as i64))
-            .bind(to_column(next)?).bind(item.waiting_since.map(format_timestamp))
-            .bind(item.turn_sequence).bind(&item.report).bind(item.report_truncated)
-            .bind(item.reported_at.map(format_timestamp))
-            .bind(item.accepted_by.map(to_column).transpose()?)
-            .bind(&item.accepted_evidence).bind(&item.last_error)
-            .bind(format_timestamp(now)).bind(item.ended_at.map(format_timestamp))
-            .bind(item.background_until.map(format_timestamp)).bind(item.untold).bind(id)
-            .execute(&mut *tx).await?;
-        if let Some(cause) = BotWakeCause::after(next).filter(|_| item.bot_id != USER_ASSIGNMENTS) {
-            enqueue(&mut tx, &item, cause, now).await?;
-        }
-        if next == State::Stopped && untold && item.bot_id != USER_ASSIGNMENTS {
-            enqueue_interrupted(&mut tx, &item, now).await?;
-        }
-        post_assignment_event(&mut tx, &item, before, now).await?;
-        // Stored times keep milliseconds, so return what a later read shows.
-        let stored = find(&mut tx, id).await?.context("Assignment not found")?;
+        let advanced = advance(&mut tx, id, event, now).await?;
         tx.commit().await?;
-        Ok((stored, true))
+        Ok(advanced)
     }
 
     /// Worktrees in which a new worker is refused.

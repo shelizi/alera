@@ -477,6 +477,12 @@ pub async fn run(command: DesktopSettingsCommand) -> i32 {
             ("tab.title.generate", json!({"workspaceId": workspace_id, "id": id,
                 "terminalSessionId": terminal_session_id, "expectedTitleGuard": expected_title_guard}))
         }
+        DesktopSettingsAction::TitleAutomatic { id } => {
+            if id.is_empty() || id.len() > 256 || id.chars().any(char::is_control) {
+                return print_error("Invalid Host Tab identity");
+            }
+            ("tab.useAutomaticTitle", json!({"id": id}))
+        }
         DesktopSettingsAction::TitleSet { workspace_id, id, expected_updated_at, expected_terminal_session_id, stdin } => {
             use std::io::Read;
             if !stdin || [&workspace_id, &id, &expected_terminal_session_id].iter().any(|value|
@@ -592,6 +598,8 @@ pub async fn run(command: DesktopSettingsCommand) -> i32 {
                     return print_error("Agent executable publication not confirmed");
                 }
                 json!({"published":true,"count":data["count"]})
+            } else if request == "tab.useAutomaticTitle" {
+                json!({"id": data["id"]})
             } else if request == "tab.pin.cas" {
                 match native_pin_projection(&data) {
                     Some(projection) => projection,

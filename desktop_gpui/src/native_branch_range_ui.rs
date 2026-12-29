@@ -6,7 +6,7 @@ use crate::native_compared_file_ui::{compared_all_files_row, compared_file_row, 
 use crate::native_git_graph_compare_ui::{CachedGraphPreview, CenterBranchPatch, InlineComparedFileFilter};
 use crate::native_git_compare_viewport::{CompareViewport, CompareViewportOwner};
 use crate::native_git_compare_find_ui::CompareFindUi;
-use alera_gpui_desktop::git_branch_compare::{compare_branch_range, compare_commit_files, compare_mcp_ref_range, range_comparison_root};
+use alera_gpui_desktop::git_branch_compare::{compare_branch_range, compare_commit_files, compare_commit_range, compare_mcp_ref_range, range_comparison_root};
 use alera_gpui_desktop::git_committed_preview_cache::CommittedPreviewCache;
 use alera_gpui_desktop::git_committed_preview_queue::{CommittedPreviewQueue, CommittedPreviewRequest};
 use alera_gpui_desktop::native_i18n::tr;
@@ -21,6 +21,8 @@ mod commit_tabs_ui;
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) enum ComparisonSource {
     Refs { base: String, head: String },
+    /// Two commits, with the names the reader knows them by.
+    Commits { base: String, head: String, names: (String, String) },
     /// One commit against its first parent, or one file of it.
     Commit { oid: String, subject: String, file: Option<PathBuf> },
 }
@@ -29,6 +31,7 @@ impl ComparisonSource {
     fn title(&self, locale: alera_gpui_desktop::native_i18n::UiLocale) -> String {
         match self {
             Self::Refs { base, head } => format!("{} … {}", display_label(base), display_label(head)),
+            Self::Commits { names: (base, head), .. } => format!("{} … {}", display_label(base), display_label(head)),
             Self::Commit { oid, file, .. } => {
                 let short = oid.get(..7).unwrap_or(oid);
                 match file.as_deref().and_then(Path::file_name) {
@@ -42,6 +45,16 @@ impl ComparisonSource {
     fn is_commit(&self) -> bool { matches!(self, Self::Commit { .. }) }
 
     fn is_file(&self) -> bool { matches!(self, Self::Commit { file: Some(_), .. }) }
+}
+
+#[cfg(all(feature = "workbench-graph-smoke", debug_assertions))]
+impl NativeBranchRangeTab {
+    /// The files that differ, or None while they are being read.
+    pub(super) fn smoke_files(&self) -> Result<Option<Vec<String>>, String> {
+        if let Some(error) = &self.error { return Err(error.clone()); }
+        let snapshot = self.snapshot.as_ref();
+        Ok(snapshot.map(|snapshot| snapshot.files.iter().map(|file| file.display_path()).collect()))
+    }
 }
 
 /// Exact path first; a workspace inside a repository names its files from its
@@ -126,6 +139,7 @@ impl NativeBranchRangeTab {
     pub(super) fn smoke_status(&self) -> String {
         let source = match &self.source {
             ComparisonSource::Refs { base, head } => format!("{base}..{head}"),
+            ComparisonSource::Commits { base, head, .. } => format!("{base}..{head}"),
             ComparisonSource::Commit { oid, file, .. } => format!("{oid} {file:?}"),
         };
         format!("{source} scope={:?} files={:?} selected={:?} loading={}/{} error={:?}/{:?}", self.scope,
@@ -456,6 +470,24 @@ impl Workbench {
         Some(instance)
     }
 
+    /// The comparison of two commits for a view of another worktree. A newer
+    /// one takes the place of `previous`.
+    pub(super) fn review_commits(
+        &mut self, previous: Option<u64>, base: String, head: String, names: (String, String), cx: &mut Context<Self>,
+    ) -> u64 {
+        let source = ComparisonSource::Commits { base, head, names };
+        if let Some(previous) = previous {
+            if self.git_branch_range_tabs.iter().any(|tab| tab.instance == previous && tab.source == source && tab.error.is_none()) {
+                return previous;
+            }
+            self.retire_branch_range_viewports(previous);
+            self.git_branch_range_tabs.retain(|tab| tab.instance != previous);
+        }
+        let instance = self.add_comparison_tab(source, None, cx);
+        self.load_comparison_tab(instance, None, cx);
+        instance
+    }
+
     /// Add a tab without reading Git.
     fn add_comparison_tab(&mut self, source: ComparisonSource, scope: Option<String>, cx: &mut Context<Self>) -> u64 {
         self.next_branch_range_id = self.next_branch_range_id.wrapping_add(1);
@@ -487,6 +519,7 @@ impl Workbench {
                 let mut one_file = true;
                 let snapshot = match &source {
                     ComparisonSource::Refs { base, head } => compare_branch_range(&root, base, head)?,
+                    ComparisonSource::Commits { base, head, .. } => compare_commit_range(&root, base, head)?,
                     ComparisonSource::Commit { oid, file, .. } => {
                         let mut snapshot = compare_commit_files(&root, oid)?;
                         if let Some(file) = file { one_file = keep_compared_file(&mut snapshot, file); }
@@ -844,7 +877,9 @@ impl Workbench {
         } else {
             selected.and_then(|index| snapshot.as_ref()?.files.get(index)).map(|file| file.display_path()).unwrap_or_default()
         };
-        let open_target = (!show_all && ready)
+        let read_only = self.read_only_view;
+        let review = matches!(tab.source, ComparisonSource::Commits { .. });
+        let open_target = (!show_all && ready && !read_only)
             .then(|| {
                 let root = tab.root.as_ref()?;
                 let relative = selected
@@ -918,7 +953,7 @@ impl Workbench {
                             let expected = snapshot.clone();
                             let owner = cx.entity().downgrade();
                             let row_filter=list_filter.clone();
-                            compared_file_row(ui_locale(cx), index, file, !show_all && selected == Some(index), true, move |action, _, cx| {
+                            compared_file_row(ui_locale(cx), index, file, !show_all && selected == Some(index), true, !read_only, move |action, _, cx| {
                                 let _ = owner.update(cx, |view,cx| {
                                     if view.workspace_generation != generation || !view.git_branch_range_tabs.iter().any(|tab| tab.instance == instance && tab.snapshot.as_ref().is_some_and(|other| Arc::ptr_eq(other,&expected))) || !row_filter.accepts(index,cx) { return; }
                                     match action {
@@ -931,16 +966,17 @@ impl Workbench {
                 })).track_scroll(&files_scroll).flex_1().min_h_0().w_full().into_any_element()
         } else { div().into_any_element() };
         div().id(("branch-range-tab", instance as usize)).flex_1().min_w_0().min_h_0().flex().flex_col().bg(rgb(BG))
-            .child(div().h(px(if compact { 30. } else { 36. })).px_3().flex_shrink_0().flex().items_center().gap_2().border_b_1().border_color(rgb(BORDER))
+            // A view of another worktree names what it compares itself.
+            .when(!review, |panel| panel.child(div().h(px(if compact { 30. } else { 36. })).px_3().flex_shrink_0().flex().items_center().gap_2().border_b_1().border_color(rgb(BORDER))
                 .child(icon(UiIcon::GitCompare, 15., TEXT))
                 .child(div().min_w_0().truncate().text_sm().child(title))
                 .child(div().flex_1().min_w_0().truncate().text_xs().text_color(rgb(MUTED)).children(subject))
-                .child(icon_button(("branch-range-tab-beside", instance as usize), UiIcon::PanelRight, tr(locale, "Open in Other Pane"), false)
+                .when(!read_only, |bar| bar.child(icon_button(("branch-range-tab-beside", instance as usize), UiIcon::PanelRight, tr(locale, "Open in Other Pane"), false)
                     .on_click(cx.listener(move |view, _, _, cx| {
                         view.move_non_editor_tab_beside(&WorkbenchTabIdentity::GitBranchCompare(instance), cx);
-                    })))
+                    }))))
                 .child(icon_button(("branch-range-tab-close", instance as usize), UiIcon::Close, tr(locale, "Close comparison"), false)
-                    .on_click(cx.listener(move |view, _, _, cx| view.close_mixed_tab(&WorkbenchTabIdentity::GitBranchCompare(instance), cx)))))
+                    .on_click(cx.listener(move |view, _, _, cx| view.close_mixed_tab(&WorkbenchTabIdentity::GitBranchCompare(instance), cx))))))
             .child(div().h(px(28.)).px_3().flex_shrink_0().flex().items_center().text_xs().text_color(rgb(MUTED)).truncate().child(tr_message(locale, &summary)))
             .when(loading, |panel| panel.child(div().p_3().text_sm().child(tr(locale, "Loading immutable comparison..."))))
             .when_some(error.clone(), |panel, error| panel.child(div().p_3().text_sm().child(tr_message(locale, &error))))

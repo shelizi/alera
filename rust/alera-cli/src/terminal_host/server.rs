@@ -152,6 +152,8 @@ mod host_service_agent_quota_partial;
 mod host_service_autostart_tests;
 mod host_service_requests;
 mod host_status;
+#[cfg(test)]
+mod host_status_tests;
 mod lifecycle;
 #[cfg(test)]
 mod managed_workspace_cleanup_tests;
@@ -216,8 +218,12 @@ mod room_notices;
 mod room_notices_tests;
 mod named_file_looks;
 mod room_mentioned_files;
+mod room_file_links;
+mod work_places;
+mod worktree_file_names;
 mod room_updates;
 mod room_page;
+mod room_outline;
 #[cfg(test)]
 mod room_page_tests;
 mod room_prompt;
@@ -245,6 +251,9 @@ mod room_agents;
 mod room_agents_tests;
 #[cfg(test)]
 mod resumed_bot_work_tests;
+mod room_review;
+#[cfg(test)]
+mod room_review_tests;
 mod room_terminals;
 #[cfg(test)]
 mod room_terminals_tests;
@@ -253,6 +262,7 @@ mod room_undo;
 mod room_undo_tests;
 mod room_worker_start;
 mod bot_followed_agents;
+mod bot_lead_work;
 #[cfg(test)]
 mod bot_followed_agents_tests;
 mod bot_work_requests;
@@ -266,7 +276,11 @@ mod bot_takeover_tests;
 mod bot_worker_dispatch;
 mod bot_worker_tracking;
 mod agent_waiting_prompts;
+mod work_titles;
 mod bot_unaccepted_work;
+mod lead_check;
+#[cfg(test)]
+mod lead_check_tests;
 mod bot_worker_background;
 #[cfg(test)]
 mod bot_worker_background_tests;
@@ -361,6 +375,7 @@ mod server_orchestration_tests;
 #[path = "server_runner.rs"]
 mod server_runner;
 mod server_shutdown;
+mod slow_work;
 #[cfg(test)]
 mod server_shutdown_tests;
 #[cfg(test)]
@@ -499,6 +514,7 @@ struct ServerActor {
     sessions: HashMap<String, Session>,
     ssh_bootstrap_jobs: HashMap<String, SshBootstrapJobState>,
     project_clone_jobs: HashMap<String, tokio::sync::oneshot::Sender<()>>,
+    session_names: crate::agent_status::SessionNames,
     agent_title_jobs: HashMap<String, agent_title_generation::AgentTitleJob>,
     agent_report_jobs: HashMap<String, agent_report_summary::AgentReportJob>,
     agent_report_queue: std::collections::VecDeque<agent_report_summary::ReportRequest>,
@@ -575,9 +591,16 @@ impl ServerActor {
                 );
             }
             ServerCommand::ClientLine { id, line } => self.handle_line(id, line).await,
-            ServerCommand::BotScheduleTick => self.handle_bot_schedule_tick().await,
-            ServerCommand::BotWakeTick => self.handle_bot_wake_tick(chrono::Utc::now()).await,
+            ServerCommand::BotScheduleTick => {
+                let _slow = slow_work::SlowWork::watch("botScheduleTick");
+                self.handle_bot_schedule_tick().await
+            }
+            ServerCommand::BotWakeTick => {
+                let _slow = slow_work::SlowWork::watch("botWakeTick");
+                self.handle_bot_wake_tick(chrono::Utc::now()).await
+            }
             ServerCommand::RoomTick => {
+                let _slow = slow_work::SlowWork::watch("roomTick");
                 self.handle_room_tick(chrono::Utc::now()).await;
                 self.keep_lead_online().await;
             }

@@ -4,7 +4,7 @@ use super::*;
 pub(super) type LegacyTerminalPreview = (
     String,
     TerminalTabContextTarget,
-    (u64, usize, (u16, u16)),
+    (u16, u16),
     Vec<(bool, Option<std::ops::Range<u16>>)>,
     Option<Vec<alera_gpui_desktop::vt_screen::StyledRow>>,
 );
@@ -43,7 +43,7 @@ impl Workbench {
             terminal_theme_fg,
             terminal_theme_selection,
         } = style;
-        if let Some((title, transcript_target, preview_stamp, preview_selected_rows, styled_rows)) = terminal_secondary_output {
+        if let Some((title, transcript_target, preview_dimensions, preview_selected_rows, styled_rows)) = terminal_secondary_output {
         let focus_target=transcript_target.clone();
         let copy_target=transcript_target.clone();
         let drop_target=transcript_target.clone();
@@ -190,7 +190,7 @@ impl Workbench {
                                 .line_height(px(terminal_font_size * terminal_line_height))
                                 .bg(rgb(if selected{terminal_theme_selection}else{terminal_theme_bg}))
                                 .on_mouse_down(gpui::MouseButton::Left,cx.listener(move|this,event:&gpui::MouseDownEvent,window,cx|{
-                                    if window.is_window_active()&&this.legacy_preview_frame_is_current(&down_target,preview_stamp){
+                                    if window.is_window_active()&&this.legacy_preview_frame_is_current(&down_target,preview_dimensions){
                                         if let Some(sample)=down_hit.pointer_sample(event.position,row_index,terminal_cell_width_px,terminal_row_height_px,columns,window.scale_factor()){
                                             this.terminal_pointer_down(PaneSlot::Secondary,sample,event.click_count,event.modifiers,cx);
                                             cx.stop_propagation();
@@ -199,7 +199,7 @@ impl Workbench {
                                 }))
                                 .on_mouse_move(cx.listener(move|this,event:&gpui::MouseMoveEvent,window,cx|{
                                     if window.is_window_active()&&event.pressed_button==Some(gpui::MouseButton::Left)
-                                        &&this.legacy_preview_frame_is_current(&move_target,preview_stamp){
+                                        &&this.legacy_preview_frame_is_current(&move_target,preview_dimensions){
                                         if let Some(sample)=move_hit.pointer_sample(event.position,row_index,terminal_cell_width_px,terminal_row_height_px,columns,window.scale_factor()){
                                             this.terminal_pointer_move(PaneSlot::Secondary,sample,Some(TerminalPointerButton::Left),event.modifiers,cx);
                                             cx.stop_propagation();
@@ -208,7 +208,7 @@ impl Workbench {
                                 }))
                                 .on_mouse_up(gpui::MouseButton::Left,cx.listener(move|this,event:&gpui::MouseUpEvent,window,cx|{
                                     if this.legacy_preview_target_is_current(&up_target){
-                                        if this.legacy_preview_frame_is_current(&up_target,preview_stamp){
+                                        if this.legacy_preview_frame_is_current(&up_target,preview_dimensions){
                                             let sample=up_hit.pointer_sample(event.position,row_index,terminal_cell_width_px,terminal_row_height_px,columns,window.scale_factor());
                                             this.terminal_pointer_up(PaneSlot::Secondary,sample,cx);
                                         }else{this.finish_legacy_preview_gesture(&up_target,cx);}
@@ -216,7 +216,7 @@ impl Workbench {
                                     }
                                 }))
                                 .on_scroll_wheel(cx.listener(move|this,event:&gpui::ScrollWheelEvent,window,cx|{
-                                    if this.legacy_preview_frame_is_current(&wheel_target,preview_stamp){
+                                    if this.legacy_preview_frame_is_current(&wheel_target,preview_dimensions){
                                         if let Some(sample)=wheel_hit.pointer_sample(event.position,row_index,terminal_cell_width_px,terminal_row_height_px,columns,window.scale_factor()){
                                             let lines=native_terminal_grid_ui::wheel_lines(event,terminal_row_height_px);
                                             if this.terminal_pointer_wheel(PaneSlot::Secondary,sample,lines,event.modifiers,cx){cx.stop_propagation();}

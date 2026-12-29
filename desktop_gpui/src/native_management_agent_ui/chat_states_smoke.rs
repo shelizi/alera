@@ -137,7 +137,7 @@ fn check_step(
             for text in ["Then update the notes", "And tag it"] {
                 local.chat.queue.push(Prompt {
                     text: text.into(),
-                    files: Vec::new(),
+                    ..Default::default()
                 });
             }
             local.chat.queue.paused = true;
@@ -218,6 +218,7 @@ fn check_step(
                     elapsed_ms: None,
                     attachments: Vec::new(),
                     action_id: Some("told".into()),
+                    project: None,
                 });
                 page.messages = std::sync::Arc::new(messages);
                 let untold = |id: &str| page.untold(&json!({"actionId":id,"turnId":"turn-1"}));

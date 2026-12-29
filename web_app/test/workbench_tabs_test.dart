@@ -1,5 +1,6 @@
 import 'package:alera_mobile/remote_client.dart';
 import 'package:alera_web/src/app/theme/alera_web_theme.dart';
+import 'package:alera_web/src/features/workbench/application/host_connection.dart';
 import 'package:alera_web/src/features/workbench/application/workbench_panes.dart';
 import 'package:alera_web/src/features/workbench/application/workbench_place_controller.dart';
 import 'package:alera_web/src/features/workbench/domain/pane_layout.dart';
@@ -123,6 +124,36 @@ void main() {
     ]);
     expect(_active(tester), ['three']);
     expect(tester.takeException(), isNull);
+  }, variant: _computer);
+
+  testWidgets('a name of the user can be given up', (tester) async {
+    final client = await _open(tester, tabs: const []);
+    client.tabs.addAll([
+      for (final (id, source) in [('mine', 'manual'), ('given', 'assigned')])
+        .new(
+          id: id,
+          workspaceId: tabsWorkspace,
+          kind: 'terminal',
+          title: id,
+          payload: {
+            'terminalSessionId': 'session-$id',
+            'manualTitle': true,
+            'agentTitleSource': source,
+          },
+          updatedAtRevision: '2026-01-01T00:00:00Z',
+        ),
+    ]);
+    _container(tester)
+        .invalidate(terminalTabsProvider(fixtureHost, tabsWorkspace));
+    await _settle(tester);
+    await tester.tap(find.text('given'), buttons: kSecondaryButton);
+    await _settle(tester);
+    expect(find.text('Change Title'), findsOneWidget);
+    expect(find.text('Use Automatic Title'), findsNothing);
+    await tester.tapAt(const Offset(900, 600));
+    await _settle(tester);
+    await _menu(tester, 'mine', 'Use Automatic Title');
+    expect(client.automatic, ['mine']);
   }, variant: _computer);
 
   testWidgets('closing the last tab of a pane closes the pane', (tester) async {

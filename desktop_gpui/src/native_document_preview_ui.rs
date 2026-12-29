@@ -159,7 +159,7 @@ impl Workbench {
         let route = self.model.native_preview_route(self.workspace_generation, PaneSlot::Primary)?;
         let tab = self.model.native_preview_for_route(self.workspace_generation, route)?;
         Some(Target {
-            root: self.model.root().to_path_buf(),
+            root: alera_gpui_desktop::dropped_files::document_root(self.model.root(), &tab.path),
             path: tab.path.clone(),
             route,
         })
@@ -197,7 +197,8 @@ impl Workbench {
     ) -> bool {
         // Association resolution is only a probe; COM activation always runs
         // in a separate worker process. Missing handler takes the old dialog.
-        if let Err(reason) = alera_native_preview::probe(self.model.root(), path) {
+        let root = alera_gpui_desktop::dropped_files::document_root(self.model.root(), path);
+        if let Err(reason) = alera_native_preview::probe(&root, path) {
             // Known document containers were rejected as text by design.
             // Show the real native-preview reason, not a text editor error.
             // Keep the old text-size message for genuinely oversized text.
@@ -230,7 +231,7 @@ impl Workbench {
         path: &Path,
         cx: &mut Context<Self>,
     ) -> bool {
-        if !self.model.open_native_document(path) {
+        if self.model.external_open_reason(path).is_none() || !self.model.open_native_document(path) {
             return false;
         }
         self.release_primary_center_overlays(PaneSlot::Primary);

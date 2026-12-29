@@ -1,14 +1,15 @@
 //! What an answer says about the messages it links to: whether they wait for
 //! the user, and what they are when the link itself does not tell.
 use crate::management_markdown::{Block, Inline, InlineStyle};
-use std::ops::Range;
+use crate::message_file_links::FileLink;
+use std::{ops::Range, sync::Arc};
 
 /// What a message waits for that another one refers to.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum CitationState {
     /// A question without an answer.
     Asks,
-    /// Finished work of the user that is not marked as done.
+    /// Finished work of the user that nobody checks yet.
     Reported,
     /// Finished work that its Bot checks. The user has nothing to do.
     Checking,
@@ -20,7 +21,7 @@ impl CitationState {
     pub fn label(self) -> &'static str {
         match self {
             Self::Asks => "Waiting for Your Answer",
-            Self::Reported => "Waiting for You to Mark as Done",
+            Self::Reported => "Not Checked Yet",
             Self::Checking => "Waiting for the Lead to Check",
             Self::Gone => "No Longer There",
         }
@@ -50,6 +51,7 @@ pub struct CitedLine {
     pub text: String,
     pub spans: Vec<(Range<usize>, CitedStyle)>,
     pub links: Vec<(Range<usize>, String)>,
+    pub files: Vec<(Range<usize>, Arc<FileLink>)>,
 }
 
 /// Tells every link what is known about its message.
@@ -136,6 +138,12 @@ fn take(
 ) {
     let to = out.text.len();
     out.text.push_str(&line.text[part.clone()]);
+    for (words, file) in &line.files {
+        if part.start <= words.start && words.end <= part.end {
+            let words = words.start - part.start + to..words.end - part.start + to;
+            out.files.push((words, file.clone()));
+        }
+    }
     for (span, inline) in &line.spans {
         let (start, end) = (span.start.max(part.start), span.end.min(part.end));
         if start < end {

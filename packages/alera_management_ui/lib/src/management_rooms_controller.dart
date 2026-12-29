@@ -8,6 +8,7 @@ import 'package:uuid/uuid.dart';
 import 'management_host_reason.dart';
 import 'management_available_agents.dart';
 import 'management_room_agents_controller.dart';
+import 'management_room_changes_card.dart';
 import 'management_suggestions.dart';
 
 /// What a lead starts with, in the language of the user.
@@ -26,6 +27,9 @@ typedef _KeptRoom = ({
   ManagementRoomPage page,
   bool hasMore,
 });
+
+/// A look for an Agent that the user asked for.
+enum ManagementLeadLook { checking, nothing }
 
 /// Follows the group chat. The Host announces every change, so nothing is
 /// polled.
@@ -119,6 +123,7 @@ class ManagementRoomsController extends ChangeNotifier {
   final _sent = <String>[];
   bool _leadOffered = false;
   Timer? _leadAgain;
+  ManagementLeadLook? _leadCheck;
 
   /// In the order in which they were sent.
   List<ManagementRoomOutgoing> _outgoing = [];
@@ -212,12 +217,16 @@ class ManagementRoomsController extends ChangeNotifier {
   }
 
   /// The Host chooses the Agent, so two apps never make two leads.
-  Future<void> _ensureLead(ManagementLeadDefaults defaults) async {
+  Future<void> _ensureLead(
+    ManagementLeadDefaults defaults, {
+    bool recheck = false,
+  }) async {
     ManagementRoomLead? made;
     try {
       made = await client.ensureRoomLead(
         name: defaults.name,
         instructions: defaults.instructions,
+        recheck: recheck && offers('recheckLead'),
       );
     } catch (_) {
       // Tried again below, like without an Agent.
@@ -227,11 +236,47 @@ class ManagementRoomsController extends ChangeNotifier {
       if (_error == _noAgent) _error = null;
       return _loadRooms();
     }
-    _error = _noAgent;
+    // The Host may still look for one, or say why it found none.
+    await _loadRooms();
+    if (_disposed) return;
+    if (_state?.leadMissing?.looking != true) _error = _noAgent;
+    _leadAgain?.cancel();
     _leadAgain = Timer(const Duration(seconds: 30), () {
       _leadOffered = false;
       _notify();
     });
+    _notify();
+  }
+
+  /// What came of the last check by hand. Null before it, and again once
+  /// something else is wrong.
+  ManagementLeadLook? get leadCheck => error == _noAgent ? _leadCheck : null;
+
+  /// Whether nobody leads because no Agent can be used.
+  bool get lacksAgent => error == _noAgent;
+
+  /// The user installed or repaired an Agent and does not want to wait for the
+  /// next look.
+  Future<void> checkLeadAgain(ManagementLeadDefaults defaults) async {
+    if (_leadCheck == .checking || lead != null) return;
+    _leadCheck = .checking;
+    _leadAgain?.cancel();
+    _notify();
+    if (offers('ensureLead')) {
+      // The shell of the user may still be asked where programs are.
+      for (var look = 0; look < 10; look++) {
+        if (look > 0) await Future<void>.delayed(const Duration(seconds: 2));
+        if (_disposed) return;
+        await _ensureLead(defaults, recheck: look == 0);
+        if (_disposed) return;
+        if (lead != null || _state?.leadMissing?.looking != true) break;
+      }
+    } else {
+      _leadOffered = false;
+      await offerLead(defaults);
+      if (_disposed) return;
+    }
+    _leadCheck = .nothing;
     _notify();
   }
 
@@ -374,7 +419,20 @@ class ManagementRoomsController extends ChangeNotifier {
   }
 
   bool get loaded => _loaded;
-  String? get error => _error;
+
+  /// Another app, or this one at its start, may have set up a lead since.
+  String? get error => _error == _noAgent && lead != null ? null : _error;
+
+  /// What keeps the programs that lead first from being used.
+  List<ManagementJson> get leadProblems => error != _noAgent
+      ? const []
+      : [
+          for (final problem in _state?.leadMissing?.problems ?? const [])
+            // Claude Code is the usual lead. Another matters when it is there.
+            if (problem['provider'] == 'claude' ||
+                problem['problem'] != 'missing')
+              problem,
+        ];
   ManagementAssignment? worker(String? id) => _workers[id];
   bool isReachable(String? id) => _reachable.contains(id);
   List<ManagementBot> get bots => _bots;
@@ -987,6 +1045,7 @@ class ManagementRoomsController extends ChangeNotifier {
     String text, {
     required String project,
     ManagementRoomTarget? target,
+    List<ManagementRoomTarget> alsoTo = const [],
     String? replyTo,
     String? startIn,
     ManagementWorkerChoice choice = (model: null, effort: null),
@@ -1009,6 +1068,7 @@ class ManagementRoomsController extends ChangeNotifier {
           join?.workspaceId ??
           (worker == null && project == _project ? _worktree : null),
       target: target,
+      alsoTo: alsoTo,
       replyTo: replyTo,
       quote: answered == null
           ? null
@@ -1086,6 +1146,7 @@ class ManagementRoomsController extends ChangeNotifier {
               workspaceId: outgoing.workspaceId,
               text: outgoing.text,
               target: outgoing.target,
+              alsoTo: outgoing.alsoTo,
               replyTo: outgoing.replyTo,
               attachments: outgoing.attachments,
               undo: undoes ?? false,
@@ -1169,19 +1230,34 @@ class ManagementRoomsController extends ChangeNotifier {
 
   /// Why it could not be marked as done. It belongs to the card, because the
   /// line above the composer may be far from it.
-  String? notAccepted(String worker) => _notAccepted[worker];
+  String? notAccepted(String worker) =>
+      _notAccepted[worker] ?? this.worker(worker)?.leadCheckProblem;
 
-  Future<bool> accept(ManagementAssignment item) async {
+  /// Whether the user can end this report, or ask the lead to check it. A
+  /// phone cannot end work at an older Host.
+  bool canFinish(ManagementAssignment item, {required bool decides}) =>
+      item.waitsForUser &&
+      (item.leadCheck != null || decides || offers('accept'));
+
+  /// What the button of a report does. With a lead nothing is accepted by it:
+  /// the lead is asked to check the result.
+  Future<bool> finish(ManagementAssignment item) async {
     if (!_accepting.add(item.id)) return false;
     _notAccepted.remove(item.id);
     _notify();
     try {
-      await client.acceptRoomWork(item.id, managementMarkedDone);
+      if (item.leadCheck != null) {
+        await client.askLeadToCheck(item.id);
+      } else {
+        await client.acceptRoomWork(item.id, managementMarkedDone);
+      }
       return true;
     } catch (error) {
       _notAccepted[item.id] =
           managementHostReason(error) ??
-          'The work could not be marked as done. Its state may have changed.';
+          (item.leadCheck == null
+              ? 'The work could not be marked as done. Its state may have changed.'
+              : 'The lead could not be asked. Try again.');
       return false;
     } finally {
       // What the card showed may have been old, also when it worked.
@@ -1225,7 +1301,9 @@ class ManagementRoomsController extends ChangeNotifier {
         };
   Future<bool> stop(ManagementAssignment item) => _act(
     () => client.stopRoomWork(item.id),
-    'The worker could not be stopped. Open its Terminal to check it.',
+    item.workerBotId == null
+        ? 'The worker could not be stopped. Open its Terminal to check it.'
+        : 'The answer could not be stopped. Try again.',
   );
 
   /// Answers on their way, and those the Host took but has not caught up with.
@@ -1353,12 +1431,7 @@ class ManagementRoomsController extends ChangeNotifier {
     ManagementFileChange file,
   ) async {
     final diff = await client.roomChangeDiff(message, file.path);
-    // The lines before the first part name the file, which its card does too.
-    final start = RegExp('^@@', multiLine: true).firstMatch(diff.patch)?.start;
-    return ManagementToolDetail(
-      truncated: diff.truncated,
-      diffs: [(file: file, patch: diff.patch.substring(start ?? 0))],
-    );
+    return managementChangeDetail(file, diff.patch, diff.truncated);
   }
 
   /// Ends what the Agent of a Bot is doing for the group chat.

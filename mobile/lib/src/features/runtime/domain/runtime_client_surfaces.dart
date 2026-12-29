@@ -265,6 +265,14 @@ abstract interface class MobileAgentTitleClient {
   Future<void> generateAgentTitle(WorkspaceTabSummary tab);
 }
 
+const String automaticTabTitleCapability = 'automaticTabTitleV1';
+
+/// Lets the user give up a name they gave to a tab.
+abstract interface class MobileAutomaticTabTitleClient {
+  bool get supportsAutomaticTabTitle;
+  Future<void> useAutomaticTabTitle(WorkspaceTabSummary tab);
+}
+
 const String agentProfilePromptLaunchCapability = 'agentProfilePromptLaunchV1';
 const String agentProfileLaunchIdempotencyCapability =
     'agentProfileLaunchIdempotencyV1';
@@ -849,8 +857,10 @@ abstract interface class MobileWorkspaceContentCursorClient {
   );
 }
 
-const mobileWorkspaceFilenameCursorCapability = 'mobileWorkspaceFilenameCursorV1';
-const mobileWorkspaceFilenameRefreshCapability = 'mobileWorkspaceFilenameRefreshV1';
+const mobileWorkspaceFilenameCursorCapability =
+    'mobileWorkspaceFilenameCursorV1';
+const mobileWorkspaceFilenameRefreshCapability =
+    'mobileWorkspaceFilenameRefreshV1';
 const mobileWorkspaceWatchCapability = 'mobileWorkspaceWatchV1';
 
 abstract interface class MobileWorkspaceFilenameCursorClient {
@@ -934,6 +944,7 @@ abstract interface class MobileWorkspaceClient {
     String? name,
     String? parentWorkspaceId,
   });
+
   /// The runtime keeps the branch and refuses a worktree with uncommitted
   /// files, whatever [deleteBranch] says. A runtime from before that rule only
   /// does so for [deleteBranch] false and a given [expectedCleanPath].

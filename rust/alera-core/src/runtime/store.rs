@@ -8,6 +8,7 @@ use sqlx::sqlite::{SqliteConnectOptions, SqliteJournalMode, SqlitePoolOptions, S
 use sqlx::{Row, Sqlite, SqlitePool, Transaction};
 use uuid::Uuid;
 
+use super::bot_closing_store::{keep_tabs_of_work, LeavingTabs};
 use super::runtime_schema::RUNTIME_SCHEMA;
 #[path = "store_tab_transfer.rs"]
 mod tab_transfer;
@@ -210,6 +211,7 @@ impl RuntimeStore {
             sqlx::query(*statement).execute(&self.pool).await?;
         }
         self.migrate_background_work().await?;
+        self.migrate_bot_work().await?;
         sqlx::query(super::unaccepted_work_store::OPEN_REASON_TABLE)
             .execute(&self.pool)
             .await?;
@@ -222,6 +224,7 @@ impl RuntimeStore {
             .iter()
             .chain(super::bot_closing_store::BOT_CLOSING_SCHEMA)
             .chain(super::room_change_store::ROOM_CHANGE_TABLES)
+            .chain(super::work_title_store::WORK_TITLE_TABLES)
         {
             sqlx::query(*statement).execute(&self.pool).await?;
         }
@@ -1728,6 +1731,7 @@ impl RuntimeStore {
     pub async fn remove_workspace_tabs_for_workspace(&self, workspace_id: &str) -> Result<()> {
         let mut tx = self.begin_write().await?;
         Self::ensure_workspace_tabs_can_be_deleted(&mut tx, workspace_id).await?;
+        keep_tabs_of_work(&mut tx, LeavingTabs::OfWorkspace(workspace_id)).await?;
         sqlx::query("DELETE FROM workspaceTabs WHERE workspaceId = ?")
             .bind(workspace_id)
             .execute(&mut *tx)
@@ -1739,6 +1743,7 @@ impl RuntimeStore {
     pub async fn sleep_workspace(&self, workspace_id: &str) -> Result<()> {
         let mut tx = self.begin_write().await?;
         Self::ensure_workspace_tabs_can_be_deleted(&mut tx, workspace_id).await?;
+        keep_tabs_of_work(&mut tx, LeavingTabs::OfWorkspace(workspace_id)).await?;
         sqlx::query("DELETE FROM workspaceTabs WHERE workspaceId = ?")
             .bind(workspace_id)
             .execute(&mut *tx)
@@ -1778,6 +1783,7 @@ impl RuntimeStore {
             return Ok(false);
         }
         Self::ensure_workspace_tabs_can_be_deleted(&mut tx, workspace_id).await?;
+        keep_tabs_of_work(&mut tx, LeavingTabs::OfWorkspace(workspace_id)).await?;
         sqlx::query("DELETE FROM workspaceTabs WHERE workspaceId = ?")
             .bind(workspace_id).execute(&mut *tx).await?;
         sqlx::query("DELETE FROM workbenchLayouts WHERE workspaceId = ?")
@@ -2297,7 +2303,7 @@ fn project_from_row(row: sqlx::sqlite::SqliteRow) -> Result<Project> {
     })
 }
 
-fn tab_from_row(row: sqlx::sqlite::SqliteRow) -> Result<WorkspaceTabRecord> {
+pub(super) fn tab_from_row(row: sqlx::sqlite::SqliteRow) -> Result<WorkspaceTabRecord> {
     let payload_json: String = row.try_get("payloadJson")?;
     Ok(WorkspaceTabRecord {
         id: row.try_get("id")?,

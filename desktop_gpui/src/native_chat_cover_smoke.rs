@@ -160,7 +160,7 @@ fn outside(root: &Path, name: &str) -> Result<ChatFileLink, String> {
     } else if name != "gone.txt" {
         std::fs::write(&path, "fn main() {\n    println!(\"hello\");\n}\n").map_err(text)?;
     }
-    Ok(ChatFileLink { name: name.into(), path: Some(path), picture: None })
+    Ok(ChatFileLink { name: name.into(), path: Some(path), picture: None, spot: None })
 }
 
 /// Files of messages in tabs beside the chat, and the way back.
@@ -194,7 +194,7 @@ fn files(
             9 => {
                 capture(window, "chat-file-text");
                 let path = root.join("chat-cover/one.rs");
-                let link = ChatFileLink { name: "one.rs".into(), path: Some(path), picture: None };
+                let link = ChatFileLink { name: "one.rs".into(), path: Some(path), picture: None, spot: None };
                 view.open_chat_file(link, cx);
             }
             10 => {
@@ -234,6 +234,6 @@ pub(crate) fn note_place(tab: impl IntoElement) -> gpui::Div {
     div().relative().child(tab).child(note.absolute().size_full().top_0().left_0())
 }
 
-fn chat_tab_at() -> Result<gpui::Point<gpui::Pixels>, String> {
+pub(crate) fn chat_tab_at() -> Result<gpui::Point<gpui::Pixels>, String> {
     PLACE.take().map(|place| place.center()).ok_or_else(|| "the chat tab was not drawn".into())
 }

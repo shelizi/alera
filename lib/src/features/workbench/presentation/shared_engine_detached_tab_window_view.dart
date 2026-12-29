@@ -413,7 +413,7 @@ final class _DetachedTabIcon extends StatelessWidget {
       WorkspaceTabKind.editor ||
       WorkspaceTabKind.markdownViewer ||
       WorkspaceTabKind.pdf => AleraFileIcon(
-        pathOrName: tab.filePath ?? tab.title,
+        pathOrName: tab.filePath ?? tab.externalFilePath ?? tab.title,
         kind: .file,
         size: 12,
         fallbackColor: color,

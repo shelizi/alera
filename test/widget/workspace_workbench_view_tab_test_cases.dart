@@ -298,6 +298,49 @@ void _registerWorkspaceWorkbenchViewTabTests() {
     }
   }
 
+  testWidgets('a name of the user can be given up', (tester) async {
+    for (final (source, available) in [
+      ('manual', true),
+      ('manual', false),
+      ('assigned', true),
+    ]) {
+      final tab = _tab('title-tab', title: 'Mine').copyWith(
+        payload: <String, Object?>{
+          'manualTitle': true,
+          'agentTitleSource': source,
+        },
+      );
+      await _pumpWorkbenchView(
+        tester,
+        tabs: [tab],
+        terminalRuntime: terminalRuntime,
+        layout: .single(
+          workspaceId: _workspaceId,
+          groupId: 'group-a',
+          tabIds: [tab.id],
+        ),
+        createdTabs: createdTabs,
+        selectedTabs: selectedTabs,
+        closedTabs: closedTabs,
+        closedTabGroups: closedTabGroups,
+        renamedTabs: renamedTabs,
+        movedTabs: movedTabs,
+        splitGroups: splitGroups,
+        mergedGroups: mergedGroups,
+        updatedRatios: updatedRatios,
+        automaticTitlesAvailable: available,
+      );
+      await tester.pumpAndSettle();
+      await _openTabContextMenu(tester, 'Mine');
+      expect(
+        find.text('Use Automatic Title'),
+        source == 'manual' && available ? findsOneWidget : findsNothing,
+        reason: '$source $available',
+      );
+      await tester.pumpWidget(const SizedBox.shrink());
+    }
+  });
+
   testWidgets('editor tab context menu exposes reload document', (
     tester,
   ) async {

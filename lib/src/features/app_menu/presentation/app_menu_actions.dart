@@ -4,6 +4,7 @@ import 'package:alera/src/app/providers.dart';
 import 'package:alera/src/design_system/feedback/alera_toast.dart';
 import 'package:alera/src/features/app_menu/presentation/app_menu_about_dialog.dart';
 import 'package:alera/src/features/app_window/application/app_window_providers.dart';
+import 'package:alera/src/features/updater/application/update_notice_controller.dart';
 import 'package:alera/src/features/updater/domain/alera_update.dart';
 import 'package:alera/src/features/workbench/presentation/workbench_dialog_launchers.dart';
 import 'package:flutter/material.dart';
@@ -25,6 +26,10 @@ Future<void> checkForUpdatesFromAppMenu(
   final controller = ref.read(aleraUpdateControllerProvider.notifier);
   await controller.checkForUpdates();
   if (!context.mounted) {
+    return;
+  }
+  // The notice says the same and can also install the update.
+  if (ref.read(aleraUpdateNoticeControllerProvider.notifier).reveal()) {
     return;
   }
   final state = ref.read(aleraUpdateControllerProvider);

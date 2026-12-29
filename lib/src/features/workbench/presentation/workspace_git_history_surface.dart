@@ -24,6 +24,7 @@ import 'package:alera/src/features/workbench/presentation/workspace_git_history_
 import 'package:alera/src/features/workbench/presentation/git_history_relative_time.dart';
 import 'package:alera/src/features/workbench/presentation/workspace_git_branch_compare_dialog.dart';
 import 'package:alera/src/features/workbench/presentation/workspace_git_history_graph.dart';
+import 'package:alera/src/features/workbench/presentation/workspace_git_review_scope.dart';
 import 'package:alera/src/shared/infra/git/git_commit_ops_models.dart';
 import 'package:alera/src/shared/infra/git/git_diff_models.dart';
 import 'package:alera/src/shared/infra/git/git_exception.dart';
@@ -473,7 +474,9 @@ class _WorkspaceGitHistorySurfaceState
                             _compareAnchorId == viewModel.historyItem.id,
                         onTap: () =>
                             unawaited(_handleCommitTap(viewModel.historyItem)),
-                        onOpenActions: boundary
+                        onOpenActions: boundary && _reviewing
+                            ? null
+                            : boundary
                             ? (position) =>
                                   unawaited(_openBoundaryMenu(position))
                             : (position) => unawaited(
@@ -482,7 +485,7 @@ class _WorkspaceGitHistorySurfaceState
                                   position,
                                 ),
                               ),
-                        onOpenRefActions: boundary
+                        onOpenRefActions: boundary || _reviewing
                             ? null
                             : (itemRef, position) =>
                                   unawaited(_openRefMenu(itemRef, position)),
@@ -497,6 +500,8 @@ class _WorkspaceGitHistorySurfaceState
       },
     );
   }
+
+  bool get _reviewing => WorkspaceGitReviewScope.maybeOf(context) != null;
 
   static bool _isBoundary(GitHistoryItemViewModel viewModel) {
     return viewModel.kind == GitHistoryItemViewModelKind.incomingChanges ||

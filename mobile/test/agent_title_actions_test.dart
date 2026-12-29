@@ -16,6 +16,7 @@ void main() {
       'unsupported',
       'generate',
       'regenerate',
+      'assigned',
       'busy',
       'error',
     ]) {
@@ -32,6 +33,10 @@ void main() {
               payload: {
                 'terminalSessionId': 'session-tab',
                 if (mode == 'regenerate') 'agentTitleSource': 'generated',
+                if (mode == 'assigned') ...{
+                  'agentTitleSource': 'assigned',
+                  'manualTitle': true,
+                },
                 if (mode == 'busy') 'agentTitleStatus': 'generating',
               },
             ),
@@ -63,13 +68,14 @@ void main() {
         await tester.pumpAndSettle();
         final label = mode == 'busy'
             ? 'Generating title...'
-            : mode == 'regenerate'
+            : mode == 'regenerate' || mode == 'assigned'
             ? 'Regenerate Title'
             : 'Generate Title';
         expect(
           find.text(label),
           mode == 'unsupported' ? findsNothing : findsOneWidget,
         );
+        expect(find.text('Use Automatic Title'), findsNothing);
         if (kind == 'terminal' && mode != 'unsupported') {
           expect(
             tester.getTopLeft(find.text('Rename Tab')).dy,
@@ -104,10 +110,59 @@ void main() {
       });
     }
   }
+
+  testWidgets('a name of the user can be given up', (tester) async {
+    final client = _TitleClient()
+      ..supportsAgentTitles = false
+      ..tabs = [
+        const WorkspaceTabSummary(
+          id: 'tab',
+          workspaceId: 'workspace-1',
+          kind: 'terminal',
+          title: 'Mine',
+          payload: {
+            'terminalSessionId': 'session-tab',
+            'manualTitle': true,
+            'agentTitleSource': 'manual',
+          },
+        ),
+      ];
+    addTearDown(client.dispose);
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          terminalClientProvider('host').overrideWith((ref) async => client),
+          workspaceClientProvider('host').overrideWith((ref) async => client),
+        ],
+        child: const MaterialApp(
+          home: WorkspaceTabsScreen(
+            hostId: 'host',
+            workspace: WorkspaceSummary(
+              id: 'workspace-1',
+              projectId: 'project',
+              name: 'Workspace',
+              path: '/repo',
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.longPress(find.text('Mine'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Use Automatic Title'));
+    await tester.pumpAndSettle();
+    expect(client.calls, contains('useAutomaticTitle:tab'));
+  });
 }
 
 class _TitleClient extends FakeTerminalClient
-    implements MobileAgentTitleClient {
+    implements MobileAgentTitleClient, MobileAutomaticTabTitleClient {
+  @override
+  bool get supportsAutomaticTabTitle => true;
+  @override
+  Future<void> useAutomaticTabTitle(WorkspaceTabSummary tab) async =>
+      calls.add('useAutomaticTitle:${tab.id}');
   @override
   bool supportsAgentTitles = true;
   bool failGeneration = false;

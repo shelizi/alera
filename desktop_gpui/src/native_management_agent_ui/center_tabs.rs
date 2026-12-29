@@ -1,8 +1,11 @@
 //! Bot chats as pages of the main work area. Each tab has its own panel, so
 //! switching or closing one never disturbs a draft or a message being sent.
-use super::{prompt_queue::Prompt, *};
+use super::{chat_project::ChatProject, open_place::OpenPlace, prompt_queue::Prompt, *};
 use crate::{native_chat_file_ui::ChatFileLink, native_project_sidebar_ui::SidebarPathDrag};
-use alera_gpui_desktop::management_bot_tabs::{dropped_path_text, ChatTab, ROOM_TAB};
+use alera_gpui_desktop::{
+    management_bot_tabs::{dropped_path_text, ChatTab, ROOM_TAB},
+    worktree_review::{ReviewTarget, ReviewView},
+};
 use std::collections::HashSet;
 
 /// What the dock and the Bots section ask the main work area to do.
@@ -24,8 +27,15 @@ pub(super) enum BotChatEvent {
         tab: String,
     },
     OpenFile(ChatFileLink),
+    /// A look at a worktree, without going there.
+    Review {
+        target: ReviewTarget,
+        view: ReviewView,
+    },
     /// A message of the group chat, by its ID.
     OpenMessage(String),
+    /// A command that the user wants to see run.
+    RunCommand(String),
 }
 impl gpui::EventEmitter<BotChatEvent> for NativeManagementPanel {}
 
@@ -36,7 +46,7 @@ pub(crate) struct CenterBotTabs {
     /// The chat that was drawn last.
     shown: Option<String>,
     /// Closed chats keep their panel, and with it their draft.
-    panels: HashMap<String, Entity<NativeManagementPanel>>,
+    pub(super) panels: HashMap<String, Entity<NativeManagementPanel>>,
     /// The panel whose form is shown in a dialog.
     pub(super) dialog: Option<Entity<NativeManagementPanel>>,
 }
@@ -184,6 +194,8 @@ impl Workbench {
             }
             BotChatEvent::OpenWorker { workspace, tab } => self.open_worker(workspace, tab, cx),
             BotChatEvent::OpenFile(link) => self.open_chat_file(link.clone(), cx),
+            BotChatEvent::RunCommand(command) => self.run_chat_command(command, cx),
+            BotChatEvent::Review { target, view } => self.open_chat_review(target.clone(), *view, cx),
             BotChatEvent::OpenMessage(id) => {
                 self.open_bot_chat(ROOM_TAB, true, cx);
                 if let Some(hub) = self.bot_tabs.panels.get(ROOM_TAB) {
@@ -263,7 +275,7 @@ impl Workbench {
         };
         if self.bot_tabs.owner != Some(dock.entity_id()) {
             // Another Host never sees the chats or drafts of the previous one.
-            self.chat_files.tabs.clear();
+            self.chat_files.clear();
             self.bot_tabs = CenterBotTabs {
                 state: ChatTab::default(),
                 owner: Some(dock.entity_id()),
@@ -307,6 +319,14 @@ impl Workbench {
                 self.bot_tabs.panels.insert(chat.clone(), page);
             }
         }
+        let projects = self.runtime_catalog.iter().flat_map(|catalog| &catalog.projects);
+        let projects = projects.map(|project| ChatProject {
+            id: project.id.clone(),
+            name: project.name.clone(),
+        });
+        let projects = projects.collect::<Vec<_>>();
+        let place = self.runtime_catalog.as_ref();
+        let place = place.and_then(|catalog| OpenPlace::find(catalog, self.model.root()));
         let panels = &self.bot_tabs.panels;
         // What is still on its way finishes where it was written.
         let sends = |chat: &String, cx: &gpui::App| {
@@ -357,6 +377,8 @@ impl Workbench {
                     cx.notify();
                 }
                 page.set_page_open(open, cx);
+                page.set_projects(&projects, cx);
+                page.set_open_place(place.clone(), cx);
                 page.drag_generation = generation;
                 page.files.source = worktree;
                 page.page_bot = bot;
@@ -376,6 +398,7 @@ impl Workbench {
         }
         dock.update(cx, |dock, cx| {
             dock.drag_generation = generation;
+            dock.set_projects(&projects, cx);
             dock.center_chat = shown;
             dock.set_elsewhere(elsewhere, cx);
         });
@@ -471,8 +494,7 @@ impl Workbench {
     pub(crate) fn workspace_cover(&self) -> Option<gpui::AnyElement> {
         let cover = div().id("native-bot-center-page").flex_1().min_w_0().min_h_0();
         if let Some(shown) = self.shown_chat_file() {
-            let file = self.chat_files.tabs.iter().find(|(id, _)| *id == shown)?;
-            return Some(cover.child(file.1.clone()).into_any_element());
+            return Some(cover.child(self.chat_files.view(shown)?).into_any_element());
         }
         let page = self.bot_page().filter(|_| self.bot_chat_visible())?;
         Some(cover.child(page).into_any_element())

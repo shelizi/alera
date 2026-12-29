@@ -138,6 +138,12 @@ class Rooms {
       }
       return leadOptions(provider);
     };
+    host.answers['askLeadToCheck'] = (request) {
+      leadAsked.add(request);
+      leadCheck = 'asked';
+      changes.add(null);
+      return const <String, Object?>{'asked': true};
+    };
     host.answers['acceptAssignment'] = (request) {
       state = 'accepted';
       acceptedBy = 'user';
@@ -153,6 +159,7 @@ class Rooms {
   final posted = <ManagementJson>[];
   final started = <ManagementJson>[];
   final interrupted = <ManagementJson>[];
+  final leadAsked = <ManagementJson>[];
 
   List<ManagementJson> get work => [
     {
@@ -169,6 +176,8 @@ class Rooms {
       'tabId': 'tab',
       'canBeTold': true,
       'continues': ?continues,
+      'leadCheck': ?leadCheck,
+      'leadCheckProblem': ?leadCheckProblem,
     },
   ];
 
@@ -176,6 +185,10 @@ class Rooms {
   String owner = 'user';
   String? acceptedBy;
   String? evidence;
+
+  /// How far the check of the lead is. An older Host says nothing.
+  String? leadCheck;
+  String? leadCheckProblem;
 
   /// The accepted work that went on.
   String? continues;
@@ -259,16 +272,18 @@ class Rooms {
     List<String> providers = const [],
     Set<String> elsewhere = const {},
     Future<bool> Function(ManagementAssignment worker)? openWorker,
+    ManagementReviewOpener? openReview,
     Future<List<ManagementAttachment>> Function()? pickFiles,
     Future<List<ManagementAttachment>> Function()? pastedFiles,
     Future<bool> Function()? hasPastedFiles,
     double? width,
-    double height = 560,
+    double? height,
   }) => MaterialApp(
     home: Scaffold(
       body: SizedBox(
         width: width ?? (expanded ? 760 : 400),
-        height: height,
+        // Without a lead, the line about it takes some of the height.
+        height: height ?? (phone ? 580 : 560),
         child: ManagementAgentPanel(
           client: host.client,
           memory: host.memory,
@@ -287,6 +302,7 @@ class Rooms {
           platform: ManagementChatPlatform(
             roomChanges: changes.stream,
             openWorker: openWorker,
+            openReview: openReview,
             pickFiles: pickFiles,
             pastedFiles: pastedFiles,
             hasPastedFiles: hasPastedFiles,
@@ -320,6 +336,19 @@ Future<void> show(WidgetTester tester, String project) async {
 }
 
 void main() {
+  testWidgets('a report keeps the name its work had', (tester) async {
+    final rooms = Rooms()
+      ..report('Build fixed')
+      ..report('Docs written');
+    rooms.messages.first['workTitle'] = 'Repair CI';
+    await tester.pumpWidget(rooms.panel());
+    await settle(tester);
+    await tester.tap(find.byKey(entrance));
+    await settle(tester);
+    expect(find.text('Repair CI · main'), findsOneWidget);
+    expect(find.text('Fix the build · main'), findsOneWidget);
+  });
+
   testWidgets('a mention chooses who gets the message', (tester) async {
     final rooms = Rooms()
       ..settings = false
@@ -843,7 +872,7 @@ void main() {
             {'id': id, 'name': id, 'projectId': project, 'busy': false},
         ],
       };
-    const about = Key('management-room-about');
+    const about = Key('management-project-tag');
     Future<void> write(String text) async {
       await tester.enterText(input, text);
       await settle(tester);

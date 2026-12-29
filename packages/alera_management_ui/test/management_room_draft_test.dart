@@ -95,4 +95,61 @@ void main() {
     expect(draft.text, '@Scout Not yet');
     expect(draft.selection.baseOffset, 10);
   });
+
+  group('several names', () {
+    // "@Fix Bot @Ann now"
+    ManagementRoomDraft both() {
+      final draft = _tagged('', '');
+      _write(draft, '@Fix Bot @a', 11);
+      draft.address('Ann', start: 9, added: true);
+      _write(draft, '@Fix Bot @Ann now', 17);
+      return draft;
+    }
+
+    test('stay beside each other and only address the message', () {
+      final draft = both();
+      expect(draft.tags, ['@Fix Bot', '@Ann']);
+      expect(draft.words.text, 'now');
+      expect(draft.untagged, 'now');
+      draft.words = const TextEditingValue(text: 'later');
+      expect(draft.text, '@Fix Bot @Ann later');
+      expect(draft.tags, ['@Fix Bot', '@Ann']);
+      draft.unaddress();
+      expect(draft.text, 'later');
+    });
+
+    test('all stay in the words when one is part of the sentence', () {
+      final draft = _tagged('', '');
+      _write(draft, '@Fix Bot tests, @a', 18);
+      draft.address('Ann', start: 16, added: true);
+      expect(draft.words.text, '@Fix Bot tests, @Ann ');
+      expect(draft.untagged, 'tests, ');
+    });
+
+    test('a change in one takes only that one', () {
+      final first = both();
+      _write(first, '@Fix ot @Ann now', 5);
+      expect(first.takeLost(), isTrue);
+      expect(first.text, ' @Ann now');
+      expect(first.tags, ['@Ann']);
+      final second = both();
+      _write(second, '@Fix Bot @An now', 12);
+      expect(second.tags, ['@Fix Bot']);
+      expect(second.text, '@Fix Bot  now');
+      final across = both();
+      _write(across, '@Fixnn now', 4);
+      expect(across.tags, isEmpty);
+      expect(across.text, ' now');
+    });
+
+    test('another name without that takes the place of all', () {
+      final draft = both();
+      draft.address('Lead');
+      expect(draft.text, '@Lead now');
+      expect(draft.tags, ['@Lead']);
+      draft.address('Ann', added: true);
+      expect(draft.text, '@Lead @Ann now');
+      expect(draft.tags, ['@Lead', '@Ann']);
+    });
+  });
 }

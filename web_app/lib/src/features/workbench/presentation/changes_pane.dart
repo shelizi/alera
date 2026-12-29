@@ -35,6 +35,9 @@ class const ChangesPane({
   /// them again.
   final PatchList? patches,
   final VoidCallback? onRefresh,
+
+  /// Only to look at, for a worktree that is not the open one.
+  final bool readOnly = false,
 }) extends ConsumerStatefulWidget {
   @override
   ConsumerState<ChangesPane> createState() => _ChangesPaneState();
@@ -209,7 +212,7 @@ class _ChangesPaneState extends ConsumerState<ChangesPane> {
               options.sideBySide ? LucideIcons.rows2 : LucideIcons.columns2,
               () => show(options.copyWith(sideBySide: !options.sideBySide)),
             ),
-            if (!all)
+            if (!all && !widget.readOnly)
               _action(
                 'Open File',
                 LucideIcons.externalLink,
@@ -227,7 +230,9 @@ class _ChangesPaneState extends ConsumerState<ChangesPane> {
               options: options,
               navigator: _navigator,
               onLine:
-                  (document.area == .unstaged || document.area == .staged) &&
+                  !widget.readOnly &&
+                      (document.area == .unstaged ||
+                          document.area == .staged) &&
                       client != null &&
                       client.supportsWorkspaceGitPartialStage &&
                       client.supportsWorkspaceGitDiffArea &&

@@ -99,6 +99,7 @@ extension _WorkspaceGitHistoryPerspective on _WorkspaceGitHistorySurfaceState {
     required bool favoritesOnly,
     required String? selectedRef,
   }) async {
+    if (_reviewing) return;
     try {
       await ref
           .read(workbenchControllerProvider.notifier)

@@ -1,5 +1,5 @@
 //! Follow-ups written while a turn runs, and recall of earlier prompts.
-use super::management_center::ManagementAttachment;
+use super::{chat_project::ChatProject, management_center::ManagementAttachment};
 
 pub(super) const QUEUE_LIMIT: usize = 20;
 
@@ -8,6 +8,8 @@ pub(super) const QUEUE_LIMIT: usize = 20;
 pub(super) struct Prompt {
     pub text: String,
     pub files: Vec<ManagementAttachment>,
+    /// What it is about.
+    pub project: Option<ChatProject>,
 }
 
 impl Prompt {
@@ -19,6 +21,9 @@ impl Prompt {
         if !self.files.is_empty() {
             let files = self.files.iter().filter_map(ManagementAttachment::request);
             payload["attachments"] = files.collect();
+        }
+        if let Some(project) = &self.project {
+            payload["projectId"] = project.id.as_str().into();
         }
         payload
     }
@@ -156,7 +161,7 @@ mod tests {
     fn prompt(text: &str) -> Prompt {
         Prompt {
             text: text.into(),
-            files: Vec::new(),
+            ..Default::default()
         }
     }
     fn texts(queue: &PromptQueue) -> Vec<&str> {
@@ -228,9 +233,12 @@ mod tests {
                 id: None,
                 image: true,
             }],
+            project: Some(ChatProject { id: "p".into(), name: "Alera".into() }),
         };
         assert!(!picture.is_empty() && prompt(" ").is_empty());
         assert_eq!(picture.preview(), "a.png");
+        assert_eq!(picture.request()["projectId"], "p");
+        assert!(prompt("a").request().get("projectId").is_none());
         assert_eq!(prompt("\n first\nsecond").preview(), "first");
         let mut queue = PromptQueue::default();
         queue.push(picture.clone());
@@ -264,14 +272,14 @@ mod tests {
     fn management_queue_gives_a_working_agent_all_but_commands() {
         let mut queue = PromptQueue::default();
         for text in ["/compact", "one", "two"] {
-            queue.push(Prompt { text: text.into(), files: Vec::new() });
+            queue.push(Prompt { text: text.into(), ..Default::default() });
         }
         let text = |prompt: Option<Prompt>| prompt.map(|prompt| prompt.text);
         assert_eq!(text(queue.take_for_now()).as_deref(), Some("one"));
         assert_eq!(text(queue.take_for_now()).as_deref(), Some("two"));
         assert_eq!(text(queue.take_for_now()), None);
         queue.steer(0, "turn".into());
-        queue.push(Prompt { text: "three".into(), files: Vec::new() });
+        queue.push(Prompt { text: "three".into(), ..Default::default() });
         assert_eq!(text(queue.take_for_now()), None);
     }
 }

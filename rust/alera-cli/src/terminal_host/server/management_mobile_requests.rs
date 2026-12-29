@@ -35,7 +35,7 @@ pub(crate) fn mobile_fields(method: &str) -> Option<(&'static [&'static str], bo
         "rooms" => (&["have"], false, false),
         "roomBoard" => (&["projectId"], false, false),
         "acceptAssignment" => (&["assignmentId", "evidence"], false, false),
-        "stopAssignment" => (&["assignmentId"], false, false),
+        "stopAssignment" | "askLeadToCheck" => (&["assignmentId"], false, false),
         "stopRoomAnswer" => (&["botId"], false, false),
         "searchRoomMessages" => (
             &["text", "author", "projectId", "from", "until", "beforeSequence", "limit"],
@@ -44,6 +44,11 @@ pub(crate) fn mobile_fields(method: &str) -> Option<(&'static [&'static str], bo
         ),
         "pinRoomMessage" => (&["messageId", "pinned"], false, false),
         "roomChangeDiff" => (&["messageId", "path"], false, false),
+        "roomReview" => (
+            &["workspaceId", "workspaceInstanceId", "assignmentId", "messageId"],
+            false,
+            false,
+        ),
         "roomCommands" => (&["botId"], false, false),
         "roomRelations" => (&["messageId"], false, false),
         "roomMessages" => (
@@ -59,6 +64,7 @@ pub(crate) fn mobile_fields(method: &str) -> Option<(&'static [&'static str], bo
                 "text",
                 "replyTo",
                 "target",
+                "alsoTo",
                 "note",
                 "attachments",
                 "undo",
@@ -84,7 +90,7 @@ pub(crate) fn mobile_fields(method: &str) -> Option<(&'static [&'static str], bo
         "setBotWakesADay" => (&["limit"], false, false),
         "setRoomKeepWarm" => (&["enabled", "idleHours", "silentMinutes", "agents"], false, false),
         "setRoomLead" => (&["projectId", "botId"], false, false),
-        "ensureRoomLead" => (&["name", "instructions"], false, false),
+        "ensureRoomLead" => (&["name", "instructions", "recheck"], false, false),
         "saveRoomLead" => (
             &["name", "instructions", "provider", "asksFirst", "model"],
             false,
@@ -175,7 +181,7 @@ pub(crate) fn mobile_fields(method: &str) -> Option<(&'static [&'static str], bo
             true,
         ),
         "prompt" => (
-            &["managementSessionId", "generation", "text", "attachments", "meanwhile"],
+            &["managementSessionId", "generation", "text", "attachments", "meanwhile", "projectId"],
             true,
             true,
         ),
@@ -235,7 +241,7 @@ fn permitted(mode: ManagementMobileAccess, method: &str) -> bool {
     match method {
         "access" => true,
         "sessions" | "sessionStatus" | "sessionHistory" | "actionReceipts" | "attention"
-        | "bots" | "rooms" | "roomMessages" | "roomRelations" | "roomBoard" | "roomAgents" | "roomCommands" | "roomChangeDiff" | "searchRoomMessages" | "toolDetail" | "attachmentContent"
+        | "bots" | "rooms" | "roomMessages" | "roomRelations" | "roomBoard" | "roomAgents" | "roomCommands" | "roomChangeDiff" | "roomReview" | "searchRoomMessages" | "toolDetail" | "attachmentContent"
         | "events" => mode != Disabled,
         "permission" | "actionDecision" => mode == Review,
         "createSession" | "updateSession" | "startSession" | "prompt" | "cancel" | "stopRoomAnswer" | "stop"
@@ -243,7 +249,7 @@ fn permitted(mode: ManagementMobileAccess, method: &str) -> bool {
         | "saveBotSchedule" | "deleteBotSchedule" | "runBotSchedule" | "switchAgent"
         | "rewindSession" | "forkBotSession" | "uploadAttachment" | "postRoomMessage"
         | "answerRoomQuestion" | "pinRoomMessage" | "acceptAssignment" | "stopAssignment"
-        | "followRoomAgent" | "unfollowRoomAgent"
+        | "followRoomAgent" | "unfollowRoomAgent" | "askLeadToCheck"
         | "startRoomWorker" | "roomAgentModels" | "sendRoomMessageNow" | "cancelRoomMessage" | "retryRoomMessage"
         | "markRoomRead" | "setRoomLiveReplies" | "setRoomUndo" | "setBotWakesADay" | "setRoomKeepWarm" | "recallRoomMessage" | "setRoomLead" | "ensureRoomLead" | "saveRoomLead" | "roomLeadOptions"
         | "setRoomLeadOption" => matches!(mode, Control | Review),

@@ -112,10 +112,24 @@ class ManagementAttachmentTooLarge implements Exception {
 
 /// What a person wrote, before it is part of the conversation.
 class ManagementDraftMessage {
-  const ManagementDraftMessage(this.text, [this.attachments = const []]);
+  const ManagementDraftMessage(
+    this.text, [
+    this.attachments = const [],
+    this.project,
+  ]);
   final String text;
   final List<ManagementAttachment> attachments;
+
+  /// What the message is about.
+  final ManagementProjectRef? project;
 }
+
+typedef ManagementProjectRef = ({String id, String name});
+
+ManagementProjectRef? managementProjectRef(Object? json) => switch (json) {
+  {'id': final String id, 'name': final String name} => (id: id, name: name),
+  _ => null,
+};
 
 /// How much one file changed in a tool call.
 class ManagementFileChange {
@@ -176,6 +190,7 @@ class ManagementMessage {
     this.turnElapsed,
     this.attachments = const [],
     this.actionId,
+    this.project,
   });
   final String kind;
   final String text;
@@ -191,6 +206,9 @@ class ManagementMessage {
   /// How long that turn ran. Older Hosts do not report it.
   final Duration? turnElapsed;
   final List<ManagementAttachment> attachments;
+
+  /// The project a message of the user is about.
+  final ManagementProjectRef? project;
 
   /// The reviewed action whose outcome this line tells. A worker that an
   /// action started has the same ID.
@@ -706,7 +724,8 @@ class ManagementSessionCache {
           final attachments = ManagementAttachment.listFrom(
             event['attachments'],
           );
-          if (attachments.isEmpty) {
+          final project = managementProjectRef(event['project']);
+          if (attachments.isEmpty && project == null) {
             add(
               e,
               event['origin'] == 'wake' ? 'notice' : 'user',
@@ -720,6 +739,7 @@ class ManagementSessionCache {
                 event['text'] as String? ?? '',
                 key: '${e.generation}:${e.cursor}',
                 attachments: attachments,
+                project: project,
               ),
             );
           }
@@ -804,12 +824,14 @@ class ManagementOutgoing {
     this.text,
     Iterable<ManagementMessage> before, [
     this.attachments = const [],
+    this.project,
   ]) : _known = {
          for (final message in before)
            if (message.kind == 'user') ?message.key,
        };
   final String text;
   final List<ManagementAttachment> attachments;
+  final ManagementProjectRef? project;
   final Set<String> _known;
   DateTime? acceptedAt;
 
@@ -879,6 +901,7 @@ class _Conversations {
   final caches = LinkedHashMap<String, ManagementSessionCache>();
   final drafts = <String, String>{};
   final attachments = <String, List<ManagementAttachment>>{};
+  final projects = <String, ManagementProjectRef>{};
   final epochs = <String, int>{};
   final historyOrigins = <String, String>{};
   final prompts = <String, ManagementPendingPrompt>{};
@@ -994,6 +1017,12 @@ class ManagementSessionMemory {
       ? _attachments.remove(id)
       : _attachments[id] = List.unmodifiable(value);
 
+  /// The project the unsent message is about.
+  ManagementProjectRef? project(String id) => _conversations.projects[id];
+  void saveProject(String id, ManagementProjectRef? value) => value == null
+      ? _conversations.projects.remove(id)
+      : _conversations.projects[id] = value;
+
   String draft(String id) => _drafts[id] ?? '';
   ManagementPendingPrompt? pendingPrompt(String id) => _prompts[id];
   ManagementPendingPrompt? beginPrompt(ManagementScope scope, String text) {
@@ -1053,6 +1082,7 @@ class ManagementSessionMemory {
     _caches.clear();
     _drafts.clear();
     _attachments.clear();
+    _conversations.projects.clear();
     _epochs.clear();
     _historyOrigins.clear();
     _prompts.clear();

@@ -81,6 +81,14 @@ const Map<String, String> _traditionalChineseShell = <String, String>{
   'Group Chat': '群組聊天室',
   'Drop to insert the path': '放開以插入路徑',
   'Drop to attach': '放開以附加檔案',
+  'Outside the project': '在專案外',
+  'Drop to open the files': '放開以開啟檔案',
+  'Folders cannot be opened as tabs. Drop them on the Explorer to copy them into the project.':
+      '資料夾不能開成分頁。放到檔案總管面板可以複製進專案。',
+  '{name} was not found.': '找不到「{name}」。',
+  '{name} could not be opened.': '無法開啟「{name}」。',
+  'At most {count} files open at once. The rest were not opened.':
+      '一次最多開啟 {count} 個檔案，其餘未開啟。',
   'New Chat': '新對話',
   'Rename Chat': '重新命名對話',
   'Remove Chat': '移除對話',
@@ -664,6 +672,11 @@ const Map<String, String> _traditionalChineseShell = <String, String>{
 
   'Generate Reading Diff': '產生閱讀 Diff',
   'Install Update': '安裝更新',
+  'Hide': '隱藏',
+  'Checking for updates.': '正在檢查更新。',
+  'Install and Restart': '安裝並重新啟動',
+  'Alera will close and open again. Save your edits first.':
+      'Alera 會關閉後重新開啟，請先儲存編輯中的內容。',
   'Restart Alera': '重新啟動 Alera',
   'Run Update': '執行更新',
   'View Output': '檢視輸出',

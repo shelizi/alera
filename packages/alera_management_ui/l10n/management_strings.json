@@ -1384,6 +1384,11 @@
     "无法验证管理访问权限。",
     "管理アクセスを確認できません。"
   ],
+  "The computer is slow to answer. Trying again...": [
+    "電腦回應較慢，正在重試…",
+    "电脑响应较慢，正在重试…",
+    "コンピューターの応答が遅いため、再試行しています…"
+  ],
   "Update the desktop Host to use Management Agent.": [
     "請更新桌面 Host 以使用管理代理。",
     "请更新桌面 Host 以使用管理代理。",
@@ -2439,6 +2444,16 @@
     "在聊天中查找",
     "チャット内を検索"
   ],
+  "Previous Picture": [
+    "上一張圖片",
+    "上一张图片",
+    "前の画像"
+  ],
+  "Next Picture": [
+    "下一張圖片",
+    "下一张图片",
+    "次の画像"
+  ],
   "Previous Match": [
     "上一個結果",
     "上一个结果",
@@ -2984,6 +2999,16 @@
     "移除消息的项目",
     "メッセージのプロジェクトを解除"
   ],
+  "Answered": [
+    "已回覆",
+    "已回复",
+    "回答済み"
+  ],
+  "Remove {name}": [
+    "移除 {name}",
+    "移除 {name}",
+    "{name} を削除"
+  ],
   "Remove Recipient": [
     "移除對象",
     "移除对象",
@@ -3018,6 +3043,46 @@
     "Bot 已移除。",
     "Bot 已移除。",
     "Bot は削除されました。"
+  ],
+  "This Agent did not start, so there is no conversation to go on with.": [
+    "這個 Agent 沒有啟動，所以沒有可以接續的對話。",
+    "这个 Agent 没有启动，所以没有可以接续的对话。",
+    "この Agent は起動しなかったため、続きから始められる会話がありません。"
+  ],
+  "The worktree of this Agent is archived.": [
+    "這個 Agent 的工作樹已封存。",
+    "这个 Agent 的工作树已归档。",
+    "この Agent のワークツリーはアーカイブされています。"
+  ],
+  "The Terminal of this Agent was moved to another worktree.": [
+    "這個 Agent 的終端機已移到另一個工作樹。",
+    "这个 Agent 的终端已移到另一个工作树。",
+    "この Agent のターミナルは別のワークツリーに移動されました。"
+  ],
+  "This Agent cannot be opened again.": [
+    "這個 Agent 無法重新開啟。",
+    "这个 Agent 无法重新打开。",
+    "この Agent は再び開けません。"
+  ],
+  "The worktree does not exist any more.": [
+    "工作樹已不存在。",
+    "工作树已不存在。",
+    "ワークツリーはもう存在しません。"
+  ],
+  "The Agent shows a question or an approval in its Terminal, which only the user answers. Nothing was sent.": [
+    "Agent 的終端機正顯示問題或核准要求，只有使用者能回答。沒有送出任何內容。",
+    "Agent 的终端正显示问题或批准请求，只有用户能回答。没有发送任何内容。",
+    "Agent のターミナルに、ユーザーだけが答えられる質問または承認が表示されています。何も送信されていません。"
+  ],
+  "This conversation is already open in another tab.": [
+    "這段對話已在另一個分頁開啟。",
+    "这段对话已在另一个标签页打开。",
+    "この会話はすでに別のタブで開かれています。"
+  ],
+  "The Agent is still starting. Try again in a moment.": [
+    "Agent 還在啟動，請稍後再試。",
+    "Agent 还在启动，请稍后再试。",
+    "Agent はまだ起動中です。しばらくしてからもう一度お試しください。"
   ],
   "The worker is no longer there.": [
     "Worker 已不存在。",
@@ -4239,6 +4304,11 @@
     "无法加载这条消息，请重试。",
     "メッセージを読み込めませんでした。もう一度お試しください。"
   ],
+  "Waiting for Its Turn": [
+    "等候輪到它",
+    "等候轮到它",
+    "順番待ち"
+  ],
   "Waiting for the Lead to Check": [
     "等組長檢查",
     "等组长检查",
@@ -4253,6 +4323,56 @@
     "{count} 項等組長檢查",
     "{count} 项等组长检查",
     "{count} 件がリーダーの確認待ち"
+  ],
+  "Ask the Lead to Check": [
+    "請組長驗收",
+    "请组长验收",
+    "リーダーに確認を依頼"
+  ],
+  "Asking the Lead…": [
+    "正在通知組長…",
+    "正在通知组长…",
+    "リーダーに依頼中…"
+  ],
+  "Not Checked Yet": [
+    "尚未驗收",
+    "尚未验收",
+    "未確認"
+  ],
+  "{count} Not Checked Yet": [
+    "{count} 項尚未驗收",
+    "{count} 项尚未验收",
+    "{count} 件が未確認"
+  ],
+  "New Progress, Not Checked Yet": [
+    "有新進度，尚未驗收",
+    "有新进度，尚未验收",
+    "新しい進捗あり・未確認"
+  ],
+  "The Lead Is Checking": [
+    "組長檢查中",
+    "组长检查中",
+    "リーダーが確認中"
+  ],
+  "The Lead Is Checking {count}": [
+    "{count} 項組長檢查中",
+    "{count} 项组长检查中",
+    "{count} 件をリーダーが確認中"
+  ],
+  "The lead could not be asked. Try again.": [
+    "無法通知組長，請再試一次。",
+    "无法通知组长，请重试。",
+    "リーダーに依頼できませんでした。もう一度お試しください。"
+  ],
+  "The state of this work has changed, so there is no report to check right now.": [
+    "這項工作的狀態已改變，目前沒有可檢查的回報。",
+    "这项工作的状态已改变，目前没有可检查的回报。",
+    "この作業の状態が変わったため、今は確認する報告がありません。"
+  ],
+  "There is no lead who could check this. Set up a lead first.": [
+    "目前沒有組長可以檢查，請先設定組長。",
+    "目前没有组长可以检查，请先设置组长。",
+    "確認できるリーダーがいません。先にリーダーを設定してください。"
   ],
   "Accepted by the Lead": [
     "組長已驗收",
@@ -4288,11 +4408,6 @@
     "{count} 項尚未標記完成",
     "{count} 项尚未标记完成",
     "{count} 件が未完了"
-  ],
-  "Waiting for You to Mark as Done": [
-    "等你標記完成",
-    "等你标记完成",
-    "完了の確認待ち"
   ],
   "The work could not be marked as done. Its state may have changed.": [
     "無法標記完成，狀態可能已改變。",
@@ -4393,5 +4508,160 @@
     "這一輪結束了，但沒有回答。",
     "这一轮结束了，但没有回答。",
     "このターンは回答がないまま終了しました。"
+  ],
+  "Copy Command": [
+    "複製指令",
+    "复制命令",
+    "コマンドをコピー"
+  ],
+  "Copied": [
+    "已複製",
+    "已复制",
+    "コピーしました"
+  ],
+  "Run in Terminal": [
+    "在終端機執行",
+    "在终端运行",
+    "ターミナルで実行"
+  ],
+  "Check Again": [
+    "立即重新檢查",
+    "立即重新检查",
+    "今すぐ再確認"
+  ],
+  "Checking...": [
+    "檢查中…",
+    "检查中…",
+    "確認中…"
+  ],
+  "Then sign in. Run this and follow its steps: {command}": [
+    "接著登入。執行這個指令並依畫面操作：{command}",
+    "然后登录。运行这个命令并按提示操作：{command}",
+    "次にサインインします。このコマンドを実行し、画面の案内に従ってください：{command}"
+  ],
+  "Checked again. No Agent is ready yet.": [
+    "已重新檢查，仍沒有可用的 Agent。",
+    "已重新检查，仍没有可用的 Agent。",
+    "再確認しましたが、利用できるエージェントはまだありません。"
+  ],
+  "View Changes": [
+    "檢視變更",
+    "查看更改",
+    "変更を表示"
+  ],
+  "Git Graph": [
+    "Git Graph",
+    "Git Graph",
+    "Git Graph"
+  ],
+  "vs {base}": [
+    "與 {base} 比較",
+    "与 {base} 比较",
+    "{base} と比較"
+  ],
+  "This Branch": [
+    "這個分支",
+    "这个分支",
+    "このブランチ"
+  ],
+  "This Work": [
+    "這次工作",
+    "这次工作",
+    "この作業"
+  ],
+  "Uncommitted": [
+    "未提交",
+    "未提交",
+    "未コミット"
+  ],
+  "Open in This Worktree": [
+    "到這個 worktree 開啟",
+    "到这个 worktree 打开",
+    "このワークツリーで開く"
+  ],
+  "This worktree could not be opened.": [
+    "無法開啟這個 worktree。",
+    "无法打开这个 worktree。",
+    "このワークツリーを開けませんでした。"
+  ],
+  "The worktree could not be read.": [
+    "無法讀取這個 worktree。",
+    "无法读取这个 worktree。",
+    "ワークツリーを読み取れませんでした。"
+  ],
+  "This worktree was removed, so there is nothing to show.": [
+    "這個 worktree 已經刪除，沒有內容可以顯示。",
+    "这个 worktree 已经删除，没有内容可以显示。",
+    "このワークツリーは削除されたため、表示するものがありません。"
+  ],
+  "This folder is not in Git, so there are no changes to compare.": [
+    "這個資料夾不在 Git 裡，沒有變更可以比較。",
+    "这个文件夹不在 Git 里，没有更改可以比较。",
+    "このフォルダーは Git 管理外のため、比較する変更がありません。"
+  ],
+  "This repository has no commits yet.": [
+    "這個儲存庫還沒有任何提交。",
+    "这个仓库还没有任何提交。",
+    "このリポジトリにはまだコミットがありません。"
+  ],
+  "This worktree is on the base branch {branch} itself. Look at Uncommitted instead.": [
+    "這個 worktree 就在基準分支 {branch} 上，請改看「未提交」。",
+    "这个 worktree 就在基准分支 {branch} 上，请改看“未提交”。",
+    "このワークツリーは基準ブランチ {branch} 上にあります。「未コミット」をご覧ください。"
+  ],
+  "No base branch to compare with was found.": [
+    "找不到可以比較的基準分支。",
+    "找不到可以比较的基准分支。",
+    "比較する基準ブランチが見つかりませんでした。"
+  ],
+  "This branch has no commits that {base} does not have.": [
+    "這個分支沒有 {base} 沒有的提交，內容沒有差異。",
+    "这个分支没有 {base} 没有的提交，内容没有差异。",
+    "このブランチには {base} にないコミットはありません。"
+  ],
+  "There are no uncommitted changes.": [
+    "沒有未提交的變更。",
+    "没有未提交的更改。",
+    "未コミットの変更はありません。"
+  ],
+  "Staged": [
+    "已暫存",
+    "已暂存",
+    "ステージ済み"
+  ],
+  "Unstaged": [
+    "未暫存",
+    "未暂存",
+    "未ステージ"
+  ],
+  "Untracked": [
+    "未追蹤",
+    "未跟踪",
+    "未追跡"
+  ],
+  "Only the first changed files are shown.": [
+    "只顯示前面一部分變更的檔案。",
+    "只显示前面一部分更改的文件。",
+    "変更されたファイルの先頭部分だけを表示しています。"
+  ],
+  "Currently open": [
+    "目前開啟",
+    "当前打开",
+    "現在開いている場所"
+  ],
+  "Several files have this name": [
+    "有好幾個同名的檔案",
+    "有多个同名文件",
+    "同じ名前のファイルが複数あります"
+  ],
+  "Found outside of this worktree": [
+    "在其他地方找到，選一個開啟",
+    "在其他位置找到，请选择一个打开",
+    "別の場所で見つかりました。開くファイルを選んでください"
+  ],
+  "More files with this name are not listed.": [
+    "還有更多同名檔案沒有列出。",
+    "还有更多同名文件未列出。",
+    "一覧にないファイルがほかにもあります。"
   ]
 }

@@ -134,6 +134,11 @@ fn check_scope(method: &str, payload: &Value) -> Result<()> {
         ),
         "pinRoomMessage" => (&["messageId", "pinned"], false, false),
         "roomChangeDiff" => (&["messageId", "path"], false, false),
+        "roomReview" => (
+            &["workspaceId", "workspaceInstanceId", "assignmentId", "messageId"],
+            false,
+            false,
+        ),
         "roomCommands" => (&["botId"], false, false),
         "roomRelations" => (&["messageId"], false, false),
         "roomMessages" => (
@@ -142,7 +147,7 @@ fn check_scope(method: &str, payload: &Value) -> Result<()> {
             false,
         ),
         "postRoomMessage" => (
-            &["messageId", "projectId", "workspaceId", "text", "replyTo", "target", "note", "attachments", "undo"],
+            &["messageId", "projectId", "workspaceId", "text", "replyTo", "target", "alsoTo", "note", "attachments", "undo"],
             false,
             false,
         ),
@@ -161,7 +166,7 @@ fn check_scope(method: &str, payload: &Value) -> Result<()> {
         "setBotWakesADay" => (&["limit"], false, false),
         "setRoomKeepWarm" => (&["enabled", "idleHours", "silentMinutes", "agents"], false, false),
         "setRoomLead" => (&["projectId", "botId"], false, false),
-        "ensureRoomLead" => (&["name", "instructions"], false, false),
+        "ensureRoomLead" => (&["name", "instructions", "recheck"], false, false),
         "saveRoomLead" => (
             &["name", "instructions", "provider", "asksFirst", "model"],
             false,
@@ -177,7 +182,7 @@ fn check_scope(method: &str, payload: &Value) -> Result<()> {
         "botWork" => (&["botId"], false, false),
         "setBotWorkPaused" => (&["botId", "paused"], false, false),
         "acceptAssignment" => (&["assignmentId", "evidence"], false, false),
-        "stopAssignment" => (&["assignmentId"], false, false),
+        "stopAssignment" | "askLeadToCheck" => (&["assignmentId"], false, false),
         "setSessionInstructions" => (
             &["managementSessionId", "botId", "name", "purpose"],
             true,
@@ -204,7 +209,7 @@ fn check_scope(method: &str, payload: &Value) -> Result<()> {
             true,
         ),
         "prompt" => (
-            &["managementSessionId", "generation", "text", "attachments"],
+            &["managementSessionId", "generation", "text", "attachments", "projectId"],
             true,
             true,
         ),
@@ -304,7 +309,7 @@ fn route_request(method: &str) -> (String, u64) {
         "markAgentActivityUnread" => ("agentActivity.markUnread".to_owned(), default_ms),
         "clearAgentActivity" => ("agentActivity.clear".to_owned(), default_ms),
         "actionDecision" => (format!("managementAgent.{method}"), 180_000),
-        "startRoomWorker" | "reopenRoomWorker" | "roomAgentModels" => (format!("managementAgent.{method}"), 60_000),
+        "startRoomWorker" | "reopenRoomWorker" | "roomAgentModels" | "roomReview" => (format!("managementAgent.{method}"), 60_000),
         _ => (format!("managementAgent.{method}"), 15_000),
     }
 }
@@ -431,10 +436,10 @@ mod tests {
         use crate::terminal_host::mobile_management_fields;
         let methods = [
             "rooms", "roomMessages", "roomBoard", "roomAgents", "roomRelations", "roomCommands",
-            "roomChangeDiff", "roomAgentModels", "roomLeadOptions", "searchRoomMessages",
+            "roomChangeDiff", "roomReview", "roomAgentModels", "roomLeadOptions", "searchRoomMessages",
             "pinRoomMessage", "postRoomMessage", "answerRoomQuestion", "startRoomWorker",
             "cancelRoomMessage", "retryRoomMessage", "sendRoomMessageNow", "recallRoomMessage",
-            "followRoomAgent", "unfollowRoomAgent",
+            "followRoomAgent", "unfollowRoomAgent", "askLeadToCheck",
             "markRoomRead", "stopRoomAnswer", "acceptAssignment", "stopAssignment",
             "setRoomLead", "ensureRoomLead", "saveRoomLead", "setRoomLeadOption",
             "setRoomLiveReplies", "setRoomUndo", "setRoomKeepWarm", "setBotWakesADay",
@@ -555,6 +560,7 @@ mod tests {
             ("setBotWorkPaused", json!({"botId":session,"paused":true})),
             ("acceptAssignment", json!({"assignmentId":session,"evidence":"A"})),
             ("stopAssignment", json!({"assignmentId":session})),
+            ("askLeadToCheck", json!({"assignmentId":session})),
         ] {
             assert!(validate(&request(method, payload.clone())).is_ok(), "{method}");
             let mut extra = payload;

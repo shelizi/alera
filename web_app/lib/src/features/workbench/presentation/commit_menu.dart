@@ -15,9 +15,11 @@ class const CommitMenu({
   required final BuildContext context,
   required final WorkspaceMerge git,
   required final Future<void> Function(Future<String?> Function() change) run,
+  final bool readOnly = false,
 }) {
   void show(MobileWorkspaceGitCommit commit, Offset position) {
     final client = git.client;
+    final commits = !readOnly && client.supportsWorkspaceGitCommitActions;
     MenuEntry entry(
       String label,
       IconData icon,
@@ -25,7 +27,7 @@ class const CommitMenu({
     ) => .new(label: label, icon: icon, onSelected: () => unawaited(action()));
     unawaited(
       showContextMenu(context, position, [
-        if (client.supportsWorkspaceGitCommitActions) ...[
+        if (commits) ...[
           entry(
             'Create Branch Here',
             LucideIcons.gitBranchPlus,
@@ -58,13 +60,13 @@ class const CommitMenu({
             ),
           ),
         ],
-        if (client.supportsWorkspaceGitHistoryMutate)
+        if (!readOnly && client.supportsWorkspaceGitHistoryMutate)
           entry(
             'Reset Branch to Here',
             LucideIcons.history,
             () => _reset(commit),
           ),
-        if (client.supportsWorkspaceGitCommitActions) MenuEntry.divider,
+        if (commits) MenuEntry.divider,
         entry(
           'Copy Commit ID',
           LucideIcons.copy,

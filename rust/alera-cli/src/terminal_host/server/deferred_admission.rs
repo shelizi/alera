@@ -62,6 +62,8 @@ struct ActiveJob {
     client_id: Option<u64>,
     queue_wait_ms: u64,
     disconnected: bool,
+    /// Reports when the job is dropped.
+    _slow: super::slow_work::SlowWork,
 }
 
 struct PendingSpawn {
@@ -385,6 +387,10 @@ impl AdmissionInner {
                 client_id: job.client_id,
                 queue_wait_ms,
                 disconnected: false,
+                _slow: super::slow_work::SlowWork::watch_background(
+                    &job.request_type,
+                    queue_wait_ms,
+                ),
             },
         );
         tracing::debug!(

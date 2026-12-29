@@ -118,9 +118,20 @@ String _repositoryPath(String reported) {
 
   final root = '${plain(Directory.current.resolveSymbolicLinksSync())}/';
   final path = plain(reported);
-  return path.toLowerCase().startsWith(root.toLowerCase())
+  final relative = path.toLowerCase().startsWith(root.toLowerCase())
       ? path.substring(root.length)
       : path;
+  // A module declared through `#[path]` is reported as `terminal_host/../x.rs`
+  // on Linux.
+  final segments = <String>[];
+  for (final segment in relative.split('/')) {
+    if (segment == '..' && segments.isNotEmpty) {
+      segments.removeLast();
+    } else {
+      segments.add(segment);
+    }
+  }
+  return segments.join('/');
 }
 
 Set<String> _readExceptions() =>

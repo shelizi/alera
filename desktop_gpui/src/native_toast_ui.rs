@@ -23,6 +23,11 @@ pub(super) struct ToastHost {
 }
 
 impl ToastHost {
+    #[cfg(all(feature = "workbench-graph-smoke", debug_assertions))]
+    pub(super) fn smoke_messages(&self) -> Vec<String> {
+        self.queue.visible().iter().map(|toast| toast.message.to_string()).collect()
+    }
+
     pub(super) fn push(&mut self, tone: ToastTone, message: &str, cx: &mut Context<Self>) {
         if let Some(id) = self.queue.push(tone, message) {
             self.expire_later(id, cx);

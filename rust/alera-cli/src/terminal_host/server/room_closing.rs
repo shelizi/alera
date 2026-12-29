@@ -31,7 +31,9 @@ use std::time::Duration;
 const COUNT_DEADLINE: Duration = Duration::from_secs(10);
 const MAX_NAME_CHARS: usize = 80;
 pub(super) const OPEN_ELSEWHERE: &str = "This conversation is already open in another tab.";
-const STARTING: &str = "The Agent is still starting. Try again in a moment.";
+pub(super) const CANNOT_REOPEN: &str = "This Agent cannot be opened again.";
+pub(super) const WORKTREE_GONE: &str = "The worktree does not exist any more.";
+pub(super) const STARTING: &str = "The Agent is still starting. Try again in a moment.";
 const ENDED: &str = "This Agent has already ended, so nothing was closed.";
 const BUSY_ELSEWHERE: &str =
     "This Agent has started other work since it was asked about, so it was not closed.";
@@ -88,7 +90,8 @@ pub(super) fn goes_on(tab: &WorkspaceTabRecord) -> bool {
 
 /// The tab as it is opened again: with its conversation, without anything that
 /// was still to be typed.
-fn for_reopening(mut tab: WorkspaceTabRecord, session: &str) -> WorkspaceTabRecord {
+fn for_reopening(mut tab: WorkspaceTabRecord) -> WorkspaceTabRecord {
+    let session = terminal_session_id(&tab);
     if let Some(payload) = tab.payload.as_object_mut() {
         payload.remove("pendingAgentPrompt");
         payload.remove("pendingOrchestration");
@@ -175,6 +178,7 @@ impl ServerActor {
 
     pub(super) fn can_close(&self, item: &BotAssignment) -> bool {
         item.state != BotAssignmentState::Preparing
+            && !item.is_of_a_bot()
             && (item.state == BotAssignmentState::Reported || self.has_terminal(item))
     }
 
@@ -508,21 +512,15 @@ impl ServerActor {
     /// Its work counts as stopped before the process ends, so nobody is told
     /// that it was lost.
     async fn close_agent_tab(&mut self, agent: &ClosingAgent) -> HostResult<()> {
-        let tab = self.tab_to_close(agent).await?;
+        self.tab_to_close(agent).await?;
         let store = self.runtime_store.clone();
         for item in self
             .work_of(&agent.session_id, agent.session_instance)
             .await?
         {
-            if let Some(tab) = &tab {
-                let kept = for_reopening(tab.clone(), &agent.session_id);
-                store
-                    .keep_closed_tab(&item.id, &kept, Utc::now())
-                    .await
-                    .map_err(stored)?;
-            }
             self.end_closed_work(&item).await?;
         }
+        // The store keeps it for the work that was done there.
         store
             .remove_workspace_tab(&agent.tab_id)
             .await
@@ -637,13 +635,50 @@ impl ServerActor {
             .await
             .map_err(stored)?
             .ok_or_else(|| HostError::state("Assignment not found"))?;
+        let (session, instance) = self.open_closed_tab(&item).await?;
+        let item = self.bind_reopened(&item, &session, instance).await?;
+        self.notice_bot_work(&item.bot_id);
+        self.notice_room(Some(&item.project_id));
+        self.look_at_rooms();
+        Ok(json!({"assignment":self.show_assignment(&item, None)}))
+    }
+
+    /// Accepted work stays as it is. What its Agent does next is work of its own.
+    pub(super) async fn bind_reopened(
+        &self,
+        item: &BotAssignment,
+        session: &str,
+        instance: u64,
+    ) -> HostResult<BotAssignment> {
+        let store = &self.runtime_store;
+        if item.state == BotAssignmentState::Accepted {
+            let bound = store.reopen_accepted_assignment(&item.id, session, instance);
+            return bound.await.map_err(stored);
+        }
+        // What happened there meanwhile is not its work.
+        store.drop_work_baseline(&item.id).await.map_err(stored)?;
+        store
+            .reopen_bot_assignment(&item.id, session, instance, Utc::now())
+            .await
+            .map_err(stored)
+    }
+
+    /// Opens the tab in which this work was done, after it was closed. Returns
+    /// its Terminal and the process that runs there now.
+    pub(super) async fn open_closed_tab(
+        &mut self,
+        item: &BotAssignment,
+    ) -> HostResult<(String, u64)> {
+        let store = self.runtime_store.clone();
+        let id = item.id.as_str();
         let tab = store.closed_tabs(&[id]).await.map_err(stored)?.remove(id);
         let tab = tab
             .filter(|tab| self.can_reopen(Some(tab)))
-            .ok_or_else(|| HostError::state("This Agent cannot be opened again."))?;
+            .map(for_reopening)
+            .ok_or_else(|| HostError::state(CANNOT_REOPEN))?;
         let workspace = self.management_workspace_target(&tab.workspace_id).await?;
         if workspace.instance_id != item.workspace_instance_id {
-            return Err(HostError::state("The worktree does not exist any more."));
+            return Err(HostError::state(WORKTREE_GONE));
         }
         let free = self
             .mutation_queue
@@ -673,16 +708,7 @@ impl ServerActor {
             .map(|live| live.instance_id())
             .ok_or_else(|| HostError::state("The Terminal of the Agent did not open."))?;
         self.rooms.reopened.insert(session.clone(), None);
-        // What happened there meanwhile is not its work.
-        store.drop_work_baseline(id).await.map_err(stored)?;
-        let item = store
-            .reopen_bot_assignment(id, &session, instance, Utc::now())
-            .await
-            .map_err(stored)?;
-        self.notice_bot_work(&item.bot_id);
-        self.notice_room(Some(&item.project_id));
-        self.look_at_rooms();
-        Ok(json!({"assignment":self.show_assignment(&item, None)}))
+        Ok((session, instance))
     }
 
     /// Whether a message can be typed: a reopened Agent has to say first that

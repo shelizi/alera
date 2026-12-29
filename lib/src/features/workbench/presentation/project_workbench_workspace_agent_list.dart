@@ -112,6 +112,7 @@ class const _WorkspaceAgentIcons({
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     ref.watch(agentTitleAvailableProvider);
+    ref.watch(automaticTabTitleAvailableProvider);
     final (showTaskSummaries, showTabTitle) = ref.watch(
       settingsControllerProvider.select(
         (settings) => (

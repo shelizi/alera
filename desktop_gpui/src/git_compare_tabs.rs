@@ -267,6 +267,7 @@ mod tests {
         let instance = store.open(revision("src/hello.rs", "new")).unwrap();
         let id = WorkbenchTabIdentity::GitFileCompare(instance);
         let view = WorkbenchTab {
+            outside_path: None,
             identity: id.clone(),
             kind: WorkbenchTabKind::GitFileCompare,
             title: store.get(instance).unwrap().title(),

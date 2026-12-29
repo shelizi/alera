@@ -2,7 +2,7 @@
 //! one of them. A followed Agent is an assignment from then on, so the Bot is
 //! told when it finishes, asks or stops.
 use super::agent_title_state::AgentTitleState;
-use super::background_agent_opening::can_open_in_background;
+use super::background_agent_opening::{can_open_in_background, with_next_step};
 use super::management_action_requests::action_error;
 use super::room_requests::{can_be_told, stored};
 use super::terminal_startup_commands::terminal_session_id;
@@ -12,7 +12,7 @@ use crate::terminal_host::host_error::{HostError, HostResult};
 use crate::terminal_host::orchestration::agent_presence::AgentPresenceState;
 use alera_core::agent_descriptor::agent_descriptor;
 use alera_core::runtime::{
-    BotAssignment, BotAssignmentState, FollowedActivity, FollowedTerminal, NewBotAssignment, RoomDelivery, RoomTargetKind, Workspace,
+    BotAssignment, BotAssignmentState, FollowedActivity, FollowedTerminal, NewBotAssignment, RoomDelivery, RoomTargetKind, TitledWork, Workspace,
     FOLLOWED_AGENT,
 };
 use chrono::{DateTime, Utc};
@@ -231,6 +231,10 @@ impl ServerActor {
             .map_err(stored)?
             .and_then(|tab| AgentTitleState::read(&tab))
             .filter(|state| state.agent.as_deref() == Some(agent.as_str()));
+        // What does not follow the program says what the Agent works on.
+        let fixed = self.runtime_store.fixed_tab_titles(&[tab_id]).await;
+        let mut fixed = fixed.map_err(stored)?;
+        let title = title.or_else(|| fixed.remove(tab_id).map(|(title, _)| title));
         let activity = match presence {
             None => FollowedActivity::Silent,
             Some(seen) if seen.state == AgentPresenceState::Done => {
@@ -302,10 +306,15 @@ impl ServerActor {
         &mut self,
         generation: &str,
         id: &str,
+        title: Option<&str>,
         text: &str,
     ) -> HostResult<Value> {
-        let item = self.own_assignment(generation, id).await?;
         let store = self.runtime_store.clone();
+        self.own_assignment(generation, id).await?;
+        // Accepted work may go on under another ID.
+        let id = &store.newest_continuation(id).await.map_err(stored)?;
+        let item = self.own_assignment(generation, id).await?;
+        let accepted = item.state == BotAssignmentState::Accepted;
         let preferences = store.management_preferences().await.map_err(stored)?;
         if !preferences.preferences.mcp_auto_approve {
             return Err(HostError::state(
@@ -321,7 +330,15 @@ impl ServerActor {
                 "This Bot is paused. Only the user can resume it.",
             ));
         }
-        let item = self.bring_back_worker(item).await?;
+        let item = match item.is_of_a_bot() {
+            true if can_be_told(&item) => item,
+            true => {
+                return Err(HostError::state(
+                    "This work of the Bot has ended. Give it new work with alera.assign_bot.",
+                ))
+            }
+            false => self.bring_back_worker(item).await.map_err(with_next_step)?,
+        };
         let chat = self.management_agent.mcp_session_owner(generation);
         let about = match chat.map_err(action_error)? {
             Some(chat) => self.message_behind(&chat, Some(id)).await.map_err(stored)?,
@@ -336,6 +353,20 @@ impl ServerActor {
             .await
             .map_err(stored)?;
         self.notice_room(message.project_id.as_deref());
+        if let Some(title) = title {
+            match (&item.tab_id, &item.session_id) {
+                (Some(tab), Some(session)) if !item.is_of_a_bot() => {
+                    self.await_title((tab, session), Some(&message.id), text, title).await;
+                }
+                _ => {
+                    let work = TitledWork::OfBot(&item.id);
+                    let waits = store
+                        .await_work_title(work, Some(&message.id), text, title, Utc::now())
+                        .await;
+                    waits.map_err(stored)?;
+                }
+            }
+        }
         // Later messages keep their place behind earlier ones.
         let first = store
             .open_room_messages()
@@ -345,10 +376,10 @@ impl ServerActor {
             .find(|open| {
                 let target = open.target.as_ref();
                 target.is_some_and(|target| {
-                    target.kind == RoomTargetKind::Assignment && target.id == id
+                    target.kind == RoomTargetKind::Assignment && target.id == *id
                 })
             });
-        if first.is_some_and(|first| first.id == message.id) {
+        if first.is_some_and(|first| first.id == message.id) && !item.is_of_a_bot() {
             if let Err(error) = self.tell_room_worker(&message, id).await {
                 tracing::warn!("a message of a Bot waits for the next look: {error}");
             }
@@ -357,25 +388,33 @@ impl ServerActor {
         let now = store.room_message(&message.id).await.map_err(stored)?;
         let waits = now.filter(|now| now.delivery == Some(RoomDelivery::Queued));
         let (kind, note) = match waits {
+            Some(_) if item.is_of_a_bot() => (
+                "messageQueued",
+                "The Bot gets it in a moment, or when it has finished what it does now.".to_owned(),
+            ),
             None => ("messageSent", "It was handed to the Agent, which reads it as soon as it can, also while it works.".to_owned()),
             Some(waits) => ("messageQueued", format!(
                 "It was not sent yet and is sent by itself. {}",
                 waits.problem.unwrap_or_else(|| "An earlier message goes first.".into())
             )),
         };
+        let next = match accepted {
+            true => " This work stays accepted. What the Agent does now is new work with an ID of its own, which alera.list_assignments shows as soon as the Agent begins.",
+            false => "",
+        };
         Ok(json!({"kind":kind,"assignmentId":id,"messageId":message.id,"link":message_link(&message.id),
-            "note":format!("{note} Alera sends you a message when the Agent has answered, also while its own work still runs in the background, and when it has finished. So end your turn.")}))
+            "note":format!("{note}{next} Alera sends you a message when the Agent has answered, also while its own work still runs in the background, and when it has finished. So end your turn.")}))
     }
 
     /// Whether the Terminal the assignment names is still the same process.
     pub(super) fn can_reach(&self, item: &BotAssignment) -> bool {
-        let live = item
-            .session_id
-            .as_deref()
-            .and_then(|id| self.sessions.get(id));
-        can_be_told(item)
-            && live.is_some_and(|live| {
-                live.running() && Some(live.instance_id()) == item.session_instance
-            })
+        can_be_told(item) && (item.is_of_a_bot() || self.runs_in_its_terminal(item))
+    }
+
+    pub(super) fn runs_in_its_terminal(&self, item: &BotAssignment) -> bool {
+        let live = item.session_id.as_deref();
+        live.and_then(|id| self.sessions.get(id)).is_some_and(|live| {
+            live.running() && Some(live.instance_id()) == item.session_instance
+        })
     }
 }

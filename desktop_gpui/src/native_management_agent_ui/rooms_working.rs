@@ -83,32 +83,43 @@ fn tinted(color: u32) -> gpui::HighlightStyle {
 }
 
 impl NativeManagementPanel {
+    /// A Bot is seen in its chat and an Agent in its Terminal.
+    pub(super) fn busy_worker(&self, item: &Assignment) -> RoomBusy {
+        let bot = item.worker_bot_id.as_ref();
+        let chat = bot.and_then(|bot| self.rooms.page.chat_of("", bot));
+        let mut one = RoomBusy::worker(item);
+        one.place = one.place.or(chat.cloned().map(RoomPlace::Chat));
+        one
+    }
+
     /// Everyone who works. Those who need the user come first, then the lead
     /// and the Bots.
     pub(super) fn room_busy(&self) -> Vec<RoomBusy> {
-        let mut bots = Vec::<(&str, &str, &str)>::new();
+        let mut bots = Vec::<(String, String, &str)>::new();
         for message in &self.rooms.page.messages {
-            let answers = message.delivery.as_deref() == Some("answering");
-            let target = message.target.as_ref().filter(|target| target.bot);
-            if let Some(target) = target.filter(|_| answers && message.problem.is_none()) {
+            let sent = message.sent().into_iter();
+            for target in sent.filter(|each| each.answers()).map(|each| each.target) {
+                if !target.bot {
+                    continue;
+                }
                 bots.retain(|(id, ..)| *id != target.id);
                 let title = message.text.trim().lines().next().unwrap_or_default();
-                bots.push((&target.id, &target.name, title));
+                bots.push((target.id, target.name, title));
             }
         }
         let lead = self.known_lead().filter(|lead| lead.works);
         if let Some(lead) = lead {
             if bots.iter().all(|(id, ..)| *id != lead.id) {
-                bots.insert(0, (&lead.id, &lead.name, ""));
+                bots.insert(0, (lead.id.clone(), lead.name.clone(), ""));
             }
         }
         let bots = bots.into_iter().map(|(id, name, title)| RoomBusy {
-            name: name.to_owned(),
+            name,
             title: title.to_owned(),
-            place: self.rooms.page.chat_of("", id).cloned().map(RoomPlace::Chat),
-            bot: Some(id.to_owned()),
+            place: self.rooms.page.chat_of("", &id).cloned().map(RoomPlace::Chat),
             cache: lead.filter(|lead| lead.id == id).and_then(|lead| lead.cache.clone()),
             waits: lead.is_some_and(|lead| lead.id == id && !lead.approval.is_null()),
+            bot: Some(id),
             ..Default::default()
         });
         let state = self.rooms.state.iter();
@@ -118,7 +129,7 @@ impl NativeManagementPanel {
             workers.retain(|worker| worker.is_busy() && busy(&worker.id));
             workers
         });
-        let workers = workers.map(RoomBusy::worker);
+        let workers = workers.map(|item| self.busy_worker(item));
         let mut busy = bots.chain(workers).collect::<Vec<_>>();
         busy.sort_by_key(|one| !one.waits);
         busy
@@ -244,17 +255,24 @@ impl NativeManagementPanel {
         if busy.is_empty() && reports.is_empty() {
             return None;
         }
-        // Only work without a Bot is for the user to end.
-        let (own, checked): (Vec<_>, Vec<_>) =
-            reports.iter().cloned().partition(|(item, _)| item.of_user());
-        let tint = if own.is_empty() { MUTED } else { AGENT_DONE };
+        // What waits for the user, who asks the lead, or ends it without one.
+        let (waits, checked): (Vec<_>, Vec<_>) =
+            reports.iter().cloned().partition(|(item, _)| item.waits_for_user());
+        let (checking, asked): (Vec<_>, Vec<_>) =
+            checked.into_iter().partition(|(item, _)| item.is_being_checked());
+        let checks = !checking.is_empty();
+        let tint = if waits.is_empty() { MUTED } else { AGENT_DONE };
+        let (unchecked, own): (Vec<_>, Vec<_>) =
+            waits.into_iter().partition(|(item, _)| item.lead_check.is_some());
         let finished = [
+            ("The Lead Is Checking", "The Lead Is Checking {count}", checking, AGENT_WORKING),
             (
                 "Waiting for the Lead to Check",
                 "{count} Waiting for the Lead to Check",
-                checked,
+                asked,
                 MUTED,
             ),
+            ("Not Checked Yet", "{count} Not Checked Yet", unchecked, AGENT_DONE),
             ("Not Marked as Done", "{count} Not Marked as Done", own, AGENT_DONE),
         ];
         let open = self.rooms.working_open;
@@ -294,7 +312,7 @@ impl NativeManagementPanel {
         } else {
             UiIcon::ChevronUp
         };
-        let waits = busy.iter().all(|one| one.waits);
+        let waits = !checks && busy.iter().all(|one| one.waits);
         let line = div()
             .id("management-room-working")
             .flex()
@@ -308,7 +326,7 @@ impl NativeManagementPanel {
             .text_color(rgb(MUTED))
             .cursor_pointer()
             .hover(|style| style.bg(rgb(ELEVATED)))
-            .child(match busy.is_empty() {
+            .child(match busy.is_empty() && !checks {
                 true => icon(UiIcon::Checks, 14., tint).flex_shrink_0().into_any_element(),
                 false => self.busy_sign(waits),
             })
@@ -347,7 +365,7 @@ impl NativeManagementPanel {
             .children(board.map(|board| board.flex_shrink_0()));
         Some(column(
             self.motion
-                .ground(waits, busy.is_empty())
+                .ground(waits, busy.is_empty() && !checks)
                 .w_full()
                 .min_w_0()
                 .px(px(6.))

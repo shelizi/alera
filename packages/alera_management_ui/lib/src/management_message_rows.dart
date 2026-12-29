@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import 'management_attachments.dart';
+import 'management_colors.dart';
 import 'management_localizations.dart';
 import 'management_markdown.dart';
 import 'management_text_reveal.dart';
@@ -145,10 +146,14 @@ class ManagementUserBubble extends StatelessWidget {
     this.onExpanded,
     this.sending = false,
     this.attachments = const [],
+    this.project,
     this.actions = const [],
   });
   final String text;
   final bool touch;
+
+  /// The name of the project it is about.
+  final String? project;
 
   /// Whether the path of an attachment is one of this device. Null: only
   /// without [touch].
@@ -184,6 +189,15 @@ class ManagementUserBubble extends StatelessWidget {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.end,
             children: [
+              if (project case final project?)
+                Text(
+                  '# $project',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: ManagementColors.link,
+                  ),
+                ),
               SelectableText(
                 text,
                 maxLines: folded ? _foldLines : null,

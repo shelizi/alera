@@ -61,6 +61,23 @@ pub fn scratch_identity_from_layout_key(key: &str) -> Option<&str> {
         .filter(|id| id.len() == 56 && id.bytes().all(|byte| byte.is_ascii_hexdigit()))
 }
 
+/// Editor key for an open file outside the project. Older versions look for
+/// it below the project, find nothing and leave it out.
+pub const OUTSIDE_EDITOR_KEY_PREFIX: &str = "@alera-outside:";
+
+pub fn outside_layout_key(path: &Path) -> Option<String> {
+    let path = path.to_str()?;
+    let key = format!("{OUTSIDE_EDITOR_KEY_PREFIX}{path}");
+    outside_path_from_layout_key(&key).is_some().then_some(key)
+}
+
+pub fn outside_path_from_layout_key(key: &str) -> Option<&Path> {
+    key.strip_prefix(OUTSIDE_EDITOR_KEY_PREFIX)
+        .filter(|path| path.len() <= 4096 && !path.chars().any(char::is_control))
+        .map(Path::new)
+        .filter(|path| path.is_absolute())
+}
+
 /// Split arrangement axis recorded in [`SavedWorkbenchLayoutV1`]. This is a
 /// layout preference only; it never changes tab ownership.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -1016,5 +1033,15 @@ mod tests {
         assert!(!emitted.contains("pty-1"));
         assert!(!emitted.contains("agent-1"));
         assert!(!emitted.contains("future_extension"));
+    }
+
+    #[test]
+    fn outside_keys_hold_only_absolute_paths() {
+        let path = std::env::temp_dir().join("todo.txt");
+        let key = outside_layout_key(&path).unwrap();
+        assert_eq!(outside_path_from_layout_key(&key), Some(path.as_path()));
+        assert_eq!(outside_layout_key(Path::new("todo.txt")), None);
+        assert_eq!(outside_path_from_layout_key("src/main.rs"), None);
+        assert_eq!(outside_path_from_layout_key(&format!("{key}\n")), None);
     }
 }

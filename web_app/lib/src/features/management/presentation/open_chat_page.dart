@@ -9,6 +9,7 @@ import 'package:alera_web/src/features/management/domain/path_text.dart';
 import 'package:alera_web/src/features/management/presentation/bot_commands.dart';
 import 'package:alera_web/src/features/management/presentation/chat_drop_area.dart';
 import 'package:alera_web/src/features/management/presentation/management_files.dart';
+import 'package:alera_web/src/features/management/presentation/management_review_tab.dart';
 import 'package:alera_web/src/features/management/presentation/management_unavailable.dart';
 import 'package:alera_web/src/features/workbench/application/host_connection.dart';
 import 'package:alera_web/src/features/workbench/application/terminal_transfer.dart';
@@ -42,6 +43,9 @@ class const OpenChatPage({
 
   /// The folder of the workspace whose files are on screen.
   final String? workspacePath,
+
+  /// Where the page behind the chat is.
+  final Widget? openPlace,
   required final void Function(String workspaceId, {String? tabId})
   onOpenTerminal,
 
@@ -79,6 +83,7 @@ class const OpenChatPage({
             runtimeId: runtimeId,
             workspacePath: workspacePath,
             onOpenTerminal: onOpenTerminal,
+            openPlace: openPlace,
             leading: leading,
             trailing: trailing,
           )
@@ -87,16 +92,38 @@ class const OpenChatPage({
             runtimeId: runtimeId,
             id: tabs.chat,
             workspacePath: workspacePath,
+            onOpenTerminal: onOpenTerminal,
+            openPlace: openPlace,
             leading: leading,
             trailing: trailing,
           );
   }
 }
 
+/// Opens a worktree beside the chat, only to look at.
+ManagementReviewOpener _reviewOpener(
+  WidgetRef ref,
+  String runtimeId,
+  ManagementAgentClient client,
+  void Function(String workspaceId) openWorkspace,
+) =>
+    (target, view) => ref
+        .read(openChatsProvider(runtimeId).notifier)
+        .openFile(
+          managementReviewTab(
+            runtimeId: runtimeId,
+            client: client,
+            target: target,
+            view: view,
+            openWorkspace: openWorkspace,
+          ),
+        );
+
 class const _RoomChat({
   super.key,
   required final String runtimeId,
   required final String? workspacePath,
+  required final Widget? openPlace,
   required final Widget? leading,
   required final Widget? trailing,
   required final void Function(String workspaceId, {String? tabId})
@@ -126,9 +153,11 @@ class _RoomChatState extends ConsumerState<_RoomChat> {
       page: true,
       mobileAccess: scope.access,
       touch: isTouchDevice,
+      openPlace: widget.openPlace,
       leading: widget.leading,
       trailing: widget.trailing,
       connected: scope.connected,
+      disconnectedMessage: scope.offlineMessage,
       onClose: chats.leave,
       onChoose: (chat, _) => chats.open(chat ?? OpenChats.roomId),
       composerBuilder: (_, editor, composer) => ChatDropArea(
@@ -141,6 +170,12 @@ class _RoomChatState extends ConsumerState<_RoomChat> {
             pickManagementFiles(ref.read(terminalTransferProvider)),
         roomChanges: management.roomChanges,
         openWorker: _openWorker,
+        openReview: _reviewOpener(
+          ref,
+          widget.runtimeId,
+          management.client,
+          widget.onOpenTerminal,
+        ),
         showFile: chats.openFile,
         exportFile: (name, bytes) async => save(name, bytes),
         exportLabel: 'Download',
@@ -162,6 +197,9 @@ class const _BotChat({
   required final String runtimeId,
   required final String id,
   required final String? workspacePath,
+  required final void Function(String workspaceId, {String? tabId})
+  onOpenTerminal,
+  required final Widget? openPlace,
   required final Widget? leading,
   required final Widget? trailing,
 }) extends ConsumerStatefulWidget {
@@ -251,9 +289,11 @@ class _BotChatState extends ConsumerState<_BotChat> {
           page: true,
           mobileAccess: scope.access,
           touch: isTouchDevice,
+          openPlace: widget.openPlace,
           leading: widget.leading,
           trailing: widget.trailing,
           connected: scope.connected,
+          disconnectedMessage: scope.offlineMessage,
           onlySessionId: widget.id,
           onClose: chats.leave,
           onChoose: (chat, _) => chats.open(chat ?? OpenChats.roomId),
@@ -267,6 +307,12 @@ class _BotChatState extends ConsumerState<_BotChat> {
                 pickManagementFiles(ref.read(terminalTransferProvider)),
             findFiles: (_, query) => _findFiles(bots.botOf(widget.id), query),
             roomChanges: management.roomChanges,
+            openReview: _reviewOpener(
+              ref,
+              widget.runtimeId,
+              management.client,
+              widget.onOpenTerminal,
+            ),
             openChat: (chat, _) => commands.openFork(chat).ignore(),
             removeChat: canControl && bot != null
                 ? () => commands.removeChat(bot, widget.id).ignore()

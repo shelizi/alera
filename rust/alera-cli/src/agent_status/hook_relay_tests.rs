@@ -193,3 +193,44 @@ fn hook_relay_response_wait_has_a_deadline() {
     assert!(started.elapsed() < Duration::from_millis(1400));
     server.join().unwrap();
 }
+
+#[test]
+fn hook_relay_hands_on_an_answer_only_to_claude_code() {
+    let answer = r#"{"hookSpecificOutput":{"sessionTitle":"登入"}}"#;
+    for (agent, code, expected) in [
+        ("claude", 200, answer),
+        ("claude", 204, ""),
+        ("codex", 200, ""),
+    ] {
+        let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+        let mut env = environment();
+        let port = listener.local_addr().unwrap().port().to_string();
+        env.insert("ALERA_AGENT_HOOK_PORT".into(), port);
+        env.insert("ALERA_AGENT_TYPE".into(), agent.into());
+        let request = request(&env).unwrap();
+        let server = std::thread::spawn(move || {
+            let (stream, _) = listener.accept().unwrap();
+            let mut reader = BufReader::new(stream);
+            let mut line = String::new();
+            while line != "\r\n" {
+                line.clear();
+                reader.read_line(&mut line).unwrap();
+            }
+            let mut body = [0; 2];
+            reader.read_exact(&mut body).unwrap();
+            let body = if code == 200 { answer } else { "" };
+            write!(
+                reader.get_mut(),
+                "HTTP/1.1 {code} Result\r\nContent-Length: {}\r\n\r\n{body}",
+                body.len()
+            )
+            .unwrap();
+        });
+        assert_eq!(
+            request.deliver(b"{}"),
+            expected.as_bytes(),
+            "{agent} {code}"
+        );
+        server.join().unwrap();
+    }
+}

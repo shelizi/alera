@@ -40,9 +40,15 @@ mod chat_content;
 #[cfg(all(test, windows, feature = "kit-interaction-smoke"))]
 mod chat_features_smoke;
 mod chat_files;
+mod chat_pictures;
 mod chat_list;
 mod chat_place;
+mod chat_project;
 mod chat_reader;
+#[cfg(all(feature = "workbench-graph-smoke", debug_assertions))]
+pub(super) mod chat_review_smoke;
+#[cfg(all(feature = "workbench-graph-smoke", debug_assertions))]
+pub(super) mod file_links_smoke;
 mod chat_find;
 #[cfg(all(test, windows, feature = "kit-interaction-smoke"))]
 mod chat_host_smoke;
@@ -76,6 +82,7 @@ mod model_menu_parts;
 mod panel_view;
 mod permission_view;
 mod next_message;
+mod open_place;
 mod prompt_queue;
 mod rooms;
 mod rooms_accept;
@@ -88,6 +95,7 @@ mod rooms_changes;
 mod rooms_checks;
 mod rooms_drops;
 mod rooms_entry;
+mod rooms_file_links;
 mod rooms_folded;
 mod rooms_kinds;
 mod rooms_peek;
@@ -98,12 +106,15 @@ mod rooms_projects;
 mod rooms_search;
 mod rooms_kept;
 mod rooms_lead;
+mod rooms_lead_help;
 mod rooms_lead_model;
 mod rooms_worker_model;
 #[cfg(all(test, windows, feature = "kit-interaction-smoke"))]
 mod rooms_worker_model_smoke;
 #[cfg(all(test, windows, feature = "kit-interaction-smoke"))]
 mod rooms_agents_smoke;
+#[cfg(all(test, windows, feature = "kit-interaction-smoke"))]
+mod rooms_bots_smoke;
 #[cfg(all(test, windows, feature = "kit-interaction-smoke"))]
 mod rooms_own_answer_smoke;
 #[cfg(all(test, windows, feature = "kit-interaction-smoke"))]
@@ -117,6 +128,7 @@ mod rooms_reading;
 #[cfg(all(test, windows, feature = "kit-interaction-smoke"))]
 mod rooms_reading_smoke;
 mod rooms_recipient;
+mod rooms_review;
 mod rooms_relations;
 mod rooms_terminal;
 mod rooms_undo;
@@ -260,6 +272,10 @@ pub(super) struct NativeManagementPanel {
     elsewhere: std::collections::HashSet<String>,
     center_chat: Option<String>,
     drag_generation: u64,
+    /// What a message can be about.
+    projects: Vec<chat_project::ChatProject>,
+    /// The worktree the main window is at.
+    open_place: Option<open_place::OpenPlace>,
     expanded: bool,
     mode: Mode,
     busy: bool,
@@ -325,6 +341,8 @@ pub(super) struct NativeManagementPanel {
     chat_places: chat_place::ChatPlaces,
     /// The workers of that Bot, which the dock follows for every page.
     work: Option<std::sync::Arc<BotWork>>,
+    /// Which of its pictures a message shows, unless it is the first.
+    shown_pictures: HashMap<String, usize>,
     /// The message that was just copied.
     copied: Option<String>,
     quick_agent_choices: Option<Vec<String>>,
@@ -560,6 +578,8 @@ impl NativeManagementPanel {
             elsewhere: Default::default(),
             center_chat: None,
             drag_generation: 0,
+            projects: Vec::new(),
+            open_place: None,
             expanded: false,
             mode: Mode::Chat,
             busy: false,
@@ -579,6 +599,7 @@ impl NativeManagementPanel {
             messages: std::sync::Arc::default(),
             history_revision: 0,
             markdown: HashMap::new(),
+            shown_pictures: HashMap::new(),
             markdown_highlighting: false,
             markdown_pending: false,
             partial_answer: None,
@@ -812,6 +833,7 @@ impl NativeManagementPanel {
         Some(prompt_queue::Prompt {
             text: local.draft.read(cx).query().to_owned(),
             files: local.chat.files.ready.clone(),
+            project: local.chat.project.clone(),
         })
     }
     fn select(&mut self, id: Option<String>, cx: &mut Context<Self>) {

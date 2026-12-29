@@ -170,12 +170,13 @@ impl NativeEditor {
         let file = doc.path().map(Path::to_path_buf);
         let shown = file.as_deref().map_or_else(
             || tr(locale, "Untitled"),
-            |path| path.strip_prefix(doc.root()).unwrap_or(path).to_string_lossy().replace('\\', "/"),
+            |path| path.strip_prefix(&self.workspace_root).unwrap_or(path).to_string_lossy().replace('\\', "/"),
         );
         let requested = doc.requested_encoding();
         let owner = cx.entity().downgrade();
         let linked = !self.single_window_tab;
-        let previewable = linked && file.as_deref().is_some_and(is_previewable);
+        let in_project = file.as_deref().is_some_and(|path| path.starts_with(&self.workspace_root));
+        let previewable = linked && in_project && file.as_deref().is_some_and(is_previewable);
         let can_save = dirty || file.is_none();
         let text_actions = self.text_actions_available(cx);
         let drafts = self.tabs.has_draft_store();
@@ -246,7 +247,7 @@ impl NativeEditor {
                     tr(locale, if outline_open { "Hide Outline" } else { "Show Outline" }), outline_open)
                     .on_click(cx.listener(|this, _, window, cx| this.toggle_outline(&ToggleOutline, window, cx))),
             )
-            .when(linked && file.is_some(), |bar| bar.child(
+            .when(linked && in_project, |bar| bar.child(
                 icon_button("editor-view-diff", UiIcon::GitCompare, tr(locale, "View Diff"), false)
                     .on_click(cx.listener(|this, _, window, cx| this.request_file_action(EditorFileAction::ViewDiff, window, cx))),
             ))

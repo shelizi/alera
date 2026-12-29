@@ -49,7 +49,7 @@ fn tab_menu_icon(action: MixedContextAction) -> Option<UiIcon> {
         | MixedContextAction::OpenExternalTerminal
         | MixedContextAction::OpenDefaultApplication => UiIcon::External,
         MixedContextAction::KeepOpen | MixedContextAction::TogglePin => UiIcon::Pin,
-        MixedContextAction::ReloadDocument => UiIcon::Refresh,
+        MixedContextAction::ReloadDocument | MixedContextAction::UseAutomaticTitle => UiIcon::Refresh,
         MixedContextAction::RevealFile => UiIcon::Files,
         MixedContextAction::ViewFileHistory => UiIcon::Graph,
         MixedContextAction::CompareLatestRevision => UiIcon::GitCompare,
@@ -541,6 +541,7 @@ impl Workbench {
             }
             let pinned = view.mixed_tabs.is_pinned(&identity);
             let file = view.mixed_editor_file(&identity, cx);
+            let outside_file = view.outside_editor_file(&identity, cx).is_some();
             let external_tab_target = file.as_ref().and_then(|path| {
                 Some(SelectedExternalEditorTarget::EditorTab {
                     identity: identity.clone(), pane: expected,
@@ -611,6 +612,12 @@ impl Workbench {
                     ),
                 ]);
             }
+            if outside_file {
+                groups[1].extend([
+                    (MixedContextAction::OpenDefaultApplication, "Open with Default Application", true),
+                    (MixedContextAction::RevealFile, "Show in file manager", true),
+                ]);
+            }
             let closing = vec![
                 (MixedContextAction::Close, "Close", true),
                 (
@@ -630,6 +637,9 @@ impl Workbench {
                 if let Some(snapshot) = &title_generation {
                     if let Some(state) = &snapshot.title_generation {
                         title_actions.push((MixedContextAction::GenerateTitle, state.menu_label(), view.can_generate_agent_title(snapshot)));
+                    }
+                    if snapshot.named_by_user() {
+                        title_actions.push((MixedContextAction::UseAutomaticTitle, "Use Automatic Title", view.can_use_automatic_title(snapshot)));
                     }
                 }
                 groups.push(title_actions);

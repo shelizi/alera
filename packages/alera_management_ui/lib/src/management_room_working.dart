@@ -30,7 +30,13 @@ class ManagementRoomWorking extends StatefulWidget {
     this.reports = const [],
     this.openBoard,
     this.touch = false,
+    this.askLead,
+    this.isAsking,
   });
+
+  /// Asks the lead to check a report. Null for whoever may only read.
+  final ValueChanged<ManagementAssignment>? askLead;
+  final bool Function(String worker)? isAsking;
   final List<ManagementRoomWork> busy;
   final List<ManagementRoomReport> reports;
 
@@ -71,9 +77,24 @@ class _ManagementRoomWorkingState extends State<ManagementRoomWorking>
     final muted = theme.colorScheme.onSurfaceVariant;
     // Those who need the user come first.
     final reports = widget.reports;
-    // Only work without a Bot is for the user to end.
-    final own = [...reports.where((report) => report.item.ofUser)];
-    final checked = [...reports.where((report) => !report.item.ofUser)];
+    // What waits for the user, who asks the lead, or ends it without one.
+    final open = [
+      ...reports.where((report) => report.item.leadCheck?.name == 'open'),
+    ];
+    final own = [
+      ...reports.where(
+        (report) => report.item.waitsForUser && !open.contains(report),
+      ),
+    ];
+    final (checking, asked) = (
+      <ManagementRoomReport>[],
+      <ManagementRoomReport>[],
+    );
+    for (final report in reports.where((one) => !one.item.waitsForUser)) {
+      final now = report.item.leadCheck == ManagementLeadCheck.checking;
+      (now ? checking : asked).add(report);
+    }
+    final waits = own.isNotEmpty || open.isNotEmpty;
     final busy = [
       ...widget.busy.where((one) => one.waits),
       ...widget.busy.where((one) => !one.waits),
@@ -101,13 +122,27 @@ class _ManagementRoomWorkingState extends State<ManagementRoomWorking>
                 }),
           style: const TextStyle(color: ManagementColors.waiting),
         ),
-      if (checked.isNotEmpty)
+      if (checking.isNotEmpty)
+        TextSpan(
+          text: managementText(context, 'The Lead Is Checking {count}', {
+            'count': checking.length,
+          }),
+          style: const TextStyle(color: ManagementColors.working),
+        ),
+      if (asked.isNotEmpty)
         TextSpan(
           text: managementText(
             context,
             '{count} Waiting for the Lead to Check',
-            {'count': checked.length},
+            {'count': asked.length},
           ),
+        ),
+      if (open.isNotEmpty)
+        TextSpan(
+          text: managementText(context, '{count} Not Checked Yet', {
+            'count': open.length,
+          }),
+          style: const TextStyle(color: ManagementColors.done),
         ),
       if (own.isNotEmpty)
         TextSpan(
@@ -139,7 +174,9 @@ class _ManagementRoomWorkingState extends State<ManagementRoomWorking>
                   for (final one in busy)
                     ManagementRoomWorkRow(work: one, touch: widget.touch),
                   for (final (label, some) in [
-                    ('Waiting for the Lead to Check', checked),
+                    ('The Lead Is Checking', checking),
+                    ('Waiting for the Lead to Check', asked),
+                    ('Not Checked Yet', open),
                     ('Not Marked as Done', own),
                   ]) ...[
                     if (some.isNotEmpty) _Section(label),
@@ -150,6 +187,8 @@ class _ManagementRoomWorkingState extends State<ManagementRoomWorking>
                         ),
                         report: report,
                         touch: widget.touch,
+                        askLead: identical(some, open) ? widget.askLead : null,
+                        asking: widget.isAsking?.call(report.item.id) ?? false,
                         onTap: () {
                           // The list would cover the card on a phone.
                           if (widget.touch) setState(() => _open = false);
@@ -161,14 +200,14 @@ class _ManagementRoomWorkingState extends State<ManagementRoomWorking>
               ),
             ),
           ManagementBusyGround(
-            color: working > 0
+            color: working > 0 || checking.isNotEmpty
                 ? ManagementColors.working
                 : waiting > 0
                 ? ManagementColors.waiting
-                : own.isNotEmpty
+                : waits
                 ? ManagementColors.done
                 : muted,
-            moves: working > 0,
+            moves: working > 0 || checking.isNotEmpty,
             child: Row(
               children: [
                 Expanded(
@@ -186,16 +225,16 @@ class _ManagementRoomWorkingState extends State<ManagementRoomWorking>
                         ),
                         child: Row(
                           children: [
-                            if (busy.isEmpty)
+                            if (busy.isEmpty && checking.isEmpty)
                               Icon(
                                 Icons.fact_check_outlined,
                                 size: 14,
-                                color: own.isEmpty
-                                    ? muted
-                                    : ManagementColors.done,
+                                color: waits ? ManagementColors.done : muted,
                               )
                             else
-                              ManagementBusySign(waits: working == 0),
+                              ManagementBusySign(
+                                waits: working == 0 && checking.isEmpty,
+                              ),
                             const SizedBox(width: 6),
                             Flexible(
                               child: Text.rich(
@@ -292,7 +331,11 @@ class _ReportRow extends StatelessWidget {
     required this.report,
     required this.touch,
     required this.onTap,
+    required this.asking,
+    this.askLead,
   });
+  final ValueChanged<ManagementAssignment>? askLead;
+  final bool asking;
   final ManagementRoomReport report;
   final bool touch;
   final VoidCallback onTap;
@@ -315,13 +358,16 @@ class _ReportRow extends StatelessWidget {
             padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
             child: Row(
               children: [
-                Icon(
-                  Icons.fact_check_outlined,
-                  size: 14,
-                  color: item.ofUser
-                      ? ManagementColors.done
-                      : theme.colorScheme.onSurfaceVariant,
-                ),
+                if (item.leadCheck == ManagementLeadCheck.checking)
+                  const ManagementBusySign(waits: false)
+                else
+                  Icon(
+                    Icons.fact_check_outlined,
+                    size: 14,
+                    color: item.waitsForUser
+                        ? ManagementColors.done
+                        : theme.colorScheme.onSurfaceVariant,
+                  ),
                 const SizedBox(width: 6),
                 Expanded(
                   child: Column(
@@ -348,6 +394,22 @@ class _ReportRow extends StatelessWidget {
                   ),
                 ),
                 const SizedBox(width: 6),
+                if (askLead case final askLead?)
+                  TextButton(
+                    style: TextButton.styleFrom(
+                      foregroundColor: ManagementColors.done,
+                      visualDensity: VisualDensity.compact,
+                      padding: const EdgeInsets.symmetric(horizontal: 8),
+                      minimumSize: Size(0, touch ? 40 : 26),
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      textStyle: theme.textTheme.labelMedium,
+                    ),
+                    onPressed: asking ? null : () => askLead(item),
+                    child: ManagementText(
+                      asking ? 'Asking the Lead…' : 'Ask the Lead to Check',
+                      maxLines: 1,
+                    ),
+                  ),
                 Icon(
                   Icons.chevron_right,
                   size: touch ? 20 : 16,

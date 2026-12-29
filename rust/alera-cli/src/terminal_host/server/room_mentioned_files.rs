@@ -6,10 +6,14 @@
 //! gets pictures, and other files only from the folders Alera works in, and
 //! never what looks like a secret or what the user wrote there.
 use super::named_file_looks::{is_picture, look_at, FileLooks, Found};
+use super::room_file_links::{links_in, FileLink, Work};
+use super::work_places::{all_worktrees, Worktree};
+use super::worktree_file_names::MAX_SAME;
 use super::room_requests::stored;
 use super::{ServerActor, ServerCommand};
 use crate::terminal_host::host_error::HostResult;
-use alera_core::runtime::{RoomAttachment, RoomAuthor, RoomMessage, RuntimeStore};
+use alera_core::runtime::{RoomAttachment, RoomAuthor, RoomMessage, RoomTargetKind, RuntimeStore};
+use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet};
 use std::path::{Component, Path, PathBuf};
 use std::time::Duration;
@@ -17,11 +21,11 @@ use tokio::sync::mpsc::UnboundedSender;
 
 const MAX_NAMED: usize = 12;
 const MAX_TRIED: usize = 60;
-const MAX_TEXT: usize = 64 * 1024;
+pub(super) const MAX_TEXT: usize = 64 * 1024;
 const DEADLINE: Duration = Duration::from_millis(1500);
 
 /// What could be a path, longest first where its end is not clear.
-fn candidates(text: &str) -> Vec<String> {
+pub(super) fn candidates(text: &str) -> Vec<String> {
     let mut found = Vec::new();
     let mut end = text.len().min(MAX_TEXT);
     while !text.is_char_boundary(end) {
@@ -72,9 +76,17 @@ fn candidates(text: &str) -> Vec<String> {
     found
 }
 
+/// What follows a name and is no part of it.
+pub(super) const SENTENCE_ENDS: [char; 8] = ['.', ',', ';', ':', ')', ']', '}', '!'];
+
+/// Only asking for a file of another computer would sign in there.
+pub(super) fn is_place_elsewhere(name: &str) -> bool {
+    name.starts_with("\\\\") || name.starts_with("//") || name.contains("://")
+}
+
 /// Without the line a compiler names, and without the end of a sentence.
-fn bare(name: &str) -> &str {
-    let mut name = name.trim_end_matches(['.', ',', ';', ':', ')', ']', '}', '!']);
+pub(super) fn bare(name: &str) -> &str {
+    let mut name = name.trim_end_matches(SENTENCE_ENDS);
     for _ in 0..2 {
         match name.rsplit_once(':') {
             Some((before, line))
@@ -93,9 +105,7 @@ fn bare(name: &str) -> &str {
 /// `name` in the folder of the work the message is about, or as it is.
 fn place(name: &str, folder: Option<&Path>) -> Option<PathBuf> {
     let name = bare(name);
-    // Only asking for a file of another computer would sign in there.
-    let elsewhere = name.starts_with("\\\\") || name.starts_with("//");
-    if name.len() < 4 || name.len() > 1024 || elsewhere || name.contains("://") {
+    if name.len() < 4 || name.len() > 1024 || is_place_elsewhere(name) {
         return None;
     }
     let path = Path::new(name);
@@ -168,20 +178,56 @@ fn for_phone(name: &str, found: &Found, folders: &[PathBuf], temporary: Option<&
     }
 }
 
-/// Where a file may lie that a phone gets.
+/// Where the files of some messages may lie, and which of them a phone gets.
 #[derive(Clone)]
 pub(super) struct Mentions {
     /// By workspace, as they are written.
     folders: HashMap<String, PathBuf>,
+    worktrees: Vec<Worktree>,
+    /// Of the work a message is about: its workspace, and where the Agent was
+    /// seen, by assignment.
+    work: HashMap<String, (String, Option<String>)>,
     looks: FileLooks,
 }
 
+/// Every file, those a phone may read, and the names that lead to one.
+#[derive(Default)]
+pub(super) struct NamedFiles {
+    pub(super) files: Vec<RoomAttachment>,
+    pub(super) readable: HashSet<String>,
+    pub(super) links: Vec<Value>,
+}
+
+fn work_of(message: &RoomMessage) -> Option<&str> {
+    let told = message.target.as_ref();
+    let told = told.filter(|target| target.kind == RoomTargetKind::Assignment);
+    let own = message.assignment_id.as_deref();
+    own.or_else(|| told.map(|target| target.id.as_str()))
+}
+
 impl Mentions {
-    pub(super) async fn new(store: &RuntimeStore, looks: &FileLooks) -> HostResult<Self> {
-        let all = store.list_all_workspaces().await.map_err(stored)?;
-        let folders = all.into_iter().map(|item| (item.id, item.path.into()));
+    pub(super) async fn new(
+        store: &RuntimeStore,
+        looks: &FileLooks,
+        messages: &[RoomMessage],
+        inbox: &UnboundedSender<ServerCommand>,
+    ) -> HostResult<Self> {
+        let worktrees = all_worktrees(store, &looks.names, inbox).await?;
+        let folders = worktrees.iter().filter_map(|tree| {
+            Some((tree.workspace_id.clone()?, tree.path.clone()))
+        });
+        let folders = folders.collect();
+        let ids: Vec<&str> = messages.iter().filter_map(work_of).collect();
+        let found = store.bot_assignments_named(&ids).await.map_err(stored)?;
+        let mut seen = store.work_places(&ids).await.map_err(stored)?;
+        let work = found.into_iter().map(|(id, item)| {
+            let seen = seen.remove(&id);
+            (id, (item.workspace_id, seen))
+        });
         Ok(Self {
-            folders: folders.collect(),
+            folders,
+            work: work.collect(),
+            worktrees,
             looks: looks.clone(),
         })
     }
@@ -193,6 +239,21 @@ impl Mentions {
         let folder = message.workspace_id.as_ref();
         let folder = folder.and_then(|id| self.folders.get(id));
         places_in(&message.text, folder.map(PathBuf::as_path))
+    }
+
+    fn links(
+        &self,
+        message: &RoomMessage,
+        inbox: &UnboundedSender<ServerCommand>,
+    ) -> Vec<FileLink> {
+        let known = work_of(message).and_then(|id| self.work.get(id));
+        let of_work = known.map(|(workspace, _)| workspace.as_str());
+        let work = Work {
+            workspace: message.workspace_id.as_deref().or(of_work),
+            project: message.project_id.as_deref(),
+            seen: known.and_then(|(_, seen)| seen.as_deref()),
+        };
+        links_in(message, work, &self.worktrees, &self.looks.names, inbox)
     }
 
     /// What a client may read of a message it names, by the place it means.
@@ -207,7 +268,9 @@ impl Mentions {
         if message.author == RoomAuthor::User {
             return None;
         }
-        let mut places = self.places(message).into_iter();
+        let links = self.links(message, inbox).into_iter();
+        let linked = links.flat_map(|link| link.files).map(|file| file.path);
+        let mut places = self.places(message).into_iter().chain(linked);
         let path = places.find(|path| wanted(&path.to_string_lossy()))?;
         let file = attachment(&path)?;
         // A folder on a drive that does not answer must not hold back others.
@@ -235,45 +298,70 @@ impl Mentions {
 }
 
 impl ServerActor {
-    /// By message: every file, and those a phone may read, as far as they are
-    /// known by now. Never waits for a drive.
+    /// By message, as far as the files are known by now. Never waits for a
+    /// drive.
     pub(super) async fn files_named_in(
         &self,
         messages: &[RoomMessage],
-    ) -> HostResult<HashMap<String, (Vec<RoomAttachment>, HashSet<String>)>> {
-        if !messages.iter().any(|message| message.text.contains(['/', '\\'])) {
+    ) -> HostResult<HashMap<String, NamedFiles>> {
+        if !messages.iter().any(|message| message.text.contains(['/', '\\', '.'])) {
             return Ok(HashMap::new());
         }
         let looks = &self.rooms.files;
-        let all = Mentions::new(&self.runtime_store, looks).await?;
+        let all = Mentions::new(&self.runtime_store, looks, messages, &self.inbox).await?;
         let mut named: Vec<_> = messages
             .iter()
-            .map(|message| (message, all.places(message)))
+            .map(|message| (message, all.places(message), all.links(message, &self.inbox)))
             .collect();
-        named.retain(|(_, places)| !places.is_empty());
+        named.retain(|(_, places, links)| !places.is_empty() || !links.is_empty());
         if named.is_empty() {
             return Ok(HashMap::new());
         }
         let temporary = std::env::temp_dir();
         let folders = all.folders.values().chain([&temporary]);
-        let places = named.iter().flat_map(|(_, places)| places);
+        let places = named.iter().flat_map(|(_, places, links)| {
+            let linked = links.iter().flat_map(|link| &link.files);
+            places.iter().chain(linked.map(|file| &file.path))
+        });
         let known = looks.known(folders.chain(places).map(PathBuf::as_path), &self.inbox);
         let real = |folder: &PathBuf| known.get(folder).map(|found| found.real.clone());
         let folders: Vec<_> = all.folders.values().filter_map(real).collect();
         let temporary = real(&temporary);
-        let show = |(message, places): (&RoomMessage, Vec<PathBuf>)| {
-            let there = places.iter().filter_map(|path| {
+        let show = |(message, places, links): (&RoomMessage, Vec<PathBuf>, Vec<FileLink>)| {
+            let own = message.author == RoomAuthor::User;
+            let remote = |file: &RoomAttachment, found: &Found| {
+                !own && for_phone(&file.name, found, &folders, temporary.as_deref())
+            };
+            let there = |path: &PathBuf| {
                 let found = known.get(path).filter(|found| found.file)?;
                 Some((attachment(path)?, found))
-            });
-            let there: Vec<_> = there.take(MAX_NAMED).collect();
-            let own = message.author == RoomAuthor::User;
-            let readable = there.iter().filter(|(file, found)| {
-                !own && for_phone(&file.name, found, &folders, temporary.as_deref())
-            });
+            };
+            let named: Vec<_> = places.iter().filter_map(there).take(MAX_NAMED).collect();
+            let readable = named.iter().filter(|(file, found)| remote(file, found));
             let readable = readable.map(|(file, _)| file.path.clone()).collect();
-            let files: Vec<_> = there.into_iter().map(|(file, _)| file).collect();
-            (!files.is_empty()).then(|| (message.id.clone(), (files, readable)))
+            let links = links.into_iter().filter_map(|link| {
+                let files = link.files.iter().filter_map(|meant| {
+                    let (file, found) = there(&meant.path)?;
+                    let mut shown = json!(meant);
+                    shown["remote"] = json!(remote(&file, found));
+                    let file = json!(file);
+                    let all = shown.as_object_mut()?;
+                    all.extend(file.as_object()?.clone());
+                    Some(shown)
+                });
+                let mut files: Vec<Value> = files.collect();
+                let more = files.len() > MAX_SAME;
+                files.truncate(MAX_SAME);
+                (!files.is_empty()).then(|| {
+                    json!({"text":link.text,"line":link.line,"near":link.near,
+                        "more":more,"files":files})
+                })
+            });
+            let links: Vec<_> = links.collect();
+            let files: Vec<_> = named.into_iter().map(|(file, _)| file).collect();
+            let shown = NamedFiles { files, readable, links };
+            (!shown.files.is_empty() || !shown.links.is_empty())
+                .then(|| (message.id.clone(), shown))
         };
         Ok(named.into_iter().filter_map(show).collect())
     }

@@ -61,6 +61,41 @@ fn expired_worker_identity_is_replaceable_but_a_live_worker_is_not() {
     );
 }
 
+#[cfg(unix)]
+#[test]
+fn an_exited_worker_that_is_not_reaped_may_be_replaced() {
+    let mut child = alera_core::child_process::windowless_command("/bin/sh")
+        .args(["-c", "read line"])
+        .stdin(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    let sealed = seal_shell_process(child.id()).unwrap();
+    let record = WorkerRecord {
+        schema_version: SCHEMA_VERSION,
+        session_id: "s".into(),
+        workspace_id: "w".into(),
+        tab_id: "t".into(),
+        working_directory: String::new(),
+        worker_pid: sealed.pid,
+        worker_start_time: sealed.start_time,
+        shell_pid: sealed.pid,
+        shell_creation_filetime: None,
+        port: 1234,
+        token: uuid::Uuid::new_v4().to_string(),
+    };
+    assert!(!wait_for_worker_shutdown_for(
+        &record,
+        Duration::from_millis(1)
+    ));
+
+    drop(child.stdin.take());
+    assert!(wait_for_worker_shutdown_for(
+        &record,
+        Duration::from_secs(5)
+    ));
+    child.wait().unwrap();
+}
+
 #[test]
 fn initial_worker_attachment_requires_authenticated_host_confirmation() {
     let attached = Arc::new(AtomicBool::new(false));

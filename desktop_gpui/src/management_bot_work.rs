@@ -92,6 +92,17 @@ pub enum WorkerActivity {
     Unknown,
 }
 
+/// How far the check of a report is by the Bot that is responsible for it, or
+/// by the lead.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum LeadCheck {
+    /// Nobody checks it right now, so the user can ask for it.
+    Open,
+    /// The Bot will hear of it in a moment.
+    Asked,
+    Checking,
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
 pub struct Assignment {
     /// Also the ID of the action that started it.
@@ -100,12 +111,15 @@ pub struct Assignment {
     pub state: AssignmentState,
     /// The Bot that is responsible for it, and checks the result.
     pub bot_id: String,
+    /// The Bot that does it in its own chat, without a Terminal.
+    pub worker_bot_id: Option<String>,
     pub accepted_by_bot: bool,
     /// What was checked.
     pub evidence: String,
     pub chat_id: String,
     pub project_id: String,
     pub workspace_id: String,
+    pub workspace_instance_id: String,
     pub workspace_name: String,
     pub profile_name: String,
     pub agent_type: String,
@@ -130,6 +144,11 @@ pub struct Assignment {
     pub can_reopen: bool,
     pub approval: Option<WorkerApproval>,
     pub cache: Option<Cache>,
+    /// None when it is no report, when there is no lead, and from an older
+    /// Host. Then the user marks work of the user as done.
+    pub lead_check: Option<LeadCheck>,
+    /// Why the Bot does not hear of it now.
+    pub lead_check_problem: Option<String>,
 }
 
 /// Exactly one request of an Agent that the Host can answer.
@@ -160,7 +179,20 @@ impl Assignment {
     }
 
     pub fn label(&self) -> &'static str {
-        match (self.state, self.of_user(), self.continues.is_some()) {
+        if self.state == AssignmentState::Reported {
+            match (self.lead_check, self.continues.is_some()) {
+                (Some(LeadCheck::Open), true) => return "New Progress, Not Checked Yet",
+                (Some(LeadCheck::Open), false) => return "Not Checked Yet",
+                (Some(LeadCheck::Checking), _) => return "The Lead Is Checking",
+                _ => {}
+            }
+        }
+        let by_user = self.of_user() && self.lead_check.is_none();
+        match (self.state, by_user, self.continues.is_some()) {
+            // Nothing starts for a Bot. It ends what it does before.
+            (AssignmentState::Preparing, ..) if self.worker_bot_id.is_some() => {
+                "Waiting for Its Turn"
+            }
             (AssignmentState::Reported, true, true) => "New Progress After Acceptance",
             (AssignmentState::Reported, true, false) => "Not Marked as Done",
             (AssignmentState::Reported, false, true) => {
@@ -179,9 +211,23 @@ impl Assignment {
         self.bot_id == "user"
     }
 
+    /// A report that waits for the user to press a button.
+    pub fn waits_for_user(&self) -> bool {
+        self.state == AssignmentState::Reported
+            && match self.lead_check {
+                Some(check) => check == LeadCheck::Open,
+                None => self.of_user(),
+            }
+    }
+
+    /// Its Bot looks at the report in the turn that runs.
+    pub fn is_being_checked(&self) -> bool {
+        self.state == AssignmentState::Reported && self.lead_check == Some(LeadCheck::Checking)
+    }
+
     /// Its Bot has it now, so the user has nothing to do.
     pub fn is_checked_by_bot(&self) -> bool {
-        self.state == AssignmentState::Reported && !self.of_user()
+        self.state == AssignmentState::Reported && !self.waits_for_user()
     }
 
     /// What the lead checked before it accepted this.
@@ -208,11 +254,13 @@ impl Assignment {
             title: text("title"),
             state: AssignmentState::read(&value["state"]),
             bot_id: text("botId"),
+            worker_bot_id: known("workerBotId"),
             accepted_by_bot: value["acceptedBy"] == "bot",
             evidence: text("acceptedEvidence").trim().to_owned(),
             chat_id: text("chatId"),
             project_id: text("projectId"),
             workspace_id: text("workspaceId"),
+            workspace_instance_id: text("workspaceInstanceId"),
             workspace_name: text("workspaceName"),
             profile_name: text("profileName"),
             agent_type: text("agentType"),
@@ -229,6 +277,13 @@ impl Assignment {
             can_reopen: value["canReopen"] == true,
             approval: WorkerApproval::read(&value["approval"]),
             cache: Cache::read(&value["cache"]),
+            lead_check: match value["leadCheck"].as_str() {
+                Some("open") => Some(LeadCheck::Open),
+                Some("asked") => Some(LeadCheck::Asked),
+                Some("checking") => Some(LeadCheck::Checking),
+                _ => None,
+            },
+            lead_check_problem: known("leadCheckProblem"),
             activity: match value["activity"]["state"].as_str() {
                 Some("working") => WorkerActivity::Working,
                 Some("waiting" | "blocked") => WorkerActivity::Waiting,
@@ -236,7 +291,9 @@ impl Assignment {
                 _ => WorkerActivity::Unknown,
             },
             active_since: value["activity"]["since"].as_str().map(str::to_owned),
-            silent: value.get("activity").is_some_and(Value::is_null),
+            // The state of its work says enough about a Bot.
+            silent: value.get("activity").is_some_and(Value::is_null)
+                && known("workerBotId").is_none(),
         })
     }
 }
@@ -414,6 +471,18 @@ fn management_room_work_has_a_place_on_the_board() {
         label(of("accepted", "bot", json!("bot"), "Ran the tests")),
         ("Accepted by the Lead", Some("Ran the tests".into()))
     );
+    for (bot, check, words, waits) in [
+        ("user", "open", "Not Checked Yet", true),
+        ("bot", "open", "Not Checked Yet", true),
+        ("bot", "asked", "Waiting for the Lead to Check", false),
+        ("bot", "checking", "The Lead Is Checking", false),
+    ] {
+        let item = Assignment::read(&json!({"id":"a","state":"reported","botId":bot,
+            "leadCheck":check}))
+        .unwrap();
+        assert_eq!((item.label(), item.waits_for_user()), (words, waits), "{bot} {check}");
+        assert_eq!(item.is_checked_by_bot(), !waits);
+    }
     // What the user accepted before the button had another name stays.
     let before = "Accepted by the user in Alera.";
     assert_eq!(label(of("accepted", "bot", json!("user"), before)), ("Accepted", None));
@@ -423,6 +492,9 @@ fn management_room_work_has_a_place_on_the_board() {
         ("Marked as Done", None)
     );
     assert_eq!(read("accepted", later).label(), "Accepted");
+    let of_bot = json!({"workerBotId":"b","activity":null});
+    let of_bot = read("preparing", of_bot);
+    assert_eq!((of_bot.label(), of_bot.silent), ("Waiting for Its Turn", false));
     let working = json!({"activity":{"state":"working"}});
     assert!(!read("needsInput", working).waits());
 }

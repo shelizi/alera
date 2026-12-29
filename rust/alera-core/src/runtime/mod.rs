@@ -35,7 +35,9 @@ mod bot_assignment_store_tests;
 mod bot_closing_store;
 mod background_work_store;
 mod unaccepted_work_store;
+mod work_title_store;
 mod bot_followed_store;
+mod bot_lead_work_store;
 mod bot_requirement_store;
 #[cfg(test)]
 mod bot_requirement_store_tests;
@@ -45,20 +47,26 @@ mod agent_activity_store;
 #[cfg(test)]
 mod agent_activity_store_tests;
 mod continued_assignment_store;
+mod continued_title;
 mod resumed_assignment_store;
 mod room_attachment_store;
 mod room_change_store;
 mod room_question_store;
 mod room_terminal_store;
+mod room_shown_store;
+mod work_place_store;
 #[cfg(test)]
 mod room_question_store_tests;
 mod room_reading_store;
 #[cfg(test)]
 mod room_reading_store_tests;
 mod room_search_store;
+mod room_outline_store;
+mod room_copy_store;
 #[cfg(test)]
 mod room_search_store_tests;
 mod keep_warm_store;
+mod lead_check_store;
 mod lead_settings_store;
 #[cfg(test)]
 mod lead_settings_store_tests;
@@ -155,6 +163,7 @@ pub use peer_access_store::{
     MAX_PEER_CONCURRENT, MAX_PEER_DAILY,
 };
 pub use agent_activity_store::{AgentActivity, AgentActivityMark, FinishedAgentTurn};
+pub use lead_check_store::CheckOnItsWay;
 pub use lead_settings_store::{
     is_default_lead_instructions, is_default_lead_name, LeadAgent, LeadAgentPreference,
     LeadSettings, LeadSettingsChange, SharedLead,
@@ -162,16 +171,21 @@ pub use lead_settings_store::{
 pub use keep_warm_store::{default_warm_minutes, AgentWarmth, KeepWarmSettings, WarmthInForce};
 pub use bot_wake_limit_store::{BotWakeNotice, BOT_WAKES_A_DAY};
 pub use background_work_store::HeldTurn;
+pub use continued_assignment_store::ContinuedTurn;
 pub use unaccepted_work_store::MAX_OPEN_REASON_CHARS;
 pub use bot_wake_store::{BotWake, BotWakeCause, BotWakeState};
 pub use room_undo_store::{RoomRecall, ROOM_UNDO_SECONDS};
 pub use bot_requirement_store::{BotProgress, BotRequirement, BotRequirementState};
 pub use bot_closing_store::ClosingAgent;
+pub use work_title_store::{PendingWorkTitle, TitleGiven, TitledWork};
+pub use bot_lead_work_store::{WorkChain, BOT_ALREADY_WORKS, BOT_WORKER, NOT_THE_LEAD};
+pub use room_outline_store::RoomOutline;
 pub use bot_followed_store::{FollowedActivity, FollowedTerminal, FOLLOWED_AGENT};
 pub use room_attachment_store::RoomAttachment;
 pub use room_change_store::{RoomChangedFile, RoomChanges, WorkBaseline};
 pub use room_search_store::{RoomSearch, MAX_ROOM_PINS, TOO_MANY_ROOM_PINS};
 pub use room_terminal_store::RoomTerminal;
+pub use room_shown_store::ShownWorktree;
 pub use room_question_store::{check_room_questions, RoomOption, RoomQuestion, RoomQuestions};
 pub use room_reading_store::RoomWorktree;
 pub use room_store::{

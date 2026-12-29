@@ -1,6 +1,6 @@
 //! Files and pictures that go with a message: chosen, dropped or pasted.
 use super::{management_center::ManagementAttachment, *};
-use super::center_tabs::BotChatEvent;
+use super::{center_tabs::BotChatEvent, chat_pictures::InlinePicture};
 use crate::native_chat_file_ui::ChatFileLink;
 use alera_gpui_desktop::{chat_file_kind::is_picture_path, management_bot_tabs::dropped_path_text};
 use base64::Engine as _;
@@ -454,7 +454,8 @@ impl NativeManagementPanel {
     }
 
     /// What a sent message carried. A picture is shown whole, everything else
-    /// is named, and a click shows more of both.
+    /// is named above, and a click shows more of both. Several pictures take
+    /// turns in one place.
     pub(super) fn sent_files(
         &self,
         known: &DraftFiles,
@@ -465,7 +466,9 @@ impl NativeManagementPanel {
         if files.is_empty() {
             return None;
         }
-        let mut row = div().min_w_0().max_w_full().flex().flex_wrap().items_start().gap_1();
+        let mut names = div().min_w_0().max_w_full().flex().flex_wrap().items_start().gap_1();
+        let mut named = false;
+        let mut pictures = Vec::new();
         for (index, file) in files.iter().enumerate() {
             let id = format!("{key}-file-{index}");
             let picture = file.id.as_ref().and_then(|id| known.picture(id));
@@ -474,6 +477,7 @@ impl NativeManagementPanel {
                 name: file.name.clone(),
                 path: path.clone(),
                 picture: picture.clone(),
+                spot: None,
             };
             let tooltip = file.path.clone().unwrap_or_else(|| file.name.clone());
             let shown = path.filter(|path| file.image || is_picture_path(path));
@@ -483,6 +487,7 @@ impl NativeManagementPanel {
                 _ => None,
             };
             let opens = link.path.is_some() || link.picture.is_some();
+            let is_shown = shown.is_some();
             let item = match shown {
                 Some(picture) => div()
                     .id(gpui::SharedString::from(id))
@@ -498,65 +503,22 @@ impl NativeManagementPanel {
                     self.chip(id, Some(kind), file.name.clone(), tooltip)
                 }
             };
-            row = row.child(item.when(opens, |item| {
+            let item = item.when(opens, |item| {
                 item.cursor_pointer().on_click(cx.listener(move |_, _, _, cx| {
                     cx.stop_propagation();
                     cx.emit(BotChatEvent::OpenFile(link.clone()));
                 }))
-            }));
-        }
-        Some(row)
-    }
-}
-
-/// A picture in a message, as large as it is but never higher than this.
-const INLINE_HEIGHT: f32 = 240.;
-
-#[derive(IntoElement)]
-enum InlinePicture {
-    Known(Arc<gpui::Image>),
-    File(PathBuf),
-}
-
-impl gpui::RenderOnce for InlinePicture {
-    fn render(self, window: &mut Window, cx: &mut gpui::App) -> impl IntoElement {
-        let note = || {
-            div()
-                .size(px(72.))
-                .rounded_md()
-                .border_1()
-                .border_color(rgb(BORDER))
-                .flex()
-                .items_center()
-                .justify_center()
-                .child(icon(UiIcon::FileMedia, 16., MUTED))
-                .into_any_element()
-        };
-        let decoded = match &self {
-            Self::Known(picture) => picture.clone().use_render_image(window, cx),
-            Self::File(path) => {
-                let file = gpui::Resource::Path(path.clone().into());
-                window
-                    .use_asset::<gpui::ImgResourceLoader>(&file, cx)
-                    .and_then(Result::ok)
+            });
+            if is_shown {
+                pictures.push(item);
+            } else {
+                named = true;
+                names = names.child(item);
             }
-        };
-        let Some(decoded) = decoded else {
-            return note();
-        };
-        let size = decoded.size(0);
-        let (width, height) = (size.width.0 as f32, size.height.0 as f32);
-        if width < 1. || height < 1. {
-            return note();
         }
-        let scale = (INLINE_HEIGHT / height).min(1.);
-        gpui::img(decoded)
-            .w(px(width * scale))
-            .h(px(height * scale))
-            .max_w_full()
-            .rounded_md()
-            .object_fit(gpui::ObjectFit::Contain)
-            .into_any_element()
+        let column = div().min_w_0().max_w_full().flex().flex_col().items_start().gap_1();
+        let column = column.when(named, |column| column.child(names));
+        Some(column.children(self.message_pictures(key, pictures, cx)))
     }
 }
 

@@ -236,6 +236,8 @@ pub struct ManagementMessage {
     pub attachments: Vec<ManagementAttachment>,
     /// The action a status line is about.
     pub action_id: Option<String>,
+    /// What a person wrote about: the id and the name.
+    pub project: Option<(String, String)>,
 }
 impl ManagementMessage {
     /// Written by a person, or by Alera to tell a Bot about its workers.
@@ -803,6 +805,10 @@ impl ManagementCache {
                         .as_str()
                         .filter(|_| value["kind"] == "managementActionResult")
                         .map(str::to_owned),
+                    project: value["project"]["id"]
+                        .as_str()
+                        .zip(value["project"]["name"].as_str())
+                        .map(|(id, name)| (id.to_owned(), name.to_owned())),
                 });
             }
             prior_generation = Some(&event.generation);
@@ -1766,7 +1772,7 @@ mod tests {
         let g = uuid();
         let chunk = |kind: &str, text: &str| json!({"kind":"update","update":{"sessionUpdate":kind,"content":{"type":"text","text":text}}});
         let events = [
-            json!({"kind":"userPrompt","text":"","attachments":[
+            json!({"kind":"userPrompt","text":"","project":{"id":"p","name":"Alera"},"attachments":[
                 {"name":"a.png","path":"C:/a.png","image":true},{"id":"up","name":"b.txt"},{"image":true}]}),
             chunk("agent_thought_chunk", "Let me "),
             chunk("agent_thought_chunk", "see."),
@@ -1786,6 +1792,8 @@ mod tests {
         assert_eq!(requests, [json!({"path":"C:/a.png"}), json!({"id":"up"})]);
         assert_eq!(live[2].tool.as_ref().unwrap().files, [ManagementFileChange { path: "a.rs".into(), added: 3, removed: 1 }]);
         assert_eq!(live[1].place(), Some((g.as_str(), 2)));
+        assert_eq!(live[0].project, Some(("p".into(), "Alera".into())));
+        assert_eq!(live[1].project, None);
         let mut saved = ManagementCache::default();
         let items = events.iter().enumerate().map(|(i, event)| stored(i as u64 + 1, &g, i as u64 + 1, event.clone())).collect::<Vec<_>>();
         saved.append_tail(&s, &json!({"managementSessionId":s,"items":items,"nextBeforeSequence":1,"latestSequence":6}), None).unwrap();

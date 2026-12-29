@@ -31,6 +31,7 @@ import 'src/management_permission_card.dart';
 import 'src/management_picture_paste.dart';
 import 'src/management_host_reason.dart';
 import 'src/management_native_problem.dart';
+import 'src/management_project_tag.dart';
 import 'src/management_queue_cards.dart';
 import 'src/management_room_entrance.dart';
 import 'src/management_recall.dart';
@@ -64,9 +65,14 @@ export 'src/management_picture_paste.dart' show managementPicture;
 export 'src/management_lead_starter.dart';
 export 'src/management_room_agents_controller.dart';
 export 'src/management_room_agents_panel.dart' show managementRoomAgentProblem;
+export 'src/management_place_line.dart';
+export 'src/management_review_buttons.dart'
+    show ManagementReviewOpener, ManagementReviewView;
+export 'src/management_review_page.dart';
 export 'src/management_room_view.dart';
 export 'src/management_rooms_controller.dart';
 export 'src/management_suggestions.dart' show ManagementSuggestion;
+export 'src/management_transcript_line.dart' show ManagementSpinner;
 export 'src/management_markdown.dart' show ManagementMarkdown;
 export 'src/management_localizations.dart'
     show
@@ -541,7 +547,9 @@ class ManagementAgentPanel extends StatefulWidget {
     this.touch,
     this.leading,
     this.trailing,
+    this.openPlace,
     this.connected = true,
+    this.disconnectedMessage = 'Disconnected · cached history only',
     this.active = true,
     this.navigationTarget,
     this.onlySessionId,
@@ -576,7 +584,14 @@ class ManagementAgentPanel extends StatefulWidget {
   /// room for a row of its own above the panel.
   final Widget? leading;
   final Widget? trailing;
+
+  /// What is open in the app, usually a [ManagementOpenPlace]. Null where the
+  /// app shows that already.
+  final Widget? openPlace;
   final bool connected;
+
+  /// Explains why nothing can be sent while [connected] is false.
+  final String disconnectedMessage;
   final bool active;
   final ({Object request, String id})? navigationTarget;
 
@@ -768,6 +783,9 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
   bool _listDirty = true;
   bool _forceFollow = false;
   bool _historyCaughtUp = false;
+
+  /// What the chat on screen was built with.
+  bool _drawnCaughtUp = false;
   int _selectionEpoch = 0;
   String? _preparedId;
   Future<String?>? _preparing;
@@ -901,35 +919,41 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
     _looking = true;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _looking = false;
-      if (mounted) _attendPlace();
-      final (id, messages) = (_sessionId, _cache?.messages);
-      if (!mounted ||
-          _place.restoring ||
-          _held ||
-          !_reads ||
-          id == null ||
-          messages == null ||
-          messages.isEmpty) {
-        return;
-      }
-      final top = _place.topRow;
-      if (top == null) return;
-      final row = _place.rowKeys.indexOf(top.id);
-      if (row >= _rows.length || _rows[row].start >= messages.length) return;
-      final last = messages.last;
-      if ((messages[_rows[row].start].key, last.key) case (
-        final message?,
-        final key?,
-      )) {
-        _memory.places.setChat(id, (
-          message: message,
-          bottom: top.bottom,
-          last: key,
-          length: last.text.length,
-          ended: _place.following,
-        ));
-      }
+      _seePlace();
     });
+  }
+
+  void _seePlace() {
+    if (mounted) _attendPlace();
+    final (id, messages) = (_sessionId, _cache?.messages);
+    if (!mounted ||
+        _place.restoring ||
+        _held ||
+        !_reads ||
+        id == null ||
+        messages == null ||
+        messages.isEmpty) {
+      return;
+    }
+    final top = _place.topRow;
+    if (top == null) return;
+    final row = _place.rowKeys.indexOf(top.id);
+    if (row < 0 || row >= _rows.length || _rows[row].start >= messages.length) {
+      return;
+    }
+    final last = messages.last;
+    if ((messages[_rows[row].start].key, last.key) case (
+      final message?,
+      final key?,
+    )) {
+      _memory.places.setChat(id, (
+        message: message,
+        bottom: top.bottom,
+        last: key,
+        length: last.text.length,
+        ended: _place.following,
+      ));
+    }
   }
 
   /// Once all that is new was read: follows the end again when there is
@@ -1096,7 +1120,8 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
     if ((_editing, _sessionId) case (final editing?, final id?)) {
       _memory
         ..saveDraft(id, editing.aside.text)
-        ..saveAttachments(id, editing.aside.attachments);
+        ..saveAttachments(id, editing.aside.attachments)
+        ..saveProject(id, editing.aside.project);
     }
     _suggestions.dispose();
     _find.dispose();
@@ -1164,14 +1189,47 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
   void _suggest() {
     final id = _sessionId;
     final search = widget.platform.findFiles;
+    final names =
+        id != null &&
+        _status['takesProject'] == true &&
+        managementProjectCompletion(_draft.value) != null;
+    if (names && !_namesProject) unawaited(_loadProjects());
+    _namesProject = names;
     _suggestions.update(
       _draft.value,
       managementCommands(_status['commands']),
       id == null || search == null ? null : (query) => search(id, query),
+      projects: names ? _projects : null,
     );
   }
 
+  /// To choose from after a `#`, as in the group chat.
+  List<ManagementProjectRef> _projects = const [];
+  bool _namesProject = false;
+
+  Future<void> _loadProjects() async {
+    try {
+      final (rooms, _) = await widget.client.rooms();
+      _projects = [
+        for (final room in rooms)
+          if (room.projectId.isNotEmpty) (id: room.projectId, name: room.name),
+      ];
+      if (mounted) _suggest();
+    } catch (_) {
+      // The name can still be written.
+    }
+  }
+
   void _choose(ManagementSuggestion item) {
+    if ((_suggestions.projectOf(item), _sessionId) case (
+      final project?,
+      final id?,
+    )) {
+      setState(() => _memory.saveProject(id, project));
+      _draft.value = _suggestions.withoutName(_draft.value);
+      _draftFocus.requestFocus();
+      return;
+    }
     _draft.value = _suggestions.choose(_draft.value, item);
     _draftFocus.requestFocus();
   }
@@ -1179,7 +1237,8 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
   void _setDraft(String id, ManagementDraftMessage message) {
     _memory
       ..saveDraft(id, message.text)
-      ..saveAttachments(id, message.attachments);
+      ..saveAttachments(id, message.attachments)
+      ..saveProject(id, message.project);
     if (_sessionId == id) _syncDraft(id);
   }
 
@@ -1200,7 +1259,7 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
       ManagementDraftMessage(message.text, [
         for (final file in message.attachments)
           if (file.ready) file,
-      ]);
+      ], message.project);
 
   void _startEditing(ManagementMessage message) {
     final id = _sessionId!;
@@ -1209,7 +1268,11 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
         message: message,
         aside:
             _editing?.aside ??
-            ManagementDraftMessage(_draft.text, _memory.attachments(id)),
+            ManagementDraftMessage(
+              _draft.text,
+              _memory.attachments(id),
+              _memory.project(id),
+            ),
       );
       _setDraft(id, _again(message));
     });
@@ -1259,6 +1322,7 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
                 message.text,
                 cache.messages,
                 message.attachments,
+                message.project,
               ),
             );
           });
@@ -1268,7 +1332,8 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
           handedOver = await _deliver(id, message);
           if (handedOver &&
               _memory.draft(id).isEmpty &&
-              _memory.attachments(id).isEmpty) {
+              _memory.attachments(id).isEmpty &&
+              _memory.project(id) == null) {
             _setDraft(id, editing.aside);
           }
         } finally {
@@ -1313,7 +1378,8 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
     if (own) {
       _memory
         ..saveDraft(target, message.text)
-        ..saveAttachments(target, _again(message).attachments);
+        ..saveAttachments(target, _again(message).attachments)
+        ..saveProject(target, message.project);
     }
     if (!mounted) return;
     _listDirty = true;
@@ -1874,13 +1940,14 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
             if (id is! String || !ids.add(id))
               throw const FormatException('Invalid session list');
           }
-          setState(() {
-            _sessions = sessions;
-            _memory.sessionSummaries = List.of(sessions);
-            _listLoaded = true;
-            _listDirty = false;
-            _lastList = DateTime.now();
-          });
+          final sameList =
+              _listLoaded && managementSameAnswer(_sessions, sessions);
+          _sessions = sessions;
+          _memory.sessionSummaries = List.of(sessions);
+          _listLoaded = true;
+          _listDirty = false;
+          _lastList = DateTime.now();
+          if (!sameList) setState(() {});
           final pending = _memory.pendingCreate;
           if (_listed && pending != null && ids.contains(pending['id'])) {
             _memory.pendingCreate = null;
@@ -1908,11 +1975,14 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
       }
       final id = _sessionId;
       if (id == null) {
-        setState(() {
-          _syncWarning = null;
-          if (_error?.startsWith('Could not refresh Management Agent') == true)
-            _error = null;
-        });
+        final failed =
+            _error?.startsWith('Could not refresh Management Agent') == true;
+        if (failed || _syncWarning != null) {
+          setState(() {
+            _syncWarning = null;
+            if (failed) _error = null;
+          });
+        }
         return;
       }
       requestEpoch = _selectionEpoch;
@@ -1951,34 +2021,42 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
       final cache = _memory.cache(id);
       final beforeVersion = cache.version;
       statusVerified = true;
-      setState(() {
-        _status = live;
-        _view = view;
-        // Kept until the Host reports the start, so a message sent in between
-        // joins it instead of asking again.
-        if (live['phase'] != 'stopped') _preparing = null;
-        // A verified status may carry a newer durable title while the
-        // lightweight session list is throttled or temporarily unavailable.
-        final revision = record['revision'];
-        if (revision is int && revision >= 0) {
-          final index = _sessions.indexWhere((row) {
-            final previous = managementJson(row['record']);
-            final oldRevision = previous['revision'];
-            return previous['id'] == id &&
-                oldRevision is int &&
-                oldRevision >= 0 &&
-                revision > oldRevision;
-          });
-          if (index >= 0) {
-            _sessions = List.of(_sessions);
-            _sessions[index] = {..._sessions[index], 'record': record};
-            _memory.sessionSummaries = List.of(_sessions);
-          }
+      // Asked several times a second, and mostly nothing is new. Everything the
+      // chat draws from this answer has to count here.
+      var changed =
+          !_fresh ||
+          _drawnCaughtUp != _historyCaughtUp ||
+          !managementSameStatus(_view, view);
+      _status = live;
+      _view = view;
+      _fresh = true;
+      // Kept until the Host reports the start, so a message sent in between
+      // joins it instead of asking again.
+      if (live['phase'] != 'stopped') _preparing = null;
+      // A verified status may carry a newer durable title while the
+      // lightweight session list is throttled or temporarily unavailable.
+      final revision = record['revision'];
+      if (revision is int && revision >= 0) {
+        final index = _sessions.indexWhere((row) {
+          final previous = managementJson(row['record']);
+          final oldRevision = previous['revision'];
+          return previous['id'] == id &&
+              oldRevision is int &&
+              oldRevision >= 0 &&
+              revision > oldRevision;
+        });
+        if (index >= 0) {
+          _sessions = List.of(_sessions);
+          _sessions[index] = {..._sessions[index], 'record': record};
+          _memory.sessionSummaries = List.of(_sessions);
+          changed = true;
         }
-        _fresh = true;
-        if (_error?.startsWith('Could not refresh Management Agent') == true)
-          _error = null;
-      });
+      }
+      if (_error?.startsWith('Could not refresh Management Agent') == true) {
+        _error = null;
+        changed = true;
+      }
+      if (changed) setState(() {});
       _trackTurn();
       _suggest();
       _prepareAgent();
@@ -2037,7 +2115,12 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
         );
       }
       final arrived = _settleOutgoing(id, cache.messages);
-      if (cache.version != beforeVersion || _place.restoring || arrived) {
+      final news =
+          cache.version != beforeVersion ||
+          _place.restoring ||
+          arrived ||
+          _drawnCaughtUp != _historyCaughtUp;
+      if (news) {
         _noticeAnswers(cache.messages);
         // Whether the reader is at the end is known from their own scrolling,
         // never from a position captured when polling started.
@@ -2051,6 +2134,8 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
         }
       }
       if (!_place.restoring) _settleHeld();
+      // Without a frame nothing else notices that the place was reached.
+      if (!changed && !news) _seePlace();
       _forceFollow = false;
       _sendNextQueued(id);
     } catch (_) {
@@ -2347,6 +2432,7 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
         scope,
         message.text,
         message.attachments,
+        message.project?.id,
       );
       if (reply['accepted'] != true)
         throw const FormatException('Prompt admission was not confirmed');
@@ -2436,7 +2522,11 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
       return;
     }
     final queue = _memory.queue(id);
-    final message = ManagementDraftMessage(text, _attached);
+    final message = ManagementDraftMessage(
+      text,
+      _attached,
+      _memory.project(id),
+    );
     final editing = _editing;
     final now =
         _canSubmitDraft && (editing != null || queue.isEmpty || queue.paused);
@@ -2472,7 +2562,12 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
   void _submitMessage(String id, ManagementDraftMessage message) {
     _memory.setOutgoing(
       id,
-      ManagementOutgoing(message.text, _cache!.messages, message.attachments),
+      ManagementOutgoing(
+        message.text,
+        _cache!.messages,
+        message.attachments,
+        message.project,
+      ),
     );
     _place.restoring = false;
     _place.setFollowing(true);
@@ -2491,11 +2586,14 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
 
   void _giveBack(String id, ManagementDraftMessage message) {
     _memory.setOutgoing(id, null);
-    if (_memory.draft(id).isEmpty && _memory.attachments(id).isEmpty) {
+    if (_memory.draft(id).isEmpty &&
+        _memory.attachments(id).isEmpty &&
+        _memory.project(id) == null) {
       if (_disposed) {
         _memory
           ..saveDraft(id, message.text)
-          ..saveAttachments(id, message.attachments);
+          ..saveAttachments(id, message.attachments)
+          ..saveProject(id, message.project);
       } else {
         _setDraft(id, message);
       }
@@ -2541,7 +2639,12 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
                   ? file
                   : await widget.client.upload(id, const Uuid().v4(), file),
           ];
-          await widget.client.promptMeanwhile(scope!, message.text, files);
+          await widget.client.promptMeanwhile(
+            scope!,
+            message.text,
+            files,
+            message.project?.id,
+          );
           _listDirty = true;
         } catch (error) {
           // Without an answer it may have arrived, so nobody sends it again
@@ -2639,7 +2742,7 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
             : await widget.client.upload(id, const Uuid().v4(), file),
     ];
     if (!_isCurrent(id, epoch) || !_canControl) return false;
-    final message = ManagementDraftMessage(draft.text, files);
+    final message = ManagementDraftMessage(draft.text, files, draft.project);
     // A send is explicitly tied to this session, this text and the
     // generation returned by Start (or the already starting adapter).
     if (_phase == 'ready') {
@@ -3421,7 +3524,14 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
             Expanded(
               child: TextButton.icon(
                 key: const Key('management-session-selector'),
-                style: _touch ? null : _compactTextStyle,
+                style: !_touch
+                    ? _compactTextStyle
+                    : _sheet && widget.openPlace != null
+                    // Two lines in the height of one.
+                    ? TextButton.styleFrom(
+                        padding: const EdgeInsets.fromLTRB(12, 4, 16, 4),
+                      )
+                    : null,
                 onPressed: _toggleSessionList,
                 icon: _showSessions
                     ? const Icon(Icons.arrow_back, size: 18)
@@ -3435,12 +3545,19 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
                       ),
                 label: Align(
                   alignment: Alignment.centerLeft,
-                  child: Text(
-                    _showSessions
-                        ? managementText(context, 'Back to conversation')
-                        : title,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        _showSessions
+                            ? managementText(context, 'Back to conversation')
+                            : title,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                      if (_sheet) ?widget.openPlace,
+                    ],
                   ),
                 ),
               ),
@@ -4068,6 +4185,7 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
         return ManagementUserBubble(
           localFiles: !_mobile,
           attachments: message.attachments,
+          project: message.project?.name,
           actions: [
             if (branches)
               (
@@ -4411,6 +4529,14 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
                 ? null
                 : (value) => setOption(mode, value),
           ),
+        if (_memory.project(_sessionId ?? '') case final about?)
+          Flexible(
+            child: ManagementProjectTag(
+              name: about.name,
+              onRemove: () =>
+                  setState(() => _memory.saveProject(_sessionId!, null)),
+            ),
+          ),
         const SizedBox(width: 6),
         Expanded(
           child: Align(
@@ -4457,11 +4583,13 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
     localFiles: !_mobile,
     onOpenChat: _select,
     openWorker: widget.platform.openWorker,
+    openReview: widget.platform.openReview,
     agentIcon: widget.platform.agentIcon,
     pickFiles: widget.platform.pickFiles,
     pastedFiles: widget.platform.pastedFiles,
     hasPastedFiles: widget.platform.hasPastedFiles,
     composerBuilder: widget.composerBuilder,
+    runCommand: widget.platform.runCommand,
   );
 
   /// How a link leads from a chat to a message of the group chat. Null where
@@ -4649,6 +4777,7 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
           child: ManagementUserBubble(
             text: outgoing.text,
             attachments: outgoing.attachments,
+            project: outgoing.project?.name,
             touch: _touch,
             localFiles: !_mobile,
             sending: true,
@@ -4857,7 +4986,12 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
           when unread.isNotEmpty)
         ManagementUnreadMessages(
           texts: [
-            for (final item in unread) '${managementJson(item)['text'] ?? ''}',
+            for (final item in unread.map(managementJson))
+              [
+                if (managementProjectRef(item['project']) case final about?)
+                  '# ${about.name}',
+                item['text'] ?? '',
+              ].join(' '),
           ],
         ),
       if (!_memory.queue(id).isEmpty)
@@ -4869,7 +5003,10 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
             open: _queueOpen,
             onToggle: () => setState(() => _queueOpen = !_queueOpen),
             onSendNow: _canSendNow ? (index) => _sendNow(id, index) : null,
-            onEdit: _draft.text.isEmpty && _attached.isEmpty
+            onEdit:
+                _draft.text.isEmpty &&
+                    _attached.isEmpty &&
+                    _memory.project(id) == null
                 ? (index) => setState(() {
                     _setDraft(id, _memory.queue(id).removeAt(index));
                     _draftFocus.requestFocus();
@@ -5501,6 +5638,12 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
       }
       if (event is KeyDownEvent &&
           key == LogicalKeyboardKey.escape &&
+          _memory.project(id) != null) {
+        setState(() => _memory.saveProject(id, null));
+        return KeyEventResult.handled;
+      }
+      if (event is KeyDownEvent &&
+          key == LogicalKeyboardKey.escape &&
           _cancelTurn != null) {
         _cancelTurn!();
         return KeyEventResult.handled;
@@ -5672,6 +5815,7 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
 
   @override
   Widget build(BuildContext context) {
+    _drawnCaughtUp = _historyCaughtUp;
     _look();
     final panel = ManagementFileScope(
       access: _files,
@@ -5694,13 +5838,40 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
                     ),
                     const SizedBox(width: 6),
                     Expanded(
-                      child: Tooltip(
-                        message: managementText(context, 'Management Agent'),
-                        child: ManagementText(
-                          'Management Agent',
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                          style: Theme.of(context).textTheme.titleMedium,
+                      child: LayoutBuilder(
+                        builder: (context, box) => Row(
+                          children: [
+                            ConstrainedBox(
+                              constraints: BoxConstraints(
+                                maxWidth: widget.openPlace == null
+                                    ? box.maxWidth
+                                    : box.maxWidth * 0.6,
+                              ),
+                              child: Tooltip(
+                                message: managementText(
+                                  context,
+                                  'Management Agent',
+                                ),
+                                child: ManagementText(
+                                  'Management Agent',
+                                  maxLines: 2,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: Theme.of(context)
+                                      .textTheme
+                                      .titleMedium,
+                                ),
+                              ),
+                            ),
+                            if (widget.openPlace case final place?) ...[
+                              const SizedBox(width: 12),
+                              Expanded(
+                                child: Align(
+                                  alignment: Alignment.centerLeft,
+                                  child: place,
+                                ),
+                              ),
+                            ],
+                          ],
                         ),
                       ),
                     ),
@@ -5732,9 +5903,9 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
                 ),
               ),
             if (_mobile && !_canRead)
-              const Padding(
-                padding: EdgeInsets.all(6),
-                child: ManagementText('Disconnected · cached history only'),
+              Padding(
+                padding: const EdgeInsets.all(6),
+                child: ManagementText(widget.disconnectedMessage),
               ),
             if (_mobile && _canRead && !_canControl)
               const Padding(

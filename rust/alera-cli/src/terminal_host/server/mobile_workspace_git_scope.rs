@@ -1672,11 +1672,11 @@ mod tests {
         let bare_path = dir.path().join("remote.git");
         let bare = Repository::init_bare(&bare_path).unwrap();
         inner.remote("origin", bare_path.to_str().unwrap()).unwrap();
-        inner
-            .config()
-            .unwrap()
-            .set_bool("push.gpgsign", false)
-            .unwrap();
+        let mut config = inner.config().unwrap();
+        config.set_bool("push.gpgsign", false).unwrap();
+        config.set_str("user.name", "Sync Test").unwrap();
+        config.set_str("user.email", "sync@example.invalid").unwrap();
+        drop(config);
         let seeded = std::process::Command::new("git")
             .current_dir(&nested)
             .args([

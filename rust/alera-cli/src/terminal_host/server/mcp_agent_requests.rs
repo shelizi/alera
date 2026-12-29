@@ -56,6 +56,10 @@ impl ServerActor {
                 }))
             }
             "agentControl.send" => {
+                if let Some(generation) = payload["generation"].as_str() {
+                    self.check_handing_on(generation, "alera.send_agent_message", payload)
+                        .await?;
+                }
                 if workspace.is_empty() {
                     return Err(HostError::format("An exact active workspaceId is required."));
                 }

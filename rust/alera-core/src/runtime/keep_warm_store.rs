@@ -6,6 +6,9 @@ use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
+/// `roomMessageUserIdx` holds exactly these messages.
+pub(super) const LAST_USER_MESSAGE: &str =
+    "SELECT MAX(createdAt) FROM roomMessages WHERE author='user' AND targetKind IS NOT NULL";
 pub(super) const SETTINGS_KEY: &str = "bots.keepWarm";
 
 pub(super) const KEEP_WARM_TABLE: &str = "CREATE TABLE IF NOT EXISTS keepWarmChecks (
@@ -118,11 +121,9 @@ impl RuntimeStore {
 
     /// When the user last wrote to a Bot or an Agent in the group chat.
     pub async fn last_message_of_the_user(&self) -> Result<Option<DateTime<Utc>>> {
-        let last: Option<String> = sqlx::query_scalar(
-            "SELECT MAX(createdAt) FROM roomMessages WHERE author='user' AND targetKind IS NOT NULL",
-        )
-        .fetch_one(self.pool())
-        .await?;
+        let last: Option<String> = sqlx::query_scalar(LAST_USER_MESSAGE)
+            .fetch_one(self.pool())
+            .await?;
         Ok(last.map(|last| super::store::parse_timestamp(&last)))
     }
 }

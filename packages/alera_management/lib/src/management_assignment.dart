@@ -21,6 +21,19 @@ enum ManagementAssignmentState {
   };
 }
 
+/// How far the check of a report is by the Bot that is responsible for it, or
+/// by the lead.
+enum ManagementLeadCheck {
+  /// Nobody checks it right now, so the user can ask for it.
+  open,
+
+  /// The Bot will hear of it in a moment.
+  asked,
+
+  /// The Bot works on that now.
+  checking,
+}
+
 typedef ManagementWorkerApproval = ({String id, String title, String detail});
 
 /// What an Agent does right now, as its own status says.
@@ -39,7 +52,7 @@ enum ManagementWorkerActivity {
 /// before the button had this name.
 const managementMarkedDone = 'Marked as done by the user in Alera.';
 
-/// Work a Bot handed to an Agent in a Terminal.
+/// Work a Bot handed to an Agent in a Terminal, or the lead to another Bot.
 class ManagementAssignment {
   const ManagementAssignment({
     required this.id,
@@ -56,6 +69,7 @@ class ManagementAssignment {
     this.report,
     this.reportTruncated = false,
     this.botId = '',
+    this.workerBotId,
     this.acceptedByUser = false,
     this.acceptedByBot = false,
     this.acceptedEvidence,
@@ -74,6 +88,8 @@ class ManagementAssignment {
     this.followed = false,
     this.approval,
     this.cache,
+    this.leadCheck,
+    this.leadCheckProblem,
   });
 
   static ManagementAssignment? fromJson(ManagementJson json) {
@@ -102,6 +118,7 @@ class ManagementAssignment {
       report: json['report'] as String?,
       reportTruncated: json['reportTruncated'] == true,
       botId: text('botId'),
+      workerBotId: json['workerBotId'] as String?,
       acceptedByUser: json['acceptedBy'] == 'user',
       acceptedByBot: json['acceptedBy'] == 'bot',
       acceptedEvidence: json['acceptedEvidence'] as String?,
@@ -117,7 +134,11 @@ class ManagementAssignment {
       activeSince: activity is Map
           ? DateTime.tryParse(activity['since']?.toString() ?? '')
           : null,
-      reportsActivity: activity != null || !json.containsKey('activity'),
+      // The state of its work says enough about a Bot.
+      reportsActivity:
+          activity != null ||
+          json['workerBotId'] != null ||
+          !json.containsKey('activity'),
       updatedAt: time('updatedAt'),
       reportedAt: time('reportedAt'),
       reportMessageId: json['reportMessageId'] as String?,
@@ -135,6 +156,10 @@ class ManagementAssignment {
         _ => null,
       },
       cache: ManagementCache.fromJson(json['cache']),
+      leadCheck: ManagementLeadCheck.values
+          .where((check) => check.name == json['leadCheck'])
+          .firstOrNull,
+      leadCheckProblem: json['leadCheckProblem'] as String?,
     );
   }
 
@@ -160,6 +185,13 @@ class ManagementAssignment {
   final ManagementWorkerApproval? approval;
   final ManagementCache? cache;
 
+  /// Null when it is no report, when there is no lead, and from an older Host.
+  /// Then the user marks work of the user as done.
+  final ManagementLeadCheck? leadCheck;
+
+  /// Why the Bot does not hear of it now.
+  final String? leadCheckProblem;
+
   final String id;
   final String title;
   final ManagementAssignmentState state;
@@ -181,9 +213,18 @@ class ManagementAssignment {
   /// The Bot that is responsible for it, and checks the result.
   final String botId;
 
+  /// The Bot that does it in its own chat, without a Terminal. Null for the
+  /// work of an Agent.
+  final String? workerBotId;
+
   /// Whether the user started or added it without a Bot, so nobody else ends
   /// it.
   bool get ofUser => botId == 'user';
+
+  /// A report that waits for the user to press a button.
+  bool get waitsForUser =>
+      state == ManagementAssignmentState.reported &&
+      (leadCheck == ManagementLeadCheck.open || leadCheck == null && ofUser);
 
   /// What was checked.
   final String? acceptedEvidence;

@@ -83,6 +83,28 @@ extension _AleraShellPageBodyContent on _AleraShellPageBodyState {
               targetGroupId: targetGroupId,
             );
           },
+          onOpenDroppedFiles: (paths, {required targetGroupId}) => unawaited(
+            openDroppedFiles(
+              context,
+              workspacePath: workspace.path,
+              paths: paths,
+              open: (file) async {
+                if (file.relativePath case final relativePath?) {
+                  await controller.openFileTab(
+                    workspace: workspace,
+                    relativePath: relativePath,
+                    targetGroupId: targetGroupId,
+                  );
+                } else {
+                  await controller.openExternalFileTab(
+                    workspace: workspace,
+                    absolutePath: file.path,
+                    targetGroupId: targetGroupId,
+                  );
+                }
+              },
+            ),
+          ),
           onCreateAgentTab: ({required agentType, targetGroupId}) async {
             final executablePath = ref
                 .read(settingsControllerProvider)

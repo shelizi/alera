@@ -372,7 +372,7 @@ async fn cleanup_keeps_open_work_and_unsent_wakes() {
     assert_eq!(left, [id(1001), id(1003), id(1004)]);
     // The number is limited as well, oldest first.
     for n in 0..500 {
-        sqlx::query("INSERT INTO botAssignments SELECT ?,botId,chatId,title,task,projectId,?,workspaceInstanceId,workspaceName,profileId,profileName,agentType,tabId,sessionId,sessionInstance,conversationId,state,waitingSince,turnSequence,report,reportTruncated,reportedAt,acceptedBy,acceptedEvidence,lastError,createdAt,?,endedAt,background,backgroundUntil,untold FROM botAssignments WHERE id=?")
+        sqlx::query("INSERT INTO botAssignments SELECT ?,botId,chatId,title,task,projectId,?,workspaceInstanceId,workspaceName,profileId,profileName,agentType,tabId,sessionId,sessionInstance,conversationId,state,waitingSince,turnSequence,report,reportTruncated,reportedAt,acceptedBy,acceptedEvidence,lastError,createdAt,?,endedAt,background,backgroundUntil,untold,workerBotId,originBotId,rootId,parentId,depth,originHostId,hostId FROM botAssignments WHERE id=?")
             .bind(id(5000 + n)).bind(format!("copy-{n}"))
             .bind(format_timestamp(start() + Duration::seconds(i64::from(n) + 1)))
             .bind(id(1004))
@@ -502,7 +502,18 @@ async fn a_pause_of_the_user_ends_only_when_the_user_says_so() {
 async fn work_of_an_older_host_can_be_held_and_outlives_a_restart() {
     let (dir, store) = store().await;
     reach(&store, 1, 1, &[State::Running]).await;
-    for column in ["background", "backgroundUntil", "untold"] {
+    for column in [
+        "background",
+        "backgroundUntil",
+        "untold",
+        "workerBotId",
+        "originBotId",
+        "rootId",
+        "parentId",
+        "depth",
+        "originHostId",
+        "hostId",
+    ] {
         let drop = format!("ALTER TABLE botAssignments DROP COLUMN {column}");
         sqlx::query(sqlx::AssertSqlSafe(drop)).execute(store.pool()).await.unwrap();
     }
@@ -510,6 +521,10 @@ async fn work_of_an_older_host_can_be_held_and_outlives_a_restart() {
     let store = RuntimeStore::open(dir.path()).await.unwrap();
     let old = store.bot_assignment(&id(1001)).await.unwrap().unwrap();
     assert!(old.background.is_empty() && old.background_until.is_none() && !old.untold);
+    assert_eq!(
+        (&old.worker_bot_id, &old.chain.root_id, old.chain.depth),
+        (&None, &None, 1)
+    );
 
     let running = [("tests".to_owned(), "shell".to_owned())];
     let hold = Duration::minutes(20);

@@ -205,7 +205,11 @@ pub(super) fn title_generation_guard(tab: &WorkspaceTabRecord) -> Option<String>
 pub(super) fn tab_title_generation_summary(tab: &WorkspaceTabRecord, active: bool) -> Value {
     let mut value = tab_title_summary(tab);
     if let Some(guard) = title_generation_guard(tab) {
-        let generated = tab.payload["agentTitleSource"] == "generated";
+        // Either way the user did not write it, so another one may replace it.
+        let generated = matches!(
+            tab.payload["agentTitleSource"].as_str(),
+            Some("generated" | "assigned")
+        );
         let status = if active {
             "generating"
         } else if matches!(tab.payload["agentTitleStatus"].as_str(), Some("generating" | "failed")) {

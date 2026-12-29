@@ -27,6 +27,8 @@ pub(super) struct LeadPresence {
     look_for_account: Option<Instant>,
     /// Since when a lead is wanted and Claude Code is not there.
     pub(super) without_claude: Option<Instant>,
+    /// Why there is no lead yet, for the apps.
+    pub(super) missing: Value,
     /// The Agent and model the apps were told about last.
     pub(super) shown: Option<Value>,
 }

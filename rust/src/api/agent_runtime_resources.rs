@@ -3,12 +3,6 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::UNIX_EPOCH;
 
-#[derive(Clone, Copy)]
-enum FingerprintStyle {
-    ClaudeLegacy,
-    CodexCanonical,
-}
-
 #[derive(Debug, PartialEq, Eq)]
 enum ResourceRecord {
     Directory {
@@ -24,18 +18,10 @@ enum ResourceRecord {
         path: String,
         target: Option<String>,
     },
-    Other {
-        path: String,
-        kind: String,
-    },
 }
 
 pub fn fingerprint_claude_runtime_resource(source_path: String) -> Result<String, String> {
-    fingerprint_runtime_resource(Path::new(&source_path), FingerprintStyle::ClaudeLegacy)
-}
-
-pub fn fingerprint_codex_runtime_resource(source_path: String) -> Result<String, String> {
-    fingerprint_runtime_resource(Path::new(&source_path), FingerprintStyle::CodexCanonical)
+    fingerprint_runtime_resource(Path::new(&source_path))
 }
 
 pub fn copy_runtime_resource(source_path: String, target_path: String) -> Result<(), String> {
@@ -54,20 +40,6 @@ pub fn replace_claude_runtime_resource_copy(
     replace_runtime_resource_copy(
         Path::new(&source_path),
         Path::new(&target_path),
-        FingerprintStyle::ClaudeLegacy,
-        known_fingerprint,
-    )
-}
-
-pub fn replace_codex_runtime_resource_copy(
-    source_path: String,
-    target_path: String,
-    known_fingerprint: Option<String>,
-) -> Result<String, String> {
-    replace_runtime_resource_copy(
-        Path::new(&source_path),
-        Path::new(&target_path),
-        FingerprintStyle::CodexCanonical,
         known_fingerprint,
     )
 }
@@ -75,7 +47,6 @@ pub fn replace_codex_runtime_resource_copy(
 fn replace_runtime_resource_copy(
     source_path: &Path,
     target_path: &Path,
-    style: FingerprintStyle,
     known_fingerprint: Option<String>,
 ) -> Result<String, String> {
     delete_runtime_resource_path(target_path)?;
@@ -85,38 +56,19 @@ fn replace_runtime_resource_copy(
     }
 
     let mut records = Vec::new();
-    copy_runtime_resource_and_collect(
-        source_path,
-        target_path,
-        Path::new(""),
-        style,
-        &mut records,
-    )?;
-    Ok(hash_serialized_records(&records, style))
+    copy_runtime_resource_and_collect(source_path, target_path, Path::new(""), &mut records)?;
+    Ok(hash_serialized_records(&records))
 }
 
 fn copy_runtime_resource_and_collect(
     source_path: &Path,
     target_path: &Path,
     relative_path: &Path,
-    style: FingerprintStyle,
     records: &mut Vec<ResourceRecord>,
 ) -> Result<(), String> {
     let metadata = match fs::symlink_metadata(source_path) {
         Ok(metadata) => metadata,
-        Err(error)
-            if matches!(style, FingerprintStyle::ClaudeLegacy)
-                && error.kind() == std::io::ErrorKind::NotFound =>
-        {
-            return Ok(());
-        }
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-            records.push(ResourceRecord::Other {
-                path: path_string(relative_path),
-                kind: "notFound".to_owned(),
-            });
-            return Ok(());
-        }
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
         Err(error) => {
             return Err(format!("failed to stat {}: {error}", source_path.display()));
         }
@@ -157,7 +109,6 @@ fn copy_runtime_resource_and_collect(
                 &child.path(),
                 &target_path.join(child.file_name()),
                 &child_relative,
-                style,
                 records,
             )?;
         }
@@ -181,12 +132,6 @@ fn copy_runtime_resource_and_collect(
             )
         })?;
         return Ok(());
-    }
-    if matches!(style, FingerprintStyle::CodexCanonical) {
-        records.push(ResourceRecord::Other {
-            path: path_string(relative_path),
-            kind: format!("{:?}", file_type),
-        });
     }
     Ok(())
 }
@@ -251,36 +196,20 @@ fn copy_runtime_resource_path(source_path: &Path, target_path: &Path) -> Result<
     Ok(())
 }
 
-fn fingerprint_runtime_resource(
-    source_path: &Path,
-    style: FingerprintStyle,
-) -> Result<String, String> {
+fn fingerprint_runtime_resource(source_path: &Path) -> Result<String, String> {
     let mut records = Vec::new();
-    collect_records(source_path, Path::new(""), style, &mut records)?;
-    Ok(hash_serialized_records(&records, style))
+    collect_records(source_path, Path::new(""), &mut records)?;
+    Ok(hash_serialized_records(&records))
 }
 
 fn collect_records(
     current_path: &Path,
     relative_path: &Path,
-    style: FingerprintStyle,
     records: &mut Vec<ResourceRecord>,
 ) -> Result<(), String> {
     let metadata = match fs::symlink_metadata(current_path) {
         Ok(metadata) => metadata,
-        Err(error)
-            if matches!(style, FingerprintStyle::ClaudeLegacy)
-                && error.kind() == std::io::ErrorKind::NotFound =>
-        {
-            return Ok(());
-        }
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-            records.push(ResourceRecord::Other {
-                path: path_string(relative_path),
-                kind: "notFound".to_owned(),
-            });
-            return Ok(());
-        }
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
         Err(error) => {
             return Err(format!(
                 "failed to stat {}: {error}",
@@ -309,7 +238,7 @@ fn collect_records(
             } else {
                 relative_path.join(child.file_name())
             };
-            collect_records(&child.path(), &child_relative, style, records)?;
+            collect_records(&child.path(), &child_relative, records)?;
         }
         return Ok(());
     }
@@ -331,12 +260,6 @@ fn collect_records(
         });
         return Ok(());
     }
-    if matches!(style, FingerprintStyle::CodexCanonical) {
-        records.push(ResourceRecord::Other {
-            path: path_string(relative_path),
-            kind: format!("{:?}", file_type),
-        });
-    }
     Ok(())
 }
 
@@ -357,43 +280,33 @@ fn json_string(value: &str) -> String {
     serde_json::to_string(value).expect("string serialization cannot fail")
 }
 
-fn serialize_records(records: &[ResourceRecord], style: FingerprintStyle) -> String {
+fn serialize_records(records: &[ResourceRecord]) -> String {
     let body = records
         .iter()
-        .map(|record| serialize_record(record, style))
+        .map(serialize_record)
         .collect::<Vec<_>>()
         .join(",");
     format!("[{body}]")
 }
 
-fn serialize_record(record: &ResourceRecord, style: FingerprintStyle) -> String {
-    match (record, style) {
-        (
-            ResourceRecord::Directory {
-                path,
-                modified_micros,
-            },
-            FingerprintStyle::ClaudeLegacy,
-        ) => {
-            format!(
-                "{{\"path\":{},\"type\":\"directory\",\"modified\":{modified_micros}}}",
-                json_string(path)
-            )
-        }
-        (
-            ResourceRecord::File {
-                path,
-                size,
-                modified_micros,
-            },
-            FingerprintStyle::ClaudeLegacy,
-        ) => {
-            format!(
-                "{{\"path\":{},\"type\":\"file\",\"size\":{size},\"modified\":{modified_micros}}}",
-                json_string(path)
-            )
-        }
-        (ResourceRecord::Link { path, target }, FingerprintStyle::ClaudeLegacy) => format!(
+fn serialize_record(record: &ResourceRecord) -> String {
+    match record {
+        ResourceRecord::Directory {
+            path,
+            modified_micros,
+        } => format!(
+            "{{\"path\":{},\"type\":\"directory\",\"modified\":{modified_micros}}}",
+            json_string(path)
+        ),
+        ResourceRecord::File {
+            path,
+            size,
+            modified_micros,
+        } => format!(
+            "{{\"path\":{},\"type\":\"file\",\"size\":{size},\"modified\":{modified_micros}}}",
+            json_string(path)
+        ),
+        ResourceRecord::Link { path, target } => format!(
             "{{\"path\":{},\"type\":\"link\",\"target\":{}}}",
             json_string(path),
             target
@@ -401,50 +314,11 @@ fn serialize_record(record: &ResourceRecord, style: FingerprintStyle) -> String 
                 .map(json_string)
                 .unwrap_or_else(|| "null".to_owned())
         ),
-        (ResourceRecord::Other { .. }, FingerprintStyle::ClaudeLegacy) => String::new(),
-        (
-            ResourceRecord::Directory {
-                path,
-                modified_micros,
-            },
-            FingerprintStyle::CodexCanonical,
-        ) => {
-            format!(
-                "{{\"modified\":{modified_micros},\"path\":{},\"type\":\"directory\"}}",
-                json_string(path)
-            )
-        }
-        (
-            ResourceRecord::File {
-                path,
-                size,
-                modified_micros,
-            },
-            FingerprintStyle::CodexCanonical,
-        ) => {
-            format!(
-                "{{\"modified\":{modified_micros},\"path\":{},\"size\":{size},\"type\":\"file\"}}",
-                json_string(path)
-            )
-        }
-        (ResourceRecord::Link { path, target }, FingerprintStyle::CodexCanonical) => format!(
-            "{{\"path\":{},\"target\":{},\"type\":\"link\"}}",
-            json_string(path),
-            target
-                .as_deref()
-                .map(json_string)
-                .unwrap_or_else(|| "null".to_owned())
-        ),
-        (ResourceRecord::Other { path, kind }, FingerprintStyle::CodexCanonical) => format!(
-            "{{\"path\":{},\"type\":{}}}",
-            json_string(path),
-            json_string(kind)
-        ),
     }
 }
 
-fn hash_serialized_records(records: &[ResourceRecord], style: FingerprintStyle) -> String {
-    let serialized = serialize_records(records, style);
+fn hash_serialized_records(records: &[ResourceRecord]) -> String {
+    let serialized = serialize_records(records);
     format!("sha256:{:x}", Sha256::digest(serialized.as_bytes()))
 }
 
@@ -552,27 +426,6 @@ mod tests {
     }
 
     #[test]
-    fn replaces_runtime_copy_and_preserves_codex_fingerprint() {
-        let root = tempfile::tempdir().unwrap();
-        let source = root.path().join("source.txt");
-        let target = root.path().join("target.txt");
-        fs::write(&source, b"new").unwrap();
-        fs::write(&target, b"old").unwrap();
-        let expected =
-            fingerprint_codex_runtime_resource(source.to_string_lossy().into_owned()).unwrap();
-
-        let actual = replace_codex_runtime_resource_copy(
-            source.to_string_lossy().into_owned(),
-            target.to_string_lossy().into_owned(),
-            None,
-        )
-        .unwrap();
-
-        assert_eq!(actual, expected);
-        assert_eq!(fs::read(target).unwrap(), b"new");
-    }
-
-    #[test]
     fn replace_runtime_copy_reuses_known_fingerprint() {
         let root = tempfile::tempdir().unwrap();
         let source = root.path().join("source.txt");
@@ -581,7 +434,7 @@ mod tests {
         fs::write(&target, b"old").unwrap();
         let known = "sha256:known".to_string();
 
-        let actual = replace_codex_runtime_resource_copy(
+        let actual = replace_claude_runtime_resource_copy(
             source.to_string_lossy().into_owned(),
             target.to_string_lossy().into_owned(),
             Some(known.clone()),
@@ -595,16 +448,8 @@ mod tests {
     #[test]
     fn preserves_claude_legacy_fingerprint_format() {
         assert_eq!(
-            hash_serialized_records(&[compatibility_record()], FingerprintStyle::ClaudeLegacy),
+            hash_serialized_records(&[compatibility_record()]),
             "sha256:a9fa862cdec6b7d664d8dee2faf80f3828f66ecfcbddcb67848eca9d6bfd4f59"
-        );
-    }
-
-    #[test]
-    fn preserves_codex_canonical_fingerprint_format() {
-        assert_eq!(
-            hash_serialized_records(&[compatibility_record()], FingerprintStyle::CodexCanonical),
-            "sha256:b105eea1dcbe75b3f192a566236a62ae9cad43cbea0f2b74231bea442e66dd6c"
         );
     }
 
@@ -615,13 +460,7 @@ mod tests {
         fs::write(root.path().join("a.txt"), b"a").unwrap();
         let mut records = Vec::new();
 
-        collect_records(
-            root.path(),
-            Path::new(""),
-            FingerprintStyle::ClaudeLegacy,
-            &mut records,
-        )
-        .unwrap();
+        collect_records(root.path(), Path::new(""), &mut records).unwrap();
 
         assert!(matches!(&records[1], ResourceRecord::File { path, .. } if path == "a.txt"));
         assert!(matches!(&records[2], ResourceRecord::File { path, .. } if path == "z.txt"));

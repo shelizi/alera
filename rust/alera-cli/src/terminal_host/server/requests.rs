@@ -23,6 +23,7 @@ use super::request_route_policy::{
     PostResponseAction, RequestHandlerFamily, RequestRoutePolicy,
 };
 use super::runtime_mutation_barrier::conflicts_with_runtime_mutation;
+use super::slow_work::SlowWork;
 use super::ssh_bootstrap_plan_requests::SshBootstrapPlanRequestHandler;
 use super::workspace_artifact_requests::{
     WorkspaceArtifactChange, WorkspaceArtifactRequestHandler,
@@ -213,6 +214,7 @@ impl ServerActor {
         let request_id = obj.get("id").and_then(Value::as_i64);
         let outcome: HostResult<Value> = match extract_request(obj) {
             Ok((request_type, payload)) => {
+                let _slow = SlowWork::watch(&request_type);
                 let route_policy = request_route_policy(&request_type);
                 restart_after_response = route_policy.post_response == PostResponseAction::Restart;
                 shutdown_after_response =
@@ -298,7 +300,7 @@ impl ServerActor {
         }
     }
 
-    async fn handle_request(
+    pub(super) async fn handle_request(
         &mut self,
         client_id: u64,
         request_type: &str,
@@ -1379,6 +1381,7 @@ impl ServerActor {
                 let tab = WorkspaceTabStoreHandler::new(&self.runtime_store)
                     .set_title(request).await?;
                 self.cancel_agent_title_job(&tab.id);
+                self.keep_name_of_user(&tab);
                 self.broadcast_workspace_tabs_changed(Some(&tab.workspace_id));
                 Ok(tab_title_summary(&tab))
             }
@@ -1480,6 +1483,12 @@ impl ServerActor {
                     "reason": ""
                 }))
             }
+            "tab.useAutomaticTitle" => {
+                self.require_auth(client_id)?;
+                let id = require_string_key(payload, "id")?;
+                let tab = self.use_automatic_title(&id).await?;
+                Ok(json!(self.workspace_tab_for_client(client_id, tab)))
+            }
             "tab.rename" => {
                 self.require_auth(client_id)?;
                 let id = require_string_key(payload, "id")?;
@@ -1488,6 +1497,7 @@ impl ServerActor {
                 let tab = WorkspaceTabStoreHandler::new(&self.runtime_store)
                     .rename(&id, &title)
                     .await?;
+                self.keep_name_of_user(&tab);
                 let workspace_id = tab.workspace_id.clone();
                 let tab = self.workspace_tab_for_client(client_id, tab);
                 self.broadcast_workspace_tabs_changed(Some(&workspace_id));

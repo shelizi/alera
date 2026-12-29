@@ -7,9 +7,7 @@ import 'package:alera/src/shared/infra/files/posix_file_mode.dart';
 import 'package:crypto/crypto.dart';
 import 'package:meta/meta.dart';
 import 'package:path/path.dart' as p;
-import 'package:alera/src/shared/infra/storage/alera_support_directory.dart';
 
-part 'codex_runtime_resource_sync.dart';
 part 'codex_runtime_config_sync.dart';
 part 'codex_runtime_hook_planning.dart';
 part 'codex_runtime_io.dart';
@@ -18,41 +16,10 @@ part 'codex_runtime_trust_hash.dart';
 part 'codex_runtime_text_files.dart';
 part 'codex_runtime_toml.dart';
 
-typedef CodexApplicationSupportDirectoryResolver = Future<Directory> Function();
-typedef CodexResourceLinkCreator = void Function({
-  required String sourcePath,
-  required String targetPath,
-});
-typedef CodexRuntimeResourceFingerprinter = Future<String> Function(
-  String sourcePath,
-);
-typedef CodexRuntimeResourceCopier = Future<void> Function({
-  required String sourcePath,
-  required String targetPath,
-});
-typedef CodexRuntimeResourceDeleter = Future<void> Function(String path);
-typedef CodexRuntimeResourceReconciler = Future<String> Function({
-  required String sourcePath,
-  required String targetPath,
-  String? knownFingerprint,
-});
-
-final class const CodexRuntimeHomePreparation({
-  required final String runtimeHomePath,
-  required final Map<String, String> environment,
-  required final ManagedAgentHookInstallStatus hookStatus,
-});
-
 final class CodexRuntimeHomeService({
   String? homeDirectory,
-  CodexApplicationSupportDirectoryResolver? applicationSupportDirectory,
   ManagedAgentHookPlatform? platform,
   Map<String, String>? environment,
-  @visibleForTesting CodexResourceLinkCreator? resourceLinkCreator,
-  CodexRuntimeResourceFingerprinter? resourceFingerprinter,
-  CodexRuntimeResourceCopier? resourceCopier,
-  CodexRuntimeResourceDeleter? resourceDeleter,
-  CodexRuntimeResourceReconciler? resourceReconciler,
 }) {
   this
     : _homeDirectory = homeDirectory ?? _resolveHome(environment),
@@ -60,48 +27,20 @@ final class CodexRuntimeHomeService({
         homeDirectory ?? _resolveHome(environment),
         environment,
       ),
-      _applicationSupportDirectory =
-          applicationSupportDirectory ?? aleraApplicationSupportDirectory,
       _platform =
           platform ??
           (Platform.isWindows
               ? ManagedAgentHookPlatform.windows
-              : ManagedAgentHookPlatform.posix),
-      _resourceLinkCreator = resourceLinkCreator ?? _createResourceLink,
-      // Keep the public constructor parameter names stable for injection.
-      // ignore: prefer_initializing_formals
-      _resourceFingerprinter = resourceFingerprinter,
-      // ignore: prefer_initializing_formals
-      _resourceCopier = resourceCopier,
-      // ignore: prefer_initializing_formals
-      _resourceDeleter = resourceDeleter,
-      // ignore: prefer_initializing_formals
-      _resourceReconciler = resourceReconciler;
+              : ManagedAgentHookPlatform.posix);
 
   final String _homeDirectory;
   final String _codexHomePath;
-  final CodexApplicationSupportDirectoryResolver _applicationSupportDirectory;
   final ManagedAgentHookPlatform _platform;
-  final CodexResourceLinkCreator _resourceLinkCreator;
-  final CodexRuntimeResourceFingerprinter? _resourceFingerprinter;
-  final CodexRuntimeResourceCopier? _resourceCopier;
-  final CodexRuntimeResourceDeleter? _resourceDeleter;
-  final CodexRuntimeResourceReconciler? _resourceReconciler;
-
-  Future<CodexRuntimeHomePreparation> prepareForTerminalLaunch() async {
-    final codexHome = Directory(_systemHomePath)..createSync(recursive: true);
-    final status = await install(runtimeHome: codexHome);
-    return CodexRuntimeHomePreparation(
-      runtimeHomePath: codexHome.path,
-      environment: const <String, String>{},
-      hookStatus: status,
-    );
-  }
 
   Future<ManagedAgentHookInstallStatus> status({
     bool hostManaged = false,
   }) async {
-    final descriptor = await _descriptor();
+    final descriptor = _descriptor();
     final scriptPath = hostManaged
         ? p.join(
             p.dirname(descriptor.scriptPath),
@@ -207,20 +146,9 @@ final class CodexRuntimeHomeService({
     );
   }
 
-  Future<ManagedAgentHookInstallStatus> install({
-    Directory? runtimeHome,
-  }) async {
-    final runtime =
-        runtimeHome ??
-        (Directory(_systemHomePath)..createSync(recursive: true));
-    final inPlace = p.normalize(runtime.path) == p.normalize(_systemHomePath);
-    if (!inPlace) {
-      _syncAuth(runtime);
-      await _syncSystemResources(runtime);
-      _syncSystemConfig(runtime);
-    }
-
-    final descriptor = await _descriptor(runtimeHome: runtime);
+  Future<ManagedAgentHookInstallStatus> install() async {
+    Directory(_codexHomePath).createSync(recursive: true);
+    final descriptor = _descriptor();
     final runtimeConfig = _readJsonObject(descriptor.configPath);
     if (runtimeConfig == null) {
       return ManagedAgentHookInstallStatus(
@@ -232,20 +160,16 @@ final class CodexRuntimeHomeService({
       );
     }
 
-    final plan = inPlace
-        ? _inPlaceHookPlan(runtimeConfig, descriptor)
-        : _runtimeHooksWithSystemUserHooks(descriptor);
+    final plan = _inPlaceHookPlan(runtimeConfig, descriptor);
     final nextHooks = plan.hooks;
     final trustEntries = <_CodexHookTrustEntry>[
       for (final mirrored in plan.trustEntries) mirrored.entry,
     ];
-    final previousManagedTrustEntries = inPlace
-        ? _collectManagedTrustEntriesFromHooks(
-            descriptor.configPath,
-            _hooksMap(runtimeConfig),
-            descriptor.managedScriptFileNames,
-          )
-        : const <_CodexHookTrustEntry>[];
+    final previousManagedTrustEntries = _collectManagedTrustEntriesFromHooks(
+      descriptor.configPath,
+      _hooksMap(runtimeConfig),
+      descriptor.managedScriptFileNames,
+    );
     for (final eventName in _codexEvents) {
       final command = _managedCommand(descriptor.scriptPath, eventName);
       final current = _definitionsFromValue(nextHooks[eventName]);
@@ -273,41 +197,32 @@ final class CodexRuntimeHomeService({
     runtimeConfig['hooks'] = nextHooks;
     _writeManagedScript(descriptor.scriptPath, _managedScript());
     _writeJsonObject(descriptor.configPath, runtimeConfig);
-    if (inPlace) {
-      final current = File(descriptor.tomlPath).existsSync()
-          ? _readTextFile(descriptor.tomlPath)
-          : '';
-      final normalized = _ensureHooksFeatureEnabled(
-        _normalizeDeprecatedHookFeatureFlag(current),
-      );
-      if (normalized != current) {
-        _writeTextAtomically(descriptor.tomlPath, normalized);
-      }
-      _removeMatchingTrustEntries(
-        descriptor.tomlPath,
-        previousManagedTrustEntries
-            .where(
-              (previous) => !trustEntries.any(
-                (next) => _computeTrustKey(previous) == _computeTrustKey(next),
-              ),
-            )
-            .toList(growable: false),
-      );
-    } else {
-      _syncSystemConfig(runtime);
-      _removeStaleRuntimeTrustEntries(
-        tomlPath: descriptor.tomlPath,
-        runtimeHooksPath: descriptor.configPath,
-        expectedEntries: trustEntries,
-      );
+    final current = File(descriptor.tomlPath).existsSync()
+        ? _readTextFile(descriptor.tomlPath)
+        : '';
+    final normalized = _ensureHooksFeatureEnabled(
+      _normalizeDeprecatedHookFeatureFlag(current),
+    );
+    if (normalized != current) {
+      _writeTextAtomically(descriptor.tomlPath, normalized);
     }
+    _removeMatchingTrustEntries(
+      descriptor.tomlPath,
+      previousManagedTrustEntries
+          .where(
+            (previous) => !trustEntries.any(
+              (next) => _computeTrustKey(previous) == _computeTrustKey(next),
+            ),
+          )
+          .toList(growable: false),
+    );
     _upsertHookTrustEntries(
       descriptor.tomlPath,
       trustEntries.map(
         (entry) => _MirroredRuntimeUserHookTrustEntry(entry, true),
       ),
     );
-    // Repair approved user-hook trust indices for in-place Codex homes too.
+    // Repair approved user-hook trust indices.
     // Only entries with a previously trusted matching command hash are
     // restored; unknown hooks remain untrusted.
     _upsertHookTrustEntries(descriptor.tomlPath, plan.trustEntries);
@@ -315,7 +230,7 @@ final class CodexRuntimeHomeService({
   }
 
   Future<ManagedAgentHookInstallStatus> remove() async {
-    final descriptor = await _descriptor();
+    final descriptor = _descriptor();
     final config = _readJsonObject(descriptor.configPath);
     if (config == null) {
       return ManagedAgentHookInstallStatus(
@@ -360,32 +275,15 @@ final class CodexRuntimeHomeService({
     return status();
   }
 
-  // Retained as a compatibility seam for callers/tests that still construct a
-  // non-global runtime home; normal Codex launches now use CODEX_HOME in place.
-  // ignore: unused_element
-  Future<Directory> _runtimeHomeDirectory() async {
-    final support = await _applicationSupportDirectory();
-    final directory = Directory(
-      p.join(support.path, 'agent-runtime-homes', 'codex', 'home'),
-    );
-    directory.createSync(recursive: true);
-    return directory;
-  }
-
-  Future<_CodexRuntimeHookDescriptor> _descriptor({
-    Directory? runtimeHome,
-  }) async {
-    final runtime = runtimeHome ?? Directory(_systemHomePath);
+  _CodexRuntimeHookDescriptor _descriptor() {
     final extension = switch (_platform) {
       ManagedAgentHookPlatform.posix => 'sh',
       ManagedAgentHookPlatform.windows => 'cmd',
     };
     final scriptFileName = 'alera-codex-hook.$extension';
     return _CodexRuntimeHookDescriptor(
-      configPath: p.join(runtime.path, 'hooks.json'),
-      tomlPath: p.join(runtime.path, 'config.toml'),
-      systemConfigPath: p.join(_systemHomePath, 'hooks.json'),
-      systemTomlPath: p.join(_systemHomePath, 'config.toml'),
+      configPath: p.join(_codexHomePath, 'hooks.json'),
+      tomlPath: p.join(_codexHomePath, 'config.toml'),
       scriptPath: p.join(
         _homeDirectory,
         '.alera',
@@ -413,22 +311,6 @@ const List<String> _codexEvents = <String>[
   'SessionEnd',
 ];
 
-const List<String> _codexSystemResourceEntries = <String>[
-  'skills',
-  'plugins',
-  'plugin-state',
-  'profile-v2',
-  'themes',
-  'prompts',
-];
-
-const List<String> _codexPluginOnlyHookPlaceholders = <String>[
-  r'${CLAUDE_PLUGIN_ROOT}',
-  r'${CLAUDE_PLUGIN_DATA}',
-  r'${PLUGIN_ROOT}',
-  r'${PLUGIN_DATA}',
-];
-
 const Map<String, String> _codexEventLabels = <String, String>{
   'SessionStart': 'session_start',
   'UserPromptSubmit': 'user_prompt_submit',
@@ -447,8 +329,6 @@ String _codexEventLabel(String eventName) => _codexEventLabels[eventName]!;
 final class const _CodexRuntimeHookDescriptor({
   required final String configPath,
   required final String tomlPath,
-  required final String systemConfigPath,
-  required final String systemTomlPath,
   required final String scriptPath,
   required final Set<String> managedScriptFileNames,
 });
@@ -484,8 +364,3 @@ final class const _MirroredRuntimeUserHookTrustEntry(
   final _CodexHookTrustEntry entry,
   final bool enabled,
 );
-
-final class const _CopiedResourceMarker({
-  required final String sourcePath,
-  required final String? sourceFingerprint,
-});

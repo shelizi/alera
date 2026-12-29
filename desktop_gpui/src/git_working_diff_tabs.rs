@@ -7,6 +7,7 @@
 use crate::git_inspect::GitChangeArea;
 use crate::native_i18n::{tr, UiLocale};
 use std::path::{Component, Path, PathBuf};
+use std::sync::Arc;
 
 pub const MAX_WORKING_DIFF_TABS: usize = 32;
 
@@ -15,12 +16,14 @@ pub enum WorkingDiffTarget {
     AllChanges,
     /// `area: None` shows the file's staged and unstaged changes together.
     File { relative: PathBuf, area: Option<GitChangeArea> },
+    /// A difference that somebody else recorded. Git is not asked.
+    Recorded { name: String, patch: Arc<str> },
 }
 
 impl WorkingDiffTarget {
     pub fn relative(&self) -> Option<&Path> {
         match self {
-            Self::AllChanges => None,
+            Self::AllChanges | Self::Recorded { .. } => None,
             Self::File { relative, .. } => Some(relative),
         }
     }
@@ -44,6 +47,7 @@ impl WorkingDiffKey {
                 None => tr(locale, "All changes"),
                 Some(repository) => changes(name(Path::new(repository))),
             },
+            WorkingDiffTarget::Recorded { name, .. } => name.clone(),
             WorkingDiffTarget::File { relative, area: None } => changes(name(relative)),
             WorkingDiffTarget::File { relative, area: Some(area) } => {
                 tr(locale, match area {

@@ -11,7 +11,7 @@ use alera_core::runtime::{
 use serde_json::{json, Value};
 
 const WORKER: &str = "assignment";
-const NATIVE: &str = "2807512d-f440-4f4d-a575-f5763d2e0bfc";
+pub(super) const NATIVE: &str = "2807512d-f440-4f4d-a575-f5763d2e0bfc";
 
 fn id() -> String {
     uuid::Uuid::new_v4().to_string()
@@ -267,7 +267,7 @@ async fn only_a_chat_of_the_group_chat_closes_for_the_user() {
     assert!(refused.unwrap_err().to_string().contains("group chat"));
 }
 
-fn resumable_tab(launcher: &str) -> WorkspaceTabRecord {
+pub(super) fn resumable_tab(launcher: &str) -> WorkspaceTabRecord {
     let now = chrono::Utc::now();
     let mut tab = WorkspaceTabRecord {
         id: "tab-recipient".into(),

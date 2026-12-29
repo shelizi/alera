@@ -29,7 +29,6 @@ mobile/lib/src/features/accounts/infra/alera_cloud_api.dart
 mobile/lib/src/features/accounts/infra/cloud_server_settings.dart
 mobile/lib/src/features/diagnostics/application/diagnostics_settings.dart
 mobile/lib/src/features/runtime/domain/mobile_codex_workspace.dart
-mobile/lib/src/features/runtime/domain/runtime_client_surfaces.dart
 mobile/lib/src/features/runtime/infra/mobile_runtime_codex_workspace_requests.dart
 mobile/lib/src/features/runtime/infra/mobile_runtime_workspace_client.dart
 mobile/lib/src/features/terminal/application/terminal_session_input.dart
@@ -119,7 +118,6 @@ rust/alera-cli/src/native_rpc_bridge.rs
 rust/alera-cli/src/runtime_commands.rs
 rust/alera-cli/src/runtime_host_client/multiplexed.rs
 rust/alera-cli/src/terminal_host/agent_profile_capabilities.rs
-rust/alera-cli/src/terminal_host/control_file.rs
 rust/alera-cli/src/terminal_host/diagnostics/mod.rs
 rust/alera-cli/src/terminal_host/mod.rs
 rust/alera-cli/src/terminal_host/orchestration/agent_context.rs
@@ -181,7 +179,6 @@ rust/alera-cli/src/terminal_host/server/dispatch_profiles.rs
 rust/alera-cli/src/terminal_host/server/grok_native_terminal_source.rs
 rust/alera-cli/src/terminal_host/server/host_service_agent_quota.rs
 rust/alera-cli/src/terminal_host/server/host_service_requests.rs
-rust/alera-cli/src/terminal_host/server/host_status.rs
 rust/alera-cli/src/terminal_host/server/lifecycle.rs
 rust/alera-cli/src/terminal_host/server/lifecycle/tests.rs
 rust/alera-cli/src/terminal_host/server/local_native_terminal_checkpoint_tests.rs

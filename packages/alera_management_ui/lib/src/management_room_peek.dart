@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:alera_management/alera_management.dart';
 import 'package:flutter/material.dart';
 
+import 'management_file_access.dart';
 import 'management_localizations.dart';
 import 'management_message_links.dart';
 import 'management_room_changes_card.dart';
@@ -29,10 +30,11 @@ Future<void> showManagementRoomPeek(
   ValueChanged<ManagementAssignment>? openWorker,
 }) {
   final locale = managementLocale(context);
+  final files = ManagementFileScope.of(context, listen: false);
   final size = MediaQuery.sizeOf(context);
   return showDialog<void>(
     context: context,
-    builder: (_) => ManagementLocaleScope(
+    builder: (context) => ManagementLocaleScope(
       locale: locale,
       child: Dialog(
         insetPadding: EdgeInsets.all(size.width < 600 ? 12 : 32),
@@ -42,23 +44,40 @@ Future<void> showManagementRoomPeek(
             maxWidth: 680,
             maxHeight: size.height * 0.8,
           ),
-          child: ManagementRoomPeek(
-            rooms: rooms,
-            memory: memory,
-            messageId: messageId,
-            canControl: canControl,
-            canDecide: canDecide,
-            touch: touch,
-            localFiles: localFiles,
-            openWorker: openWorker,
-            onJump: onJump,
-            reply: reply,
+          child: _withFiles(
+            context,
+            files,
+            ManagementRoomPeek(
+              rooms: rooms,
+              memory: memory,
+              messageId: messageId,
+              canControl: canControl,
+              canDecide: canDecide,
+              touch: touch,
+              localFiles: localFiles,
+              openWorker: openWorker,
+              onJump: onJump,
+              reply: reply,
+            ),
           ),
         ),
       ),
     ),
   );
 }
+
+/// A file in a tab lies below the dialog, which is in the way then.
+Widget _withFiles(
+  BuildContext context,
+  ManagementFileAccess? files,
+  Widget child,
+) => files == null
+    ? child
+    : ManagementFileScope(
+        access: files,
+        onShown: () => Navigator.of(context).pop(),
+        child: child,
+      );
 
 class ManagementRoomPeek extends StatefulWidget {
   const ManagementRoomPeek({
@@ -186,7 +205,7 @@ class _ManagementRoomPeekState extends State<ManagementRoomPeek> {
   }
 
   Future<void> _accept(ManagementAssignment item) async {
-    await _rooms.accept(item);
+    await _rooms.finish(item);
     if (mounted) await _load();
   }
 
@@ -212,7 +231,7 @@ class _ManagementRoomPeekState extends State<ManagementRoomPeek> {
           : message.question?.open ?? false
           ? ManagementRoomCitationState.asks
           : report && worker.state == ManagementAssignmentState.reported
-          ? worker.ofUser
+          ? worker.waitsForUser
                 ? ManagementRoomCitationState.reported
                 : ManagementRoomCitationState.checking
           : null,
@@ -394,9 +413,7 @@ class _ManagementRoomPeekState extends State<ManagementRoomPeek> {
         accept:
             widget.canControl &&
                 report &&
-                worker!.ofUser &&
-                (widget.canDecide || _rooms.offers('accept')) &&
-                worker.state == ManagementAssignmentState.reported
+                _rooms.canFinish(worker!, decides: widget.canDecide)
             ? () => unawaited(_accept(worker))
             : null,
         stop: null,
@@ -408,6 +425,7 @@ class _ManagementRoomPeekState extends State<ManagementRoomPeek> {
           final id? => () => _show(() => _trail.add(id)),
           _ => null,
         },
+        showAlso: (id) => _show(() => _trail.add(id)),
         showReport: switch (_rooms.acceptedReport(message)) {
           final id? => () => _show(() => _trail.add(id)),
           _ => null,

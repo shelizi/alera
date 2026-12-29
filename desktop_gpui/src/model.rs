@@ -198,8 +198,7 @@ impl WorkbenchModel {
         if !path.starts_with(&self.root) || !path.is_file() {
             return None;
         }
-        let error = read_preview(&path).err()?;
-        (error.kind() == io::ErrorKind::InvalidData).then(|| error.to_string())
+        system_application_reason(&path)
     }
 
     pub fn content(&self) -> &str {
@@ -468,9 +467,10 @@ impl WorkbenchModel {
 
     /// The platform must confirm preview support before adding this tab.
     /// Never expose an editable text buffer for an unsupported binary.
+    /// A path outside the project is only passed for a file the user dropped.
     pub fn open_native_document(&mut self, candidate: &Path) -> bool {
         let Ok(path) = dunce::canonicalize(candidate) else { return false; };
-        if self.external_open_reason(&path).is_none() { return false; }
+        if !path.is_file() || system_application_reason(&path).is_none() { return false; }
         if let Some(index) = self.tabs.iter().position(|tab| tab.path == path) {
             if !self.tabs[index].native_document { return false; }
             self.activate_tab(index);
@@ -684,6 +684,12 @@ pub fn external_document_format(path: &Path) -> bool {
         | "png" | "jpg" | "jpeg" | "gif" | "webp" | "bmp" | "ico" | "tif" | "tiff"
         | "mp3" | "mp4" | "wav" | "mov" | "avi" | "mkv"
         | "zip" | "7z" | "rar" | "gz" | "tar" | "exe" | "dll")
+}
+
+/// Why no text tab can show this file, for example a binary or too large one.
+pub fn system_application_reason(path: &Path) -> Option<String> {
+    let error = read_preview(path).err()?;
+    (error.kind() == io::ErrorKind::InvalidData).then(|| error.to_string())
 }
 
 pub fn read_preview(path: &Path) -> io::Result<String> {

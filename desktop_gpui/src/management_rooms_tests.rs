@@ -47,6 +47,7 @@ fn management_rooms_repeat_only_the_same_message() {
             id: "a".into(),
             name: "Codex".into(),
         }),
+        also_to: Vec::new(),
         start_in: None,
         choice: Default::default(),
         join: None,
@@ -75,6 +76,7 @@ fn management_rooms_repeat_only_the_same_message() {
             "target":{"kind":"assignment","id":"a"}})
     );
     let start = RoomDraft {
+        also_to: Vec::new(),
         start_in: Some("w".into()),
         join: None,
         ..draft("2", "Go")
@@ -105,6 +107,7 @@ fn management_rooms_send_and_show_files_only_when_there_are_some() {
         text: String::new(),
         reply_to: None,
         target: None,
+        also_to: Vec::new(),
         start_in: None,
         choice: Default::default(),
         join: None,
@@ -209,6 +212,28 @@ fn management_rooms_read_what_a_work_changed() {
 }
 
 #[test]
+fn management_rooms_keep_the_name_a_work_had() {
+    let report = |more: Value| {
+        let mut message = json!({"sequence":1,"id":"1","author":"worker","text":"Done",
+            "event":"reported","assignmentId":"a"});
+        message["workTitle"] = more;
+        RoomMessage::read(&message).unwrap().work_title
+    };
+    assert_eq!(report(json!("Fix CI")).as_deref(), Some("Fix CI"));
+    assert_eq!(report(Value::Null), None);
+}
+
+#[test]
+fn management_rooms_know_every_message_an_answer_belongs_to() {
+    let message = RoomMessage::read(&json!({"sequence":3,"id":"3","author":"bot","text":"Yes",
+        "replyTo":"2","quote":{"authorName":"You","text":"Which name?"},
+        "alsoAnswers":[{"messageId":"1","authorName":"You","text":"Which port?"},{"text":"x"}]}))
+    .unwrap();
+    let also = ("1".to_owned(), "You".to_owned(), "Which port?".to_owned());
+    assert_eq!(message.also_answers, [also]);
+}
+
+#[test]
 fn management_rooms_know_what_a_bot_tells_an_agent() {
     let told = |more: Value| {
         let mut message = json!({"sequence":1,"id":"1","author":"bot","text":"Go on",
@@ -259,6 +284,7 @@ fn management_rooms_ask_to_wait_only_for_messages() {
         text: "Go".into(),
         reply_to: None,
         target: Some(RoomTarget { bot: true, id: "b".into(), name: "Scout".into() }),
+        also_to: Vec::new(),
         start_in: None,
         choice: Default::default(),
         join: None,
@@ -268,4 +294,30 @@ fn management_rooms_ask_to_wait_only_for_messages() {
     assert_eq!(draft.request()["undo"], true);
     draft.start_in = Some("w".into());
     assert!(draft.request().get("undo").is_none());
+}
+
+#[test]
+fn management_rooms_know_each_bot_a_message_was_for() {
+    let bot = |id: &str, more: Value| {
+        let mut target = json!({"kind":"bot","id":id,"name":id});
+        for (key, value) in more.as_object().unwrap() {
+            target[key] = value.clone();
+        }
+        target
+    };
+    let read = |delivery: &str, one: Value, two: Value| {
+        RoomMessage::read(&json!({"sequence":1,"id":"m","author":"user","text":"Go",
+            "target":bot("a", json!({})),"delivery":delivery,
+            "targets":[bot("a", one),bot("b", two)]}))
+        .unwrap()
+    };
+    let queued = json!({"delivery":"queued"});
+    let answered = json!({"delivery":"answered"});
+    let same = read("queued", queued.clone(), queued.clone());
+    assert!(!same.is_apart() && !same.can_take_back());
+    let apart = read("queued", queued, answered.clone());
+    assert!(apart.is_apart() && apart.is_any(&["queued"]) && apart.can_take_back());
+    assert_eq!(apart.sent()[1].delivery_label(), "Answered");
+    let asked = json!({"delivery":"answered","recall":"requested"});
+    assert!(!read("answered", answered, asked).can_take_back());
 }

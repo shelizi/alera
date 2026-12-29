@@ -678,13 +678,26 @@ async fn an_agent_gets_messages_while_it_works() {
         .management_agent
         .test_finish(&fixture.generation);
     let end = json!({"kind":"promptFinished","stopReason":"end_turn"});
-    save(&mut fixture, 6, vec![said("Done."), end]).await;
+    let link = crate::management_room_mcp::message_link(quick["id"].as_str().unwrap());
+    let done = format!("Done. [The sum]({link}) was right.");
+    save(&mut fixture, 6, vec![said(&done), end]).await;
     let messages = page(&mut fixture).await["messages"].clone();
     assert_eq!(messages.as_array().unwrap().len(), 5);
     assert_eq!(
         (&messages[4]["text"], &messages[4]["replyTo"]),
-        (&json!("Done."), &work["id"])
+        (&json!(done), &work["id"])
     );
+    // Both show on the answer, each with its beginning.
+    assert_eq!(messages[4]["quote"]["text"], "Do the work");
+    assert_eq!(
+        messages[4]["alsoAnswers"],
+        json!([{"messageId":quick["id"],"authorName":"You","text":"What is 5 + 6?"}])
+    );
+    assert!(messages[3]["alsoAnswers"].is_null());
+    let asked = json!({"messageId":quick["id"]});
+    let story = call(&mut fixture, "roomRelations", asked).await.unwrap();
+    let story = story["messages"].as_array().unwrap().clone();
+    assert_eq!(story.last().unwrap()["id"], messages[4]["id"]);
     assert_eq!(state(&fixture, &work).await, Some(RoomDelivery::Answered));
     assert_eq!(state(&fixture, &next).await, Some(RoomDelivery::Answering));
     let told = prompts(&fixture);
@@ -749,4 +762,20 @@ async fn a_chat_of_a_bot_takes_what_the_user_writes_while_it_works() {
     let read = prompts(&fixture).pop().unwrap();
     assert_eq!((&read["text"], &read["joined"]), (&json!("Also this"), &json!(true)));
     assert!(read["origin"].is_null() && read["message"].is_null());
+}
+
+#[tokio::test]
+async fn a_message_to_a_bot_can_name_its_project() {
+    let mut fixture = room().await;
+    let live = fixture.actor.management_agent.named_status(&fixture.chat);
+    assert_eq!(live.unwrap()["takesProject"], true);
+    let ask = |project: &str| {
+        json!({"managementSessionId":fixture.chat,"generation":fixture.generation,
+            "text":"Look","projectId":project})
+    };
+    let (unknown, known) = (ask("nowhere"), ask("project"));
+    assert!(call(&mut fixture, "prompt", unknown).await.is_err());
+    call(&mut fixture, "prompt", known).await.unwrap();
+    let shown = prompts(&fixture).pop().unwrap();
+    assert_eq!((&shown["text"], &shown["project"]["id"]), (&json!("Look"), &json!("project")));
 }

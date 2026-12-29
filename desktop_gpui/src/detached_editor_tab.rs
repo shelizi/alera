@@ -147,6 +147,7 @@ mod tests {
 
     fn tab(instance: u64) -> WorkbenchTab {
         WorkbenchTab {
+            outside_path: None,
             identity: WorkbenchTabIdentity::Editor {
                 editor_epoch: 5,
                 instance,

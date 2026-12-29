@@ -145,6 +145,14 @@ impl ServerActor {
             self.start_deferred_request(client_id, request_id, request_type, models)?;
             return Ok(true);
         }
+        if matches!(
+            request_type,
+            "managementAgent.roomReview" | "mobile.management.roomReview"
+        ) {
+            let view = self.room_review(client_id, request_type, payload).await?;
+            self.start_deferred_request(client_id, request_id, request_type, view)?;
+            return Ok(true);
+        }
         if request_type == "managementAgent.closeRoomWorker" && payload["confirmed"] != true {
             self.start_closing(client_id, request_id, payload).await?;
             return Ok(true);

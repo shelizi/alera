@@ -1,4 +1,7 @@
+import 'dart:async';
+
 import 'package:alera_management/alera_management.dart';
+import 'package:alera_management_ui/src/management_lead_help.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -347,6 +350,165 @@ void main() {
     expect(find.text('Lead: Lead'), findsOneWidget);
     expect(find.text('To: Lead'), findsOneWidget);
     await close(tester);
+  });
+
+  testWidgets('a missing lead says why, and no longer once it is there', (
+    tester,
+  ) async {
+    ManagementJson missing({required bool looking}) => {
+      'features': ['ensureLead'],
+      'leadMissing': {
+        'looking': looking,
+        'problems': [
+          {
+            'provider': 'claude',
+            'problem': 'broken',
+            'program': 'claude',
+            'command': 'npm install -g claude',
+          },
+          {'provider': 'codex', 'problem': 'missing', 'command': 'other'},
+        ],
+      },
+    };
+    const none = 'No Agent is ready to use. Install and sign in to one first.';
+    final rooms = Rooms()..extra = missing(looking: true);
+    rooms.host.answers['ensureRoomLead'] = (_) => {'lead': null};
+    await open(tester, rooms);
+    // It may still be found, so nothing is wrong yet.
+    expect(find.text(none), findsNothing);
+
+    rooms.extra = missing(looking: false);
+    await tester.pump(const Duration(seconds: 30));
+    await settle(tester);
+    expect(find.text(none), findsOneWidget);
+    expect(
+      find.text('Claude Code is installed but does not start.'),
+      findsOneWidget,
+    );
+    expect(find.textContaining('npm install -g claude'), findsOneWidget);
+    expect(find.textContaining('Codex was not found'), findsNothing);
+
+    // The app sets it up in the background.
+    rooms.leadSettings = withLead().leadSettings;
+    rooms.extra = const {
+      'features': ['ensureLead'],
+    };
+    rooms.changes.add(null);
+    await settle(tester);
+    expect(find.text(none), findsNothing);
+    expect(find.textContaining('does not start'), findsNothing);
+    await close(tester);
+  });
+
+  testWidgets('a missing lead is looked for again at once', (tester) async {
+    const none = 'Checked again. No Agent is ready yet.';
+    final check = find.byKey(const Key('management-lead-check'));
+    ManagementJson missing(String problem, String command) => {
+      'features': ['ensureLead', 'recheckLead'],
+      'leadMissing': {
+        'looking': false,
+        'problems': [
+          {
+            'provider': 'claude',
+            'problem': problem,
+            'program': 'claude',
+            'found': '1.0.0',
+            'needed': '2.0.0',
+            'command': command,
+          },
+        ],
+      },
+    };
+    String? copied;
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      SystemChannels.platform,
+      (call) async {
+        if (call.method == 'Clipboard.setData') {
+          copied = (call.arguments as Map)['text'] as String;
+        }
+        return null;
+      },
+    );
+    final rooms = Rooms()..extra = missing('missing', 'get claude');
+    final asked = <ManagementJson>[];
+    var answer = Completer<ManagementJson>()..complete({'lead': null});
+    rooms.host.answers['ensureRoomLead'] = (request) {
+      asked.add(request);
+      return answer.future;
+    };
+    await open(tester, rooms);
+    expect(find.text('Install it with: get claude'), findsOneWidget);
+    expect(find.textContaining('Then sign in.'), findsOneWidget);
+    // This device has no Terminal of the computer.
+    expect(find.text('Run in Terminal'), findsNothing);
+    await tap(tester, find.text('Copy Command').first);
+    expect(copied, 'get claude');
+    expect(find.text('Copied'), findsOneWidget);
+    expect(asked.single.containsKey('recheck'), isFalse);
+
+    answer = Completer();
+    await tap(tester, check);
+    expect(find.text('Checking...'), findsOneWidget);
+    expect(asked.last['recheck'], isTrue);
+    // A second click does not ask twice.
+    await tester.tap(check);
+    await tester.pump();
+    expect(asked, hasLength(2));
+    rooms.extra = missing('outdated', 'claude update');
+    answer.complete({'lead': null});
+    await settle(tester);
+    expect(find.text(none), findsOneWidget);
+    expect(find.text('Update it with: claude update'), findsOneWidget);
+    // Whoever only updates is signed in already.
+    expect(find.textContaining('Then sign in.'), findsNothing);
+
+    answer = Completer()..complete({'lead': withLead().leadSettings});
+    rooms.leadSettings = withLead().leadSettings;
+    await tap(tester, check);
+    expect(find.byKey(const Key('management-lead-help')), findsNothing);
+    await close(tester);
+  });
+
+  testWidgets('a command runs only after a click, and then it is checked', (
+    tester,
+  ) async {
+    final ran = <String>[];
+    var checks = 0;
+    var closed = Completer<void>();
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: ManagementLeadHelp(
+            message: 'No Agent',
+            problems: const [
+              {
+                'provider': 'claude',
+                'problem': 'missing',
+                'program': 'claude',
+                'command': 'get claude',
+              },
+            ],
+            onCheck: () => checks++,
+            onRun: (_, title, command) {
+              ran.add('$title: $command');
+              return closed.future;
+            },
+          ),
+        ),
+      ),
+    );
+    expect(ran, isEmpty);
+    await tester.tap(find.text('Run in Terminal').first);
+    await tester.pump();
+    expect(ran, ['Claude Code: get claude']);
+    expect(checks, 0);
+    closed.complete();
+    await tester.pump();
+    expect(checks, 1);
+    closed = Completer()..complete();
+    await tester.tap(find.text('Run in Terminal').last);
+    await tester.pump();
+    expect(ran.last, 'Claude Code: claude');
   });
 
   testWidgets('newer lead settings of another computer are pointed at', (

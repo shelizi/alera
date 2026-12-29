@@ -1871,6 +1871,24 @@ impl Scenario {
         window: &mut Window,
         cx: &mut App,
     ) -> Result<bool, String> {
+        if std::env::var("ALERA_GPUI_GRAPH_SMOKE_SUITE").as_deref()==Ok("settings-scroll") {
+            use crate::native_settings_ui::scroll_smoke as smoke;
+            match smoke::advance(self.step,self.waited,entity,window,cx) {
+                Ok(true)=>{self.step+=1;self.waited=0;}
+                Ok(false)=>{self.waited+=1;if self.waited>100{return Err(format!("settings scroll step {} timed out at {:?}",self.step,window.viewport_size()));}}
+                Err(error)=>return Err(format!("settings scroll: {error}")),
+            }
+            return Ok(self.step>=smoke::steps());
+        }
+        if std::env::var("ALERA_GPUI_GRAPH_SMOKE_SUITE").as_deref()==Ok("terminal-select") {
+            use crate::native_terminal_select_smoke as smoke;
+            match smoke::advance(self.step,self.waited,entity,window,cx) {
+                Ok(true)=>{self.step+=1;self.waited=0;}
+                Ok(false)=>{self.waited+=1;if self.waited>100{return Err(format!("terminal select step {} timed out, window active: {}",self.step,window.is_window_active()));}}
+                Err(error)=>return Err(format!("terminal select: {error}")),
+            }
+            return Ok(self.step>=smoke::steps());
+        }
         if std::env::var("ALERA_GPUI_GRAPH_SMOKE_SUITE").as_deref()==Ok("lead-settings") {
             use crate::native_lead_settings_ui::smoke;
             match smoke::advance(self.step,self.waited,entity,window,cx) {
@@ -2028,6 +2046,30 @@ impl Scenario {
             self.waited += 1;
             if done { self.step += 1; self.waited = 0; }
             if self.waited > 100 { return Err(format!("chat cover step {} timed out", self.step)); }
+            return Ok(self.step >= smoke::STEPS);
+        }
+        if std::env::var("ALERA_GPUI_GRAPH_SMOKE_SUITE").as_deref() == Ok("chat-review") {
+            use crate::native_management_agent_ui::chat_review_smoke as smoke;
+            let done = smoke::advance(self.step, &fixture.root, entity, window, cx).map_err(|error| format!("chat review step {}: {error}", self.step))?;
+            self.waited += 1;
+            if done { self.step += 1; self.waited = 0; }
+            if self.waited > 100 { return Err(format!("chat review step {} timed out", self.step)); }
+            return Ok(self.step >= smoke::STEPS);
+        }
+        if std::env::var("ALERA_GPUI_GRAPH_SMOKE_SUITE").as_deref() == Ok("file-links") {
+            use crate::native_management_agent_ui::file_links_smoke as smoke;
+            let done = smoke::advance(self.step, &fixture.root, entity, window, cx).map_err(|error| format!("file links step {}: {error}", self.step))?;
+            self.waited += 1;
+            if done { self.step += 1; self.waited = 0; }
+            if self.waited > 100 { return Err(format!("file links step {} timed out", self.step)); }
+            return Ok(self.step >= smoke::STEPS);
+        }
+        if std::env::var("ALERA_GPUI_GRAPH_SMOKE_SUITE").as_deref() == Ok("dropped-files") {
+            use crate::native_dropped_files_smoke as smoke;
+            let done = smoke::advance(self.step, &fixture.root, entity, window, cx).map_err(|error| format!("dropped files step {}: {error}", self.step))?;
+            self.waited += 1;
+            if done { self.step += 1; self.waited = 0; }
+            if self.waited > 100 { return Err(format!("dropped files step {} timed out", self.step)); }
             return Ok(self.step >= smoke::STEPS);
         }
         if self.external_editor_settings_suite {

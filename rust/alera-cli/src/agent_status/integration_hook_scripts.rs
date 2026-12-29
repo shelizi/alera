@@ -77,7 +77,7 @@ while [ "$alera_attempt" -le "$alera_attempts" ]; do
   if [ -n "$ALERA_AGENT_HOOK_ENDPOINT" ] && [ -r "$ALERA_AGENT_HOOK_ENDPOINT" ]; then
     . "$ALERA_AGENT_HOOK_ENDPOINT" 2>/dev/null || :
   fi
-  if printf '%s' "$payload" | curl -fsS -X POST "http://127.0.0.1:${ALERA_AGENT_HOOK_PORT}/hook/${ALERA_AGENT_TYPE}" \
+  if alera_answer=$(printf '%s' "$payload" | curl -fsS -X POST "http://127.0.0.1:${ALERA_AGENT_HOOK_PORT}/hook/${ALERA_AGENT_TYPE}" \
     --connect-timeout 0.25 --max-time 1.0 \
     -H "Content-Type: application/x-www-form-urlencoded" \
     -H "X-Alera-Agent-Hook-Token: ${ALERA_AGENT_HOOK_TOKEN}" \
@@ -86,7 +86,12 @@ while [ "$alera_attempt" -le "$alera_attempts" ]; do
     --data-urlencode "tabId=${ALERA_TAB_ID}" \
     --data-urlencode "hookEventName=${ALERA_AGENT_HOOK_EVENT}" \
     --data-urlencode "version=${ALERA_AGENT_HOOK_VERSION}" \
-    --data-urlencode "payload@-" >/dev/null 2>&1; then
+    --data-urlencode "payload@-" 2>/dev/null); then
+    # Only Claude Code reads an answer: the name of its conversation. The first
+    # character keeps anything but JSON out of the prompt.
+    if [ "$ALERA_AGENT_TYPE" = "claude" ]; then
+      case "$alera_answer" in "{"*) printf '%s\n' "$alera_answer" ;; esac
+    fi
     break
   fi
   if [ "$alera_attempt" -lt "$alera_attempts" ]; then
@@ -130,7 +135,7 @@ if defined ALERA_AGENT_HOOK_RELAY if exist "%ALERA_AGENT_HOOK_RELAY%" (
   "%ALERA_AGENT_HOOK_RELAY%" agent-hook-relay 2>nul
   exit /b 0
 )
-powershell -NoProfile -ExecutionPolicy Bypass -Command "$utf8=[System.Text.UTF8Encoding]::new($false); [Console]::InputEncoding=$utf8; $inputData=[Console]::In.ReadToEnd(); if ([string]::IsNullOrWhiteSpace($inputData)) { $inputData='{}' }; try { $body=@{ terminalSessionId=$env:ALERA_TERMINAL_SESSION_ID; workspaceId=$env:ALERA_WORKSPACE_ID; tabId=$env:ALERA_TAB_ID; hookEventName=$env:ALERA_AGENT_HOOK_EVENT; version=$env:ALERA_AGENT_HOOK_VERSION; payload=($inputData | ConvertFrom-Json) } | ConvertTo-Json -Depth 100 -Compress; $bodyBytes=$utf8.GetBytes($body) } catch { exit 0 }; $completionEvents=@('Stop','StopFailure','StopCancelled','SessionEnd','Interrupt','stop','sessionEnd','SessionIdle','agent_settled','session_shutdown','agent.end','ErrorOccurred','post_agent','session_end'); $attempts=1; if ($completionEvents -contains $env:ALERA_AGENT_HOOK_EVENT) { $attempts=3 }; for ($attempt=1; $attempt -le $attempts; $attempt++) { try { Invoke-WebRequest -UseBasicParsing -TimeoutSec 1 -Method Post -Uri ('http://127.0.0.1:' + $env:ALERA_AGENT_HOOK_PORT + '/hook/' + $env:ALERA_AGENT_TYPE) -ContentType 'application/json; charset=utf-8' -Headers @{ 'X-Alera-Agent-Hook-Token'=$env:ALERA_AGENT_HOOK_TOKEN } -Body $bodyBytes | Out-Null; break } catch {} if ($attempt -lt $attempts) { Start-Sleep -Milliseconds (50 * $attempt) } }"
+powershell -NoProfile -ExecutionPolicy Bypass -Command "$utf8=[System.Text.UTF8Encoding]::new($false); [Console]::InputEncoding=$utf8; $inputData=[Console]::In.ReadToEnd(); if ([string]::IsNullOrWhiteSpace($inputData)) { $inputData='{}' }; try { $body=@{ terminalSessionId=$env:ALERA_TERMINAL_SESSION_ID; workspaceId=$env:ALERA_WORKSPACE_ID; tabId=$env:ALERA_TAB_ID; hookEventName=$env:ALERA_AGENT_HOOK_EVENT; version=$env:ALERA_AGENT_HOOK_VERSION; payload=($inputData | ConvertFrom-Json) } | ConvertTo-Json -Depth 100 -Compress; $bodyBytes=$utf8.GetBytes($body) } catch { exit 0 }; $completionEvents=@('Stop','StopFailure','StopCancelled','SessionEnd','Interrupt','stop','sessionEnd','SessionIdle','agent_settled','session_shutdown','agent.end','ErrorOccurred','post_agent','session_end'); $attempts=1; if ($completionEvents -contains $env:ALERA_AGENT_HOOK_EVENT) { $attempts=3 }; for ($attempt=1; $attempt -le $attempts; $attempt++) { try { $answer = Invoke-WebRequest -UseBasicParsing -TimeoutSec 1 -Method Post -Uri ('http://127.0.0.1:' + $env:ALERA_AGENT_HOOK_PORT + '/hook/' + $env:ALERA_AGENT_TYPE) -ContentType 'application/json; charset=utf-8' -Headers @{ 'X-Alera-Agent-Hook-Token'=$env:ALERA_AGENT_HOOK_TOKEN } -Body $bodyBytes; if ($env:ALERA_AGENT_TYPE -eq 'claude' -and $answer.StatusCode -eq 200) { $text = $answer.Content; if ($text -is [byte[]]) { $text = $utf8.GetString($text) }; if ($text.StartsWith('{')) { [Console]::OutputEncoding=$utf8; [Console]::Out.Write($text) } }; break } catch {} if ($attempt -lt $attempts) { Start-Sleep -Milliseconds (50 * $attempt) } }"
 exit /b 0
 "#;
 

@@ -46,6 +46,9 @@ pub(super) struct AgentTitleState {
     pub eligible: bool,
     pub attempted: bool,
     pub closed: bool,
+    /// The last title that Alera gave, also while the user has another one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub automatic: Option<String>,
     /// Raw, bounded report checkpoint for this exact provider conversation.
     /// Private tab state, never serialized through the public tab projection.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -74,6 +77,7 @@ impl AgentTitleState {
             eligible,
             attempted: false,
             closed: false,
+            automatic: None,
             context_overview: None,
             report_sources: BTreeMap::new(),
         }
@@ -142,7 +146,9 @@ impl AgentTitleState {
                     .any(|id| id == key)
             });
             let local_launch = self.local_native_terminal_launch_started.take();
+            let automatic = self.automatic.take();
             *self = Self::new(true);
+            self.automatic = automatic;
             self.local_native_terminal_launch_started = local_launch;
             self.retired = retired;
             self.retired_prompts = prompts;
@@ -221,7 +227,10 @@ pub(super) fn hook_starts_conversation(event: &crate::agent_status::AgentHookEve
 
 pub(super) fn is_manual(tab: &WorkspaceTabRecord) -> bool {
     tab.payload.get("manualTitle").and_then(Value::as_bool) == Some(true)
-        && tab.payload.get("agentTitleSource").and_then(Value::as_str) != Some("generated")
+        && !matches!(
+            tab.payload.get("agentTitleSource").and_then(Value::as_str),
+            Some("generated" | "assigned")
+        )
 }
 
 pub(super) fn initialize(tab: &mut WorkspaceTabRecord, prompt: &str) {

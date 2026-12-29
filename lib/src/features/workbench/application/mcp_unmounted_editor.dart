@@ -10,14 +10,16 @@ import 'workspace_file_service.dart';
 typedef McpEditorSource = ({String? workspacePath, String? relativePath});
 
 /// Resolve only the persisted open Editor's identity, never an MCP-supplied
-/// path. An external Editor is the explicitly opened file, not permission to
+/// path. A file the user dropped from outside the project stays private. Any
+/// other external Editor is the explicitly opened file, not permission to
 /// inspect any other file in its parent directory.
 McpEditorSource? mcpEditorSource(Workspace workspace, WorkspaceTabRecord tab) {
   if (!workspace.isActive ||
       workspace.isArchived ||
       workspace.id != tab.workspaceId ||
       tab.kind != WorkspaceTabKind.editor ||
-      tab.isMermanPreview)
+      tab.isMermanPreview ||
+      tab.isPrivateFile)
     return null;
   if (tab.isUntitled) {
     if (tab.filePath != null || tab.externalFilePath != null) return null;

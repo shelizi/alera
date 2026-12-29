@@ -22,6 +22,7 @@ const mobileManagementReads = {
   'roomAgents',
   'roomCommands',
   'roomChangeDiff',
+  'roomReview',
   'searchRoomMessages',
   'toolDetail',
   'attachmentContent',
@@ -64,6 +65,7 @@ const mobileManagementControls = {
   'setRoomLead',
   'ensureRoomLead',
   'acceptAssignment',
+  'askLeadToCheck',
   'stopAssignment',
   'saveRoomLead',
   // It can start the Agent, so reading is not enough.
@@ -74,6 +76,10 @@ const mobileManagementControls = {
 
 const mobileManagementDisabledMessage =
     'Enable paired mobile management access in the desktop Management Agent settings.';
+
+/// Shown while the Host does not answer. What is on screen stays.
+const mobileManagementSlowMessage =
+    'The computer is slow to answer. Trying again...';
 
 /// The Host's answer about access, refused when it contradicts itself.
 ManagementJson verifiedMobileManagementAccess(Object? reply) {
@@ -102,8 +108,19 @@ bool mobileManagementAllows(ManagementJson? access, String method) {
 /// nothing about access.
 bool mobileManagementUnanswered(Object error) =>
     isHostReachabilityFailure(normalizeHostConnectionError(error)) ||
-    // The Host has too much to do, and says so before it looks at the device.
-    error.toString().contains('The runtime host is busy.');
+    _unanswered.any(error.toString().contains);
+
+const _unanswered = [
+  // The Host has too much to do, and says so before it looks at the device.
+  'The runtime host is busy.',
+  // The Host could not read what it has to decide by.
+  'Management preferences unavailable.',
+  'Paired device unavailable.',
+  // The question never left this device, or its connection was closed.
+  'Too many pending runtime requests.',
+  'Mobile runtime client closed.',
+  'Mobile runtime client is disposed.',
+];
 
 /// The Host lists the Agents it can start. An older one lists all it supports
 /// and refuses the others when they are used.

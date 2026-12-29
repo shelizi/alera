@@ -28,6 +28,9 @@ class const CommitGraphPane({
   required final String runtimeId,
   required final String workspaceId,
   required final ValueChanged<WorkbenchDocument> onOpen,
+
+  /// Only to look at, for a worktree that is not the open one.
+  final bool readOnly = false,
 }) extends ConsumerStatefulWidget {
   @override
   ConsumerState<CommitGraphPane> createState() => _CommitGraphPaneState();
@@ -91,6 +94,7 @@ class _CommitGraphPaneState extends ConsumerState<CommitGraphPane> {
       context: context,
       git: .new(client: client, workspaceId: widget.workspaceId),
       run: _run,
+      readOnly: widget.readOnly,
     ).show(commit, position);
   }
 
@@ -227,7 +231,8 @@ class _CommitGraphPaneState extends ConsumerState<CommitGraphPane> {
             ?.projectId,
       ),
     );
-    final favorites = projectId == null
+    // The stars are shared, so only the open worktree changes them.
+    final favorites = projectId == null || widget.readOnly
         ? null
         : branchFavoritesProvider(widget.runtimeId, projectId);
     if (favorites != null) {

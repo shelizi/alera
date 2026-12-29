@@ -27,6 +27,7 @@ mod recent_work;
 mod remote_sync;
 mod mobile_stash;
 mod repository_metadata;
+mod review_base;
 mod tag_operations;
 mod work_snapshot;
 pub use archive_operations::{create_archive, GitArchiveFormat};
@@ -56,6 +57,7 @@ pub use mobile_stash::{
 pub use remote_sync::{git_sync_state, verify_git_sync_state, git_sync_fetch_args, git_sync_push_args, git_sync_pull_args, git_sync_upstream_args, GitSyncState, GitSyncTarget};
 pub use recent_work::{recent_work, uncommitted_count, GitChangedFile, GitRecentCommit, GitRecentWork};
 pub use repository_metadata::{current_branch, is_worktree_clean, repository_remote_url};
+pub use review_base::{review_place, ReviewBase, ReviewPlace};
 pub use tag_operations::{create_tag, delete_tag};
 pub use work_snapshot::{work_since, work_snapshot, WorkChanges, WorkFile, WorkSnapshot};
 

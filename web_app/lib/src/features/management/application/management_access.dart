@@ -20,9 +20,22 @@ typedef ManagementScope = ({
   /// Whether requests can be made right now.
   bool connected,
 
-  /// Explains a missing [access].
+  /// Explains a missing [access] or connection.
   String message,
 });
+
+extension ManagementScopeNotice on ManagementScope {
+  /// Whether the Host does not answer at the moment.
+  bool get isSlow => !connected && message == mobileManagementSlowMessage;
+
+  String get offlineMessage =>
+      isSlow ? message : 'Disconnected · cached history only';
+}
+
+/// Whether the account says that this browser may not reach the Host anymore.
+/// A Host that is only offline is a 404.
+bool _isRevoked(Object? error) =>
+    error is AleraCloudException && error.statusCode == 403;
 
 /// Unsent text and attachments, kept while other pages are shown. They go with
 /// the access or the session.
@@ -129,6 +142,15 @@ class ManagementAccess extends _$ManagementAccess {
     _authorized = null;
     // A request must not outlive the page that asked for it.
     ref.onDispose(() => _authorized = null);
+    if (_isRevoked(connection.error)) {
+      _access = null;
+      // Other providers cannot change while this one is built.
+      unawaited(
+        Future.microtask(() {
+          if (ref.mounted) _withdraw();
+        }),
+      );
+    }
     if (client != null) {
       final timer = Timer.periodic(_checkEvery, (_) => unawaited(check()));
       final events = client.events.listen((event) {
@@ -185,8 +207,15 @@ class ManagementAccess extends _$ManagementAccess {
       _publish('');
       // Whatever happened in the meantime was missed.
       if (reconnected) _roomChanges.add(null);
-    } on Object {
+    } on Object catch (error) {
       if (!ref.mounted || !identical(client, _client)) return;
+      if (!client.isConnectionUsable || mobileManagementUnanswered(error)) {
+        // Silence says nothing about access. Nothing can be sent until the Host
+        // agrees again, but what was read and typed stays.
+        _authorized = null;
+        _publish(mobileManagementSlowMessage);
+        return;
+      }
       // The browser may have been revoked, so nothing private stays on screen.
       _withdraw();
       _publish('Management access could not be verified.');

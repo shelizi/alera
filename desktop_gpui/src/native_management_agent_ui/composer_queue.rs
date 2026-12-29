@@ -1,6 +1,6 @@
 //! What waits above the composer: the tasks of the Agent and queued messages,
 //! in one frame that is tucked against the box.
-use super::{rooms_view::first_line, *};
+use super::{chat_project::ChatProject, rooms_view::first_line, *};
 
 const CORNER: f32 = 14.;
 
@@ -46,7 +46,10 @@ impl NativeManagementPanel {
         }
         let texts = unread.iter().map(|item| {
             let text = field(item, "text");
-            div().min_w_0().truncate().child(first_line(&text))
+            let about = ChatProject::read(&item["project"]).map(|project| project.tag());
+            let text = div().min_w_0().truncate().child(first_line(&text));
+            let row = div().min_w_0().flex().items_center().gap_2().child(text);
+            row.children(about.map(|tag| tag.flex_shrink_0()))
         });
         Some(
             div()
@@ -182,6 +185,7 @@ impl NativeManagementPanel {
                             .truncate()
                             .child(prompt.preview().to_owned()),
                     )
+                    .children(prompt.project.as_ref().map(|about| about.tag().flex_shrink_0()))
                     .when(files > 0, |row| {
                         row.child(icon(UiIcon::Attach, 13., MUTED).flex_shrink_0())
                             .child(
