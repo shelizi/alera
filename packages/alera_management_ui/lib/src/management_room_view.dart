@@ -24,6 +24,7 @@ import 'management_room_approval.dart';
 import 'management_room_board.dart';
 import 'management_room_changes_card.dart';
 import 'management_room_commands.dart';
+import 'management_room_draft.dart';
 import 'management_room_entry.dart';
 import 'management_room_files.dart';
 import 'management_room_message_menu.dart';
@@ -113,7 +114,7 @@ class ManagementRoomView extends StatefulWidget {
 
 class _ManagementRoomViewState extends State<ManagementRoomView>
     implements ManagementRoomComposerEditor {
-  final _draft = TextEditingController();
+  final _draft = ManagementRoomDraft();
   late final _files = ManagementRoomFiles(() => widget.memory);
   late final _commands = ManagementRoomCommands(
     ManagementSuggestionModel()..addListener(_redraw),
@@ -305,7 +306,7 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
 
   /// A Host may stop taking files, such as after a change to an older one.
   bool get _empty =>
-      _draft.text.trim().isEmpty && (!_takesFiles || _files.items.isEmpty);
+      _draft.untagged.trim().isEmpty && (!_takesFiles || _files.items.isEmpty);
 
   void _enter() {
     _shown = _rooms.project;
@@ -313,6 +314,10 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
     // It may have missed something while nobody looked.
     if (_rooms.loaded) _rooms.refresh();
     final text = widget.memory.roomDraft;
+    if (_draft.tag != null) {
+      _clearRecipient();
+      _draft.unaddress();
+    }
     _draft.value = TextEditingValue(
       text: text,
       selection: TextSelection.collapsed(offset: text.length),
@@ -333,6 +338,40 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
     _startIn = null;
     _choice = (model: null, effort: null);
     _join = null;
+  }
+
+  /// On a phone the recipient stands in the text. The lead gets everything
+  /// else, so it is only named there when it was chosen by name.
+  void _tagRecipient() {
+    final target = _target;
+    if (!widget.touch) return;
+    final tag = '@${target?.name}';
+    final at = RegExp('${RegExp.escape(tag)}(?=\\s|\$)')
+        .firstMatch(_draft.text)
+        ?.start;
+    if (target == null || at == null && target.id == _rooms.leadTarget?.id) {
+      _draft.unaddress();
+    } else if (_draft.tag != tag) {
+      if (at != null) {
+        _draft.selection = TextSelection.collapsed(offset: at + tag.length);
+      }
+      _draft.address(target.name, start: at);
+    }
+  }
+
+  /// Deleting the name leaves the message to the lead, also as an answer.
+  void _tagDeleted() {
+    final reply = _replyTo;
+    _clearRecipient();
+    if (reply == null) return;
+    _replyTo = reply;
+    _target = _rooms.leadTarget;
+  }
+
+  void _removeRecipient() {
+    setState(_clearRecipient);
+    _draft.unaddress();
+    setState(_offer);
   }
 
   /// Whether the message being written goes to the lead, which may still have
@@ -430,7 +469,9 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
   }
 
   void _draftChanged() {
-    widget.memory.roomDraft = _draft.text;
+    if (_draft.takeLost()) _tagDeleted();
+    // Whoever comes back to the draft writes to the lead again.
+    widget.memory.roomDraft = _draft.untagged;
     _dismissed = false;
     setState(_offer);
   }
@@ -439,11 +480,13 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
     final target = _target ?? _rooms.leadTarget;
     _commands.update(
       _rooms,
-      _draft.value,
+      _draft.words,
       !_starts && target?.bot == true ? target!.id : null,
     );
-    final place = managementCompletion(_draft.value);
-    final project = managementProjectCompletion(_draft.value);
+    final place = _draft.atTag ? null : managementCompletion(_draft.value);
+    final project = _draft.atTag
+        ? null
+        : managementProjectCompletion(_draft.value);
     final before = _offered.elementAtOrNull(_selected)?.target.id;
     final toWorker = !_starts && _target?.bot == false;
     if (project != null && !_dismissed && !toWorker) {
@@ -588,7 +631,9 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
         ? managementProjectCompletion(_draft.value)?.start
         : managementCompletion(_draft.value)?.start;
     _take(offer);
-    if (start != null) {
+    if (start != null && widget.touch && !offer.project) {
+      _draft.address(offer.target.name, start: start);
+    } else if (start != null) {
       // The choice is shown beside the text, not inside it.
       final value = _draft.value;
       final after = value.text.substring(value.selection.baseOffset);
@@ -624,12 +669,13 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
       _target = target;
       _offer();
     });
+    _tagRecipient();
     _focus.requestFocus();
   }
 
   /// The message shows at once, so the composer is free for the next one.
   void _send() {
-    final text = _draft.text.trim();
+    final text = _draft.words.text.trim();
     if (_empty || !widget.canControl || _starts && _startWorktree == null) {
       return;
     }
@@ -877,7 +923,9 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
     if (!undone || !mounted) return;
     final since = _draft.text;
     final text = [message.text, if (since.trim().isNotEmpty) since].join('\n');
-    if (_empty) {
+    final fresh = _empty;
+    if (fresh) {
+      _draft.clear();
       setState(() {
         _clearRecipient();
         _target = message.target;
@@ -891,6 +939,7 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
       text: text,
       selection: TextSelection.collapsed(offset: message.text.length),
     );
+    if (fresh) _tagRecipient();
     _focus.requestFocus();
   }
 
@@ -1582,7 +1631,7 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
           return KeyEventResult.handled;
         case LogicalKeyboardKey.enter || LogicalKeyboardKey.tab
             when key == LogicalKeyboardKey.tab ||
-                !commands.completes(_draft.value):
+                !commands.completes(_draft.words):
           _command(commands.items[commands.selected]);
           return KeyEventResult.handled;
       }
@@ -1644,7 +1693,7 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
   }
 
   void _command(ManagementSuggestion item) {
-    _draft.value = _commands.suggestions.choose(_draft.value, item);
+    _draft.words = _commands.suggestions.choose(_draft.words, item);
     _focus.requestFocus();
   }
 
@@ -1768,11 +1817,18 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
                 if (_replyTo case final message?)
                   Padding(
                     padding: const EdgeInsets.fromLTRB(8, 2, 8, 0),
-                    child: Text(
-                      '↪ ${message.text.trim().split('\n').first}',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: theme.textTheme.bodySmall,
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            '↪ ${message.text.trim().split('\n').first}',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: theme.textTheme.bodySmall,
+                          ),
+                        ),
+                        if (widget.touch) _removeButton(context),
+                      ],
                     ),
                   ),
                 if (_files.items.isNotEmpty && _takesFiles)
@@ -1888,6 +1944,13 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
     );
   }
 
+  Widget _removeButton(BuildContext context) => IconButton(
+    tooltip: managementText(context, 'Remove Recipient'),
+    visualDensity: VisualDensity.compact,
+    icon: const Icon(Icons.close, size: 14),
+    onPressed: _removeRecipient,
+  );
+
   /// Who gets it at the left, and who answers as the lead at the right.
   Widget _footer(BuildContext context, double width) {
     final theme = Theme.of(context);
@@ -1898,43 +1961,49 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
     final twoLines = (_leadAnswers || starting != null) && width < 480;
     final attach = _attachButton(context);
     final stop = _stopLead;
+    // A phone has no room to repeat that the lead gets it, or whoever is named
+    // in the text. What the text does not tell is still said.
+    final untagged =
+        target != null &&
+        target.id != _rooms.leadTarget?.id &&
+        _draft.tag == null;
+    final tellsWho =
+        !widget.touch || name == null || _starts || _join != null || untagged;
+    final tells = tellsWho || _about != null;
     final about = [
       if (!twoLines) ?attach,
       const SizedBox(width: 8),
-      Expanded(
-        child: Text(
-          name == null
-              ? managementText(context, 'Note: nobody is asked to act')
-              : managementText(
-                  context,
-                  _starts
-                      ? 'New: {name}'
-                      : _join != null
-                      ? 'Add to Chat and Send to: {name}'
-                      : 'To: {name}',
-                  {'name': name},
-                ),
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          style: theme.textTheme.bodySmall?.copyWith(
-            color: name == null
-                ? colors.onSurfaceVariant
-                : ManagementColors.link,
+      if (!tellsWho) ...[
+        if (_about != null) ?_projectChoice(context),
+        const Spacer(),
+      ] else
+        Expanded(
+          child: Text(
+            name == null
+                ? managementText(context, 'Note: nobody is asked to act')
+                : managementText(
+                    context,
+                    _starts
+                        ? 'New: {name}'
+                        : _join != null
+                        ? 'Add to Chat and Send to: {name}'
+                        : 'To: {name}',
+                    {'name': name},
+                  ),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: theme.textTheme.bodySmall?.copyWith(
+              color: name == null
+                  ? colors.onSurfaceVariant
+                  : ManagementColors.link,
+            ),
           ),
         ),
-      ),
       if (_starts) _worktreeChoice(context),
-      if (_startWorktree == null || !_starts) ?_projectChoice(context),
-      if (target != null || _replyTo != null)
-        IconButton(
-          tooltip: managementText(context, 'Remove Recipient'),
-          visualDensity: VisualDensity.compact,
-          icon: const Icon(Icons.close, size: 14),
-          onPressed: () => setState(() {
-            _clearRecipient();
-            _offer();
-          }),
-        ),
+      if (tellsWho && (_startWorktree == null || !_starts))
+        ?_projectChoice(context),
+      if (widget.touch ? untagged : target != null || _replyTo != null)
+        _removeButton(context),
     ];
     // These give way, so the send button always stays in reach.
     final answers = [
@@ -2003,7 +2072,7 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
-        Row(children: about),
+        if (tells) Row(children: about),
         Row(
           children: [
             ?attach,
