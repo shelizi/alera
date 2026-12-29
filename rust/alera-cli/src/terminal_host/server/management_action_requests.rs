@@ -87,6 +87,8 @@ impl ServerActor {
                 self.message_worker(generation, &assignment_id, &text).await?,
             ExtraRequest::ShowTerminal { workspace_id, tab_id } =>
                 self.show_terminal(generation, &workspace_id, &tab_id).await?,
+            ExtraRequest::ShowChanges { workspace_id } =>
+                self.show_worktree(generation, &workspace_id).await?,
             ExtraRequest::AskUser { questions } => self.ask_user(generation, questions).await?,
             ExtraRequest::ListAssignments => self.list_own_assignments(generation).await?,
             ExtraRequest::GetAssignment { assignment_id } =>

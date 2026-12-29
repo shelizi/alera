@@ -243,6 +243,9 @@ mod room_agents;
 mod room_agents_tests;
 #[cfg(test)]
 mod resumed_bot_work_tests;
+mod room_review;
+#[cfg(test)]
+mod room_review_tests;
 mod room_terminals;
 #[cfg(test)]
 mod room_terminals_tests;

@@ -44,6 +44,11 @@ pub(crate) fn mobile_fields(method: &str) -> Option<(&'static [&'static str], bo
         ),
         "pinRoomMessage" => (&["messageId", "pinned"], false, false),
         "roomChangeDiff" => (&["messageId", "path"], false, false),
+        "roomReview" => (
+            &["workspaceId", "workspaceInstanceId", "assignmentId", "messageId"],
+            false,
+            false,
+        ),
         "roomCommands" => (&["botId"], false, false),
         "roomRelations" => (&["messageId"], false, false),
         "roomMessages" => (
@@ -176,7 +181,7 @@ pub(crate) fn mobile_fields(method: &str) -> Option<(&'static [&'static str], bo
             true,
         ),
         "prompt" => (
-            &["managementSessionId", "generation", "text", "attachments", "meanwhile"],
+            &["managementSessionId", "generation", "text", "attachments", "meanwhile", "projectId"],
             true,
             true,
         ),
@@ -236,7 +241,7 @@ fn permitted(mode: ManagementMobileAccess, method: &str) -> bool {
     match method {
         "access" => true,
         "sessions" | "sessionStatus" | "sessionHistory" | "actionReceipts" | "attention"
-        | "bots" | "rooms" | "roomMessages" | "roomRelations" | "roomBoard" | "roomAgents" | "roomCommands" | "roomChangeDiff" | "searchRoomMessages" | "toolDetail" | "attachmentContent"
+        | "bots" | "rooms" | "roomMessages" | "roomRelations" | "roomBoard" | "roomAgents" | "roomCommands" | "roomChangeDiff" | "roomReview" | "searchRoomMessages" | "toolDetail" | "attachmentContent"
         | "events" => mode != Disabled,
         "permission" | "actionDecision" => mode == Review,
         "createSession" | "updateSession" | "startSession" | "prompt" | "cancel" | "stopRoomAnswer" | "stop"

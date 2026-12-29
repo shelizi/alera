@@ -337,7 +337,7 @@ async fn installed_agent_takes_files_while_it_works() {
     let files = json!([{"id":picture},{"path":note}]);
     let files = attachments::resolve(&folder, &id, &files, true).unwrap();
     let words = "Also tell me the color of the attached picture and the word in the attached note.";
-    owner.tell_meanwhile(&generation, words.into(), files).unwrap();
+    owner.tell_meanwhile(&generation, words.into(), files, None).unwrap();
     let permissions = wait_ready(&owner, &id).await;
     // It may read the message in a turn of its own.
     tokio::time::sleep(Duration::from_secs(1)).await;
@@ -449,14 +449,14 @@ async fn installed_agent_supports_a_whole_chat() {
         if !told && status["turnElapsedMs"].as_u64() > Some(4000) && open.is_empty() {
             told = true;
             report["takesMore"] = status["takesMore"].clone();
-            owner.tell_meanwhile(&generation, "Also say PEAR.".into(), Vec::new()).unwrap();
+            owner.tell_meanwhile(&generation, "Also say PEAR.".into(), Vec::new(), None).unwrap();
         }
         for item in open {
             asked.push(item["params"]["toolCall"]["title"].clone());
             if told && !told_asking {
                 told_asking = true;
                 report["takesMoreAsking"] = status["takesMore"].clone();
-                owner.tell_meanwhile(&generation, "Also say PLUM.".into(), Vec::new()).unwrap();
+                owner.tell_meanwhile(&generation, "Also say PLUM.".into(), Vec::new(), None).unwrap();
                 tokio::time::sleep(Duration::from_secs(1)).await;
             }
             let options = item["params"]["options"].as_array().unwrap();

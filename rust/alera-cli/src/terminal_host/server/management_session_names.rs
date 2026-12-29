@@ -27,6 +27,7 @@ impl ServerActor {
                 // Only Bots get messages while they work.
                 if let Some(live) = row["live"].as_object_mut() {
                     live.remove("takesMore");
+                    live.remove("takesProject");
                 }
                 continue;
             };

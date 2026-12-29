@@ -90,6 +90,7 @@ impl ServerActor {
         let named = store.room_attachments(&wordless).await.map_err(stored)?;
         let questions = store.room_questions_of(&ids).await.map_err(stored)?;
         let terminals = store.room_terminals(&ids).await.map_err(stored)?;
+        let worktrees = store.shown_worktrees(&ids).await.map_err(stored)?;
         let files = store.room_attachments(&ids).await.map_err(stored)?;
         let named_files = self.files_named_in(messages).await?;
         let key = match files.is_empty() && named_files.is_empty() {
@@ -163,6 +164,9 @@ impl ServerActor {
             }
             if let Some(terminal) = terminals.get(&message.id) {
                 value["opensTerminal"] = json!(terminal);
+            }
+            if let Some(worktree) = worktrees.get(&message.id) {
+                value["showsWorktree"] = json!(worktree);
             }
             value
         };
