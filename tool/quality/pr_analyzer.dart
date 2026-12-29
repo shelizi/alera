@@ -38,6 +38,13 @@ final _warning = RegExp(
   );
 }
 
+/// The rule knows a root scope only directly inside `pumpWidget`, so it takes
+/// one that a test helper returns for a nested scope. The plugin also reports
+/// these in some runs only, which a count per file cannot follow.
+bool _isRootScopeOfTest(String key) =>
+    key.startsWith('test/') &&
+    key.endsWith('|scoped_providers_should_specify_dependencies');
+
 List<String> _unexpectedWarnings(Iterable<String> output) {
   // The plugin reports one place again for every package it analyzes.
   final seen = <String, Set<String>>{};
@@ -46,6 +53,7 @@ List<String> _unexpectedWarnings(Iterable<String> output) {
     final found = _warningKey(line);
     if (found == null) continue;
     final (key, place) = found;
+    if (_isRootScopeOfTest(key)) continue;
     final places = seen.putIfAbsent(key, () => <String>{});
     if (!places.add(place)) continue;
     if (places.length > (_knownWarnings[key] ?? 0)) failures.add(key);
@@ -64,6 +72,13 @@ void _selfTest() {
   if (_unexpectedWarnings(known).isNotEmpty ||
       _unexpectedWarnings(known.sublist(0, 2)).isNotEmpty ||
       _unexpectedWarnings([...known, known.first]).isNotEmpty ||
+      _unexpectedWarnings([
+        'warning • Scoped • test/a_test.dart:1:1 • scoped_providers_should_specify_dependencies',
+      ]).isNotEmpty ||
+      _unexpectedWarnings([
+            'warning • Scoped • lib/a.dart:1:1 • scoped_providers_should_specify_dependencies',
+          ]).length !=
+          1 ||
       _unexpectedWarnings([
             ...known,
             'warning - Missing root scope - lib\\main.dart:300:5 - missing_provider_scope',
