@@ -305,6 +305,7 @@ mod bot_worker_tracking_tests;
 #[cfg(test)]
 mod bot_worker_dispatch_tests;
 mod management_mcp_requests;
+mod management_quota_requests;
 #[cfg(test)]
 mod mcp_cross_project_navigation_tests;
 #[cfg(test)]
@@ -533,6 +534,9 @@ struct ServerActor {
     managed_workspace_jobs: usize,
     mutation_queue: runtime_mutation_queue::RuntimeMutationQueue,
     agent_quota_cache: Option<(Instant, u64, Value)>,
+    /// Bounded recent readings per quota period used to estimate remaining
+    /// time. This never leaves the Host.
+    agent_quota_pace: crate::agent_quota::QuotaPaceHistory,
     configuration_transfers: configuration_transfers::ConfigurationTransfers,
     account_push: account_push_state::AccountPushState,
     clients: HashMap<u64, ClientState>,
@@ -850,6 +854,23 @@ impl ServerActor {
                 request_id,
                 environment_signature,
                 partial,
+                result,
+            ),
+            ServerCommand::ManagementQuotasFinished {
+                client_id,
+                request_id,
+                environment_signature,
+                enabled_providers,
+                generation,
+                token,
+                result,
+            } => self.handle_management_quotas_finished(
+                client_id,
+                request_id,
+                environment_signature,
+                enabled_providers,
+                &generation,
+                &token,
                 result,
             ),
             ServerCommand::AgentQuotaClaudeTuiFinished {

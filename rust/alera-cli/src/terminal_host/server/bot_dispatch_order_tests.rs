@@ -307,3 +307,165 @@ async fn room_rpc_saves_broadcasts_and_gates_phone_access() {
         assert_eq!(result.is_ok(), allowed, "{access:?} {result:?}");
     }
 }
+
+#[tokio::test]
+async fn cached_quota_verdict_skips_only_fresh_confirmed_exhaustion() {
+    use super::host_service_agent_quota::AGENT_QUOTA_CACHE_TTL;
+    use std::time::{Duration, Instant};
+
+    let mut fixture = Fixture::new(false).await;
+    let profiles = HashMap::from([
+        ("codex".to_owned(), fake_profile("p-codex", "Codex", "codex")),
+        ("agy".to_owned(), fake_profile("p-agy", "Agy", "agy")),
+        ("claude".to_owned(), fake_profile("p-claude", "Claude", "claude")),
+    ]);
+    fixture.actor.rooms.dispatch_profile_lookup =
+        Some(Arc::new(move |agent| profiles.get(agent).cloned()));
+    fixture
+        .actor
+        .runtime_store
+        .set_bot_dispatch_order(
+            serde_json::from_value(json!([
+                {"agent": "codex"},
+                {"agent": "agy"},
+                {"agent": "claude"}
+            ]))
+            .unwrap(),
+        )
+        .await
+        .unwrap();
+
+    // Unread cache is Unknown, so the first entry stays available.
+    let unread = propose_raw(
+        &mut fixture,
+        json!({"workspaceId": "workspace", "text": "Fix CI"}),
+    )
+    .await
+    .unwrap();
+    assert_eq!(unread["action"]["target"]["profileId"], "p-codex");
+
+    // Fresh snapshot: codex blocking window is 100% exhausted; agy has only
+    // model-specific buckets exhausted (Unknown); claude has room.
+    let reset_ms = 1_767_072_000_000_i64;
+    let now_ms = reset_ms - 3_600_000;
+    let fresh_snapshot = json!({
+        "snapshots": [
+            {
+                "provider": "codex",
+                "accountId": "default",
+                "status": "ok",
+                "updatedAt": now_ms,
+                "windows": [{"label": "Session", "usedPercent": 100.0, "resetsAt": reset_ms}]
+            },
+            {
+                "provider": "agy",
+                "accountId": "default",
+                "status": "ok",
+                "updatedAt": now_ms,
+                "buckets": [{"label": "Gemini", "usedPercent": 100.0, "resetsAt": reset_ms}]
+            },
+            {
+                "provider": "claude",
+                "accountId": "default",
+                "status": "ok",
+                "updatedAt": now_ms,
+                "windows": [{"label": "Session", "usedPercent": 10.0, "resetsAt": reset_ms}]
+            }
+        ]
+    });
+    fixture.actor.agent_quota_cache = Some((Instant::now(), 0, fresh_snapshot.clone()));
+    let chosen = propose_raw(
+        &mut fixture,
+        json!({"workspaceId": "workspace", "text": "Fix CI"}),
+    )
+    .await
+    .unwrap();
+    assert_eq!(chosen["action"]["target"]["profileId"], "p-agy");
+    let skipped = chosen["dispatchSelection"]["skipped"].as_array().unwrap();
+    assert_eq!(skipped.len(), 1);
+    assert_eq!(skipped[0]["agent"], "codex");
+    assert!(
+        skipped[0]["reason"]
+            .as_str()
+            .unwrap()
+            .contains("quota exhausted"),
+        "{skipped:?}"
+    );
+
+    // Explicit profileId is still honored even when codex is freshly exhausted.
+    let explicit = propose_raw(
+        &mut fixture,
+        json!({"workspaceId": "workspace", "profileId": "worker", "text": "Fix CI"}),
+    )
+    .await
+    .unwrap();
+    assert_eq!(explicit["action"]["target"]["profileId"], "worker");
+
+    // Stale cache is Unknown, so codex is not skipped.
+    fixture.actor.agent_quota_cache = Some((
+        Instant::now() - AGENT_QUOTA_CACHE_TTL - Duration::from_secs(5),
+        0,
+        fresh_snapshot,
+    ));
+    let stale = propose_raw(
+        &mut fixture,
+        json!({"workspaceId": "workspace", "text": "Fix CI"}),
+    )
+    .await
+    .unwrap();
+    assert_eq!(stale["action"]["target"]["profileId"], "p-codex");
+
+    // Extra usage remaining after plan exhaustion is Unknown (not skipped).
+    fixture.actor.agent_quota_cache = Some((
+        Instant::now(),
+        0,
+        json!({
+            "snapshots": [{
+                "provider": "codex",
+                "accountId": "default",
+                "status": "ok",
+                "updatedAt": now_ms,
+                "windows": [{"label": "Session", "usedPercent": 100.0, "resetsAt": reset_ms}],
+                "amounts": [{"label": "Credits", "remainingAmount": 5.0}]
+            }]
+        }),
+    ));
+    let extra = propose_raw(
+        &mut fixture,
+        json!({"workspaceId": "workspace", "text": "Fix CI"}),
+    )
+    .await
+    .unwrap();
+    assert_eq!(extra["action"]["target"]["profileId"], "p-codex");
+
+    // One available account keeps a multi-account agent usable.
+    fixture.actor.agent_quota_cache = Some((
+        Instant::now(),
+        0,
+        json!({
+            "snapshots": [
+                {
+                    "provider": "codex",
+                    "accountId": "one",
+                    "status": "ok",
+                    "updatedAt": now_ms,
+                    "windows": [{"label": "Session", "usedPercent": 100.0, "resetsAt": reset_ms}]
+                },
+                {
+                    "provider": "codex",
+                    "accountId": "two",
+                    "status": "ok",
+                    "updatedAt": now_ms,
+                    "windows": [{"label": "Session", "usedPercent": 40.0, "resetsAt": reset_ms}]
+                }
+            ]
+        }),
+    ));
+    let multi = propose_raw(
+        &mut fixture,
+        json!({"workspaceId": "workspace", "text": "Fix CI"}),
+    )
+    .await
+    .unwrap();
+    assert_eq!(multi["action"]["target"]["profileId"], "p-codex");
+}

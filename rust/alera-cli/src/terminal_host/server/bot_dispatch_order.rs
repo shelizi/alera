@@ -3,6 +3,7 @@
 use super::dispatch_profiles::dispatch_profile;
 use super::room_requests::parse;
 use super::ServerActor;
+use crate::agent_quota::{agent_quota_verdict, QuotaVerdict};
 use crate::management_actions::WorkerChoice;
 use crate::terminal_host::host_error::{HostError, HostResult};
 use alera_core::agent_descriptor::canonical_agent_id;
@@ -11,9 +12,25 @@ use alera_core::runtime::AgentProfile;
 use serde::Deserialize;
 use serde_json::{json, Value};
 
-/// Seam for external quota exhaustion data. Missing data (`None`) is treated as available.
+/// Seam for external quota exhaustion data in tests or future sources.
+/// Returning `None` means not known to be exhausted (treated as available).
 pub(super) trait QuotaExhaustedLookup: Send + Sync {
     fn exhausted_reason(&self, agent_type: &str) -> Option<String>;
+}
+
+pub(super) fn exhausted_quota_reason(resets_at: Option<i64>) -> String {
+    match resets_at.and_then(chrono::DateTime::from_timestamp_millis) {
+        Some(at) => format!("quota exhausted (resets at {})", at.to_rfc3339()),
+        None => "quota exhausted".into(),
+    }
+}
+
+fn quota_exhausted_reason_from_view(view: Option<&Value>, canonical_agent: &str) -> Option<String> {
+    let view = view?;
+    match agent_quota_verdict(view, canonical_agent) {
+        QuotaVerdict::Exhausted { resets_at } => Some(exhausted_quota_reason(resets_at)),
+        QuotaVerdict::Available { .. } | QuotaVerdict::Unknown { .. } => None,
+    }
 }
 
 #[derive(Deserialize)]
@@ -104,6 +121,11 @@ impl ServerActor {
             .list_agent_profiles()
             .await
             .map_err(|_| HostError::state("Agent profiles unavailable."))?;
+        let cached_quota = if self.rooms.quota_lookup.is_some() {
+            None
+        } else {
+            self.cached_quota_view().await.ok()
+        };
         let mut skipped = Vec::new();
         let mut summary = Vec::new();
         for entry in &order {
@@ -122,12 +144,11 @@ impl ServerActor {
                 summary.push(format!("{}: {reason}", entry_label(entry)));
                 continue;
             };
-            if let Some(reason) = self
-                .rooms
-                .quota_lookup
-                .as_ref()
-                .and_then(|lookup| lookup.exhausted_reason(canonical))
-            {
+            let quota_reason = match &self.rooms.quota_lookup {
+                Some(lookup) => lookup.exhausted_reason(canonical),
+                None => quota_exhausted_reason_from_view(cached_quota.as_ref(), canonical),
+            };
+            if let Some(reason) = quota_reason {
                 skipped.push(skipped_json(entry, &reason));
                 summary.push(format!("{}: {reason}", entry_label(entry)));
                 continue;

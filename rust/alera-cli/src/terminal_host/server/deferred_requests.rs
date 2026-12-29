@@ -105,6 +105,10 @@ impl ServerActor {
             None => {}
         }
         let route_policy = request_route_policy(request_type);
+        if request_type == "managementMcp.call" && payload["tool"] == "alera.list_agent_quotas" {
+            self.start_list_agent_quotas(client_id, request_id, payload).await?;
+            return Ok(true);
+        }
         if request_type == "managementMcp.call" && payload["tool"] == "alera.search_agent_sessions" {
             self.start_management_history_search(client_id, request_id, payload).await?;
             return Ok(true);

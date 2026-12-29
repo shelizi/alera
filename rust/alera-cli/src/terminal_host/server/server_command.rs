@@ -263,6 +263,15 @@ pub enum ServerCommand {
         partial: bool,
         result: HostResult<Value>,
     },
+    ManagementQuotasFinished {
+        client_id: u64,
+        request_id: i64,
+        environment_signature: u64,
+        enabled_providers: Vec<String>,
+        generation: String,
+        token: String,
+        result: HostResult<Value>,
+    },
     AgentQuotaClaudeTuiFinished {
         client_id: u64,
         request_id: i64,
