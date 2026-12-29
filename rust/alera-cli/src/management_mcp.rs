@@ -1028,6 +1028,8 @@ async fn call_host_once(
         let deadline = match tool {
             Some(name) if name.starts_with("alera.propose_") => 180_000,
             Some("alera.search_agent_sessions") => 60_000,
+            Some("alera.merge_batch_branch") => 30_000,
+            Some("alera.add_merge_batch_branch" | "alera.record_merge_check" | "alera.get_merge_batch") => 10_000,
             Some(name) if crate::management_work_mcp::is_lookup(name) => 30_000,
             // It may have to open the Terminal of the Agent first.
             Some("alera.message_worker") => 30_000,
@@ -1210,7 +1212,7 @@ mod tests {
     fn catalog_has_only_inventory_and_reviewed_actions() {
         let tools = catalog();
         let tools = tools["tools"].as_array().unwrap();
-        assert_eq!(tools.len(), 60);
+        assert_eq!(tools.len(), 66);
         for tool in tools {
             let name = tool["name"].as_str().unwrap();
             if name.starts_with("alera.propose_")

@@ -1,0 +1,716 @@
+//! Persistent merge batches of the lead. The Host, not the model, decides
+//! whether the required evidence is fresh enough for a merge.
+use super::room_requests::stored;
+use super::ServerActor;
+use crate::terminal_host::host_error::{HostError, HostResult};
+use alera_core::runtime::{
+    MergeBatch, MergeBatchBranch, MergeCheck, MergeCheckKind, Workspace, WorkspaceStatus,
+};
+use chrono::Utc;
+use git2::{
+    build::CheckoutBuilder, BranchType, MergeOptions, Oid, Repository, RepositoryState,
+    StatusOptions,
+};
+use serde::Serialize;
+use serde_json::{json, Value};
+
+const MAX_BATCHES: usize = 50;
+const MAX_CONFLICTS: usize = 50;
+
+#[derive(Clone)]
+struct CheckState {
+    kind: MergeCheckKind,
+    passed: bool,
+    commit_id: String,
+}
+
+impl From<&MergeCheck> for CheckState {
+    fn from(check: &MergeCheck) -> Self {
+        Self {
+            kind: check.kind,
+            passed: check.passed,
+            commit_id: check.commit_id.clone(),
+        }
+    }
+}
+
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct Gate {
+    missing: Vec<MergeCheckKind>,
+    stale: Vec<MergeCheckKind>,
+    failed: Vec<MergeCheckKind>,
+    mergeable: bool,
+}
+
+fn gate(required: &[MergeCheckKind], checks: &[CheckState], tip: &str) -> Gate {
+    let mut gate = Gate {
+        missing: vec![],
+        stale: vec![],
+        failed: vec![],
+        mergeable: false,
+    };
+    for kind in required {
+        match checks.iter().find(|check| check.kind == *kind) {
+            None => gate.missing.push(*kind),
+            Some(check) if check.commit_id != tip => gate.stale.push(*kind),
+            Some(check) if !check.passed => gate.failed.push(*kind),
+            _ => {}
+        }
+    }
+    gate.mergeable = gate.missing.is_empty() && gate.stale.is_empty() && gate.failed.is_empty();
+    gate
+}
+
+enum MergeRun {
+    Refused {
+        gate: Gate,
+        tip: String,
+    },
+    Conflict {
+        conflicts: Vec<String>,
+        truncated: bool,
+        tip: String,
+    },
+    Merged {
+        result_commit: String,
+        source_tip: String,
+        already_merged: bool,
+        fast_forward: bool,
+    },
+}
+
+fn git_problem(error: git2::Error) -> String {
+    format!("Git state could not be confirmed: {}", error.message())
+}
+
+fn valid_branch(name: &str) -> bool {
+    !name.starts_with('-') && git2::Branch::name_is_valid(name).unwrap_or(false)
+}
+
+fn open_repository(path: &str) -> Result<Repository, String> {
+    Repository::open(path).map_err(|_| "The workspace is not a readable Git worktree.".to_owned())
+}
+
+fn branch_tip(repo: &Repository, branch: &str) -> Result<String, String> {
+    if !valid_branch(branch) {
+        return Err("Invalid Git branch name.".to_owned());
+    }
+    let found = repo
+        .find_branch(branch, BranchType::Local)
+        .map_err(|_| format!("Local branch \"{branch}\" was not found."))?;
+    let reference = found.get();
+    if reference.symbolic_target().map_err(git_problem)?.is_some() {
+        return Err(format!(
+            "Local branch \"{branch}\" is symbolic and cannot be merged safely."
+        ));
+    }
+    Ok(reference
+        .peel_to_commit()
+        .map_err(git_problem)?
+        .id()
+        .to_string())
+}
+
+fn validate_source_branch(path: &str, branch: &str) -> Result<String, String> {
+    let repo = open_repository(path)?;
+    let tip = branch_tip(&repo, branch)?;
+    let head = repo.head().map_err(git_problem)?;
+    if head.name().map_err(git_problem)? == format!("refs/heads/{branch}").as_str() {
+        return Err(
+            "Choose the workspace of the integration branch, not the worktree where this branch is checked out."
+                .to_owned(),
+        );
+    }
+    Ok(tip)
+}
+
+fn source_commit(
+    path: &str,
+    branch: &str,
+    commit: Option<&str>,
+) -> Result<(String, String), String> {
+    let repo = open_repository(path)?;
+    let tip = branch_tip(&repo, branch)?;
+    let chosen = commit.unwrap_or(&tip).to_owned();
+    let chosen_oid = Oid::from_str(&chosen).map_err(git_problem)?;
+    repo.find_commit(chosen_oid)
+        .map_err(|_| "The commit is not in this repository.".to_owned())?;
+    let tip_oid = Oid::from_str(&tip).map_err(git_problem)?;
+    if chosen_oid != tip_oid
+        && !repo
+            .graph_descendant_of(tip_oid, chosen_oid)
+            .map_err(git_problem)?
+    {
+        return Err("The commit is not on this branch.".to_owned());
+    }
+    Ok((tip, chosen))
+}
+
+fn clean_checkout(repo: &Repository) -> Result<(), String> {
+    if repo.state() != RepositoryState::Clean {
+        return Err("Finish or abort the in-progress Git operation before merging.".to_owned());
+    }
+    let mut index = repo.index().map_err(git_problem)?;
+    index.read(true).map_err(git_problem)?;
+    if index.has_conflicts()
+        || index.iter().any(|entry| {
+            !matches!(entry.mode, 0o100644 | 0o100755)
+                || (entry.flags & 0xb000) != 0
+                || (entry.flags_extended & 0x6000) != 0
+        })
+    {
+        return Err(
+            "Special or conflicted index entries require manual Git work first.".to_owned(),
+        );
+    }
+    let mut options = StatusOptions::new();
+    options
+        .include_untracked(true)
+        .recurse_untracked_dirs(true)
+        .include_ignored(false);
+    if !repo
+        .statuses(Some(&mut options))
+        .map_err(git_problem)?
+        .is_empty()
+    {
+        return Err(
+            "Commit or remove pending changes in the integration worktree before merging."
+                .to_owned(),
+        );
+    }
+    Ok(())
+}
+
+fn head_branch(repo: &Repository) -> Result<(String, String), String> {
+    let head = repo.head().map_err(git_problem)?;
+    let name = head
+        .name()
+        .map_err(git_problem)?
+        .strip_prefix("refs/heads/")
+        .ok_or_else(|| {
+            "The integration branch must be checked out, not a detached HEAD.".to_owned()
+        })?;
+    let commit = head.peel_to_commit().map_err(git_problem)?.id().to_string();
+    Ok((name.to_owned(), commit))
+}
+
+fn conflict_paths(index: &git2::Index) -> Result<(Vec<String>, bool), String> {
+    let mut paths = Vec::new();
+    let mut truncated = false;
+    for conflict in index.conflicts().map_err(git_problem)? {
+        let conflict = conflict.map_err(git_problem)?;
+        let entry = conflict
+            .our
+            .or(conflict.their)
+            .or(conflict.ancestor)
+            .ok_or_else(|| "Git reported an empty conflict.".to_owned())?;
+        if paths.len() == MAX_CONFLICTS {
+            truncated = true;
+            break;
+        }
+        paths.push(String::from_utf8_lossy(&entry.path).to_string());
+    }
+    paths.sort();
+    paths.dedup();
+    Ok((paths, truncated))
+}
+
+/// Merge the immutable source commit into the checked-out integration branch.
+/// Conflicts are found in memory before any checkout, so a conflict never
+/// leaves merge state or conflicted files behind.
+fn merge_checked(
+    path: &str,
+    source: &str,
+    integration: &str,
+    required: Vec<MergeCheckKind>,
+    checks: Vec<CheckState>,
+) -> Result<MergeRun, String> {
+    if source == integration {
+        return Err("Choose a different integration branch.".to_owned());
+    }
+    if !valid_branch(source) || !valid_branch(integration) {
+        return Err("Invalid Git branch name.".to_owned());
+    }
+    let repo = open_repository(path)?;
+    let source_ref = format!("refs/heads/{source}");
+    let integration_ref = format!("refs/heads/{integration}");
+    let mut transaction = repo.transaction().map_err(git_problem)?;
+    transaction.lock_ref(&source_ref).map_err(git_problem)?;
+    transaction
+        .lock_ref(&integration_ref)
+        .map_err(git_problem)?;
+
+    clean_checkout(&repo)?;
+    let (current, head_id) = head_branch(&repo)?;
+    if current != integration {
+        return Err(format!(
+            "The workspace is on \"{current}\"; check out integration branch \"{integration}\" there first."
+        ));
+    }
+    let source_id = branch_tip(&repo, source)?;
+    if branch_tip(&repo, integration)? != head_id {
+        return Err("The checked-out integration branch could not be confirmed.".to_owned());
+    }
+    let gate = gate(&required, &checks, &source_id);
+    if !gate.mergeable {
+        return Ok(MergeRun::Refused {
+            gate,
+            tip: source_id,
+        });
+    }
+
+    let head_oid = Oid::from_str(&head_id).map_err(git_problem)?;
+    let source_oid = Oid::from_str(&source_id).map_err(git_problem)?;
+    let head = repo.find_commit(head_oid).map_err(git_problem)?;
+    let source_commit = repo.find_commit(source_oid).map_err(git_problem)?;
+    if source_oid == head_oid
+        || repo
+            .graph_descendant_of(head_oid, source_oid)
+            .map_err(git_problem)?
+    {
+        return Ok(MergeRun::Merged {
+            result_commit: head_id,
+            source_tip: source_id,
+            already_merged: true,
+            fast_forward: false,
+        });
+    }
+    let fast_forward = repo
+        .graph_descendant_of(source_oid, head_oid)
+        .map_err(git_problem)?;
+    let (new_head, tree_id) = if fast_forward {
+        (source_oid, source_commit.tree_id())
+    } else {
+        let mut options = MergeOptions::new();
+        // Rename guessing is useful for display, but must not silently decide
+        // how two independent changes to similar files are combined.
+        options.find_renames(false);
+        let mut merged = repo
+            .merge_commits(&head, &source_commit, Some(&options))
+            .map_err(git_problem)?;
+        if merged.has_conflicts() {
+            let (conflicts, truncated) = conflict_paths(&merged)?;
+            return Ok(MergeRun::Conflict {
+                conflicts,
+                truncated,
+                tip: source_id,
+            });
+        }
+        let tree = merged.write_tree_to(&repo).map_err(git_problem)?;
+        let signature = repo
+            .signature()
+            .map_err(|_| "Configure Git user.name and user.email before merging.".to_owned())?;
+        let message = format!("Merge branch '{source}' into {integration}");
+        let commit = repo
+            .commit(
+                None,
+                &signature,
+                &signature,
+                &message,
+                &repo.find_tree(tree).map_err(git_problem)?,
+                &[&head, &source_commit],
+            )
+            .map_err(git_problem)?;
+        (commit, tree)
+    };
+    let new_commit = repo.find_commit(new_head).map_err(git_problem)?;
+    let mut preflight = CheckoutBuilder::new();
+    preflight.safe().dry_run().overwrite_ignored(false);
+    repo.checkout_tree(new_commit.as_object(), Some(&mut preflight))
+        .map_err(git_problem)?;
+    if head_branch(&repo)? != (integration.to_owned(), head_id.clone()) {
+        return Err("The integration workspace changed while the merge was prepared.".to_owned());
+    }
+    let mut checkout = CheckoutBuilder::new();
+    checkout.safe().overwrite_ignored(false);
+    repo.checkout_tree(new_commit.as_object(), Some(&mut checkout))
+        .map_err(git_problem)?;
+    let mut index = repo.index().map_err(git_problem)?;
+    index.read(true).map_err(git_problem)?;
+    if index.has_conflicts() || index.write_tree_to(&repo).map_err(git_problem)? != tree_id {
+        return Err(
+            "The checkout did not match the reviewed merge; no branch was moved.".to_owned(),
+        );
+    }
+    if head_branch(&repo)? != (integration.to_owned(), head_id) {
+        return Err("The integration workspace changed before the branch could move.".to_owned());
+    }
+    transaction
+        .set_target(
+            &integration_ref,
+            new_head,
+            None,
+            "alera: merge checked batch branch",
+        )
+        .map_err(git_problem)?;
+    transaction.commit().map_err(git_problem)?;
+    if branch_tip(&repo, integration)? != new_head.to_string() {
+        return Err("The integration branch could not be confirmed after the merge.".to_owned());
+    }
+    Ok(MergeRun::Merged {
+        result_commit: new_head.to_string(),
+        source_tip: source_id,
+        already_merged: false,
+        fast_forward,
+    })
+}
+
+fn batch_json(batch: &MergeBatch, branches: Option<usize>) -> Value {
+    json!({"batchId":&batch.id,"title":&batch.title,"projectId":&batch.project_id,
+        "createdAt":batch.created_at,"updatedAt":batch.updated_at,"branches":branches})
+}
+
+fn check_json(check: &MergeCheck) -> Value {
+    json!({"check":check.kind,"passed":check.passed,"actor":check.actor,
+        "recordedBy":{"botId":check.recorded_by_bot_id,"name":check.recorded_by_name},
+        "commitId":check.commit_id,"note":check.note,"createdAt":check.created_at})
+}
+
+fn branch_json(
+    entry: &MergeBatchBranch,
+    checks: &[MergeCheck],
+    tip: Result<String, String>,
+    details: bool,
+) -> Value {
+    let states: Vec<_> = checks.iter().map(CheckState::from).collect();
+    let mut value = json!({"branch":&entry.branch,"workspaceId":&entry.workspace_id,
+        "assignmentId":&entry.assignment_id,
+        "requiredChecks":&entry.required_checks,
+        "merged":entry.merged_commit_id.as_ref().map(|commit| json!({"commitId":commit,
+            "integrationBranch":&entry.integration_branch,"mergedAt":entry.merged_at}))});
+    match tip {
+        Ok(tip) => {
+            let gate = gate(&entry.required_checks, &states, &tip);
+            value["tip"] = json!(tip);
+            value["mergeable"] = json!(gate.mergeable);
+            value["missing"] = json!(gate.missing);
+            value["stale"] = json!(gate.stale);
+            value["failed"] = json!(gate.failed);
+        }
+        Err(problem) => {
+            value["mergeable"] = json!(false);
+            value["repositoryProblem"] = json!(problem);
+        }
+    }
+    if details {
+        value["checks"] = json!(checks.iter().map(check_json).collect::<Vec<_>>());
+    }
+    value
+}
+
+impl ServerActor {
+    async fn calling_merge_lead(&self, generation: &str) -> HostResult<(String, String)> {
+        let bot = self.calling_bot(generation).await?;
+        let state = self.runtime_store.room_state().await.map_err(stored)?;
+        if state.lead_bot_id.as_deref() != Some(bot.as_str()) {
+            return Err(HostError::state(
+                "Only the lead of the group chat can use this tool.",
+            ));
+        }
+        let bots = self.runtime_store.management_bots().await.map_err(stored)?;
+        let name = bots
+            .bot(&bot)
+            .map(|bot| bot.name.clone())
+            .unwrap_or_else(|| "Lead".into());
+        Ok((bot, name))
+    }
+
+    async fn merge_workspace(&self, workspace_id: &str) -> HostResult<Workspace> {
+        self.runtime_store
+            .find_workspace(workspace_id)
+            .await
+            .map_err(stored)?
+            .filter(|workspace| {
+                workspace.status == WorkspaceStatus::Active && workspace.archived_at.is_none()
+            })
+            .ok_or_else(|| HostError::state("Registered active workspace not found."))
+    }
+
+    pub(super) async fn create_merge_batch(
+        &self,
+        generation: &str,
+        title: String,
+        project_id: Option<String>,
+    ) -> HostResult<Value> {
+        let (bot, _) = self.calling_merge_lead(generation).await?;
+        if let Some(project) = &project_id {
+            if self
+                .runtime_store
+                .find_project(project)
+                .await
+                .map_err(stored)?
+                .is_none()
+            {
+                return Err(HostError::state("Registered project not found."));
+            }
+        }
+        let batch = self
+            .runtime_store
+            .create_merge_batch(&bot, &title, project_id.as_deref(), Utc::now())
+            .await
+            .map_err(stored)?;
+        Ok(json!({"kind":"mergeBatchCreated","batch":batch_json(&batch,Some(0))}))
+    }
+
+    pub(super) async fn list_merge_batches(&self, generation: &str) -> HostResult<Value> {
+        self.calling_merge_lead(generation).await?;
+        let batches = self
+            .runtime_store
+            .merge_batches(MAX_BATCHES)
+            .await
+            .map_err(stored)?;
+        let mut items = Vec::new();
+        for batch in &batches {
+            let branches = self
+                .runtime_store
+                .merge_batch_branches(&batch.id)
+                .await
+                .map_err(stored)?
+                .len();
+            items.push(batch_json(batch, Some(branches)));
+        }
+        Ok(json!({"kind":"mergeBatches","items":items}))
+    }
+
+    pub(super) async fn add_merge_batch_branch(
+        &self,
+        generation: &str,
+        batch_id: String,
+        branch: String,
+        workspace_id: String,
+        assignment_id: Option<String>,
+        checks: Vec<MergeCheckKind>,
+    ) -> HostResult<Value> {
+        self.calling_merge_lead(generation).await?;
+        if self
+            .runtime_store
+            .merge_batch(&batch_id)
+            .await
+            .map_err(stored)?
+            .is_none()
+        {
+            return Err(HostError::state("Merge batch not found."));
+        }
+        if let Some(assignment) = &assignment_id {
+            if self
+                .runtime_store
+                .bot_assignment(assignment)
+                .await
+                .map_err(stored)?
+                .is_none()
+            {
+                return Err(HostError::state("Assignment not found."));
+            }
+        }
+        let workspace = self.merge_workspace(&workspace_id).await?;
+        let path = workspace.path.clone();
+        let branch_name = branch.clone();
+        let tip = tokio::task::spawn_blocking(move || validate_source_branch(&path, &branch_name))
+            .await
+            .map_err(|_| HostError::state("The branch check failed."))?
+            .map_err(HostError::state)?;
+        let entry = self
+            .runtime_store
+            .upsert_merge_branch(
+                &batch_id,
+                &branch,
+                &workspace_id,
+                assignment_id.as_deref(),
+                &checks,
+                Utc::now(),
+            )
+            .await
+            .map_err(stored)?;
+        Ok(json!({"kind":"mergeBatchBranchAdded","batchId":batch_id,
+            "branch":entry.branch,"workspaceId":entry.workspace_id,"assignmentId":entry.assignment_id,
+            "requiredChecks":entry.required_checks,"tip":tip}))
+    }
+
+    pub(super) async fn record_merge_batch_check(
+        &self,
+        generation: &str,
+        batch_id: String,
+        branch: String,
+        check: MergeCheckKind,
+        passed: bool,
+        actor: Option<String>,
+        commit_id: Option<String>,
+        note: Option<String>,
+    ) -> HostResult<Value> {
+        let (bot, lead_name) = self.calling_merge_lead(generation).await?;
+        let entry = self
+            .runtime_store
+            .merge_batch_branch(&batch_id, &branch)
+            .await
+            .map_err(stored)?
+            .ok_or_else(|| HostError::state("Merge branch not found."))?;
+        let workspace = self.merge_workspace(&entry.workspace_id).await?;
+        let path = workspace.path.clone();
+        let branch_name = branch.clone();
+        let explicit = commit_id.clone();
+        let (tip, commit) = tokio::task::spawn_blocking(move || {
+            source_commit(&path, &branch_name, explicit.as_deref())
+        })
+        .await
+        .map_err(|_| HostError::state("The commit check failed."))?
+        .map_err(HostError::state)?;
+        let actor = actor.unwrap_or(lead_name);
+        let recorded = self
+            .runtime_store
+            .record_merge_check(
+                &batch_id,
+                &branch,
+                check,
+                passed,
+                &actor,
+                &bot,
+                &actor,
+                &commit,
+                note.as_deref(),
+                Utc::now(),
+            )
+            .await
+            .map_err(stored)?;
+        Ok(
+            json!({"kind":"mergeCheckRecorded","batchId":batch_id,"branch":branch,
+            "check":check,"passed":passed,"actor":actor,"commitId":commit,
+            "currentTip":tip,"stale":tip != commit,
+            "recordedBy":{"botId":bot,"name":recorded.recorded_by_name}}),
+        )
+    }
+
+    pub(super) async fn get_merge_batch(
+        &self,
+        generation: &str,
+        batch_id: String,
+        details: bool,
+    ) -> HostResult<Value> {
+        self.calling_merge_lead(generation).await?;
+        let batch = self
+            .runtime_store
+            .merge_batch(&batch_id)
+            .await
+            .map_err(stored)?
+            .ok_or_else(|| HostError::state("Merge batch not found."))?;
+        let branches = self
+            .runtime_store
+            .merge_batch_branches(&batch_id)
+            .await
+            .map_err(stored)?;
+        let latest = self
+            .runtime_store
+            .latest_merge_checks(&batch_id)
+            .await
+            .map_err(stored)?;
+        let mut items = Vec::new();
+        let mut mergeable = 0;
+        for entry in &branches {
+            let tip = match self.merge_workspace(&entry.workspace_id).await {
+                Ok(workspace) => {
+                    let path = workspace.path.clone();
+                    let branch = entry.branch.clone();
+                    tokio::task::spawn_blocking(move || {
+                        let repo = open_repository(&path)?;
+                        branch_tip(&repo, &branch)
+                    })
+                    .await
+                    .map_err(|_| "The branch check failed.".to_owned())
+                    .and_then(|tip| tip)
+                }
+                Err(_) => Err("Registered active workspace not found.".to_owned()),
+            };
+            let checks: Vec<_> = latest
+                .iter()
+                .filter(|check| check.branch == entry.branch)
+                .cloned()
+                .collect();
+            let item = branch_json(entry, &checks, tip, details);
+            if item["mergeable"] == true {
+                mergeable += 1;
+            }
+            items.push(item);
+        }
+        Ok(
+            json!({"kind":"mergeBatch","batchId":&batch.id,"title":&batch.title,
+            "projectId":&batch.project_id,"total":branches.len(),"mergeable":mergeable,
+            "branches":items}),
+        )
+    }
+
+    pub(super) async fn merge_batch_branch(
+        &self,
+        generation: &str,
+        batch_id: String,
+        branch: String,
+        integration_branch: String,
+    ) -> HostResult<Value> {
+        self.calling_merge_lead(generation).await?;
+        let entry = self
+            .runtime_store
+            .merge_batch_branch(&batch_id, &branch)
+            .await
+            .map_err(stored)?
+            .ok_or_else(|| HostError::state("Merge branch not found."))?;
+        let workspace = self.merge_workspace(&entry.workspace_id).await?;
+        let latest: Vec<_> = self
+            .runtime_store
+            .latest_merge_checks(&batch_id)
+            .await
+            .map_err(stored)?
+            .iter()
+            .filter(|check| check.branch == branch)
+            .map(CheckState::from)
+            .collect();
+        let path = workspace.path.clone();
+        let source = branch.clone();
+        let integration = integration_branch.clone();
+        let required = entry.required_checks.clone();
+        let run = tokio::task::spawn_blocking(move || {
+            merge_checked(&path, &source, &integration, required, latest)
+        })
+        .await
+        .map_err(|_| HostError::state("The merge failed."))?
+        .map_err(HostError::state)?;
+        match run {
+            MergeRun::Refused { gate, tip } => Ok(json!({"kind":"mergeBatchBranchResult",
+                "merged":false,"reason":"checksNotPassed","batchId":batch_id,"branch":branch,
+                "integrationBranch":integration_branch,"tip":tip,"missing":gate.missing,
+                "stale":gate.stale,"failed":gate.failed})),
+            MergeRun::Conflict {
+                conflicts,
+                truncated,
+                tip,
+            } => Ok(json!({"kind":"mergeBatchBranchResult",
+                "merged":false,"reason":"conflict","batchId":batch_id,"branch":branch,
+                "integrationBranch":integration_branch,"tip":tip,"conflicts":conflicts,
+                "truncated":truncated,"restored":true,
+                "message":"The merge stopped before changing the worktree or branch; resolve the conflict outside this batch and run the required checks again."})),
+            MergeRun::Merged {
+                result_commit,
+                source_tip,
+                already_merged,
+                fast_forward,
+            } => {
+                let audit = self
+                    .runtime_store
+                    .record_merge_result(
+                        &batch_id,
+                        &branch,
+                        &integration_branch,
+                        &result_commit,
+                        Utc::now(),
+                    )
+                    .await
+                    .unwrap_or(false);
+                Ok(
+                    json!({"kind":"mergeBatchBranchResult","merged":true,"batchId":batch_id,
+                    "branch":branch,"integrationBranch":integration_branch,
+                    "sourceTip":source_tip,"resultCommitId":result_commit,
+                    "alreadyMerged":already_merged,"fastForward":fast_forward,
+                    "auditRecorded":audit}),
+                )
+            }
+        }
+    }
+}

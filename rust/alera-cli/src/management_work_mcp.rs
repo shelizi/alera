@@ -1,7 +1,7 @@
 //! Tools a Bot steers its workers with: what it sent, what is done, what
 //! changed, what was said, and how Alera itself is.
 use crate::management_room_mcp::{self as room, RoomLookup};
-use alera_core::runtime::BotRequirementState;
+use alera_core::runtime::{BotRequirementState, MergeCheckKind};
 use serde_json::{json, Map, Value};
 
 pub(crate) const CHANGES: &str = "alera.get_assignment_changes";
@@ -11,6 +11,12 @@ pub(crate) const MODELS: &str = "alera.list_agent_models";
 const LIST_BOTS: &str = "alera.list_bots";
 const ASSIGN_BOT: &str = "alera.assign_bot";
 const RENAME: &str = "alera.rename_work";
+pub(crate) const CREATE_MERGE_BATCH: &str = "alera.create_merge_batch";
+pub(crate) const LIST_MERGE_BATCHES: &str = "alera.list_merge_batches";
+pub(crate) const ADD_MERGE_BRANCH: &str = "alera.add_merge_batch_branch";
+pub(crate) const RECORD_MERGE_CHECK: &str = "alera.record_merge_check";
+pub(crate) const GET_MERGE_BATCH: &str = "alera.get_merge_batch";
+pub(crate) const MERGE_BRANCH: &str = "alera.merge_batch_branch";
 const MAX_REORDERED: usize = 50;
 
 /// Tools that give work to someone else. A Bot that does work of the lead

@@ -82,6 +82,9 @@ mod management_preferences;
 mod management_action_receipt_store;
 mod management_session_branch;
 mod management_session_store;
+mod merge_batch_store;
+#[cfg(test)]
+mod merge_batch_store_tests;
 mod git_favorites_store;
 #[cfg(test)]
 mod git_favorites_store_tests;
@@ -192,6 +195,7 @@ pub use room_store::{
     RoomTarget, RoomTargetKind, MAX_ROOM_TEXT_BYTES,
 };
 pub use management_session_store::{ManagementSessionRecord, ManagementStoredEvent};
+pub use merge_batch_store::{MergeBatch, MergeBatchBranch, MergeCheck, MergeCheckKind};
 pub use models::*;
 pub use orchestration_dispatch_store::{
     WorkerDoneOutcome, WorkerDoneResult, ORCHESTRATION_CIRCUIT_BREAKER_THRESHOLD,
