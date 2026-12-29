@@ -92,8 +92,8 @@ impl ServerActor {
     ) {
         let view = match result {
             Ok(fresh) => {
-                let previous = self.agent_quota_cache.clone();
-                let merged = previous
+                let merged = self
+                    .agent_quota_cache
                     .as_ref()
                     .filter(|(_, signature, _)| *signature == environment_signature)
                     .map(|(_, _, cached)| {
@@ -102,22 +102,21 @@ impl ServerActor {
                             fresh.clone(),
                         )
                     })
-                    .unwrap_or(fresh);
-                if let Some((_, _, previous)) = &previous {
-                    self.note_quota_pace(previous);
-                }
-                self.agent_quota_cache =
-                    Some((Instant::now(), environment_signature, merged.clone()));
-                self.broadcast_authenticated(crate::terminal_host::protocol::event(
-                    "agentQuotasChanged",
-                    json!({}),
-                ));
-                project_dispatch_quotas(
+                    .unwrap_or_else(|| fresh.clone());
+                let view = project_dispatch_quotas(
                     &merged,
                     &enabled_providers,
                     QuotaReading::Current { from_cache: false },
                     &self.agent_quota_pace,
-                )
+                );
+                self.note_quota_pace(&fresh);
+                self.agent_quota_cache =
+                    Some((Instant::now(), environment_signature, merged));
+                self.broadcast_authenticated(crate::terminal_host::protocol::event(
+                    "agentQuotasChanged",
+                    json!({}),
+                ));
+                view
             }
             Err(_) => {
                 if let Some((_, signature, cached)) = &self.agent_quota_cache {
@@ -282,6 +281,7 @@ mod tests {
         assert_eq!(codex["verdict"], "available");
         assert_eq!(codex["periods"][0]["remainingPercent"], 80.0);
         assert_eq!(codex["pace"], "insufficient");
+        assert!(codex["paceReason"].as_str().is_some());
         assert!(codex.get("account").is_none());
         let mut bad = call.clone();
         bad["arguments"] = json!({"token": "x"});
@@ -289,5 +289,68 @@ mod tests {
             .handle_management_mcp_request(1, "managementMcp.call", &bad)
             .await
             .is_err());
+    }
+
+    #[tokio::test]
+    async fn quota_finish_estimates_against_prior_history_and_records_fresh_sample() {
+        let dir = tempfile::tempdir().unwrap();
+        let (cli, _rx) = ClientHandle::test_channels();
+        let mut actor = test_actor(
+            &dir,
+            HashMap::from([(1, local_client(cli))]),
+            HashMap::new(),
+        )
+        .await;
+        let (generation, token) = actor.management_agent.test_capability();
+        let now = 1_000_000_000_000_i64;
+        let hour = 3_600_000_i64;
+        let first = json!({
+            "snapshots": [{
+                "provider": "codex",
+                "accountId": "default",
+                "status": "ok",
+                "updatedAt": now - hour,
+                "windows": [{"label": "Session", "usedPercent": 20.0, "resetsAt": now + 6 * hour}]
+            }]
+        });
+        actor.handle_management_quotas_finished(
+            1,
+            1,
+            0,
+            vec!["codex".into()],
+            &generation,
+            &token,
+            Ok(first),
+        );
+        let second = json!({
+            "snapshots": [{
+                "provider": "codex",
+                "accountId": "default",
+                "status": "ok",
+                "updatedAt": now,
+                "windows": [{"label": "Session", "usedPercent": 40.0, "resetsAt": now + 6 * hour}]
+            }]
+        });
+        actor.handle_management_quotas_finished(
+            1,
+            2,
+            0,
+            vec!["codex".into()],
+            &generation,
+            &token,
+            Ok(second),
+        );
+        // Cached view after the second fetch must still estimate 3h remaining
+        // by comparing the cached t=now reading against the t=now-hour baseline.
+        let cached = actor.cached_quota_view().await.unwrap();
+        let codex = cached["agents"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|row| row["agent"] == "codex")
+            .unwrap();
+        assert_eq!(codex["estimatedRemainingMs"], 3 * hour);
+        assert_eq!(codex["soonestPeriod"], "Session");
+        assert_eq!(codex["paceIsEstimate"], true);
     }
 }

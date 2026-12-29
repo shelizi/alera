@@ -474,6 +474,7 @@ include!("agent_quota/quota_snapshot.rs");
 include!("agent_quota/opencode.rs");
 include!("agent_quota/vibe.rs");
 include!("agent_quota/dispatch_reading.rs");
+include!("agent_quota/quota_pace.rs");
 mod usage;
 pub(crate) use usage::{fetch_agent_usage, fetch_native_usage_profiles};
 

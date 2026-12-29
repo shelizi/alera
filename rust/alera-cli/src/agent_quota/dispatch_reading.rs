@@ -15,28 +15,13 @@ const MISSING: &str = "This agent was not in the quota reading.";
 const NO_FIGURES: &str = "The reading had no quota figures.";
 const STALE: &str = "The latest lookup failed. These figures are the previous reading.";
 const UNREADABLE: &str = "Quota could not be read.";
-const INSUFFICIENT: &str = "Not enough data to estimate how long this lasts.";
-/// A shorter gap turns a tiny change into a huge rate.
-const MIN_PACE_GAP_MS: i64 = 60_000;
-
 /// Agents whose quota the existing snapshot can read. The others can still be
 /// given work, and the tool says why they have no figure.
 const REPORTS_QUOTA: [&str; 8] = [
     "claude", "codex", "cursor", "agy", "grok", "devin", "opencode", "vibe",
 ];
 
-/// One period from an earlier snapshot. The Host keeps only the previous
-/// reading, which is enough to estimate a pace and is never sent to a client.
-#[derive(Clone, Debug, PartialEq)]
-pub(crate) struct QuotaPaceSample {
-    pub(crate) agent: String,
-    pub(crate) account: Option<String>,
-    pub(crate) label: String,
-    pub(crate) fetched_at: i64,
-    pub(crate) used_percent: f64,
-    pub(crate) resets_at: Option<i64>,
-}
-
+/// Bounded recent readings live in `QuotaPaceHistory` and never leave the Host.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum QuotaReading {
     /// No snapshot has been fetched in this Host process.
@@ -126,7 +111,7 @@ pub(crate) fn project_dispatch_quotas(
     payload: &Value,
     enabled_providers: &[String],
     reading: QuotaReading,
-    earlier: &[QuotaPaceSample],
+    earlier: &QuotaPaceHistory,
 ) -> Value {
     let enabled = enabled_ids(enabled_providers);
     let grouped = group_snapshots(payload);
@@ -177,7 +162,7 @@ fn project_snapshot(
     reading: QuotaReading,
     several: bool,
     index: usize,
-    earlier: &[QuotaPaceSample],
+    earlier: &QuotaPaceHistory,
 ) -> Value {
     let mut row = json!({ "agent": agent });
     if several {
@@ -511,143 +496,12 @@ fn redact_quota_text(value: &str) -> String {
     text
 }
 
-/// Samples an ok snapshot can contribute to the next pace estimate.
-pub(crate) fn pace_samples(payload: &Value) -> Vec<QuotaPaceSample> {
-    let mut samples = Vec::new();
-    let Some(snapshots) = payload.get("snapshots").and_then(Value::as_array) else {
-        return samples;
-    };
-    for snapshot in snapshots {
-        if snapshot.get("status").and_then(Value::as_str) != Some("ok") {
-            continue;
-        }
-        if snapshot.get("dataQuality").and_then(Value::as_str) == Some("estimated") {
-            continue;
-        }
-        let Some(provider) = snapshot.get("provider").and_then(Value::as_str) else {
-            continue;
-        };
-        let Some(agent) = quota_agent(provider) else {
-            continue;
-        };
-        let Some(fetched_at) = snapshot.get("updatedAt").and_then(Value::as_i64) else {
-            continue;
-        };
-        let account = snapshot
-            .get("accountId")
-            .and_then(Value::as_str)
-            .and_then(public_account);
-        for period in periods_of(snapshot) {
-            let Some(used) = finite(period.get("usedPercent")) else {
-                continue;
-            };
-            samples.push(QuotaPaceSample {
-                agent: agent.to_string(),
-                account: account.clone(),
-                label: period
-                    .get("label")
-                    .and_then(Value::as_str)
-                    .unwrap_or("Quota")
-                    .to_string(),
-                fetched_at,
-                used_percent: used,
-                resets_at: period.get("resetsAt").and_then(Value::as_i64),
-            });
-        }
-    }
-    samples
-}
-
 fn quota_agent(provider: &str) -> Option<&str> {
     let agent = match provider {
         "opencode-go" => "opencode",
         other => canonical_agent_id(other).unwrap_or(other),
     };
     REPORTS_QUOTA.contains(&agent).then_some(agent)
-}
-
-fn attach_pace(
-    row: &mut Value,
-    agent: &str,
-    account: Option<&str>,
-    fetched_at: Option<i64>,
-    earlier: &[QuotaPaceSample],
-) {
-    let Some(periods) = row.get_mut("periods").and_then(Value::as_array_mut) else {
-        return;
-    };
-    let mut soonest: Option<i64> = None;
-    let mut any = false;
-    for period in periods.iter_mut() {
-        let pace = pace_for(agent, account, fetched_at, period, earlier);
-        if let Some(at) = pace.get("runsOutAt").and_then(Value::as_i64) {
-            soonest = Some(soonest.map_or(at, |kept| kept.min(at)));
-        }
-        period["pace"] = pace;
-        any = true;
-    }
-    if let Some(at) = soonest {
-        row["soonestRunsOutAt"] = json!(at);
-        row["paceIsEstimate"] = json!(true);
-    } else if any {
-        row["pace"] = json!("insufficient");
-    }
-}
-
-fn pace_for(
-    agent: &str,
-    account: Option<&str>,
-    fetched_at: Option<i64>,
-    period: &Value,
-    earlier: &[QuotaPaceSample],
-) -> Value {
-    let insufficient = || json!({ "status": "insufficient", "reason": INSUFFICIENT });
-    let Some(used) = finite(period.get("usedPercent")) else {
-        return insufficient();
-    };
-    let Some(fetched_at) = fetched_at else {
-        return insufficient();
-    };
-    if used >= 100.0 {
-        return json!({ "estimate": true, "runsOutAt": fetched_at, "limitedBy": "pace" });
-    }
-    let label = period
-        .get("label")
-        .and_then(Value::as_str)
-        .unwrap_or("Quota");
-    let resets_at = period.get("resetsAt").and_then(Value::as_i64);
-    let Some(previous) = earlier.iter().find(|sample| {
-        sample.agent == agent
-            && sample.account.as_deref() == account
-            && sample.label == label
-            && sample.resets_at == resets_at
-            && sample.fetched_at.saturating_add(MIN_PACE_GAP_MS) <= fetched_at
-    }) else {
-        return insufficient();
-    };
-    let elapsed = (fetched_at - previous.fetched_at) as f64;
-    let used_delta = used - previous.used_percent;
-    if used_delta <= 0.0 {
-        return match resets_at {
-            Some(reset) if reset > fetched_at => {
-                json!({ "estimate": true, "runsOutAt": reset, "limitedBy": "reset" })
-            }
-            _ => insufficient(),
-        };
-    }
-    let remaining = (100.0 - used).max(0.0);
-    let ms = remaining / used_delta * elapsed;
-    if !ms.is_finite() || ms < 0.0 {
-        return insufficient();
-    }
-    let ms = ms.round().min(366.0 * 24.0 * 60.0 * 60.0 * 1000.0) as i64;
-    let pace_at = fetched_at.saturating_add(ms);
-    let (runs_out, limited_by) = match resets_at {
-        Some(reset) if reset <= fetched_at => (fetched_at, "pace"),
-        Some(reset) if reset < pace_at => (reset, "reset"),
-        _ => (pace_at, "pace"),
-    };
-    json!({ "estimate": true, "runsOutAt": runs_out, "limitedBy": limited_by })
 }
 
 fn finite(value: Option<&Value>) -> Option<f64> {
@@ -732,7 +586,7 @@ mod dispatch_reading_tests {
             &sample(),
             &enabled,
             QuotaReading::Current { from_cache: true },
-            &[],
+            &QuotaPaceHistory::default(),
         );
         let encoded = view.to_string();
         assert!(!encoded.contains("ada@example.com"));
@@ -773,7 +627,12 @@ mod dispatch_reading_tests {
 
     #[test]
     fn turned_off_unread_and_stale_readings_do_not_invent_exhaustion() {
-        let off = project_dispatch_quotas(&sample(), &[], QuotaReading::Unread, &[]);
+        let off = project_dispatch_quotas(
+            &sample(),
+            &[],
+            QuotaReading::Unread,
+            &QuotaPaceHistory::default(),
+        );
         let codex = off["agents"]
             .as_array()
             .unwrap()
@@ -787,7 +646,7 @@ mod dispatch_reading_tests {
             &json!({"snapshots": []}),
             &["codex".to_string()],
             QuotaReading::Unread,
-            &[],
+            &QuotaPaceHistory::default(),
         );
         assert_eq!(
             agent_quota_verdict(&unread, "codex"),
@@ -796,8 +655,12 @@ mod dispatch_reading_tests {
             }
         );
 
-        let stale =
-            project_dispatch_quotas(&sample(), &["codex".to_string()], QuotaReading::Stale, &[]);
+        let stale = project_dispatch_quotas(
+            &sample(),
+            &["codex".to_string()],
+            QuotaReading::Stale,
+            &QuotaPaceHistory::default(),
+        );
         let row = stale["agents"]
             .as_array()
             .unwrap()
@@ -825,7 +688,7 @@ mod dispatch_reading_tests {
             ]}),
             &["codex".to_string()],
             QuotaReading::Current { from_cache: false },
-            &[],
+            &QuotaPaceHistory::default(),
         );
         let verdict = agent_quota_verdict(&view, "codex");
         assert_eq!(
@@ -854,7 +717,7 @@ mod dispatch_reading_tests {
             }]}),
             &["claude".to_string()],
             QuotaReading::Current { from_cache: false },
-            &[],
+            &QuotaPaceHistory::default(),
         );
         assert_eq!(
             agent_quota_verdict(&view, "claude"),
@@ -868,7 +731,8 @@ mod dispatch_reading_tests {
     fn pace_names_the_soonest_period_and_a_missing_history() {
         let now = 1_000_000_000_000_i64;
         let hour = 3_600_000_i64;
-        let earlier = pace_samples(&json!({ "snapshots": [{
+        let mut earlier = QuotaPaceHistory::default();
+        earlier.record_payload(&json!({ "snapshots": [{
             "provider": "codex",
             "accountId": "default",
             "status": "ok",
@@ -911,7 +775,8 @@ mod dispatch_reading_tests {
         assert_eq!(row["paceIsEstimate"], true);
         assert!(!agent_quota_verdict(&view, "codex").is_exhausted());
 
-        let flat = pace_samples(&json!({ "snapshots": [{
+        let mut flat = QuotaPaceHistory::default();
+        flat.record_payload(&json!({ "snapshots": [{
             "provider": "codex", "accountId": "default", "status": "ok",
             "updatedAt": now - hour,
             "windows": [{"label": "Week", "usedPercent": 10.0, "resetsAt": now + 2 * hour}]
@@ -941,7 +806,7 @@ mod dispatch_reading_tests {
             }]}),
             &["codex".to_string()],
             QuotaReading::Current { from_cache: false },
-            &[],
+            &QuotaPaceHistory::default(),
         );
         let bare_row = bare["agents"]
             .as_array()
@@ -950,10 +815,14 @@ mod dispatch_reading_tests {
             .find(|row| row["agent"] == "codex")
             .unwrap();
         assert_eq!(bare_row["pace"], "insufficient");
-        assert_eq!(bare_row["periods"][0]["pace"]["reason"], INSUFFICIENT);
+        assert_eq!(
+            bare_row["periods"][0]["pace"]["reason"],
+            INSUFFICIENT_PACE
+        );
         assert!(bare_row.get("soonestRunsOutAt").is_none());
 
-        let too_soon = pace_samples(&json!({ "snapshots": [{
+        let mut too_soon = QuotaPaceHistory::default();
+        too_soon.record_payload(&json!({ "snapshots": [{
             "provider": "codex", "accountId": "default", "status": "ok",
             "updatedAt": now - 10_000,
             "windows": [{"label": "Session", "usedPercent": 10.0, "resetsAt": now + hour}]

@@ -290,8 +290,9 @@ impl ServerActor {
                             *cached_signature == environment_signature
                         })
                         .map(|(_, _, cached)| cached),
-                    snapshot,
+                    snapshot.clone(),
                 );
+                self.note_quota_pace(&json!({ "snapshots": [snapshot] }));
                 self.agent_quota_cache =
                     Some((Instant::now(), environment_signature, merged.clone()));
                 self.client_write(
@@ -327,15 +328,13 @@ impl ServerActor {
         }
         match result {
             Ok(fresh) => {
-                let previous = self.agent_quota_cache.clone();
-                let merged = previous
+                let merged = self
+                    .agent_quota_cache
                     .as_ref()
                     .filter(|(_, cached_signature, _)| *cached_signature == environment_signature)
                     .map(|(_, _, cached)| merge_quota_snapshots(cached, fresh.clone()))
-                    .unwrap_or(fresh);
-                if let Some((_, _, previous)) = &previous {
-                    self.note_quota_pace(previous);
-                }
+                    .unwrap_or_else(|| fresh.clone());
+                self.note_quota_pace(&fresh);
                 self.agent_quota_cache =
                     Some((Instant::now(), environment_signature, merged.clone()));
                 self.client_write(client_id, ok_response(request_id, merged));
@@ -378,16 +377,15 @@ impl ServerActor {
                     .as_ref()
                     .filter(|(_, signature, _)| *signature == environment_signature)
                     .map(|(_, _, cached)| cached.clone());
-                let (updated, reply) = apply_partial_quota_update(cached.as_ref(), fresh);
+                let (updated, reply) = apply_partial_quota_update(cached.as_ref(), fresh.clone());
                 if let Some(updated) = updated {
-                    if let Some((fetched_at, signature, previous)) = self.agent_quota_cache.clone()
-                    {
+                    if let Some((fetched_at, signature, _)) = self.agent_quota_cache.clone() {
                         if signature == environment_signature {
-                            self.note_quota_pace(&previous);
                             self.agent_quota_cache = Some((fetched_at, signature, updated));
                         }
                     }
                 }
+                self.note_quota_pace(&fresh);
                 self.client_write(client_id, ok_response(request_id, reply));
                 self.broadcast_authenticated(event("agentQuotasChanged", json!({})));
             }
@@ -407,17 +405,14 @@ impl ServerActor {
         match result {
             Ok(mut payload) => {
                 if let Some(snapshot) = payload.get("snapshot").cloned() {
-                    let previous = self.agent_quota_cache.clone();
                     let merged = upsert_quota_snapshot(
-                        previous
+                        self.agent_quota_cache
                             .as_ref()
                             .filter(|(_, signature, _)| *signature == environment_signature)
                             .map(|(_, _, cached)| cached),
-                        snapshot,
+                        snapshot.clone(),
                     );
-                    if let Some((_, _, previous)) = &previous {
-                        self.note_quota_pace(previous);
-                    }
+                    self.note_quota_pace(&json!({ "snapshots": [snapshot] }));
                     self.agent_quota_cache =
                         Some((Instant::now(), environment_signature, merged.clone()));
                     if let Some(object) = payload.as_object_mut() {
@@ -439,11 +434,8 @@ impl ServerActor {
         }
     }
 
-    pub(super) fn note_quota_pace(&mut self, previous: &Value) {
-        let samples = crate::agent_quota::pace_samples(previous);
-        if !samples.is_empty() {
-            self.agent_quota_pace = samples;
-        }
+    pub(super) fn note_quota_pace(&mut self, payload: &Value) {
+        self.agent_quota_pace.record_payload(payload);
     }
 }
 

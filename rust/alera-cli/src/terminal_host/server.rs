@@ -520,9 +520,9 @@ struct ServerActor {
     managed_workspace_jobs: usize,
     mutation_queue: runtime_mutation_queue::RuntimeMutationQueue,
     agent_quota_cache: Option<(Instant, u64, Value)>,
-    /// The quota snapshot from before the latest successful refresh.
-    /// Two points are enough to estimate a pace, and this never leaves the Host.
-    agent_quota_pace: Vec<crate::agent_quota::QuotaPaceSample>,
+    /// Bounded recent readings per quota period used to estimate remaining
+    /// time. This never leaves the Host.
+    agent_quota_pace: crate::agent_quota::QuotaPaceHistory,
     configuration_transfers: configuration_transfers::ConfigurationTransfers,
     account_push: account_push_state::AccountPushState,
     clients: HashMap<u64, ClientState>,

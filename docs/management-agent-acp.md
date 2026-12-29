@@ -380,11 +380,7 @@ the reset time and when the figure was read. A missing figure says why and
 is not a guessed number. It uses the same Host snapshot and the same
 15-minute cache as the desktop quota view, including while the desktop app
 is closed, and it does not start a second fetcher. The reply, the log and
-errors carry no account email, token or other secret. When two readings of
-the same period are at least a minute apart, the Host estimates when the
-current pace would use that period up. Each period is estimated on its own,
-`soonestRunsOutAt` is the earliest, and `paceIsEstimate` marks that duration
-as an estimate. Too little history says there is not enough data.
+errors carry no account email, token or other secret. When readings of the same period are at least a minute apart, the Host estimates how long the current pace would last for each period on its own (including amount-only balances without a percent limit): each period's `pace` carries `estimate: true`, `status`, `runsOutAt`, `estimatedRemainingMs`, `limitedBy` (`pace` or `reset`), and when a reset time is known, `resetsInMs` and `runsOutBeforeReset`. The Agent row summarizes the earliest period with `soonestRunsOutAt`, `estimatedRemainingMs`, `soonestPeriod`, `soonestLimitedBy`, `paceIsEstimate: true`, and `hasInsufficientPeriods: true` when another period lacks enough history. History is bounded in memory inside the Host (up to 8 samples per period and 256 periods, never persisted and never exposed), rapid refreshes do not erase an older baseline, and a reset cycle change or usage drop clears that period's history and reports insufficient data. Too little history, a past reset with quota left, or a negative usage delta reports `status: "insufficient"` with a reason.
 `agent_quota_verdict` in `dispatch_reading.rs` is the exhaustion judgment a
 later automatic switch can reuse: only `exhausted` means the quota is used
 up. `unknown`, a stale reading and an estimate do not. This tool does not
