@@ -76,6 +76,7 @@ Use the lowercase repository `makefile` for the standard debug flows. These targ
 
 ```bash
 make help
+make test-changed
 make app-debug
 make cli-build
 make cli-help
@@ -85,6 +86,8 @@ make host-debug-observe
 make app-debug-host-observe
 make debug-processes
 ```
+
+`make test-changed` runs only the tests that belong to the changes since `main`, with uncommitted and new files. It prints each choice with the change behind it, and runs everything of a package when a file has no known place. `LIST=1` only prints, `BASE=<branch>` compares with another branch, and `JOBS=<number>` (4 by default) sets how much runs at once. It names desktop E2E, GPUI screen and cloud backend tests without running them, and it does not replace the full run before a merge or a release.
 
 `make app-debug` runs `flutter run` for the current desktop platform (`macos`, `windows`, or `linux`) with the normal development fallback for the CLI. Override the device with `APP_DEVICE=<flutter-device-id>` when targeting a different Flutter desktop device. `make cli-build` compiles the sidecar into `.dart_tool/alera`, and `make app-debug-bundled-cli` runs the app while forcing it to resolve that compiled CLI bundle. Use this when validating behavior closer to a packaged app.
 
