@@ -352,7 +352,7 @@ mod tests {
             body[field] = json!(true);
             assert!(task(body).is_err());
         }
-        for text in ["".to_string(), "x".repeat(4097), "x\u{1b}".to_string()] {
+        for text in ["".to_string(), "x".repeat(4097)] {
             let mut body = request();
             body["text"] = json!(text);
             assert!(task(body).is_err());

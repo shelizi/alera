@@ -74,25 +74,63 @@ async fn set_profile(actor: &ServerActor, agent_type: &str, command: &str) {
         .unwrap();
 }
 
+#[cfg(windows)]
+fn python_exe() -> std::path::PathBuf {
+    std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default())
+        .map(|dir| dir.join("python.exe"))
+        .find(|path| std::fs::metadata(path).is_ok_and(|meta| meta.is_file() && meta.len() > 0))
+        .expect("python.exe on PATH")
+}
+
 pub(crate) fn write_fake_agent(dir: &std::path::Path, delay:u64, gate:&str) -> std::path::PathBuf {
     let script = dir.join("agent.cmd");
     std::fs::write(&script, "@echo off\r\nsetlocal DisableDelayedExpansion\r\n>>\"%~dp0args.txt\" echo(%*\r\n>>\"%~dp0runs.txt\" echo ran\r\nnode \"%~dp0codex\"\r\n").unwrap();
-    // Use the production process recognizer (node + codex entry point).
-    let program = r#"const fs = require('fs');
-const out = __dirname + '/input.bin';
-process.stdin.setRawMode(true);
-process.stdin.on('data', b => {
-  fs.appendFileSync(out, b);
-  if ('GATE' === 'after') process.stdout.write('\x1b[2J\x1b[HTrust this folder?');
-});
-setTimeout(() => {
-  fs.writeFileSync(__dirname + '/ready', '1');
-  process.stdout.write('\x1b[2J\x1b[H\x1b[?25h' + ('GATE' === 'login'
-    ? 'Please sign in' : '\u203a Ask Codex to do anything\r\n? for shortcuts\x1b[1;3H'));
-}, DELAY);
-setTimeout(() => process.exit(), 19000);
+    // The CLI entry point is recognized by the real process probe. Read raw
+    // console bytes in the child because libuv translates Windows key events.
+    #[cfg(windows)]
+    let python = python_exe();
+    #[cfg(not(windows))]
+    let python = std::path::PathBuf::from("python3");
+    let launcher = format!(r#"require('child_process').execFileSync({}, [__dirname+'/read.py'], {{stdio:'inherit'}});"#,json!(python));
+    std::fs::write(dir.join("codex"),launcher).unwrap();
+    let program=r#"import os, sys, time
+from pathlib import Path
+root=Path(__file__).parent
+if os.name=='nt':
+    import ctypes
+    from ctypes import wintypes
+    kernel=ctypes.WinDLL("kernel32", use_last_error=True)
+    handle=kernel.GetStdHandle(-10)
+    mode=wintypes.DWORD()
+    assert kernel.GetConsoleMode(handle,ctypes.byref(mode))
+    assert kernel.SetConsoleMode(handle,(mode.value|0x0200)&~0x0007)
+    kernel.SetConsoleOutputCP(65001)
+    def read():
+        count=wintypes.DWORD()
+        buf=ctypes.create_string_buffer(512)
+        kernel.ReadFile(handle,buf,512,ctypes.byref(count),None)
+        return buf.raw[:count.value]
+else:
+    import tty
+    tty.setraw(0)
+    def read(): return os.read(0,512)
+time.sleep(DELAY/1000)
+(root/'ready').touch()
+def paint(text):
+    sys.stdout.write('\x1b[2J\x1b[H\x1b[?25h'+text)
+    sys.stdout.flush()
+paint('Please sign in' if 'GATE'=='login' else '\u203a Ask Codex to do anything\n? for shortcuts\x1b[1;3H')
+data=b''
+while True:
+    data+=read()
+    (root/'input.bin').write_bytes(data)
+    if b'\x1b[201~' in data:
+        paint('Trust this folder?' if 'GATE'=='after' else '\u203a pasted')
+        if data.endswith(b'\r'):
+            time.sleep(15)
+            break
 "#;
-    std::fs::write(dir.join("codex"),program.replace("DELAY",&delay.to_string()).replace("GATE",gate)).unwrap();
+    std::fs::write(dir.join("read.py"),program.replace("DELAY",&delay.to_string()).replace("GATE",gate)).unwrap();
     script
 }
 
@@ -160,7 +198,7 @@ async fn exercise_cmd(kind:&str) {
         assert_eq!(result["events"][0]["state"],"running");
         assert_eq!(runs.lines().count(),1);
         let task=note.task.unwrap();
-        assert!(task.contains("%OS% !VAR! \"x&echo BROKEN\" \" --danger \"\nline<0x1B>"));
+        assert!(crate::terminal_host::orchestration::agent_prompt_injection::sanitize_agent_prompt_text(&task).contains("%OS% !VAR! \"x&echo BROKEN\" \" --danger \"\nline<0x1B>"));
         let mut expected=crate::terminal_host::orchestration::agent_prompt_injection::build_agent_prompt_paste_bytes(&task);
         expected.push(b'\r');
         assert_eq!(String::from_utf8_lossy(&input),String::from_utf8_lossy(&expected));

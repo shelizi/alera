@@ -204,6 +204,8 @@ impl ServerActor {
             && live.tab_id == start.tab
             && live.unreported_agent() == Some(agent)
             && live.agent_identity.detected == Some(agent)
+            // A silent terminal has not confirmed that it consumed the paste.
+            && live.agent_identity.first_message_start.is_some_and(|at| live.output_stream_range().1 > at)
             && !live.first_message_blocked()
             && !self.phone_is_writing(&key.0)
             && live.portable_prepare.is_none()
