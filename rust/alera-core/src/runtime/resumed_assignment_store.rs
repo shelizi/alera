@@ -26,6 +26,14 @@ impl RuntimeStore {
         Ok(())
     }
 
+    pub async fn assignment_native_conversation(&self, id: &str) -> Result<Option<String>> {
+        sqlx::query_scalar("SELECT nativeId FROM assignmentConversations WHERE assignmentId=?")
+            .bind(id)
+            .fetch_optional(self.pool())
+            .await
+            .map_err(Into::into)
+    }
+
     /// The newest work of one conversation, whatever its state. Work from before
     /// the native ID was kept is only found in the tab it had.
     pub async fn bot_assignment_of_conversation(

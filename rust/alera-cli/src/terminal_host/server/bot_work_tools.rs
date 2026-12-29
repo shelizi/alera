@@ -122,9 +122,18 @@ impl ServerActor {
             }
             WorkRequest::ListBots => self.list_bots(generation).await,
             WorkRequest::AssignBot(work) => self.assign_bot(generation, work).await,
+            WorkRequest::SetAgentModel {
+                assignment_id,
+                model,
+                effort,
+            } => {
+                self.set_agent_model(generation, &assignment_id, model, effort)
+                    .await
+            }
             WorkRequest::Changes { .. }
             | WorkRequest::CloseAgent { .. }
             | WorkRequest::AgentModels { .. }
+            | WorkRequest::GetAgentModel { .. }
             | WorkRequest::Health => {
                 Err(HostError::state(
                     "This tool requires a deferred request with an explicit request ID.",

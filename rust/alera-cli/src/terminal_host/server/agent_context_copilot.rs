@@ -30,6 +30,53 @@ pub(super) async fn completed_report(payload: &Value) -> Option<String> {
         .flatten()
 }
 
+pub(super) async fn read_model(native: &str) -> Option<String> {
+    let logs = session_logs()?;
+    let native = native.to_owned();
+    tokio::task::spawn_blocking(move || read_model_in(&logs, &native))
+        .await
+        .ok()
+        .flatten()
+}
+
+pub(super) fn read_model_in(logs: &Path, native: &str) -> Option<String> {
+    if Uuid::parse_str(native).ok()?.to_string() != native {
+        return None;
+    }
+    let expected = dunce::canonicalize(logs)
+        .ok()?
+        .join(native)
+        .join("events.jsonl");
+    if dunce::canonicalize(&expected).ok()? != expected {
+        return None;
+    }
+    let mut file = File::open(&expected).ok()?;
+    let start = file.metadata().ok()?.len().saturating_sub(MAX_SCAN);
+    file.seek(SeekFrom::Start(start)).ok()?;
+    let mut bytes = Vec::new();
+    file.take(MAX_SCAN).read_to_end(&mut bytes).ok()?;
+    let mut lines = bytes.split(|byte| *byte == b'\n');
+    if start > 0 {
+        lines.next();
+    }
+    for line in lines.rev() {
+        let Ok(entry) = serde_json::from_slice::<Value>(line) else {
+            continue;
+        };
+        let model = match entry["type"].as_str() {
+            Some("session.model_change") => entry["data"]["newModel"].as_str(),
+            Some("session.start") => entry["data"]["selectedModel"]
+                .as_str()
+                .or_else(|| entry["data"]["model"].as_str()),
+            _ => None,
+        };
+        if let Some(model) = model.map(str::trim).filter(|s| !s.is_empty()) {
+            return Some(model.to_owned());
+        }
+    }
+    None
+}
+
 fn report_in(logs: &Path, native: &str, claimed: &Path) -> Option<String> {
     if Uuid::parse_str(native).ok()?.to_string() != native || !claimed.is_absolute() {
         return None;

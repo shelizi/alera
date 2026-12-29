@@ -160,6 +160,12 @@ impl ServerActor {
         {
             return Ok(true);
         }
+        if self
+            .hold_model_switch(client_id, request_id, request_type, payload)
+            .await?
+        {
+            return Ok(true);
+        }
         if matches!(
             request_type,
             "managementAgent.roomAgentModels" | "mobile.management.roomAgentModels"

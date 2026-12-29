@@ -104,6 +104,11 @@ impl ServerActor {
                 .start_model_lookup(client_id, request_id, lease, about)
                 .await;
         }
+        if let WorkRequest::GetAgentModel { assignment_id } = request {
+            return self
+                .start_agent_model_lookup(client_id, request_id, generation, lease, &assignment_id)
+                .await;
+        }
         let task = self.management_lookup(generation, request).await?;
         self.deferred_request_scheduler().schedule_typed(
             client_id,
