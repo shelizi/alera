@@ -75,12 +75,6 @@ List<_TomlSection> _tomlSections(String config) {
   return sections;
 }
 
-bool _isHookStateSection(String header) =>
-    header.trimLeft().startsWith('[hooks.state.');
-
-bool _isProjectSection(String header) =>
-    header.trimLeft().startsWith('[projects.');
-
 String _sectionHeaderKey(String header) => header.trim();
 
 String _joinTomlBlocks(List<String> blocks) {
@@ -306,33 +300,6 @@ String _resolveCodexHome(
   }
   return p.join(homeDirectory, '.codex');
 }
-
-void _createResourceLink({
-  required String sourcePath,
-  required String targetPath,
-}) {
-  Link(targetPath).createSync(sourcePath, recursive: true);
-}
-
-// coverage:ignore-start
-// Defensive label for uncommon FileSystemEntityType values that are difficult
-// to synthesize portably; normal file, directory, and link sync paths are tested.
-String _fileSystemEntityTypeName(FileSystemEntityType type) {
-  if (type == FileSystemEntityType.directory) {
-    return 'directory';
-  }
-  if (type == FileSystemEntityType.file) {
-    return 'file';
-  }
-  if (type == FileSystemEntityType.link) {
-    return 'link';
-  }
-  if (type == FileSystemEntityType.notFound) {
-    return 'notFound';
-  }
-  return type.toString();
-}
-// coverage:ignore-end
 
 final class const _TomlSection({
   required final String header,

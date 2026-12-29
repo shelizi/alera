@@ -76,6 +76,12 @@
 
 ### 5. 刪掉經典版已經不用的 Agent 環境準備程式
 
+狀態：已完成（分支 `refactor/unused-agent-launch-20261229`）。以下的證據是修改前的情況。
+
+- 結果：刪除 `terminalLaunchEnvironmentFor` 和只有它在用的程式：各 Agent 的啟動資料夾準備、Codex 的 `prepareForTerminalLaunch` 和資源複製，以及 4 個只有這條路在用的原生函式。手寫的正式程式少了約 3,100 行，測試少了約 1,450 行。和 Claude 重複的 Codex 資源複製也一起消失。
+- 舊 Host 不需要它：`bbbe7f1c2` 之後經典版就沒有呼叫過這個入口，連到哪一版的 Host 都一樣。
+- 保留：Claude 的 `prepareForTerminalLaunch`、安裝和移除，Codex 的 `install`、`remove` 和 `status`，以及 `clearTerminalOverlays`，它會清掉舊版留下的資料夾。
+- 還沒處理：Codex 的 `install` 和 `remove` 目前也沒有正式程式會執行，因為 Host 已經負責 Codex 的 Hook。要不要刪另外決定。
 - 證據（看程式確認）：`agent_status_providers.dart:290` 的 `terminalLaunchEnvironmentFor` 在 `lib/` 內沒有呼叫者。它是 Codex、Copilot、Pi、Amp 等啟動準備在正式程式裡的唯一入口，這些現在由 Host 負責。測試還在保護這些舊路徑。
 - 不能整批刪：Claude 的 `prepareForTerminalLaunch` 仍由 `terminal_runtime_providers.dart:89` 在「程式碼複製按鈕」開啟時使用；安裝、移除和清理也還有用。
 - 做法：從入口往下找出只剩測試使用的函式，連同測試一起刪。相關檔案共 4,261 行，可刪多少要逐一追，還沒算。`claude_runtime_resources.dart` 和 `codex_runtime_resource_sync.dart` 之間約 134 行重複也會一起減少。

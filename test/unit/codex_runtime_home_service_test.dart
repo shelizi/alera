@@ -16,7 +16,6 @@ part 'codex_runtime_home_service_duplicate_trust_test_cases.dart';
 
 late Directory root;
 late Directory home;
-late Directory support;
 late CodexRuntimeHomeService service;
 
 void main() {
@@ -24,11 +23,8 @@ void main() {
     setUp(() async {
       root = await Directory.systemTemp.createTemp('alera-codex-runtime-');
       home = Directory(p.join(root.path, 'home'))..createSync(recursive: true);
-      support = Directory(p.join(root.path, 'support'))
-        ..createSync(recursive: true);
       service = CodexRuntimeHomeService(
         homeDirectory: home.path,
-        applicationSupportDirectory: () async => support,
         platform: .posix,
         environment: <String, String>{'HOME': home.path},
       );
@@ -51,15 +47,11 @@ void main() {
         )..createSync(recursive: true);
         final windowsService = CodexRuntimeHomeService(
           homeDirectory: isolatedHome.path,
-          applicationSupportDirectory: () async => support,
           platform: .windows,
           environment: <String, String>{'USERPROFILE': isolatedHome.path},
         );
-        final preparation = await windowsService.prepareForTerminalLaunch();
-        expect(
-          preparation.hookStatus.state,
-          ManagedAgentHookInstallState.installed,
-        );
+        final status = await windowsService.install();
+        expect(status.state, ManagedAgentHookInstallState.installed);
         final scriptPath = p.join(
           isolatedHome.path,
           '.alera',

@@ -195,7 +195,7 @@ final class CodexRuntimeHomeServiceProvider
 }
 
 String _$codexRuntimeHomeServiceHash() =>
-    r'9b60955887db571a219c1d95b4c908549f9b15e5';
+    r'e7553a6f61517cc4be09609542c63f5ceb02379e';
 
 @ProviderFor(claudeRuntimeHomeService)
 final claudeRuntimeHomeServiceProvider = ClaudeRuntimeHomeServiceProvider._();

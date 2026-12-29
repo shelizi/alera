@@ -14,14 +14,10 @@ void _registerCodexRuntimeHomeServiceCoreTests() {
         ..createSync(recursive: true)
         ..writeAsStringSync('[features]\ncodex_hooks = true\n');
 
-      final preparation = await service.prepareForTerminalLaunch();
+      final status = await service.install();
 
-      expect(preparation.runtimeHomePath, p.join(home.path, '.codex'));
-      expect(preparation.environment, isEmpty);
-      expect(
-        preparation.hookStatus.state,
-        ManagedAgentHookInstallState.installed,
-      );
+      expect(status.configPath, systemHooksPath);
+      expect(status.state, ManagedAgentHookInstallState.installed);
 
       final systemHooks = _hooks(systemHooksPath);
       expect(
@@ -53,7 +49,7 @@ void _registerCodexRuntimeHomeServiceCoreTests() {
         '# user setting\n[features] # section note\nhooks = false # keep hook note\n',
       );
 
-    await service.prepareForTerminalLaunch();
+    await service.install();
 
     final updated = config.readAsStringSync();
     expect(updated, contains('# user setting'));
@@ -116,9 +112,9 @@ void _registerCodexRuntimeHomeServiceCoreTests() {
       ].join('\n'),
     );
 
-    final preparation = await service.prepareForTerminalLaunch();
+    final codexHome = await _install(service);
 
-    final runtimeHooksPath = p.join(preparation.runtimeHomePath, 'hooks.json');
+    final runtimeHooksPath = p.join(codexHome, 'hooks.json');
     final runtimeHooks = _hooks(runtimeHooksPath);
     expect(_commandsFor(runtimeHooks, 'Stop'), contains(userCommand));
     expect(_managedCommandCount(runtimeHooks, 'alera-codex-hook.sh'), 8);
@@ -129,7 +125,7 @@ void _registerCodexRuntimeHomeServiceCoreTests() {
 
     final canonicalRuntimeHooksPath = File(runtimeHooksPath)
         .resolveSymbolicLinksSync();
-    final runtimeToml = File(p.join(preparation.runtimeHomePath, 'config.toml'))
+    final runtimeToml = File(p.join(codexHome, 'config.toml'))
         .readAsStringSync();
     expect(
       runtimeToml,
@@ -189,12 +185,12 @@ void _registerCodexRuntimeHomeServiceCoreTests() {
         ].join('\n'),
       );
 
-    final preparation = await service.prepareForTerminalLaunch();
+    final codexHome = await _install(service);
 
-    final runtimeHooksPath = p.join(preparation.runtimeHomePath, 'hooks.json');
+    final runtimeHooksPath = p.join(codexHome, 'hooks.json');
     final canonicalRuntimeHooksPath = File(runtimeHooksPath)
         .resolveSymbolicLinksSync();
-    final runtimeToml = File(p.join(preparation.runtimeHomePath, 'config.toml'))
+    final runtimeToml = File(p.join(codexHome, 'config.toml'))
         .readAsStringSync();
     expect(
       runtimeToml,
@@ -208,7 +204,7 @@ void _registerCodexRuntimeHomeServiceCoreTests() {
         '[hooks.state."${_escapeTomlString('$canonicalRuntimeHooksPath:stop:1:0')}"]',
       ),
     );
-    // prepareForTerminalLaunch now installs in the real Codex home. The
+    // install() writes in the real Codex home. The
     // runtime and system paths therefore coincide; a missing old path is no
     // longer a meaningful security assertion. Validate the repaired trust
     // hashes for each user command instead of accepting stale swapped hashes.
@@ -236,9 +232,9 @@ void _registerCodexRuntimeHomeServiceCoreTests() {
   });
 
   test('enables hooks in a fresh global Codex config', () async {
-    final preparation = await service.prepareForTerminalLaunch();
+    final codexHome = await _install(service);
 
-    final runtimeToml = File(p.join(preparation.runtimeHomePath, 'config.toml'))
+    final runtimeToml = File(p.join(codexHome, 'config.toml'))
         .readAsStringSync();
     expect(runtimeToml, contains('[features]'));
     expect(runtimeToml, contains('hooks = true'));
@@ -257,11 +253,10 @@ void _registerCodexRuntimeHomeServiceCoreTests() {
           '[features]\n\n[projects."/repo"]\ntrust_level = "trusted"\n',
         );
 
-      final preparation = await service.prepareForTerminalLaunch();
+      final codexHome = await _install(service);
 
-      final runtimeToml = File(
-        p.join(preparation.runtimeHomePath, 'config.toml'),
-      ).readAsStringSync();
+      final runtimeToml = File(p.join(codexHome, 'config.toml'))
+          .readAsStringSync();
       expect(runtimeToml, contains('[features]\nhooks = true\n\n[projects.'));
     },
   );
@@ -313,9 +308,9 @@ void _registerCodexRuntimeHomeServiceCoreTests() {
         ),
       );
 
-    final preparation = await service.prepareForTerminalLaunch();
+    final codexHome = await _install(service);
 
-    final runtimeToml = File(p.join(preparation.runtimeHomePath, 'config.toml'))
+    final runtimeToml = File(p.join(codexHome, 'config.toml'))
         .readAsStringSync();
     expect(runtimeToml, contains('trusted_hash = "$trustedHash"'));
   });
@@ -347,8 +342,8 @@ void _registerCodexRuntimeHomeServiceCoreTests() {
   });
 
   test('remove preserves user runtime hooks beside managed commands', () async {
-    final preparation = await service.prepareForTerminalLaunch();
-    final runtimeHooksPath = p.join(preparation.runtimeHomePath, 'hooks.json');
+    final codexHome = await _install(service);
+    final runtimeHooksPath = p.join(codexHome, 'hooks.json');
     final config = _readJson(runtimeHooksPath);
     final hooks = Map<String, Object?>.from(config['hooks'] as Map);
     hooks['Stop'] = <Object?>[
@@ -372,11 +367,10 @@ void _registerCodexRuntimeHomeServiceCoreTests() {
         ..createSync(recursive: true)
         ..writeAsStringSync('model = "gpt-5"\n');
 
-      final preparation = await service.prepareForTerminalLaunch();
+      final codexHome = await _install(service);
 
-      final runtimeToml = File(
-        p.join(preparation.runtimeHomePath, 'config.toml'),
-      ).readAsStringSync();
+      final runtimeToml = File(p.join(codexHome, 'config.toml'))
+          .readAsStringSync();
       expect(runtimeToml, contains('model = "gpt-5"'));
       expect(runtimeToml, contains('[features]'));
       expect(runtimeToml, contains('hooks = true'));
@@ -390,9 +384,9 @@ void _registerCodexRuntimeHomeServiceCoreTests() {
       ..createSync(recursive: true)
       ..writeAsStringSync('[features]\nhooks = false\n');
 
-    final preparation = await service.prepareForTerminalLaunch();
+    final codexHome = await _install(service);
 
-    final runtimeToml = File(p.join(preparation.runtimeHomePath, 'config.toml'))
+    final runtimeToml = File(p.join(codexHome, 'config.toml'))
         .readAsStringSync();
     expect(runtimeToml, contains('[features]'));
     expect(runtimeToml, contains('hooks = true'));
@@ -404,11 +398,8 @@ void _registerCodexRuntimeHomeServiceCoreTests() {
   test(
     'reports partial status for missing and disabled managed hooks',
     () async {
-      final preparation = await service.prepareForTerminalLaunch();
-      final runtimeHooksPath = p.join(
-        preparation.runtimeHomePath,
-        'hooks.json',
-      );
+      final codexHome = await _install(service);
+      final runtimeHooksPath = p.join(codexHome, 'hooks.json');
       final runtimeConfig = _readJson(runtimeHooksPath);
       final runtimeHooks = Map<String, Object?>.from(
         runtimeConfig['hooks'] as Map,
@@ -417,9 +408,7 @@ void _registerCodexRuntimeHomeServiceCoreTests() {
       runtimeConfig['hooks'] = runtimeHooks;
       _writeJson(runtimeHooksPath, runtimeConfig);
 
-      final runtimeToml = File(
-        p.join(preparation.runtimeHomePath, 'config.toml'),
-      );
+      final runtimeToml = File(p.join(codexHome, 'config.toml'));
       runtimeToml.writeAsStringSync(
         runtimeToml.readAsStringSync().replaceFirst(
           'enabled = true',
@@ -439,8 +428,8 @@ void _registerCodexRuntimeHomeServiceCoreTests() {
   test(
     'reports partial status when runtime trust entries are missing',
     () async {
-      final preparation = await service.prepareForTerminalLaunch();
-      File(p.join(preparation.runtimeHomePath, 'config.toml')).deleteSync();
+      final codexHome = await _install(service);
+      File(p.join(codexHome, 'config.toml')).deleteSync();
 
       final status = await service.status();
 
@@ -450,9 +439,9 @@ void _registerCodexRuntimeHomeServiceCoreTests() {
   );
 
   test('remove deletes managed runtime hooks and trust entries', () async {
-    final preparation = await service.prepareForTerminalLaunch();
-    final runtimeHooksPath = p.join(preparation.runtimeHomePath, 'hooks.json');
-    final runtimeTomlPath = p.join(preparation.runtimeHomePath, 'config.toml');
+    final codexHome = await _install(service);
+    final runtimeHooksPath = p.join(codexHome, 'hooks.json');
+    final runtimeTomlPath = p.join(codexHome, 'config.toml');
     expect(
       _managedCommandCount(_hooks(runtimeHooksPath), 'alera-codex-hook.sh'),
       8,
@@ -475,16 +464,13 @@ void _registerCodexRuntimeHomeServiceCoreTests() {
   test('uses cmd runtime hooks on Windows', () async {
     final windowsService = CodexRuntimeHomeService(
       homeDirectory: home.path,
-      applicationSupportDirectory: () async => support,
       platform: .windows,
       environment: <String, String>{'USERPROFILE': home.path},
     );
 
-    final preparation = await windowsService.prepareForTerminalLaunch();
+    final codexHome = await _install(windowsService);
 
-    final runtimeHooks = _hooks(
-      p.join(preparation.runtimeHomePath, 'hooks.json'),
-    );
+    final runtimeHooks = _hooks(p.join(codexHome, 'hooks.json'));
     expect(_managedCommandCount(runtimeHooks, 'alera-codex-hook.cmd'), 8);
     final sessionStartCommand = _commandsFor(
       runtimeHooks,
@@ -518,9 +504,9 @@ void _registerCodexRuntimeHomeServiceCoreTests() {
         'trusted_hash = "sha256:runtime"\n',
       );
 
-    final preparation = await service.prepareForTerminalLaunch();
+    final codexHome = await _install(service);
 
-    final runtimeToml = File(p.join(preparation.runtimeHomePath, 'config.toml'))
+    final runtimeToml = File(p.join(codexHome, 'config.toml'))
         .readAsStringSync();
     expect(runtimeToml, contains('[features]'));
     expect(runtimeToml, contains('hooks = true'));
@@ -533,14 +519,11 @@ void _registerCodexRuntimeHomeServiceCoreTests() {
       () async {
         final localService = CodexRuntimeHomeService(
           homeDirectory: home.path,
-          applicationSupportDirectory: () async => support,
           platform: platform,
           environment: <String, String>{'HOME': home.path},
         );
-        final preparation = await localService.prepareForTerminalLaunch();
-        final configFile = File(
-          p.join(preparation.runtimeHomePath, 'config.toml'),
-        );
+        final codexHome = await _install(localService);
+        final configFile = File(p.join(codexHome, 'config.toml'));
         const userBlock =
             "[hooks.state.'C:\\Users\\user\\hooks.json:stop:99:0']\n"
             'enabled = false\n'
@@ -556,8 +539,8 @@ void _registerCodexRuntimeHomeServiceCoreTests() {
         }
         configFile.writeAsStringSync(config);
 
-        await localService.prepareForTerminalLaunch();
-        await localService.prepareForTerminalLaunch();
+        await localService.install();
+        await localService.install();
 
         final updated = configFile.readAsStringSync();
         final parsed = TomlDocument.parse(updated).toMap();
@@ -572,21 +555,18 @@ void _registerCodexRuntimeHomeServiceCoreTests() {
                 : userBlock,
           ),
         );
-        expect(preparation.runtimeHomePath, p.join(home.path, '.codex'));
+        expect(codexHome, p.join(home.path, '.codex'));
       },
     );
 
     test('reads and removes literal trust keys on $platform', () async {
       final localService = CodexRuntimeHomeService(
         homeDirectory: home.path,
-        applicationSupportDirectory: () async => support,
         platform: platform,
         environment: <String, String>{'HOME': home.path},
       );
-      final preparation = await localService.prepareForTerminalLaunch();
-      final configFile = File(
-        p.join(preparation.runtimeHomePath, 'config.toml'),
-      );
+      final codexHome = await _install(localService);
+      final configFile = File(p.join(codexHome, 'config.toml'));
       configFile.writeAsStringSync(
         _literalTrustHeaders(configFile.readAsStringSync()),
       );
@@ -608,17 +588,15 @@ void _registerCodexRuntimeHomeServiceCoreTests() {
   test(
     'does not duplicate hook trust tables when config has no trailing newline',
     () async {
-      final preparation = await service.prepareForTerminalLaunch();
-      final runtimeTomlFile = File(
-        p.join(preparation.runtimeHomePath, 'config.toml'),
-      );
+      final codexHome = await _install(service);
+      final runtimeTomlFile = File(p.join(codexHome, 'config.toml'));
       final initialToml = runtimeTomlFile.readAsStringSync();
       expect(initialToml, endsWith('\n'));
       runtimeTomlFile.writeAsStringSync(
         initialToml.substring(0, initialToml.length - 1),
       );
 
-      await service.prepareForTerminalLaunch();
+      await service.install();
 
       final updatedToml = runtimeTomlFile.readAsStringSync();
       final trustHeaders = RegExp(
