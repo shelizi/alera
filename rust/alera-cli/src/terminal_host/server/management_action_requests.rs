@@ -83,8 +83,8 @@ impl ServerActor {
                 self.follow_agent(generation, &workspace_id, &tab_id, &handle, title).await?,
             ExtraRequest::UnfollowAgent { assignment_id } =>
                 self.unfollow_agent(generation, &assignment_id).await?,
-            ExtraRequest::MessageWorker { assignment_id, text } =>
-                self.message_worker(generation, &assignment_id, &text).await?,
+            ExtraRequest::MessageWorker { assignment_id, title, text } =>
+                self.message_worker(generation, &assignment_id, title.as_deref(), &text).await?,
             ExtraRequest::ShowTerminal { workspace_id, tab_id } =>
                 self.show_terminal(generation, &workspace_id, &tab_id).await?,
             ExtraRequest::AskUser { questions } => self.ask_user(generation, questions).await?,
@@ -146,12 +146,13 @@ impl ServerActor {
                 workspace_id,
                 tab_id,
                 handle,
+                title,
                 text,
             } => {
                 let workspace = self.management_workspace_target(&workspace_id).await?;
                 let target = self.capture_management_agent_input(workspace, &tab_id, &handle)?;
                 self.management_agent
-                    .propose_action(generation, ManagementAction::AgentMessage { target, text })
+                    .propose_action(generation, ManagementAction::AgentMessage { target, title, text })
                     .map_err(action_error)?
             }
             ExtraRequest::TerminalInput { workspace_id, tab_id, handle, mode, text } => {
@@ -163,7 +164,7 @@ impl ServerActor {
                 // A generic Terminal action cannot bypass its approval/idle gate.
                 let action = if recognized && mode == TerminalInputMode::Submit && !text.trim().is_empty() {
                     let target = self.capture_management_agent_input(target.workspace, &tab_id, &handle)?;
-                    ManagementAction::AgentMessage { target, text }
+                    ManagementAction::AgentMessage { target, title: None, text }
                 } else {
                     self.validate_terminal_input(&target, mode, &text)?;
                     ManagementAction::TerminalInput { target, mode, text }
@@ -449,7 +450,7 @@ impl ServerActor {
                 }
                 self.queue_management_terminal_input(generation, id, &target, mode, &text)
             }
-            ManagementAction::AgentMessage { target, text } => {
+            ManagementAction::AgentMessage { target, title, text } => {
                 if !self
                     .management_workspace_still_matches(&target.workspace)
                     .await
@@ -467,7 +468,12 @@ impl ServerActor {
                 {
                     return failed("Workspace is currently being mutated.");
                 }
-                self.queue_management_agent_message(generation, id, &target, &text)
+                let outcome = self.queue_management_agent_message(generation, id, &target, &text);
+                if let (Some(title), Outcome::Queued(_)) = (title, &outcome) {
+                    let agent = (target.tab_id.as_str(), target.session_id.as_str());
+                    self.await_title(agent, None, &text, &title).await;
+                }
+                outcome
             }
             ManagementAction::Settings { changes } => {
                 self.apply_management_settings(&changes).await

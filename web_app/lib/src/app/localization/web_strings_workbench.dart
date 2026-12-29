@@ -41,6 +41,7 @@ const workbenchStrings = <String, List<String>>{
   'Branch Name': ['分支名稱', '分支名称', 'ブランチ名'],
   'cancelled': ['已取消', '已取消', 'キャンセル'],
   'Change Terminal Title': ['變更終端機標題', '更改终端标题', 'ターミナルのタイトルを変更'],
+  'Use Automatic Title': ['使用自動標題', '使用自动标题', '自動タイトルを使用'],
   'Change Title': ['變更標題', '更改标题', 'タイトルを変更'],
   'Changes and Files': ['變更與檔案', '变更与文件', '変更とファイル'],
   'Choose a folder': ['選擇資料夾', '选择文件夹', 'フォルダーを選択'],

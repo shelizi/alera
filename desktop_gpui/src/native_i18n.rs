@@ -671,6 +671,7 @@ mod tests {
             "Could not open external terminal; check Host session and installed emulator",
             "Generate Title",
             "Regenerate Title",
+            "Use Automatic Title",
             "Generating title...",
             "Title generation failed",
             "Title generation queued",

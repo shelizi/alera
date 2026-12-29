@@ -243,6 +243,7 @@ impl ServerActor {
             }
         }
         self.follow_lead_work().await?;
+        self.look_at_titles_of_bots().await?;
         let chats = store.room_chats().await?;
         self.rooms.unnamed.retain(|chat, _| {
             let mut known = chats.iter();

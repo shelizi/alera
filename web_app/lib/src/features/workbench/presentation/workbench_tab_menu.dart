@@ -21,6 +21,7 @@ List<MenuEntry> workbenchTabMenu({
   required VoidCallback onKeep,
   required ValueChanged<WorkspaceTabSummary> onPin,
   required ValueChanged<WorkspaceTabSummary> onRename,
+  required ValueChanged<WorkspaceTabSummary> onAutomaticTitle,
   required ValueChanged<String> onHistory,
   required ValueChanged<List<WorkbenchTab>> onClose,
 }) {
@@ -76,6 +77,12 @@ List<MenuEntry> workbenchTabMenu({
         icon: LucideIcons.pencil,
         onSelected: () => onRename(terminal),
       ),
+      if (client.supportsAutomaticTabTitle && terminal.isNamedByUser)
+        .new(
+          label: 'Use Automatic Title',
+          icon: LucideIcons.refreshCw,
+          onSelected: () => onAutomaticTitle(terminal),
+        ),
     ],
   ];
 }

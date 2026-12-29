@@ -222,6 +222,7 @@ impl RuntimeStore {
             .iter()
             .chain(super::bot_closing_store::BOT_CLOSING_SCHEMA)
             .chain(super::room_change_store::ROOM_CHANGE_TABLES)
+            .chain(super::work_title_store::WORK_TITLE_TABLES)
         {
             sqlx::query(*statement).execute(&self.pool).await?;
         }

@@ -6,12 +6,22 @@ function endpointPath() {
   return `${process.env.ALERA_RUNTIME_DIR}/agent-hooks/${suffix}`
 }
 
+let nameSession = null
 let delivery = Promise.resolve()
 function post(eventName, payload = {}) {
   // Pi's UI-prompt notifications are not awaited by the emitter. Keep
   // their observed order relative to turn and session events.
   delivery = delivery.then(() => send(eventName, payload)).catch(() => {})
   return delivery
+}
+
+// The answer holds a name only when the work has a new one.
+async function takeName(response) {
+  try {
+    if (response.status !== 200) return
+    const title = (await response.json())?.sessionTitle
+    if (typeof title === 'string' && title) nameSession?.(title)
+  } catch {}
 }
 
 async function send(eventName, payload = {}) {
@@ -38,7 +48,7 @@ async function send(eventName, payload = {}) {
         body: JSON.stringify({ terminalSessionId, workspaceId, tabId, payload: { hook_event_name: eventName, ...payload } }),
         signal: typeof AbortSignal !== 'undefined' && AbortSignal.timeout ? AbortSignal.timeout(1000) : undefined,
       })
-      if (response.ok) return
+      if (response.ok) return takeName(response)
     } catch {}
     if (attempt + 1 < attempts) {
       await new Promise((resolve) => setTimeout(resolve, 50 * (attempt + 1)))
@@ -58,6 +68,7 @@ function inputReady(ctx) {
 }
 
 export default function (pi) {
+  nameSession = typeof pi.setSessionName === 'function' ? (title) => pi.setSessionName(title) : null
   let waitingForInput = false
   const identity = ctx => ({ sessionId: ctx?.sessionManager?.getSessionId?.() })
   const readiness = ctx => ({ ...identity(ctx), inputReady: !waitingForInput && inputReady(ctx) })

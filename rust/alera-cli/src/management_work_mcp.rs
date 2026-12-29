@@ -10,6 +10,7 @@ pub(crate) const HEALTH: &str = "alera.get_health";
 pub(crate) const MODELS: &str = "alera.list_agent_models";
 const LIST_BOTS: &str = "alera.list_bots";
 const ASSIGN_BOT: &str = "alera.assign_bot";
+const RENAME: &str = "alera.rename_work";
 const MAX_REORDERED: usize = 50;
 
 /// Tools that give work to someone else. A Bot that does work of the lead
@@ -73,6 +74,10 @@ pub(crate) enum WorkRequest {
     ReadRoomMessage {
         message_id: String,
     },
+    RenameWork {
+        assignment_id: String,
+        title: String,
+    },
     ListBots,
     AssignBot(WorkForBot),
 }
@@ -109,6 +114,8 @@ pub(crate) fn catalog() -> Vec<Value> {
             json!({"profileId":name(),"query":name()}),&["profileId"],true),
         tool(HEALTH,"Show how Alera itself is: versions, uptime, relay, connected apps and phones, Terminals and Agents, and recent warnings and errors of the Host without private data.",
             json!({}),&[],true),
+        tool(RENAME,"Change what a work of this Bot is called, in the tab of its Agent and in the group chat, without a message to the Agent. Use it when the title no longer says what the Agent works on right now. A name the user gave to the tab stays, and the answer says so.",
+            json!({"assignmentId":id(),"title":{"type":"string","minLength":1,"maxLength":80}}),&["assignmentId","title"],false),
         tool(LIST_BOTS,"List the Bots the user made: their names, what each one is for as far as the user shares it, and what each does for the lead right now. isLead is the one that leads the group chat.",
             json!({}),&[],true),
         tool(ASSIGN_BOT,"Give work to another Bot. Only the lead of the group chat can, and one work at a time to each Bot. It does the work in its own chat, with its own instructions, memory and conversation, and its last answer comes back to you as the report, like that of an Agent: check it, then use alera.accept_assignment. Write to it meanwhile with alera.message_worker. Choose a Bot over a new Agent when the user names it or when its purpose or memory fits. It counts among your workers and cannot hand the work on through Alera, so give it only what it can do itself. projectId or workspaceId say what the work is about and may be left out. text has everything it needs.",
@@ -128,6 +135,7 @@ pub(crate) fn argument_names(name: &str) -> Option<&'static [&'static str]> {
         CLOSE => &["workspaceId", "tabId", "handle"],
         HEALTH => &[],
         MODELS => &["profileId", "query"],
+        RENAME => &["assignmentId", "title"],
         LIST_BOTS => &[],
         ASSIGN_BOT => &["botId", "title", "projectId", "workspaceId", "text"],
         room::SEARCH => room::NAMES,
@@ -231,6 +239,14 @@ impl WorkRequest {
                         .map_err(|_| "Expected the link or the ID of one message")?,
                 }
             }
+            RENAME => Self::RenameWork {
+                assignment_id: assignment_id()?,
+                title: exact("title")
+                    .ok()
+                    .map(|title| title.trim().to_owned())
+                    .filter(|title| title.chars().count() <= 80)
+                    .ok_or("Expected a title of 1-80 characters on one line")?,
+            },
             LIST_BOTS => Self::ListBots,
             ASSIGN_BOT => {
                 let some = |key: &str| args.get(key).map(|_| exact(key)).transpose();
@@ -316,6 +332,10 @@ mod tests {
             assert!(ok(room::READ, json!({"message":named})));
         }
         assert!(!ok(room::READ, json!({"message":"the last one"})));
+        let named = |title: &str| json!({"assignmentId":ID,"title":title});
+        assert!(ok(RENAME, named("Fix the login")));
+        assert!(!ok(RENAME, named(" ")) && !ok(RENAME, named("a\nb")));
+        assert!(!ok(RENAME, named(&"a".repeat(81))));
         assert!(ok(LIST_BOTS, json!({})));
         assert!(ok(
             ASSIGN_BOT,
@@ -361,6 +381,7 @@ mod tests {
             CLOSE,
             MODELS,
             HEALTH,
+            RENAME,
             LIST_BOTS,
             room::SEARCH,
             room::READ,

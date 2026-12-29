@@ -433,7 +433,7 @@ class ManagementRoomEntry extends StatelessWidget {
                       true,
                       Text(
                         [
-                          worker!.title,
+                          message.workTitle ?? worker!.title,
                           if (worker!.workspaceName.isNotEmpty)
                             worker!.workspaceName,
                         ].join(' · '),

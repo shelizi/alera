@@ -490,6 +490,7 @@ pub(super) fn request_route_policy(request_type: &str) -> RequestRoutePolicy {
         | "projectConfig.remove"
         | "projectConfig.upsert"
         | "tab.rename"
+        | "tab.useAutomaticTitle"
         | "terminal.attach"
         | "terminal.create"
         | "terminal.restart"

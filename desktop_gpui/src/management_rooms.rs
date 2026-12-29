@@ -209,6 +209,8 @@ pub struct RoomMessage {
     /// What happened to a worker. It may be in another state by now.
     pub event: Option<AssignmentState>,
     pub assignment_id: Option<String>,
+    /// What its work was called then, when it has another name by now.
+    pub work_title: Option<String>,
     pub target: Option<RoomTarget>,
     /// Every Bot it was for, `target` first. Empty when there is only one, and
     /// for an older Host.
@@ -485,6 +487,7 @@ impl RoomMessage {
             event: (value["event"].is_string() && wakes(value).is_none())
                 .then(|| AssignmentState::read(&value["event"])),
             assignment_id: known(value, "assignmentId"),
+            work_title: known(value, "workTitle"),
             target: target_of(&value["target"]),
             targets: value["targets"].as_array().into_iter().flatten().filter_map(sent_to).collect(),
             delivery: known(value, "delivery"),
@@ -912,6 +915,7 @@ impl RoomDraft {
             reply_to: self.reply_to.clone(),
             event: None,
             assignment_id: None,
+            work_title: None,
             target: self.target.clone(),
             targets,
             delivery,

@@ -40,6 +40,17 @@ let lastStatus = "idle";
 let lastSessionId = null;
 let readTitleSession = null;
 const titleSessionContextById = new Map();
+let nameSession = null;
+
+// The answer holds a name only when the work has a new one. OpenCode shows it
+// in place of the title it would make up.
+async function takeName(response, sessionId) {
+  try {
+    if (response.status !== 200 || !sessionId || !nameSession) return;
+    const title = (await response.json())?.sessionTitle;
+    if (typeof title === "string" && title) await nameSession(sessionId, title);
+  } catch {}
+}
 
 async function titleSessionContext(payload) {
   const id = payload?.sessionId ?? payload?.sessionID;
@@ -170,7 +181,7 @@ async function post(hookEventName, extraProperties) {
         options.signal = AbortSignal.timeout(1000);
       }
       const response = await fetch(url, options);
-      if (response.ok) return;
+      if (response.ok) return takeName(response, extraProperties?.sessionId);
     } catch {}
     if (attempt + 1 < attempts) {
       await new Promise((resolve) => setTimeout(resolve, 50 * (attempt + 1)));
@@ -189,6 +200,8 @@ async function setStatus(next, extraProperties) {
 export const AleraOpenCodeStatusPlugin = async (_ctx) => {
   readTitleSession = _ctx?.client?.session?.get
     ? (id) => _ctx.client.session.get({ path: { id } }) : null;
+  nameSession = _ctx?.client?.session?.update
+    ? (id, title) => _ctx.client.session.update({ path: { id }, body: { title } }) : null;
   titleSessionContextById.clear();
   messageRoleById.clear();
   lastStatus = "idle";

@@ -2642,6 +2642,12 @@ const mobileStrings = <String, List<String>>{
   'Unpin Tab': ['取消釘選頁籤', '取消置顶标签页', 'タブのピン留めを解除'],
   'Pin Tab': ['釘選頁籤', '置顶标签页', 'タブをピン留め'],
   'Generate Title': ['產生標題', '生成标题', 'タイトルを生成'],
+  'Use Automatic Title': ['使用自動標題', '使用自动标题', '自動タイトルを使用'],
+  'Could not change title: {error}': [
+    '無法變更標題：{error}',
+    '无法更改标题：{error}',
+    'タイトルを変更できませんでした: {error}',
+  ],
   'Regenerate Title': ['重新產生標題', '重新生成标题', 'タイトルを再生成'],
   'Close Others': ['關閉其他頁籤', '关闭其他标签页', '他のタブを閉じる'],
   'Close Tabs to the Right': ['關閉右側頁籤', '关闭右侧标签页', '右側のタブを閉じる'],

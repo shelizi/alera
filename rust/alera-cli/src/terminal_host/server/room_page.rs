@@ -103,6 +103,13 @@ impl ServerActor {
         let sent: Vec<&str> = ids.iter().copied().chain(copied).collect();
         let recalls = store.room_recalls(&sent).await.map_err(stored)?;
         let holds = store.room_holds(Utc::now()).await.map_err(stored)?;
+        let of_work: Vec<&str> = messages
+            .iter()
+            .chain(quoted.values().copied())
+            .filter(|message| message.assignment_id.is_some())
+            .map(|message| message.id.as_str())
+            .collect();
+        let earlier = store.earlier_work_titles(&of_work).await.map_err(stored)?;
         let limits = store.bot_wake_notices().await.map_err(stored)?;
         let with = |message: &RoomMessage| {
             let mut value = json!(message);
@@ -124,11 +131,14 @@ impl ServerActor {
                 let text = work
                     .filter(|_| quoted.text.trim().is_empty())
                     .and_then(|work| silent.get(work))
-                    .map(|work| &work.title)
+                    .map(|work| earlier.get(&quoted.id).unwrap_or(&work.title))
                     .or_else(|| Some(&named.get(&quoted.id)?.first()?.name))
                     .unwrap_or(&quoted.text);
                 value["quote"] = json!({"authorName":quoted.author_name,
                     "text":start_of(text, MAX_QUOTE)});
+            }
+            if let Some(title) = earlier.get(&message.id) {
+                value["workTitle"] = json!(title);
             }
             if let Some(files) = files.get(&message.id) {
                 value["attachments"] = json!(files);
@@ -224,7 +234,11 @@ impl ServerActor {
         };
         let mut shown: Vec<Value> = found.iter().map(show).collect();
         let mut checks = self.checks_of(found.iter()).await?;
+        let mut titles = self.shown_titles(found).await?;
         for (value, item) in shown.iter_mut().zip(found) {
+            if let Some(title) = titles.remove(&item.id) {
+                value["title"] = json!(title);
+            }
             if let Some((state, problem)) = checks.remove(&item.id) {
                 value["leadCheck"] = json!(state);
                 value["leadCheckProblem"] = json!(problem);

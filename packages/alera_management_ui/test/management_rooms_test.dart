@@ -333,6 +333,19 @@ Future<void> show(WidgetTester tester, String project) async {
 }
 
 void main() {
+  testWidgets('a report keeps the name its work had', (tester) async {
+    final rooms = Rooms()
+      ..report('Build fixed')
+      ..report('Docs written');
+    rooms.messages.first['workTitle'] = 'Repair CI';
+    await tester.pumpWidget(rooms.panel());
+    await settle(tester);
+    await tester.tap(find.byKey(entrance));
+    await settle(tester);
+    expect(find.text('Repair CI · main'), findsOneWidget);
+    expect(find.text('Fix the build · main'), findsOneWidget);
+  });
+
   testWidgets('a mention chooses who gets the message', (tester) async {
     final rooms = Rooms()
       ..settings = false

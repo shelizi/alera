@@ -348,6 +348,13 @@ mixin MobileRuntimeWorkspaceClient
     }, const Duration(minutes: 11));
   }
 
+  bool get supportsAutomaticTabTitle =>
+      runtimeCapabilities.contains(automaticTabTitleCapability);
+
+  Future<void> useAutomaticTabTitle(WorkspaceTabSummary tab) async {
+    await request('tab.useAutomaticTitle', <String, Object?>{'id': tab.id});
+  }
+
   bool get supportsWorkspaceMutations =>
       runtimeCapabilities.contains(mobileWorkspaceMutationsCapability);
 

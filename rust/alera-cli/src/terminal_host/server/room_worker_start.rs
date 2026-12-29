@@ -1,5 +1,6 @@
 //! Workers a person starts from a group chat, and messages that do not wait
 //! until a worker is free.
+use super::work_titles::TitleOrigin;
 use super::bot_worker_dispatch::refusal;
 use super::dispatch_profiles::{dispatch_profile, dispatch_profiles, is_saved};
 use super::room_attachments::with_files;
@@ -162,7 +163,14 @@ impl ServerActor {
                 "profileId":target.profile_id,"prompt":super::bot_worker_dispatch::worker_prompt(&task)});
             target.choice.add_to(&mut launch);
             let outcome = self
-                .launch_recorded_worker(None, USER_ASSIGNMENTS, &id, &target, &launch)
+                .launch_recorded_worker(
+                    None,
+                    USER_ASSIGNMENTS,
+                    &id,
+                    TitleOrigin::Derived,
+                    &target,
+                    &launch,
+                )
                 .await;
             let reason = |receipt: &Value| receipt["message"].as_str().map(str::to_owned);
             let (state, problem) = match &outcome {

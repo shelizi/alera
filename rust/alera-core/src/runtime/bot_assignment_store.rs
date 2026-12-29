@@ -154,7 +154,7 @@ pub(super) async fn find(
         .transpose()
 }
 
-fn title(given: Option<&str>, task: &str) -> String {
+pub(super) fn title(given: Option<&str>, task: &str) -> String {
     let line = |text: &str| {
         text.lines()
             .map(str::trim)

@@ -926,6 +926,11 @@ pub enum DesktopSettingsAction {
         #[arg(long)]
         expected_title_guard: String,
     },
+    /// Give up the name the user gave to a Host Terminal tab.
+    TitleAutomatic {
+        #[arg(long)]
+        id: String,
+    },
     /// Rename a live Host Terminal tab with its exact persisted revision.
     TitleSet {
         #[arg(long)]

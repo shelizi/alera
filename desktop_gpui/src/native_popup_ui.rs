@@ -49,7 +49,7 @@ fn tab_menu_icon(action: MixedContextAction) -> Option<UiIcon> {
         | MixedContextAction::OpenExternalTerminal
         | MixedContextAction::OpenDefaultApplication => UiIcon::External,
         MixedContextAction::KeepOpen | MixedContextAction::TogglePin => UiIcon::Pin,
-        MixedContextAction::ReloadDocument => UiIcon::Refresh,
+        MixedContextAction::ReloadDocument | MixedContextAction::UseAutomaticTitle => UiIcon::Refresh,
         MixedContextAction::RevealFile => UiIcon::Files,
         MixedContextAction::ViewFileHistory => UiIcon::Graph,
         MixedContextAction::CompareLatestRevision => UiIcon::GitCompare,
@@ -630,6 +630,9 @@ impl Workbench {
                 if let Some(snapshot) = &title_generation {
                     if let Some(state) = &snapshot.title_generation {
                         title_actions.push((MixedContextAction::GenerateTitle, state.menu_label(), view.can_generate_agent_title(snapshot)));
+                    }
+                    if snapshot.named_by_user() {
+                        title_actions.push((MixedContextAction::UseAutomaticTitle, "Use Automatic Title", view.can_use_automatic_title(snapshot)));
                     }
                 }
                 groups.push(title_actions);

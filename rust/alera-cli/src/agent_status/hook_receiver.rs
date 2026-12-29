@@ -13,6 +13,7 @@ use tokio::net::TcpListener;
 use tokio::sync::mpsc::UnboundedSender;
 use uuid::Uuid;
 
+use super::session_names::SessionNames;
 use crate::terminal_host::server::ServerCommand;
 
 const TOKEN_HEADER: &str = "X-Alera-Agent-Hook-Token";
@@ -32,17 +33,23 @@ pub struct AgentHookEvent {
 struct HookState {
     token: String,
     inbox: UnboundedSender<ServerCommand>,
+    names: SessionNames,
 }
 
 pub async fn start_hook_receiver(
     runtime_dir: &Path,
     inbox: UnboundedSender<ServerCommand>,
+    names: SessionNames,
 ) -> anyhow::Result<u16> {
     let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await?;
     let port = listener.local_addr()?.port();
     let token = Uuid::new_v4().to_string();
     write_endpoint_file(runtime_dir, port, &token)?;
-    let state = HookState { token, inbox };
+    let state = HookState {
+        token,
+        inbox,
+        names,
+    };
     let app = Router::new()
         .route("/hook/{agent}", post(handle_hook))
         .with_state(state);
@@ -60,11 +67,12 @@ async fn handle_hook(
     AxumPath(agent): AxumPath<String>,
     State(state): State<HookState>,
     request: Request<Body>,
-) -> StatusCode {
+) -> (StatusCode, String) {
+    let refused = |code: StatusCode| (code, String::new());
     if !http_hook_supported(&agent) || !valid_token(request.headers(), &state.token) {
         // Never log the token, provider-supplied payload or arbitrary route.
         tracing::debug!("Agent Hook receiver rejected an unsupported or unauthorized request");
-        return StatusCode::FORBIDDEN;
+        return refused(StatusCode::FORBIDDEN);
     }
     let content_type = request
         .headers()
@@ -76,24 +84,28 @@ async fn handle_hook(
         Ok(body) => body,
         Err(_) => {
             tracing::debug!(provider = %agent, "Agent Hook body unreadable or too large");
-            return StatusCode::PAYLOAD_TOO_LARGE;
+            return refused(StatusCode::PAYLOAD_TOO_LARGE);
         }
     };
     let Some(event) = parse_hook_event(&agent, &content_type, &body) else {
         tracing::debug!(provider = %agent, "Agent Hook envelope or payload invalid");
-        return StatusCode::BAD_REQUEST;
+        return refused(StatusCode::BAD_REQUEST);
     };
+    let name = state.names.answer(&event);
     if state
         .inbox
         .send(ServerCommand::AgentHookEvent { event })
         .is_err()
     {
         tracing::warn!(provider = %agent, "Agent Hook could not reach Host actor");
-        return StatusCode::SERVICE_UNAVAILABLE;
+        return refused(StatusCode::SERVICE_UNAVAILABLE);
     }
     // 204 means accepted by the actor queue, not that the session identity
     // passed its downstream validation or that a report was present.
-    StatusCode::NO_CONTENT
+    match name {
+        Some(name) => (StatusCode::OK, name),
+        None => refused(StatusCode::NO_CONTENT),
+    }
 }
 
 fn http_hook_supported(agent: &str) -> bool {
@@ -195,6 +207,7 @@ mod tests {
         let state = HookState {
             token: "synthetic-test-token".into(),
             inbox,
+            names: SessionNames::default(),
         };
         let request = |body: Body| {
             Request::builder()
@@ -210,7 +223,8 @@ mod tests {
                 State(state.clone()),
                 request(Body::from("{invalid"))
             )
-            .await,
+            .await
+            .0,
             StatusCode::BAD_REQUEST
         );
         assert!(receiver.try_recv().is_err());
@@ -220,7 +234,8 @@ mod tests {
                 State(state.clone()),
                 request(Body::from(valid))
             )
-            .await,
+            .await
+            .0,
             StatusCode::NO_CONTENT
         );
         assert!(matches!(
@@ -234,7 +249,8 @@ mod tests {
                 State(state),
                 request(Body::from(valid))
             )
-            .await,
+            .await
+            .0,
             StatusCode::SERVICE_UNAVAILABLE
         );
     }

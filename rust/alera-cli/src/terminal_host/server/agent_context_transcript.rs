@@ -18,6 +18,7 @@ use crate::agent_session_history_scan::{
 use crate::agent_status::AgentHookEvent;
 
 use super::agent_history_transcript::Message;
+use super::agent_waiting_prompts::PromptQueue;
 
 type Read<T> = fn(&Path, &str, &str) -> std::io::Result<Option<T>>;
 
@@ -140,11 +141,18 @@ pub(super) async fn first_message(store: &RuntimeStore, event: &AgentHookEvent) 
 /// What was typed to Claude Code while it worked and waits for its next turn.
 /// Other Agents do not write that down.
 pub(super) async fn waiting_prompts(store: &RuntimeStore, event: &AgentHookEvent) -> Vec<String> {
+    prompt_queue(store, event).await.unwrap_or_default().waiting
+}
+
+/// None when it cannot be known.
+pub(super) async fn prompt_queue(
+    store: &RuntimeStore,
+    event: &AgentHookEvent,
+) -> Option<PromptQueue> {
     if event.agent_type != "claude" {
-        return Vec::new();
+        return None;
     }
-    let waiting = message_of(super::agent_waiting_prompts::read, store, event).await;
-    waiting.unwrap_or_default()
+    message_of(super::agent_waiting_prompts::read, store, event).await
 }
 
 async fn message_of<T: Send + 'static>(

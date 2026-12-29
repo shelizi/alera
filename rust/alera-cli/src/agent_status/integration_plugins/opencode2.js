@@ -6,6 +6,17 @@ let lastStatus = "idle";
 let lastSessionId = null;
 let readTitleSession = null;
 const titleSessionContextById = new Map();
+let nameSession = null;
+
+// The answer holds a name only when the work has a new one. OpenCode shows it
+// in place of the title it would make up.
+async function takeName(response, sessionId) {
+  try {
+    if (response.status !== 200 || !sessionId || !nameSession) return;
+    const title = (await response.json())?.sessionTitle;
+    if (typeof title === "string" && title) await nameSession(sessionId, title);
+  } catch {}
+}
 
 async function titleSessionContext(payload) {
   const id = payload?.sessionId ?? payload?.sessionID;
@@ -83,7 +94,7 @@ async function post(eventName, payload = {}) {
             ? AbortSignal.timeout(1000)
             : undefined,
       });
-      if (response.ok) return;
+      if (response.ok) return takeName(response, payload?.sessionId);
     } catch {}
     if (attempt + 1 < attempts) {
       await new Promise((resolve) => setTimeout(resolve, 50 * (attempt + 1)));
@@ -174,6 +185,8 @@ function setup(ctx) {
   if (process.argv.includes("--service")) return;
   readTitleSession = ctx?.session?.get
     ? (sessionID) => ctx.session.get({ sessionID }) : null;
+  nameSession = ctx?.session?.rename
+    ? (sessionID, title) => ctx.session.rename({ sessionID, title }) : null;
   titleSessionContextById.clear();
   lastStatus = "idle";
   lastSessionId = null;

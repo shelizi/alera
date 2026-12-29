@@ -212,6 +212,18 @@ fn management_rooms_read_what_a_work_changed() {
 }
 
 #[test]
+fn management_rooms_keep_the_name_a_work_had() {
+    let report = |more: Value| {
+        let mut message = json!({"sequence":1,"id":"1","author":"worker","text":"Done",
+            "event":"reported","assignmentId":"a"});
+        message["workTitle"] = more;
+        RoomMessage::read(&message).unwrap().work_title
+    };
+    assert_eq!(report(json!("Fix CI")).as_deref(), Some("Fix CI"));
+    assert_eq!(report(Value::Null), None);
+}
+
+#[test]
 fn management_rooms_know_what_a_bot_tells_an_agent() {
     let told = |more: Value| {
         let mut message = json!({"sequence":1,"id":"1","author":"bot","text":"Go on",

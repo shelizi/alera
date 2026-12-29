@@ -150,6 +150,7 @@ class MobileRuntimeClient._(
         MobileTerminalClient,
         MobileWorkspaceClient,
         MobileAgentTitleClient,
+        MobileAutomaticTabTitleClient,
         MobileCodexWorkspaceClient {
   this {
     _subscription = _channel.stream.listen(

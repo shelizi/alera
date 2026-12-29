@@ -117,6 +117,9 @@ impl ServerActor {
                 self.read_room_message_for_bot(generation, &message_id)
                     .await
             }
+            WorkRequest::RenameWork { assignment_id, title } => {
+                self.rename_work(generation, &assignment_id, &title).await
+            }
             WorkRequest::ListBots => self.list_bots(generation).await,
             WorkRequest::AssignBot(work) => self.assign_bot(generation, work).await,
             WorkRequest::Changes { .. }

@@ -12,7 +12,7 @@ use crate::terminal_host::host_error::{HostError, HostResult};
 use crate::terminal_host::orchestration::agent_presence::AgentPresenceState;
 use alera_core::agent_descriptor::agent_descriptor;
 use alera_core::runtime::{
-    BotAssignment, BotAssignmentState, FollowedActivity, FollowedTerminal, NewBotAssignment, RoomDelivery, RoomTargetKind, Workspace,
+    BotAssignment, BotAssignmentState, FollowedActivity, FollowedTerminal, NewBotAssignment, RoomDelivery, RoomTargetKind, TitledWork, Workspace,
     FOLLOWED_AGENT,
 };
 use chrono::{DateTime, Utc};
@@ -231,6 +231,10 @@ impl ServerActor {
             .map_err(stored)?
             .and_then(|tab| AgentTitleState::read(&tab))
             .filter(|state| state.agent.as_deref() == Some(agent.as_str()));
+        // What does not follow the program says what the Agent works on.
+        let fixed = self.runtime_store.fixed_tab_titles(&[tab_id]).await;
+        let mut fixed = fixed.map_err(stored)?;
+        let title = title.or_else(|| fixed.remove(tab_id).map(|(title, _)| title));
         let activity = match presence {
             None => FollowedActivity::Silent,
             Some(seen) if seen.state == AgentPresenceState::Done => {
@@ -302,6 +306,7 @@ impl ServerActor {
         &mut self,
         generation: &str,
         id: &str,
+        title: Option<&str>,
         text: &str,
     ) -> HostResult<Value> {
         let store = self.runtime_store.clone();
@@ -348,6 +353,20 @@ impl ServerActor {
             .await
             .map_err(stored)?;
         self.notice_room(message.project_id.as_deref());
+        if let Some(title) = title {
+            match (&item.tab_id, &item.session_id) {
+                (Some(tab), Some(session)) if !item.is_of_a_bot() => {
+                    self.await_title((tab, session), Some(&message.id), text, title).await;
+                }
+                _ => {
+                    let work = TitledWork::OfBot(&item.id);
+                    let waits = store
+                        .await_work_title(work, Some(&message.id), text, title, Utc::now())
+                        .await;
+                    waits.map_err(stored)?;
+                }
+            }
+        }
         // Later messages keep their place behind earlier ones.
         let first = store
             .open_room_messages()

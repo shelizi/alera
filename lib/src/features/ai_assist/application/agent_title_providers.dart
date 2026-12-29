@@ -17,6 +17,18 @@ Future<bool> agentTitleAvailable(Ref ref) async {
     settingsControllerProvider.select((s) => s.aiAssist.enabled),
   );
   if (!enabled) return false;
+  return _asHostSays(ref, (service) => service.isAvailable());
+}
+
+/// Whether the user can give up a name they gave to a tab.
+@riverpod
+Future<bool> automaticTabTitleAvailable(Ref ref) =>
+    _asHostSays(ref, (service) => service.canUseAutomaticTitle());
+
+Future<bool> _asHostSays(
+  Ref ref,
+  Future<bool> Function(AgentTitleService service) ask,
+) async {
   final service = ref.watch(agentTitleServiceProvider);
   final subscription = service.client.runtimeEvents.listen((event) {
     if (event.name == 'runtimeSettingsChanged' ||
@@ -26,7 +38,7 @@ Future<bool> agentTitleAvailable(Ref ref) async {
   });
   ref.onDispose(subscription.cancel);
   try {
-    return await service.isAvailable();
+    return await ask(service);
   } on Object {
     return false;
   }

@@ -9,9 +9,16 @@ Object.assign(process.env, {
   ALERA_TERMINAL_SESSION_ID: 'fixture', ALERA_WORKSPACE_ID: 'fixture', ALERA_TAB_ID: 'fixture',
 });
 let emitted = [];
+let given = false;
+let names = [];
 globalThis.fetch = async (_url, options) => {
-  emitted.push(JSON.parse(options.body).payload);
-  return { ok: true };
+  const payload = JSON.parse(options.body).payload;
+  emitted.push(payload);
+  // The Host names the conversation in its answer, and only when it is new.
+  const named = payload.sessionId === 'one' && !payload.agentTitleIgnore && !given;
+  if (!named) return { ok: true, status: 204, json: async () => { throw new Error('No body'); } };
+  given = true;
+  return { ok: true, status: 200, json: async () => ({ sessionTitle: 'Fix the login' }) };
 };
 
 for (const kind of ['opencode', 'opencode2', 'pi']) {
@@ -23,9 +30,14 @@ for (const kind of ['opencode', 'opencode2', 'pi']) {
     if (implementation === 'dart') source = source.match(/r'''([\s\S]*?)'''/)[1];
     const module = await import('data:text/javascript;base64,' + Buffer.from(source).toString('base64'));
     emitted = [];
+    given = false;
+    names = [];
     if (kind === 'pi') {
       const callbacks = {};
-      module.default({ on: (name, callback) => { callbacks[name] = callback; } });
+      module.default({
+        on: (name, callback) => { callbacks[name] = callback; },
+        setSessionName: name => { names.push(name); },
+      });
       const context = { sessionManager: { getSessionId: () => 'one' } };
       await callbacks.session_start({}, context);
       await callbacks.before_agent_start({ prompt: 'Fix login' }, context);
@@ -33,6 +45,7 @@ for (const kind of ['opencode', 'opencode2', 'pi']) {
       assert.equal(emitted.length, 3);
       assert(emitted.every(e => e.sessionId === 'one'));
       assert(emitted.some(e => e.prompt === 'Fix login'));
+      assert.deepEqual(names, ['Fix the login']);
     } else {
       const lookups = new Map();
       const get = async id => {
@@ -46,7 +59,10 @@ for (const kind of ['opencode', 'opencode2', 'pi']) {
       const sessions = ['one', 'child', 'unknown', 'failure', 'slow', 'retry', 'retry', 'one', 'two'];
       if (kind === 'opencode') {
         const plugin = await module.AleraOpenCodeStatusPlugin({
-          client: { session: { get: async ({ path }) => ({ data: await get(path.id) }) } },
+          client: { session: {
+            get: async ({ path }) => ({ data: await get(path.id) }),
+            update: async ({ path, body }) => { names.push([path.id, body.title]); },
+          } },
         });
         for (const id of sessions) {
           await plugin.event({ event: { type: 'message.updated', properties: { info: { id: 'message', role: 'user' } } } });
@@ -58,7 +74,10 @@ for (const kind of ['opencode', 'opencode2', 'pi']) {
         let complete;
         const finished = new Promise(resolve => { complete = resolve; });
         const cleanup = await module.default.setup({
-          session: { get: ({ sessionID }) => get(sessionID) },
+          session: {
+            get: ({ sessionID }) => get(sessionID),
+            rename: async ({ sessionID, title }) => { names.push([sessionID, title]); },
+          },
           event: { subscribe: async function* () {
             for (const id of sessions) yield { type: 'session.input.admitted', sessionId: id, data: { input: { data: { text: 'Fix login' } } } };
             yield { type: 'permission.asked', data: { sessionID: 'child' } };
@@ -79,6 +98,7 @@ for (const kind of ['opencode', 'opencode2', 'pi']) {
       assert(emitted.some(e => e.sessionId === 'retry' && !e.agentTitleIgnore));
       assert.equal(lookups.get('one'), 1);
       assert.equal(lookups.get('child'), 1);
+      assert.deepEqual(names, [['one', 'Fix the login']]);
     }
     console.log(`${kind} ${implementation}: identity, prompt, and hierarchy guards passed`);
   }

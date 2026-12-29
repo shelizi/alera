@@ -224,6 +224,7 @@ class ManagementRoomMessage {
     this.replyTo,
     this.event,
     this.assignmentId,
+    this.workTitle,
     this.target,
     this.targets = const [],
     this.delivery,
@@ -272,6 +273,7 @@ class ManagementRoomMessage {
                 orElse: () => ManagementAssignmentState.unknown,
               ),
         assignmentId: json['assignmentId'] as String?,
+        workTitle: json['workTitle'] as String?,
         target: target is Map ? _target(target) : null,
         targets: [
           for (final each in managementItems(json['targets']))
@@ -424,6 +426,9 @@ class ManagementRoomMessage {
   /// Whether the user asked its reader to ignore it.
   final ManagementRoomTakeBack? takenBack;
   final DateTime? createdAt;
+
+  /// What its work was called then, when it has another name by now.
+  final String? workTitle;
 
   /// How the message it answers begins, which may not be loaded.
   final ({String author, String text})? quote;

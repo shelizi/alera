@@ -33,6 +33,24 @@ void main() {
     },
   );
 
+  test('a name of the user is given up only on a newer Host', () async {
+    final client = _Client();
+    expect(client.supportsAutomaticTabTitle, isFalse);
+    client.runtimeCapabilities.add(automaticTabTitleCapability);
+    expect(client.supportsAutomaticTabTitle, isTrue);
+    const tab = WorkspaceTabSummary(
+      id: 'tab',
+      workspaceId: 'workspace',
+      kind: 'terminal',
+      title: 'Mine',
+      payload: {'manualTitle': true, 'agentTitleSource': 'manual'},
+    );
+    expect(tab.isNamedByUser, isTrue);
+    await client.useAutomaticTabTitle(tab);
+    expect(client.type, 'tab.useAutomaticTitle');
+    expect(client.payload, {'id': 'tab'});
+  });
+
   test('generated titles override OSC generic labels', () {
     final tab = WorkspaceTabSummary(
       id: 'tab',

@@ -482,6 +482,7 @@ fn mobile_allowlist_includes_workspace_mutations() {
     assert!(mobile_request_allowed("workspaceRelation.unlink"));
     assert!(mobile_request_allowed("tab.remove"));
     assert!(mobile_request_allowed("tab.rename"));
+    assert!(mobile_request_allowed("tab.useAutomaticTitle"));
     assert!(mobile_request_allowed("mobile.runtimeSettings.get"));
     assert!(mobile_request_allowed("mobile.runtimeSettings.update"));
     assert!(mobile_request_allowed("agentQuota.snapshot"));

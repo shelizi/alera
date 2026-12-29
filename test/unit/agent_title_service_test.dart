@@ -78,6 +78,36 @@ void main() {
     );
   });
 
+  test('only a name of the user can be given up', () async {
+    WorkspaceTabRecord tab(Map<String, Object?> payload) => WorkspaceTabRecord(
+      id: 'tab',
+      workspaceId: 'workspace',
+      kind: .terminal,
+      title: 'Title',
+      createdAt: DateTime(2026),
+      updatedAt: DateTime(2026),
+      payload: payload,
+    );
+    final named = tab(const {'manualTitle': true});
+    expect(isTabNamedByUser(named), isTrue);
+    expect(isTabNamedByUser(tab(const {})), isFalse);
+    for (final source in ['generated', 'assigned']) {
+      final payload = {'manualTitle': true, 'agentTitleSource': source};
+      expect(isTabNamedByUser(tab(payload)), isFalse, reason: source);
+      expect(agentTitleActionLabel(payload), 'Regenerate Title');
+    }
+    final client = _Client();
+    final service = AgentTitleService(client);
+    expect(await service.canUseAutomaticTitle(), isFalse);
+    client.response = {
+      'runtimeCapabilities': [automaticTabTitleCapability],
+    };
+    expect(await service.canUseAutomaticTitle(), isTrue);
+    await service.useAutomaticTitle(named);
+    expect(client.type, 'tab.useAutomaticTitle');
+    expect(client.payload, {'id': 'tab'});
+  });
+
   test('old hosts do not advertise generation actions', () async {
     final client = _Client();
     final service = AgentTitleService(client);

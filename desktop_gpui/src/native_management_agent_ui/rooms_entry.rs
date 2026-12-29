@@ -194,7 +194,8 @@ impl NativeManagementPanel {
             });
         }
         if let (Some(worker), Some(_)) = (worker, message.event) {
-            let title = [&worker.title, &worker.workspace_name]
+            let title = message.work_title.as_ref().unwrap_or(&worker.title);
+            let title = [title, &worker.workspace_name]
                 .into_iter()
                 .filter(|part| !part.is_empty())
                 .map(String::as_str)

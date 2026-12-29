@@ -88,4 +88,44 @@ final class AgentTitleAvailableProvider
 }
 
 String _$agentTitleAvailableHash() =>
-    r'c9c68728de50d7b2b91ccbc5a8db83cab04dfafd';
+    r'a3293e0539c0a185eb468e2ee9207a6c528d5f9c';
+
+/// Whether the user can give up a name they gave to a tab.
+
+@ProviderFor(automaticTabTitleAvailable)
+final automaticTabTitleAvailableProvider =
+    AutomaticTabTitleAvailableProvider._();
+
+/// Whether the user can give up a name they gave to a tab.
+
+final class AutomaticTabTitleAvailableProvider
+    extends $FunctionalProvider<AsyncValue<bool>, bool, FutureOr<bool>>
+    with $FutureModifier<bool>, $FutureProvider<bool> {
+  /// Whether the user can give up a name they gave to a tab.
+  AutomaticTabTitleAvailableProvider._()
+    : super(
+        from: null,
+        argument: null,
+        retry: null,
+        name: r'automaticTabTitleAvailableProvider',
+        isAutoDispose: true,
+        dependencies: null,
+        $allTransitiveDependencies: null,
+      );
+
+  @override
+  String debugGetCreateSourceHash() => _$automaticTabTitleAvailableHash();
+
+  @$internal
+  @override
+  $FutureProviderElement<bool> $createElement($ProviderPointer pointer) =>
+      $FutureProviderElement(pointer);
+
+  @override
+  FutureOr<bool> create(Ref ref) {
+    return automaticTabTitleAvailable(ref);
+  }
+}
+
+String _$automaticTabTitleAvailableHash() =>
+    r'665d9b9467b2b7cefc04448115ffe7cfcac5b5d0';

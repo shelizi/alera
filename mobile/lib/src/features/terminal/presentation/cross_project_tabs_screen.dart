@@ -535,6 +535,10 @@ class _CrossProjectTabsScreenState extends ConsumerState<CrossProjectTabsScreen>
     final canGenerateTitle =
         titleClient is MobileAgentTitleClient &&
         (titleClient as MobileAgentTitleClient).supportsAgentTitles;
+    final canUseAutomaticTitle =
+        titleClient is MobileAutomaticTabTitleClient &&
+        (titleClient as MobileAutomaticTabTitleClient)
+            .supportsAutomaticTabTitle;
     final canPin =
         titleClient is MobileObservedTabPinClient &&
         (titleClient as MobileObservedTabPinClient).supportsTabPin;
@@ -642,6 +646,7 @@ class _CrossProjectTabsScreenState extends ConsumerState<CrossProjectTabsScreen>
                               entry,
                               canRename: canRename,
                               canGenerateTitle: canGenerateTitle,
+                              canUseAutomaticTitle: canUseAutomaticTitle,
                               canPin: canPin,
                             ),
                           ),
@@ -827,6 +832,7 @@ class _CrossProjectTabsScreenState extends ConsumerState<CrossProjectTabsScreen>
                           entry,
                           canRename: canRename,
                           canGenerateTitle: canGenerateTitle,
+                          canUseAutomaticTitle: canUseAutomaticTitle,
                           canPin: canPin,
                         ),
                       );

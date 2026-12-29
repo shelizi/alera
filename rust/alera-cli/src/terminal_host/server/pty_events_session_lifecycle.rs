@@ -166,6 +166,7 @@ impl ServerActor {
         session_id: &str,
         reason: &str,
     ) {
+        self.session_names.forget(session_id);
         self.lose_bot_worker(session_id, reason).await;
         self.cleanup_orchestration_for_ended_agent(session_id, reason)
             .await;

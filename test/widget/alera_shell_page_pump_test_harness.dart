@@ -22,6 +22,7 @@ Future<_ShellPumpHarness> _pumpShell(
   Map<String, AgentStatusEntry> agentStatuses =
       const <String, AgentStatusEntry>{},
   bool agentTitlesAvailable = false,
+  bool automaticTitlesAvailable = false,
   bool terminalTransferAvailable = false,
   List<AgentType> installedAgents = const <AgentType>[],
   ExternalTerminalLauncher? externalTerminalLauncher,
@@ -96,6 +97,9 @@ Future<_ShellPumpHarness> _pumpShell(
         settingsControllerProvider.overrideWith(() => settingsController),
         agentTitleAvailableProvider.overrideWith(
           (ref) async => agentTitlesAvailable,
+        ),
+        automaticTabTitleAvailableProvider.overrideWith(
+          (ref) async => automaticTitlesAvailable,
         ),
         installedAgentClisProvider.overrideWith((ref) async => installedAgents),
         if (externalTerminalLauncher != null)
