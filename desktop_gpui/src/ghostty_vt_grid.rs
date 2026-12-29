@@ -114,6 +114,33 @@ impl GhosttyVt {
         Ok(Some(text))
     }
 
+    /// Text of some cells of one row. A wide character counts from either half.
+    pub(crate) fn visible_cells_text(
+        &self,
+        line: i32,
+        columns: std::ops::Range<u16>,
+    ) -> Result<Option<String>, GhosttyError> {
+        let history = self.scrollback()?.available;
+        let absolute =
+            i64::try_from(history).map_err(|_| GhosttyError::InvalidOutput)? + i64::from(line);
+        if absolute < 0 || line >= i32::from(self.rows) || columns.end > self.cols {
+            return Ok(None);
+        }
+        let y = u32::try_from(absolute).map_err(|_| GhosttyError::InvalidOutput)?;
+        let mut start = columns.start;
+        if start > 0 && start < self.cols && self.read_visible_cell(start, y)?.width == 2 {
+            start -= 1;
+        }
+        let mut text = String::new();
+        for x in start..columns.end {
+            let cell = self.read_visible_cell(x, y)?;
+            if cell.width != 2 {
+                text.push_str(&cell.text);
+            }
+        }
+        Ok(Some(text))
+    }
+
     pub(crate) fn visible_line_wraps(&self, line: i32) -> Result<bool, GhosttyError> {
         let absolute = i64::try_from(self.scrollback()?.available)
             .map_err(|_| GhosttyError::InvalidOutput)?

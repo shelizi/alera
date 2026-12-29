@@ -7,6 +7,8 @@ use crate::terminal_output_budget::TerminalParseBudget;
 use crate::vt_screen::{VtScreen, DEFAULT_SCROLLBACK_LINES};
 #[path = "terminal_viewport.rs"]
 mod terminal_viewport;
+#[path = "terminal_text_anchor.rs"]
+mod terminal_text_anchor;
 #[path = "terminal_selection.rs"]
 mod terminal_selection;
 pub use terminal_selection::TerminalLineSelection;
@@ -4679,64 +4681,6 @@ mod tests {
     }
 
     #[test]
-    fn vt_line_selection_copies_only_snapshot_rows_for_exact_host_and_cursor() {
-        let target = TerminalTabContextTarget {
-            handle: "pty-test".into(),
-            workspace_id: "ws-1".into(),
-            tab_id: "tab-1".into(),
-            generation: 9,
-            workspace_generation: 4,
-        };
-        let rows = vec!["first ".into(), "中文字  ".into(), "last".into()];
-        let mut selection =
-            TerminalLineSelection::begin(target.clone(), Some(41), rows, 1).unwrap();
-        assert!(selection.is_current(&target, Some(41)));
-        assert_eq!(selection.selected_text(), "中文字");
-        assert!(selection.extend(0));
-        assert_eq!(selection.selected_text(), "first\n中文字");
-        assert!(selection.includes_row(0));
-        assert!(selection.includes_row(1));
-        assert!(!selection.includes_row(2));
-        selection.finish();
-        assert!(!selection.extend(2));
-        assert!(
-            !selection.is_current(&target, Some(42)),
-            "New Host output invalidates old screen selection"
-        );
-        let recycled = TerminalTabContextTarget {
-            tab_id: "tab-2".into(),
-            ..target.clone()
-        };
-        assert!(
-            !selection.is_current(&recycled, Some(41)),
-            "Never copy a recycled Host handle"
-        );
-        assert!(TerminalLineSelection::begin(target.clone(), None, vec!["ok".into()], 3).is_none());
-        assert!(TerminalLineSelection::begin(target, None, vec!["long".repeat(1030)], 0).is_none());
-    }
-
-    #[test]
-    fn vt_selection_supports_full_200_row_native_pane_without_crossing_snapshot_bounds() {
-        let target = TerminalTabContextTarget {
-            handle: "pty-large".into(),
-            workspace_id: "ws".into(),
-            tab_id: "tab".into(),
-            generation: 1,
-            workspace_generation: 2,
-        };
-        let rows = (0..200).map(|i| format!("row{i}")).collect::<Vec<_>>();
-        let mut selection =
-            TerminalLineSelection::begin(target.clone(), Some(8), rows.clone(), 149)
-                .expect("full-height Terminal pane row selection");
-        assert!(selection.extend(151));
-        assert_eq!(selection.selected_text(), "row149\nrow150\nrow151");
-        assert!(selection.is_current(&target, Some(8)));
-        assert!(
-            TerminalLineSelection::begin(target, Some(8), vec!["x".into(); 201], 150).is_none()
-        );
-    }
-
-    #[test]
     fn bounded_resize_verb_never_starts_host_and_rejects_unsafe_geometry() {
         use crate::runtime_bridge::terminal_cli_arguments;
         let args = resize_terminal_verb("term-1", 120, 36).unwrap();
@@ -4814,29 +4758,29 @@ mod tests {
             workspace_generation: 1,
         };
         let mut selection =
-            TerminalLineSelection::begin_pointer(target.clone(), Some(10), &screen, 0, 1, false)
+            TerminalLineSelection::begin_pointer(target.clone(), &screen, 0, 1, false)
                 .unwrap();
         // Plain click without moving does not create a copyable selection.
         assert!(!selection.has_explicit_selection());
         assert!(selection.word_columns(0).is_none());
-        assert!(selection.copyable_text(&target, Some(10), &screen).is_none());
+        assert!(selection.copyable_text(&target, &screen).is_none());
 
         // Dragging across CJK wide cell to next row selects exact characters.
-        assert!(selection.extend_pointer(&target, Some(10), &screen, 1, 2));
+        assert!(selection.extend_pointer(&target, &screen, 1, 2));
         assert!(selection.has_explicit_selection());
         assert_eq!(selection.word_columns(0), Some(1..40));
         assert_eq!(selection.word_columns(1), Some(0..3));
         assert_eq!(
-            selection.copyable_text(&target, Some(10), &screen).as_deref(),
+            selection.copyable_text(&target, &screen).as_deref(),
             Some("中Bcd\n123")
         );
         selection.finish();
 
         // Subsequent PTY output on the SAME tab must not lose the user's finished selection.
         screen.feed("spinner tick\r\n");
-        assert!(!selection.is_current_on_screen(&target, Some(22), &screen));
+        assert!(selection.is_current_on_screen(&target, &screen));
         assert_eq!(
-            selection.copyable_text(&target, Some(22), &screen).as_deref(),
+            selection.copyable_text(&target, &screen).as_deref(),
             Some("中Bcd\n123")
         );
 
@@ -4845,13 +4789,13 @@ mod tests {
             tab_id: "tab-2".into(),
             ..target.clone()
         };
-        assert!(selection.copyable_text(&other, Some(22), &screen).is_none());
+        assert!(selection.copyable_text(&other, &screen).is_none());
 
         // Triple-click line selection immediately exposes explicit selection.
-        let line = TerminalLineSelection::begin_line(target.clone(), Some(22), &screen, 0).unwrap();
+        let line = TerminalLineSelection::begin_line(target.clone(), &screen, 0).unwrap();
         assert!(line.has_explicit_selection());
         assert_eq!(
-            line.copyable_text(&target, Some(22), &screen).as_deref(),
+            line.copyable_text(&target, &screen).as_deref(),
             Some("A中Bcd")
         );
     }
@@ -5477,20 +5421,19 @@ mod tests {
         let input="A中Bcd\r\n12345\r\n";
         assert!(dock.apply_stream_snapshot("pty-1","workspace-1","tab-pty-1",20,5,40,input.as_bytes()));
         let screen=&mut dock.tabs[0].screen;
-        let mut selection=TerminalLineSelection::begin_pointer(target.clone(),Some(20),screen,0,1,false).unwrap();
-        assert!(selection.is_native_pointer());
-        assert!(selection.extend_pointer(&target,Some(20),screen,1,2));
+        let mut selection=TerminalLineSelection::begin_pointer(target.clone(), screen,0,1,false).unwrap();
+        assert!(selection.extend_pointer(&target, screen,1,2));
         assert_eq!(selection.word_columns(0),Some(1..40));
         assert_eq!(selection.word_columns(1),Some(0..3));
-        assert_eq!(selection.selected_text_on_screen(&target,Some(20),screen).as_deref(),Some("中Bcd\n123"));
-        let mut rect=TerminalLineSelection::begin_pointer(target.clone(),Some(20),screen,0,3,true).unwrap();
-        assert!(rect.extend_pointer(&target,Some(20),screen,1,4));
-        assert_eq!(rect.selected_text_on_screen(&target,Some(20),screen).as_deref(),Some("Bc\n45"));
+        assert_eq!(selection.selected_text_on_screen(&target, screen).as_deref(),Some("中Bcd\n123"));
+        let mut rect=TerminalLineSelection::begin_pointer(target.clone(), screen,0,3,true).unwrap();
+        assert!(rect.extend_pointer(&target, screen,1,4));
+        assert_eq!(rect.selected_text_on_screen(&target, screen).as_deref(),Some("Bc\n45"));
         let sample=TerminalPointerSample{row:1,column:2,x_fraction:0.2,y_fraction:0.4,cell_width:16,cell_height:32};
         assert_eq!(terminal_pointer_route(screen,sample,TerminalPointerAction::Press,false,false,false,true),TerminalPointerRoute::Local);
         screen.feed_ghostty_raw(b"\x1b[?1002h\x1b[?1006h");
         screen.feed("\x1b[?1002h\x1b[?1006h");
-        assert!(selection.selected_text_on_screen(&target,Some(20),screen).is_none());
+        assert!(selection.selected_text_on_screen(&target, screen).is_some());
         assert_eq!(terminal_pointer_route(screen,sample,TerminalPointerAction::Press,false,false,false,true),TerminalPointerRoute::Report("\x1b[<0;3;2M".into()));
         assert_eq!(terminal_pointer_route(screen,sample,TerminalPointerAction::Release,false,false,false,false),TerminalPointerRoute::Report("\x1b[<0;3;2m".into()));
         assert_eq!(terminal_pointer_route(screen,sample,TerminalPointerAction::Press,true,false,false,true),TerminalPointerRoute::Local);
@@ -5498,7 +5441,7 @@ mod tests {
 
     #[cfg(feature = "ghostty-vt-experiment")]
     #[test]
-    fn ghostty_drag_edge_ticks_preserve_anchor_and_stop_on_stale_output(){
+    fn ghostty_drag_edge_ticks_preserve_anchor_and_go_on_after_output(){
         let mut dock=TerminalDock::for_workspace(4);
         dock.set_ghostty_visible_experiment(true);
         dock.update_sessions(vec![session("pty-1")]);
@@ -5508,36 +5451,36 @@ mod tests {
         assert!(dock.apply_stream_snapshot("pty-1","workspace-1","tab-pty-1",text.len() as u64,5,40,text.as_bytes()));
         let cursor=Some(text.len() as u64);
         let screen=&mut dock.tabs[0].screen;
-        let mut range=TerminalLineSelection::begin_pointer(target.clone(),cursor,screen,1,0,false).unwrap();
+        let mut range=TerminalLineSelection::begin_pointer(target.clone(), screen,1,0,false).unwrap();
         let top=TerminalPointerSample{row:0,column:0,x_fraction:0.2,y_fraction:0.1,cell_width:16,cell_height:32};
         let interior=TerminalPointerSample{row:2,..top};
         let bottom=TerminalPointerSample{row:4,y_fraction:0.9,..top};
-        assert!(!range.tick_drag_edge(&target,cursor,screen));
-        assert!(range.update_drag_edge(&target,cursor,screen,top));
-        assert!(range.tick_drag_edge(&target,cursor,screen));
-        assert!(range.tick_drag_edge(&target,cursor,screen));
+        assert!(!range.tick_drag_edge(&target, screen));
+        assert!(range.update_drag_edge(&target, screen,top));
+        assert!(range.tick_drag_edge(&target, screen));
+        assert!(range.tick_drag_edge(&target, screen));
         assert_eq!(screen.scrollback_offset(),4);
-        let copied=range.selected_text_on_screen(&target,cursor,screen).unwrap();
+        let copied=range.selected_text_on_screen(&target, screen).unwrap();
         assert!(copied.starts_with("row-22"));
         assert!(copied.contains("row-26"));
-        assert!(!range.update_drag_edge(&target,cursor,screen,interior));
-        assert!(!range.tick_drag_edge(&target,cursor,screen));
-        assert!(range.update_drag_edge(&target,cursor,screen,bottom));
-        assert!(range.tick_drag_edge(&target,cursor,screen));
+        assert!(!range.update_drag_edge(&target, screen,interior));
+        assert!(!range.tick_drag_edge(&target, screen));
+        assert!(range.update_drag_edge(&target, screen,bottom));
+        assert!(range.tick_drag_edge(&target, screen));
         assert_eq!(screen.scrollback_offset(),2);
-        assert!(range.tick_drag_edge(&target,cursor,screen));
+        assert!(range.tick_drag_edge(&target, screen));
         assert_eq!(screen.scrollback_offset(),0);
-        assert!(!range.tick_drag_edge(&target,cursor,screen));
-        assert!(range.update_drag_edge(&target,cursor,screen,top));
+        assert!(!range.tick_drag_edge(&target, screen));
+        assert!(range.update_drag_edge(&target, screen,top));
         screen.feed_ghostty_raw(b"new output");
         let offset=screen.scrollback_offset();
-        assert!(!range.tick_drag_edge(&target,cursor,screen));
-        assert_eq!(screen.scrollback_offset(),offset);
-        assert!(range.selected_text_on_screen(&target,cursor,screen).is_none());
-        let mut next=TerminalLineSelection::begin_pointer(target.clone(),cursor,screen,1,0,false).unwrap();
-        assert!(next.update_drag_edge(&target,cursor,screen,top));
+        assert!(range.tick_drag_edge(&target, screen));
+        assert_eq!(screen.scrollback_offset(),offset+2);
+        screen.scroll_to_live();
+        let mut next=TerminalLineSelection::begin_pointer(target.clone(), screen,1,0,false).unwrap();
+        assert!(next.update_drag_edge(&target, screen,top));
         next.finish();
-        assert!(!next.tick_drag_edge(&target,cursor,screen));
+        assert!(!next.tick_drag_edge(&target, screen));
     }
 
     #[cfg(feature = "ghostty-vt-experiment")]
@@ -5552,10 +5495,10 @@ mod tests {
         assert!(dock.apply_stream_snapshot("pty-1","workspace-1","tab-pty-1",text.len() as u64,5,40,text.as_bytes()));
         let cursor=Some(text.len() as u64);
         let screen=&mut dock.tabs[0].screen;
-        let mut range=TerminalLineSelection::begin_pointer(target.clone(),cursor,screen,0,0,false).unwrap();
-        assert_eq!(screen.scroll_ghostty_history_lines(4),Some(true));
-        assert!(range.extend_pointer(&target,cursor,screen,0,0));
-        let copied=range.selected_text_on_screen(&target,cursor,screen).unwrap();
+        let mut range=TerminalLineSelection::begin_pointer(target.clone(), screen,0,0,false).unwrap();
+        assert!(screen.scroll_history_lines(4));
+        assert!(range.extend_pointer(&target, screen,0,0));
+        let copied=range.selected_text_on_screen(&target, screen).unwrap();
         assert!(copied.starts_with("row-12"));
         assert!(copied.contains("row-15"));
         assert!(!copied.contains("row-11"));
@@ -5713,14 +5656,14 @@ mod tests {
         assert!(screen.contents().contains("OLD Äbc"));
         assert!(screen.visible_search_row(found.revision,&found.hits[0]).is_some());
         assert!(screen.scroll_to_live());
-        let selection = TerminalLineSelection::begin_on_screen(target.clone(), Some(replay.len() as u64), screen, row).unwrap();
-        assert!(selection.is_current_on_screen(&target, Some(replay.len() as u64), screen));
+        let selection = TerminalLineSelection::begin_on_screen(target.clone(), screen, row).unwrap();
+        assert!(selection.is_current_on_screen(&target, screen));
         let revision = screen.search_revision();
         dock.set_ghostty_visible_experiment(false);
         let screen = &dock.active().unwrap().screen;
         assert!(!screen.uses_ghostty());
         assert_ne!(screen.search_revision(),revision);
-        assert!(!selection.is_current_on_screen(&target, Some(replay.len() as u64), screen));
+        assert!(!selection.is_current_on_screen(&target, screen));
         assert!(screen.contents().contains("中word"));
         assert!(screen.visible_search_row(found.revision,&found.hits[0]).is_none());
         assert!(dock.ghostty_stream_frame(&target).unwrap().is_none());

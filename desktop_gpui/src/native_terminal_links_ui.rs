@@ -150,7 +150,7 @@ impl Workbench {
         if self.terminals.view_mode != TerminalViewMode::Screen { return false; }
         let Some((target, tab)) = self.terminals.context_target_at(index).zip(self.terminals.tabs.get(index))
         else { return false };
-        self.terminal_line_selection = TerminalLineSelection::select_all(target, tab.next_cursor, &tab.screen);
+        self.terminal_line_selection = TerminalLineSelection::select_all(target, &tab.screen);
         cx.notify();
         true
     }

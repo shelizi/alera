@@ -110,21 +110,6 @@ impl GhosttyVt {
         self.install_selection(&selection)
     }
 
-    /// Select absolute retained-screen coordinates. Callers must fence the
-    /// coordinates to the exact content revision. No GridRef escapes Rust.
-    pub(crate) fn select_absolute_range(&mut self, start: (u32,u16), end: (u32,u16), rectangle: bool) -> Result<(), GhosttyError> {
-        let total = self.scrollback()?.available + usize::from(self.rows);
-        if start.0 as usize >= total || end.0 as usize >= total || start.1 >= self.cols || end.1 >= self.cols {
-            return Err(GhosttyError::InvalidSelection);
-        }
-        let selection = NativeSelection {
-            start: self.grid_ref(start.1, start.0, 2)?,
-            end: self.grid_ref(end.1, end.0, 2)?,
-            rectangle,
-        };
-        self.install_selection(&selection)
-    }
-
     /// Native double-click word selection. Supply the Classic separator list
     /// for exact Alera policy; None uses Ghostty defaults.
     pub fn select_word(
