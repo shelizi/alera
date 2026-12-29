@@ -1,10 +1,11 @@
 //! Who works on something in the group chat, and what they say meanwhile.
 use super::{
+    rooms_waiting::{spot, MOST_LIST},
     busy_motion::{BusySign, Motion}, center_tabs::BotChatEvent, markdown_view::markdown_blocks, rooms_board::RoomPanel, rooms_kinds::EntryKind, rooms_undo::undo_items, transcript_rows::duration_text,
     transcript_view::column, *,
 };
 use alera_gpui_desktop::{
-    management_bot_work::{Assignment, AssignmentState}, management_cache::Cache, management_rooms::RoomMessage,
+    management_bot_work::{Assignment, AssignmentState}, management_cache::Cache, management_rooms::{RoomMessage, RoomState},
     visual_tokens::AGENT_WORKING,
 };
 use gpui_kit::component::menu::DropdownMenu as _;
@@ -92,8 +93,8 @@ impl NativeManagementPanel {
         one
     }
 
-    /// Everyone who works. Those who need the user come first, then the lead
-    /// and the Bots.
+    /// Everyone who works, the lead and the Bots first. Whoever needs the user
+    /// is in the section above instead.
     pub(super) fn room_busy(&self) -> Vec<RoomBusy> {
         let mut bots = Vec::<(String, String, &str)>::new();
         for message in &self.rooms.page.messages {
@@ -113,12 +114,14 @@ impl NativeManagementPanel {
                 bots.insert(0, (lead.id.clone(), lead.name.clone(), ""));
             }
         }
+        let asks = self.rooms.state.as_ref().map(RoomState::waiting_for_approval);
+        let asks = asks.unwrap_or_default();
+        bots.retain(|(id, ..)| asks.iter().all(|one| one.bot != *id));
         let bots = bots.into_iter().map(|(id, name, title)| RoomBusy {
             name,
             title: title.to_owned(),
             place: self.rooms.page.chat_of("", &id).cloned().map(RoomPlace::Chat),
             cache: lead.filter(|lead| lead.id == id).and_then(|lead| lead.cache.clone()),
-            waits: lead.is_some_and(|lead| lead.id == id && !lead.approval.is_null()),
             bot: Some(id),
             ..Default::default()
         });
@@ -126,13 +129,11 @@ impl NativeManagementPanel {
         let workers = state.flat_map(|state| {
             let busy = |id: &String| state.reachable.contains(id);
             let mut workers = state.workers.iter().collect::<Vec<_>>();
-            workers.retain(|worker| worker.is_busy() && busy(&worker.id));
+            workers.retain(|worker| worker.is_busy() && !worker.waits() && busy(&worker.id));
             workers
         });
         let workers = workers.map(|item| self.busy_worker(item));
-        let mut busy = bots.chain(workers).collect::<Vec<_>>();
-        busy.sort_by_key(|one| !one.waits);
-        busy
+        bots.chain(workers).collect()
     }
 
     /// Who works on this message, or else what became of it.
@@ -214,27 +215,21 @@ impl NativeManagementPanel {
 
     /// What the one line says, in parts with their colors.
     pub(super) fn working_summary(&self, busy: &[RoomBusy]) -> Vec<(String, u32)> {
-        if let [only] = busy {
-            let (label, color) = busy_label(only.waits);
-            let known = [&only.name, &only.title].into_iter();
-            let known = known.filter(|word| !word.is_empty());
-            return known
-                .map(|word| (word.clone(), MUTED))
-                .chain([(self.t(label), color)])
-                .collect();
+        let mut parts = self.waiting_summary(busy.is_empty());
+        match busy {
+            [] => {}
+            [only] => {
+                let known = [&only.name, &only.title].into_iter();
+                let known = known.filter(|word| !word.is_empty());
+                parts.extend(known.map(|word| (word.clone(), MUTED)));
+                parts.push((self.t("Working"), AGENT_WORKING));
+            }
+            several => {
+                let count = several.len().to_string();
+                parts.push((self.tf("{count} Working", &[("count", &count)]), AGENT_WORKING));
+            }
         }
-        let waiting = busy.iter().filter(|one| one.waits).count();
-        let counts = [
-            ("{count} Working", busy.len() - waiting, AGENT_WORKING),
-            ("{count} Waiting for Your Answer", waiting, AGENT_WAITING),
-        ];
-        let counts = counts.into_iter().filter(|(_, count, _)| *count > 0);
-        counts
-            .map(|(label, count, color)| {
-                let count = count.to_string();
-                (self.tf(label, &[("count", &count)]), color)
-            })
-            .collect()
+        parts
     }
 
     pub(super) fn open_room_place(&mut self, place: RoomPlace, cx: &mut Context<Self>) {
@@ -252,7 +247,8 @@ impl NativeManagementPanel {
     /// when nobody works. Only the button of a row leaves the chat.
     pub(super) fn room_working(&self, cx: &mut Context<Self>) -> Option<gpui::Div> {
         let (busy, reports) = (self.room_busy(), self.room_reports());
-        if busy.is_empty() && reports.is_empty() {
+        let waiting = self.waiting_count();
+        if busy.is_empty() && reports.is_empty() && waiting == 0 {
             return None;
         }
         // What waits for the user, who asks the lead, or ends it without one.
@@ -277,26 +273,32 @@ impl NativeManagementPanel {
         ];
         let open = self.rooms.working_open;
         let list = open.then(|| {
+            // Of the waiting ones, a card has to fit.
+            let height = self.list_height(if waiting > 0 { MOST_LIST } else { 200. });
+            let asks = self.waiting_section(cx);
             let rows = busy.iter().enumerate();
-            let rows = rows.map(|(index, one)| self.working_row(index, one, cx));
+            let rows = rows.map(|(index, one)| self.working_row(waiting + index, one, cx));
+            let mixed = !busy.is_empty() && (waiting > 0 || !reports.is_empty());
             div()
                 .id("management-room-working-list")
-                .max_h(px(200.))
+                .max_h(height)
                 .overflow_y_scroll()
-                .children((!busy.is_empty() && !reports.is_empty()).then(|| self.list_heading("Working")))
+                .track_scroll(&self.rooms.waiting_scroll)
+                .children(asks)
+                .children(mixed.then(|| self.list_heading(&self.t("Working"))))
                 .children(rows.collect::<Vec<_>>())
                 .children(finished.iter().filter(|(_, _, some, _)| !some.is_empty()).map(|(label, _, some, _)| {
                     let rows = some.iter().map(|one| self.report_row(one, cx));
-                    div().child(self.list_heading(label)).children(rows.collect::<Vec<_>>())
+                    div().child(self.list_heading(&self.t(label))).children(rows.collect::<Vec<_>>())
                 }).collect::<Vec<_>>())
         });
         let (mut text, mut marks) = (String::new(), Vec::new());
-        let waiting = finished.iter().filter(|(_, _, some, _)| !some.is_empty());
-        let waiting = waiting.map(|(_, words, some, color)| {
+        let ended = finished.iter().filter(|(_, _, some, _)| !some.is_empty());
+        let ended = ended.map(|(_, words, some, color)| {
             let count = some.len().to_string();
             (self.tf(words, &[("count", &count)]), *color)
         });
-        let summary = self.working_summary(&busy).into_iter().chain(waiting);
+        let summary = self.working_summary(&busy).into_iter().chain(ended);
         for (part, color) in summary {
             if !text.is_empty() {
                 text.push_str(" · ");
@@ -312,7 +314,7 @@ impl NativeManagementPanel {
         } else {
             UiIcon::ChevronUp
         };
-        let waits = !checks && busy.iter().all(|one| one.waits);
+        let idle = busy.is_empty() && !checks;
         let line = div()
             .id("management-room-working")
             .flex()
@@ -326,9 +328,9 @@ impl NativeManagementPanel {
             .text_color(rgb(MUTED))
             .cursor_pointer()
             .hover(|style| style.bg(rgb(ELEVATED)))
-            .child(match busy.is_empty() && !checks {
+            .child(match idle && waiting == 0 {
                 true => icon(UiIcon::Checks, 14., tint).flex_shrink_0().into_any_element(),
-                false => self.busy_sign(waits),
+                false => self.busy_sign(waiting > 0),
             })
             .child(
                 div()
@@ -336,7 +338,7 @@ impl NativeManagementPanel {
                     .truncate()
                     .child(gpui::StyledText::new(text).with_highlights(marks)),
             )
-            .children((!waits).then(|| self.motion.sign(Motion::Dots)))
+            .children((!idle).then(|| self.motion.sign(Motion::Dots)))
             .children(time.map(|time| div().flex_shrink_0().child(time)))
             .children(open.then(|| {
                 div()
@@ -347,8 +349,11 @@ impl NativeManagementPanel {
             .child(icon(chevron, 14., if open { rooms_view::LINK } else { MUTED }).flex_shrink_0())
             .on_click(cx.listener(|panel, _, _, cx| {
                 panel.rooms.working_open = !panel.rooms.working_open;
+                panel.remeasure_listed();
                 cx.notify();
-            }));
+            }))
+            .relative()
+            .children(spot("list:line"));
         let covered = self.rooms.panel == RoomPanel::Board;
         let board = (self.room_can("board") && !covered).then(|| {
             action("management-room-board", self.t("Board"), true)
@@ -357,6 +362,7 @@ impl NativeManagementPanel {
         });
         let line = div()
             .flex()
+            .flex_shrink_0()
             .min_w_0()
             .items_center()
             .justify_between()
@@ -365,7 +371,7 @@ impl NativeManagementPanel {
             .children(board.map(|board| board.flex_shrink_0()));
         Some(column(
             self.motion
-                .ground(waits, busy.is_empty() && !checks)
+                .ground(idle, idle && waiting == 0)
                 .w_full()
                 .min_w_0()
                 .px(px(6.))
@@ -377,7 +383,7 @@ impl NativeManagementPanel {
         ))
     }
 
-    fn working_row(&self, index: usize, one: &RoomBusy, cx: &mut Context<Self>) -> gpui::Div {
+    pub(super) fn working_row(&self, index: usize, one: &RoomBusy, cx: &mut Context<Self>) -> gpui::Div {
         let (label, _) = busy_label(one.waits);
         let state = self.t(label);
         let sign = div()

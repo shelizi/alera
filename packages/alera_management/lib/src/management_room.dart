@@ -102,6 +102,8 @@ class ManagementRoomQuestions {
     required this.items,
     this.answers,
     this.own,
+    this.affects,
+    this.ended,
     this.open = false,
   });
 
@@ -142,6 +144,20 @@ class ManagementRoomQuestions {
       own: own is List && own.length == items.length
           ? [for (final text in own) text is String ? text : null]
           : null,
+      affects: switch (json['confirm']) {
+        {'affects': final String affects} => affects,
+        _ => null,
+      },
+      ended: switch (json['ended']) {
+        final Map<Object?, Object?> ended => (
+          how: ManagementRoomQuestionEnd.values
+              .where((how) => how.name == ended['how'])
+              .firstOrNull,
+          reason: ended['reason'] as String?,
+          by: ended['by'] as String?,
+        ),
+        _ => null,
+      },
       open: json['open'] == true,
     );
   }
@@ -153,8 +169,37 @@ class ManagementRoomQuestions {
 
   /// What the user wrote for each question, or null.
   final List<String?>? own;
+
+  /// What agreeing to it changes. Null unless it only asks to agree.
+  final String? affects;
+
+  /// Why nobody has to answer it any more.
+  final ManagementRoomQuestionEnded? ended;
   final bool open;
 }
+
+enum ManagementRoomQuestionEnd { withdrawn, notNeeded, replaced }
+
+/// [by] is the Bot that withdrew it. A newer Host may know other reasons.
+typedef ManagementRoomQuestionEnded = ({
+  ManagementRoomQuestionEnd? how,
+  String? reason,
+  String? by,
+});
+
+/// A Bot that cannot go on until the user approves something in its own chat.
+typedef ManagementRoomWaitingBot = ({
+  String id,
+
+  /// Whether it proposes a change of Alera itself.
+  bool proposal,
+  String botId,
+  String name,
+  String chatId,
+
+  /// Left out for a phone.
+  String title,
+});
 
 /// What the work of an Agent changed when it reported.
 class ManagementRoomChanges {
@@ -813,10 +858,13 @@ class ManagementRoomState {
     this.showsLive,
     this.undoSeconds = 0,
     this.wakesADay,
+    this.remindMinutes,
     this.keepWarm,
     this.live = const [],
     this.features = const {},
     this.pins = const [],
+    this.questions = const [],
+    this.waiting = const [],
     this.settingsNews,
     this.leadMissing,
     this.source = const {},
@@ -839,6 +887,7 @@ class ManagementRoomState {
     showsLive: json['liveReplies'] as bool?,
     undoSeconds: json['undoSeconds'] as int? ?? 0,
     wakesADay: json['wakesADay'] as int?,
+    remindMinutes: json['remindMinutes'] as int?,
     settingsNews: switch (json['settingsNews']) {
       {'revision': final int _, 'deviceName': final String device} => device,
       _ => null,
@@ -856,6 +905,28 @@ class ManagementRoomState {
     pins: [
       for (final item in managementItems(json['pins'] ?? const []))
         ?ManagementRoomMessage.fromJson(item),
+    ],
+    questions: [
+      for (final item in managementItems(json['questions'] ?? const []))
+        if (ManagementRoomMessage.fromJson(item) case final asked?
+            when asked.question != null)
+          asked,
+    ],
+    waiting: [
+      for (final item in managementItems(json['waiting'] ?? const []))
+        if (item case {
+          'id': final String id,
+          'botId': final String bot,
+          'chatId': final String chat,
+        })
+          (
+            id: id,
+            proposal: item['kind'] == 'proposal',
+            botId: bot,
+            name: item['botName'] as String? ?? '',
+            chatId: chat,
+            title: item['title'] as String? ?? '',
+          ),
     ],
     live: [
       for (final item in managementItems(json['live'] ?? const []))
@@ -898,6 +969,9 @@ class ManagementRoomState {
   /// How often a Bot may be told about its Agents in one day. Null for an
   /// older Host.
   final int? wakesADay;
+
+  /// When the lead is reminded of a report it has not checked.
+  final int? remindMinutes;
   final ManagementKeepWarm? keepWarm;
 
   /// The computer that uploaded lead settings which were not reviewed here.
@@ -918,8 +992,28 @@ class ManagementRoomState {
   /// The newest pin first. Long ones are cut.
   final List<ManagementRoomMessage> pins;
 
+  /// What Bots and Agents asked and nobody answered yet, the oldest first.
+  /// Empty for an older Host.
+  final List<ManagementRoomMessage> questions;
+  final List<ManagementRoomWaitingBot> waiting;
+
   /// Without messages.
   final ManagementRoomPage people;
+
+  /// Everything that waits for the user. An Agent that shows a question counts
+  /// once.
+  int get waitsForUser {
+    final asked = {for (final one in questions) one.assignmentId};
+    return questions.length +
+        waiting.length +
+        people.workers
+            .where(
+              (worker) =>
+                  worker.state == ManagementAssignmentState.needsInput &&
+                  !asked.contains(worker.id),
+            )
+            .length;
+  }
 }
 
 /// Whether two answers of the Host say the same.
@@ -1082,6 +1176,18 @@ extension ManagementRoomRequests on ManagementAgentClient {
     'questionId': questionId,
     'choices': choices,
     if (own.any((text) => text != null)) 'own': own,
+  });
+
+  /// Closes a question without an answer. A Bot that stopped its work for it
+  /// gets [text] as a message with this [id].
+  Future<void> dismissRoomQuestion({
+    required String id,
+    required String questionId,
+    required String text,
+  }) => request('dismissRoomQuestion', {
+    'messageId': id,
+    'questionId': questionId,
+    'text': text,
   });
 
   Future<void> retryRoomMessage(String id) =>

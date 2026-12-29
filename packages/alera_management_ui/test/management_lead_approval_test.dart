@@ -122,10 +122,7 @@ void main() {
       expect(find.textContaining('asks for your permission'), findsOneWidget);
       expect(find.textContaining('Allow ('), findsOneWidget);
       // It waits and does not count as working.
-      expect(
-        find.textContaining('Scout · Waits for Your Answer'),
-        findsOneWidget,
-      );
+      expect(find.textContaining('1 Waiting for You · Scout'), findsOneWidget);
       // A click meant for something else cannot allow it, nor can Enter.
       expect(tester.widget<FilledButton>(_allow).enabled, isFalse);
       await _wait(tester);

@@ -134,6 +134,7 @@ impl KeepWarm {
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum CheckNumber {
     WakesADay,
+    RemindMinutes,
     /// After how many minutes this kind of Agent is asked.
     Agent(String),
     IdleHours,
@@ -145,6 +146,7 @@ impl CheckNumber {
     fn range(&self) -> (u64, u64) {
         match self {
             Self::WakesADay => (10, 1000),
+            Self::RemindMinutes => (5, 240),
             Self::Agent(_) => (2, 240),
             Self::IdleHours => (1, 24),
             Self::SilentMinutes => (5, 120),
@@ -167,6 +169,7 @@ impl CheckNumber {
     pub fn request(&self, value: Option<u64>) -> (&'static str, Value) {
         match self {
             Self::WakesADay => ("setBotWakesADay", json!({"limit":value})),
+            Self::RemindMinutes => ("setRoomReminder", json!({"minutes":value})),
             Self::Agent(kind) => {
                 ("setRoomKeepWarm", json!({"agents":{kind:{"minutes":value}}}))
             }
@@ -229,5 +232,8 @@ mod tests {
         );
         let limit = CheckNumber::WakesADay.request(Some(300));
         assert_eq!(limit, ("setBotWakesADay", json!({"limit":300})));
+        assert_eq!(CheckNumber::RemindMinutes.entered("2", Some(10)), Some(5));
+        let remind = CheckNumber::RemindMinutes.request(Some(15));
+        assert_eq!(remind, ("setRoomReminder", json!({"minutes":15})));
     }
 }

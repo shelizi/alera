@@ -1,6 +1,7 @@
 //! The group chat, as the Host reports it. A project only filters it.
 use crate::management_citations::{Citation, CitationState};
 use crate::management_room_agents::RoomAgent;
+use crate::management_room_waiting::{RoomQuestionEnd, RoomWaitingBot};
 use crate::management_cache::{Cache, KeepWarm};
 use crate::management_bot_work::{Assignment, AssignmentState};
 use crate::worktree_review::ReviewTarget;
@@ -51,11 +52,17 @@ pub struct RoomState {
     pub undo_seconds: u64,
     /// How often a Bot may be told about its Agents in one day.
     pub wakes_a_day: Option<u64>,
+    /// When the lead is reminded of a report it has not checked.
+    pub remind_minutes: Option<u64>,
     /// The computer that uploaded lead settings which were not reviewed here.
     pub settings_news: Option<String>,
     pub keep_warm: Option<KeepWarm>,
     /// The newest first, each cut to its beginning.
     pub pins: Vec<RoomMessage>,
+    /// What nobody answered yet, the oldest first. Empty for an older Host.
+    pub questions: Vec<RoomMessage>,
+    /// Bots that wait for an approval in their own chat.
+    pub waiting: Vec<RoomWaitingBot>,
 }
 
 /// The words of a Bot since its last tool, or the tool it uses.
@@ -93,6 +100,7 @@ impl RoomState {
             shows_live: room["liveReplies"].as_bool(),
             undo_seconds: room["undoSeconds"].as_u64().unwrap_or(0),
             wakes_a_day: room["wakesADay"].as_u64(),
+            remind_minutes: room["remindMinutes"].as_u64(),
             settings_news: known(&room["settingsNews"], "deviceName"),
             keep_warm: KeepWarm::read(&room["keepWarm"]),
             live: room["live"]
@@ -114,6 +122,19 @@ impl RoomState {
                 .into_iter()
                 .flatten()
                 .filter_map(RoomMessage::read)
+                .collect(),
+            questions: room["questions"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(RoomMessage::read)
+                .filter(|message| message.question.is_some())
+                .collect(),
+            waiting: room["waiting"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(RoomWaitingBot::read)
                 .collect(),
             features: room["features"]
                 .as_array()
@@ -210,6 +231,7 @@ pub struct RoomMessage {
     pub id: String,
     /// What it is about, or empty when it is no project.
     pub project_id: String,
+    pub workspace_id: Option<String>,
     pub author: RoomAuthor,
     pub author_id: Option<String>,
     pub author_name: String,
@@ -347,6 +369,10 @@ pub struct RoomQuestions {
     /// What the user wrote for each question.
     pub own: Option<Vec<Option<String>>>,
     pub open: bool,
+    /// What agreeing to it changes, when it only asks for that.
+    pub affects: Option<String>,
+    /// Why it was closed without an answer.
+    pub ended: Option<RoomQuestionEnd>,
 }
 
 impl RoomQuestions {
@@ -369,7 +395,15 @@ impl RoomQuestions {
             answers: serde_json::from_value(value["answers"].clone()).ok()?,
             own: serde_json::from_value(value["own"].clone()).ok()?,
             open: value["open"] == true,
+            affects: known(&value["confirm"], "affects"),
+            ended: RoomQuestionEnd::read(&value["ended"]),
         })
+    }
+
+    /// One question with the two choices of the Host, to agree or not.
+    pub fn is_confirmation(&self) -> bool {
+        let two = matches!(&self.items[..], [only] if only.options.len() == 2);
+        two && self.affects.is_some()
     }
 }
 
@@ -489,6 +523,7 @@ impl RoomMessage {
             sequence: value["sequence"].as_i64()?,
             id: known(value, "id")?,
             project_id: known(value, "projectId").unwrap_or_default(),
+            workspace_id: known(value, "workspaceId"),
             author: match value["author"].as_str()? {
                 "user" => RoomAuthor::User,
                 "bot" => RoomAuthor::Bot,
@@ -937,6 +972,7 @@ impl RoomDraft {
             sequence: UNCONFIRMED,
             id: self.id.clone(),
             project_id: self.project_id.clone(),
+            workspace_id: self.workspace_id.clone(),
             author: RoomAuthor::User,
             author_id: None,
             author_name: "You".into(),

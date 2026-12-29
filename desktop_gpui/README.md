@@ -113,6 +113,8 @@ Bots and their schedules are kept by the Host and shared with Classic and paired
 
 File names in the messages of the group chat are links when the Host found the file. One file where the Agent works opens directly, at the line when the name has one; several files, or one that was only found in another project or worktree, are offered in a list. Files of the open worktree open in its editor, all others in a read-only tab beside the chat that names their project and worktree. The open worktree never changes.
 
+What waits for the user comes first in the list of everyone who works, above the composer: open questions, Bots that ask for an approval in their own chat, and Agents that wait in their Terminal. A question can be answered right there with the same card as in the chat, or marked with **Not Needed** when the Host offers it. An older Host only tells of waiting Agents and the lead.
+
 ## Sidebar agent icons
 
 Each running session shows as one icon below its worktree, with no limit: icons wrap onto further lines as the sidebar narrows. A badge marks working, waiting, blocked, interrupted and unread completed agents. Click an icon to open that session, hover it for the title and state, and use the chevron to open the detailed rows. **Projects → View Options → Show Agents As List** keeps one row per agent instead; that choice is saved with the GPUI sidebar layout.

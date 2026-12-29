@@ -93,7 +93,11 @@ void main() {
     _current(rooms, activity: {'state': 'waiting', 'since': '$since'});
     rooms.changes.add(null);
     await settle(tester);
-    expect(find.textContaining('Waits for Your Answer'), findsNWidgets(2));
+    expect(find.textContaining('Waits for Your Answer'), findsOneWidget);
+    expect(
+      find.text('1 Waiting for You · Codex · Fix the build'),
+      findsOneWidget,
+    );
 
     _current(rooms);
     rooms.changes.add(null);
@@ -131,7 +135,7 @@ void main() {
     await tester.tap(find.byKey(entrance));
     await settle(tester);
     final line = find.byKey(const Key('management-room-working'));
-    expect(find.text('1 Working · 1 Waiting for Your Answer'), findsOneWidget);
+    expect(find.text('1 Waiting for You · 1 Working'), findsOneWidget);
     expect(find.textContaining('Job'), findsNothing);
 
     await tester.tap(line);

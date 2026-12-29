@@ -225,6 +225,7 @@ mod room_outline;
 mod room_page_tests;
 mod room_prompt;
 mod room_questions;
+mod room_waiting;
 #[cfg(test)]
 mod room_questions_tests;
 mod room_requests;

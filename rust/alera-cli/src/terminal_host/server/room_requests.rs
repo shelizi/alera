@@ -14,7 +14,7 @@ use serde_json::{json, Value};
 
 pub(super) const MAX_PAGE: i64 = 60;
 /// What an app may offer. An older Host sends none of it.
-const FEATURES: &[&str] = &["attachments", "attachmentContent", "close", "reopen", "board", "commands", "stopAnswer", "changes", "search", "pins", "undo", "recall", "wakesADay", "keepWarm", "ensureLead", "recheckLead", "accept", "stopWork", "updates", "followAgents", "ownAnswers", "severalBots", "review"];
+const FEATURES: &[&str] = &["attachments", "attachmentContent", "close", "reopen", "board", "commands", "stopAnswer", "changes", "search", "pins", "undo", "recall", "wakesADay", "reminder", "keepWarm", "ensureLead", "recheckLead", "accept", "stopWork", "updates", "followAgents", "ownAnswers", "severalBots", "review", "waiting"];
 /// Decided at the computer only, so a phone is not told about it.
 pub(super) const DESKTOP_FEATURES: &[&str] = &["close", "reopen", "approvals"];
 /// What one verified instruction to an Agent may hold.
@@ -30,6 +30,7 @@ pub(super) fn is_room_request(method: &str) -> bool {
             | "managementAgent.roomRelations"
             | "managementAgent.postRoomMessage"
             | "managementAgent.answerRoomQuestion"
+            | "managementAgent.dismissRoomQuestion"
             | "managementAgent.cancelRoomMessage"
             | "managementAgent.retryRoomMessage"
             | "managementAgent.startRoomWorker"
@@ -55,6 +56,7 @@ pub(super) fn is_room_request(method: &str) -> bool {
             | "managementAgent.stopRoomAnswer"
             | "managementAgent.setRoomUndo"
             | "managementAgent.setBotWakesADay"
+            | "managementAgent.setRoomReminder"
             | "managementAgent.setRoomKeepWarm"
             | "managementAgent.recallRoomMessage"
     )
@@ -202,9 +204,12 @@ impl ServerActor {
                     room["leadMissing"] = self.rooms.lead.missing.clone();
                 }
                 room["pins"] = json!(self.room_pins().await?);
+                room["questions"] = json!(self.waiting_questions().await?);
+                room["waiting"] = json!(self.waiting_bots().await?);
                 room["keepWarm"] = self.show_keep_warm().await?;
                 self.look_at_caches(None);
                 room["wakesADay"] = json!(store.bot_wakes_a_day().await.map_err(stored)?);
+                room["remindMinutes"] = json!(store.remind_after_minutes().await.map_err(stored)?);
                 room["showsRelations"] = json!(true);
                 room["features"] = json!(FEATURES);
                 self.look_for_lead_settings();
@@ -263,6 +268,7 @@ impl ServerActor {
                 let message = self.answer_room_question(parse(payload)?).await?;
                 self.show_message(&message).await
             }
+            "managementAgent.dismissRoomQuestion" => self.dismiss_question(parse(payload)?).await,
             "managementAgent.startRoomWorker" => {
                 let message = self.start_room_worker(parse(payload)?).await?;
                 self.show_message(&message).await
@@ -331,6 +337,7 @@ impl ServerActor {
             "managementAgent.roomCommands" => self.room_commands(payload).await,
             "managementAgent.setRoomKeepWarm" => self.set_keep_warm(payload).await,
             "managementAgent.setBotWakesADay" => self.set_bot_wakes_a_day(payload).await,
+            "managementAgent.setRoomReminder" => self.set_report_reminder(payload).await,
             "managementAgent.setRoomUndo" => self.set_room_undo(payload).await,
             "managementAgent.recallRoomMessage" => {
                 let request: OfMessage = parse(payload)?;
@@ -531,6 +538,7 @@ impl ServerActor {
         for id in self.room_message_and_copies(&request.message_id).await? {
             let moved = store.move_room_message(&id, from, to, None).await;
             changed |= moved.map_err(stored)?;
+            store.reopen_room_question(&id).await.map_err(stored)?;
         }
         let message = store
             .room_message(&request.message_id)

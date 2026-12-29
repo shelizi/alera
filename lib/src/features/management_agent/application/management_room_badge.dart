@@ -9,7 +9,7 @@ import 'package:riverpod_annotation/riverpod_annotation.dart';
 
 part 'management_room_badge.g.dart';
 
-/// What the pinned group chat counts: new messages, or the workers that wait
+/// What the pinned group chat counts: new messages, or what waits
 /// for the user when those are more. Asked again only when the Host says that
 /// something changed.
 @Riverpod(keepAlive: true)
@@ -67,13 +67,5 @@ class ManagementRoomBadge extends _$ManagementRoomBadge {
   }
 }
 
-int managementRoomBadgeCount(ManagementRoomState? room) => room == null
-    ? 0
-    : math.max(
-        room.unread,
-        room.people.workers
-            .where(
-              (worker) => worker.state == ManagementAssignmentState.needsInput,
-            )
-            .length,
-      );
+int managementRoomBadgeCount(ManagementRoomState? room) =>
+    room == null ? 0 : math.max(room.unread, room.waitsForUser);

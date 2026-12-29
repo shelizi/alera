@@ -6,7 +6,7 @@ use super::ServerActor;
 use crate::management_room_mcp::message_link;
 use crate::terminal_host::host_error::{HostError, HostResult};
 use alera_core::runtime::{
-    BotAssignment, NewRoomMessage, RoomAuthor, RoomMessage, RoomQuestion, RoomTargetKind,
+    BotAssignment, NewRoomMessage, RoomAsk, RoomAuthor, RoomMessage, RoomQuestion, RoomTargetKind,
 };
 use anyhow::Result;
 use chrono::{DateTime, Utc};
@@ -26,11 +26,7 @@ pub(super) struct Answer {
 }
 
 impl ServerActor {
-    pub(super) async fn ask_user(
-        &self,
-        generation: &str,
-        items: Vec<RoomQuestion>,
-    ) -> HostResult<Value> {
+    pub(super) async fn ask_user(&self, generation: &str, ask: RoomAsk) -> HostResult<Value> {
         let chat = self
             .management_agent
             .mcp_session_owner(generation)
@@ -50,7 +46,7 @@ impl ServerActor {
             .ok_or_else(|| HostError::state("Bot not found"))?;
         let id = self
             .runtime_store
-            .ask_in_room(room, &bot.name, &items, Utc::now())
+            .ask_the_user(room, &bot.name, &ask, Utc::now())
             .await
             .map_err(stored)?;
         self.announce_question(&id).await;

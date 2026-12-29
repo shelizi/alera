@@ -89,7 +89,9 @@ impl ServerActor {
                 self.show_terminal(generation, &workspace_id, &tab_id).await?,
             ExtraRequest::ShowChanges { workspace_id } =>
                 self.show_worktree(generation, &workspace_id).await?,
-            ExtraRequest::AskUser { questions } => self.ask_user(generation, questions).await?,
+            ExtraRequest::AskUser { ask } => self.ask_user(generation, ask).await?,
+            ExtraRequest::WithdrawQuestion { question, reason } =>
+                self.withdraw_question(generation, &question, &reason).await?,
             ExtraRequest::ListAssignments => self.list_own_assignments(generation).await?,
             ExtraRequest::GetAssignment { assignment_id } =>
                 self.read_own_assignment(generation, &assignment_id).await?,
@@ -372,8 +374,11 @@ impl ServerActor {
         let approved = payload["approved"]
             .as_bool()
             .ok_or_else(|| HostError::format("Explicit approved boolean is required."))?;
-        self.settle_management_decision(client_id, generation, management_id, turn, id,
-            approved, "userReview").await
+        let settled = self.settle_management_decision(client_id, generation, management_id, turn, id,
+            approved, "userReview").await;
+        // The list of what waits for the user has one less.
+        self.look_at_rooms();
+        settled
     }
 
     async fn settle_management_decision(

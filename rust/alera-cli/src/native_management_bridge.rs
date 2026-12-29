@@ -151,6 +151,7 @@ fn check_scope(method: &str, payload: &Value) -> Result<()> {
             false,
             false,
         ),
+        "dismissRoomQuestion" => (&["messageId", "questionId", "text"], false, false),
         "answerRoomQuestion" => (&["messageId", "questionId", "choices", "own"], false, false),
         "startRoomWorker" => (
             &["messageId", "projectId", "workspaceId", "profileId", "text", "attachments", "model", "effort"],
@@ -164,6 +165,7 @@ fn check_scope(method: &str, payload: &Value) -> Result<()> {
         "setRoomLiveReplies" => (&["live"], false, false),
         "setRoomUndo" => (&["enabled"], false, false),
         "setBotWakesADay" => (&["limit"], false, false),
+        "setRoomReminder" => (&["minutes"], false, false),
         "setRoomKeepWarm" => (&["enabled", "idleHours", "silentMinutes", "agents"], false, false),
         "setRoomLead" => (&["projectId", "botId"], false, false),
         "ensureRoomLead" => (&["name", "instructions", "recheck"], false, false),
@@ -437,12 +439,12 @@ mod tests {
         let methods = [
             "rooms", "roomMessages", "roomBoard", "roomAgents", "roomRelations", "roomCommands",
             "roomChangeDiff", "roomReview", "roomAgentModels", "roomLeadOptions", "searchRoomMessages",
-            "pinRoomMessage", "postRoomMessage", "answerRoomQuestion", "startRoomWorker",
+            "pinRoomMessage", "postRoomMessage", "answerRoomQuestion", "dismissRoomQuestion", "startRoomWorker",
             "cancelRoomMessage", "retryRoomMessage", "sendRoomMessageNow", "recallRoomMessage",
             "followRoomAgent", "unfollowRoomAgent", "askLeadToCheck",
             "markRoomRead", "stopRoomAnswer", "acceptAssignment", "stopAssignment",
             "setRoomLead", "ensureRoomLead", "saveRoomLead", "setRoomLeadOption",
-            "setRoomLiveReplies", "setRoomUndo", "setRoomKeepWarm", "setBotWakesADay",
+            "setRoomLiveReplies", "setRoomUndo", "setRoomKeepWarm", "setBotWakesADay", "setRoomReminder",
         ];
         for method in methods {
             let fields = mobile_management_fields(method).map(|known| known.0);

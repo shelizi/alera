@@ -219,7 +219,7 @@ impl NativeManagementPanel {
         let files = self.sent_files(&self.rooms.files, &key, &message.files(), cx);
         // The words of the question are in its card.
         if let Some(asked) = &message.question {
-            entry = entry.child(self.room_question(message, asked, cx));
+            entry = entry.child(self.room_question(message, asked, false, cx));
         } else if !started && (!message.text.is_empty() || files.is_some() && mine) {
             entry = entry.child(self.room_words(message, cx));
         }

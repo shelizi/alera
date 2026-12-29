@@ -3,6 +3,7 @@
 use super::{
     bot_assignment_models::{BotAssignment, BotAssignmentState},
     store::{format_timestamp, parse_timestamp},
+    unaccepted_work_store::TURN_MASK,
     RuntimeStore,
 };
 use anyhow::{bail, Result};
@@ -224,7 +225,7 @@ impl BotWake {
             BotWakeCause::Unaccepted | BotWakeCause::CheckRequested
         ) {
             return assignment.state == BotAssignmentState::Reported
-                && assignment.turn_sequence == self.turn_sequence;
+                && assignment.turn_sequence == self.turn_sequence & TURN_MASK;
         }
         BotWakeCause::after(assignment.state) == Some(self.cause)
             && assignment.turn_sequence == self.turn_sequence

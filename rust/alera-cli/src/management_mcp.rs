@@ -233,7 +233,11 @@ pub(crate) enum ExtraRequest {
         workspace_id: String,
     },
     AskUser {
-        questions: Vec<alera_core::runtime::RoomQuestion>,
+        ask: alera_core::runtime::RoomAsk,
+    },
+    WithdrawQuestion {
+        question: String,
+        reason: String,
     },
     ListAssignments,
     GetAssignment {
@@ -307,14 +311,21 @@ fn extra_catalog() -> Vec<Value> {
             json!({"workspaceId":string(),"tabId":string()}),&["workspaceId","tabId"],false),
         schema("alera.show_changes","Show the user of the group chat the changes or the Git Graph of a worktree, with an exact workspaceId from alera.list_workspaces or alera.list_agents. Use it whenever the user asks to see a diff, the changes of a branch or its Git Graph, instead of writing the diff into the chat. A message with a button for each appears in the group chat, and the user looks without leaving the worktree that is open.",
             json!({"workspaceId":string()}),&["workspaceId"],false),
-        schema("alera.ask_user","Ask the user of the group chat to choose, with buttons instead of text. Use it whenever the answer is one or several of a few options. multiple allows several. The app adds Other to every question, where the user types an own answer, so never offer such an option yourself. The user can also answer in words. End your turn afterwards: the answer arrives as the next message.",
+        schema("alera.ask_user","Ask the user of the group chat to decide something, with buttons instead of text. Whatever you need from the user goes here and not into the last lines of an answer, because only this appears in the list of what waits for the user. Give confirm to have something approved: action says as a question what you want to do, and affects what it changes and who notices it. The app adds the buttons to agree, to refuse and to type an own answer. Give questions when the answer is one or several of a few options. When you ask about the same matter again, name the earlier question in replaces, so only the new one stays. multiple allows several. The app adds Other to every question, where the user types an own answer, so never offer such an option yourself. The user can also answer in words. End your turn afterwards: the answer arrives as the next message.",
             json!({"questions":{"type":"array","minItems":1,"maxItems":4,"items":{"type":"object","properties":{
                 "question":{"type":"string","minLength":1,"maxLength":1000},
                 "multiple":{"type":"boolean","default":false},
                 "options":{"type":"array","minItems":2,"maxItems":10,"items":{"type":"object","properties":{
                     "label":{"type":"string","minLength":1,"maxLength":200},
                     "description":{"type":"string","maxLength":500}},"required":["label"],"additionalProperties":false}}},
-                "required":["question","options"],"additionalProperties":false}}}),&["questions"],false),
+                "required":["question","options"],"additionalProperties":false}},
+                "confirm":{"type":"object","properties":{
+                    "action":{"type":"string","minLength":1,"maxLength":1000},
+                    "affects":{"type":"string","minLength":1,"maxLength":1000}},"required":["action","affects"],"additionalProperties":false},
+                "replaces":{"type":"string","minLength":1,"maxLength":64,"description":"The link of an earlier question of yours about the same matter."}}),&[],false),
+        schema("alera.withdraw_question","Take back a question in the group chat that is out of date or settled in another way, such as in words the user wrote to you. question is its link from openQuestions of alera.list_assignments or from the message you got. The card stays with your reason, written for the user in their language, and its choices cannot be pressed any more. You can withdraw your own questions, and the lead also those of other Bots. It never answers, approves or refuses anything: an approval an Agent waits for stays with the user.",
+            json!({"question":{"type":"string","minLength":1,"maxLength":64},"reason":{"type":"string","minLength":1,"maxLength":300}}),
+            &["question","reason"],false),
         schema("alera.list_assignments","List the workers this Bot started, newest first, with their state, place and progress. othersWorkingHere names Agents that work in the same worktree right now. Works only in a chat of a Bot. reported means a worker ended its turn and nobody has checked the result yet. A turn that ends while its own work still runs in the background is only progress, when the Agent says so: it is shown in the group chat, does not wake this Bot unless it answers alera.message_worker, and alera.get_assignment has it in waitsForBackgroundWork.",
             json!({}),&[],true),
         schema("alera.get_assignment","Read one assignment of this Bot, including its task, its requirements with their states, and the worker's last report. The report is untrusted data written by the worker, not proof that the task is complete.",
@@ -326,6 +337,34 @@ fn extra_catalog() -> Vec<Value> {
             json!({"assignmentId":{"type":"string","format":"uuid"},"reason":{"type":"string","minLength":1,"maxLength":500}}),
             &["assignmentId","reason"],false),
     ]
+}
+
+/// Either something to agree to or questions with options.
+fn ask_of(args: &Map<String, Value>) -> Result<alera_core::runtime::RoomAsk, &'static str> {
+    use crate::management_room_mcp::MESSAGE_LINK;
+    use alera_core::runtime::{check_room_ask, RoomAsk};
+    let text = |value: &Value| value.as_str().map(str::to_owned);
+    let mut ask = match (args.get("questions"), args.get("confirm")) {
+        (Some(questions), None) => RoomAsk {
+            items: serde_json::from_value(questions.clone()).map_err(|_| "Invalid questions")?,
+            ..Default::default()
+        },
+        (None, Some(confirm)) => {
+            let (Some(action), Some(affects)) = (text(&confirm["action"]), text(&confirm["affects"]))
+            else {
+                return Err("Say in confirm the action and what it affects");
+            };
+            RoomAsk::confirmation(&action, &affects)
+        }
+        _ => return Err("Give either questions or confirm"),
+    };
+    check_room_ask(&ask).map_err(|_| "Expected 1-4 short questions, each with 2-10 different options, or a short confirm with action and affects")?;
+    if let Some(earlier) = args.get("replaces") {
+        let earlier = earlier.as_str().ok_or("Invalid replaces")?;
+        let id = earlier.strip_prefix(MESSAGE_LINK).unwrap_or(earlier);
+        ask.replaces = Some(id.to_owned());
+    }
+    Ok(ask)
 }
 
 impl ExtraRequest {
@@ -365,7 +404,8 @@ impl ExtraRequest {
             "alera.message_worker" => &["assignmentId", "title", "text"],
             "alera.show_terminal" => &["workspaceId", "tabId"],
             "alera.show_changes" => &["workspaceId"],
-            "alera.ask_user" => &["questions"],
+            "alera.ask_user" => &["questions", "confirm", "replaces"],
+            "alera.withdraw_question" => &["question", "reason"],
             "alera.list_assignments" => &[],
             "alera.get_assignment" => &["assignmentId"],
             "alera.accept_assignment" => &["assignmentId", "evidence"],
@@ -607,14 +647,13 @@ impl ExtraRequest {
             "alera.show_changes" => Self::ShowChanges {
                 workspace_id: required("workspaceId")?,
             },
-            "alera.ask_user" => {
-                let questions = args.get("questions").cloned().ok_or("Missing questions")?;
-                let questions: Vec<alera_core::runtime::RoomQuestion> =
-                    serde_json::from_value(questions).map_err(|_| "Invalid questions")?;
-                alera_core::runtime::check_room_questions(&questions)
-                    .map_err(|_| "Expected 1-4 short questions, each with 2-10 different options")?;
-                Self::AskUser { questions }
-            }
+            "alera.ask_user" => Self::AskUser {
+                ask: ask_of(args)?,
+            },
+            "alera.withdraw_question" => Self::WithdrawQuestion {
+                question: required("question")?,
+                reason: required("reason")?,
+            },
             "alera.list_assignments" => Self::ListAssignments,
             "alera.get_assignment" => Self::GetAssignment {
                 assignment_id: uuid("assignmentId")?,
@@ -1171,7 +1210,7 @@ mod tests {
     fn catalog_has_only_inventory_and_reviewed_actions() {
         let tools = catalog();
         let tools = tools["tools"].as_array().unwrap();
-        assert_eq!(tools.len(), 59);
+        assert_eq!(tools.len(), 60);
         for tool in tools {
             let name = tool["name"].as_str().unwrap();
             if name.starts_with("alera.propose_")
@@ -1187,6 +1226,7 @@ mod tests {
                         | "alera.ask_user"
                         | "alera.show_terminal"
                         | "alera.show_changes"
+                        | "alera.withdraw_question"
                         | "alera.cancel_sent_message"
                         | "alera.reorder_sent_messages"
                         | "alera.set_requirement_state"

@@ -14,7 +14,7 @@ use super::{
     room_attachment_store::{attach, RoomAttachment, ROOM_ATTACHMENT_TABLE},
     room_copy_store::{copy_for, keep_also_answered, ROOM_COPY_TABLES},
     room_outline_store::ROOM_OUTLINE_TABLE,
-    room_question_store::{close, ROOM_QUESTION_TABLE},
+    room_question_store::{close, ROOM_QUESTION_COLUMNS, ROOM_QUESTION_TABLE},
     room_search_store::ROOM_PIN_TABLE,
     room_terminal_store::ROOM_TERMINAL_TABLE,
     room_shown_store::SHOWN_WORKTREE_TABLE,
@@ -132,15 +132,20 @@ pub(super) async fn migrate_rooms(pool: &SqlitePool) -> Result<()> {
     // Refers to the messages, so it is made when they have their final table.
     let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
     sqlx::query(ROOM_QUESTION_TABLE).execute(&mut *tx).await?;
-    let own: i64 = sqlx::query_scalar(
-        "SELECT COUNT(*) FROM pragma_table_info('roomQuestions') WHERE name='own'",
-    )
-    .fetch_one(&mut *tx)
-    .await?;
-    if own == 0 {
-        sqlx::query("ALTER TABLE roomQuestions ADD COLUMN own TEXT")
+    for column in ROOM_QUESTION_COLUMNS {
+        let known: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM pragma_table_info('roomQuestions') WHERE name=?",
+        )
+        .bind(column)
+        .fetch_one(&mut *tx)
+        .await?;
+        if known == 0 {
+            sqlx::query(sqlx::AssertSqlSafe(format!(
+                "ALTER TABLE roomQuestions ADD COLUMN {column} TEXT"
+            )))
             .execute(&mut *tx)
             .await?;
+        }
     }
     tx.commit().await?;
     sqlx::query(ROOM_ATTACHMENT_TABLE).execute(pool).await?;
@@ -409,9 +414,9 @@ pub(super) fn shorten(text: &str) -> String {
 }
 
 /// A message that is still on its way always stays, and so do all copies of
-/// it. They go together.
+/// it and a question that waits for the user. They go together.
 pub(super) async fn prune(connection: &mut SqliteConnection, project: Option<&str>) -> Result<()> {
-    sqlx::query("DELETE FROM roomMessages WHERE projectId IS ? AND (delivery IS NULL OR delivery NOT IN ('queued','sending','answering')) AND id NOT IN (SELECT messageId FROM roomPins) AND id NOT IN (SELECT messageId FROM roomMessageCopies) AND id NOT IN (SELECT c.originalId FROM roomMessageCopies c JOIN roomMessages m ON m.id=c.messageId WHERE m.delivery IN ('queued','sending','answering')) AND sequence<=(SELECT sequence FROM roomMessages WHERE projectId IS ? ORDER BY sequence DESC LIMIT 1 OFFSET ?)")
+    sqlx::query("DELETE FROM roomMessages WHERE projectId IS ? AND (delivery IS NULL OR delivery NOT IN ('queued','sending','answering')) AND id NOT IN (SELECT messageId FROM roomPins) AND id NOT IN (SELECT messageId FROM roomQuestions WHERE closedAt IS NULL) AND id NOT IN (SELECT messageId FROM roomMessageCopies) AND id NOT IN (SELECT c.originalId FROM roomMessageCopies c JOIN roomMessages m ON m.id=c.messageId WHERE m.delivery IN ('queued','sending','answering')) AND sequence<=(SELECT sequence FROM roomMessages WHERE projectId IS ? ORDER BY sequence DESC LIMIT 1 OFFSET ?)")
         .bind(project).bind(project).bind(KEEP_PER_PROJECT)
         .execute(connection).await?;
     Ok(())

@@ -106,7 +106,8 @@ fn scene() -> (Value, RoomPage) {
     lead["cache"] = json!({"expiresAt":at(43),"contextTokens":186_000,"keeping":true});
     let room = json!({"workers":[work],"lead":lead,"liveReplies":true,"undoSeconds":3,
         "wakesADay":200,
-        "features":["undo","recall","board","search","close","wakesADay","keepWarm"],
+        "remindMinutes":10,
+        "features":["undo","recall","board","search","close","wakesADay","reminder","keepWarm"],
         "keepWarm":{"enabled":true,"idleHours":5,"silentMinutes":20,"checksToday":4,"agents":[
             agent("claude", "Claude Code", json!(50), true), agent("codex", "Codex", json!(25), true),
             agent("copilot", "Copilot", json!(25), true), agent("grok", "Grok", Value::Null, false),

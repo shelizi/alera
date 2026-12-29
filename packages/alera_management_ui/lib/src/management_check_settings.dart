@@ -66,6 +66,20 @@ class ManagementCheckSettings extends StatelessWidget {
                         _set(() => client.setBotWakesADay(value!)),
                   ),
                 ),
+              if (rooms.remindMinutes case final minutes?)
+                _row(
+                  context,
+                  title: 'Remind the Lead of Reports After Minutes',
+                  detail: 'When a report still waits for the lead to check, it is reminded, and again after the same time. A lead at work is left alone for 10 more minutes.',
+                  field: ManagementNumberField(
+                    key: const Key('management-remind-minutes'),
+                    value: minutes,
+                    min: 5,
+                    max: 240,
+                    onChanged: (value) =>
+                        _set(() => client.setRoomReminder(value!)),
+                  ),
+                ),
               if (keep != null) ...[
                 SwitchListTile(
                   key: const Key('management-keep-warm'),

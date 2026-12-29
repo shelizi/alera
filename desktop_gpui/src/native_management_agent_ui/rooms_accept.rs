@@ -216,7 +216,7 @@ impl NativeManagementPanel {
             .pt(px(4.))
             .text_xs()
             .text_color(rgb(MUTED))
-            .child(self.t(label))
+            .child(label.to_owned())
     }
 
     /// One finished work. The whole line leads to its card.
