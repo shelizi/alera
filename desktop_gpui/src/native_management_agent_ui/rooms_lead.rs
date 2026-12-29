@@ -1,6 +1,7 @@
 //! The one lead of the group chat: it exists by default, and its settings are
 //! its instructions. The Agent and the model are chosen below the chat.
 use super::{rooms_lead_model::NOT_CHANGED, *};
+use alera_gpui_desktop::management_bot_chats::NO_AGENT;
 use alera_gpui_desktop::management_rooms::RoomLead;
 use gpui_kit::component::switch::Switch;
 
@@ -25,7 +26,7 @@ fn first_choice(agents: &[String]) -> Option<String> {
 }
 
 fn lead_wait(looks: u32) -> Duration {
-    Duration::from_secs(if looks < 4 { 15 } else { 300 })
+    Duration::from_secs(if looks < 4 { 15 } else { 60 })
 }
 
 /// The Host counts the same way.
@@ -110,6 +111,29 @@ impl NativeManagementPanel {
             });
         })
         .detach();
+    }
+
+    /// Why nobody answers yet, and what helps.
+    pub(super) fn lead_missing_lines(&self) -> Vec<String> {
+        let state = self.rooms.state.as_ref();
+        let Some(problems) = state.and_then(|state| state.lead_missing.as_ref()) else {
+            return Vec::new();
+        };
+        let mut lines = vec![bot_text(self.locale, NO_AGENT)];
+        for problem in problems {
+            let provider = problem["provider"].as_str().unwrap_or_default();
+            // Claude Code is the usual lead. Another one matters when it is there.
+            if provider == RECOMMENDED[0] || problem["problem"] != "missing" {
+                lines.extend(self.native_problem_lines(provider, problem));
+            }
+        }
+        lines
+    }
+
+    pub(super) fn lead_missing_note(&self) -> Option<gpui::Div> {
+        let lines = self.lead_missing_lines();
+        let note = div().px_3().py_1().text_xs().text_color(rgb(MUTED));
+        (!lines.is_empty()).then(|| note.children(lines.into_iter().map(|line| div().child(line))))
     }
 
     pub(super) fn take_lead_agents(&mut self, agents: Vec<String>, cx: &mut Context<Self>) {
@@ -290,9 +314,9 @@ mod tests {
     }
 
     #[test]
-    fn management_room_lead_is_looked_for_less_and_less() {
+    fn management_room_lead_is_looked_for_less_often_later() {
         assert!([0, 3].map(lead_wait).iter().all(|wait| wait.as_secs() == 15));
-        assert!([4, 90].map(lead_wait).iter().all(|wait| wait.as_secs() == 300));
+        assert!([4, 90].map(lead_wait).iter().all(|wait| wait.as_secs() == 60));
     }
 
     #[test]

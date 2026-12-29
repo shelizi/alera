@@ -63,10 +63,10 @@ void main() {
       await tester.pump(const Duration(seconds: 15));
     }
     expect(made, hasLength(5));
-    await tester.pump(const Duration(minutes: 4));
+    await tester.pump(const Duration(seconds: 44));
     expect(made, hasLength(5));
     agent = true;
-    await tester.pump(const Duration(minutes: 1));
+    await tester.pump(const Duration(seconds: 3));
     expect(made, hasLength(6));
     await tester.pump(const Duration(minutes: 20));
     expect(made, hasLength(6));

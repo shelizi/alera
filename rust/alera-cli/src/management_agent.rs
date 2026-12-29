@@ -1246,6 +1246,7 @@ fn valid_preset_path(provider: ManagementProvider, path: &Path) -> bool {
 pub(crate) fn resolve_preset(
     provider: ManagementProvider,
     explicit: Option<PathBuf>,
+    path: &std::ffi::OsStr,
 ) -> Result<PathBuf, AcpError> {
     if let Some(p) = explicit {
         return if valid_preset_path(provider, &p) && p.is_file() {
@@ -1254,8 +1255,7 @@ pub(crate) fn resolve_preset(
             Err(AcpError::InvalidLaunch)
         };
     }
-    let path = std::env::var_os("PATH").ok_or(AcpError::InvalidLaunch)?;
-    find_installed_program(provider.launch_preset().executable, &path)
+    find_installed_program(provider.launch_preset().executable, path)
         .ok_or(AcpError::InvalidLaunch)
 }
 
@@ -1294,6 +1294,7 @@ pub(crate) fn adapter_discovery_details(
     provider: ManagementProvider,
     configured: bool,
     available: bool,
+    path: &std::ffi::OsStr,
 ) -> Value {
     let cli = match provider {
         ManagementProvider::Claude => Some(("claude", "@agentclientprotocol/claude-agent-acp")),
@@ -1302,11 +1303,7 @@ pub(crate) fn adapter_discovery_details(
         ManagementProvider::Vibe => Some(("vibe", "mistral-vibe")),
         _ => None,
     };
-    let path = std::env::var_os("PATH");
-    let cli_available = cli.map(|(name, _)| {
-        path.as_deref()
-            .is_some_and(|path| find_installed_program(name, path).is_some())
-    });
+    let cli_available = cli.map(|(name, _)| find_installed_program(name, path).is_some());
     discovery_details(
         configured,
         available,
@@ -2166,7 +2163,7 @@ mod tests {
             std::fs::create_dir(&cwd).unwrap();
             let mut result = json!({"handshakeVerified":false,"sessionVerified":false,
                 "resumeVerified":false,"promptVerified":false,"cleanupConfirmed":false});
-            if let Ok(path) = resolve_preset(provider, None) {
+            if let Ok(path) = resolve_preset(provider, None, &std::env::var_os("PATH").unwrap()) {
                 let checked: Result<(), AcpError> = async {
                     result["stage"] = json!("initialize");
                     let mut process =
@@ -2315,7 +2312,7 @@ mod tests {
         let cwd = root.path().join("adapter");
         std::fs::create_dir(&cwd).unwrap();
         let provider = ManagementProvider::Devin;
-        let executable = resolve_preset(provider, None).expect("Devin adapter unavailable");
+        let executable = resolve_preset(provider, None, &std::env::var_os("PATH").unwrap()).expect("Devin adapter unavailable");
         let id = uuid::Uuid::new_v4().to_string();
         let nonce = format!("ALERA-DIAGNOSTIC-{}", uuid::Uuid::new_v4().simple());
 

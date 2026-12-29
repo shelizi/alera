@@ -200,6 +200,15 @@ pub(super) fn lead_step(
                 panel.rooms.lead_missing && panel.lead_pill(cx).is_some(),
                 "a missing lead is not set up",
             );
+            let state = panel.rooms.state.as_mut().unwrap();
+            state.lead_missing = Some(vec![
+                json!({"provider":"claude","problem":"broken","command":"npm install -g claude"}),
+                json!({"provider":"codex","problem":"missing","command":"npm install -g codex"}),
+            ]);
+            check(
+                panel.lead_missing_lines().len() == 3 && panel.lead_missing_note().is_some(),
+                "nothing says why there is no lead",
+            );
             panel.take_lead_agents(vec!["pi".into(), "codex".into()], cx);
             check(panel.rooms.busy, "the lead was not created");
         }),

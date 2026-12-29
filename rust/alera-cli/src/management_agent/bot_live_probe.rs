@@ -7,7 +7,7 @@ use crate::management_bot_instructions::{conversation_folder, BotInstructions};
 /// `ALERA_BOT_PROBE_ADAPTER` is set.
 fn chosen_adapter(provider: ManagementProvider) -> Option<PathBuf> {
     std::env::var_os("ALERA_BOT_PROBE_ADAPTER")
-        .map(|_| resolve_preset(provider, None).expect("adapter unavailable"))
+        .map(|_| resolve_preset(provider, None, &std::env::var_os("PATH").unwrap()).expect("adapter unavailable"))
 }
 
 /// A red square.

@@ -2,8 +2,10 @@
 //! Agent behind it may change, so its instructions, memory and work go on.
 use super::room_requests::stored;
 use super::ServerActor;
+use crate::login_shell_environment::login_shell_is_asked;
 use crate::management_agent::{handoff::known_models, known_options};
 use crate::management_bot_instructions::{conversation_folder, BotInstructions};
+use crate::management_native::{find_launch, Patience};
 use crate::terminal_host::host_error::{HostError, HostResult};
 use alera_core::management_acp::ManagementProvider;
 use alera_core::runtime::ManagementBot;
@@ -30,6 +32,28 @@ fn first_lead(installed: &[ManagementProvider]) -> Option<ManagementProvider> {
     let known = [ManagementProvider::Claude, ManagementProvider::Codex];
     let mut known = known.iter().chain(installed);
     known.find(|agent| installed.contains(agent)).copied()
+}
+
+/// Why nobody can lead yet. `looking` while an Agent may still be found, and
+/// what is wrong with the programs that are tried first.
+async fn missing_lead(
+    looking: bool,
+    adapters: std::collections::BTreeMap<ManagementProvider, String>,
+) -> Value {
+    let problems = tokio::task::spawn_blocking(move || {
+        let tried = [ManagementProvider::Claude, ManagementProvider::Codex];
+        let problems = tried.into_iter().filter_map(|provider| {
+            let adapter = adapters.get(&provider).map(std::path::PathBuf::from);
+            let found = find_launch(provider, adapter, None, Patience::Look);
+            let mut problem = found.problem?.details();
+            problem["provider"] = json!(provider);
+            Some(problem)
+        });
+        problems.collect::<Vec<_>>()
+    })
+    .await
+    .unwrap_or_default();
+    json!({"looking":looking,"problems":problems})
 }
 
 #[derive(Deserialize)]
@@ -142,11 +166,17 @@ impl ServerActor {
             let since = self.rooms.lead.without_claude;
             let since = since.unwrap_or_else(tokio::time::Instant::now);
             self.rooms.lead.without_claude = Some(since);
-            since.elapsed() < WAIT_FOR_CLAUDE
+            since.elapsed() < WAIT_FOR_CLAUDE || login_shell_is_asked()
         };
         let Some(provider) = agent.filter(|_| !early) else {
             // It is looked for again with the next request.
             self.management_agent.installed = None;
+            let missing = missing_lead(early, stored.preferences.adapter_paths).await;
+            if self.rooms.lead.missing != missing {
+                tracing::warn!("the group chat has no lead yet: {missing}");
+                self.rooms.lead.missing = missing;
+                self.notice_room(None);
+            }
             return Ok(json!({"lead":null}));
         };
         let lead = self
@@ -244,6 +274,7 @@ impl ServerActor {
                 .await
                 .map_err(stored)?;
         }
+        self.rooms.lead.missing = Value::Null;
         self.rooms.lead.forget_failures();
         // Its models are known only after it ran once.
         if self

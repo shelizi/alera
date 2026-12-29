@@ -349,6 +349,53 @@ void main() {
     await close(tester);
   });
 
+  testWidgets('a missing lead says why, and no longer once it is there', (
+    tester,
+  ) async {
+    ManagementJson missing({required bool looking}) => {
+      'features': ['ensureLead'],
+      'leadMissing': {
+        'looking': looking,
+        'problems': [
+          {
+            'provider': 'claude',
+            'problem': 'broken',
+            'command': 'npm install -g claude',
+          },
+          {'provider': 'codex', 'problem': 'missing', 'command': 'other'},
+        ],
+      },
+    };
+    const none = 'No Agent is ready to use. Install and sign in to one first.';
+    final rooms = Rooms()..extra = missing(looking: true);
+    rooms.host.answers['ensureRoomLead'] = (_) => {'lead': null};
+    await open(tester, rooms);
+    // It may still be found, so nothing is wrong yet.
+    expect(find.text(none), findsNothing);
+
+    rooms.extra = missing(looking: false);
+    await tester.pump(const Duration(seconds: 30));
+    await settle(tester);
+    expect(find.text(none), findsOneWidget);
+    expect(
+      find.text('Claude Code is installed but does not start.'),
+      findsOneWidget,
+    );
+    expect(find.textContaining('npm install -g claude'), findsOneWidget);
+    expect(find.textContaining('Codex was not found'), findsNothing);
+
+    // The app sets it up in the background.
+    rooms.leadSettings = withLead().leadSettings;
+    rooms.extra = const {
+      'features': ['ensureLead'],
+    };
+    rooms.changes.add(null);
+    await settle(tester);
+    expect(find.text(none), findsNothing);
+    expect(find.textContaining('does not start'), findsNothing);
+    await close(tester);
+  });
+
   testWidgets('newer lead settings of another computer are pointed at', (
     tester,
   ) async {

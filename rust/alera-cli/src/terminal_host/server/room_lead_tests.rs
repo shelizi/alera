@@ -207,6 +207,9 @@ async fn an_app_that_starts_gets_one_lead_and_claude_comes_first() {
     find(&mut fixture, &[]).await;
     let none = call(&mut fixture, "ensureRoomLead", ask("Lead")).await;
     assert_eq!(none.unwrap()["lead"], Value::Null);
+    let rooms = call(&mut fixture, "rooms", json!({})).await.unwrap();
+    let missing = &rooms["room"]["leadMissing"];
+    assert!(missing["looking"] == true && missing["problems"].is_array());
     // Claude may be found a moment later than the others.
     find(&mut fixture, &[Vibe, Codex]).await;
     let none = call(&mut fixture, "ensureRoomLead", ask("Lead")).await;
@@ -215,6 +218,9 @@ async fn an_app_that_starts_gets_one_lead_and_claude_comes_first() {
     let first = call(&mut fixture, "ensureRoomLead", ask("Lead")).await;
     let first = first.unwrap()["lead"].clone();
     assert_eq!((&first["provider"], &first["name"]), (&json!("claude"), &json!("Lead")));
+
+    let rooms = call(&mut fixture, "rooms", json!({})).await.unwrap();
+    assert!(rooms["room"].get("leadMissing").is_none());
 
     // Another app with another language changes nothing.
     find(&mut fixture, &[Codex]).await;
@@ -227,6 +233,12 @@ async fn an_app_that_starts_gets_one_lead_and_claude_comes_first() {
     find(&mut fixture, &[Vibe, Codex]).await;
     let long_ago = tokio::time::Instant::now() - std::time::Duration::from_secs(21);
     fixture.actor.rooms.lead.without_claude = Some(long_ago);
+    find(&mut fixture, &[]).await;
+    let none = call(&mut fixture, "ensureRoomLead", ask("Lead")).await;
+    assert_eq!(none.unwrap()["lead"], Value::Null);
+    let rooms = call(&mut fixture, "rooms", json!({})).await.unwrap();
+    assert_eq!(rooms["room"]["leadMissing"]["looking"], false);
+    find(&mut fixture, &[Vibe, Codex]).await;
     let lead = call(&mut fixture, "ensureRoomLead", ask("Lead")).await;
     assert_eq!(lead.unwrap()["lead"]["provider"], "codex");
 }

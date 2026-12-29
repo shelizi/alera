@@ -24,6 +24,9 @@ pub struct Room {
 pub struct RoomState {
     /// Who gets the messages that name nobody. It may be archived.
     pub lead: Option<RoomLead>,
+    /// What keeps the Host from setting up a lead, as `nativeProblem` with the
+    /// `provider`. None while it still looks, and from an older Host.
+    pub lead_missing: Option<Vec<Value>>,
     /// An older Host only names a Bot, whose settings are not known.
     pub can_set_lead: bool,
     pub lead_bot: Option<String>,
@@ -73,6 +76,10 @@ impl RoomState {
         let work = room["workers"].as_array()?;
         Some(Self {
             lead: RoomLead::read(&room["lead"]),
+            lead_missing: room["leadMissing"]["problems"]
+                .as_array()
+                .filter(|_| room["lead"].is_null() && room["leadMissing"]["looking"] != true)
+                .cloned(),
             can_set_lead: room.get("lead").is_some(),
             lead_bot: known(room, "leadBotId"),
             unread: room["unread"].as_u64().unwrap_or(0),

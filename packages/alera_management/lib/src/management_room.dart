@@ -803,6 +803,7 @@ class ManagementRoomState {
     this.features = const {},
     this.pins = const [],
     this.settingsNews,
+    this.leadMissing,
     this.source = const {},
   });
 
@@ -825,6 +826,11 @@ class ManagementRoomState {
     wakesADay: json['wakesADay'] as int?,
     settingsNews: switch (json['settingsNews']) {
       {'revision': final int _, 'deviceName': final String device} => device,
+      _ => null,
+    },
+    leadMissing: switch (json['leadMissing']) {
+      {'looking': final bool looking, 'problems': final List<Object?> found} =>
+        (looking: looking, problems: managementItems(found)),
       _ => null,
     },
     keepWarm: ManagementKeepWarm.fromJson(json['keepWarm']),
@@ -882,6 +888,11 @@ class ManagementRoomState {
   /// The computer that uploaded lead settings which were not reviewed here.
   /// Null without any, for a phone and for an older Host.
   final String? settingsNews;
+
+  /// Why the Host could not set up a lead: each of `problems` is like the
+  /// `nativeProblem` of its `provider`. `looking` while one may still be
+  /// found. Null with a lead and for an older Host.
+  final ({bool looking, List<ManagementJson> problems})? leadMissing;
 
   /// What the Bots are saying right now.
   final List<ManagementRoomLiveReply> live;
