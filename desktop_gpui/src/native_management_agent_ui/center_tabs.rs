@@ -1,6 +1,6 @@
 //! Bot chats as pages of the main work area. Each tab has its own panel, so
 //! switching or closing one never disturbs a draft or a message being sent.
-use super::{chat_project::ChatProject, prompt_queue::Prompt, *};
+use super::{chat_project::ChatProject, open_place::OpenPlace, prompt_queue::Prompt, *};
 use crate::{native_chat_file_ui::ChatFileLink, native_project_sidebar_ui::SidebarPathDrag};
 use alera_gpui_desktop::{
     management_bot_tabs::{dropped_path_text, ChatTab, ROOM_TAB},
@@ -322,6 +322,8 @@ impl Workbench {
             name: project.name.clone(),
         });
         let projects = projects.collect::<Vec<_>>();
+        let place = self.runtime_catalog.as_ref();
+        let place = place.and_then(|catalog| OpenPlace::find(catalog, self.model.root()));
         let panels = &self.bot_tabs.panels;
         // What is still on its way finishes where it was written.
         let sends = |chat: &String, cx: &gpui::App| {
@@ -373,6 +375,7 @@ impl Workbench {
                 }
                 page.set_page_open(open, cx);
                 page.set_projects(&projects, cx);
+                page.set_open_place(place.clone(), cx);
                 page.drag_generation = generation;
                 page.files.source = worktree;
                 page.page_bot = bot;

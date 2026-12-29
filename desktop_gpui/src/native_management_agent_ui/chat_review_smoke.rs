@@ -240,8 +240,11 @@ fn run(
             room.update(cx, |panel, cx| {
                 fill_room(panel, cx);
             });
+            let place = room.read(cx).open_place.clone();
+            require(place.is_some(), "the title does not know the open worktree")?;
         }
         2 => {
+            capture_window(window, "review-gpui-title-wide");
             capture_window(window, "review-gpui-buttons");
             let without = room.read(cx).rooms.page.messages[0].clone();
             require(room.read(cx).review_target(&without).is_none(), "an ordinary message has buttons")?;
@@ -394,6 +397,19 @@ fn run(
             window.resize(gpui::size(px(760.), px(700.)));
         }
         _ => {
+            let open = room.read(cx).open_place.clone();
+            let found = open_place::OpenPlace::find(&catalog(repo), &repo.other);
+            if open != found {
+                // Going there reads the list from the Host, which is missing.
+                entity.update(cx, |view, cx| {
+                    view.runtime_catalog = Some(Arc::new(catalog(repo)));
+                    cx.notify();
+                });
+                return Ok(false);
+            }
+            room.update(cx, fill_room);
+            window.draw(cx).clear(cx);
+            capture_window(window, "review-gpui-title-narrow");
             // The fixture knows only its own folder.
             entity.update(cx, |view, cx| view.switch_workspace(repo.root.clone(), cx));
             let _ = std::fs::remove_dir_all(&repo.other);

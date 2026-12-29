@@ -80,6 +80,7 @@ mod model_menu_parts;
 mod panel_view;
 mod permission_view;
 mod next_message;
+mod open_place;
 mod prompt_queue;
 mod rooms;
 mod rooms_accept;
@@ -269,6 +270,8 @@ pub(super) struct NativeManagementPanel {
     drag_generation: u64,
     /// What a message can be about.
     projects: Vec<chat_project::ChatProject>,
+    /// The worktree the main window is at.
+    open_place: Option<open_place::OpenPlace>,
     expanded: bool,
     mode: Mode,
     busy: bool,
@@ -572,6 +575,7 @@ impl NativeManagementPanel {
             center_chat: None,
             drag_generation: 0,
             projects: Vec::new(),
+            open_place: None,
             expanded: false,
             mode: Mode::Chat,
             busy: false,

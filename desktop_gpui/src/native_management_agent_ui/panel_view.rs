@@ -236,13 +236,21 @@ impl Render for NativeManagementPanel {
                             div()
                                 .flex_1()
                                 .min_w_0()
-                                .truncate()
-                                .font_weight(gpui::FontWeight::SEMIBOLD)
-                                .child(if bots_mode {
-                                    bot_text(self.locale, "Bots")
-                                } else {
-                                    self.t("Management Agent")
-                                }),
+                                .flex()
+                                .items_center()
+                                .child(
+                                    div()
+                                        .flex_shrink_0()
+                                        .max_w_full()
+                                        .truncate()
+                                        .font_weight(gpui::FontWeight::SEMIBOLD)
+                                        .child(if bots_mode {
+                                            bot_text(self.locale, "Bots")
+                                        } else {
+                                            self.t("Management Agent")
+                                        }),
+                                )
+                                .children(self.open_place_label()),
                         )
                         // Bots have their own list, opened from the sidebar.
                         .when(bots_mode, |header| {

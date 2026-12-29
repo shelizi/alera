@@ -982,6 +982,7 @@ mod tests {
             "{name} was not found.",
             "{name} could not be opened.",
             "At most {count} files open at once. The rest were not opened.",
+            "Currently open",
         ];
         for source in labels {
             assert_eq!(tr(UiLocale::English, source), source);
