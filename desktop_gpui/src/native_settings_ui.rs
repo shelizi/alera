@@ -15,6 +15,11 @@ use gpui_kit::component::input::{InputEvent, InputState};
 #[path = "native_settings_modal_shell.rs"]
 mod native_settings_modal_shell;
 use native_settings_modal_shell::NativeSettingsShellSelection;
+#[path = "native_settings_scrolling.rs"]
+pub(crate) mod native_settings_scrolling;
+#[cfg(all(feature = "workbench-graph-smoke", debug_assertions))]
+#[path = "native_settings_scroll_smoke.rs"]
+pub(crate) mod scroll_smoke;
 
 #[path = "native_settings_numeric_widget.rs"]
 mod native_settings_numeric_widget;
@@ -995,6 +1000,7 @@ impl Workbench {
             })
             .unwrap_or(0);
         self.settings_catalog_scroll.scroll_to_item(scroll_target);
+        self.reveal_settings_page(section, cx);
         match section {
             "application" => { self.refresh_workspace_directory(cx); self.refresh_privacy_policy(cx); }
             "account" => {

@@ -1376,6 +1376,8 @@ struct Workbench {
     settings_section: Option<String>,
     settings_modal_focus: gpui::FocusHandle,
     settings_catalog_scroll: ScrollHandle,
+    settings_nav_scroll: ScrollHandle,
+    settings_projects_scroll: ScrollHandle,
     settings_kit_dialog_open: bool,
     /// The preview language changes only visible text, never host settings.
     settings_menu_locale: UiLocale,
@@ -16603,6 +16605,8 @@ fn main() {
                             settings_section: None,
                             settings_modal_focus: cx.focus_handle(),
                             settings_catalog_scroll: ScrollHandle::new(),
+                            settings_nav_scroll: ScrollHandle::new(),
+                            settings_projects_scroll: ScrollHandle::new(),
                             settings_kit_dialog_open: false,
                             settings_menu_locale: UiLocale::from_preference("system"),
                             settings_menu_language: "system".into(),

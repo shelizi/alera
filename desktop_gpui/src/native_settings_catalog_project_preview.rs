@@ -1,4 +1,5 @@
 //! Projects page: the registered projects on the left, one editor on the right.
+use crate::native_settings_ui::native_settings_scrolling::{scrolls_before_page, with_scrollbar};
 use super::*;
 use crate::native_settings_resource_layout::{
     confirm_settings_action, detail_group, empty_state, master_detail, master_header, master_item,
@@ -6,7 +7,7 @@ use crate::native_settings_resource_layout::{
 };
 use crate::native_settings_row::{setting_dropdown, setting_note, setting_row, CONTROL_WIDTH};
 use gpui::SharedString;
-use gpui_kit::component::checkbox::Checkbox;
+use gpui_kit::{base::ScrollbarAxis, component::checkbox::Checkbox};
 
 /// Name order, ignoring case first, like Classic's project lists.
 fn project_order(left: &str, right: &str) -> std::cmp::Ordering {
@@ -145,16 +146,21 @@ impl Workbench {
             .flex_col()
             .gap_1()
             .child(master_header(tr(locale, "Projects"), refresh))
-            .child(
+            .child(scrolls_before_page(with_scrollbar(
                 div()
                     .id("host-project-settings-project-list")
+                    .track_scroll(&self.settings_projects_scroll)
                     .max_h(px(420.0))
                     .overflow_y_scroll()
                     .flex()
                     .flex_col()
                     .gap_1()
+                    .pr(px(16.0))
                     .children(rows),
-            );
+                "host-project-settings-project-scrollbar",
+                &self.settings_projects_scroll,
+                ScrollbarAxis::Vertical,
+            ), &self.settings_projects_scroll));
         let loaded = self.project_settings_project_id.as_deref() == Some(id.as_str())
             && !self.project_settings_loading
             && self.project_settings_error.is_none();
