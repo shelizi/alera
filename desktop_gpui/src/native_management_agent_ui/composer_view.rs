@@ -265,6 +265,7 @@ impl NativeManagementPanel {
                         )
                     })
                     .children(self.mode_button(cx))
+                    .children(self.message_project(cx))
                     .child(
                         div()
                             .flex_1()

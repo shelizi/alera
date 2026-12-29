@@ -489,7 +489,7 @@ impl Workbench {
                                 let owner = cx.entity().downgrade();
                                 let picker = list_picker.clone();
                                 let expected_query = raw.clone();
-                                native_compared_file_ui::compared_file_picker_row(ui_locale(cx), index, file, selected == Some(index), move |choice, window, cx| {
+                                native_compared_file_ui::compared_file_picker_row(ui_locale(cx), index, file, selected == Some(index), !view.read_only_view, move |choice, window, cx| {
                                     let _ = owner.update(cx, |view, cx| {
                                         if picker.status.get()==expected_status { view.choose_committed_picker_file(&picker, &expected_query, index, choice, window, cx); }
                                     });
@@ -690,7 +690,7 @@ impl Workbench {
                     .map(|(index, file)| {
                         let row_snapshot = snapshot.clone();
                         let owner = cx.entity().downgrade();
-                        compared_file_row(ui_locale(cx), index, file, !show_all && selected_index == Some(index), center,
+                        compared_file_row(ui_locale(cx), index, file, !show_all && selected_index == Some(index), center, !view.read_only_view,
                             move |action, _, cx| {
                                 let _ = owner.update(cx, |view, cx| {
                                     if !view.compared_file_snapshot_is_current(generation, &row_snapshot, center, index) {
@@ -840,7 +840,7 @@ impl Workbench {
         } else {
             selected_index.and_then(|index| comparison.as_ref()?.files.get(index)).map(|file| file.display_path())
         };
-        let open_target = (!show_all && ready)
+        let open_target = (!show_all && ready && !self.read_only_view)
             .then(|| {
                 let root = alera_gpui_desktop::git_branch_compare::range_comparison_root(
                     self.model.root(),

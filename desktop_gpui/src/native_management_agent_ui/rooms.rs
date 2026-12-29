@@ -781,7 +781,7 @@ impl NativeManagementPanel {
                     accepted.values().any(|card| *card == message.id),
                     page.happened(message),
                     self.not_accepted(message),
-                    given.contains(message.id.as_str()),
+                    (given.contains(message.id.as_str()), self.room_can("review")),
                 ));
                 room_row(message.id.clone(), layout)
             })

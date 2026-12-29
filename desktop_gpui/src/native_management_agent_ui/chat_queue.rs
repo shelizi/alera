@@ -9,6 +9,7 @@ impl LocalSession {
     /// Replaces the draft. Callers check first that nothing gets lost.
     pub(super) fn fill_draft(&mut self, prompt: Prompt, cx: &mut Context<NativeManagementPanel>) {
         self.chat.files.ready = prompt.files;
+        self.chat.project = prompt.project;
         self.draft
             .update(cx, |input, cx| input.set_query(&prompt.text, cx));
     }

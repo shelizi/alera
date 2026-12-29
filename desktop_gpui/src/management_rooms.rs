@@ -3,6 +3,7 @@ use crate::management_citations::{Citation, CitationState};
 use crate::management_room_agents::RoomAgent;
 use crate::management_cache::{Cache, KeepWarm};
 use crate::management_bot_work::{Assignment, AssignmentState};
+use crate::worktree_review::ReviewTarget;
 use crate::management_center::{ManagementAttachment, ManagementFileChange};
 use serde_json::{json, Value};
 use std::{
@@ -233,6 +234,8 @@ pub struct RoomMessage {
     pub wakes: Option<(u64, u64)>,
     /// The worktree and tab of a Terminal it offers to open.
     pub terminal: Option<(String, String)>,
+    /// A worktree it offers to look at.
+    pub shows: Option<ReviewTarget>,
     /// The messages it refers to with links.
     pub citations: Vec<Citation>,
 }
@@ -503,6 +506,7 @@ impl RoomMessage {
             wakes: wakes(value),
             terminal: known(&value["opensTerminal"], "workspaceId")
                 .zip(known(&value["opensTerminal"], "tabId")),
+            shows: ReviewTarget::read(&value["showsWorktree"]),
             held: value["heldUntil"].is_string(),
             citations: value["citations"]
                 .as_array()
@@ -926,6 +930,7 @@ impl RoomDraft {
             taken_back: None,
             wakes: None,
             terminal: None,
+            shows: None,
             citations: Vec::new(),
         }
     }

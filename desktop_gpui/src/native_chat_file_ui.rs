@@ -2,6 +2,7 @@
 //! saved, and cover the workspace like the chat does.
 use super::*;
 use crate::editor_ui::{ensure_kit_grammars, kit_language, KitEditorState};
+use crate::native_chat_review_ui::ChatReview;
 use crate::native_markdown_preview_ui::{MarkdownPreview, PreviewEvent};
 use alera_gpui_desktop::{
     chat_file_kind::{look_at, runs, ChatFile},
@@ -39,7 +40,27 @@ pub(crate) struct ChatFileView {
 #[derive(Default)]
 pub(crate) struct ChatFiles {
     pub(crate) tabs: Vec<(u64, Entity<ChatFileView>)>,
+    /// Worktrees looked at. They count with the files.
+    pub(crate) reviews: Vec<(u64, Entity<ChatReview>)>,
     next: u64,
+}
+
+impl ChatFiles {
+    pub(crate) fn next_id(&mut self) -> u64 {
+        self.next += 1;
+        self.next
+    }
+
+    pub(crate) fn clear(&mut self) {
+        self.tabs.clear();
+        self.reviews.clear();
+    }
+
+    pub(crate) fn view(&self, id: u64) -> Option<gpui::AnyView> {
+        let file = self.tabs.iter().find(|(known, _)| *known == id);
+        let review = self.reviews.iter().find(|(known, _)| *known == id);
+        file.map(|(_, view)| view.clone().into()).or(review.map(|(_, view)| view.clone().into()))
+    }
 }
 
 impl ChatFileLink {
@@ -305,8 +326,7 @@ impl Workbench {
                 id
             }
             None => {
-                files.next += 1;
-                let (id, locale) = (files.next, self.settings_menu_locale);
+                let (id, locale) = (files.next_id(), self.settings_menu_locale);
                 let view = cx.new(|_| ChatFileView {
                     link,
                     shown,
@@ -381,12 +401,17 @@ impl Workbench {
         self.bot_tabs.state.file = Some(id);
         self.global_agent_maximized = false;
         self.global_agent_history_open = false;
+        // The worktree goes on while the tab is not shown.
+        if let Some((_, review)) = self.chat_files.reviews.iter().find(|(known, _)| *known == id) {
+            review.update(cx, |review, cx| review.load(cx));
+        }
         cx.notify();
     }
 
     pub(crate) fn close_chat_file(&mut self, id: u64, cx: &mut Context<Self>) {
         let shown = self.shown_chat_file() == Some(id);
         self.chat_files.tabs.retain(|(known, _)| *known != id);
+        self.chat_files.reviews.retain(|(known, _)| *known != id);
         let back = self.shown_places.leave_preview(id);
         if shown {
             match back {
@@ -433,55 +458,64 @@ impl Workbench {
         }
     }
 
+    pub(crate) fn chat_tab_chip(
+        &self,
+        id: u64,
+        selected: bool,
+        kind: UiIcon,
+        name: String,
+        tooltip: String,
+        cx: &mut Context<Self>,
+    ) -> gpui::AnyElement {
+        let color = if selected { TEXT } else { MUTED };
+        native_components::tab_chip_shell(("chat-file-tab", id), selected)
+            .flex_shrink_0()
+            .gap_1()
+            .cursor_pointer()
+            .tooltip(move |window, cx| {
+                gpui_kit::component::tooltip::Tooltip::new(tooltip.clone()).build(window, cx)
+            })
+            .child(icon(kind, 14., color).flex_shrink_0())
+            .child(div().max_w(px(140.)).truncate().text_sm().text_color(rgb(color)).child(name))
+            .child(
+                native_components::icon_button(
+                    ("chat-file-close", id),
+                    UiIcon::Close,
+                    tr(self.settings_menu_locale, "Close Tab"),
+                    false,
+                )
+                .xsmall()
+                .on_click(cx.listener(move |view, _, _, cx| {
+                    cx.stop_propagation();
+                    view.close_chat_file(id, cx);
+                })),
+            )
+            .on_mouse_up(
+                gpui::MouseButton::Middle,
+                cx.listener(move |view, _, _, cx| view.close_chat_file(id, cx)),
+            )
+            .on_click(cx.listener(move |view, _, _, cx| view.show_chat_file_tab(id, cx)))
+            .into_any_element()
+    }
+
     pub(crate) fn chat_file_tabs(&self, cx: &mut Context<Self>) -> Option<gpui::AnyElement> {
         let tabs = &self.chat_files.tabs;
-        if tabs.is_empty() {
+        if tabs.is_empty() && self.chat_files.reviews.is_empty() {
             return None;
         }
         let shown = self.shown_chat_file();
         let row = tabs.iter().map(|(id, view)| {
             let id = *id;
             let link = &view.read(cx).link;
-            let selected = shown == Some(id);
-            let color = if selected { TEXT } else { MUTED };
             let place = link.path.as_ref().map(|path| path.to_string_lossy().into_owned());
             let place = place.unwrap_or_else(|| link.name.clone());
-            native_components::tab_chip_shell(("chat-file-tab", id), selected)
-                .flex_shrink_0()
-                .gap_1()
-                .cursor_pointer()
-                .tooltip(move |window, cx| {
-                    gpui_kit::component::tooltip::Tooltip::new(place.clone()).build(window, cx)
-                })
-                .child(icon(UiIcon::Visible, 14., color).flex_shrink_0())
-                .child(
-                    div()
-                        .max_w(px(140.))
-                        .truncate()
-                        .text_sm()
-                        .text_color(rgb(color))
-                        .child(link.name.clone()),
-                )
-                .child(
-                    native_components::icon_button(
-                        ("chat-file-close", id),
-                        UiIcon::Close,
-                        tr(self.settings_menu_locale, "Close Tab"),
-                        false,
-                    )
-                    .xsmall()
-                    .on_click(cx.listener(move |view, _, _, cx| {
-                        cx.stop_propagation();
-                        view.close_chat_file(id, cx);
-                    })),
-                )
-                .on_mouse_up(
-                    gpui::MouseButton::Middle,
-                    cx.listener(move |view, _, _, cx| view.close_chat_file(id, cx)),
-                )
-                .on_click(cx.listener(move |view, _, _, cx| view.show_chat_file_tab(id, cx)))
+            (id, link.name.clone(), place)
         });
-        let row = row.collect::<Vec<_>>();
+        let row = row.collect::<Vec<_>>().into_iter().map(|(id, name, place)| {
+            self.chat_tab_chip(id, shown == Some(id), UiIcon::Visible, name, place, cx)
+        });
+        let mut row = row.collect::<Vec<_>>();
+        row.extend(self.chat_review_tabs(cx));
         Some(
             div()
                 .id("chat-file-tabs")

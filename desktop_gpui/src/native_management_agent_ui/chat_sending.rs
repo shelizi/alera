@@ -5,6 +5,7 @@
 //! that blocks sending. Neither is ever sent again on its own.
 use super::{
     chat_files::DraftFiles,
+    chat_project::ChatProject,
     prompt_queue::{Prompt, PromptQueue, PromptRecall},
     text_reveal::TextReveal,
     tool_details::ToolDetails,
@@ -52,6 +53,8 @@ pub(super) struct ChatState {
     /// Row and key of every message a person wrote.
     pub prompt_rows: Vec<(usize, String)>,
     pub files: DraftFiles,
+    /// What the message being written is about.
+    pub project: Option<ChatProject>,
     pub details: ToolDetails,
     /// Opened files of the change cards, with the calls that touched them.
     pub open_changes: HashMap<String, Vec<String>>,
@@ -140,7 +143,8 @@ impl NativeManagementPanel {
         let chat = &mut self.local.get_mut(&id).unwrap().chat;
         chat.recall = PromptRecall::default();
         let files = std::mem::take(&mut chat.files.ready);
-        let prompt = Prompt { text, files };
+        let project = chat.project.take();
+        let prompt = Prompt { text, files, project };
         match route {
             SubmitRoute::Queue => {
                 chat.queue.push(prompt);

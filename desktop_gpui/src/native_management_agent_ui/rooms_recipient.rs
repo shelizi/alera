@@ -11,7 +11,7 @@ use gpui_kit::component::menu::DropdownMenu as _;
 /// The name of a project that is being written after a `#`, with the sign. A
 /// heading has a space there. Chinese and Japanese keyboards also write the
 /// wide sign.
-fn project_trigger(text: &str, caret: usize) -> Option<(&str, &str)> {
+pub(super) fn project_trigger(text: &str, caret: usize) -> Option<(&str, &str)> {
     let word = text.get(..caret)?.rsplit(char::is_whitespace).next()?;
     let name = word.strip_prefix(['#', '＃'])?;
     (!name.contains(['#', '＃', '`'])).then_some((word, name))

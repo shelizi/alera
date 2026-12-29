@@ -8,6 +8,11 @@ use gpui_kit::component::menu::PopupMenu;
 
 type Owner = gpui::WeakEntity<Workbench>;
 
+/// Whether the graph belongs to a worktree that is only looked at.
+fn shows_only(owner: &Owner, cx: &App) -> bool {
+    owner.upgrade().is_some_and(|view| view.read(cx).read_only_view)
+}
+
 /// Dialogs open after the menu has closed, so the focus returns correctly.
 fn command(
     owner: &Owner, locale: UiLocale, label: &str, kind: UiIcon,
@@ -43,6 +48,7 @@ impl Workbench {
                 .item(command(&owner, locale, "Copy Commit Hash", UiIcon::Copy, move |view, _, cx| view.copy_graph_text("Commit Hash", hash.clone(), cx)))
                 .item(command(&owner, locale, "Copy Commit Subject", UiIcon::Copy, move |view, _, cx| view.copy_graph_text("Commit Subject", subject.clone(), cx)))
                 .separator();
+            if shows_only(&owner, cx) { return fitted(menu, window); }
             // Outside a verified repository only copying is safe.
             let blocked = target.reviewed_repository().is_none();
             let nested = target.reviewed_repository().flatten().is_some();
@@ -93,6 +99,7 @@ impl Workbench {
             let act = |label: &str, kind, op| operation(&owner, locale, label, kind, &commit, op).disabled(blocked);
             let label = if target.is_tag() { "Tag" } else { "Branch" };
             menu = menu.label(format!("{} · {name}", tr(locale, label))).separator();
+            let read_only = shows_only(&owner, cx);
             let archive = commit.clone();
             let archive = command(&owner, locale, "Create Archive...", UiIcon::Archive, move |view, _, cx| view.begin_graph_archive(archive.clone(), cx));
             let worktree = |label: &str, source: WorkspaceBranch, prompt: Option<String>, disabled: bool| {
@@ -102,7 +109,9 @@ impl Workbench {
                     None => view.open_branch_in_new_workspace(name.clone(), source.clone(), cx),
                 }).disabled(blocked || nested || disabled)
             };
-            if target.is_tag() {
+            if read_only {
+                // Looking at another worktree changes nothing there.
+            } else if target.is_tag() {
                 menu = menu
                     .item(act("Push Tag", UiIcon::GitPush, GraphOperation::PushTag { name: name.clone() }))
                     .item(act("Delete Tag", UiIcon::Delete, GraphOperation::DeleteTag { name: name.clone() }))
@@ -154,7 +163,7 @@ impl Workbench {
                     .item(archive)
                     .item(worktree("Open in New Worktree", WorkspaceBranch::Existing, None, current || owned));
             }
-            menu = menu.separator();
+            if !read_only { menu = menu.separator(); }
             if !target.is_tag() {
                 let compare = target.clone();
                 menu = menu.item(command(&owner, locale, "Compare with Branch...", UiIcon::GitCompare, move |view, window, cx| {
@@ -164,6 +173,8 @@ impl Workbench {
                     let compare = target.clone();
                     menu = menu.item(command(&owner, locale, "Compare Files with Current Branch", UiIcon::File, move |view, _, cx| view.compare_graph_ref_with_current(&compare, cx)));
                 }
+            }
+            if !target.is_tag() && !read_only {
                 let favorite = target.clone();
                 let enabled = owner.upgrade().is_some_and(|view| {
                     let view = view.read(cx);

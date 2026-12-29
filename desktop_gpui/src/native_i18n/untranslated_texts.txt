@@ -3,6 +3,7 @@
 @native_management_agent_ui/chat_strings.rs
 
 # Text documents and patches read like Git output, so they stay English.
+"diff --git a/{path} b/{path}\n"
 @git_branch_compare.rs
 @git_committed_preview_cache.rs
 @git_conflict_compare.rs

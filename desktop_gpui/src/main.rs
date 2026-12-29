@@ -64,6 +64,7 @@ mod native_chat_cover_smoke;
 #[cfg(all(feature = "workbench-graph-smoke", debug_assertions))]
 mod native_dropped_files_smoke;
 mod native_chat_file_ui;
+mod native_chat_review_ui;
 mod native_detached_editor_ui;
 mod native_room_agents_ui;
 mod native_terminal_driver_ui;
@@ -948,6 +949,8 @@ struct Workbench {
     /// Bot chats in the main work area. They survive Workspace switches.
     bot_tabs: native_management_agent_ui::CenterBotTabs,
     chat_files: native_chat_file_ui::ChatFiles,
+    /// It shows another worktree from the chat and changes nothing.
+    read_only_view: bool,
     shown_places: ShownPlaces<WorkbenchTabIdentity>,
     model: WorkbenchModel,
     agent_context_selection: Option<(String, String, String, String)>,
@@ -15987,7 +15990,253 @@ fn main() {
                 options,
                 cx,
                 |window, cx| {
-                    let view = cx.new(|cx| {
+                    let start = WorkbenchStart {
+                        quiet: graph_smoke,
+                        model,
+                        session_store,
+                        runtime_bridge,
+                        recent_workspaces,
+                        saved_projects,
+                        native_settings_store,
+                        native_settings,
+                        native_settings_error,
+                        initial_review_url,
+                        initial_visibility,
+                        initial_native_scrollback_lines,
+                        terminal_engine_ui,
+                        initial_terminal_backend,
+                        open_initial_terminal,
+                        startup_started,
+                    };
+                    let view = cx.new(|cx| workbench_state(start, window, cx));
+                    // Only the settings recorder and the focused search modal's
+                    // bare navigation keys run before Kit's versioned keymap.
+                    // Detached windows and normal editing keep native dispatch.
+                    let recorder = view.downgrade();
+                    let recorder_window = window.window_handle();
+                    cx.intercept_keystrokes(move |event, window, cx| {
+                        if window.window_handle() != recorder_window {
+                            return;
+                        }
+                        let Some(owner) = recorder.upgrade() else { return; };
+                        let recording = owner.read(cx).keyboard_recording.is_some();
+                        let handled = if recording {
+                            owner.update(cx, |view, cx| view.capture_keyboard_recording(event, cx))
+                        } else if let Some(key) = quick_open_ui::search_navigation_key(&event.keystroke) {
+                            owner.update(cx, |view, cx| {
+                                view.handle_committed_file_picker_navigation(key, window, cx)
+                                    || view.handle_palette_navigation(key, window, cx)
+                                    || view.handle_quick_open_navigation(key, window, cx)
+                            })
+                        } else if quick_open_ui::quick_open_beside_key(&event.keystroke) {
+                            owner.update(cx, |view, cx| {
+                                view.handle_quick_open_beside_enter(window, cx)
+                            })
+                        } else {
+                            false
+                        };
+                        if handled {
+                            cx.stop_propagation();
+                        }
+                    }).detach();
+                    view.update(cx, |view, cx| {
+                        // Each GPUI input surface shares one Windows HWND; a
+                        // logical focus switch does not emit WM_KILLFOCUS.
+                        for (pane,input) in [
+                            (PaneSlot::Primary,view.terminal_input.clone()),
+                            (PaneSlot::Secondary,view.secondary_terminal_input.clone()),
+                        ] {
+                            let focus = input.read(cx).focus_handle(cx);
+                            cx.on_focus_in(&focus,window,move|view,window,cx|{
+                                if window.is_window_active(){view.terminal_focus_changed(pane,true,cx);}
+                            }).detach();
+                            cx.on_blur(&focus, window, move|view, _, cx| {
+                                view.terminal_focus_changed(pane,false,cx);
+                                let input=match pane{PaneSlot::Primary=>&view.terminal_input,PaneSlot::Secondary=>&view.secondary_terminal_input};
+                                if input.read(cx).composing(){
+                                    let result=win_ime::cancel_focused_composition();
+                                    if std::env::var_os("ALERA_GPUI_TSF_TRACE").is_some(){
+                                        eprintln!("Alera GPUI TSF: blur cancel={result:?}");
+                                    }
+                                }
+                                // A late blur for A must not clear B's new preedit.
+                                input.update(cx,|input,cx|input.clear(cx));
+                            })
+                            .detach();
+                        }
+                        // All visible form controls now own their composition
+                        // cancellation through the standard Input / Textarea adapter.
+                        if graph_smoke { return; }
+                        view.restore_git_repository(cx);
+                        view.restore_keep_alive(cx);
+                        view.start_terminal_polling(window.window_handle(), cx);
+                        view.start_pull_request_monitor(cx);
+                        view.start_archive_sweep(cx);
+                        view.start_remote_hosts_polling(cx);
+                        view.start_agent_activity_polling(cx);
+                        view.refresh_resources(cx);
+                        // Restore saved Host tab previews immediately after
+                        // Native window startup, rather than waiting for the
+                        // first 1.5s housekeeping session-list tick.
+                        // Uses authenticated CLI --no-start; no PTY is minted.
+                        view.refresh_terminals(cx);
+                        // Terminal inventory is the only startup request
+                        // needed immediately to reconnect visible Host tabs.
+                        // Let the initial window paint before launching several
+                        // independent Git/Host CLI jobs on Windows.
+                        let generation = view.workspace_generation;
+                        cx.spawn(async move |view, cx| {
+                            cx.background_executor()
+                                .timer(Duration::from_millis(180))
+                                .await;
+                            if view.update(cx, |view, cx| {
+                                if view.workspace_generation != generation { return; }
+                                view.refresh_project_tree(cx);
+                                view.refresh_worktrees(cx);
+                                view.start_git_watch(cx);
+                                view.refresh_git(cx);
+                                view.discover_review_url_in_background(cx);
+                            }).is_err() { return; }
+                            // Less-visible optional metadata must not compete
+                            // with the first Terminal reconnect and editor
+                            // restoration for startup CPU, disk and memory.
+                            cx.background_executor()
+                                .timer(Duration::from_millis(220))
+                                .await;
+                            view.update(cx, |view, cx| {
+                                if view.workspace_generation == generation {
+                                    view.refresh_shared_git_favorites(cx);
+                                    view.refresh_agent_profiles(cx);
+                                }
+                                // Window-global discovery and MCP bridge startup must
+                                // survive an early workspace switch.
+                                view.refresh_installed_agent_clis(cx);
+                                view.connect_mcp_ui_bridge(cx);
+                            }).ok();
+                        }).detach();
+                    });
+                    view
+                },
+            )
+            .expect("create native GPUI desktop window");
+            trace_native_startup(startup_started, "native_window_created");
+            if !graph_smoke {
+                let owner = _view.downgrade();
+                if let Err(error) = _handle.update(cx, |_, window, cx| {
+                    #[cfg(windows)]
+                    if let Err(error) = native_tray::install(window) {
+                        eprintln!("Alera Native: system tray unavailable: {error}");
+                    }
+                    #[cfg(windows)]
+                    if let Some(owner) = owner.upgrade() {
+                        native_tray::set_locale(owner.read(cx).settings_menu_locale);
+                    }
+                    window.on_window_should_close(cx, move |window, cx| {
+                        #[cfg(windows)]
+                        let hide = native_tray::request_hide_on_close();
+                        #[cfg(not(windows))]
+                        let hide = false;
+                        if let Some(owner) = owner.upgrade() {
+                            return owner.update(cx, |view, cx| {
+                                view.persist_session();
+                                view.save_mixed_pane_layout(cx);
+                                if hide { false } else { view.request_runtime_quit(window, cx) }
+                            });
+                        }
+                        !hide
+                    });
+                }) {
+                    eprintln!("Alera Native: could not bind tray lifecycle: {error}");
+                }
+                cx.on_app_quit(|_| {
+                    native_tray::shutdown();
+                    async {}
+                }).detach();
+            }
+            #[cfg(all(feature = "workbench-graph-smoke", debug_assertions))]
+            if let Some(fixture) = smoke_fixture {
+                _handle.update(cx, |_, window, _| window.resize(size(px(1200.), px(800.))))
+                    .expect("resize isolated Graph smoke window");
+                cx.spawn(async move |cx| {
+                    let mut scenario = native_git_graph_workbench_smoke::Scenario::new();
+                    #[cfg(windows)]
+                    let mut preview_scenario = native_document_preview_ui::PreviewSmoke::new();
+                    let label = if native_preview_smoke { "WORKBENCH_NATIVE_PREVIEW_SMOKE" } else { "WORKBENCH_GRAPH_SMOKE" };
+                    loop {
+                        cx.background_executor().timer(Duration::from_millis(80)).await;
+                        match _handle.update(cx, |_, window, cx| {
+                            native_components::clear_review_probes();
+                            native_git_graph_workbench_smoke::clear_sidebar_badges();
+                            native_git_graph_workbench_smoke::clear_legacy_preview_rows();
+                            window.draw(cx).clear(cx);
+                            #[cfg(windows)]
+                            if native_preview_smoke {
+                                return preview_scenario.tick(&fixture.root, &_view, window, cx);
+                            }
+                            scenario.tick(&fixture, &_view, window, cx)
+                        }) {
+                            Ok(Ok(true)) => {
+                                println!("{label} PASS");
+                                smoke_result.store(0, std::sync::atomic::Ordering::Release);
+                                break;
+                            }
+                            Ok(Ok(false)) => {}
+                            Ok(Err(error)) => { eprintln!("{label} FAIL: {error}"); break; }
+                            Err(error) => { eprintln!("{label} window error: {error}"); break; }
+                        }
+                    }
+                    let _ = cx.update(|cx| cx.quit());
+                }).detach();
+            }
+            if !graph_smoke || matches!(std::env::var("ALERA_GPUI_GRAPH_SMOKE_SUITE").as_deref(),Ok("ghostty-legacy-preview"|"ghostty-ime")) { cx.activate(true); }
+        });
+    #[cfg(all(feature = "workbench-graph-smoke", debug_assertions))]
+    if graph_smoke {
+        drop(graph_fixture);
+        std::process::exit(smoke_exit.load(std::sync::atomic::Ordering::Acquire));
+    }
+}
+
+/// What the state of a window begins with.
+struct WorkbenchStart {
+    /// Restores and starts nothing, as for tests and for a look at another worktree.
+    quiet: bool,
+    model: WorkbenchModel,
+    session_store: Option<PreviewSessionStore>,
+    runtime_bridge: Option<RuntimeCliBridge>,
+    recent_workspaces: Vec<PathBuf>,
+    saved_projects: Vec<PathBuf>,
+    native_settings_store: Option<NativeSettingsStore>,
+    native_settings: NativeSettings,
+    native_settings_error: Option<String>,
+    initial_review_url: Option<String>,
+    initial_visibility: ExplorerVisibilityOptions,
+    initial_native_scrollback_lines: usize,
+    terminal_engine_ui: native_terminal_engine_ui::TerminalEngineUi,
+    initial_terminal_backend: alera_gpui_desktop::ghostty_backend_policy::GhosttyBackendPolicy,
+    open_initial_terminal: bool,
+    startup_started: Instant,
+}
+
+fn workbench_state(start: WorkbenchStart, window: &mut Window, cx: &mut Context<Workbench>) -> Workbench {
+    let WorkbenchStart {
+        quiet,
+        model,
+        session_store,
+        runtime_bridge,
+        recent_workspaces,
+        saved_projects,
+        native_settings_store,
+        native_settings,
+        native_settings_error,
+        initial_review_url,
+        initial_visibility,
+        initial_native_scrollback_lines,
+        terminal_engine_ui,
+        initial_terminal_backend,
+        open_initial_terminal,
+        startup_started,
+    } = start;
                         let terminal_input = cx.new(QuickOpenInput::terminal);
                         let secondary_terminal_input = cx.new(QuickOpenInput::terminal);
                         let global_agent_inspector_input = cx.new(QuickOpenInput::terminal);
@@ -16203,6 +16452,7 @@ fn main() {
                             management_window: Default::default(),
                             bot_tabs: Default::default(),
                             chat_files: Default::default(),
+                            read_only_view: false,
                             shown_places: Default::default(),
                             tree: WorkspaceTree::new_with_persisted_expansion(model.root(), initial_visibility, session_store.as_ref())
                                 .ok(),
@@ -16538,7 +16788,7 @@ fn main() {
                             detached_host_ticket: 0,
                             runtime_bridge,
                             // Tests of the input share the desktop of the user.
-                            runtime_host_ui: if graph_smoke
+                            runtime_host_ui: if quiet
                                 || std::env::var_os("ALERA_GPUI_ISOLATED_INPUT_MARKER").is_some()
                             {
                                 Default::default()
@@ -16842,7 +17092,7 @@ fn main() {
                             terminal_tick: 0,
                         };
                         workbench.install_content_search_observers(cx);
-                        if !graph_smoke {
+                        if !quiet {
                             workbench.install_ui_language(cx);
                             workbench.restore_scratch_tabs(cx);
                             workbench.load_terminal_layout();
@@ -16854,191 +17104,4 @@ fn main() {
                             workbench.refresh_agent_quotas(false, None, cx);
                         }
                         workbench
-                    });
-                    // Only the settings recorder and the focused search modal's
-                    // bare navigation keys run before Kit's versioned keymap.
-                    // Detached windows and normal editing keep native dispatch.
-                    let recorder = view.downgrade();
-                    let recorder_window = window.window_handle();
-                    cx.intercept_keystrokes(move |event, window, cx| {
-                        if window.window_handle() != recorder_window {
-                            return;
-                        }
-                        let Some(owner) = recorder.upgrade() else { return; };
-                        let recording = owner.read(cx).keyboard_recording.is_some();
-                        let handled = if recording {
-                            owner.update(cx, |view, cx| view.capture_keyboard_recording(event, cx))
-                        } else if let Some(key) = quick_open_ui::search_navigation_key(&event.keystroke) {
-                            owner.update(cx, |view, cx| {
-                                view.handle_committed_file_picker_navigation(key, window, cx)
-                                    || view.handle_palette_navigation(key, window, cx)
-                                    || view.handle_quick_open_navigation(key, window, cx)
-                            })
-                        } else if quick_open_ui::quick_open_beside_key(&event.keystroke) {
-                            owner.update(cx, |view, cx| {
-                                view.handle_quick_open_beside_enter(window, cx)
-                            })
-                        } else {
-                            false
-                        };
-                        if handled {
-                            cx.stop_propagation();
-                        }
-                    }).detach();
-                    view.update(cx, |view, cx| {
-                        // Each GPUI input surface shares one Windows HWND; a
-                        // logical focus switch does not emit WM_KILLFOCUS.
-                        for (pane,input) in [
-                            (PaneSlot::Primary,view.terminal_input.clone()),
-                            (PaneSlot::Secondary,view.secondary_terminal_input.clone()),
-                        ] {
-                            let focus = input.read(cx).focus_handle(cx);
-                            cx.on_focus_in(&focus,window,move|view,window,cx|{
-                                if window.is_window_active(){view.terminal_focus_changed(pane,true,cx);}
-                            }).detach();
-                            cx.on_blur(&focus, window, move|view, _, cx| {
-                                view.terminal_focus_changed(pane,false,cx);
-                                let input=match pane{PaneSlot::Primary=>&view.terminal_input,PaneSlot::Secondary=>&view.secondary_terminal_input};
-                                if input.read(cx).composing(){
-                                    let result=win_ime::cancel_focused_composition();
-                                    if std::env::var_os("ALERA_GPUI_TSF_TRACE").is_some(){
-                                        eprintln!("Alera GPUI TSF: blur cancel={result:?}");
-                                    }
-                                }
-                                // A late blur for A must not clear B's new preedit.
-                                input.update(cx,|input,cx|input.clear(cx));
-                            })
-                            .detach();
-                        }
-                        // All visible form controls now own their composition
-                        // cancellation through the standard Input / Textarea adapter.
-                        if graph_smoke { return; }
-                        view.restore_git_repository(cx);
-                        view.restore_keep_alive(cx);
-                        view.start_terminal_polling(window.window_handle(), cx);
-                        view.start_pull_request_monitor(cx);
-                        view.start_archive_sweep(cx);
-                        view.start_remote_hosts_polling(cx);
-                        view.start_agent_activity_polling(cx);
-                        view.refresh_resources(cx);
-                        // Restore saved Host tab previews immediately after
-                        // Native window startup, rather than waiting for the
-                        // first 1.5s housekeeping session-list tick.
-                        // Uses authenticated CLI --no-start; no PTY is minted.
-                        view.refresh_terminals(cx);
-                        // Terminal inventory is the only startup request
-                        // needed immediately to reconnect visible Host tabs.
-                        // Let the initial window paint before launching several
-                        // independent Git/Host CLI jobs on Windows.
-                        let generation = view.workspace_generation;
-                        cx.spawn(async move |view, cx| {
-                            cx.background_executor()
-                                .timer(Duration::from_millis(180))
-                                .await;
-                            if view.update(cx, |view, cx| {
-                                if view.workspace_generation != generation { return; }
-                                view.refresh_project_tree(cx);
-                                view.refresh_worktrees(cx);
-                                view.start_git_watch(cx);
-                                view.refresh_git(cx);
-                                view.discover_review_url_in_background(cx);
-                            }).is_err() { return; }
-                            // Less-visible optional metadata must not compete
-                            // with the first Terminal reconnect and editor
-                            // restoration for startup CPU, disk and memory.
-                            cx.background_executor()
-                                .timer(Duration::from_millis(220))
-                                .await;
-                            view.update(cx, |view, cx| {
-                                if view.workspace_generation == generation {
-                                    view.refresh_shared_git_favorites(cx);
-                                    view.refresh_agent_profiles(cx);
-                                }
-                                // Window-global discovery and MCP bridge startup must
-                                // survive an early workspace switch.
-                                view.refresh_installed_agent_clis(cx);
-                                view.connect_mcp_ui_bridge(cx);
-                            }).ok();
-                        }).detach();
-                    });
-                    view
-                },
-            )
-            .expect("create native GPUI desktop window");
-            trace_native_startup(startup_started, "native_window_created");
-            if !graph_smoke {
-                let owner = _view.downgrade();
-                if let Err(error) = _handle.update(cx, |_, window, cx| {
-                    #[cfg(windows)]
-                    if let Err(error) = native_tray::install(window) {
-                        eprintln!("Alera Native: system tray unavailable: {error}");
-                    }
-                    #[cfg(windows)]
-                    if let Some(owner) = owner.upgrade() {
-                        native_tray::set_locale(owner.read(cx).settings_menu_locale);
-                    }
-                    window.on_window_should_close(cx, move |window, cx| {
-                        #[cfg(windows)]
-                        let hide = native_tray::request_hide_on_close();
-                        #[cfg(not(windows))]
-                        let hide = false;
-                        if let Some(owner) = owner.upgrade() {
-                            return owner.update(cx, |view, cx| {
-                                view.persist_session();
-                                view.save_mixed_pane_layout(cx);
-                                if hide { false } else { view.request_runtime_quit(window, cx) }
-                            });
-                        }
-                        !hide
-                    });
-                }) {
-                    eprintln!("Alera Native: could not bind tray lifecycle: {error}");
-                }
-                cx.on_app_quit(|_| {
-                    native_tray::shutdown();
-                    async {}
-                }).detach();
-            }
-            #[cfg(all(feature = "workbench-graph-smoke", debug_assertions))]
-            if let Some(fixture) = smoke_fixture {
-                _handle.update(cx, |_, window, _| window.resize(size(px(1200.), px(800.))))
-                    .expect("resize isolated Graph smoke window");
-                cx.spawn(async move |cx| {
-                    let mut scenario = native_git_graph_workbench_smoke::Scenario::new();
-                    #[cfg(windows)]
-                    let mut preview_scenario = native_document_preview_ui::PreviewSmoke::new();
-                    let label = if native_preview_smoke { "WORKBENCH_NATIVE_PREVIEW_SMOKE" } else { "WORKBENCH_GRAPH_SMOKE" };
-                    loop {
-                        cx.background_executor().timer(Duration::from_millis(80)).await;
-                        match _handle.update(cx, |_, window, cx| {
-                            native_components::clear_review_probes();
-                            native_git_graph_workbench_smoke::clear_sidebar_badges();
-                            native_git_graph_workbench_smoke::clear_legacy_preview_rows();
-                            window.draw(cx).clear(cx);
-                            #[cfg(windows)]
-                            if native_preview_smoke {
-                                return preview_scenario.tick(&fixture.root, &_view, window, cx);
-                            }
-                            scenario.tick(&fixture, &_view, window, cx)
-                        }) {
-                            Ok(Ok(true)) => {
-                                println!("{label} PASS");
-                                smoke_result.store(0, std::sync::atomic::Ordering::Release);
-                                break;
-                            }
-                            Ok(Ok(false)) => {}
-                            Ok(Err(error)) => { eprintln!("{label} FAIL: {error}"); break; }
-                            Err(error) => { eprintln!("{label} window error: {error}"); break; }
-                        }
-                    }
-                    let _ = cx.update(|cx| cx.quit());
-                }).detach();
-            }
-            if !graph_smoke || matches!(std::env::var("ALERA_GPUI_GRAPH_SMOKE_SUITE").as_deref(),Ok("ghostty-legacy-preview"|"ghostty-ime")) { cx.activate(true); }
-        });
-    #[cfg(all(feature = "workbench-graph-smoke", debug_assertions))]
-    if graph_smoke {
-        drop(graph_fixture);
-        std::process::exit(smoke_exit.load(std::sync::atomic::Ordering::Acquire));
-    }
 }

@@ -217,6 +217,8 @@ impl NativeManagementPanel {
         let changes = self.room_changes(message, cx);
         entry = entry.children(changes.map(|card| card.when(!mine, |card| card.pl(px(20.)))));
         entry = entry.children(files.map(|files| files.when(!mine, |files| files.pl(px(20.)))));
+        let review = self.review_buttons(message, cx);
+        entry = entry.children(review.map(|row| row.when(!mine, |row| row.pl(px(16.)))));
         let apart = mine && message.is_apart();
         if apart {
             entry = entry.children(message.targets.iter().map(|each| self.sent_line(each)));
