@@ -14,6 +14,7 @@ pub mod diagnostics;
 pub mod frame_codec;
 pub(crate) mod history_repository;
 mod history_store;
+pub(crate) mod host_capabilities;
 pub mod host_error;
 pub mod mobile_gateway;
 pub mod orchestration;

@@ -152,6 +152,8 @@ mod host_service_agent_quota_partial;
 mod host_service_autostart_tests;
 mod host_service_requests;
 mod host_status;
+#[cfg(test)]
+mod host_status_tests;
 mod lifecycle;
 #[cfg(test)]
 mod managed_workspace_cleanup_tests;

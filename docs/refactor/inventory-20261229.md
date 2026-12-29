@@ -54,6 +54,21 @@
 
 ### 4. Host 能力清單只留一份
 
+狀態：已完成（分支 `refactor/host-capabilities-20261229`）。以下的證據是修改前的情況。
+
+- 結果：清單現在只有一份，在 `rust/alera-cli/src/terminal_host/host_capabilities.rs`，每一項標明寫在兩處、只在控制檔或只在狀態回應。兩處的名稱和順序都和修改前相同（控制檔 53 項、狀態回應 57 項），由 `host_status_tests.rs` 用寫死的名稱固定。新增能力時要改清單，也要改這份測試。
+- 6 項差異逐一查過讀取的程式，都不補：
+
+| 能力 | 只在 | 誰在讀 | 不補的理由 |
+| --- | --- | --- | --- |
+| `binaryFrames` | 控制檔 | 經典版讀控制檔，手機讀自己的清單 | 用戶端在送出 `hello` 前就要知道，那時還問不到狀態 |
+| `codexResetCreditsV1` | 狀態回應 | 手機讀 `MOBILE_HELLO_CAPABILITIES` | 本機沒有程式讀它 |
+| `mobilePromptImageUploadV1` | 狀態回應 | 手機讀 `MOBILE_HELLO_CAPABILITIES` | 本機沒有程式讀它 |
+| `orchestrationAgentProfileRevisionsV1` | 狀態回應 | 經典版和 CLI 在修改設定檔前讀狀態 | 讀取的地方正確 |
+| `shellEnvironmentReloadV1` | 狀態回應 | 沒有 | 沒有程式讀它 |
+| `hostDiagnosticsLogsV1` | 狀態回應 | 沒有，經典版直接看 `logDirectory` | `logDirectory` 也在狀態回應裡 |
+
+- 沒有功能因為這些差異受害。手機的 `MOBILE_HELLO_CAPABILITIES` 是另一份清單，內容本來就不同，這次沒有合併。
 - 證據（看程式確認）：`control_file.rs:68` 和 `server/host_status.rs:72` 各手抄一份，測試裡又抄第三份，而且已經不同：55 項對 51 項。控制檔少了 DIAGNOSTICS_LOGS、SHELL_ENVIRONMENT_RELOAD、CODEX_RESET_CREDITS、MOBILE_PROMPT_IMAGE_UPLOAD、AGENT_PROFILE_REVISIONS；狀態回應少了 BINARY_FRAMES。
 - 還沒查出哪個功能因此受害；BINARY_FRAMES 只放控制檔可能是刻意的。
 - 做法：一份基本清單，加上明確列出的差異。先固定現有輸出，再逐項決定差異要不要補。
