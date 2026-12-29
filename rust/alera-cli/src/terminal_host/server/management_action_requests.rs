@@ -76,6 +76,7 @@ impl ServerActor {
                 self.bot_worker(handle).await.ok().flatten().map(|work| work.id),
             _ => None,
         };
+        let mut omit_text_in_receipt = false;
         let mut result = match request {
             ExtraRequest::ListAgents { project_id, limit } =>
                 self.list_all_agents(generation, project_id.as_deref(), limit).await?,
@@ -92,9 +93,10 @@ impl ServerActor {
             ExtraRequest::AskUser { ask } => self.ask_user(generation, ask).await?,
             ExtraRequest::WithdrawQuestion { question, reason } =>
                 self.withdraw_question(generation, &question, &reason).await?,
-            ExtraRequest::ListAssignments => self.list_own_assignments(generation).await?,
-            ExtraRequest::GetAssignment { assignment_id, report_offset, report_limit } =>
-                self.read_own_assignment(generation, &assignment_id, report_offset, report_limit).await?,
+            ExtraRequest::ListAssignments { include_completed, limit } =>
+                self.list_own_assignments(generation, include_completed, limit).await?,
+            ExtraRequest::GetAssignment { assignment_id, report_offset, report_limit, include_full_requirements } =>
+                self.read_own_assignment(generation, &assignment_id, report_offset, report_limit, include_full_requirements).await?,
             ExtraRequest::AcceptAssignment { assignment_id, evidence } =>
                 self.accept_own_assignment(generation, &assignment_id, evidence).await?,
             ExtraRequest::KeepAssignmentOpen { assignment_id, reason } =>
@@ -153,6 +155,7 @@ impl ServerActor {
                 title,
                 text,
             } => {
+                omit_text_in_receipt = true;
                 let workspace = self.management_workspace_target(&workspace_id).await?;
                 let target = self.capture_management_agent_input(workspace, &tab_id, &handle)?;
                 self.management_agent
@@ -160,6 +163,7 @@ impl ServerActor {
                     .map_err(action_error)?
             }
             ExtraRequest::TerminalInput { workspace_id, tab_id, handle, mode, text } => {
+                omit_text_in_receipt = true;
                 let workspace = self.management_workspace_target(&workspace_id).await?;
                 let target = self.capture_management_terminal_target(workspace, &tab_id, &handle, true).await?;
                 let recognized = target.provider.as_deref()
@@ -188,6 +192,7 @@ impl ServerActor {
                     "truncated":requested < base,"untrustedOutput":true,"taskSuccessVerified":false})
             }
             ExtraRequest::StartWorker { workspace_id, profile_id, choice, title, text } => {
+                omit_text_in_receipt = true;
                 self.propose_worker(generation, &workspace_id, profile_id, choice, title, text).await?
             }
             ExtraRequest::ResumeSession {
@@ -235,7 +240,8 @@ impl ServerActor {
                     .propose_action(generation, ManagementAction::ResumeSession { target })
                     .map_err(action_error)?
             }
-            ExtraRequest::ActionStatus { action_id } => {
+            ExtraRequest::ActionStatus { action_id, include_text } => {
+                omit_text_in_receipt = !include_text;
                 let live = self.management_agent.action_status(generation, &action_id);
                 let stored = self
                     .runtime_store
@@ -306,10 +312,22 @@ impl ServerActor {
             if let Some(worker) = worker {
                 receipt["assignmentId"] = json!(worker);
             }
+            if omit_text_in_receipt {
+                receipt = alera_core::runtime::compact_with_fallback(
+                    receipt,
+                    alera_core::runtime::omit_action_text,
+                );
+            }
             return Ok(receipt);
         }
         if let Some(worker) = worker {
             result["assignmentId"] = json!(worker);
+        }
+        if omit_text_in_receipt {
+            result = alera_core::runtime::compact_with_fallback(
+                result,
+                alera_core::runtime::omit_action_text,
+            );
         }
         Ok(result)
     }
@@ -1532,8 +1550,24 @@ mod tests {
         let proposal = actor.handle_management_mcp_request(2, "managementMcp.call", &propose("Fix CI")).await.unwrap();
         assert_eq!(proposal["status"], "pendingApproval");
         assert_eq!(proposal["action"]["kind"], "startWorker");
-        assert_eq!(proposal["action"]["text"], "Fix CI");
+        assert!(proposal["action"]["text"].is_null());
+        assert_eq!(proposal["action"]["textOmitted"], true);
+        assert_eq!(proposal["action"]["textChars"], 6);
         assert_eq!(proposal["action"]["target"]["profileName"], "Worker");
+        let full_status = actor
+            .handle_management_mcp_request(
+                2,
+                "managementMcp.call",
+                &call(
+                    &generation,
+                    &token,
+                    "alera.get_action_status",
+                    json!({"actionId":proposal["actionId"],"includeText":true}),
+                ),
+            )
+            .await
+            .unwrap();
+        assert_eq!(full_status["action"]["text"], "Fix CI");
         assert!(actor.sessions.is_empty());
         assert!(actor.handle_management_action_decision(2, &decide(&proposal)).await.is_err());
         let receipt = actor.handle_management_action_decision(1, &decide(&proposal)).await.unwrap();

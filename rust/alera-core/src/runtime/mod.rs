@@ -44,6 +44,7 @@ mod bot_requirement_store;
 mod bot_requirement_store_tests;
 mod bot_wake_limit_store;
 mod bot_wake_store;
+mod context_compaction;
 mod agent_activity_store;
 #[cfg(test)]
 mod agent_activity_store_tests;
@@ -173,6 +174,12 @@ pub use background_work_store::HeldTurn;
 pub use continued_assignment_store::ContinuedTurn;
 pub use unaccepted_work_store::MAX_OPEN_REASON_CHARS;
 pub use bot_wake_store::{BotWake, BotWakeCause, BotWakeState};
+pub use context_compaction::{
+    assignment_omission_note, compact_with_fallback, filter_assignments_by_completion,
+    omit_action_text, preview_text, slim_requirement_json, slim_sent_message_json,
+    FilteredAssignments, TextPreview, DEFAULT_MESSAGE_PREVIEW_CHARS,
+    DEFAULT_REQUIREMENT_PREVIEW_CHARS,
+};
 pub use room_undo_store::{RoomRecall, ROOM_UNDO_SECONDS};
 pub use bot_requirement_store::{BotProgress, BotRequirement, BotRequirementState};
 pub use bot_closing_store::ClosingAgent;

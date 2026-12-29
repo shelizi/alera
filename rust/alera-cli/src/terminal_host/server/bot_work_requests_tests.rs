@@ -370,3 +370,54 @@ async fn long_report_keeps_full_text_for_paging_and_sends_summary_in_wake() {
     assert!(wake_text.contains("Unfinished: docs follow-up"));
     assert!(!wake_text.contains(middle_marker));
 }
+
+#[tokio::test]
+async fn list_assignments_omits_ended_work_by_default_and_reports_counts() {
+    let mut fixture = Fixture::new(true).await;
+    let bot = fixture.bot.clone();
+    let session = Session::driver_test_stub("worker", 80, 24);
+    let _open = work(&fixture, &bot, vec![started(&session), reported()]).await;
+    let _accepted = work(
+        &fixture,
+        &bot,
+        vec![
+            started(&session),
+            reported(),
+            Event::Accepted {
+                by: BotAssignmentAccepter::Bot,
+                evidence: "Checked".into(),
+            },
+        ],
+    )
+    .await;
+    let _failed = work(
+        &fixture,
+        &bot,
+        vec![Event::Failed {
+            error: "Could not launch".into(),
+        }],
+    )
+    .await;
+
+    let default_list = tool(&mut fixture, "alera.list_assignments", json!({}))
+        .await
+        .unwrap();
+    assert_eq!(default_list["total"], 3);
+    assert_eq!(default_list["items"].as_array().unwrap().len(), 1);
+    assert_eq!(default_list["includeCompleted"], false);
+    assert_eq!(default_list["omittedCount"], 2);
+    assert_eq!(default_list["omittedByState"]["accepted"], 1);
+    assert_eq!(default_list["omittedByState"]["failed"], 1);
+    assert!(default_list["note"].as_str().unwrap().contains("includeCompleted=true"));
+
+    let all_list = tool(
+        &mut fixture,
+        "alera.list_assignments",
+        json!({"includeCompleted":true}),
+    )
+    .await
+    .unwrap();
+    assert_eq!(all_list["total"], 3);
+    assert_eq!(all_list["items"].as_array().unwrap().len(), 3);
+    assert_eq!(all_list["omittedCount"], 0);
+}

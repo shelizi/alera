@@ -43,6 +43,7 @@ pub(crate) enum WorkRequest {
     ListSent {
         assignment_id: Option<String>,
         limit: usize,
+        include_text: bool,
     },
     CancelSent {
         message_id: String,
@@ -96,8 +97,8 @@ pub(crate) fn catalog() -> Vec<Value> {
             "annotations":{"readOnlyHint":read_only,"destructiveHint":false}})
     };
     vec![
-        tool("alera.list_sent_messages","List what this Bot sent to its workers with alera.message_worker. First comes what still waits, in the order it will leave, then the rest, newest first. deliveryStatus is queued, sending, delivered, answered, failed, cancelled or uncertain, and reason says why it waits or failed. An uncertain message may have arrived, so never send it again without looking. Delivered does not mean done.",
-            json!({"assignmentId":id(),"limit":{"type":"integer","minimum":1,"maximum":100,"default":50}}),&[],true),
+        tool("alera.list_sent_messages","List what this Bot sent to its workers with alera.message_worker. First comes what still waits, in the order it will leave, then the rest, newest first. Text defaults to an 80-character preview; pass includeText=true for up to 500 characters or use alera.read_room_message for the full text. deliveryStatus is queued, sending, delivered, answered, failed, cancelled or uncertain, and reason says why it waits or failed. An uncertain message may have arrived, so never send it again without looking. Delivered does not mean done.",
+            json!({"assignmentId":id(),"limit":{"type":"integer","minimum":1,"maximum":100,"default":50},"includeText":{"type":"boolean","default":false}}),&[],true),
         tool("alera.cancel_sent_message","Take back a message of alera.message_worker that is still queued. One that left already stays, and the answer says so.",
             json!({"messageId":id()}),&["messageId"],false),
         tool("alera.reorder_sent_messages","Change the order in which queued messages of this Bot to one worker leave. messageIds names them in the new order. Messages of the user keep their places. Nothing changes if one of them has left already.",
@@ -127,7 +128,7 @@ pub(crate) fn catalog() -> Vec<Value> {
 
 pub(crate) fn argument_names(name: &str) -> Option<&'static [&'static str]> {
     Some(match name {
-        "alera.list_sent_messages" => &["assignmentId", "limit"],
+        "alera.list_sent_messages" => &["assignmentId", "limit", "includeText"],
         "alera.cancel_sent_message" => &["messageId"],
         "alera.reorder_sent_messages" => &["assignmentId", "messageIds"],
         "alera.set_requirement_state" => &["assignmentId", "requirementId", "state", "note"],
@@ -180,6 +181,10 @@ impl WorkRequest {
                         .filter(|n| (1..=100).contains(n))
                         .ok_or("Invalid message limit")?
                         as usize,
+                },
+                include_text: match args.get("includeText") {
+                    None => false,
+                    Some(value) => value.as_bool().ok_or("includeText must be boolean")?,
                 },
             },
             "alera.cancel_sent_message" => Self::CancelSent {

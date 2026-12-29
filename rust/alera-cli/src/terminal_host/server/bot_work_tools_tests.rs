@@ -60,7 +60,16 @@ async fn a_bot_sees_moves_and_takes_back_what_still_waits() {
         .await
         .unwrap();
     assert_eq!(moved["changed"], true);
-    assert_eq!(texts(&moved["queued"]), ["three", "two", "one"]);
+    let queued_ids: Vec<&str> = moved["queued"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|entry| entry["messageId"].as_str().unwrap())
+        .collect();
+    assert_eq!(queued_ids, [three.as_str(), two.as_str(), one.as_str()]);
+    assert!(moved["queued"][0].get("text").is_none());
+    assert_eq!(moved["queued"][0]["textOmitted"], true);
+    assert_eq!(moved["queued"][0]["readWith"], "alera.read_room_message");
 
     let gone = tool(
         &mut fixture,
@@ -73,6 +82,9 @@ async fn a_bot_sees_moves_and_takes_back_what_still_waits() {
         (&gone["cancelled"], &gone["deliveryStatus"]),
         (&json!(true), &json!("cancelled"))
     );
+    assert!(gone.get("text").is_none());
+    assert_eq!(gone["textOmitted"], true);
+    assert_eq!(gone["textChars"], 3);
     let store = fixture.actor.runtime_store.clone();
     store
         .move_room_message(
@@ -111,6 +123,8 @@ async fn a_bot_sees_moves_and_takes_back_what_still_waits() {
         (&status["deliveryStatus"], &status["reason"]),
         (&json!("failed"), &json!("It closed."))
     );
+    assert!(status.get("text").is_none());
+    assert_eq!(status["textOmitted"], true);
     assert_eq!(status["completionConfirmed"], false);
 
     // Nothing of another Bot is shown or changed.
@@ -161,6 +175,65 @@ async fn an_assignment_shows_each_requirement_and_who_checked_it() {
     assert!(tool(&mut fixture, "alera.set_requirement_state", wrong)
         .await
         .is_err());
+
+    // Long sent messages and requirements are previewed by default and
+    // retrievable in full on demand.
+    let long_req = "Long requirement detail. ".repeat(12);
+    let long_id = queue(&fixture, &item, &long_req).await;
+    let preview_list = tool(&mut fixture, "alera.list_sent_messages", json!({}))
+        .await
+        .unwrap();
+    let long_entry = preview_list["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|entry| entry["messageId"] == long_id)
+        .unwrap();
+    assert_eq!(long_entry["textTruncated"], true);
+    assert_eq!(long_entry["readWith"], "alera.read_room_message");
+    assert_eq!(long_entry["text"].as_str().unwrap().chars().count(), 80);
+
+    let full_list = tool(
+        &mut fixture,
+        "alera.list_sent_messages",
+        json!({"includeText":true}),
+    )
+    .await
+    .unwrap();
+    let full_entry = full_list["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|entry| entry["messageId"] == long_id)
+        .unwrap();
+    assert_eq!(full_entry["text"].as_str().unwrap(), long_req);
+
+    let preview_assignment = tool(&mut fixture, "alera.get_assignment", read.clone())
+        .await
+        .unwrap();
+    let req_preview = preview_assignment["assignment"]["requirements"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|entry| entry["messageId"] == long_id)
+        .unwrap();
+    assert_eq!(req_preview["textTruncated"], true);
+    assert_eq!(req_preview["text"].as_str().unwrap().chars().count(), 120);
+
+    let full_assignment = tool(
+        &mut fixture,
+        "alera.get_assignment",
+        json!({"assignmentId":item.id,"includeFullRequirements":true}),
+    )
+    .await
+    .unwrap();
+    let req_full = full_assignment["assignment"]["requirements"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|entry| entry["messageId"] == long_id)
+        .unwrap();
+    assert_eq!(req_full["text"].as_str().unwrap(), long_req);
 }
 
 async fn look(fixture: &Fixture, request: WorkRequest) -> Value {
