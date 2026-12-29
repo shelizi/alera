@@ -711,7 +711,7 @@ pub enum DesktopSettingsAction {
     },
     /// Review or apply private preference differences via the existing Host.
     PrivateCloudPreferences {
-        #[arg(long,value_parser=["review","history","apply","retry"])]
+        #[arg(long,value_parser=["review","history","apply","retry","bots-review","bots-history","bots-apply","bots-retry"])]
         action: String,
         #[arg(long)]
         stdin: bool,

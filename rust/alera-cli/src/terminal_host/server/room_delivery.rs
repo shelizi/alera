@@ -1,6 +1,7 @@
 //! Carries messages from the group chats to Bots and workers, and posts what
 //! the Bots answer. A message is marked before it is sent, so a crash can
 //! leave it unknown but never sends it twice.
+use super::lead_settings_requests::provider_of;
 use super::bot_chat_delivery::{waits_for_user, ChatDelivery, DeliveryProgress};
 use super::management_bot_requests::can_continue;
 use super::room_attachments::{for_a_bot, with_files};
@@ -68,6 +69,7 @@ pub(super) struct RoomCourier {
     pub(super) unnamed: HashMap<String, tokio::time::Instant>,
     pub(super) warm: super::keep_warm::KeepWarm,
     pub(super) lead: super::room_lead_presence::LeadPresence,
+    pub(super) settings_news: super::lead_settings_requests::LeadSettingsNews,
     pub(super) live: super::room_live_replies::LiveReplies,
     pub(super) begun: super::attachment_content::Begun,
     pub(super) updates: super::room_updates::RoomUpdates,
@@ -422,11 +424,17 @@ impl ServerActor {
             }
         }
         let chat = uuid::Uuid::new_v4().to_string();
+        // Only the lead has one.
+        let shared = Box::pin(self.shared_lead_agent(bot)).await;
+        let provider = shared.as_ref().and_then(provider_of);
         // Its name tells it from the group chat itself in the list.
-        self.create_room_chat(bot, &chat, group_chat_title(name))
+        self.create_room_chat(bot, &chat, group_chat_title(name), provider)
             .await
             .map_err(|error| anyhow::anyhow!("{error}"))?;
         store.set_room_chat(bot, &chat).await?;
+        if let Some(shared) = shared {
+            Box::pin(self.choose_shared_lead_agent(bot, &chat, shared)).await;
+        }
         Ok(chat)
     }
 

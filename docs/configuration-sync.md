@@ -10,6 +10,22 @@ Review compares the last observed shared base, current device configuration and 
 
 History lists the last 100 revisions. **Compare** loads an old revision into the same review flow. Applying it changes only the target; uploading it creates a new revision. There is no background synchronization and no automatic last-writer-wins resolution.
 
+## Lead And Group Chat
+
+With a self-hosted server the same page also reviews the lead of the group chat and the settings of that chat. It is a part of its own: it has its own review, history and upload, so a server or a Runtime Host that is too old for it is named there while the other settings go on. The phone does not show it.
+
+These settings are compared one by one: the name, the instructions, the picture and the pin of the lead, its Agent with model and thinking effort, Ask Before Starting Workers, Undo Send, Live Replies, Automatic Turns A Day and Automatic Checks. Conversations, `MEMORY.md`, work folders, worktrees, sessions, paths, schedules, approvals and sign-ins are never read for it.
+
+- Each computer has one lead. The settings of the shared lead are applied to the lead of this computer, which keeps its id, its conversations and its memory. A computer without a lead takes only the settings of the chat, and its lead is reviewed once it exists.
+- The first time two computers meet, everything that differs is a question, except a value that still is the default. Later a value that only one side changed is suggested, and one that both changed has to be chosen.
+- Instructions that nobody changed are shared as the default and not as text, so each computer keeps the wording of its version and its language.
+- Instructions of the server replace the ones of this computer only after a confirmation. So does turning off Ask Before Starting Workers.
+- The whole text is shown before it is uploaded, with the note that the server and its backups can read it. Possible keys, addresses with a password and paths of this computer are pointed at line by line. The user can change the text, keep it on this computer or upload it anyway. A text that was edited has to be checked again. The check finds what looks like a secret and cannot find every one.
+- An Agent that is not installed here is kept as the wish of the account, and the lead goes on with the one it has. The wish is used for the next new conversation once it can be. Choosing another Agent or model beside Send replaces it on this computer.
+- Automatic Turns A Day and Automatic Checks count on each computer alone, so two computers together use twice as much.
+
+Nothing is applied in the middle of an answer: the Agent reads its instructions again with the next message. When another computer uploaded a version that was not reviewed here, the settings of the lead say so. The Host asks for it at most once an hour and only while the chat is shown.
+
 ## Portable Data
 
 Desktop includes portable application preferences, terminal appearance and interaction, editor settings, keyboard overrides, AI preferences, text actions and agent profiles. The allowlist is `desktopPortableFields` in `packages/alera_configuration`. Keyboard defaults remain platform-specific; explicit `Mod` bindings remain portable. The runtime owns a persistent portable desktop document so a paired phone can operate without a desktop window after the desktop has seeded its preferences once.
@@ -23,6 +39,8 @@ Credentials, external account state, pairing secrets, workspace paths, per-host 
 The pure Dart `alera_configuration` package supplies the document, three-way merge, review model and synchronization service to both Flutter apps. Merge and result validation run in an isolate. Documents use `schemaVersion: 1` and `shared`, `desktop`, `mobile` objects, with a 512 KiB maximum. Unknown format versions fail rather than falling back to defaults.
 
 The runtime's `configurationSyncV1` capability is advertised in both its control file and mobile hello. Strict protocol versions do not change. `configuration.settings.seed/get/update` are local-client-only and integrate the portable document with existing settings. `configuration.snapshot/apply/published` are also available to authenticated paired clients, scoped to the runtime's current account. Cloud proxy requests (`configuration.cloud.head/history/revision/publish`) remain local-client-only and execute in deferred jobs, outside the terminal actor.
+
+The Host alone compares and applies the settings of the lead (`rust/alera-cli/src/lead_settings_sync`), and both desktop apps only show the review. `configuration.cloud.botsReview`, `botsHistory`, `botsApply` and `botsRetry` are local-client-only and run as deferred account jobs. `leadSettingsSyncV1` advertises them, and it is additive. Applying checks the stamp of the review and commits the settings, a copy of the ones before in `configuration.bots.backup.<account>` and the pending upload in one transaction. The table `syncedBots` maps the shared lead to the one of this computer.
 
 Runtime application checks a snapshot fingerprint and commits profiles, portable settings, previous-state backup and account-specific sync metadata in one SQLite transaction. Normal settings writes preserve opaque fields and dictionary resets remain effective. The 512 KiB synchronization limit does not restrict ordinary local settings edits or prevent removing oversized local prompts. Flutter consumes the acknowledged persistent state. Mobile repositories share a serialization lane and replay a durable application journal before reading or writing participating preferences after interruption. Phone snapshot decoding, fingerprinting and application/publication/journal serialization run in worker isolates while the preferences lane retains exclusive access through verification and persisted writes.
 

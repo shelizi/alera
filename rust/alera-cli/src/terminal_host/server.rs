@@ -184,6 +184,9 @@ mod room_delivery;
 mod room_delivery_tests;
 mod room_lead;
 mod room_lead_changes;
+mod lead_settings_requests;
+#[cfg(test)]
+mod lead_settings_requests_tests;
 mod room_lead_options;
 mod room_lead_presence;
 #[cfg(test)]

@@ -196,6 +196,8 @@ impl ServerActor {
                 room["wakesADay"] = json!(store.bot_wakes_a_day().await.map_err(stored)?);
                 room["showsRelations"] = json!(true);
                 room["features"] = json!(FEATURES);
+                self.look_for_lead_settings();
+                room["settingsNews"] = self.rooms.settings_news.found.clone();
                 if room["liveReplies"] == true {
                     room["live"] = json!(self.live_replies().await?);
                 }

@@ -37,6 +37,9 @@ impl ServerActor {
         };
         if self.rooms.lead.shown.as_ref() != Some(&look) {
             self.rooms.lead.shown = Some(look);
+            if let Err(error) = Box::pin(self.follow_lead_agent()).await {
+                tracing::warn!("the Agent of the lead was not compared: {error}");
+            }
             self.notice_room(None);
         }
     }

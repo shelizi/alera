@@ -180,6 +180,12 @@ impl ServerActor {
         if let Some(model) = &request.model {
             self.check_lead_model(&id, request.provider, model).await?;
         }
+        // Without a conversation there is nothing that shows the choice later.
+        if known.is_some_and(|bot| bot.provider.as_deref() != json!(request.provider).as_str())
+            && self.lead_chat(&id).await?.is_none()
+        {
+            store.forget_lead_agent(&id).await.map_err(stored)?;
+        }
         let mut changed = None;
         if let Some((chat, revision, previous)) = self.lead_chat(&id).await? {
             if previous != request.provider {

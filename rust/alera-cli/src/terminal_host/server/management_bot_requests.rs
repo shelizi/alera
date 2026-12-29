@@ -332,11 +332,12 @@ impl ServerActor {
         bot: &str,
         chat: &str,
         title: String,
+        provider: Option<ManagementProvider>,
     ) -> HostResult<()> {
         let request = CreateSession {
             bot_id: bot.into(),
             management_session_id: chat.into(),
-            provider: None,
+            provider,
             title: Some(title),
         };
         self.create_bot_session(&request).await.map(|_| ())

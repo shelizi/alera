@@ -327,6 +327,7 @@ pub(super) async fn forget_bots(
             "DELETE FROM botWakes WHERE botId=?",
             "DELETE FROM botAssignments WHERE botId=?",
             "DELETE FROM botDispatchState WHERE botId=?",
+            "DELETE FROM syncedBots WHERE botId=?",
         ] {
             sqlx::query(statement)
                 .bind(bot)

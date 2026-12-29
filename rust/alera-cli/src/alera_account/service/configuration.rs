@@ -15,10 +15,22 @@ impl AleraAccountService {
         action: &str,
         payload: serde_json::Value,
     ) -> Result<serde_json::Value> {
-        self.require_configuration_consent().await?;
         if action == "publish" {
             private_preferences::require_preferences(&payload["document"])?;
         }
+        self.configuration_request_at("/v1/configuration", account_id, action, payload)
+            .await
+    }
+
+    /// The caller checks what it publishes. `root` names one of the documents.
+    pub(super) async fn configuration_request_at(
+        &self,
+        root: &str,
+        account_id: &str,
+        action: &str,
+        payload: serde_json::Value,
+    ) -> Result<serde_json::Value> {
+        self.require_configuration_consent().await?;
         let account = self
             .local_account()
             .await?
@@ -35,31 +47,23 @@ impl AleraAccountService {
             "The selected Alera account changed."
         );
         let (method, path, body) = match action {
-            "head" => (reqwest::Method::GET, "/v1/configuration".to_string(), None),
-            "history" => (
-                reqwest::Method::GET,
-                "/v1/configuration/history".to_string(),
-                None,
-            ),
+            "head" => (reqwest::Method::GET, root.to_string(), None),
+            "history" => (reqwest::Method::GET, format!("{root}/history"), None),
             "revision" => (
                 reqwest::Method::GET,
                 format!(
-                    "/v1/configuration/revisions/{}",
+                    "{root}/revisions/{}",
                     payload["revision"].as_u64().context("Invalid revision.")?
                 ),
                 None,
             ),
-            "publish" => (
-                reqwest::Method::POST,
-                "/v1/configuration".to_string(),
-                Some(payload),
-            ),
+            "publish" => (reqwest::Method::POST, root.to_string(), Some(payload)),
             _ => anyhow::bail!("Unsupported configuration operation."),
         };
         self.require_configuration_consent().await?;
         self.cloud.json(method, &path, Some(&token), body).await
     }
-    async fn require_configuration_consent(&self) -> Result<()> {
+    pub(super) async fn require_configuration_consent(&self) -> Result<()> {
         let consent = self.store.get_metadata(PRIVATE_CLOUD_CONSENT_KEY).await?;
         anyhow::ensure!(private_cloud_allowed(self.base_url(),consent.as_deref()),"Private cloud configuration sync requires an enabled, explicitly selected private server");
         Ok(())

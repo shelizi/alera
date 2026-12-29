@@ -124,7 +124,7 @@ impl ServerActor {
         .ok_or_else(unavailable)
     }
 
-    pub(super) fn try_start_configuration_cloud(
+    pub(super) async fn try_start_configuration_cloud(
         &mut self,
         client_id: u64,
         request_id: i64,
@@ -163,6 +163,12 @@ impl ServerActor {
             .get("operation")
             .cloned()
             .unwrap_or_else(|| payload.clone());
+        if action.starts_with("bots") {
+            let body = payload["operation"].clone();
+            self.start_lead_settings_request(client_id, request_id, account, action, body)
+                .await?;
+            return Ok(true);
+        }
         let service = self.account_push.service.clone();
         let native = matches!(
             action.as_str(),

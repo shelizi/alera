@@ -59,6 +59,9 @@ mod room_search_store;
 #[cfg(test)]
 mod room_search_store_tests;
 mod keep_warm_store;
+mod lead_settings_store;
+#[cfg(test)]
+mod lead_settings_store_tests;
 mod room_store;
 mod room_undo_store;
 #[cfg(test)]
@@ -145,6 +148,10 @@ pub use bot_assignment_store::{
     MAX_BOT_FAILURES_IN_A_ROW,
 };
 pub use agent_activity_store::{AgentActivity, AgentActivityMark, FinishedAgentTurn};
+pub use lead_settings_store::{
+    is_default_lead_instructions, is_default_lead_name, LeadAgent, LeadAgentPreference,
+    LeadSettings, LeadSettingsChange, SharedLead,
+};
 pub use keep_warm_store::{default_warm_minutes, AgentWarmth, KeepWarmSettings, WarmthInForce};
 pub use bot_wake_limit_store::{BotWakeNotice, BOT_WAKES_A_DAY};
 pub use background_work_store::HeldTurn;

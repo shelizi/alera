@@ -95,6 +95,8 @@ A turn that Alera began to tell a Bot about its workers may end without a messag
 
 What a worker says on its way is read from its transcript, which still ends with the turn before when a new one begins. Only words that are newer than the end of the last turn (`agentActivity`) and than the assignment are posted, so neither a new turn, a resume, a Host restart nor following the same Agent again repeats an old report.
 
+The settings of the lead and of this chat can be shared with the other computers of an account through a self-hosted server. They are reviewed by hand in **Settings > Configuration Sync** and are applied to the lead that a computer has, so there is never a second one. `room.settingsNews` names a newer version that was not reviewed here, for the desktop only. See "Lead And Group Chat" in [`configuration-sync.md`](configuration-sync.md).
+
 A Bot on Claude Code or Codex gets a message at once, also while it works (`management_agent/joining.rs`). The program decides when it reads it, as it does in a terminal: Claude Code gets it on its input and Codex through `turn/steer`. A message read within the running turn is in the history as a `userPrompt` with `joined`, and what the Agent says next is posted as its answer, before the turn ends. One that was not read by then starts the next turn. Other Agents have no such way in ACP, so their messages wait for the end of the turn.
 
 A message is marked `sending` before it leaves, and becomes `uncertain` when the Host ends meanwhile. It is then never sent again by itself. Only a Bot that goes on under the next Host can tell whether it arrived.

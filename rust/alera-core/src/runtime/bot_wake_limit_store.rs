@@ -7,8 +7,8 @@ use serde::Serialize;
 use std::collections::HashMap;
 
 pub const BOT_WAKES_A_DAY: i64 = 200;
-const ALLOWED: std::ops::RangeInclusive<i64> = 10..=1000;
-const LIMIT_KEY: &str = "bots.wakesADay";
+pub(super) const ALLOWED: std::ops::RangeInclusive<i64> = 10..=1000;
+pub(super) const LIMIT_KEY: &str = "bots.wakesADay";
 
 /// Outlives its message, so a pruned chat does not cause a second notice. A
 /// new limit is news again.

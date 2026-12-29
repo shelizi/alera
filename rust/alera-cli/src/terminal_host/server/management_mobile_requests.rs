@@ -473,6 +473,10 @@ impl ServerActor {
                 for pin in result["room"]["pins"].as_array_mut().into_iter().flatten() {
                     super::room_attachments::hide_message_paths(pin);
                 }
+                // Accounts are synchronized at the computer.
+                if let Some(room) = result["room"].as_object_mut() {
+                    room.remove("settingsNews");
+                }
                 if let Some(features) = result["room"]["features"].as_array_mut() {
                     features.retain(|name| {
                         let name = name.as_str().unwrap_or_default();

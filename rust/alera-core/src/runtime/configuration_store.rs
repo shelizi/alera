@@ -315,12 +315,16 @@ pub(super) async fn read_json(
     raw.map(|value| serde_json::from_str(&value).map_err(Into::into))
         .transpose()
 }
-async fn put_json(connection: &mut SqliteConnection, key: &str, value: &Value) -> Result<()> {
+pub(super) async fn put_json(
+    connection: &mut SqliteConnection,
+    key: &str,
+    value: &Value,
+) -> Result<()> {
     sqlx::query("INSERT INTO runtimeMetadata (key, value, updatedAt) VALUES (?, ?, strftime('%Y-%m-%dT%H:%M:%fZ', 'now')) ON CONFLICT(key) DO UPDATE SET value = excluded.value, updatedAt = excluded.updatedAt")
         .bind(key).bind(serde_json::to_string(value)?).execute(&mut *connection).await?;
     Ok(())
 }
-async fn check_account(connection: &mut SqliteConnection, expected: &str) -> Result<()> {
+pub(super) async fn check_account(connection: &mut SqliteConnection, expected: &str) -> Result<()> {
     let actual: Option<String> =
         sqlx::query_scalar("SELECT accountId FROM aleraAccount WHERE id = 1")
             .fetch_optional(&mut *connection)
@@ -333,7 +337,7 @@ async fn check_account(connection: &mut SqliteConnection, expected: &str) -> Res
 fn state_key(account: &str) -> String {
     format!("configuration.state.{account}")
 }
-fn digest(value: &Value) -> Result<String> {
+pub(super) fn digest(value: &Value) -> Result<String> {
     Ok(hex::encode(Sha256::digest(serde_json::to_vec(value)?)))
 }
 fn catalog(previous: &Value, items: Vec<Value>, preserve_item_fields: bool) -> Value {
