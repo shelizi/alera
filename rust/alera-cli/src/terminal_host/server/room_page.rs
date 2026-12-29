@@ -5,7 +5,9 @@ use super::room_requests::{can_be_told, stored};
 use super::ServerActor;
 use crate::terminal_host::host_error::HostResult;
 use crate::terminal_host::orchestration::agent_presence::AgentPresenceState;
-use alera_core::runtime::{BotAssignment, RoomMessage, RoomTargetKind, WorkspaceTabRecord};
+use alera_core::runtime::{
+    BotAssignment, BotAssignmentState, RoomMessage, RoomTargetKind, WorkspaceTabRecord,
+};
 use chrono::Utc;
 use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet};
@@ -217,6 +219,7 @@ impl ServerActor {
         closed: Option<&WorkspaceTabRecord>,
     ) -> Value {
         json!({"id":item.id,"botId":item.bot_id,"chatId":item.chat_id,"title":item.title,
+            "workerBotId":item.worker_bot_id,
             "state":item.state,"projectId":item.project_id,"workspaceId":item.workspace_id,
             "workspaceInstanceId":item.workspace_instance_id,"createdAt":item.created_at,
             "workspaceName":item.workspace_name,"profileName":item.profile_name,
@@ -240,6 +243,16 @@ impl ServerActor {
     /// What the Agent does right now, as its own status says. An Agent without
     /// status has none.
     fn worker_activity(&self, item: &BotAssignment) -> Value {
+        // A Bot works in a chat, whose turns move its work along.
+        if item.is_of_a_bot() {
+            let state = match item.state {
+                BotAssignmentState::Running => AgentPresenceState::Working,
+                BotAssignmentState::NeedsInput => AgentPresenceState::Waiting,
+                BotAssignmentState::Reported => AgentPresenceState::Done,
+                _ => return Value::Null,
+            };
+            return json!({"state":state.as_str(),"since":item.updated_at});
+        }
         let seen = item
             .session_id
             .as_deref()

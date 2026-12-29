@@ -224,6 +224,9 @@ impl ServerActor {
             _ => return Err(HostError::state("Only a worker can be interrupted.")),
         };
         let item = item.ok_or_else(|| HostError::state(GONE))?;
+        if item.is_of_a_bot() {
+            return Err(HostError::state("Only an Agent in a Terminal can be interrupted. The Bot gets the message by itself."));
+        }
         let session = self.room_worker_input(&item).await?;
         // The key that interrupts could also answer what it shows.
         if !answers && self.agent_presence.asks_the_user(&session) {

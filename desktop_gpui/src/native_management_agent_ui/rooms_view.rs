@@ -399,6 +399,17 @@ impl NativeManagementPanel {
             );
         }
         let own = message.author == RoomAuthor::User;
+        let told = message.target.as_ref().filter(|target| own && !target.bot);
+        let told = told.and_then(|target| page.workers.get(&target.id));
+        let bot = worker.or(told).and_then(|item| item.worker_bot_id.as_ref());
+        if let Some(chat) = bot.and_then(|bot| page.chat_of("", bot)).cloned() {
+            buttons.push(
+                button("Open Chat").on_click(cx.listener(move |panel, _, _, cx| {
+                    panel.rooms.peek = None;
+                    panel.open_room_chat(chat.clone(), cx);
+                })),
+            );
+        }
         let tab = self
             .worker_link(message)
             .filter(|_| peeked || worker.is_some() || own || message.terminal.is_some());
@@ -474,10 +485,14 @@ impl NativeManagementPanel {
         let own = json!({"messageId":message.id});
         match message.delivery.as_deref() {
             Some("queued") => {
-                // Interrupting must not answer what the worker asks.
+                // Interrupting must not answer what the worker asks. A Bot
+                // reads it after what it does now.
                 let asks = |id: &str| {
                     let worker = page.workers.get(id);
-                    worker.is_some_and(|worker| worker.activity == WorkerActivity::Waiting)
+                    worker.is_some_and(|worker| {
+                        worker.activity == WorkerActivity::Waiting
+                            || worker.worker_bot_id.is_some()
+                    })
                 };
                 if message
                     .target

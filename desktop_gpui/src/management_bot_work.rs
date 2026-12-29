@@ -100,6 +100,8 @@ pub struct Assignment {
     pub state: AssignmentState,
     /// The Bot that is responsible for it, and checks the result.
     pub bot_id: String,
+    /// The Bot that does it in its own chat, without a Terminal.
+    pub worker_bot_id: Option<String>,
     pub accepted_by_bot: bool,
     /// What was checked.
     pub evidence: String,
@@ -161,6 +163,10 @@ impl Assignment {
 
     pub fn label(&self) -> &'static str {
         match (self.state, self.of_user(), self.continues.is_some()) {
+            // Nothing starts for a Bot. It ends what it does before.
+            (AssignmentState::Preparing, ..) if self.worker_bot_id.is_some() => {
+                "Waiting for Its Turn"
+            }
             (AssignmentState::Reported, true, true) => "New Progress After Acceptance",
             (AssignmentState::Reported, true, false) => "Not Marked as Done",
             (AssignmentState::Reported, false, true) => {
@@ -208,6 +214,7 @@ impl Assignment {
             title: text("title"),
             state: AssignmentState::read(&value["state"]),
             bot_id: text("botId"),
+            worker_bot_id: known("workerBotId"),
             accepted_by_bot: value["acceptedBy"] == "bot",
             evidence: text("acceptedEvidence").trim().to_owned(),
             chat_id: text("chatId"),
@@ -236,7 +243,9 @@ impl Assignment {
                 _ => WorkerActivity::Unknown,
             },
             active_since: value["activity"]["since"].as_str().map(str::to_owned),
-            silent: value.get("activity").is_some_and(Value::is_null),
+            // The state of its work says enough about a Bot.
+            silent: value.get("activity").is_some_and(Value::is_null)
+                && known("workerBotId").is_none(),
         })
     }
 }
@@ -423,6 +432,9 @@ fn management_room_work_has_a_place_on_the_board() {
         ("Marked as Done", None)
     );
     assert_eq!(read("accepted", later).label(), "Accepted");
+    let of_bot = json!({"workerBotId":"b","activity":null});
+    let of_bot = read("preparing", of_bot);
+    assert_eq!((of_bot.label(), of_bot.silent), ("Waiting for Its Turn", false));
     let working = json!({"activity":{"state":"working"}});
     assert!(!read("needsInput", working).waits());
 }

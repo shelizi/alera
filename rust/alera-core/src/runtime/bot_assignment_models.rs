@@ -74,6 +74,8 @@ pub enum BotAssignmentEvent {
         session_id: String,
         session_instance: u64,
     },
+    /// A Bot reads its work. It has no Terminal.
+    Begun,
     Resumed,
     NeedsInput,
     Reported {
@@ -98,7 +100,7 @@ pub enum BotAssignmentEvent {
 impl BotAssignmentEvent {
     pub(super) fn state(&self) -> BotAssignmentState {
         match self {
-            Self::Started { .. } | Self::Resumed => BotAssignmentState::Running,
+            Self::Started { .. } | Self::Begun | Self::Resumed => BotAssignmentState::Running,
             Self::NeedsInput => BotAssignmentState::NeedsInput,
             Self::Reported { .. } => BotAssignmentState::Reported,
             Self::Accepted { .. } => BotAssignmentState::Accepted,
@@ -183,6 +185,12 @@ pub struct BotAssignment {
     /// Whether nobody was woken by the last words yet.
     #[serde(skip)]
     pub untold: bool,
+    /// The Bot that does the work, when no Agent in a Terminal does.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub worker_bot_id: Option<String>,
+    /// Kept for when work can be handed on. No app reads it.
+    #[serde(skip)]
+    pub chain: super::bot_lead_work_store::WorkChain,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]

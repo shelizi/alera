@@ -83,6 +83,15 @@ fn tinted(color: u32) -> gpui::HighlightStyle {
 }
 
 impl NativeManagementPanel {
+    /// A Bot is seen in its chat and an Agent in its Terminal.
+    pub(super) fn busy_worker(&self, item: &Assignment) -> RoomBusy {
+        let bot = item.worker_bot_id.as_ref();
+        let chat = bot.and_then(|bot| self.rooms.page.chat_of("", bot));
+        let mut one = RoomBusy::worker(item);
+        one.place = one.place.or(chat.cloned().map(RoomPlace::Chat));
+        one
+    }
+
     /// Everyone who works. Those who need the user come first, then the lead
     /// and the Bots.
     pub(super) fn room_busy(&self) -> Vec<RoomBusy> {
@@ -118,7 +127,7 @@ impl NativeManagementPanel {
             workers.retain(|worker| worker.is_busy() && busy(&worker.id));
             workers
         });
-        let workers = workers.map(RoomBusy::worker);
+        let workers = workers.map(|item| self.busy_worker(item));
         let mut busy = bots.chain(workers).collect::<Vec<_>>();
         busy.sort_by_key(|one| !one.waits);
         busy

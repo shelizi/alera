@@ -175,6 +175,7 @@ impl ServerActor {
 
     pub(super) fn can_close(&self, item: &BotAssignment) -> bool {
         item.state != BotAssignmentState::Preparing
+            && !item.is_of_a_bot()
             && (item.state == BotAssignmentState::Reported || self.has_terminal(item))
     }
 

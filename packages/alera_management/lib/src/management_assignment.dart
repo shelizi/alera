@@ -39,7 +39,7 @@ enum ManagementWorkerActivity {
 /// before the button had this name.
 const managementMarkedDone = 'Marked as done by the user in Alera.';
 
-/// Work a Bot handed to an Agent in a Terminal.
+/// Work a Bot handed to an Agent in a Terminal, or the lead to another Bot.
 class ManagementAssignment {
   const ManagementAssignment({
     required this.id,
@@ -56,6 +56,7 @@ class ManagementAssignment {
     this.report,
     this.reportTruncated = false,
     this.botId = '',
+    this.workerBotId,
     this.acceptedByUser = false,
     this.acceptedByBot = false,
     this.acceptedEvidence,
@@ -102,6 +103,7 @@ class ManagementAssignment {
       report: json['report'] as String?,
       reportTruncated: json['reportTruncated'] == true,
       botId: text('botId'),
+      workerBotId: json['workerBotId'] as String?,
       acceptedByUser: json['acceptedBy'] == 'user',
       acceptedByBot: json['acceptedBy'] == 'bot',
       acceptedEvidence: json['acceptedEvidence'] as String?,
@@ -117,7 +119,11 @@ class ManagementAssignment {
       activeSince: activity is Map
           ? DateTime.tryParse(activity['since']?.toString() ?? '')
           : null,
-      reportsActivity: activity != null || !json.containsKey('activity'),
+      // The state of its work says enough about a Bot.
+      reportsActivity:
+          activity != null ||
+          json['workerBotId'] != null ||
+          !json.containsKey('activity'),
       updatedAt: time('updatedAt'),
       reportedAt: time('reportedAt'),
       reportMessageId: json['reportMessageId'] as String?,
@@ -180,6 +186,10 @@ class ManagementAssignment {
 
   /// The Bot that is responsible for it, and checks the result.
   final String botId;
+
+  /// The Bot that does it in its own chat, without a Terminal. Null for the
+  /// work of an Agent.
+  final String? workerBotId;
 
   /// Whether the user started or added it without a Bot, so nobody else ends
   /// it.

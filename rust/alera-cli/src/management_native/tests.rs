@@ -569,6 +569,45 @@ fn claude_asks_before_a_change_and_shows_it() {
     );
 }
 
+/// Alera stops a Bot from handing work of the lead on through Alera. The
+/// helpers of the program itself are no part of that.
+#[test]
+fn claude_and_codex_keep_the_subagents_built_into_them() {
+    let mut starting = claude::Claude::default();
+    host(&mut starting, json!({"id":1,"method":"initialize"}));
+    let open = json!({"id":2,"method":"session/new","params":{"cwd":"x","mcpServers":servers()}});
+    let arguments = host(&mut starting, open).launch.unwrap();
+    let at = arguments
+        .iter()
+        .position(|a| a == "--disallowedTools")
+        .unwrap();
+    assert_eq!(arguments[at + 1], "AskUserQuestion");
+    assert!(arguments[at + 2].starts_with("--"));
+    for limit in [
+        "--tools",
+        "--allowedTools",
+        "--allowed-tools",
+        "--disallowed-tools",
+    ] {
+        assert!(!arguments.contains(&limit.to_owned()), "{limit}");
+    }
+    let (mut claude, _) = claude_turn();
+    for name in ["Agent", "Task"] {
+        let input = json!({"description":"Look at the tests","prompt":"Find them"});
+        let told = program(&mut claude, uses(name, name, &input));
+        let update = &told.to_client[0]["params"]["update"];
+        assert_eq!(update["title"], "Agent: Look at the tests");
+        // When the program asks, the person or the mode decides as for any tool.
+        let out = program(&mut claude, asks(name, name, &input, Value::Null));
+        assert!(out.to_agent.is_empty() && !out.to_client.is_empty());
+        let out = host(&mut claude, selects(name, "allow"));
+        assert_eq!(out.to_agent[0]["response"]["response"]["behavior"], "allow");
+    }
+    let mut codex = codex::Codex::new("1");
+    let out = host(&mut codex, json!({"id":1,"method":"initialize"}));
+    assert_eq!(out.launch, Some(vec!["app-server".to_owned()]));
+}
+
 #[test]
 fn claude_uses_the_tools_of_alera_without_asking() {
     let (mut claude, _) = claude_turn();

@@ -105,6 +105,8 @@ mod rooms_worker_model_smoke;
 #[cfg(all(test, windows, feature = "kit-interaction-smoke"))]
 mod rooms_agents_smoke;
 #[cfg(all(test, windows, feature = "kit-interaction-smoke"))]
+mod rooms_bots_smoke;
+#[cfg(all(test, windows, feature = "kit-interaction-smoke"))]
 mod rooms_own_answer_smoke;
 #[cfg(all(test, windows, feature = "kit-interaction-smoke"))]
 mod rooms_lead_smoke;

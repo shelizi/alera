@@ -215,6 +215,7 @@ mod named_file_looks;
 mod room_mentioned_files;
 mod room_updates;
 mod room_page;
+mod room_outline;
 #[cfg(test)]
 mod room_page_tests;
 mod room_prompt;
@@ -250,6 +251,7 @@ mod room_undo;
 mod room_undo_tests;
 mod room_worker_start;
 mod bot_followed_agents;
+mod bot_lead_work;
 #[cfg(test)]
 mod bot_followed_agents_tests;
 mod bot_work_requests;

@@ -8,7 +8,7 @@ use super::room_attachments::{for_a_bot, with_files};
 use super::room_commands::Meaning;
 use super::keep_warm_asking::CHECK;
 use super::room_undo::RECALL;
-use super::room_prompt::{compose, TurnReader, ABOUT};
+use super::room_prompt::{compose, Place, TurnReader, ABOUT};
 use super::room_worker_start::AFTER_INTERRUPT;
 use super::{ServerActor, ServerCommand};
 use crate::management_actions::Outcome;
@@ -17,7 +17,7 @@ use alera_core::runtime::{
     group_chat_title, BotAssignment, BotAssignmentState, ManagementBots, RoomAnswer, RoomChat, RoomDelivery,
     RoomMessage, RoomTargetKind,
 };
-use anyhow::{Context, Result};
+use anyhow::Result;
 use chrono::{DateTime, Utc};
 use std::collections::{HashMap, HashSet};
 use std::time::Duration;
@@ -29,6 +29,7 @@ const LOOK_AGAIN_AFTER: Duration = Duration::from_secs(30);
 const THREAD: usize = 6;
 const NEEDS_YOU: &str = "The Bot waits for your answer in its chat.";
 const OWN_TURN: &str = "A command runs on its own, so it is sent when the turn is done.";
+const TURN_OF_ITS_OWN: &str = "Waits until the Bot has finished what it does now.";
 const BUSY_WORKER: &str = "Waits until the worker is free.";
 const CHANGING_WORKTREE: &str = "Waits until the change of the worktree is done.";
 pub(super) const UNHEARD_WORKER: &str = "Not sent yet: no Agent has reported from this Terminal since Alera connected to it, so Alera cannot tell whether it takes a message. It is sent as soon as the Agent reports.";
@@ -153,10 +154,18 @@ impl ServerActor {
         // Whoever still has an earlier message on its way.
         let mut busy = HashSet::new();
         let mut answering = HashSet::new();
+        let of_bots = store.bot_work_with_messages().await?;
         for message in open {
-            let Some(target) = message.target.clone() else {
+            let Some(mut target) = message.target.clone() else {
                 continue;
             };
+            // Work of the lead is read by its Bot, in line with all else that
+            // is meant for that Bot.
+            let work = of_bots.get(&target.id).cloned();
+            if let Some(bot) = work.as_ref().and_then(|work| work.worker_bot_id.clone()) {
+                target.kind = RoomTargetKind::Bot;
+                target.id = bot;
+            }
             // The user may still undo it. What follows it waits too.
             if holds.contains_key(&message.id) {
                 busy.insert(target.id);
@@ -173,8 +182,16 @@ impl ServerActor {
                 if !busy.contains(&target.id) {
                     let working = self.working_room_bot(&target.id).await?;
                     if let Some((chat, generation)) = working {
+                        // Only what belongs to the work of this turn joins it.
+                        if let Some(work) = &work {
+                            let now = self.lead_work_in_turn(&chat).await?;
+                            if now.is_none_or(|now| now.id != work.id) {
+                                self.explain_room_message(&message, TURN_OF_ITS_OWN).await?;
+                                continue;
+                            }
+                        }
                         // It must not hold up what can be sent now.
-                        match self.meaning_of(&message, &chat) {
+                        match self.meaning_in(&message, &chat, work.is_some()) {
                             Meaning::Words => {}
                             Meaning::Unknown => continue,
                             Meaning::Command => {
@@ -182,7 +199,8 @@ impl ServerActor {
                                 continue;
                             }
                         }
-                        self.send_to_room_bot(&message, &chat, &generation).await?;
+                        self.send_to_room_bot(&target.id, &message, &chat, &generation)
+                            .await?;
                         let now = store.room_message(&message.id).await?;
                         if now.is_some_and(|m| m.delivery == Some(RoomDelivery::Queued)) {
                             busy.insert(target.id);
@@ -202,7 +220,8 @@ impl ServerActor {
             }
             match (target.kind, message.delivery) {
                 (RoomTargetKind::Bot, Some(RoomDelivery::Queued)) => {
-                    self.tell_room_bot(&all, &message, false, now).await?;
+                    self.tell_room_bot(&all, &target.id, &message, false, now)
+                        .await?;
                 }
                 (RoomTargetKind::Assignment, Some(RoomDelivery::Queued)) => {
                     self.tell_room_worker(&message, &target.id).await?;
@@ -223,6 +242,7 @@ impl ServerActor {
                 _ => {}
             }
         }
+        self.follow_lead_work().await?;
         let chats = store.room_chats().await?;
         self.rooms.unnamed.retain(|chat, _| {
             let mut known = chats.iter();
@@ -365,6 +385,7 @@ impl ServerActor {
                         .post_early_room_answer(&chat, answer, &reply.answers, now)
                         .await?
                     {
+                        self.notice_lead_work(&reply.answers).await?;
                         self.notice_room(None);
                     }
                 }
@@ -399,6 +420,7 @@ impl ServerActor {
                     return Ok(());
                 }
                 chat.posted_sequence = turn.until;
+                self.notice_lead_work(&answered).await?;
                 self.notice_room(None);
             }
             after = page["nextSequence"].as_i64().unwrap_or(after);
@@ -442,12 +464,12 @@ impl ServerActor {
     pub(super) async fn tell_room_bot(
         &mut self,
         all: &ManagementBots,
+        reader: &str,
         message: &RoomMessage,
         recall: bool,
         now: DateTime<Utc>,
     ) -> Result<()> {
-        let target = message.target.as_ref().context("No target")?;
-        let Some(bot) = all.bot(&target.id).filter(|bot| !bot.archived) else {
+        let Some(bot) = all.bot(reader).filter(|bot| !bot.archived) else {
             return self
                 .refuse_room_errand(message, recall, "The Bot is archived.")
                 .await;
@@ -486,7 +508,9 @@ impl ServerActor {
                 } else if recall {
                     return self.recall_from_bot(message, &generation, false).await;
                 } else {
-                    return self.send_to_room_bot(message, &chat, &generation).await;
+                    return self
+                        .send_to_room_bot(&bot.id, message, &chat, &generation)
+                        .await;
                 }
             }
             DeliveryProgress::NotSent(error) => {
@@ -505,13 +529,15 @@ impl ServerActor {
 
     async fn send_to_room_bot(
         &mut self,
+        reader: &str,
         message: &RoomMessage,
         chat: &str,
         generation: &str,
     ) -> Result<()> {
         use RoomDelivery::{Answering, Queued, Sending};
         let store = self.runtime_store.clone();
-        let meaning = self.meaning_of(message, chat);
+        let work = self.lead_work_of(&message.id).await?;
+        let meaning = self.meaning_in(message, chat, work.is_some());
         if meaning == Meaning::Unknown {
             return Ok(());
         }
@@ -526,10 +552,19 @@ impl ServerActor {
         let thread = store.room_thread(&message.id, THREAD).await?;
         let working = self.management_agent.takes_more(chat);
         let command = meaning == Meaning::Command;
+        let (outline, until) = match command {
+            true => Default::default(),
+            false => self.outline_for(reader, chat, &thread).await?,
+        };
         let text = if command {
             message.text.clone()
         } else {
-            compose(working, project.as_deref(), worktree.as_deref(), &thread)
+            let place = Place {
+                project: project.as_deref(),
+                worktree: worktree.as_deref(),
+                work: work.as_ref(),
+            };
+            compose(working, place, &thread, &outline)
         };
         if !store.send_room_message_to(&message.id, chat).await? {
             return Ok(());
@@ -544,8 +579,19 @@ impl ServerActor {
         store
             .move_room_message(&message.id, Sending, next, problem.as_deref())
             .await?;
+        if sent.is_ok() && !command {
+            store.mark_room_outline(chat, until).await?;
+        }
         self.notice_room(message.project_id.as_deref());
         Ok(())
+    }
+
+    /// Work of the lead is never a command, however it begins.
+    fn meaning_in(&mut self, message: &RoomMessage, chat: &str, work: bool) -> Meaning {
+        match work {
+            true => Meaning::Words,
+            false => self.meaning_of(message, chat),
+        }
     }
 
     async fn watch_room_bot(&mut self, message: &RoomMessage) -> Result<()> {

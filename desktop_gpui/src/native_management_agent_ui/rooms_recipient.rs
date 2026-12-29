@@ -119,11 +119,14 @@ impl NativeManagementPanel {
                     id: id.clone(),
                     name: worker.profile_name.clone(),
                 },
-                detail: format!(
-                    "{} · {}",
-                    worker.title,
-                    self.worktree_label(&worker.project_id, &worker.workspace_name)
-                ),
+                detail: match worker.worker_bot_id {
+                    Some(_) => format!("{} · {}", chat_text(self.locale, "Bot"), worker.title),
+                    None => format!(
+                        "{} · {}",
+                        worker.title,
+                        self.worktree_label(&worker.project_id, &worker.workspace_name)
+                    ),
+                },
                 starts: false,
                 project: false,
                 insert: None,

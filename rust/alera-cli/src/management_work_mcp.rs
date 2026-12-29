@@ -8,7 +8,34 @@ pub(crate) const CHANGES: &str = "alera.get_assignment_changes";
 pub(crate) const CLOSE: &str = "alera.close_agent";
 pub(crate) const HEALTH: &str = "alera.get_health";
 pub(crate) const MODELS: &str = "alera.list_agent_models";
+const LIST_BOTS: &str = "alera.list_bots";
+const ASSIGN_BOT: &str = "alera.assign_bot";
 const MAX_REORDERED: usize = 50;
+
+/// Tools that give work to someone else. A Bot that does work of the lead
+/// cannot use them. `alera.propose_terminal_input` depends on the Terminal.
+pub(crate) fn hands_work_on(name: &str) -> bool {
+    matches!(
+        name,
+        ASSIGN_BOT
+            | "alera.propose_worker"
+            | "alera.message_worker"
+            | "alera.propose_agent_message"
+            | "alera.send_agent_message"
+            | "alera.follow_agent"
+            | "alera.propose_resume_session"
+    )
+}
+
+/// What the lead gives to a Bot.
+#[derive(Debug, PartialEq)]
+pub(crate) struct WorkForBot {
+    pub bot_id: String,
+    pub title: Option<String>,
+    pub project_id: Option<String>,
+    pub workspace_id: Option<String>,
+    pub text: String,
+}
 
 #[derive(Debug, PartialEq)]
 pub(crate) enum WorkRequest {
@@ -43,6 +70,11 @@ pub(crate) enum WorkRequest {
     },
     Health,
     SearchRoom(RoomLookup),
+    ReadRoomMessage {
+        message_id: String,
+    },
+    ListBots,
+    AssignBot(WorkForBot),
 }
 
 /// These read files, so they are answered away from the server actor.
@@ -77,7 +109,12 @@ pub(crate) fn catalog() -> Vec<Value> {
             json!({"profileId":name(),"query":name()}),&["profileId"],true),
         tool(HEALTH,"Show how Alera itself is: versions, uptime, relay, connected apps and phones, Terminals and Agents, and recent warnings and errors of the Host without private data.",
             json!({}),&[],true),
+        tool(LIST_BOTS,"List the Bots the user made: their names, what each one is for as far as the user shares it, and what each does for the lead right now. isLead is the one that leads the group chat.",
+            json!({}),&[],true),
+        tool(ASSIGN_BOT,"Give work to another Bot. Only the lead of the group chat can, and one work at a time to each Bot. It does the work in its own chat, with its own instructions, memory and conversation, and its last answer comes back to you as the report, like that of an Agent: check it, then use alera.accept_assignment. Write to it meanwhile with alera.message_worker. Choose a Bot over a new Agent when the user names it or when its purpose or memory fits. It counts among your workers and cannot hand the work on through Alera, so give it only what it can do itself. projectId or workspaceId say what the work is about and may be left out. text has everything it needs.",
+            json!({"botId":id(),"title":{"type":"string","maxLength":80},"projectId":name(),"workspaceId":name(),"text":{"type":"string","minLength":1,"maxLength":4096}}),&["botId","text"],false),
         room::definition(),
+        room::reading(),
     ]
 }
 
@@ -91,7 +128,10 @@ pub(crate) fn argument_names(name: &str) -> Option<&'static [&'static str]> {
         CLOSE => &["workspaceId", "tabId", "handle"],
         HEALTH => &[],
         MODELS => &["profileId", "query"],
+        LIST_BOTS => &[],
+        ASSIGN_BOT => &["botId", "title", "projectId", "workspaceId", "text"],
         room::SEARCH => room::NAMES,
+        room::READ => &["message"],
         _ => return None,
     })
 }
@@ -182,6 +222,45 @@ impl WorkRequest {
             },
             HEALTH => Self::Health,
             room::SEARCH => Self::SearchRoom(RoomLookup::parse(args)?),
+            room::READ => {
+                let message = args.get("message").and_then(Value::as_str);
+                let id = message.map(|message| message.trim());
+                let id = id.map(|id| id.strip_prefix(room::MESSAGE_LINK).unwrap_or(id));
+                Self::ReadRoomMessage {
+                    message_id: uuid(id.map(|id| json!(id)).as_ref())
+                        .map_err(|_| "Expected the link or the ID of one message")?,
+                }
+            }
+            LIST_BOTS => Self::ListBots,
+            ASSIGN_BOT => {
+                let some = |key: &str| args.get(key).map(|_| exact(key)).transpose();
+                let title = some("title")?.map(|title| title.trim().to_owned());
+                if title
+                    .as_ref()
+                    .is_some_and(|title| title.chars().count() > 80)
+                {
+                    return Err("Expected a title of 1-80 characters on one line");
+                }
+                let text = args.get("text").and_then(Value::as_str);
+                Self::AssignBot(WorkForBot {
+                    bot_id: uuid(args.get("botId"))?,
+                    title,
+                    project_id: some("projectId")?,
+                    workspace_id: some("workspaceId")?,
+                    text: text
+                        .filter(|text| {
+                            !text.trim().is_empty()
+                                && text.len() <= 4096
+                                && !text
+                                    .chars()
+                                    .any(|c| c.is_control() && !matches!(c, '\n' | '\r' | '\t'))
+                        })
+                        .map(str::to_owned)
+                        .ok_or(
+                            "Expected 1-4096 bytes of text without terminal control characters",
+                        )?,
+                })
+            }
             _ => return Err("Unknown management tool"),
         })
     }
@@ -233,5 +312,87 @@ mod tests {
         let set = |state: &str| json!({"assignmentId":ID,"requirementId":ID,"state":state});
         assert!(ok("alera.set_requirement_state", set("inProgress")));
         assert!(!ok("alera.set_requirement_state", set("reported")));
+        for named in [ID.to_owned(), room::message_link(ID)] {
+            assert!(ok(room::READ, json!({"message":named})));
+        }
+        assert!(!ok(room::READ, json!({"message":"the last one"})));
+        assert!(ok(LIST_BOTS, json!({})));
+        assert!(ok(
+            ASSIGN_BOT,
+            json!({"botId":ID,"text":"Look at CI","title":"CI"})
+        ));
+        assert!(!ok(ASSIGN_BOT, json!({"botId":ID,"text":" "})));
+        assert!(!ok(
+            ASSIGN_BOT,
+            json!({"botId":"Scout","text":"Look at CI"})
+        ));
+    }
+
+    /// A new tool has to be decided here: does it give work to someone else?
+    #[test]
+    fn every_tool_is_known_to_hand_work_on_or_not() {
+        const DOES_NOT: &[&str] = &[
+            "alera.list_projects",
+            "alera.list_workspaces",
+            "alera.list_tabs",
+            "alera.list_terminals",
+            "alera.list_agent_profiles",
+            "alera.search_agent_sessions",
+            "alera.list_settings",
+            "alera.get_setting",
+            "alera.propose_settings",
+            "alera.propose_open_terminal",
+            "alera.propose_terminal_input",
+            "alera.read_terminal_output",
+            "alera.get_action_status",
+            "alera.list_agents",
+            "alera.unfollow_agent",
+            "alera.show_terminal",
+            "alera.ask_user",
+            "alera.list_assignments",
+            "alera.get_assignment",
+            "alera.accept_assignment",
+            "alera.keep_assignment_open",
+            "alera.list_sent_messages",
+            "alera.cancel_sent_message",
+            "alera.reorder_sent_messages",
+            "alera.set_requirement_state",
+            CHANGES,
+            CLOSE,
+            MODELS,
+            HEALTH,
+            LIST_BOTS,
+            room::SEARCH,
+            room::READ,
+            "alera.get_context",
+            "alera.read_tab",
+            "alera.search_tabs",
+            "alera.search_files",
+            "alera.open_file",
+            "alera.reveal_file",
+            "alera.focus_workspace",
+            "alera.create_workspace",
+            "alera.select_tab",
+            "alera.open_git_graph",
+            "alera.compare_branches",
+            "alera.search_agents",
+            "alera.get_agent_activity",
+            "alera.read_agent_output",
+            "alera.focus_agent",
+            "alera.get_agent_message_status",
+            "alera.update_setting",
+            "alera.open_settings",
+        ];
+        for tool in crate::management_mcp::catalog()["tools"]
+            .as_array()
+            .unwrap()
+        {
+            let name = tool["name"].as_str().unwrap();
+            assert_ne!(hands_work_on(name), DOES_NOT.contains(&name), "{name}");
+        }
+        // Helpers of the Agent program itself have other names.
+        for own in ["Agent", "Task", "spawn_agent"] {
+            assert!(!hands_work_on(own));
+        }
     }
 }

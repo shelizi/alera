@@ -676,6 +676,13 @@ impl ManagementAgent {
         Ok(s.management_session_id.clone())
     }
 
+    /// The saved chat of a program, in whatever phase it is.
+    pub(crate) fn chat_of_program(&self, generation: &str) -> Result<Option<String>, ManagerError> {
+        let run = self.exact(generation)?;
+        let chat = state(&run.shared).management_session_id.clone();
+        Ok(chat)
+    }
+
     pub(crate) fn decide_action_with_source(
         &self, generation: &str, turn: &str, id: &str, approved: bool,
         authorization_source: &'static str,

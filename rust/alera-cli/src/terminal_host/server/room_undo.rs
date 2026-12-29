@@ -149,9 +149,14 @@ impl ServerActor {
                 }
                 _ => {}
             }
-            match (target.kind, state) {
+            let work = self.lead_work_of(&message.id).await?;
+            let (kind, reader) = match work.as_ref().and_then(|work| work.worker_bot_id.as_ref()) {
+                Some(bot) => (RoomTargetKind::Bot, bot),
+                None => (target.kind, &target.id),
+            };
+            match (kind, state) {
                 (RoomTargetKind::Bot, Queued) => {
-                    let working = self.working_room_bot(&target.id).await?;
+                    let working = self.working_room_bot(reader).await?;
                     if let Some((chat, generation)) = working {
                         if message.chat_id.as_ref() == Some(&chat) {
                             self.recall_from_bot(&message, &generation, true).await?;
@@ -166,7 +171,7 @@ impl ServerActor {
                         other.delivery == Some(Answering) && other.target.as_ref() == Some(target)
                     });
                     if !answers {
-                        self.tell_room_bot(all, &message, true, now).await?;
+                        self.tell_room_bot(all, reader, &message, true, now).await?;
                     }
                 }
                 (RoomTargetKind::Assignment, Queued) => {

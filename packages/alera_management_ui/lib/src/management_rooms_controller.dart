@@ -1225,7 +1225,9 @@ class ManagementRoomsController extends ChangeNotifier {
         };
   Future<bool> stop(ManagementAssignment item) => _act(
     () => client.stopRoomWork(item.id),
-    'The worker could not be stopped. Open its Terminal to check it.',
+    item.workerBotId == null
+        ? 'The worker could not be stopped. Open its Terminal to check it.'
+        : 'The answer could not be stopped. Try again.',
   );
 
   /// Answers on their way, and those the Host took but has not caught up with.

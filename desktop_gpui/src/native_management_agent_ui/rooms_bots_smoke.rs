@@ -1,0 +1,106 @@
+//! Hidden-window test: other Bots that work for the lead in the group chat.
+use super::{chat_smoke::*, rooms_smoke::sample_page, rooms_tools_smoke::*, *};
+use alera_gpui_desktop::{management_bot_work, management_rooms::RoomPage};
+
+fn bot_work(id: &str, name: &str, state: &str, more: Value) -> Value {
+    let mut work = json!({"id":id,"title":"Sort the open issues","botId":BOT,"workerBotId":id,
+        "state":state,"projectId":"p","workspaceId":"","workspaceName":"","profileName":name,
+        "tabId":null,"canBeTold":true,"canClose":false,"canReopen":false,"activity":null,
+        "updatedAt":"2026-12-29T10:00:00Z"});
+    for (key, value) in more.as_object().unwrap() {
+        work[key] = value.clone();
+    }
+    work
+}
+
+fn working() -> Value {
+    json!({"activity":{"state":"working","since":"2026-12-29T10:00:00Z"}})
+}
+
+/// What the lead gave out, and the report of one of them.
+fn given() -> RoomPage {
+    let say = |sequence: u64, more: Value| {
+        let mut message = json!({"sequence":sequence,"id":format!("b{sequence}"),"projectId":"p",
+            "createdAt":"2026-12-29T10:00:00Z"});
+        for (key, value) in more.as_object().unwrap() {
+            message[key] = value.clone();
+        }
+        message
+    };
+    let to = |id: &str, name: &str| json!({"kind":"assignment","id":id,"name":name});
+    RoomPage::read(&json!({"hasMore":false,
+        "chats":[{"projectId":"","botId":"one","chatId":"chat-one"}],
+        "assignments":[bot_work("one", "Issues", "running", working()),
+            bot_work("two", "Writer", "reported", json!({"title":"Draft the notes","report":"The notes are ready."}))],
+        "messages":[
+            say(1, json!({"author":"user","authorName":"You","text":"Prepare the release."})),
+            say(2, json!({"author":"bot","authorId":BOT,"authorName":"Scout","assignmentId":"one",
+                "text":"Sort the open issues by what blocks the release.","target":to("one", "Issues"),
+                "delivery":"delivered"})),
+            say(3, json!({"author":"worker","authorId":"two","authorName":"Writer","assignmentId":"two",
+                "event":"reported","text":"The notes are ready."})),
+            say(4, json!({"author":"user","authorName":"You","text":"Only those of this week",
+                "target":to("one", "Issues"),"delivery":"queued"}))]}))
+    .unwrap()
+}
+
+fn bots_step(
+    step: usize,
+    page: &Entity<NativeManagementPanel>,
+    window: &mut Window,
+    cx: &mut gpui::App,
+) -> Vec<&'static str> {
+    let mut failures = Vec::new();
+    let mut check = |ok: bool, name: &'static str| {
+        if !ok {
+            failures.push(name);
+        }
+    };
+    page.update(cx, |panel, cx| match step {
+        0 => {
+            let one = bot_work("one", "Issues", "running", working());
+            let room = json!({"workers":[one],"features":["board","close","stopAnswer"]});
+            show_room(panel, room.clone(), cx);
+            take(panel, room, given(), cx);
+            panel.rooms.working_open = true;
+            let busy = panel.room_busy();
+            check(
+                busy.len() == 1
+                    && busy[0].place == Some(rooms_working::RoomPlace::Chat("chat-one".into())),
+                "the Bot does not lead to its chat",
+            );
+            // Stop and Open, but nothing to close.
+            check(panel.work_buttons("t", &busy[0], cx).len() == 2, "the buttons are wrong");
+            let last = panel.rooms.page.messages.last().unwrap().clone();
+            // Open Chat and Cancel: a Bot is never interrupted for a message.
+            check(panel.room_actions(&last, false, cx).len() == 2, "a Bot can be interrupted");
+        }
+        // The picture of this step shows the messages and the list.
+        1 => {
+            panel.show_room_panel(rooms_board::RoomPanel::Board, cx);
+            let board = json!({"assignments":[
+                bot_work("three", "Tests", "preparing", json!({"title":"Look at the slow tests"})),
+                bot_work("one", "Issues", "running", working()),
+                bot_work("two", "Writer", "reported", json!({"title":"Draft the notes",
+                    "report":"The notes are ready."}))]});
+            let items = management_bot_work::read_board(&board).unwrap();
+            check(panel.take_board(Ok(items)), "the board is not taken");
+        }
+        // The picture of this step shows the board.
+        2 => {
+            panel.show_room_panel(rooms_board::RoomPanel::Messages, cx);
+            take(panel, json!({"workers":[]}), sample_page("running"), cx);
+            check(panel.room_busy().is_empty(), "an older Host shows a Bot at work");
+        }
+        _ => {}
+    });
+    page.update(cx, |_, cx| cx.notify());
+    window.draw(cx).clear(cx);
+    failures
+}
+
+#[test]
+#[ignore = "requires Windows GPUI; run alone with kit-interaction-smoke"]
+fn native_room_bots_hidden_window() {
+    run_steps("room-bots", 3, view("ready"), transcript(), bots_step);
+}

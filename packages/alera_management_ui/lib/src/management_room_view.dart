@@ -586,6 +586,7 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
     if (target.bot) return 'Bot';
     final worker = _rooms.worker(target.id);
     return [
+      if (worker?.workerBotId != null) 'Bot',
       worker?.title ?? '',
       _place(worker?.projectId, worker?.workspaceName ?? ''),
     ].where((part) => part.isNotEmpty).join(' · ');
@@ -822,6 +823,14 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
         : null;
   }
 
+  /// Leads to the chat a Bot answers the group chat in.
+  VoidCallback? _chatOf(String bot) => switch (_rooms.chatOf('', bot)) {
+    final chat? when widget.onOpenChat != null => () => widget.onOpenChat!(
+      chat,
+    ),
+    _ => null,
+  };
+
   /// Everyone who works on something, the lead first.
   List<ManagementRoomWork> _busy(List<ManagementRoomMessage> messages) {
     final lead = _rooms.lead;
@@ -832,12 +841,6 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
             message.problem == null)
           if (message.target case final target? when target.bot)
             target.id: (target.name, message.text.trim().split('\n').first),
-    };
-    VoidCallback? chat(String bot) => switch (_rooms.chatOf('', bot)) {
-      final chat? when widget.onOpenChat != null => () => widget.onOpenChat!(
-        chat,
-      ),
-      _ => null,
     };
     return [
       for (final MapEntry(key: id, value: (name, title)) in bots.entries)
@@ -850,7 +853,7 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
             stop: _stopOf(id),
             close: null,
             reopen: null,
-            open: chat(id),
+            open: _chatOf(id),
           ),
         ),
       for (final worker in _rooms.workers)
@@ -877,18 +880,26 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
     final decide =
         widget.canControl && widget.canDecide && !_rooms.isChanging(item.id);
     return ManagementRoomWork.worker(item, (
-      stop: null,
+      // A Bot has no Terminal to close, so its work can be stopped here.
+      stop:
+          item.workerBotId != null &&
+              item.state.active &&
+              widget.canControl &&
+              (widget.canDecide || _rooms.offers('stopWork'))
+          ? () => unawaited(_rooms.stop(item))
+          : null,
       close: decide && item.canClose && _rooms.offers('close')
           ? () => unawaited(_closeWorker(item))
           : null,
       reopen: decide && item.canReopen && _rooms.offers('reopen')
           ? () => unawaited(_rooms.reopen(item))
           : null,
-      open:
-          item.tabId == null ||
-              item.canReopen ||
-              item.state == ManagementAssignmentState.lost ||
-              widget.openWorker == null
+      open: item.workerBotId != null
+          ? _chatOf(item.workerBotId!)
+          : item.tabId == null ||
+                item.canReopen ||
+                item.state == ManagementAssignmentState.lost ||
+                widget.openWorker == null
           ? null
           : () => unawaited(_openWorker(item)),
     ), place: _place(item.projectId, item.workspaceName));
@@ -985,10 +996,11 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
     final told = message.target?.bot == false
         ? _rooms.worker(message.target!.id)
         : null;
-    VoidCallback? open(ManagementAssignment? item) =>
-        item?.tabId == null ||
-            item!.state == ManagementAssignmentState.lost ||
-            widget.openWorker == null
+    VoidCallback? open(ManagementAssignment? item) => item?.workerBotId != null
+        ? _chatOf(item!.workerBotId!)
+        : item?.tabId == null ||
+              item!.state == ManagementAssignmentState.lost ||
+              widget.openWorker == null
         ? null
         : () => unawaited(_openWorker(item));
     final target = message.target;
@@ -1028,6 +1040,8 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
               message.delivery == ManagementRoomDelivery.queued &&
               target != null &&
               !target.bot &&
+              // A Bot reads it after what it does now.
+              told?.workerBotId == null &&
               told?.activity != ManagementWorkerActivity.waiting
           ? () => unawaited(_rooms.sendNow(message))
           : null,

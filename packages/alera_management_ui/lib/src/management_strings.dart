@@ -2372,6 +2372,7 @@ const managementStrings = <String, List<String>>{
     '无法加载这条消息，请重试。',
     'メッセージを読み込めませんでした。もう一度お試しください。',
   ],
+  'Waiting for Its Turn': ['等候輪到它', '等候轮到它', '順番待ち'],
   'Waiting for the Lead to Check': ['等組長檢查', '等组长检查', 'リーダーの確認待ち'],
   'New Progress, Waiting for the Lead to Check': [
     '有新進度，等組長檢查',

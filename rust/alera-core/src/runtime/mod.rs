@@ -36,6 +36,7 @@ mod bot_closing_store;
 mod background_work_store;
 mod unaccepted_work_store;
 mod bot_followed_store;
+mod bot_lead_work_store;
 mod bot_requirement_store;
 #[cfg(test)]
 mod bot_requirement_store_tests;
@@ -56,6 +57,7 @@ mod room_reading_store;
 #[cfg(test)]
 mod room_reading_store_tests;
 mod room_search_store;
+mod room_outline_store;
 #[cfg(test)]
 mod room_search_store_tests;
 mod keep_warm_store;
@@ -160,6 +162,8 @@ pub use bot_wake_store::{BotWake, BotWakeCause, BotWakeState};
 pub use room_undo_store::{RoomRecall, ROOM_UNDO_SECONDS};
 pub use bot_requirement_store::{BotProgress, BotRequirement, BotRequirementState};
 pub use bot_closing_store::ClosingAgent;
+pub use bot_lead_work_store::{WorkChain, BOT_ALREADY_WORKS, BOT_WORKER, NOT_THE_LEAD};
+pub use room_outline_store::RoomOutline;
 pub use bot_followed_store::{FollowedActivity, FollowedTerminal, FOLLOWED_AGENT};
 pub use room_attachment_store::RoomAttachment;
 pub use room_change_store::{RoomChangedFile, RoomChanges, WorkBaseline};

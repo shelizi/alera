@@ -148,11 +148,13 @@ pub(super) fn check_text(id: &str, text: &str) -> HostResult<String> {
 /// Whether the worker can still be given another instruction.
 pub(super) fn can_be_told(item: &BotAssignment) -> bool {
     use BotAssignmentState as State;
-    item.session_id.is_some()
-        && matches!(
-            item.state,
-            State::Running | State::NeedsInput | State::Reported | State::Stopped
-        )
+    let open = matches!(
+        item.state,
+        State::Running | State::NeedsInput | State::Reported | State::Stopped
+    );
+    // A Bot reads what comes before it began in the same order.
+    item.is_of_a_bot() && (open || item.state == State::Preparing)
+        || item.session_id.is_some() && open
 }
 
 impl ServerActor {
@@ -372,8 +374,9 @@ impl ServerActor {
                 let (target, work) = self.room_target(kind, id, &with_files(&text, &files)).await?;
                 // What a worker is told belongs to its work.
                 if let Some(work) = work {
-                    project = Some(work.project_id);
-                    workspace = Some(work.workspace_id);
+                    let known = |id: String| Some(id).filter(|id| !id.is_empty());
+                    project = known(work.project_id);
+                    workspace = known(work.workspace_id);
                 }
                 Some(target)
             }
