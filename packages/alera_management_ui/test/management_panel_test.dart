@@ -931,8 +931,13 @@ void main() {
       f.memory.selectedId = session;
       f.memory.cache(session).appendTail(f.historyOverride!({}));
       f.memory
-        ..saveScroll(session, -10000)
-        ..saveFollowsEnd(session, false);
+        ..places.setChat(session, (
+          message: '$generation:65',
+          bottom: 160,
+          last: '$generation:128',
+          length: 12,
+          ended: false,
+        ));
       await tester.pumpWidget(panel(f, policy: access));
       await settle(tester);
       final list = find.byKey(const ValueKey('management-history-$session'));
@@ -959,16 +964,11 @@ void main() {
       await settle(tester);
       final negativeOffset = controller.position.pixels;
       expect(negativeOffset, lessThan(-100));
+      final yLeft = tester.getTopLeft(retained).dy;
       await disposePanel(tester);
-      expect(f.memory.scroll(session), closeTo(negativeOffset, 1));
-      expect(f.memory.historyOrigin(session), '$generation:65');
       await tester.pumpWidget(panel(f, policy: access));
       await settle(tester);
-      expect(
-        tester.widget<CustomScrollView>(list).controller!.position.pixels,
-        closeTo(negativeOffset, 1),
-      );
-      expect(f.memory.historyOrigin(session), '$generation:65');
+      expect(tester.getTopLeft(retained).dy, closeTo(yLeft, 1));
       expect(tester.takeException(), isNull);
       await disposePanel(tester);
     },

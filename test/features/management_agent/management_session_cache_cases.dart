@@ -196,12 +196,18 @@ void runManagementSessionCacheCases() {
   memory.selectedId = 'a';
   memory.saveDraft('a', 'first draft');
   memory.saveDraft('b', 'second draft');
-  memory.saveScroll('a', 42);
   final first = memory.cache('a');
   memory.saveHistoryOrigin('a', 'g1:4');
   memory.cache('b');
   memory.saveHistoryOrigin('b', 'g2:1');
-  memory.saveScroll('b', -180);
+  const place = (
+    message: 'm',
+    bottom: -18.0,
+    last: 'n',
+    length: 3,
+    ended: false,
+  );
+  memory.places.setChat('b', place);
   check(identical(first, memory.cache('a')), 'cache reused after switch');
   memory.cache('c');
   check(
@@ -209,15 +215,12 @@ void runManagementSessionCacheCases() {
     'retained cache keeps center identity',
   );
   check(memory.historyOrigin('b') == null, 'evicted history origin is removed');
-  check(
-    memory.scroll('b') == -180,
-    'signed history offsets survive cache eviction',
-  );
+  check(memory.places.chat('b') == place, 'the place survives cache eviction');
   check(
     memory.draft('a') == 'first draft' && memory.draft('b') == 'second draft',
     'independent drafts',
   );
-  check(memory.scroll('a') == 42, 'independent scroll position');
+  check(memory.places.chat('a') == null, 'independent places');
   check(identical(first, memory.cache('a')), 'recent cache retained');
   final pending = memory.beginPrompt(
     const ManagementScope('a', 'g1'),

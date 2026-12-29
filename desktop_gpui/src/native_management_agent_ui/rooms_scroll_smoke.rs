@@ -131,7 +131,7 @@ fn scroll_step(
                 if panel.room_rail(cx).is_none() {
                     failures.push("no rail beside the messages");
                 }
-                rows.set_follow_mode(gpui::FollowMode::Tail);
+                panel.rooms.reader.follow(&rows);
             }
             12 => take(panel, says(9), page(11..44, "accepted"), cx),
             _ => {

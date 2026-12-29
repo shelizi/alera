@@ -12,7 +12,17 @@ class ManagementChatScrollView extends CustomScrollView {
     super.anchor,
     super.center,
     super.slivers,
+    this.holding,
+    this.covered,
   });
+
+  /// Whether someone reads further up, whose rows keep their distance to the
+  /// upper edge when the view gets another height.
+  final bool Function()? holding;
+
+  /// How much a touch keyboard takes from the height. Above it the newest
+  /// message in view matters, so the rows move up with it.
+  final double Function()? covered;
 
   @override
   Widget buildViewport(
@@ -27,6 +37,8 @@ class ManagementChatScrollView extends CustomScrollView {
     anchor: anchor,
     clipBehavior: clipBehavior,
     slivers: slivers,
+    holding: holding,
+    covered: covered,
   );
 }
 
@@ -38,7 +50,11 @@ class _EndViewport extends Viewport {
     super.center,
     super.clipBehavior,
     super.slivers,
+    this.holding,
+    this.covered,
   });
+  final bool Function()? holding;
+  final double Function()? covered;
 
   @override
   RenderViewport createRenderObject(BuildContext context) => _RenderEndViewport(
@@ -49,7 +65,17 @@ class _EndViewport extends Viewport {
     anchor: anchor,
     offset: offset,
     clipBehavior: clipBehavior,
+    holding: holding,
+    covered: covered,
   );
+
+  @override
+  void updateRenderObject(BuildContext context, RenderViewport renderObject) {
+    super.updateRenderObject(context, renderObject);
+    (renderObject as _RenderEndViewport)
+      ..holding = holding
+      ..covered = covered;
+  }
 }
 
 class _RenderEndViewport extends RenderViewport {
@@ -59,7 +85,23 @@ class _RenderEndViewport extends RenderViewport {
     super.anchor,
     required super.offset,
     super.clipBehavior,
+    this.holding,
+    this.covered,
   });
+  bool Function()? holding;
+  double Function()? covered;
+  double? _height;
+
+  /// Rows hang at the lower edge as far as [anchor] says, so they would move
+  /// with it.
+  @override
+  void performLayout() {
+    final height = size.height + (covered?.call() ?? 0);
+    final grown = (height - (_height ?? height)) * anchor;
+    _height = height;
+    if (grown != 0 && (holding?.call() ?? false)) offset.correctBy(grown);
+    super.performLayout();
+  }
 
   /// The framework counts from the upper edge, whatever [anchor] is.
   @override

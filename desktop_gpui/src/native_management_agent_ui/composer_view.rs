@@ -44,7 +44,8 @@ impl NativeManagementPanel {
                 cx.notify();
             }
         });
-        chat_list::jump_button(self.locale, list, None, jump)
+        let news = self.chat_news(id).then(|| self.t("New Messages"));
+        chat_list::jump_button(self.locale, list, news, jump)
     }
 
     fn primary_button(

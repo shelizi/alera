@@ -78,7 +78,7 @@ impl NativeManagementPanel {
                     panel.rooms.own_answers.retain(|(message, _), _| *message != id);
                     // Above the chat, everything below stays where it is.
                     if panel.rooms.peek.is_none() {
-                        panel.rooms.rows.set_follow_mode(gpui::FollowMode::Tail);
+                        panel.rooms.reader.follow(&panel.rooms.rows);
                     }
                 }
             },

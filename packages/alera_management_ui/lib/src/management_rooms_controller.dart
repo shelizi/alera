@@ -591,6 +591,7 @@ class ManagementRoomsController extends ChangeNotifier {
         final finished = _finished;
         try {
           final page = await _read();
+          final between = await _missed(page, epoch);
           if (_disposed || epoch != _epoch) {
             _messagesAgain = _project != null;
             continue;
@@ -602,11 +603,8 @@ class ManagementRoomsController extends ChangeNotifier {
           }
           _page = page;
           final first = page.messages.firstOrNull?.sequence;
-          // After a long absence there may be messages in between.
-          final gap =
-              page.hasMore &&
-              first != null &&
-              _messages.every((message) => message.sequence < first);
+          // After a very long absence there are still messages in between.
+          final gap = between == null;
           final older = [
             if (first != null && !gap)
               for (final message in _messages)
@@ -615,7 +613,7 @@ class ManagementRoomsController extends ChangeNotifier {
           // Written after this page was read.
           final last = page.messages.lastOrNull?.sequence ?? 0;
           final newer = _messages.where((message) => message.sequence > last);
-          _messages = [...older, ...page.messages, ...newer];
+          _messages = [...older, ...?between, ...page.messages, ...newer];
           _outgoing.removeWhere(
             (outgoing) =>
                 page.messages.any((message) => message.id == outgoing.id),
@@ -654,6 +652,40 @@ class ManagementRoomsController extends ChangeNotifier {
       } while (_messagesAgain && !_disposed);
     } finally {
       _readingMessages = false;
+    }
+  }
+
+  /// Pages read back at most to join what was there before a long absence.
+  static const _maxMissedPages = 10;
+
+  /// What was written between the messages that are shown and [page], so that
+  /// nobody who reads loses them. Null when that is too much.
+  Future<List<ManagementRoomMessage>?> _missed(
+    ManagementRoomPage page,
+    int epoch,
+  ) async {
+    final known = _messages.lastOrNull?.sequence;
+    var between = <ManagementRoomMessage>[];
+    var (first, more) = (page.messages.firstOrNull?.sequence, page.hasMore);
+    for (var pages = 0; ; pages++) {
+      if (first == null || !more || known != null && known >= first) {
+        return between;
+      }
+      if (known == null || pages == _maxMissedPages) return null;
+      final before = await _read(first);
+      if (_disposed || epoch != _epoch) return null;
+      between = [
+        for (final message in before.messages)
+          if (message.sequence > known) message,
+        ...between,
+      ];
+      _workers = {
+        for (final worker in before.workers) worker.id: worker,
+        ..._workers,
+      };
+      final reached = before.messages.firstOrNull?.sequence;
+      if (reached == null || reached >= first) return between;
+      (first, more) = (reached, before.hasMore);
     }
   }
 

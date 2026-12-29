@@ -27,7 +27,12 @@ typedef ManagementScope = ({
 /// Unsent text and attachments, kept while other pages are shown. They go with
 /// the access or the session.
 class ManagementDrafts {
+  ManagementDrafts({ManagementPlaceStore? places}) {
+    if (places != null) bots.places.keepIn(places);
+  }
+
   final bots = ManagementSessionMemory();
+  ManagementPlaces get places => bots.places;
 
   /// The group chat page. A chat open there and in Bots has one draft.
   late final room = ManagementSessionMemory.beside(bots)..selectedRoom = '';
@@ -58,11 +63,27 @@ class ManagementDrafts {
   }
 }
 
+/// A reload goes on where someone was in the chats.
+class _PagePlaces(final PageStateStore _store, final String _runtimeId)
+    implements ManagementPlaceStore {
+  String get _key => 'places/$_runtimeId';
+
+  @override
+  String? load() => _store.restore(_key, (saved) => saved as String);
+
+  @override
+  void save(String places) => _store.write(_key, places);
+}
+
 @Riverpod(keepAlive: true)
 ManagementDrafts managementDrafts(Ref ref, String runtimeId) {
   ref.watch(webAccountControllerProvider);
-  final drafts = ManagementDrafts();
-  ref.onDispose(drafts.clear);
+  final drafts = ManagementDrafts(
+    places: _PagePlaces(ref.read(pageStateStoreProvider), runtimeId),
+  );
+  ref
+    ..onDispose(drafts.places.clear)
+    ..onDispose(drafts.clear);
   ref.watch(pageStateStoreProvider).restore('messages/$runtimeId', (saved) {
     drafts.restoreTexts(saved);
     return drafts;

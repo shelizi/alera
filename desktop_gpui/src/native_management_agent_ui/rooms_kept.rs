@@ -19,7 +19,7 @@ struct Kept {
     shown: Vec<ManagementHistoryRow>,
     markdown: HashMap<String, Vec<MarkdownBlock>>,
     seen: i64,
-    /// It was read up to its end, so whatever is new comes first.
+    /// It was read up to its end, so whatever is new starts below it.
     ended: bool,
 }
 
@@ -48,12 +48,10 @@ impl NativeManagementPanel {
         }
         let rooms = &mut self.rooms;
         let ended = rooms.reading.arriving || rooms.rows.is_following_tail();
-        if ended {
-            rooms.rows.pause_following_tail();
-        }
+        rooms.reader.rest(&rooms.rows);
         let kept = Kept {
             page: std::mem::take(&mut rooms.page),
-            rows: std::mem::replace(&mut rooms.rows, rooms::new_rows()),
+            rows: std::mem::replace(&mut rooms.rows, rooms::new_rows(&rooms.reader, &rooms.stays)),
             shown: std::mem::take(&mut rooms.shown),
             markdown: std::mem::take(&mut rooms.markdown),
             seen: rooms.seen.get(),
@@ -84,6 +82,7 @@ impl NativeManagementPanel {
         rooms.markdown = kept.markdown;
         rooms.seen.set(kept.seen);
         rooms.loaded = true;
+        rooms.reader.placed();
         rooms.reading.go_on(kept.ended);
         if !kept.ended {
             self.rooms.reading.unread_from = self.first_unread().map(|(_, id)| id);

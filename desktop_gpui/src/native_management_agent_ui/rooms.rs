@@ -1,6 +1,6 @@
 //! What the dock knows about the group chat, and what it asks the Host.
 use super::{
-    center_tabs::BotChatEvent, rooms_outgoing::RoomOutgoing, rooms_relations::{show_row, RoomRelations, RoomSeek}, chat_list::{adjacent, at_end, keep_place}, chat_completion::CompletionChoice, rooms_kept::{ask_page, ask_rooms}, rooms_lead::LeadForm,
+    center_tabs::BotChatEvent, rooms_outgoing::RoomOutgoing, rooms_relations::{show_row, RoomRelations, RoomSeek}, chat_list::{adjacent, at_end, keep_place}, chat_reader::ChatReader, chat_completion::CompletionChoice, rooms_kept::{ask_page, ask_rooms}, rooms_lead::LeadForm,
     rooms_board::{RoomBoard, RoomPanel}, rooms_work::RoomClosing,
     rooms_lead_model::LeadOptions, prompt_queue::PromptRecall, *,
 };
@@ -83,6 +83,7 @@ pub(super) struct NativeRooms {
     pub(super) accepting: std::collections::HashSet<String>,
     pub(super) not_accepted: HashMap<String, String>,
     pub rows: gpui::ListState,
+    pub(super) reader: ChatReader,
     pub(super) markdown: HashMap<String, Vec<MarkdownBlock>>,
     /// What the Bots are saying, below the messages.
     pub live: Vec<(RoomLive, Vec<MarkdownBlock>)>,
@@ -93,7 +94,7 @@ pub(super) struct NativeRooms {
     /// A message that is being looked for.
     pub seek: Option<RoomSeek>,
     /// The message someone was led to, until they scroll themselves.
-    pub(super) stays: Rc<std::cell::RefCell<Option<String>>>,
+    pub(super) stays: Stays,
     /// Whether the list of everyone who works is open.
     pub working_open: bool,
     pub(super) panel: RoomPanel,
@@ -143,6 +144,7 @@ pub(super) struct NativeRooms {
 
 impl Default for NativeRooms {
     fn default() -> Self {
+        let (reader, stays) = (ChatReader::default(), Stays::default());
         Self {
             list: Vec::new(),
             state: None,
@@ -179,13 +181,14 @@ impl Default for NativeRooms {
             error: None,
             reason: None,
             busy: false,
-            rows: new_rows(),
+            rows: new_rows(&reader, &stays),
+            reader,
             markdown: HashMap::new(),
             live: Vec::new(),
             relations: None,
             peek: None,
             seek: None,
-            stays: Default::default(),
+            stays,
             working_open: false,
             panel: RoomPanel::default(),
             board: RoomBoard::default(),
@@ -226,9 +229,15 @@ impl NativeRooms {
     }
 }
 
-pub(super) fn new_rows() -> gpui::ListState {
+type Stays = Rc<std::cell::RefCell<Option<String>>>;
+
+pub(super) fn new_rows(reader: &ChatReader, stays: &Stays) -> gpui::ListState {
     let rows = gpui::ListState::new(0, gpui::ListAlignment::Bottom, px(96.));
-    rows.set_follow_mode(gpui::FollowMode::Tail);
+    let stays = stays.clone();
+    reader.watch(&rows, move || {
+        stays.take();
+    });
+    reader.follow(&rows);
     rows
 }
 
@@ -521,7 +530,7 @@ impl NativeManagementPanel {
         rooms.epoch = rooms.epoch.wrapping_add(1);
         rooms.page = RoomPage::default();
         rooms.loaded = false;
-        rooms.rows = new_rows();
+        rooms.rows = new_rows(&rooms.reader, &rooms.stays);
         rooms.shown.clear();
         rooms.seen.set(0);
         rooms.reading.restart();
@@ -741,6 +750,11 @@ impl NativeManagementPanel {
         let open = self.rooms.open.clone().unwrap_or_default();
         let worktree = self.rooms.worktree.clone();
         self.rooms.outgoing.show_in(&mut page, &open, worktree.as_deref());
+        if self.is_drawing_place() {
+            // The rows follow with the next frame.
+            self.rooms.page = page;
+            return;
+        }
         let given = page.open_messages();
         let mut next = page
             .messages
@@ -774,11 +788,17 @@ impl NativeManagementPanel {
         if !rows.is_following_tail()
             && !self.rooms.reading.arriving
             && stays.is_none()
+            && self.rooms.reader.is_at_end()
             && at_end(rows)
         {
-            rows.set_follow_mode(gpui::FollowMode::Tail);
+            self.rooms.reader.follow(rows);
         }
-        for changed in adjacent(keep_place(rows, &self.rooms.shown, &next)) {
+        for changed in adjacent(keep_place(
+            rows,
+            &self.rooms.reader,
+            &self.rooms.shown,
+            &next,
+        )) {
             rows.remeasure_items(changed);
         }
         // What is written meanwhile must not push it away.
@@ -926,7 +946,7 @@ impl NativeManagementPanel {
         self.rooms.about = None;
         self.rooms.reading.arrive();
         self.rooms.reading.unread_from = None;
-        self.rooms.rows.set_follow_mode(gpui::FollowMode::Tail);
+        self.rooms.reader.follow(&self.rooms.rows);
         self.send_outgoing(message, cx);
     }
 

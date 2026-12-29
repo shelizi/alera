@@ -123,11 +123,14 @@ class ManagementTranscriptScroll {
   }
 
   /// Shows the row [id] so that it ends [bottom] below the upper edge, or as
-  /// a whole at the top without one. The rows below it start at the lower edge
-  /// until this was done.
+  /// a whole at the top without one. An infinite [bottom] is [below] above the
+  /// lower edge. A row that is not built yet is looked for at [start], or where
+  /// the rows below it hang at the lower edge.
   void placeAt(
     String id,
     double? bottom, {
+    double below = 0,
+    double? start,
     required bool Function() still,
     required VoidCallback onThere,
   }) {
@@ -140,10 +143,12 @@ class ManagementTranscriptScroll {
         if (!restoring || interaction != _interaction) return onThere();
         if (position case final pos?) {
           final now = _bottomOf(id);
-          final wanted = bottom ?? (_box(id)?.size.height ?? 0) + 12;
+          final wanted = bottom == double.infinity
+              ? pos.viewportDimension - below
+              : bottom ?? (_box(id)?.size.height ?? 0) + 12;
           pos.jumpTo(
             (now == null
-                    ? pos.viewportDimension - wanted
+                    ? start ?? pos.viewportDimension - wanted
                     : pos.pixels + now - wanted)
                 .clamp(pos.minScrollExtent, pos.maxScrollExtent),
           );
@@ -254,6 +259,12 @@ class ManagementTranscriptScroll {
       if (part.parentData case KeepAliveParentDataMixin(keptAlive: true)) {
         return null;
       }
+      // Not placed yet, such as while the list looks for its first row.
+      if (part.parentData case SliverMultiBoxAdaptorParentData(
+        layoutOffset: null,
+      )) {
+        return null;
+      }
     }
     return box;
   }
@@ -281,16 +292,12 @@ class ManagementTranscriptScroll {
     railCurrent.value = railKeyOf(row);
   }
 
-  /// Folding something can bring the end back to a reader who had left it.
-  /// Scrolling cannot tell, because nothing scrolled.
-  void metricsChanged(ScrollMetrics metrics) {
-    if (restoring) return;
-    if (!userScrolling &&
-        metrics.extentAfter <= ManagementFollowPhysics.rearmDistance) {
-      setFollowing(true);
-    } else {
-      updateJump();
-    }
+  /// The end can come into view without anybody scrolling, such as when the
+  /// keyboard closes or something is folded. Whoever had left it still reads,
+  /// so nothing is followed before they scroll there. The button is not needed
+  /// meanwhile.
+  void metricsChanged() {
+    if (!restoring) updateJump();
   }
 
   /// Whether the reader moves by themselves.

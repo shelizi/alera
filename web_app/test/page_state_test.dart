@@ -61,6 +61,17 @@ void main() {
     return container;
   }
 
+  test('a reload goes on where someone was in the chats', () async {
+    final before = load().read(managementDraftsProvider('host'));
+    await before.places.ready;
+    before.room.places.setRoom('|', (id: 'm20', bottom: 14));
+    await before.places.save();
+    final after = load().read(managementDraftsProvider('host'));
+    await after.places.ready;
+    expect(after.room.places.room('|'), (id: 'm20', bottom: 14.0));
+    expect(after.bots.places.room('|'), isNull);
+  });
+
   test('a reload brings back the splits and the tabs in them', () async {
     const file = WorkbenchItem.document(.new(path: 'a.dart', area: .staged));
     const a = WorkbenchItem.terminal('a');

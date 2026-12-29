@@ -23,10 +23,22 @@ fn reading_step(
                 f32::from(top.offset_in_item),
             )
         };
-        let mut is = |now: (i64, f32), wanted: (i64, f32), name| {
-            if now != wanted {
-                eprintln!("step {step}: at {now:?} instead of {wanted:?}");
-                failures.push(name);
+        let mut wrong = Vec::new();
+        // How far below a message the view ends.
+        let below = |panel: &NativeManagementPanel, sequence| {
+            let rows = &panel.rooms.rows;
+            let mut messages = panel.rooms.page.messages.iter();
+            let row = messages.position(|message| message.sequence == sequence);
+            let row = row.and_then(|row| rows.bounds_for_item(row));
+            row.map_or(f32::NAN, |row| {
+                f32::from(rows.viewport_bounds().bottom() - row.bottom()).round()
+            })
+        };
+        let mut last_seen = |panel: &NativeManagementPanel, sequence, name| {
+            let now = below(panel, sequence);
+            if now != rooms_reading::NEWS_IN_VIEW {
+                eprintln!("step {step}: {now} px below message {sequence}");
+                wrong.push(name);
             }
         };
         let everything = Some(String::new());
@@ -45,7 +57,7 @@ fn reading_step(
                 take(panel, read(30, 8), page(1..41, "accepted"), cx);
             }
             1 => {
-                is(top(panel), (32, 0.), "does not open at the first new message");
+                last_seen(panel, 31, "does not open at the last message that was seen");
                 if panel.rooms.reading.unread_from.as_deref() != Some("m32") {
                     failures.push("no line above the first new message");
                 }
@@ -53,10 +65,10 @@ fn reading_step(
                     failures.push("nothing leads to the end");
                 }
                 take(panel, read(30, 8), page(1..41, "accepted"), cx);
-                if !(32..40).contains(&panel.rooms.reading.seen("")) {
+                if !(30..=32).contains(&panel.rooms.reading.seen("")) {
                     failures.push("more or less than what was on screen counts as read");
                 }
-                panel.rooms.rows.set_follow_mode(gpui::FollowMode::Tail);
+                panel.rooms.reader.follow(&panel.rooms.rows);
             }
             2 => {
                 take(panel, read(30, 8), page(1..41, "accepted"), cx);
@@ -68,9 +80,7 @@ fn reading_step(
                 take(panel, read(40, 1), page(11..43, "accepted"), cx);
             }
             3 => {
-                if !chat_list::at_end(&panel.rooms.rows) {
-                    failures.push("a single new message is not at the end");
-                }
+                last_seen(panel, 40, "new messages move what was seen last");
                 take(panel, read(42, 0), page(11..43, "accepted"), cx);
                 let messages = &mut panel.rooms.page.messages.iter();
                 let item_ix = messages.position(|message| message.sequence == 20).unwrap();
@@ -80,17 +90,21 @@ fn reading_step(
                 });
             }
             4 => {
-                is(top(panel), (20, 14.), "scrolling up did not work");
+                if top(panel) != (20, 14.) {
+                    failures.push("scrolling up did not work");
+                }
                 panel.open_room(None, cx);
                 panel.open_room(everything, cx);
                 take(panel, read(42, 15), page(11..61, "accepted"), cx);
             }
             5 => {
-                is(top(panel), (20, 14.), "does not come back to where it was read");
+                if top(panel) != (20, 14.) {
+                    failures.push("does not come back to where it was read");
+                }
                 if panel.room_jump(cx).is_none() || panel.rooms.reading.seen("") > 42 {
                     failures.push("what is below counts as read");
                 }
-                panel.rooms.rows.set_follow_mode(gpui::FollowMode::Tail);
+                panel.rooms.reader.follow(&panel.rooms.rows);
             }
             6 => {
                 // The dock closes and opens again.
@@ -101,8 +115,8 @@ fn reading_step(
                 take(panel, read(60, 24), page(11..91, "accepted"), cx);
             }
             7 => {
-                is(top(panel), (62, 0.), "an opened dock does not show what is new first");
-                panel.rooms.rows.set_follow_mode(gpui::FollowMode::Tail);
+                last_seen(panel, 60, "an opened dock does not go on where it was closed");
+                panel.rooms.reader.follow(&panel.rooms.rows);
             }
             8 => {
                 panel.rooms.panel = RoomPanel::Board;
@@ -113,11 +127,15 @@ fn reading_step(
                 }
                 panel.rooms.panel = RoomPanel::Messages;
             }
-            _ => is(top(panel), (92, 0.), "the board moved the messages"),
+            _ => last_seen(panel, 90, "the board moved the messages"),
         }
+        failures.extend(wrong);
         cx.notify();
     });
-    window.draw(cx).clear(cx);
+    // The place is found within a few frames.
+    for _ in 0..6 {
+        window.draw(cx).clear(cx);
+    }
     if step == 0 {
         capture(window, "room-unread");
     }

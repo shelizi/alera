@@ -365,6 +365,7 @@ void main() {
   ) async {
     final target = {'kind': 'assignment', 'id': worker, 'name': 'Codex'};
     final rooms = Rooms()
+      ..unread = 0
       ..report('First try')
       ..report('Second try')
       ..say(
@@ -412,7 +413,7 @@ void main() {
   testWidgets('what a Bot tells an Agent is one line at first', (tester) async {
     final target = {'kind': 'assignment', 'id': worker, 'name': 'Codex'};
     const words = 'Fix the login\n\nThe second paragraph';
-    final rooms = Rooms();
+    final rooms = Rooms()..unread = 0;
     void tell(String text, String delivery, {String? problem}) => rooms.say(
       text,
       more: {
@@ -578,7 +579,7 @@ void main() {
   testWidgets('states and links have a color with a gray theme', (
     tester,
   ) async {
-    final rooms = Rooms();
+    final rooms = Rooms()..unread = 0;
     for (final event in ['needsInput', 'failed', 'accepted', 'reported']) {
       rooms.say(
         event,

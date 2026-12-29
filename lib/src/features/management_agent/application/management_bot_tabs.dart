@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:alera/src/features/management_agent/application/management_bot_tabs_store.dart';
 import 'package:alera/src/features/management_agent/application/management_dock_choice_store.dart';
+import 'package:alera/src/features/management_agent/application/management_places_store.dart';
 import 'package:alera/src/shared/infra/runtime/runtime_host_providers.dart';
 import 'package:alera_management/alera_management.dart';
 import 'package:alera_management_ui/alera_management_ui.dart';
@@ -83,6 +84,10 @@ ManagementBotTabsRepository managementBotTabsRepository(Ref ref) =>
 ManagementDockChoiceRepository managementDockChoiceRepository(Ref ref) =>
     ManagementDockChoiceStore.localHost();
 
+@Riverpod(keepAlive: true)
+ManagementPlaceStore managementPlaceStore(Ref ref) =>
+    ManagementPlacesFile.localHost();
+
 /// The chat in the main work area of this window. Closing its tab only closes
 /// the view: the conversation, its Agent and the draft are untouched.
 @Riverpod(keepAlive: true)
@@ -109,6 +114,7 @@ class ManagementBotTabs extends _$ManagementBotTabs {
   ManagementBotTabsState build() {
     ref.watch(runtimeHostClientProvider);
     memory = ManagementSessionMemory()..selectedRoom = '';
+    memory.places.keepIn(ref.read(managementPlaceStoreProvider));
     _chosenInDock = false;
     pageMemory = ManagementSessionMemory.beside(memory)..selectedRoom = '';
     _places.clear();

@@ -1157,7 +1157,7 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
                 child: _list ??= ManagementRoomMessages(
                   key: _messages,
                   controller: _rooms,
-                  places: widget.memory.roomPlaces,
+                  places: widget.memory.places,
                   covered: () => _covered != null,
                   touch: widget.touch,
                   builder: _entry,

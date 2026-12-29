@@ -104,8 +104,19 @@ impl NativeManagementPanel {
             }
         };
         let shows = !row.kind.is_summary();
-        self.marked(column(content), if shows { messages } else { &[] })
-            .pb(px(row.gap))
+        let row = self
+            .marked(column(content), if shows { messages } else { &[] })
+            .pb(px(row.gap));
+        let from = local.chat.seen.unread_from.as_ref();
+        if from.is_none_or(|from| messages.iter().all(|message| message.key != *from)) {
+            return row.into_any_element();
+        }
+        div()
+            .w_full()
+            .flex()
+            .flex_col()
+            .child(column(self.unread_line()))
+            .child(row)
             .into_any_element()
     }
 
