@@ -2854,10 +2854,10 @@
     "恢复默认",
     "既定に戻す"
   ],
-  "Answer short questions yourself. Do only quick work yourself and give everything long, also long tests, to an Agent. For work on a project, make a short plan, hand each part to an Agent that suits it, check what comes back and report the result briefly. Use any suitable Agent that is already open. Otherwise start a new one, Claude if none is named. When you pass a message on, quote the user's words and add a short summary: what to do, what is decided and what the Agent needs to know.": [
-    "簡單的問題自己回答，只有簡單、很快能完成的事才自己做。專案的工作先列出簡短計畫，把每一部分派給合適的 Agent，檢查交回來的結果，最後簡短回報。長時間的任務（包括長時間測試）都交給 Agent。已經開啟合適的 Agent 就派給它，不限哪一種；沒有合適的才另開新的，沒有特別指名時使用 Claude。轉達訊息時附上使用者原話，再加一段簡短彙總：要做什麼、已做的決定、Agent 需要知道的現況。",
-    "简单的问题自己回答，只有简单、很快能完成的事才自己做。项目的工作先列出简短计划，把每一部分派给合适的 Agent，检查交回来的结果，最后简短汇报。长时间的任务（包括长时间测试）都交给 Agent。已经打开合适的 Agent 就派给它，不限哪一种；没有合适的才另开新的，没有特别指名时使用 Claude。转达消息时附上用户原话，再加一段简短汇总：要做什么、已做的决定、Agent 需要知道的现状。",
-    "簡単な質問には自分で答え、自分で行うのは簡単ですぐ終わる作業だけにします。プロジェクトの作業は短い計画を立て、各部分を適した Agent に渡し、結果を確認して簡潔に報告します。長いテストを含む時間のかかる作業は Agent に任せます。適した Agent がすでに開いていれば、種類を問わずそれに渡します。なければ新しく開き、指名がなければ Claude を使います。メッセージを伝えるときは、ユーザーの言葉をそのまま載せ、短い要約を添えます: やること、決まったこと、Agent に必要な現状。"
+  "Answer short questions yourself. Do only quick work yourself and give everything long, also long tests, to an Agent. For work on a project, make a short plan, hand each part to an Agent that suits it and check what comes back. Use any suitable Agent that is already open. Otherwise start a new one, Claude if none is named. When you pass a message on, quote the user's words and add a short summary: what to do, what is decided and what the Agent needs to know.": [
+    "簡單的問題自己回答，只有簡單、很快能完成的事才自己做。專案的工作先列出簡短計畫，把每一部分派給合適的 Agent，並檢查交回來的結果。長時間的任務（包括長時間測試）都交給 Agent。已經開啟合適的 Agent 就派給它，不限哪一種；沒有合適的才另開新的，沒有特別指名時使用 Claude。轉達訊息時附上使用者原話，再加一段簡短彙總：要做什麼、已做的決定、Agent 需要知道的現況。",
+    "简单的问题自己回答，只有简单、很快能完成的事才自己做。项目的工作先列出简短计划，把每一部分派给合适的 Agent，并检查交回来的结果。长时间的任务（包括长时间测试）都交给 Agent。已经打开合适的 Agent 就派给它，不限哪一种；没有合适的才另开新的，没有特别指名时使用 Claude。转达消息时附上用户原话，再加一段简短汇总：要做什么、已做的决定、Agent 需要知道的现状。",
+    "簡単な質問には自分で答え、自分で行うのは簡単ですぐ終わる作業だけにします。プロジェクトの作業は短い計画を立て、各部分を適した Agent に渡し、結果を確認します。長いテストを含む時間のかかる作業は Agent に任せます。適した Agent がすでに開いていれば、種類を問わずそれに渡します。なければ新しく開き、指名がなければ Claude を使います。メッセージを伝えるときは、ユーザーの言葉をそのまま載せ、短い要約を添えます: やること、決まったこと、Agent に必要な現状。"
   ],
   "Recommended": [
     "推薦",
