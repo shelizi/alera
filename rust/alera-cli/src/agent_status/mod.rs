@@ -24,7 +24,7 @@ pub use integration_config::{
 };
 pub(crate) use launch_environment::prepare_launch_environment_for_terminal;
 pub use background_work::hook_event_background_work;
-pub use normalize::{
+pub use normalize::{hook_tool, 
     hook_event_awaits_input, hook_event_brings_prompt, hook_event_closes_session,
     hook_event_resets_session, normalize_hook_event, NormalizedAgentStatus, AWAITS_INPUT,
 };

@@ -135,12 +135,18 @@ impl ServerActor {
                 value["attachments"] = json!(files);
                 add_references(&key, &message.id, &mut value["attachments"]);
             }
-            if let Some((named, readable)) = named_files.get(&message.id) {
-                value["namedFiles"] = json!(named);
+            if let Some(named) = named_files.get(&message.id) {
+                value["namedFiles"] = json!(named.files);
                 add_references(&key, &message.id, &mut value["namedFiles"]);
                 for file in value["namedFiles"].as_array_mut().into_iter().flatten() {
                     let path = file["path"].as_str().unwrap_or_default();
-                    file["remote"] = json!(readable.contains(path));
+                    file["remote"] = json!(named.readable.contains(path));
+                }
+                if !named.links.is_empty() {
+                    value["fileLinks"] = json!(named.links);
+                    for link in value["fileLinks"].as_array_mut().into_iter().flatten() {
+                        add_references(&key, &message.id, &mut link["files"]);
+                    }
                 }
             }
             if let Some(cited) = citations.get(&message.id) {

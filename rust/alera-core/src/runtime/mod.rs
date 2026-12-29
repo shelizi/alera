@@ -52,6 +52,7 @@ mod room_change_store;
 mod room_question_store;
 mod room_terminal_store;
 mod room_shown_store;
+mod work_place_store;
 #[cfg(test)]
 mod room_question_store_tests;
 mod room_reading_store;
