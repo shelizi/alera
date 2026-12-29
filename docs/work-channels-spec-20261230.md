@@ -5,7 +5,8 @@
 維持現在的架構：Agent 做事並回報，組長驗收。只改兩件事：
 
 1. 給組長的通知改成摘要，組長驗收時再讀細節。
-2. 訊息可以依 Agent 和標籤分開看，主對話可以只看開始、提問和結果。
+2. Alera 工具回傳精簡、驗收檢查合成一次呼叫，進一步減少組長 context。
+3. 訊息可以依 Agent 和標籤分開看，主對話可以只看開始、提問和結果。
 
 這裡沒有新的「頻道」，每個 Agent 就是一個可以單獨查看的地方。
 
@@ -48,7 +49,8 @@
 
 | 要看什麼 | 工具 |
 |---|---|
-| 完整回報 | `alera.get_assignment`，改成可以分段讀 |
+| 完整回報 | `alera.get_assignment`，改成可以分段讀（`reportOffset`、`reportLimit`） |
+| 一次驗收檢查 | `alera.check_assignment`（改動檔案與行數、提交與推送、與目標分支衝突、Agent 實際跑過的測試指令與原始結果、高風險檔案） |
 | 提交、改了哪些檔案、有沒有未提交的修改 | `alera.get_assignment_changes` |
 | 終端機畫面 | `alera.read_terminal_output` |
 
@@ -57,6 +59,28 @@
 **沒有摘要時。** Agent 可能忘記寫，後來才加入追蹤的 Agent 也沒收過這段要求。這時照現在的方式附上回報，並註明沒有摘要。不猜測，也不另外叫模型整理。
 
 **能省多少。** 一份長回報約從 4 KB 降到 1.5 KB 以內，短回報差不多。組長之後讀全文仍然要花 token，省下的是不需要細讀的部分。這是依上限推算，還沒量過實際使用；第一批完成後，用真實回報的長度比較一次。
+
+## 一之一、Alera 工具回傳精簡
+
+只參考精簡與可回查的概念，自行實作，不引入外部套件。
+
+- `alera.list_assignments` 預設只列未完成的派工（`preparing`、`running`、`needsInput`、`reported`、`uncertain`），可用 `includeCompleted: true` 查看全部；有省略時一定要回傳 `omittedCount` 和依狀態統計的 `omittedByState`（例如已結束的 `accepted`、`failed`、`stopped`、`lost` 數量），避免失敗或遺失被默默藏起來。
+- 送出或操作訊息的回條（例如 `alera.propose_worker`、`alera.propose_agent_message`、`alera.propose_terminal_input`、`alera.cancel_sent_message`、`alera.reorder_sent_messages`、`alera.get_agent_message_status`、`alera.get_action_status`）不重複回傳原文，改標明 `textOmitted: true`、`textChars` 與查詢方式；`alera.list_sent_messages` 與 `alera.get_assignment` 的需求清單預設只回短預覽並標明省略字數。
+- 完整內容都能用編號再查：訊息用 `alera.read_room_message`（`messageId` 或 `link`），派工與完整回報用 `alera.get_assignment`（`assignmentId`、`reportOffset`、`reportLimit`、`includeFullRequirements`），管理動作原文用 `alera.get_action_status`（`actionId`、`includeText: true`）。
+- 桌面審核畫面仍需要完整內容，因此只精簡 MCP 工具給組長的回傳，不改 `ActionBook` 內部與桌面端資料。
+- 任何整理或精簡失敗時，一律回傳原文並標記 `compactionFallback: true`，不丟失資料，也不讓工具呼叫失敗。
+
+## 一之二、驗收檢查工具
+
+新增唯讀且在背景執行的工具 `alera.check_assignment`（參數：`assignmentId` 必填，`targetBranch` 選填，省略時依序偵測追蹤分支、`origin/HEAD`、`main` 或 `master`），一次呼叫回傳一頁精簡檢查結果：
+
+- **改動檔案與行數**：使用 `git2` 讀取自派工建立以來的提交與目前未提交變更（含新增、修改、刪除、重新命名及增減行數），列表有上限並標明省略筆數。
+- **是否已提交與推送**：沿用現有本機 Git 檢查，回報 `committed`、`commitCount`、`unpushedCount`、`uncommittedFileCount`、`pushState` 與最近提交清單。
+- **與目標分支有無衝突**：用 `git2` 的記憶體內 `merge_commits` 檢查目標分支與 `HEAD` 是否有衝突，不修改工作區、索引或 `HEAD`；若有未提交變更也會明確標示未納入合併檢查。
+- **Agent 實際跑過的測試指令與原始結果**：只從通過既有根目錄與工作區驗證的 Claude Code / Codex 原生對話紀錄讀取測試指令工具呼叫與原始輸出（過濾早於派工建立時間的紀錄），標明 `verified: false` 與 `source: "nativeTranscript"`；拿不到紀錄時明確回報 `source: "unavailable"`，不猜測也不編造。
+- **高風險檔案與樣式**：檢查疑似密碼或私鑰檔案與新增行（絕不在回傳中重現疑似密碼原值，只回報類別、檔案與規則）、刪除測試檔或大幅刪減測試宣告與新增忽略標記、資料庫與 migration 或破壞性 SQL、權限與認證與安全相關檔案或設定。
+
+單一子項失敗時（例如非 Git 資料夾、找不到目標分支、讀不到對話紀錄）只在該欄位說明原因，不讓整次檢查失敗。
 
 ## 二、依 Agent 和標籤分開看
 
@@ -121,16 +145,16 @@
 
 ## 分批
 
-1. **摘要和完整回報。** 只改 Host，舊 App 也馬上有效，而且是最省 context 的一批。你的畫面在這一批完全不變。工作量小到中。
+1. **摘要、完整回報、工具回傳精簡與驗收檢查工具。** 只改 Host，舊 App 也馬上有效，而且是最省 context 的一批。你的畫面在這一批完全不變。三項各自分開提交，方便單獨取捨。工作量小到中。
 2. **保存進度、主對話選單、原地展開和 Agent 畫面。** Host、經典版、GPUI、手機、網頁都要改，工作量大。先決定和「拆開共用聊天面板」誰先做，不要同時進行。
 3. **共同標籤。** 建在第 2 批的畫面上，工作量中。
 4. **Agent 查主對話。** 只改 Host 和指令，和第 2、3 批沒有先後關係，工作量小到中。
 
 每批都能單獨使用和發佈。
 
-## 需要你決定
+## 已決定
 
-1. **使用者直接對 Agent 說的話，主對話要不要顯示？** 指「只看重點」時，「顯示全部」一律顯示。建議：在主對話送的就留在主對話，在 Agent 畫面送的只留在那裡。組長兩種都看得到。
-2. **標籤誰能改？** 建議：組長填，使用者可以改名、移除或補上。
-3. **一件工作一個標籤，還是可以多個？** 建議先做一個，畫面和規則都簡單。
-4. **Agent 能不能互相看？** 你還沒決定。建議先不做，需要時由組長轉達。之後要做的話，先開放同標籤的 Agent 互看摘要，而且唯讀。
+1. **使用者直接對 Agent 說的話留在原處。** 在「只看重點」時，在主對話送的留在主對話，在 Agent 畫面送的只留在那裡；「顯示全部」一律顯示。組長兩種都看得到。
+2. **標籤由組長填，使用者可改名、移除或補上。**
+3. **一件工作一個標籤。**
+4. **Agent 先不互看，需要時由組長轉達。** 之後若要開放，再考慮先讓同標籤的 Agent 唯讀互看摘要。
