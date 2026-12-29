@@ -255,10 +255,12 @@ impl NativeManagementPanel {
         if busy.is_empty() && reports.is_empty() {
             return None;
         }
-        // Only work without a Bot is for the user to end.
-        let (own, checked): (Vec<_>, Vec<_>) =
-            reports.iter().cloned().partition(|(item, _)| item.of_user());
-        let tint = if own.is_empty() { MUTED } else { AGENT_DONE };
+        // What waits for the user, who asks the lead, or ends it without one.
+        let (waits, checked): (Vec<_>, Vec<_>) =
+            reports.iter().cloned().partition(|(item, _)| item.waits_for_user());
+        let tint = if waits.is_empty() { MUTED } else { AGENT_DONE };
+        let (unchecked, own): (Vec<_>, Vec<_>) =
+            waits.into_iter().partition(|(item, _)| item.lead_check.is_some());
         let finished = [
             (
                 "Waiting for the Lead to Check",
@@ -266,6 +268,7 @@ impl NativeManagementPanel {
                 checked,
                 MUTED,
             ),
+            ("Not Checked Yet", "{count} Not Checked Yet", unchecked, AGENT_DONE),
             ("Not Marked as Done", "{count} Not Marked as Done", own, AGENT_DONE),
         ];
         let open = self.rooms.working_open;

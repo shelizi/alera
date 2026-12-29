@@ -222,7 +222,15 @@ impl ServerActor {
             shown["reportMessageId"] = json!(reports.get(&item.id));
             shown
         };
-        Ok(found.iter().map(show).collect())
+        let mut shown: Vec<Value> = found.iter().map(show).collect();
+        let mut checks = self.checks_of(found.iter()).await?;
+        for (value, item) in shown.iter_mut().zip(found) {
+            if let Some((state, problem)) = checks.remove(&item.id) {
+                value["leadCheck"] = json!(state);
+                value["leadCheckProblem"] = json!(problem);
+            }
+        }
+        Ok(shown)
     }
 
     /// Everything the board shows, with the start of each report.

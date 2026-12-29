@@ -63,6 +63,7 @@ mod room_copy_store;
 #[cfg(test)]
 mod room_search_store_tests;
 mod keep_warm_store;
+mod lead_check_store;
 mod lead_settings_store;
 #[cfg(test)]
 mod lead_settings_store_tests;
@@ -152,6 +153,7 @@ pub use bot_assignment_store::{
     MAX_BOT_FAILURES_IN_A_ROW,
 };
 pub use agent_activity_store::{AgentActivity, AgentActivityMark, FinishedAgentTurn};
+pub use lead_check_store::CheckOnItsWay;
 pub use lead_settings_store::{
     is_default_lead_instructions, is_default_lead_name, LeadAgent, LeadAgentPreference,
     LeadSettings, LeadSettingsChange, SharedLead,

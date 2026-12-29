@@ -122,7 +122,7 @@ void main() {
       expect(
         find.textContaining(
           'the database (Waiting for Your Answer) and '
-          'the build (Waiting for You to Mark as Done), not that (No Longer There).',
+          'the build (Not Checked Yet), not that (No Longer There).',
           findRichText: true,
         ),
         findsOneWidget,
@@ -157,7 +157,7 @@ void main() {
       ..talk();
     await _open(tester, rooms);
     await _tap(tester, 'the build');
-    expect(inPeek(find.text('Waiting for You to Mark as Done')), findsWidgets);
+    expect(inPeek(find.text('Not Marked as Done')), findsWidgets);
     await tester.tap(inPeek(find.text('Mark as Done')));
     await tester.pumpAndSettle();
     expect(rooms.state, 'accepted');
@@ -181,6 +181,25 @@ void main() {
       findsOneWidget,
     );
     await tester.pump(const Duration(seconds: 3));
+    await close(tester);
+  });
+
+  testWidgets('the lead is asked for a check in place', (tester) async {
+    final rooms = Cited()
+      ..owner = bot
+      ..leadCheck = 'open'
+      ..talk();
+    await _open(tester, rooms);
+    await _tap(tester, 'the build');
+    expect(inPeek(find.text('Not Checked Yet')), findsWidgets);
+    await tester.tap(inPeek(find.text('Ask the Lead to Check')));
+    await tester.pumpAndSettle();
+    expect(rooms.leadAsked, [
+      {'assignmentId': worker},
+    ]);
+    expect(rooms.state, 'reported');
+    expect(inPeek(find.text('Ask the Lead to Check')), findsNothing);
+    expect(inPeek(find.text('Waiting for the Lead to Check')), findsWidgets);
     await close(tester);
   });
 

@@ -138,6 +138,12 @@ class Rooms {
       }
       return leadOptions(provider);
     };
+    host.answers['askLeadToCheck'] = (request) {
+      leadAsked.add(request);
+      leadCheck = 'asked';
+      changes.add(null);
+      return const <String, Object?>{'asked': true};
+    };
     host.answers['acceptAssignment'] = (request) {
       state = 'accepted';
       acceptedBy = 'user';
@@ -153,6 +159,7 @@ class Rooms {
   final posted = <ManagementJson>[];
   final started = <ManagementJson>[];
   final interrupted = <ManagementJson>[];
+  final leadAsked = <ManagementJson>[];
 
   List<ManagementJson> get work => [
     {
@@ -169,6 +176,8 @@ class Rooms {
       'tabId': 'tab',
       'canBeTold': true,
       'continues': ?continues,
+      'leadCheck': ?leadCheck,
+      'leadCheckProblem': ?leadCheckProblem,
     },
   ];
 
@@ -176,6 +185,10 @@ class Rooms {
   String owner = 'user';
   String? acceptedBy;
   String? evidence;
+
+  /// How far the check of the lead is. An older Host says nothing.
+  String? leadCheck;
+  String? leadCheckProblem;
 
   /// The accepted work that went on.
   String? continues;

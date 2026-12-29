@@ -52,7 +52,7 @@ impl RuntimeStore {
             .bind(format_timestamp(now))
             .execute(&mut *tx)
             .await?;
-        sqlx::query("UPDATE botWakes SET state='consumed' WHERE assignmentId=? AND state='queued' AND cause IN ('reported','unaccepted')")
+        sqlx::query("UPDATE botWakes SET state='consumed' WHERE assignmentId=? AND state='queued' AND cause IN ('reported','unaccepted','checkRequested')")
             .bind(id)
             .execute(&mut *tx)
             .await?;

@@ -54,6 +54,8 @@ pub enum BotWakeCause {
     Answered,
     /// Its report waits for long and nobody said why.
     Unaccepted,
+    /// The user asks to check its report, see `lead_check_store`.
+    CheckRequested,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -217,7 +219,7 @@ impl BotWake {
         if self.cause == BotWakeCause::Interrupted {
             return assignment.state == BotAssignmentState::Stopped;
         }
-        if self.cause == BotWakeCause::Unaccepted {
+        if matches!(self.cause, BotWakeCause::Unaccepted | BotWakeCause::CheckRequested) {
             return assignment.state == BotAssignmentState::Reported
                 && assignment.turn_sequence == self.turn_sequence;
         }

@@ -45,6 +45,28 @@ fn given() -> RoomPage {
 }
 
 /// A message for two Bots, one of which has answered.
+/// Two reports of the lead's work. The first is checked as `check` says.
+fn reported(check: &str) -> Value {
+    let one = json!({"leadCheck":check,"title":"Open dropped files","workerBotId":null,
+        "reportMessageId":"r1"});
+    let two = json!({"leadCheck":"checking","title":"Draft the notes","workerBotId":null,
+        "reportMessageId":"r2"});
+    json!([bot_work("one", "Codex", "reported", one), bot_work("two", "Claude", "reported", two)])
+}
+
+fn reports(check: &str) -> RoomPage {
+    let told = |sequence: u64, id: &str, name: &str, text: &str| {
+        json!({"sequence":sequence,"id":format!("r{sequence}"),"projectId":"p",
+            "createdAt":"2026-12-29T10:00:00Z","author":"worker","authorId":id,"authorName":name,
+            "event":"reported","assignmentId":id,"text":text})
+    };
+    RoomPage::read(&json!({"hasMore":false,
+        "assignments":reported(check),
+        "messages":[told(1, "one", "Codex", "Files open when they are dropped. All tests pass."),
+            told(2, "two", "Claude", "The notes are ready.")]}))
+    .unwrap()
+}
+
 fn asked_two() -> RoomPage {
     let to = |id: &str, name: &str, delivery: &str| {
         json!({"kind":"bot","id":id,"name":name,"delivery":delivery,"problem":null,"recall":null})
@@ -135,7 +157,21 @@ fn bots_step(
             check(left == ["Writer"], "the wrong recipient is left");
             panel.clear_recipient();
             check(panel.recipients().next().is_none(), "a recipient stays");
+            let room = json!({"workers":reported("open")});
+            show_room(panel, room.clone(), cx);
+            take(panel, room, reports("open"), cx);
+            check(panel.room_reports().len() == 2, "a report is not in the list");
+            panel.rooms.working_open = true;
         }
+        // The picture of this step shows a button on the card and in the list.
+        5 => {
+            let message = panel.rooms.page.messages[0].clone();
+            check(panel.room_actions(&message, false, cx).len() == 1, "the lead cannot be asked");
+            take(panel, json!({"workers":reported("asked")}), reports("asked"), cx);
+            let message = panel.rooms.page.messages[0].clone();
+            check(panel.room_actions(&message, false, cx).is_empty(), "it can be asked twice");
+        }
+        // The picture of this step shows that the first one waits for the lead.
         _ => {}
     });
     page.update(cx, |_, cx| cx.notify());
@@ -146,5 +182,5 @@ fn bots_step(
 #[test]
 #[ignore = "requires Windows GPUI; run alone with kit-interaction-smoke"]
 fn native_room_bots_hidden_window() {
-    run_steps("room-bots", 5, view("ready"), transcript(), bots_step);
+    run_steps("room-bots", 7, view("ready"), transcript(), bots_step);
 }

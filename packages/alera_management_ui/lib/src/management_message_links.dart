@@ -24,7 +24,7 @@ String? managementLinkedMessage(String? link) {
         ManagementColors.waiting,
       ),
       ManagementRoomCitationState.reported => (
-        'Waiting for You to Mark as Done',
+        'Not Checked Yet',
         ManagementColors.waiting,
       ),
       ManagementRoomCitationState.checking => (

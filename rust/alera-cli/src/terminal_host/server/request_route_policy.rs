@@ -436,6 +436,7 @@ pub(super) fn request_route_policy(request_type: &str) -> RequestRoutePolicy {
         | "mobile.management.acceptAssignment"
         | "mobile.management.followRoomAgent"
         | "mobile.management.unfollowRoomAgent"
+        | "mobile.management.askLeadToCheck"
         | "mobile.management.stopAssignment"
         | "mobile.management.cancelRoomMessage"
         | "mobile.management.recallRoomMessage"

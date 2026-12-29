@@ -145,7 +145,7 @@ class ManagementRoomEntry extends StatelessWidget {
       ManagementAssignmentState.reported => (
         managementWorkLabel(worker!),
         // Nothing the user has to do, so it does not stand out.
-        worker!.ofUser
+        worker!.waitsForUser
             ? ManagementAssignmentState.reported
             : ManagementAssignmentState.running,
       ),
@@ -526,7 +526,9 @@ class ManagementRoomEntry extends StatelessWidget {
               spacing: 4,
               children: [
                 if (actions.accept case final accept?)
-                  ManagementMainButton.accept(
+                  (worker?.leadCheck == null
+                      ? ManagementMainButton.accept
+                      : ManagementMainButton.askLead)(
                     onPressed: accepting ? null : accept,
                     touch: touch,
                     busy: accepting,

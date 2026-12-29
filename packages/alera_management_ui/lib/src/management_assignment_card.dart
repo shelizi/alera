@@ -41,7 +41,16 @@ String managementWorkLabel(ManagementAssignment item) => switch (item.state) {
   // Nothing starts for a Bot. It ends what it does before.
   ManagementAssignmentState.preparing when item.workerBotId != null =>
     'Waiting for Its Turn',
-  ManagementAssignmentState.reported when item.ofUser =>
+  ManagementAssignmentState.reported
+      when item.leadCheck == ManagementLeadCheck.open =>
+    item.continues == null
+        ? 'Not Checked Yet'
+        : 'New Progress, Not Checked Yet',
+  ManagementAssignmentState.reported
+      when item.leadCheck == ManagementLeadCheck.checking =>
+    'The Lead Is Checking',
+  ManagementAssignmentState.reported
+      when item.ofUser && item.leadCheck == null =>
     item.continues == null
         ? 'Not Marked as Done'
         : 'New Progress After Acceptance',
@@ -59,7 +68,7 @@ String managementWorkLabel(ManagementAssignment item) => switch (item.state) {
 
 /// The color of that. Only what waits for the user stands out.
 Color managementWorkTint(ColorScheme colors, ManagementAssignment item) =>
-    item.state == ManagementAssignmentState.reported && !item.ofUser
+    item.state == ManagementAssignmentState.reported && !item.waitsForUser
     ? colors.onSurfaceVariant
     : managementAssignmentTint(colors, item.state);
 

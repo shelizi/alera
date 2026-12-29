@@ -1145,10 +1145,8 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
               report &&
               // A report can be there before its work was read.
               worker != null &&
-              worker.ofUser &&
-              (widget.canDecide || _rooms.offers('accept')) &&
-              state == ManagementAssignmentState.reported
-          ? () => unawaited(_rooms.accept(worker))
+              _rooms.canFinish(worker, decides: widget.canDecide)
+          ? () => unawaited(_rooms.finish(worker))
           : null,
       stop:
           control &&
@@ -1261,6 +1259,10 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
           ManagementRoomWorking(
             busy: busy,
             reports: reports,
+            askLead: widget.canControl
+                ? (item) => unawaited(_rooms.finish(item))
+                : null,
+            isAsking: _rooms.isAccepting,
             touch: widget.touch,
             openBoard: _covered != _Panel.board && _rooms.offers('board')
                 ? () => _show(_Panel.board)
