@@ -52,7 +52,7 @@ final class MobileViewPrefsControllerProvider
 }
 
 String _$mobileViewPrefsControllerHash() =>
-    r'f63492f26aab4b0e11c393ffa7fcbef042a35567';
+    r'a2350cb7761b3a3d73349289709b6b1bdce176c1';
 
 final class MobileViewPrefsControllerFamily extends $Family
     with

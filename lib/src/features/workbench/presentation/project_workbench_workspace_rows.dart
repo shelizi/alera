@@ -486,7 +486,6 @@ class const _WorkspaceChildrenToggle({
 }
 
 class const _TrayIconItem({
-  super.key,
   required final String tooltip,
   required final Widget child,
   final VoidCallback? onTap,

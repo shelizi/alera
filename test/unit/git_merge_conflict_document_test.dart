@@ -122,4 +122,44 @@ void main() {
       expect(hasGitConflictMarkers('normal line\n'), isFalse);
     });
   });
+
+  test('keeps the text when markers nest or repeat', () {
+    for (final text in <String>[
+      '<<<<<<< a\nx\n<<<<<<< b\n',
+      '<<<<<<< a\nx\n||||||| b\ny\n||||||| b\n',
+      '<<<<<<< a\nx\n=======\ny\n=======\n',
+      '<<<<<<< a\nx\n>>>>>>> b\n',
+    ]) {
+      final parsed = parseGitMergeConflictDocument(text);
+      expect(parsed.hasUnparseableMarkers, isTrue, reason: text);
+      expect(parsed.originalText, text);
+      expect(
+        parsed.segments.single,
+        isA<GitMergeTextSegment>().having((it) => it.text, 'text', text),
+      );
+    }
+  });
+
+  test('joins sides without a final line ending and clears a choice', () {
+    const hunk = GitMergeConflictHunk(
+      index: 0,
+      oursLabel: 'a',
+      ours: 'one',
+      theirsLabel: 'b',
+      theirs: 'two\r\n',
+      choice: MergeHunkChoice.bothCurrentFirst,
+    );
+    expect(hunk.resolvedText, 'one\r\ntwo\r\n');
+    expect(hunk.copyWith().resolvedText, hunk.resolvedText);
+    expect(hunk.copyWith(clearChoice: true).resolvedText, isNull);
+    expect(
+      hunk.copyWith(choice: MergeHunkChoice.incoming).resolvedText,
+      'two\r\n',
+    );
+  });
+
+  test('keeps a last line without a line ending', () {
+    final parsed = parseGitMergeConflictDocument('one\nlast');
+    expect(parsed.buildMergedText(), 'one\nlast');
+  });
 }

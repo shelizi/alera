@@ -497,4 +497,29 @@ void main() {
       },
     );
   });
+
+  test('names the toolbar corners and looks up an executable override', () {
+    expect(
+      <String>[for (final corner in TerminalToolbarCorner.values) corner.label],
+      <String>['Top Left', 'Top Right', 'Bottom Left', 'Bottom Right'],
+    );
+    final settings = AgentSettings.defaults.copyWith(
+      agentExecutablePaths: <String, String>{
+        'claude': ' /bin/x ',
+        'codex': ' ',
+      },
+    );
+    expect(settings.executablePathFor('claude'), '/bin/x');
+    expect(settings.executablePathFor('codex'), isNull);
+    expect(settings.executablePathFor('vibe'), isNull);
+  });
+
+  test('reads the hook of each agent', () {
+    const hooks = AgentStatusHookSettings(
+      values: <String, bool>{'devin': true, 'vibe': true},
+    );
+    expect(hooks.devin, isTrue);
+    expect(hooks.vibe, isTrue);
+    expect(hooks.codex, isFalse);
+  });
 }

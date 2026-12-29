@@ -55,7 +55,7 @@ final class PushMessagingServiceProvider
 }
 
 String _$pushMessagingServiceHash() =>
-    r'8788410aebaa07c6a5e760da192128f2568fd3e6';
+    r'a7992302c09c0bcc2942babed2195bb7519c73cf';
 
 @ProviderFor(mobileLocalNotificationService)
 final mobileLocalNotificationServiceProvider =
@@ -106,4 +106,4 @@ final class MobileLocalNotificationServiceProvider
 }
 
 String _$mobileLocalNotificationServiceHash() =>
-    r'5b9924274b2724f29d6c96eadf2eeee9f4ddc3d5';
+    r'91a5f48af40516cae522918b7beac9418826ef8f';

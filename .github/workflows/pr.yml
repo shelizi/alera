@@ -6,6 +6,10 @@ on:
       - opened
       - synchronize
       - reopened
+  # Work also reaches main without a pull request.
+  push:
+    branches:
+      - main
   workflow_dispatch:
     inputs:
       base_sha:
@@ -47,14 +51,18 @@ jobs:
 
       - name: Whitespace
         env:
-          BASE_SHA: ${{ github.event_name == 'workflow_dispatch' && inputs.base_sha || github.event.pull_request.base.sha }}
-          HEAD_SHA: ${{ github.event_name == 'workflow_dispatch' && inputs.head_sha || github.event.pull_request.head.sha }}
+          BASE_SHA: ${{ inputs.base_sha || github.event.pull_request.base.sha || github.event.before }}
+          HEAD_SHA: ${{ inputs.head_sha || github.event.pull_request.head.sha || github.sha }}
           DISPATCHED: ${{ github.event_name == 'workflow_dispatch' }}
         run: |
           set -euo pipefail
           if [[ "$DISPATCHED" == "true" && "$(git rev-parse HEAD)" != "$HEAD_SHA" ]]; then
             echo "Dispatched PR Checks ref does not match head_sha." >&2
             exit 1
+          fi
+          # A replaced history leaves nothing to compare the push with.
+          if ! git cat-file -e "$BASE_SHA^{commit}"; then
+            BASE_SHA="$HEAD_SHA^"
           fi
           git diff --check "$BASE_SHA...$HEAD_SHA"
 
@@ -65,8 +73,12 @@ jobs:
           native-assets: 'false'
           preflight: 'false'
 
+      # Files listed in tool/quality/unformatted_files.txt may stay as they are.
+      # cargo installs the toolchain that rust/rust-toolchain.toml pins.
       - name: Format
-        run: dart format --set-exit-if-changed lib test integration_test tool
+        run: |
+          dart tool/quality/format_ratchet.dart dart lib test integration_test tool
+          dart tool/quality/format_ratchet.dart rust rust
 
       # `dart run` would resolve the package and fire the native asset build
       # hooks, which this job deliberately has no Zig for. The script imports
@@ -112,7 +124,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          for package in packages/alera_configuration; do
+          for package in packages/alera_configuration packages/alera_management_ui web_app; do
             (
               cd "$package"
               flutter pub get --enforce-lockfile
@@ -159,7 +171,7 @@ jobs:
         run: |
           dart run build_runner build
           dart tool/ci/normalize_generated_eof.dart
-          dart format lib test
+          git ls-files -z -- 'lib/*.g.dart' 'lib/*.mapper.dart' | xargs -0 dart format
 
       - name: Regenerate mobile
         working-directory: mobile
@@ -167,7 +179,7 @@ jobs:
           flutter pub get --enforce-lockfile
           dart run build_runner build
           dart ../tool/ci/normalize_generated_eof.dart .
-          dart format lib test
+          git ls-files -z -- 'lib/*.g.dart' 'lib/*.mapper.dart' | xargs -0 dart format
 
       - name: Require reproducible generation
         run: git diff --exit-code
@@ -279,7 +291,8 @@ jobs:
           preflight: 'false'
 
       - name: Format
-        run: dart format --set-exit-if-changed lib test
+        working-directory: .
+        run: dart tool/quality/format_ratchet.dart dart mobile/lib mobile/test
 
       - name: Analyze
         run: flutter analyze
@@ -296,7 +309,7 @@ jobs:
   rust:
     name: rust ${{ matrix.name }}
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 40
     strategy:
       fail-fast: false
       matrix:

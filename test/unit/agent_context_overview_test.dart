@@ -376,4 +376,44 @@ void main() {
     expect(overview.timeline.first.text, '有效回報');
     expect(AgentContextOverview.fromRaw(null).timeline, isEmpty);
   });
+
+  test('keeps the newest sixteen events', () {
+    var overview = const AgentContextOverview();
+    for (var turn = 0; turn < 12; turn += 1) {
+      overview = AgentContextOverview.observe(
+        previous: overview,
+        previousPrompt: 'Task ${turn - 1}',
+        previousAssistant: 'Reply ${turn - 1}',
+        prompt: 'Task $turn',
+        assistant: 'Reply $turn',
+        at: DateTime.utc(2026, 11, 24, turn),
+      );
+    }
+    expect(overview.timeline, hasLength(16));
+    expect(overview.timeline.first.at, DateTime.utc(2026, 11, 24, 11));
+  });
+
+  test('an equal context keeps its snapshot although the input differs', () {
+    Map<String, Object?> raw(String goal) => <String, Object?>{
+      'goal': goal,
+      'timeline': <Object?>[
+        <String, Object?>{
+          'kind': 'report',
+          'text': 'Done',
+          'at': '2026-11-24T00:00:00.000Z',
+          'summary': 'Short',
+        },
+      ],
+    };
+    final first = AgentContextOverview.snapshotFromRaw(raw('Goal'));
+    final again = AgentContextOverview.snapshotFromRaw(
+      raw(' Goal '),
+      previous: first,
+    );
+    expect(again, same(first));
+    expect(
+      AgentContextOverview.snapshotFromRaw(raw(' Goal '), previous: again),
+      same(first),
+    );
+  });
 }

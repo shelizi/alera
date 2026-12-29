@@ -319,4 +319,12 @@ void main() {
       expect(() => target.artifactName('1.2.3-rc.1'), throwsFormatException);
     },
   );
+
+  test('the environment switches the update checks off', () {
+    expect(
+      ForkClassicUpdateTarget.networkDisabled,
+      Platform.environment['ALERA_DISABLE_UPDATE_CHECKS'] == '1',
+    );
+    expect(ForkClassicUpdateTarget.currentBuild, isNull);
+  });
 }

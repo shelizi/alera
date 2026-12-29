@@ -123,4 +123,23 @@ void main() {
       expect(host.environment.kimiApiKey, 'CUSTOM_KIMI_KEY');
     });
   });
+
+  test('names every provider', () {
+    final labels = <String>{
+      for (final provider in AgentQuotaProviderId.values) provider.label,
+    };
+    expect(labels, hasLength(AgentQuotaProviderId.values.length));
+    expect(AgentQuotaProviderId.opencode.label, 'OpenCode');
+    expect(AgentQuotaProviderId.vibe.label, 'Mistral Vibe');
+  });
+
+  test('reads the history sync groups from JSON', () {
+    const settings = AgentHistorySyncSettings(
+      mode: AgentHistorySyncMode.groups,
+      accountGroups: <String, String>{'codex:a': 'work', 'codex:b': 'work'},
+    );
+    final restored = AgentHistorySyncSettings.fromJson(settings.toMap());
+    expect(restored, settings);
+    expect(restored.shouldSync('codex', 'a', 'b'), isTrue);
+  });
 }

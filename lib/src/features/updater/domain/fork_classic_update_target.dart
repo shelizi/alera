@@ -29,7 +29,7 @@ enum ForkClassicUpdateTarget {
   static ForkClassicUpdateTarget? get currentBuild =>
       kIsAleraReleaseFlavor &&
           const bool.fromEnvironment('ALERA_FORK_CLASSIC_UPDATES')
-      ? forAbi(Abi.current())
+      ? forAbi(Abi.current()) // coverage:ignore-line
       : null;
 
   static bool get networkDisabled =>

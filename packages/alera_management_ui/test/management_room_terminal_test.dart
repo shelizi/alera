@@ -1,5 +1,4 @@
 import 'package:alera_management/alera_management.dart';
-import 'package:alera_management_ui/alera_management_ui.dart';
 import 'package:alera_management_ui/src/management_send_button.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';

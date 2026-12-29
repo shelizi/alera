@@ -55,7 +55,7 @@ final class CloudAccountRepositoryProvider
 }
 
 String _$cloudAccountRepositoryHash() =>
-    r'e60a526eb7ba4e2af8061fbea080815db35114c1';
+    r'433c772f694ada60bd09edcdcbd8f0be348f55a7';
 
 @ProviderFor(cloudRelayIdentityRepository)
 final cloudRelayIdentityRepositoryProvider =
@@ -104,7 +104,7 @@ final class CloudRelayIdentityRepositoryProvider
 }
 
 String _$cloudRelayIdentityRepositoryHash() =>
-    r'a5ae5bc79cff463a0722140b00cddd577d616f3e';
+    r'00621962058bb62ae77523a06f249515a9a3f225';
 
 @ProviderFor(aleraCloudConfiguration)
 final aleraCloudConfigurationProvider = AleraCloudConfigurationProvider._();

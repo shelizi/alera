@@ -10,6 +10,9 @@ fn repo_fixture() -> (tempfile::TempDir, GitActions) {
         .unwrap()
         .set_bool("core.autocrlf", false)
         .unwrap();
+    // A build machine has no Git identity of its own.
+    repo.config().unwrap().set_str("user.name", "Fixture").unwrap();
+    repo.config().unwrap().set_str("user.email", "fixture@example.invalid").unwrap();
     fs::write(dir.path().join("a.txt"), "before").unwrap();
     let mut index = repo.index().unwrap();
     index.add_path(Path::new("a.txt")).unwrap();

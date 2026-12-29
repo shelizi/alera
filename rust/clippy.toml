@@ -14,7 +14,8 @@ disallowed-methods = [
     { path = "tokio::process::Command::new", reason = "use alera_core::child_process::windowless_async_command for background commands; interactive PTY bootstraps are separate" },
     { path = "std::fs::canonicalize", reason = "use dunce::canonicalize so Windows paths never come out in the verbatim form" },
     { path = "std::path::Path::canonicalize", reason = "use dunce::canonicalize so Windows paths never come out in the verbatim form" },
-    { path = "tokio::fs::canonicalize", reason = "use dunce::canonicalize (inside spawn_blocking if needed) so Windows paths never come out in the verbatim form" },
+    # Not every crate enables the `fs` feature of tokio.
+    { path = "tokio::fs::canonicalize", reason = "use dunce::canonicalize (inside spawn_blocking if needed) so Windows paths never come out in the verbatim form", allow-invalid = true },
     { path = "dirs::home_dir", reason = "use crate::user_home, so that tests never reach the real folders of the user" },
     { path = "dirs::data_dir", reason = "use crate::user_home, so that tests never reach the real folders of the user" },
     { path = "dirs::data_local_dir", reason = "use crate::user_home, so that tests never reach the real folders of the user" },

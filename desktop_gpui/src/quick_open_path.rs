@@ -15,6 +15,10 @@ pub fn absolute_query_path(query: &str) -> Option<PathBuf> {
         .get(..7)
         .is_some_and(|scheme| scheme.eq_ignore_ascii_case("file://"))
     {
+        // Only the scheme is typed so far; it would parse as the root folder.
+        if text.len() == 7 {
+            return None;
+        }
         let path = url::Url::parse(text).ok()?.to_file_path().ok()?;
         return absolute_path_text(path.to_str()?, cfg!(windows)).map(PathBuf::from);
     }

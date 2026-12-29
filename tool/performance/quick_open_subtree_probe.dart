@@ -82,7 +82,7 @@ Future<void> main(List<String> args) async {
           await Future<void>.delayed(const Duration(milliseconds: 150));
           return;
         }
-        next = events!.moveNext();
+        next = events.moveNext();
       }
       throw StateError('watch stream ended before $paths');
     }

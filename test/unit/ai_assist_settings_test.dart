@@ -340,4 +340,21 @@ Claude Sonnet 4.6 (claude-sonnet-4.6)
     expect(overridden.inheritsAgent, isFalse);
     expect(overridden.inheritsModel, isFalse);
   });
+
+  test('tells a custom agent from a built-in one', () {
+    final custom = AiAssistSettings.defaults.copyWith(agent: 'custom');
+    final builtIn = AiAssistSettings.defaults.copyWith(agent: 'claude');
+    expect(custom.usesCustomAgent, isTrue);
+    expect(builtIn.usesCustomAgent, isFalse);
+    expect(AiAssistPromptSettings(agent: 'custom').usesCustomAgent, isTrue);
+    expect(AiAssistPromptSettings(agent: 'claude').usesCustomAgent, isFalse);
+  });
+
+  test('keeps a discovered thinking level through JSON', () {
+    final level = AiAssistDiscoveredThinkingLevel(id: 'high', label: 'High');
+    expect(
+      AiAssistDiscoveredThinkingLevelMapper.fromMap(level.toMap()),
+      level,
+    );
+  });
 }

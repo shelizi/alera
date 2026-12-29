@@ -86,4 +86,67 @@ void main() {
       throwsFormatException,
     );
   });
+
+  test('keeps every field through JSON', () {
+    final json = <String, Object?>{
+      'id': 'target-1',
+      'alias': 'Server',
+      'host': 'example.test',
+      'port': 2200,
+      'username': 'user',
+      'platform': 'linux',
+      'arch': 'x64',
+      'authKind': 'agent',
+      'createdAt': '2026-01-01T00:00:00.000Z',
+      'updatedAt': '2026-01-02T00:00:00.000Z',
+      'lastStatus': 'online',
+      'installDir': '/opt/alera',
+      'runtimeVersion': '1.0.0',
+      'runtimePlatform': 'linux',
+      'runtimeArch': 'x64',
+      'bootstrapStatus': 'installing',
+      'lastBootstrapAt': '2026-01-03T00:00:00.000Z',
+      'lastCheckedAt': '2026-01-04T00:00:00.000Z',
+      'lastError': 'old warning',
+    };
+
+    final target = SshTarget.fromJson(json);
+    expect(target.toJson(), json);
+    expect(target.bootstrapStatus.isBusy, isTrue);
+  });
+
+  test('reads a bootstrap plan, job and progress', () {
+    final plan = SshTargetBootstrapPlan.fromJson(<String, Object?>{
+      'targetId': 'target-1',
+      'platform': 'linux',
+      'arch': 'x64',
+      'installDir': '/opt/alera',
+      'channel': 'stable',
+      'artifactSource': 'github',
+      'trust': 'sha256',
+      'version': '1.0.0',
+      'steps': <Object?>['download', 7, 'install'],
+    });
+    expect(plan.steps, <String>['download', 'install']);
+    expect(plan.version, '1.0.0');
+
+    final job = SshTargetBootstrapJob.fromJson(<String, Object?>{
+      'jobId': 'job-1',
+      'targetId': 'target-1',
+      'status': 'planned',
+    });
+    expect(job.status, SshBootstrapStatus.planned);
+    expect(job.status.isBusy, isFalse);
+
+    final progress = SshTargetBootstrapProgress.fromJson(<String, Object?>{
+      'jobId': 'job-1',
+      'targetId': 'target-1',
+      'status': 'failed',
+      'stage': 'download',
+      'message': 'Stopped',
+      'error': 'No route',
+    });
+    expect(progress.status, SshBootstrapStatus.failed);
+    expect(progress.error, 'No route');
+  });
 }
