@@ -447,7 +447,7 @@ impl RuntimeStore {
         task: NewOrchestrationTask,
     ) -> Result<OrchestrationTask> {
         let id = orchestration_id("task");
-        let mut tx = self.pool().begin().await?;
+        let mut tx = self.begin_write().await?;
         let status = status_for_deps(&mut tx, &task.deps).await?;
         let dependency_result = match status {
             OrchestrationTaskStatus::Failed => Some("dependency failed"),
@@ -654,7 +654,7 @@ impl RuntimeStore {
         status: OrchestrationTaskStatus,
         result: Option<&str>,
     ) -> Result<OrchestrationTask> {
-        let mut tx = self.pool().begin().await?;
+        let mut tx = self.begin_write().await?;
         let existing = sqlx::query("SELECT id FROM orchestrationTasks WHERE id = ?")
             .bind(id)
             .fetch_optional(&mut *tx)
@@ -728,7 +728,7 @@ impl RuntimeStore {
         id: &str,
         reason: &str,
     ) -> Result<OrchestrationTask> {
-        let mut tx = self.pool().begin().await?;
+        let mut tx = self.begin_write().await?;
         let status: Option<String> =
             sqlx::query("SELECT status FROM orchestrationTasks WHERE id = ?")
                 .bind(id)

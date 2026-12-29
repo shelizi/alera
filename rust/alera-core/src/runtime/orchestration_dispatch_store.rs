@@ -340,7 +340,7 @@ impl RuntimeStore {
         completion_policy: &str,
         terminal_policy: &str,
     ) -> Result<OrchestrationDispatchContext> {
-        let mut tx = self.pool().begin().await?;
+        let mut tx = self.begin_write().await?;
         let task_status: Option<String> =
             sqlx::query("SELECT status FROM orchestrationTasks WHERE id = ?")
                 .bind(task_id)
@@ -557,7 +557,7 @@ impl RuntimeStore {
         error: &str,
         result: Option<&str>,
     ) -> Result<OrchestrationDispatchContext> {
-        let mut tx = self.pool().begin().await?;
+        let mut tx = self.begin_write().await?;
         let (task_id, failure_count): (String, i64) = sqlx::query_as(
             "SELECT task_id, failure_count FROM orchestrationDispatchContexts WHERE id = ?",
         )
@@ -718,7 +718,7 @@ impl RuntimeStore {
         assignee_handle: &str,
         result: &str,
     ) -> Result<OrchestrationDispatchContext> {
-        let mut tx = self.pool().begin().await?;
+        let mut tx = self.begin_write().await?;
         let row = sqlx::query(sqlx::AssertSqlSafe(format!(
             "SELECT {DISPATCH_COLUMNS} FROM orchestrationDispatchContexts WHERE id = ?"
         )))
@@ -955,7 +955,7 @@ impl RuntimeStore {
         question: &str,
         options: &[String],
     ) -> Result<OrchestrationDecisionGate> {
-        let mut tx = self.pool().begin().await?;
+        let mut tx = self.begin_write().await?;
         let task_status: Option<String> =
             sqlx::query("SELECT status FROM orchestrationTasks WHERE id = ?")
                 .bind(task_id)
@@ -1018,7 +1018,7 @@ impl RuntimeStore {
         gate_id: &str,
         resolution: &str,
     ) -> Result<OrchestrationDecisionGate> {
-        let mut tx = self.pool().begin().await?;
+        let mut tx = self.begin_write().await?;
         let row = sqlx::query(sqlx::AssertSqlSafe(format!(
             "SELECT {GATE_COLUMNS} FROM orchestrationDecisionGates WHERE id = ?"
         )))

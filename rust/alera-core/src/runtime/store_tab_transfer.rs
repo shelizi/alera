@@ -115,7 +115,7 @@ impl RuntimeStore {
             number.parse::<u64>().is_ok(),
             "Original PTY instance identifier is malformed."
         );
-        let mut tx = self.pool.begin().await?;
+        let mut tx = self.begin_write().await?;
         let row = sqlx::query(
             "SELECT id, workspaceId, kind, title, createdAt, updatedAt, payloadJson \
              FROM workspaceTabs WHERE id = ?",
@@ -407,7 +407,7 @@ impl RuntimeStore {
                 && !pty_instance_token.trim().is_empty(),
             "Transferred Terminal exit evidence requires exact original identity."
         );
-        let mut tx = self.pool.begin().await?;
+        let mut tx = self.begin_write().await?;
         let Some(row) = sqlx::query(
             "SELECT id, workspaceId, kind, title, createdAt, updatedAt, payloadJson \
              FROM workspaceTabs WHERE id = ?",
@@ -533,7 +533,7 @@ impl RuntimeStore {
             "Transferred terminal tab must appear once in the destination layout only."
         );
 
-        let mut tx = self.pool.begin().await?;
+        let mut tx = self.begin_write().await?;
         let row = sqlx::query(
             "SELECT id, workspaceId, kind, title, createdAt, updatedAt, payloadJson \
              FROM workspaceTabs WHERE id = ?",

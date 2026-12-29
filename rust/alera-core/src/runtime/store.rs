@@ -184,6 +184,13 @@ impl RuntimeStore {
         Ok(store)
     }
 
+    /// For a transaction that reads before it writes. A plain `BEGIN` takes the
+    /// write lock only at the first write, where SQLite refuses at once instead
+    /// of waiting when another connection writes.
+    pub(super) async fn begin_write(&self) -> Result<Transaction<'static, Sqlite>> {
+        Ok(self.pool.begin_with("BEGIN IMMEDIATE").await?)
+    }
+
     pub fn pool(&self) -> &SqlitePool {
         &self.pool
     }
@@ -356,7 +363,7 @@ impl RuntimeStore {
             return Ok(());
         }
 
-        let mut tx = self.pool.begin().await?;
+        let mut tx = self.begin_write().await?;
         for index in [
             "orchestrationMessagesIdIdx",
             "orchestrationMessagesInboxIdx",
@@ -713,7 +720,7 @@ impl RuntimeStore {
         secret_hash: &str,
         device: MobileDevice,
     ) -> Result<MobileDevice> {
-        let mut tx = self.pool.begin().await?;
+        let mut tx = self.begin_write().await?;
         let row = sqlx::query(
             "SELECT id, endpoint, secretHash, expectedDeviceName, serverPublicKeyB64, \
              createdAt, expiresAt, claimedDeviceId FROM mobilePairingOffers WHERE id = ?",
@@ -928,7 +935,7 @@ impl RuntimeStore {
     }
 
     pub async fn remove_project(&self, project_id: &str) -> Result<()> {
-        let mut tx = self.pool.begin().await?;
+        let mut tx = self.begin_write().await?;
         let workspace_ids: Vec<String> =
             sqlx::query("SELECT id FROM workspaces WHERE projectId = ?")
                 .bind(project_id)
@@ -1171,7 +1178,7 @@ impl RuntimeStore {
     }
 
     pub async fn remove_workspace(&self, workspace_id: &str, cascade_tabs: bool) -> Result<()> {
-        let mut tx = self.pool.begin().await?;
+        let mut tx = self.begin_write().await?;
         // Even cascadeTabs=false deletes the Layout and Workspace that a
         // transferred Terminal's persisted original receipt still names.
         Self::ensure_workspace_tabs_can_be_deleted(&mut tx, workspace_id).await?;
@@ -1359,7 +1366,7 @@ impl RuntimeStore {
         // Re-check the authoritative row IN THIS SQLITE TRANSACTION before
         // any ordinary upsert. The only legitimate mutations of original
         // transfer and PTY-exit evidence use dedicated transactional methods.
-        let mut tx = self.pool.begin().await?;
+        let mut tx = self.begin_write().await?;
         let current = sqlx::query(
             "SELECT id, workspaceId, kind, title, createdAt, updatedAt, payloadJson \
              FROM workspaceTabs WHERE id = ?",
@@ -1718,7 +1725,7 @@ impl RuntimeStore {
     }
 
     pub async fn remove_workspace_tabs_for_workspace(&self, workspace_id: &str) -> Result<()> {
-        let mut tx = self.pool.begin().await?;
+        let mut tx = self.begin_write().await?;
         Self::ensure_workspace_tabs_can_be_deleted(&mut tx, workspace_id).await?;
         sqlx::query("DELETE FROM workspaceTabs WHERE workspaceId = ?")
             .bind(workspace_id)
@@ -1729,7 +1736,7 @@ impl RuntimeStore {
     }
 
     pub async fn sleep_workspace(&self, workspace_id: &str) -> Result<()> {
-        let mut tx = self.pool.begin().await?;
+        let mut tx = self.begin_write().await?;
         Self::ensure_workspace_tabs_can_be_deleted(&mut tx, workspace_id).await?;
         sqlx::query("DELETE FROM workspaceTabs WHERE workspaceId = ?")
             .bind(workspace_id)
@@ -1798,7 +1805,7 @@ impl RuntimeStore {
         // currently stored ownership of any cross-workspace Terminal. Read
         // and write under one SQLite transaction to avoid a stale watcher
         // undoing an already committed PTY transfer.
-        let mut tx = self.pool.begin().await?;
+        let mut tx = self.begin_write().await?;
         tab_transfer::ensure_layout_matches_transferred_terminals(
             &mut tx,
             &layout.workspace_id,

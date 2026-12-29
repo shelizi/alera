@@ -7,7 +7,7 @@ impl RuntimeStore {
     /// Only the host holding exclusive runtime ownership may retire feature data.
     /// Ordinary store opens can share a profile with an older, still-running host.
     pub async fn retire_removed_features(&self) -> Result<()> {
-        let mut transaction = self.pool().begin().await?;
+        let mut transaction = self.begin_write().await?;
         for statement in [
             // The trigger belongs to workspaceTabs and survives dropping its target table.
             "DROP TRIGGER IF EXISTS codexChatStateDeleteTab",
@@ -39,7 +39,7 @@ impl RuntimeStore {
     /// this is a no-op outside Windows. Like feature retirement, only the host
     /// holding exclusive runtime ownership may run it.
     pub async fn normalize_verbatim_root_paths(&self) -> Result<()> {
-        let mut transaction = self.pool().begin().await?;
+        let mut transaction = self.begin_write().await?;
         for (table, column) in [("projects", "repoPath"), ("workspaces", "path")] {
             let rows = sqlx::query(sqlx::AssertSqlSafe(format!(
                 "SELECT id, {column} FROM {table}"
