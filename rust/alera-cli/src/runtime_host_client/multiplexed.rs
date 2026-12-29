@@ -465,9 +465,10 @@ impl SharedHostSession {
             state.connection = None;
         }
         let now = Instant::now();
-        if !state.cooldown.can_attempt(now.into()) {
+        let published = super::published_hosts(&self.runtime_dir);
+        if let Some(reason) = state.cooldown.blocked(now.into(), published) {
             return Err(MultiplexError::NotConnected {
-                reason: "timeout",
+                reason,
                 elapsed_ms: 0,
             });
         }
@@ -490,8 +491,10 @@ impl SharedHostSession {
                 Ok(connection)
             }
             Err(failure) => {
-                state.cooldown.record_failure(Instant::now().into());
                 let reason = failure.error_kind();
+                state
+                    .cooldown
+                    .record_connect_failure(Instant::now().into(), reason, published);
                 let elapsed_ms = failure.elapsed_ms();
                 match &failure {
                     HostConnectFailure::Busy { .. } => {

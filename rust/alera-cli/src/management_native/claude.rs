@@ -1,4 +1,4 @@
-//! `claude -p` with streamed JSON in both directions, checked with 2.1.358.
+//! `claude -p` with streamed JSON in both directions, checked with 2.1.120 up to 2.1.358.
 //! Requests that are neither a message nor its stream are "control requests".
 use super::{
     bounded,
@@ -74,6 +74,9 @@ pub(super) struct Claude {
     questions: BTreeMap<String, Question>,
     /// Messages whose text already arrived piece by piece.
     streamed: BTreeSet<String>,
+    /// The message that arrives right now.
+    #[serde(default)]
+    writing: Option<String>,
     /// The kind of text that came last, to keep two blocks apart.
     speaking: Option<String>,
     /// The model of the last answer, which may be another than the chosen one.
@@ -401,6 +404,10 @@ impl Claude {
             _ => None,
         };
         let (value, first) = match event["type"].as_str() {
+            Some("message_start") => {
+                self.writing = event["message"]["id"].as_str().map(str::to_owned);
+                return;
+            }
             Some("content_block_start") => (&event["content_block"], true),
             Some("content_block_delta") => (&event["delta"], false),
             _ => return,
@@ -408,7 +415,11 @@ impl Claude {
         let Some((kind, field)) = part(value) else {
             return;
         };
-        if let Some(id) = message["api_message_id"].as_str() {
+        // Older versions name the message only where it starts.
+        let id = message["api_message_id"]
+            .as_str()
+            .or(self.writing.as_deref());
+        if let Some(id) = id {
             self.streamed.insert(id.to_owned());
         }
         if first {

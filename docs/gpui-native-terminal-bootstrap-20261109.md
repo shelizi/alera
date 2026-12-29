@@ -21,6 +21,15 @@ registered workspace, so it could not create the first terminal.
   \`terminal --no-start\`. Reading never starts a Host. The app itself
   does so once when it opens, after the status said that none is running
   (`HostStartup`), and never again after a stop.
+- A Host that was killed leaves its control file behind (`host.json` when
+  Classic started it, `runtime-host.json` otherwise). Windows needs two
+  seconds to refuse its port, so a timeout alone does not mean busy. The
+  Host counts as gone only when the process that published the file has
+  ended, or when nobody holds `runtime-owner.lock`. Any doubt keeps it busy,
+  so a Host that only answers slowly is neither replaced nor deleted.
+- A new Host removes the other control file only when its process has ended.
+- While the state of the Host stays unclear, the app asks again and opens the
+  Runtime panel once, with the reason and Start.
 - On explicit **+ > New Terminal** only, Native uses the existing CLI to
   start the Runtime Host when offline. The Host and the CLI retain all PTY
   ownership, authentication and session identity validation.

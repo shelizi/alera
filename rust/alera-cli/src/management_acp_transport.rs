@@ -24,6 +24,10 @@ use tokio::{
     time::timeout,
 };
 
+mod steering;
+pub(crate) use steering::Steering;
+use steering::Steers;
+
 const SETUP_TIMEOUT: Duration = Duration::from_secs(45);
 const MAX_PENDING_PERMISSIONS: usize = 16;
 const MAX_SETUP_UPDATES: usize = 512;
@@ -170,8 +174,10 @@ pub struct AcpSession<R, W> {
     signed_out: bool,
     legacy_model: Option<ManagementConfigOption>,
     prompt_id: Option<u64>,
-    /// Prompts sent while another one ran, oldest first.
+    /// Prompts sent while another one ran, oldest first. Only of a native
+    /// program; those for an adapter are in `steers`.
     waiting: VecDeque<u64>,
+    steers: Steers,
     cancelling: bool,
     pending_permissions: Vec<(Value, Value)>,
     native: bool,
@@ -200,6 +206,8 @@ struct SavedSession {
     pending_permissions: Vec<(Value, Value)>,
     suggests: bool,
     suggestion: u64,
+    #[serde(default)]
+    steers: Steers,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -237,6 +245,7 @@ impl<R: AsyncRead + Unpin, W: AsyncWrite + Unpin> AcpSession<R, W> {
             legacy_model: None,
             prompt_id: None,
             waiting: VecDeque::new(),
+            steers: Steers::default(),
             cancelling: false,
             pending_permissions: Vec::new(),
             native: false,
@@ -263,7 +272,10 @@ impl<R: AsyncRead + Unpin, W: AsyncWrite + Unpin> AcpSession<R, W> {
 
     /// How many messages the Agent has: the one it works on and those waiting.
     pub(crate) fn open_prompts(&self) -> (bool, usize) {
-        (self.prompt_id.is_some(), self.waiting.len())
+        (
+            self.prompt_id.is_some() || self.steers.begins(),
+            self.waiting.len() + self.steers.len(),
+        )
     }
 
     /// Everything up to here, with the state of the owner, survives the Host.
@@ -286,6 +298,7 @@ impl<R: AsyncRead + Unpin, W: AsyncWrite + Unpin> AcpSession<R, W> {
                 pending_permissions: self.pending_permissions.clone(),
                 suggests: self.suggests,
                 suggestion: self.suggestion,
+                steers: self.steers.clone(),
             },
             owner,
         };
@@ -428,6 +441,7 @@ impl<R: AsyncRead + Unpin, W: AsyncWrite + Unpin> AcpSession<R, W> {
     ) -> Result<(bool, Vec<Value>), AcpError> {
         if self.failed
             || self.prompt_id.is_some()
+            || self.steers.begins()
             || !self.pending_permissions.is_empty()
             || !acp::management_config_allows(&self.config_options, config_id, value)
         {
@@ -543,7 +557,7 @@ impl<R: AsyncRead + Unpin, W: AsyncWrite + Unpin> AcpSession<R, W> {
         text: &str,
         extra: Vec<Value>,
     ) -> Result<(), AcpError> {
-        if self.failed || self.prompt_id.is_some() {
+        if self.failed || self.prompt_id.is_some() || self.steers.begins() {
             return Err(AcpError::InvalidState);
         }
         let id = self.request_id()?;
@@ -594,7 +608,10 @@ impl<R: AsyncRead + Unpin, W: AsyncWrite + Unpin> AcpSession<R, W> {
     /// Only for a program that takes a message while it works. Without a
     /// running turn the message starts one.
     pub async fn join_prompt(&mut self, text: &str, extra: Vec<Value>) -> Result<(), AcpError> {
-        if self.failed || !self.native {
+        if !self.native {
+            return self.steer(text, extra).await;
+        }
+        if self.failed {
             return Err(AcpError::InvalidState);
         }
         let id = self.request_id()?;
@@ -634,7 +651,7 @@ impl<R: AsyncRead + Unpin, W: AsyncWrite + Unpin> AcpSession<R, W> {
     }
 
     pub async fn cancel(&mut self) -> Result<(), AcpError> {
-        if self.failed || self.prompt_id.is_none() {
+        if self.failed || self.prompt_id.is_none() && !self.steers.begins() {
             return Err(AcpError::InvalidState);
         }
         if self.cancelling {
@@ -667,6 +684,9 @@ impl<R: AsyncRead + Unpin, W: AsyncWrite + Unpin> AcpSession<R, W> {
     pub async fn receive_message(&mut self) -> Result<Incoming, AcpError> {
         if self.failed {
             return Err(AcpError::Failed);
+        }
+        if let Some(message) = self.steers.overdue() {
+            return Ok(message);
         }
         match self.wire.receive().await {
             Ok(message) => Ok(message),
@@ -736,6 +756,9 @@ impl<R: AsyncRead + Unpin, W: AsyncWrite + Unpin> AcpSession<R, W> {
             Incoming::Response { id, .. }
                 if id.as_u64().is_some_and(|id| self.strays.contains(&id)) => {}
             Incoming::Response { id, result } => {
+                if let Some(event) = self.steer_answered(&id, &result).await? {
+                    return Ok(event);
+                }
                 if let Some(at) = self.waiting.iter().position(|w| json!(w) == id) {
                     self.waiting.remove(at);
                     if result.is_ok_and(|r| r["stopReason"] == crate::management_native::JOINED) {
@@ -754,6 +777,7 @@ impl<R: AsyncRead + Unpin, W: AsyncWrite + Unpin> AcpSession<R, W> {
                 self.pending_permissions.clear();
                 self.prompt_id = self.waiting.pop_front();
                 self.cancelling = false;
+                self.next_steer().await?;
                 match result {
                     Ok(value) => {
                         if let Some(reason) = value["stopReason"].as_str() {
@@ -949,6 +973,7 @@ impl AcpProcess {
         let (reader, writer): (AgentReader, AgentWriter) = (Box::new(stdout), Box::new(stdin));
         let mut session = AcpSession::initialize(AcpWire::new(reader, writer), version).await?;
         session.provider = Some(provider);
+        session.steers.way = Steering::of(provider, &session.initialization);
         Ok(Self {
             session,
             owner: Owner::Adapter(Box::new(child)),
@@ -983,6 +1008,9 @@ impl AcpProcess {
         let mut session = AcpSession::initialize(AcpWire::new(reader, writer), version).await?;
         session.provider = Some(provider);
         session.native = launch.connection == ManagementConnection::Native;
+        if !session.native {
+            session.steers.way = Steering::of(provider, &session.initialization);
+        }
         session.ledger = kept.map(|_| connected.ledger);
         Ok(Self {
             session,
@@ -1026,6 +1054,7 @@ impl AcpProcess {
             legacy_model: saved.legacy_model,
             prompt_id: saved.prompt_id,
             waiting: saved.waiting,
+            steers: saved.steers,
             cancelling: saved.cancelling,
             pending_permissions: saved.pending_permissions,
             native: restored.connection == ManagementConnection::Native,

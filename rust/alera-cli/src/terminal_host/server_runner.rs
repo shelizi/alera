@@ -79,6 +79,7 @@ pub async fn run_terminal_host_server(
     let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await?;
     let port = listener.local_addr()?.port();
     control_file::write_control_file(&control_file_path, port, &token, config.persistent)?;
+    control_file::delete_dead_control_files(&runtime_dir, &control_file_path);
     startup(
         "control-published",
         &format!("runtime control published on loopback port {port}"),

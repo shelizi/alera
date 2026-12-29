@@ -519,7 +519,12 @@ impl NativeManagementPanel {
                     Some("provider") => Some("Billed by a cloud provider."),
                     _ => None,
                 };
-                for text in connection.into_iter().chain(sign_in) {
+                // Only these two can do without an adapter.
+                let chosen = (provider["connection"] == "acp"
+                    && provider["configuredPath"].is_string()
+                    && matches!(provider["provider"].as_str(), Some("claude" | "codex")))
+                .then_some("You chose this adapter. Clear its path to connect directly to the installed program.");
+                for text in connection.into_iter().chain(chosen).chain(sign_in) {
                     form = form.child(div().text_xs().child(self.t(text)));
                 }
                 let lines = self

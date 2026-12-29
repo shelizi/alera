@@ -1,6 +1,6 @@
 //! Host-owned, global ACP conversation. UI connections are observers, not
 //! process owners. No Terminal handle or Workspace identity is manufactured.
-use crate::management_acp_transport::{AcpError, AcpEvent, AcpProcess, AcpSession};
+use crate::management_acp_transport::{AcpError, AcpEvent, AcpProcess, AcpSession, Steering};
 use crate::management_actions::{ActionBook, Decision, ManagementAction, Outcome};
 use crate::management_native::{find_launch, Launch, NativeProblem, Patience};
 use crate::management_permission_review::{self, ToolReviewCache};
@@ -119,6 +119,8 @@ struct State {
     native_bound: bool,
     provider: ManagementProvider,
     connection: Option<ManagementConnection>,
+    /// How an ACP Agent takes a message while it works.
+    steering: Steering,
     phase: Phase,
     native_session_id: Option<String>,
     config_options: Vec<ManagementConfigOption>,
@@ -176,6 +178,7 @@ impl State {
             native_bound: false,
             provider,
             connection: None,
+            steering: Steering::default(),
             phase: Phase::Starting,
             native_session_id: None,
             config_options: Vec::new(),
@@ -1247,6 +1250,12 @@ pub(crate) fn resolve_preset(
 }
 
 pub(crate) fn find_installed_program(name: &str, path: &std::ffi::OsStr) -> Option<PathBuf> {
+    installed_programs(name, path).into_iter().next()
+}
+
+/// Every one on PATH, in its order. One folder counts once.
+pub(crate) fn installed_programs(name: &str, path: &std::ffi::OsStr) -> Vec<PathBuf> {
+    let mut found = Vec::new();
     for dir in std::env::split_paths(path).filter(|p| p.is_absolute()) {
         #[cfg(windows)]
         let names = [
@@ -1259,11 +1268,14 @@ pub(crate) fn find_installed_program(name: &str, path: &std::ffi::OsStr) -> Opti
         for candidate in names {
             let file = dir.join(candidate);
             if file.is_file() {
-                return Some(file);
+                if !found.contains(&file) {
+                    found.push(file);
+                }
+                break;
             }
         }
     }
-    None
+    found
 }
 
 /// Informational discovery only. A terminal CLI is never a fallback ACP
@@ -1355,18 +1367,21 @@ async fn run_process(
         // Do not block the server actor on directory ACLs / executable discovery.
         let path = cwd.clone();
         let (resume, kept) = resume.unzip();
-        let launch: Launch = tokio::task::spawn_blocking(move || {
+        let (launch, problem): (Launch, _) = tokio::task::spawn_blocking(move || {
             alera_core::runtime::prepare_private_runtime_directory(&path)?;
             let found = find_launch(provider, executable, kept, Patience::Start);
             let why = found.problem.map_or(AcpError::InvalidLaunch, AcpError::NoProgram);
-            found.launch.ok_or(why)
+            // Also with an adapter: why this chat does not use the program.
+            found.launch.map(|launch| (launch, found.problem)).ok_or(why)
         })
         .await
         .map_err(|_| AcpError::Failed)??;
+        state(&shared).native_problem = problem;
         state(&shared).connection = Some(launch.connection);
         let mut process =
             AcpProcess::launch(provider, &launch, &cwd, env!("CARGO_PKG_VERSION"), false,
                 keeping::kept(&cwd, persistence.as_ref())).await?;
+        state(&shared).steering = process.session.steering();
         let result = async {
             let generation = state(&shared).generation.clone();
             let servers = management_mcp_servers(&shared, &cwd, provider)?;

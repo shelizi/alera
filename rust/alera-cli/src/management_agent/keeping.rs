@@ -100,6 +100,7 @@ impl State {
             native_bound: _,
             provider: _,
             connection: _,
+            steering: _,
             phase,
             native_session_id: _,
             config_options,
@@ -358,7 +359,8 @@ pub(crate) async fn survivor(
         .filter_map(|item| Some((item["cursor"].as_u64()?, item["event"].clone())))
         .collect();
     let asked = session.pending_permission_ids();
-    let state = State::restore(saved, record, recent, session.open_prompts(), &asked);
+    let mut state = State::restore(saved, record, recent, session.open_prompts(), &asked);
+    state.steering = session.steering();
     Some(Survivor { state, process })
 }
 

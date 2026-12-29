@@ -1,4 +1,4 @@
-//! `codex app-server`, checked with version 0.178.0.
+//! `codex app-server`, checked with 0.145.0 up to 0.178.0.
 use super::{
     choices::{Choices, Model},
     codex_approvals::{self, Approval},

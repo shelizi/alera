@@ -6,7 +6,7 @@ use std::process::{Child, Command, Stdio};
 use std::sync::{Arc, Barrier};
 use std::time::{Duration, Instant};
 
-use serde_json::Value;
+use serde_json::{json, Value};
 
 struct HostGuard(Option<Child>);
 
@@ -296,6 +296,70 @@ fn client_start_fails_safely_when_live_control_metadata_is_incompatible() {
         std::fs::read(runtime_dir.join("runtime-owner.json")).unwrap(),
         owner_before
     );
+}
+
+/// What GPUI runs when it opens after a Host was killed.
+#[test]
+fn client_start_replaces_a_killed_host_whichever_file_it_left() {
+    for stale in [
+        &["host.json"][..],
+        &["runtime-host.json"],
+        &["host.json", "runtime-host.json"],
+    ] {
+        let dir = tempfile::tempdir().unwrap();
+        let runtime_dir = dir.path().join("runtime");
+        std::fs::create_dir_all(&runtime_dir).unwrap();
+        let first_path = runtime_dir.join(stale[0]);
+        let mut first = HostGuard::new(spawn_host(&runtime_dir, &first_path, "killed-token"));
+        let first_pid = first.child_mut().id();
+        read_control_for_pid(&first_path, first_pid);
+        first.stop();
+        for name in &stale[1..] {
+            std::fs::copy(&first_path, runtime_dir.join(name)).unwrap();
+        }
+        let answer = dir.path().join("answer.json");
+        let run = |action: &[&str]| {
+            // Files, because a Host that this starts would keep pipes open.
+            let status = alera_command()
+                .args([
+                    "runtime",
+                    "--json",
+                    "--runtime-dir",
+                    runtime_dir.to_str().unwrap(),
+                ])
+                .args(action)
+                .stdin(Stdio::null())
+                .stdout(std::fs::File::create(&answer).unwrap())
+                .stderr(Stdio::null())
+                .status()
+                .unwrap();
+            let told = std::fs::read_to_string(&answer).unwrap();
+            (
+                status.success(),
+                serde_json::from_str::<Value>(&told).unwrap_or_default(),
+            )
+        };
+        let before = run(&["status"]);
+        let started = run(&["start"]);
+        let after = run(&["status"]);
+        let control = std::fs::read(runtime_dir.join("runtime-host.json"));
+        let stopped = run(&["stop", "--force"]);
+        assert_eq!(
+            (before.0, &before.1["running"]),
+            (true, &json!(false)),
+            "{stale:?}"
+        );
+        assert!(started.0, "{stale:?}");
+        assert_eq!(
+            (after.0, &after.1["running"]),
+            (true, &json!(true)),
+            "{stale:?}"
+        );
+        assert!(stopped.0, "{stale:?}");
+        let control: Value = serde_json::from_slice(&control.unwrap()).unwrap();
+        assert_ne!(control["pid"], first_pid);
+        assert!(!runtime_dir.join("host.json").exists());
+    }
 }
 
 #[test]

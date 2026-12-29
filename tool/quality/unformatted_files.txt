@@ -117,7 +117,6 @@ rust/alera-cli/src/native_management_bridge.rs
 rust/alera-cli/src/native_remote_dictation_commands.rs
 rust/alera-cli/src/native_rpc_bridge.rs
 rust/alera-cli/src/runtime_commands.rs
-rust/alera-cli/src/runtime_host_client.rs
 rust/alera-cli/src/runtime_host_client/multiplexed.rs
 rust/alera-cli/src/terminal_host/agent_profile_capabilities.rs
 rust/alera-cli/src/terminal_host/control_file.rs

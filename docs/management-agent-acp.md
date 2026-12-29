@@ -97,7 +97,7 @@ What a worker says on its way is read from its transcript, which still ends with
 
 The settings of the lead and of this chat can be shared with the other computers of an account through a self-hosted server. They are reviewed by hand in **Settings > Configuration Sync** and are applied to the lead that a computer has, so there is never a second one. `room.settingsNews` names a newer version that was not reviewed here, for the desktop only. See "Lead And Group Chat" in [`configuration-sync.md`](configuration-sync.md).
 
-A Bot on Claude Code or Codex gets a message at once, also while it works (`management_agent/joining.rs`). The program decides when it reads it, as it does in a terminal: Claude Code gets it on its input and Codex through `turn/steer`. A message read within the running turn is in the history as a `userPrompt` with `joined`, and what the Agent says next is posted as its answer, before the turn ends. One that was not read by then starts the next turn. Other Agents have no such way in ACP, so their messages wait for the end of the turn.
+A Bot on Claude Code or Codex gets a message at once, also while it works (`management_agent/joining.rs`). The program decides when it reads it, as it does in a terminal: Claude Code gets it on its input and Codex through `turn/steer`. A message read within the running turn is in the history as a `userPrompt` with `joined`, and what the Agent says next is posted as its answer, before the turn ends. One that was not read by then starts the next turn. ACP has no such way of its own, so for other connections it depends on the Agent, see "Messages for an ACP Agent that is working".
 
 A message is marked `sending` before it leaves, and becomes `uncertain` when the Host ends meanwhile. It is then never sent again by itself. Only a Bot that goes on under the next Host can tell whether it arrived.
 
@@ -216,9 +216,27 @@ Apps show files, commands, stopping an answer, changed files, closing and reopen
 | Grok | grok | grok agent stdio |
 | Mistral Vibe | vibe | vibe-acp |
 
+### Messages for an ACP Agent that is working
+
+`management_acp_transport/steering.rs` decides from the answer to `initialize` how an Agent takes a message during a turn. Nothing is guessed: an Agent that does not say so, or whose behavior is not documented, gets the message when the turn is done.
+
+| Agent | How it says so | What is sent |
+| --- | --- | --- |
+| Codex adapter from 2.4.0, Claude adapter from 0.90.0, Pi adapter | `_meta.steering.supported` | `_session/steering` with `idleBehavior: promptRequired` |
+| Devin | `agentCapabilities._meta["cognition.ai/midTurnPrompts"]` | another `session/prompt` |
+| Antigravity from 1.5.31 | documented for `agy acp`, recognized by its name and version | another `session/prompt` |
+| Grok, Mistral Vibe, older versions | not at all | nothing until the turn is done |
+
+- Older Codex adapters start a turn of their own when they are idle, which Alera could not follow. Older Claude adapters cancel an open question. Antigravity steers since 1.5.0, but a steered turn could hang before 1.5.31.
+- `injected` means that the message is part of the running turn. After `promptRequired`, or a refusal, the Agent does not have it, and it is sent once as the next turn. When the turn ended before that answer, the next message waits for it.
+- With several prompts, only the last answer ends the turn. Antigravity answers the older ones early and Devin all of them at the end. A prompt that fails after it may have run is reported as rejected and never sent again.
+- Antigravity refuses a prompt while it asks for permission, so with that way messages wait until the question is answered. Steering goes on, like in a native connection.
+- `takesMore` tells the apps whether a message is delivered now.
+- Grok has `_x.ai/interject`, but it does not announce it, never says that a message was read, and drops waiting ones silently when the turn is stopped. Mistral Vibe refuses a second prompt.
+
 ### Claude Code and Codex without an adapter
 
-A new conversation with Claude Code or Codex uses the program itself when it is on PATH and recent enough (Claude Code 2.1.358, Codex 0.178.0). Otherwise it uses the ACP adapter. Saving an adapter path in Settings keeps new conversations on that adapter.
+A new conversation with Claude Code or Codex uses the program itself when it is on PATH and recent enough (Claude Code 2.1.120, Codex 0.145.0). Every copy on PATH counts, so an old one from another installer does not hide a newer one. Otherwise it uses the ACP adapter. Saving an adapter path in Settings keeps new conversations on that adapter.
 
 - `managementSessions.connection` is written with the launch fence when a conversation begins with its Agent. It never changes afterwards, so a native conversation whose program disappeared fails instead of continuing through an adapter. Older conversations are `acp`. Switching the Agent, or rewinding, begins a new native conversation and decides again.
 - `rust/alera-cli/src/management_native` speaks `codex app-server` or `claude -p` with streamed JSON, and presents the ACP vocabulary to `AcpSession`. Chats, dispatching, schedules and approvals therefore have one path and do not know the connection. The translators are plain state machines without input or output; `bridge.rs` owns the process.
@@ -226,7 +244,9 @@ A new conversation with Claude Code or Codex uses the program itself when it is 
 - The token of the management MCP travels over stdin, never in the arguments or the environment of the program.
 - Both start in the mode the adapters use: Codex in `workspace-write` with automatic review, Claude Code in `auto` unless the person chose a default mode of their own.
 - Codex offers its skills and `/compact` as commands. The other commands of `codex-acp` (`/status`, `/review`, `/plan`, `/goal`, `/mcp`, `/rename`, `/logout`) are not offered. Questions that need a form are declined, and Claude Code asks in the chat, or with `alera.ask_user` in the group chat, instead of using `AskUserQuestion`.
-- When neither the program nor an adapter can be used, `nativeProblem` in `providers` says why (not found, too old, or its version could not be read). The apps show that reason instead of asking for an adapter, and look again by themselves.
+- `nativeProblem` in `providers` says why the program cannot be used: `missing`, `outdated`, `broken` (it ends without a version) or `unanswered` (no version in time). It is also in the status of a conversation, and stays there when the conversation uses an adapter instead, so both desktop apps show the reason and what helps. They look again by themselves.
+- `unanswered` passes, but the connection of a conversation does not. A new conversation therefore fails then, with that reason, instead of using the adapter from now on. Trying again helps.
+- The minimum versions are in `native_program` (`management_acp.rs`). They are the lowest ones that passed `installed_agent_supports_a_whole_chat` (`bot_live_probe.rs`), which starts and resumes a chat, sends messages while it works and while it asks, changes model and effort, and stops a turn.
 - `managementAgent.providers` and the status of a conversation report `connection` (`native` or `acp`). A connection test reports `signIn` (`subscription`, `usage` or `provider`) for native connections, which Settings shows. All are additive.
 - The version check runs `<program> --version` once for each installed file. This is the only thing that discovery runs.
 

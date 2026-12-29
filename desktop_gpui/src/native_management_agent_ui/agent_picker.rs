@@ -126,6 +126,7 @@ impl NativeManagementPanel {
         let text = match problem["problem"].as_str()? {
             "outdated" => "{agent} {found} is too old. Version {needed} or newer is needed.",
             "missing" => "{agent} was not found on this computer.",
+            "broken" => "{agent} is installed but does not start.",
             _ => "{agent} did not say its version in time. Alera asks it again by itself.",
         };
         let values = [
@@ -139,9 +140,10 @@ impl NativeManagementPanel {
     pub(super) fn native_problem_lines(&self, provider: &str, problem: &Value) -> Vec<String> {
         let mut lines: Vec<_> = self.native_problem(provider, problem).into_iter().collect();
         if let Some(command) = problem["command"].as_str().filter(|_| !lines.is_empty()) {
-            let text = match problem["problem"] == "outdated" {
-                true => "Update it with: {command}",
-                false => "Install it with: {command}",
+            let text = match problem["problem"].as_str() {
+                Some("outdated") => "Update it with: {command}",
+                Some("broken") => "Install it again with: {command}",
+                _ => "Install it with: {command}",
             };
             lines.push(self.tf(text, &[("command", command)]));
         }

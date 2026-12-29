@@ -18,23 +18,36 @@ use uuid::Uuid;
 mod connection_health;
 mod multiplexed;
 mod persistence;
+#[cfg(test)]
+mod stale_control_tests;
 
 pub(crate) use connection_health::{HostConnectFailure, CONNECT_TIMEOUT, REQUEST_TIMEOUT};
-pub(crate) use multiplexed::{ConnectionEvent, MultiplexError, SharedHostSession};
 #[cfg(test)]
 pub(crate) use multiplexed::HeartbeatConfig;
+pub(crate) use multiplexed::{ConnectionEvent, MultiplexError, SharedHostSession};
 
+use crate::terminal_host::control_file::{CONTROL_FILE_NAME, RUNTIME_CONTROL_FILE_NAME};
 use crate::terminal_host::protocol::{
     DEFAULT_DETACHED_SESSION_SHUTDOWN_DELAY_SECONDS, DEFAULT_EMPTY_SHUTDOWN_DELAY_SECONDS,
     DEFAULT_SCROLLBACK_BYTES, PROTOCOL_VERSION, RUNTIME_HOST_BOOTSTRAP_CAPABILITY,
     RUNTIME_HOST_CAPABILITY, RUNTIME_HOST_MANAGED_WORKSPACE_CAPABILITY,
     RUNTIME_HOST_MOBILE_CAPABILITY,
 };
+use crate::terminal_host::runtime_owner;
 
-const CONTROL_FILE_NAME: &str = "host.json";
-const RUNTIME_CONTROL_FILE_NAME: &str = "runtime-host.json";
+/// How long to look for the Host of someone else after our own one ended.
 const STARTUP_TIMEOUT: Duration = Duration::from_secs(10);
+/// A Host that runs may take this long: with a large history it publishes its
+/// control file more than ten seconds before it answers.
+const LIVE_STARTUP_TIMEOUT: Duration = Duration::from_secs(30);
 const MAX_PENDING_UI_EVENTS: usize = 32;
+
+fn published_hosts(runtime_dir: &Path) -> connection_health::PublishedHosts {
+    [CONTROL_FILE_NAME, RUNTIME_CONTROL_FILE_NAME].map(|name| {
+        let meta = std::fs::metadata(runtime_dir.join(name)).ok()?;
+        Some((meta.modified().ok()?, meta.len()))
+    })
+}
 
 pub(crate) struct RuntimeHostRpcClient {
     reader: Lines<BufReader<OwnedReadHalf>>,
@@ -48,6 +61,8 @@ pub(crate) struct RuntimeHostRpcClient {
 struct RuntimeHostControl {
     #[serde(rename = "protocolVersion")]
     protocol_version: i64,
+    #[serde(default)]
+    pid: Option<u32>,
     port: u16,
     token: String,
     #[serde(rename = "runtimeCapabilities", default)]
@@ -80,21 +95,11 @@ impl RuntimeHostRpcClient {
     /// Connect as a local Alera App (not CLI) to accept Host-authorized UI
     /// commands. Never starts the Host; the CLI owns its control-file token.
     pub(crate) async fn connect_native_ui_app(runtime_dir: &Path) -> Result<Option<Self>> {
-        for control_path in [
-            runtime_dir.join(CONTROL_FILE_NAME),
-            runtime_dir.join(RUNTIME_CONTROL_FILE_NAME),
-        ] {
-            if let Some(client) =
-                Self::connect_control_file_for_role(&control_path, None, true).await?
-            {
-                return Ok(Some(client));
-            }
-        }
-        Ok(None)
+        Self::connect_if_running(runtime_dir, None, true).await
     }
 
     pub(crate) async fn connect(runtime_dir: &Path) -> Result<Option<Self>> {
-        Self::connect_with_capability(runtime_dir, None).await
+        Self::connect_if_running(runtime_dir, None, false).await
     }
 
     pub(crate) async fn connect_mobile(runtime_dir: &Path) -> Result<Option<Self>> {
@@ -105,24 +110,19 @@ impl RuntimeHostRpcClient {
         runtime_dir: &Path,
         required_capability: &str,
     ) -> Result<Option<Self>> {
-        Self::connect_with_capability(runtime_dir, Some(required_capability)).await
+        Self::connect_if_running(runtime_dir, Some(required_capability), false).await
     }
 
-    async fn connect_with_capability(
+    async fn connect_if_running(
         runtime_dir: &Path,
         required_capability: Option<&str>,
+        native_ui_app: bool,
     ) -> Result<Option<Self>> {
-        for control_path in [
-            runtime_dir.join(CONTROL_FILE_NAME),
-            runtime_dir.join(RUNTIME_CONTROL_FILE_NAME),
-        ] {
-            if let Some(client) =
-                Self::connect_control_file(&control_path, required_capability).await?
-            {
-                return Ok(Some(client));
-            }
+        match Self::connect_classified(runtime_dir, required_capability, native_ui_app).await {
+            Ok(client) => Ok(Some(client)),
+            Err(HostConnectFailure::NotRunning) => Ok(None),
+            Err(error) => Err(error.into()),
         }
-        Ok(None)
     }
 
     /// Connect and preserve the distinction between "no Host running" and
@@ -190,14 +190,14 @@ impl RuntimeHostRpcClient {
     ) -> Result<Self> {
         tokio::fs::create_dir_all(runtime_dir).await?;
         use crate::terminal_host::diagnostics::startup_event;
-        if let Err(error) = crate::terminal_host::runtime_owner::ensure_no_live_owner(runtime_dir) {
+        if let Err(error) = runtime_owner::ensure_no_live_owner(runtime_dir) {
             startup_event(
                 runtime_dir,
                 "WARN",
                 "client-preflight-rejected",
                 &format!("{error:#}"),
             );
-            return Err(error);
+            return Self::join_live_owner(runtime_dir, required_capability, error).await;
         }
         let control_file = runtime_dir.join(RUNTIME_CONTROL_FILE_NAME);
         let token = Uuid::new_v4().to_string();
@@ -246,12 +246,26 @@ impl RuntimeHostRpcClient {
             &format!("spawned host supervisor PID {child_pid:?}"),
         );
         let mut child_exit = None;
-        let deadline = Instant::now() + STARTUP_TIMEOUT;
-        while Instant::now() < deadline {
-            if let Some(client) =
-                Self::connect_control_file(&control_file, required_capability).await?
+        let mut last_failure = None;
+        let started = Instant::now();
+        loop {
+            // Nobody is left to wait for once our Host ended without a winner.
+            let limit = if child_exit.is_some()
+                && !matches!(runtime_owner::live_owner_identity(runtime_dir), Ok(Some(_)))
             {
-                return Ok(client);
+                STARTUP_TIMEOUT
+            } else {
+                LIVE_STARTUP_TIMEOUT
+            };
+            if started.elapsed() >= limit {
+                break;
+            }
+            match Self::connect_classified(runtime_dir, required_capability, false).await {
+                Ok(client) => return Ok(client),
+                Err(error @ HostConnectFailure::Incompatible { .. }) => return Err(error.into()),
+                Err(HostConnectFailure::NotRunning) => {}
+                // It is there, but still opens its databases.
+                Err(error) => last_failure = Some(error),
             }
             if child_exit.is_none() {
                 if let Some(status) = child
@@ -273,6 +287,7 @@ impl RuntimeHostRpcClient {
         }
         let detail = child_exit
             .map(|status| format!("; spawned host supervisor exited: {status}"))
+            .or_else(|| last_failure.map(|error| format!("; {error}")))
             .unwrap_or_default();
         let message = format!(
             "timed out waiting for alera runtime-host to start{detail}; see {}",
@@ -282,31 +297,44 @@ impl RuntimeHostRpcClient {
         Err(anyhow!(message))
     }
 
-    async fn connect_control_file(
-        control_path: &Path,
+    /// Another app owns the runtime and may still be starting its Host. Wait
+    /// for that one, because a second must never run.
+    async fn join_live_owner(
+        runtime_dir: &Path,
         required_capability: Option<&str>,
-    ) -> Result<Option<Self>> {
-        Self::connect_control_file_for_role(control_path, required_capability, false).await
+        refusal: anyhow::Error,
+    ) -> Result<Self> {
+        let deadline = Instant::now() + LIVE_STARTUP_TIMEOUT;
+        while Instant::now() < deadline {
+            // Only an owner that is alive, and that we can talk to, will answer.
+            let Ok(Some(owner)) = runtime_owner::live_owner_identity(runtime_dir) else {
+                break;
+            };
+            if Self::published_incompatible_control(runtime_dir, owner.pid).await {
+                break;
+            }
+            match Self::connect_classified(runtime_dir, required_capability, false).await {
+                Ok(client) => return Ok(client),
+                Err(error @ HostConnectFailure::Incompatible { .. }) => return Err(error.into()),
+                Err(_) => sleep(Duration::from_millis(100)).await,
+            }
+        }
+        Err(refusal)
     }
 
-    async fn connect_control_file_for_role(
-        control_path: &Path,
-        required_capability: Option<&str>,
-        native_ui_app: bool,
-    ) -> Result<Option<Self>> {
-        let runtime_dir = control_path.parent().unwrap_or_else(|| Path::new("."));
-        match Self::connect_control_file_classified(
-            runtime_dir,
-            control_path,
-            required_capability,
-            native_ui_app,
-        )
-        .await
-        {
-            Ok(client) => Ok(Some(client)),
-            Err(HostConnectFailure::NotRunning) => Ok(None),
-            Err(error) => Err(error.into()),
+    async fn published_incompatible_control(runtime_dir: &Path, owner_pid: u32) -> bool {
+        for name in [CONTROL_FILE_NAME, RUNTIME_CONTROL_FILE_NAME] {
+            let Ok(contents) = tokio::fs::read_to_string(runtime_dir.join(name)).await else {
+                continue;
+            };
+            let Ok(control) = serde_json::from_str::<RuntimeHostControl>(&contents) else {
+                continue;
+            };
+            if control.pid == Some(owner_pid) && !control.is_usable(None) {
+                return true;
+            }
         }
+        false
     }
 
     async fn connect_control_file_classified(
@@ -377,20 +405,41 @@ impl RuntimeHostRpcClient {
     ) -> std::result::Result<Self, HostConnectFailure> {
         let address = SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), control.port);
         let connect_started = Instant::now();
+        // Windows takes two seconds to refuse a port nobody listens on, which
+        // looks like a busy Host and is paid again by every request.
+        if cfg!(windows)
+            && control
+                .pid
+                .is_some_and(|pid| runtime_owner::publisher_is_gone(runtime_dir, pid))
+        {
+            return Err(HostConnectFailure::NotRunning);
+        }
+        // A program that got the port of a dead Host does not answer either.
+        let unanswered = |stage, elapsed_ms| {
+            let gone = control
+                .pid
+                .is_some_and(|pid| runtime_owner::publisher_is_gone(runtime_dir, pid))
+                || runtime_owner::has_no_live_owner(runtime_dir);
+            if gone {
+                HostConnectFailure::NotRunning
+            } else {
+                HostConnectFailure::Busy { stage, elapsed_ms }
+            }
+        };
         let stream = match timeout(connect_timeout, TcpStream::connect(address)).await {
             Ok(Ok(stream)) => stream,
             Err(_) => {
-                return Err(HostConnectFailure::Busy {
-                    stage: "connect",
-                    elapsed_ms: connect_started.elapsed().as_millis() as u64,
-                });
+                return Err(unanswered(
+                    "connect",
+                    connect_started.elapsed().as_millis() as u64,
+                ));
             }
             Ok(Err(error)) if error.kind() == std::io::ErrorKind::ConnectionRefused => {
                 return Err(HostConnectFailure::NotRunning);
             }
             Ok(Err(error)) => {
                 let elapsed_ms = connect_started.elapsed().as_millis() as u64;
-                if crate::terminal_host::runtime_owner::ensure_no_live_owner(runtime_dir).is_err() {
+                if runtime_owner::ensure_no_live_owner(runtime_dir).is_err() {
                     return Err(HostConnectFailure::Busy {
                         stage: "connect",
                         elapsed_ms,
@@ -419,10 +468,10 @@ impl RuntimeHostRpcClient {
         let hello_started = Instant::now();
         match timeout(hello_timeout, client.request_value("hello", &hello)).await {
             Ok(Ok(_)) => Ok(client),
-            Err(_) => Err(HostConnectFailure::Busy {
-                stage: "hello",
-                elapsed_ms: hello_started.elapsed().as_millis() as u64,
-            }),
+            Err(_) => Err(unanswered(
+                "hello",
+                hello_started.elapsed().as_millis() as u64,
+            )),
             Ok(Err(error)) => {
                 let elapsed_ms = hello_started.elapsed().as_millis() as u64;
                 // Only treat a dropped/aborted hello socket as busy when a live
@@ -432,10 +481,7 @@ impl RuntimeHostRpcClient {
                     .to_string()
                     .contains("runtime host closed the connection")
                     || error.downcast_ref::<std::io::Error>().is_some();
-                if dropped
-                    && crate::terminal_host::runtime_owner::ensure_no_live_owner(runtime_dir)
-                        .is_err()
-                {
+                if dropped && runtime_owner::ensure_no_live_owner(runtime_dir).is_err() {
                     Err(HostConnectFailure::Busy {
                         stage: "hello",
                         elapsed_ms,
@@ -757,6 +803,7 @@ mod tests {
         RuntimeHostControl {
             protocol_version: PROTOCOL_VERSION,
             port: 1234,
+            pid: None,
             token: "token".to_string(),
             runtime_capabilities: capabilities.iter().map(|value| value.to_string()).collect(),
         }
@@ -908,6 +955,7 @@ mod tests {
         let ctrl = RuntimeHostControl {
             protocol_version: PROTOCOL_VERSION,
             port,
+            pid: None,
             token: "token".to_owned(),
             runtime_capabilities: vec![RUNTIME_HOST_CAPABILITY.to_owned()],
         };
@@ -941,6 +989,7 @@ mod tests {
         let ctrl = RuntimeHostControl {
             protocol_version: PROTOCOL_VERSION,
             port,
+            pid: None,
             token: "token".to_owned(),
             runtime_capabilities: vec![RUNTIME_HOST_CAPABILITY.to_owned()],
         };
@@ -987,6 +1036,7 @@ mod tests {
         let ctrl = RuntimeHostControl {
             protocol_version: PROTOCOL_VERSION,
             port,
+            pid: None,
             token: "wrong-token".to_owned(),
             runtime_capabilities: vec![RUNTIME_HOST_CAPABILITY.to_owned()],
         };

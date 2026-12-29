@@ -1,6 +1,7 @@
 //! Messages for an Agent that is still working. The program of the vendor
 //! takes them at once and decides itself when it reads them: within the running
-//! turn, or as the next one. ACP has no such thing, so other Agents wait.
+//! turn, or as the next one. ACP has no such thing, so for other Agents it
+//! depends on what they announce (`management_acp_transport::steering`).
 use super::{attachments::{listed, Attachment}, json, state, Command, ManagementAgent, ManagerError, Phase, State};
 use alera_core::management_acp::{ManagementConnection, MAX_PROMPT_BYTES};
 use serde::{Deserialize, Serialize};
@@ -38,15 +39,21 @@ impl State {
     fn takes_none(&self) -> Option<&'static str> {
         if self.takes_more() || self.phase == Phase::Ready {
             None
-        } else if self.connection != Some(ManagementConnection::Native) {
+        } else if !self.joins(false) {
             Some("This Agent takes no message while it works. It is sent when the turn is done.")
         } else if self.alone {
             Some("The Agent runs a command. The message is sent when that is done.")
         } else if self.waiting.len() >= MAX_WAITING {
             Some("The Agent has not read the messages before this one yet.")
+        } else if !self.joins(!self.pending.is_empty()) {
+            Some("The Agent waits for an answer. The message is sent after that.")
         } else {
             None
         }
+    }
+
+    fn joins(&self, asking: bool) -> bool {
+        self.connection == Some(ManagementConnection::Native) || self.steering.takes(asking)
     }
 
     /// What the user wrote in this chat and the Agent has not read yet.
@@ -57,7 +64,7 @@ impl State {
     }
 
     pub(super) fn takes_more(&self) -> bool {
-        self.connection == Some(ManagementConnection::Native)
+        self.joins(!self.pending.is_empty())
             && matches!(self.phase, Phase::Queued | Phase::Running)
             && self.turn.is_some()
             && !self.alone

@@ -476,7 +476,9 @@ async fn run_with_session(
                 Err(error) => {
                     let error_kind = error.error_kind();
                     let elapsed_ms = error.elapsed_ms();
-                    let message = if error_kind == "timeout" {
+                    let message = if error_kind == "timeout" && error.is_disconnected() {
+                        "The Runtime Host is running but did not answer in time"
+                    } else if error_kind == "timeout" {
                         "Runtime host request timed out"
                     } else if matches!(error_kind, "not_running" | "disconnected" | "heartbeat_exhausted") {
                         "Runtime host unavailable"
