@@ -1,13 +1,12 @@
 //! The one lead of the group chat: it exists by default, and its settings are
 //! its instructions. The Agent and the model are chosen below the chat.
 use super::{rooms_lead_model::NOT_CHANGED, *};
-use alera_gpui_desktop::management_bot_chats::NO_AGENT;
 use alera_gpui_desktop::management_rooms::RoomLead;
 use gpui_kit::component::switch::Switch;
 
-const DEFAULT_INSTRUCTIONS: &str = "Answer short questions yourself. Do only quick work yourself and give everything long, also long tests, to an Agent. For work on a project, make a short plan, hand each part to an Agent that suits it and check what comes back. Use any suitable Agent that is already open. Otherwise start a new one, Claude if none is named. When you pass a message on, quote the user's words and add a short summary: what to do, what is decided and what the Agent needs to know.";
+pub(super) const DEFAULT_INSTRUCTIONS: &str = "Answer short questions yourself. Do only quick work yourself and give everything long, also long tests, to an Agent. For work on a project, make a short plan, hand each part to an Agent that suits it and check what comes back. Use any suitable Agent that is already open. Otherwise start a new one, Claude if none is named. When you pass a message on, quote the user's words and add a short summary: what to do, what is decided and what the Agent needs to know.";
 /// Tried from beginning to end with the group chat.
-const RECOMMENDED: [&str; 2] = ["claude", "codex"];
+pub(super) const RECOMMENDED: [&str; 2] = ["claude", "codex"];
 const MAX_INSTRUCTIONS: usize = 500;
 
 pub(super) struct LeadForm {
@@ -92,6 +91,7 @@ impl NativeManagementPanel {
         if !self.room_can("ensureLead")
             || self.known_lead().is_some()
             || again.is_some_and(|again| Instant::now() < again)
+            || self.checks_lead()
         {
             return;
         }
@@ -111,29 +111,6 @@ impl NativeManagementPanel {
             });
         })
         .detach();
-    }
-
-    /// Why nobody answers yet, and what helps.
-    pub(super) fn lead_missing_lines(&self) -> Vec<String> {
-        let state = self.rooms.state.as_ref();
-        let Some(problems) = state.and_then(|state| state.lead_missing.as_ref()) else {
-            return Vec::new();
-        };
-        let mut lines = vec![bot_text(self.locale, NO_AGENT)];
-        for problem in problems {
-            let provider = problem["provider"].as_str().unwrap_or_default();
-            // Claude Code is the usual lead. Another one matters when it is there.
-            if provider == RECOMMENDED[0] || problem["problem"] != "missing" {
-                lines.extend(self.native_problem_lines(provider, problem));
-            }
-        }
-        lines
-    }
-
-    pub(super) fn lead_missing_note(&self) -> Option<gpui::Div> {
-        let lines = self.lead_missing_lines();
-        let note = div().px_3().py_1().text_xs().text_color(rgb(MUTED));
-        (!lines.is_empty()).then(|| note.children(lines.into_iter().map(|line| div().child(line))))
     }
 
     pub(super) fn take_lead_agents(&mut self, agents: Vec<String>, cx: &mut Context<Self>) {

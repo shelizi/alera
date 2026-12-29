@@ -276,12 +276,13 @@ class Rooms {
     Future<List<ManagementAttachment>> Function()? pastedFiles,
     Future<bool> Function()? hasPastedFiles,
     double? width,
-    double height = 560,
+    double? height,
   }) => MaterialApp(
     home: Scaffold(
       body: SizedBox(
         width: width ?? (expanded ? 760 : 400),
-        height: height,
+        // Without a lead, the line about it takes some of the height.
+        height: height ?? (phone ? 580 : 560),
         child: ManagementAgentPanel(
           client: host.client,
           memory: host.memory,

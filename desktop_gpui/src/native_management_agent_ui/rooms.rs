@@ -68,6 +68,7 @@ pub(super) struct NativeRooms {
     /// When a Host that sets up the lead by itself is asked again, and how
     /// often it was.
     pub(super) lead_asked: (Option<Instant>, u32),
+    pub(super) lead_help: rooms_lead_help::LeadHelp,
     /// What is chosen in the open questions, by message.
     pub choices: HashMap<String, Vec<BTreeSet<usize>>>,
     /// What is written instead of a choice, by message and question.
@@ -179,6 +180,7 @@ impl Default for NativeRooms {
             lead_ensured: false,
             lead_missing: false,
             lead_asked: (None, 0),
+            lead_help: Default::default(),
             choices: HashMap::new(),
             own_answers: HashMap::new(),
             question_pages: HashMap::new(),

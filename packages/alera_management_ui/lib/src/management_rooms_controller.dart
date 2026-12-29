@@ -27,6 +27,9 @@ typedef _KeptRoom = ({
   bool hasMore,
 });
 
+/// A look for an Agent that the user asked for.
+enum ManagementLeadLook { checking, nothing }
+
 /// Follows the group chat. The Host announces every change, so nothing is
 /// polled.
 class ManagementRoomsController extends ChangeNotifier {
@@ -119,6 +122,7 @@ class ManagementRoomsController extends ChangeNotifier {
   final _sent = <String>[];
   bool _leadOffered = false;
   Timer? _leadAgain;
+  ManagementLeadLook? _leadCheck;
 
   /// In the order in which they were sent.
   List<ManagementRoomOutgoing> _outgoing = [];
@@ -212,12 +216,16 @@ class ManagementRoomsController extends ChangeNotifier {
   }
 
   /// The Host chooses the Agent, so two apps never make two leads.
-  Future<void> _ensureLead(ManagementLeadDefaults defaults) async {
+  Future<void> _ensureLead(
+    ManagementLeadDefaults defaults, {
+    bool recheck = false,
+  }) async {
     ManagementRoomLead? made;
     try {
       made = await client.ensureRoomLead(
         name: defaults.name,
         instructions: defaults.instructions,
+        recheck: recheck && offers('recheckLead'),
       );
     } catch (_) {
       // Tried again below, like without an Agent.
@@ -231,10 +239,43 @@ class ManagementRoomsController extends ChangeNotifier {
     await _loadRooms();
     if (_disposed) return;
     if (_state?.leadMissing?.looking != true) _error = _noAgent;
+    _leadAgain?.cancel();
     _leadAgain = Timer(const Duration(seconds: 30), () {
       _leadOffered = false;
       _notify();
     });
+    _notify();
+  }
+
+  /// What came of the last check by hand. Null before it, and again once
+  /// something else is wrong.
+  ManagementLeadLook? get leadCheck => error == _noAgent ? _leadCheck : null;
+
+  /// Whether nobody leads because no Agent can be used.
+  bool get lacksAgent => error == _noAgent;
+
+  /// The user installed or repaired an Agent and does not want to wait for the
+  /// next look.
+  Future<void> checkLeadAgain(ManagementLeadDefaults defaults) async {
+    if (_leadCheck == .checking || lead != null) return;
+    _leadCheck = .checking;
+    _leadAgain?.cancel();
+    _notify();
+    if (offers('ensureLead')) {
+      // The shell of the user may still be asked where programs are.
+      for (var look = 0; look < 10; look++) {
+        if (look > 0) await Future<void>.delayed(const Duration(seconds: 2));
+        if (_disposed) return;
+        await _ensureLead(defaults, recheck: look == 0);
+        if (_disposed) return;
+        if (lead != null || _state?.leadMissing?.looking != true) break;
+      }
+    } else {
+      _leadOffered = false;
+      await offerLead(defaults);
+      if (_disposed) return;
+    }
+    _leadCheck = .nothing;
     _notify();
   }
 

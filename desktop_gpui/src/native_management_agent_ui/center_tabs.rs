@@ -26,6 +26,8 @@ pub(super) enum BotChatEvent {
     OpenFile(ChatFileLink),
     /// A message of the group chat, by its ID.
     OpenMessage(String),
+    /// A command that the user wants to see run.
+    RunCommand(String),
 }
 impl gpui::EventEmitter<BotChatEvent> for NativeManagementPanel {}
 
@@ -184,6 +186,7 @@ impl Workbench {
             }
             BotChatEvent::OpenWorker { workspace, tab } => self.open_worker(workspace, tab, cx),
             BotChatEvent::OpenFile(link) => self.open_chat_file(link.clone(), cx),
+            BotChatEvent::RunCommand(command) => self.run_chat_command(command, cx),
             BotChatEvent::OpenMessage(id) => {
                 self.open_bot_chat(ROOM_TAB, true, cx);
                 if let Some(hub) = self.bot_tabs.panels.get(ROOM_TAB) {

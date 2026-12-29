@@ -202,13 +202,33 @@ pub(super) fn lead_step(
             );
             let state = panel.rooms.state.as_mut().unwrap();
             state.lead_missing = Some(vec![
-                json!({"provider":"claude","problem":"broken","command":"npm install -g claude"}),
-                json!({"provider":"codex","problem":"missing","command":"npm install -g codex"}),
+                json!({"provider":"claude","problem":"broken","program":"claude","command":"npm install -g claude"}),
+                json!({"provider":"codex","problem":"missing","program":"codex","command":"npm install -g codex"}),
             ]);
             check(
-                panel.lead_missing_lines().len() == 3 && panel.lead_missing_note().is_some(),
+                panel.lead_missing_lines().len() == 4 && panel.lead_missing_note(cx).is_some(),
                 "nothing says why there is no lead",
             );
+            // A look by hand: it says so, ends, and leaves the reasons.
+            panel.rooms.state.as_mut().unwrap().features.push("ensureLead".into());
+            panel.check_lead_again(cx);
+            check(panel.checks_lead(), "nothing says that it is checked");
+            panel.rooms.state.as_mut().unwrap().lead_missing = None;
+            check(
+                panel.lead_missing_lines().len() == 4,
+                "the reasons vanish while it is checked",
+            );
+            let old = json!({"provider":"claude","problem":"outdated","program":"claude",
+                "found":"1.0.0","needed":"2.0.0","command":"claude update"});
+            let answer = |looking: bool| json!({"lead":null,"missing":{"looking":looking,"problems":[old]}});
+            panel.take_lead_check(&answer(true), false);
+            check(panel.checks_lead(), "it gives up while the Host looks");
+            panel.take_lead_check(&answer(false), true);
+            check(
+                !panel.checks_lead() && panel.lead_missing_lines().len() == 3,
+                "the check does not end with what it found",
+            );
+            panel.rooms.state.as_mut().unwrap().features.pop();
             panel.take_lead_agents(vec!["pi".into(), "codex".into()], cx);
             check(panel.rooms.busy, "the lead was not created");
         }),

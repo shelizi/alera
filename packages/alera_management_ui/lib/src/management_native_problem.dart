@@ -10,6 +10,7 @@ class ManagementNativeProblem extends StatelessWidget {
     required this.problem,
     required this.agent,
     this.usesAdapter = false,
+    this.showsCommand = true,
   });
   final ManagementJson problem;
 
@@ -18,6 +19,17 @@ class ManagementNativeProblem extends StatelessWidget {
 
   /// A chat that goes on through the ACP adapter instead.
   final bool usesAdapter;
+
+  /// False where the commands are shown with buttons instead.
+  final bool showsCommand;
+
+  /// What the command of [problem] is for.
+  static String commandText(ManagementJson problem) =>
+      switch (problem['problem']) {
+        'outdated' => 'Update it with: {command}',
+        'broken' => 'Install it again with: {command}',
+        _ => 'Install it with: {command}',
+      };
 
   /// Null where the Host is older or nothing is wrong.
   static ManagementJson? of(Object? row) => switch (row) {
@@ -55,17 +67,9 @@ class ManagementNativeProblem extends StatelessWidget {
             'needed': '${problem['needed'] ?? ''}',
           },
         ),
-        if (command is String)
+        if (showsCommand && command is String)
           SelectableText(
-            managementText(
-              context,
-              switch (kind) {
-                'outdated' => 'Update it with: {command}',
-                'broken' => 'Install it again with: {command}',
-                _ => 'Install it with: {command}',
-              },
-              {'command': command},
-            ),
+            managementText(context, commandText(problem), {'command': command}),
           ),
         if (usesAdapter)
           const ManagementText(

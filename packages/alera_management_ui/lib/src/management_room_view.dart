@@ -5,7 +5,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import 'management_attachments.dart';
-import 'management_bot_labels.dart';
 import 'management_cache_time.dart';
 import 'management_check_settings.dart';
 import 'management_close_question.dart';
@@ -14,7 +13,7 @@ import 'management_composer_editor.dart';
 import 'management_lead_pill.dart';
 import 'management_lead_settings.dart';
 import 'management_localizations.dart';
-import 'management_native_problem.dart';
+import 'management_lead_help.dart';
 import 'management_next_message.dart';
 import 'management_picture_paste.dart';
 import 'management_recall.dart';
@@ -77,6 +76,7 @@ class ManagementRoomView extends StatefulWidget {
     this.pastedFiles,
     this.hasPastedFiles,
     this.composerBuilder,
+    this.runCommand,
   });
   final ManagementRoomsController controller;
 
@@ -109,6 +109,14 @@ class ManagementRoomView extends StatefulWidget {
   /// As in the platform of the chat.
   final Future<bool> Function()? hasPastedFiles;
   final ManagementComposerBuilder? composerBuilder;
+
+  /// As in the platform of the chat.
+  final Future<void> Function(
+    BuildContext context,
+    String title,
+    String command,
+  )?
+  runCommand;
 
   @override
   State<ManagementRoomView> createState() => _ManagementRoomViewState();
@@ -435,6 +443,11 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
     if (widget.canControl) {
       unawaited(_rooms.offerLead(managementLeadDefaults(context)));
     }
+  }
+
+  void _checkLead() {
+    if (!mounted) return;
+    unawaited(_rooms.checkLeadAgain(managementLeadDefaults(context)));
   }
 
   /// What the message will be about.
@@ -1294,7 +1307,20 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
               ],
             ),
           ),
-        if (problem != null)
+        // A list or a search needs the room on a small screen.
+        if (problem != null &&
+            problem == _rooms.error &&
+            _rooms.lacksAgent &&
+            _covered == null)
+          ManagementLeadHelp(
+            message: problem,
+            problems: _rooms.leadProblems,
+            touch: widget.touch,
+            check: _rooms.leadCheck,
+            onCheck: widget.canControl ? _checkLead : null,
+            onRun: widget.canControl ? widget.runCommand : null,
+          )
+        else if (problem != null)
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
             child: ManagementText(
@@ -1302,15 +1328,6 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
               style: TextStyle(color: theme.colorScheme.error),
             ),
           ),
-        if (problem != null && problem == _rooms.error)
-          for (final found in _rooms.leadProblems)
-            Padding(
-              padding: const EdgeInsets.fromLTRB(12, 0, 12, 4),
-              child: ManagementNativeProblem(
-                problem: found,
-                agent: managementBotProviderName(found['provider'] as String?),
-              ),
-            ),
         if (widget.canControl)
           // Without a key, a line that appears above would take its place and
           // the text field would start anew.
