@@ -8,6 +8,7 @@ use sqlx::sqlite::{SqliteConnectOptions, SqliteJournalMode, SqlitePoolOptions, S
 use sqlx::{Row, Sqlite, SqlitePool, Transaction};
 use uuid::Uuid;
 
+use super::bot_closing_store::{keep_tabs_of_work, LeavingTabs};
 use super::runtime_schema::RUNTIME_SCHEMA;
 #[path = "store_tab_transfer.rs"]
 mod tab_transfer;
@@ -1729,6 +1730,7 @@ impl RuntimeStore {
     pub async fn remove_workspace_tabs_for_workspace(&self, workspace_id: &str) -> Result<()> {
         let mut tx = self.begin_write().await?;
         Self::ensure_workspace_tabs_can_be_deleted(&mut tx, workspace_id).await?;
+        keep_tabs_of_work(&mut tx, LeavingTabs::OfWorkspace(workspace_id)).await?;
         sqlx::query("DELETE FROM workspaceTabs WHERE workspaceId = ?")
             .bind(workspace_id)
             .execute(&mut *tx)
@@ -1740,6 +1742,7 @@ impl RuntimeStore {
     pub async fn sleep_workspace(&self, workspace_id: &str) -> Result<()> {
         let mut tx = self.begin_write().await?;
         Self::ensure_workspace_tabs_can_be_deleted(&mut tx, workspace_id).await?;
+        keep_tabs_of_work(&mut tx, LeavingTabs::OfWorkspace(workspace_id)).await?;
         sqlx::query("DELETE FROM workspaceTabs WHERE workspaceId = ?")
             .bind(workspace_id)
             .execute(&mut *tx)
@@ -1779,6 +1782,7 @@ impl RuntimeStore {
             return Ok(false);
         }
         Self::ensure_workspace_tabs_can_be_deleted(&mut tx, workspace_id).await?;
+        keep_tabs_of_work(&mut tx, LeavingTabs::OfWorkspace(workspace_id)).await?;
         sqlx::query("DELETE FROM workspaceTabs WHERE workspaceId = ?")
             .bind(workspace_id).execute(&mut *tx).await?;
         sqlx::query("DELETE FROM workbenchLayouts WHERE workspaceId = ?")
@@ -2298,7 +2302,7 @@ fn project_from_row(row: sqlx::sqlite::SqliteRow) -> Result<Project> {
     })
 }
 
-fn tab_from_row(row: sqlx::sqlite::SqliteRow) -> Result<WorkspaceTabRecord> {
+pub(super) fn tab_from_row(row: sqlx::sqlite::SqliteRow) -> Result<WorkspaceTabRecord> {
     let payload_json: String = row.try_get("payloadJson")?;
     Ok(WorkspaceTabRecord {
         id: row.try_get("id")?,

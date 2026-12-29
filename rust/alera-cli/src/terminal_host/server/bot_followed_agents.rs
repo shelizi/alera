@@ -2,7 +2,7 @@
 //! one of them. A followed Agent is an assignment from then on, so the Bot is
 //! told when it finishes, asks or stops.
 use super::agent_title_state::AgentTitleState;
-use super::background_agent_opening::can_open_in_background;
+use super::background_agent_opening::{can_open_in_background, with_next_step};
 use super::management_action_requests::action_error;
 use super::room_requests::{can_be_told, stored};
 use super::terminal_startup_commands::terminal_session_id;
@@ -337,7 +337,7 @@ impl ServerActor {
                     "This work of the Bot has ended. Give it new work with alera.assign_bot.",
                 ))
             }
-            false => self.bring_back_worker(item).await?,
+            false => self.bring_back_worker(item).await.map_err(with_next_step)?,
         };
         let chat = self.management_agent.mcp_session_owner(generation);
         let about = match chat.map_err(action_error)? {

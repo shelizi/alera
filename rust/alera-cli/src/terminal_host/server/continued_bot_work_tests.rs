@@ -2,8 +2,9 @@
 //! conversation of a worker.
 use super::bot_work_requests_tests::tool;
 use super::bot_worker_dispatch_tests::Fixture;
-use super::bot_worker_tracking_tests::{hook, working};
+use super::bot_worker_tracking_tests::{hook, working, working_on};
 use super::resumed_bot_work_tests::{close, open_elsewhere, says};
+use super::room_closing_tests::{resumable_tab, NATIVE};
 use super::room_delivery_tests::{call, page};
 use crate::terminal_host::session::Session;
 use alera_core::runtime::{BotAssignment, BotAssignmentState as State, RuntimeClaudeQuotaProfile};
@@ -403,5 +404,129 @@ async fn older_work_is_found_by_its_task_only_when_that_is_certain() {
     ] {
         let (_fixture, item) = legacy(first, after, twice).await;
         assert_eq!(item.state, State::Lost, "{first} {after} {twice}");
+    }
+}
+
+/// Bots name work only by a UUID.
+const WORK: &str = "7d1f3f0e-4c0b-4a55-9a4e-2f6f3f0c9b11";
+
+/// Accepted work whose tab can go on in its conversation, and no Terminal.
+async fn accepted_and_ended() -> Fixture {
+    let mut fixture = working_on(WORK, "claude").await;
+    let store = fixture.actor.runtime_store.clone();
+    let mut tab = resumable_tab("claude");
+    tab.payload["spawnOnCreate"] = json!(true);
+    store.upsert_workspace_tab(tab).await.unwrap();
+    hook(&mut fixture, "claude", NATIVE, "UserPromptSubmit", "").await;
+    hook(&mut fixture, "claude", NATIVE, "Stop", "First").await;
+    accept(&mut fixture, WORK).await;
+    fixture.actor.lose_bot_worker("recipient", "closed").await;
+    close(&mut fixture);
+    fixture
+}
+
+/// Opens a real Terminal, but only looks at what would be typed into it.
+#[cfg(feature = "isolated-host-conformance")]
+#[tokio::test]
+async fn accepted_work_goes_on_after_its_tab_was_closed_or_alera_was_started_again() {
+    use crate::terminal_host::server::ServerCommand;
+    std::env::set_var("ALERA_TEST_ISOLATED_HOST", "1");
+    for closed in [false, true] {
+        let mut fixture = accepted_and_ended().await;
+        let store = fixture.actor.runtime_store.clone();
+        let before = all(&fixture).await.remove(0);
+        if closed {
+            store.remove_workspace_tab("tab-recipient").await.unwrap();
+        }
+        let (inbox, mut commands) = tokio::sync::mpsc::unbounded_channel();
+        fixture.actor.inbox = inbox;
+        let request = json!({"assignmentId":WORK,"text":"Build the image too"});
+        let sent = tool(&mut fixture, "alera.message_worker", request).await.unwrap();
+        assert_eq!(sent["kind"], "messageQueued", "{sent}");
+        assert!(sent["note"].as_str().unwrap().contains("stays accepted"));
+        let typed = loop {
+            match commands.recv().await.unwrap() {
+                ServerCommand::TerminalStartupInput { command, .. } => break command,
+                _ => continue,
+            }
+        };
+        assert!(typed.contains("--resume") && typed.contains(NATIVE), "{typed}");
+        assert!(!typed.contains("Fix CI"));
+        assert!(store.find_workspace_tab("tab-recipient").await.unwrap().is_some());
+
+        let live = fixture.actor.sessions.get_mut("recipient").unwrap();
+        let mut written = live.capture_test_input();
+        says(&mut fixture, "recipient", "claude", NATIVE, "SessionStart").await;
+        tokio::time::sleep(std::time::Duration::from_millis(1600)).await;
+        let message = store.open_room_messages().await.unwrap().remove(0);
+        fixture.actor.tell_room_worker(&message, WORK).await.unwrap();
+        let (text, _) = written().unwrap();
+        assert!(String::from_utf8(text).unwrap().contains("Build the image too"));
+        let still = all(&fixture).await;
+        assert_eq!(still.len(), 1, "nothing began yet");
+        assert_eq!(still[0].state, State::Accepted);
+
+        says(&mut fixture, "recipient", "claude", NATIVE, "UserPromptSubmit").await;
+        says(&mut fixture, "recipient", "claude", NATIVE, "Stop").await;
+        let found = all(&fixture).await;
+        assert_eq!(found.len(), 2);
+        assert_eq!(found[0].state, State::Reported);
+        let next = store.newest_continuation(WORK).await.unwrap();
+        assert_eq!(next, found[0].id);
+        let after = &found[1];
+        assert_eq!(
+            (after.state, after.updated_at, after.ended_at, &after.accepted_evidence),
+            (before.state, before.updated_at, before.ended_at, &before.accepted_evidence)
+        );
+        for (_, mut session) in fixture.actor.sessions.drain() {
+            session.terminate(true, &fixture.actor.history, 1024).await;
+        }
+    }
+}
+
+#[tokio::test]
+async fn a_worker_that_cannot_go_on_is_refused_with_the_reason_and_the_next_step() {
+    let mut fixture = accepted_and_ended().await;
+    let store = fixture.actor.runtime_store.clone();
+    let request = || json!({"assignmentId":WORK,"text":"Go on"});
+    let mut tab = store.find_workspace_tab("tab-recipient").await.unwrap().unwrap();
+    crate::terminal_host::server::agent_title_state::AgentTitleState::new(false).write(&mut tab);
+    store.upsert_workspace_tab(tab).await.unwrap();
+    for closed in [false, true] {
+        if closed {
+            store.remove_workspace_tab("tab-recipient").await.unwrap();
+        }
+        let refused = tool(&mut fixture, "alera.message_worker", request()).await.unwrap_err();
+        assert!(refused.contains("cannot be opened again"), "{refused}");
+        assert!(refused.contains("alera.propose_resume_session"), "{refused}");
+    }
+    sqlx::query("UPDATE workspaces SET archivedAt=updatedAt WHERE id='workspace'")
+        .execute(store.pool())
+        .await
+        .unwrap();
+    let refused = tool(&mut fixture, "alera.message_worker", request()).await.unwrap_err();
+    assert!(refused.contains("archived") && refused.contains("restore"), "{refused}");
+    assert!(fixture.actor.sessions.is_empty());
+    assert_eq!(all(&fixture).await.len(), 1);
+    assert!(store.open_room_messages().await.unwrap().is_empty());
+}
+
+#[cfg(feature = "isolated-host-conformance")]
+#[tokio::test]
+async fn the_user_opens_an_accepted_agent_again_and_it_stays_accepted() {
+    std::env::set_var("ALERA_TEST_ISOLATED_HOST", "1");
+    let mut fixture = accepted_and_ended().await;
+    let store = fixture.actor.runtime_store.clone();
+    let before = all(&fixture).await.remove(0);
+    store.remove_workspace_tab("tab-recipient").await.unwrap();
+    let request = json!({"assignmentId":WORK});
+    let opened = call(&mut fixture, "reopenRoomWorker", request).await.unwrap();
+    assert_eq!(opened["assignment"]["state"], "accepted");
+    says(&mut fixture, "recipient", "claude", NATIVE, "UserPromptSubmit").await;
+    let found = all(&fixture).await;
+    assert_eq!((found.len(), found[0].state), (2, State::Running));
+    assert_eq!((found[1].state, found[1].updated_at), (State::Accepted, before.updated_at));
+    for (_, mut session) in fixture.actor.sessions.drain() {
+        session.terminate(true, &fixture.actor.history, 1024).await;
     }
 }

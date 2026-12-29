@@ -3029,6 +3029,46 @@
     "Bot 已移除。",
     "Bot は削除されました。"
   ],
+  "This Agent did not start, so there is no conversation to go on with.": [
+    "這個 Agent 沒有啟動，所以沒有可以接續的對話。",
+    "这个 Agent 没有启动，所以没有可以接续的对话。",
+    "この Agent は起動しなかったため、続きから始められる会話がありません。"
+  ],
+  "The worktree of this Agent is archived.": [
+    "這個 Agent 的工作樹已封存。",
+    "这个 Agent 的工作树已归档。",
+    "この Agent のワークツリーはアーカイブされています。"
+  ],
+  "The Terminal of this Agent was moved to another worktree.": [
+    "這個 Agent 的終端機已移到另一個工作樹。",
+    "这个 Agent 的终端已移到另一个工作树。",
+    "この Agent のターミナルは別のワークツリーに移動されました。"
+  ],
+  "This Agent cannot be opened again.": [
+    "這個 Agent 無法重新開啟。",
+    "这个 Agent 无法重新打开。",
+    "この Agent は再び開けません。"
+  ],
+  "The worktree does not exist any more.": [
+    "工作樹已不存在。",
+    "工作树已不存在。",
+    "ワークツリーはもう存在しません。"
+  ],
+  "The Agent shows a question or an approval in its Terminal, which only the user answers. Nothing was sent.": [
+    "Agent 的終端機正顯示問題或核准要求，只有使用者能回答。沒有送出任何內容。",
+    "Agent 的终端正显示问题或批准请求，只有用户能回答。没有发送任何内容。",
+    "Agent のターミナルに、ユーザーだけが答えられる質問または承認が表示されています。何も送信されていません。"
+  ],
+  "This conversation is already open in another tab.": [
+    "這段對話已在另一個分頁開啟。",
+    "这段对话已在另一个标签页打开。",
+    "この会話はすでに別のタブで開かれています。"
+  ],
+  "The Agent is still starting. Try again in a moment.": [
+    "Agent 還在啟動，請稍後再試。",
+    "Agent 还在启动，请稍后再试。",
+    "Agent はまだ起動中です。しばらくしてからもう一度お試しください。"
+  ],
   "The worker is no longer there.": [
     "Worker 已不存在。",
     "Worker 已不存在。",
