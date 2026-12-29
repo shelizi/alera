@@ -664,6 +664,11 @@ const Map<String, String> _traditionalChineseShell = <String, String>{
 
   'Generate Reading Diff': '產生閱讀 Diff',
   'Install Update': '安裝更新',
+  'Hide': '隱藏',
+  'Checking for updates.': '正在檢查更新。',
+  'Install and Restart': '安裝並重新啟動',
+  'Alera will close and open again. Save your edits first.':
+      'Alera 會關閉後重新開啟，請先儲存編輯中的內容。',
   'Restart Alera': '重新啟動 Alera',
   'Run Update': '執行更新',
   'View Output': '檢視輸出',

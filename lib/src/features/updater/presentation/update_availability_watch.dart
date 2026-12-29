@@ -1,5 +1,6 @@
 import 'package:alera/src/design_system/feedback/alera_toast.dart';
 import 'package:alera/src/features/updater/application/update_controller.dart';
+import 'package:alera/src/features/updater/application/update_notice_controller.dart';
 import 'package:alera/src/features/updater/application/update_providers.dart';
 import 'package:alera/src/features/updater/domain/alera_update.dart';
 import 'package:flutter/material.dart';
@@ -11,6 +12,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 /// would change state no surface ever reports. Each version is announced once:
 /// a toast every fifteen minutes for a release the user already declined would
 /// be noise, and the Application settings pane keeps showing the status.
+///
+/// An update Alera can install by itself gets the notice of
+/// [AleraUpdateNoticeController], which stays and carries the install action.
+/// Any other update is only a toast, because a button here could not install it.
 class const UpdateAvailabilityWatch({super.key, required final Widget child})
     extends ConsumerStatefulWidget {
   @override
@@ -25,6 +30,8 @@ class _UpdateAvailabilityWatchState
   @override
   Widget build(BuildContext context) {
     ref.watch(aleraUpdateCheckSchedulerProvider);
+    // Keeps the notice listening before the first check finishes.
+    ref.listen(aleraUpdateNoticeControllerProvider, (_, _) {});
     ref.listen<AleraUpdateState>(aleraUpdateControllerProvider, (
       previous,
       next,
@@ -35,7 +42,7 @@ class _UpdateAvailabilityWatchState
   }
 
   void _announce(AleraUpdateState state) {
-    if (!_isAvailable(state.status)) {
+    if (state.status != AleraUpdateStatus.manualDownloadRequired) {
       return;
     }
     final version = state.latest?.version.trim();
@@ -49,9 +56,4 @@ class _UpdateAvailabilityWatchState
     }
     AleraToast.show(context, message: message, tone: .info);
   }
-}
-
-bool _isAvailable(AleraUpdateStatus status) {
-  return status == AleraUpdateStatus.available ||
-      status == AleraUpdateStatus.manualDownloadRequired;
 }

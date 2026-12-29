@@ -3,12 +3,18 @@ import 'dart:collection';
 
 import 'package:alera/src/app/localization/alera_localizations.dart';
 import 'package:alera/src/app/theme/alera_tokens.dart';
+import 'package:alera/src/design_system/feedback/alera_notice_card.dart';
 import 'package:alera/src/design_system/feedback/alera_toast.dart';
 import 'package:alera/src/design_system/icons/alera_icons.dart';
 import 'package:flutter/material.dart';
 
-class const AleraToastHost({super.key, this.primary = false})
-    extends StatefulWidget {
+class const AleraToastHost({
+  super.key,
+  this.primary = false,
+
+  /// A lasting notice shown below the toasts. Unlike them it takes input.
+  final Widget? notice,
+}) extends StatefulWidget {
   /// Only the primary window's host renders toasts that carry no `viewId`;
   /// every host renders toasts tagged with its own view's ID.
   final bool primary;
@@ -115,30 +121,32 @@ class _AleraToastHostState extends State<AleraToastHost> {
 
   @override
   Widget build(BuildContext context) {
-    if (_visible.isEmpty) {
+    final notice = widget.notice;
+    if (_visible.isEmpty && notice == null) {
       return const SizedBox.shrink();
     }
 
-    return IgnorePointer(
-      ignoring: true,
-      child: Align(
-        alignment: Alignment.bottomRight,
-        child: Padding(
-          padding: const EdgeInsets.only(
-            right: AleraTokens.space16,
-            bottom: AleraTokens.space16,
-          ),
-          child: Column(
-            mainAxisSize: .min,
-            crossAxisAlignment: .end,
-            children: <Widget>[
-              for (var i = 0; i < _visible.length; i++) ...<Widget>[
-                _ToastCard(entry: _visible[i]),
-                if (i < _visible.length - 1)
-                  const SizedBox(height: AleraTokens.space8),
-              ],
+    return Align(
+      alignment: Alignment.bottomRight,
+      child: Padding(
+        padding: const EdgeInsets.only(
+          right: AleraTokens.space16,
+          bottom: AleraTokens.space16,
+        ),
+        child: Column(
+          mainAxisSize: .min,
+          crossAxisAlignment: .end,
+          children: <Widget>[
+            for (var i = 0; i < _visible.length; i++) ...<Widget>[
+              if (i > 0) const SizedBox(height: AleraTokens.space8),
+              IgnorePointer(child: _ToastCard(entry: _visible[i])),
             ],
-          ),
+            if (notice != null) ...<Widget>[
+              if (_visible.isNotEmpty)
+                const SizedBox(height: AleraTokens.space8),
+              notice,
+            ],
+          ],
         ),
       ),
     );
@@ -162,40 +170,24 @@ class const _ToastCard({required final _ToastEntry entry})
         curve: Curves.easeOut,
         offset: entry.exiting ? const Offset(0.08, 0) : Offset.zero,
         child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 380),
-          child: DecoratedBox(
-            decoration: BoxDecoration(
-              color: AleraTokens.surfaceElevated,
-              borderRadius: BorderRadius.circular(AleraTokens.radiusMd),
-              border: Border.all(color: AleraTokens.border),
-              boxShadow: const <BoxShadow>[
-                BoxShadow(
-                  color: AleraTokens.shadowSoft,
-                  blurRadius: 16,
-                  offset: Offset(0, 6),
+          constraints: const BoxConstraints(
+            maxWidth: AleraNoticeSurface.maxWidth,
+          ),
+          child: AleraNoticeSurface(
+            child: Row(
+              mainAxisSize: .min,
+              crossAxisAlignment: .start,
+              children: <Widget>[
+                Icon(icon, size: 16, color: iconColor),
+                const SizedBox(width: AleraTokens.space8),
+                Flexible(
+                  child: Text(
+                    context.tr(entry.data.message),
+                    style: textStyle,
+                    softWrap: true,
+                  ),
                 ),
               ],
-            ),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(
-                horizontal: AleraTokens.space12,
-                vertical: AleraTokens.space8,
-              ),
-              child: Row(
-                mainAxisSize: .min,
-                crossAxisAlignment: .start,
-                children: <Widget>[
-                  Icon(icon, size: 16, color: iconColor),
-                  const SizedBox(width: AleraTokens.space8),
-                  Flexible(
-                    child: Text(
-                      context.tr(entry.data.message),
-                      style: textStyle,
-                      softWrap: true,
-                    ),
-                  ),
-                ],
-              ),
             ),
           ),
         ),

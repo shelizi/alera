@@ -641,10 +641,28 @@ String? _translateDynamicJapanese(String source) {
   if (packageManagerClose != null) {
     return 'Alera を終了し、${packageManagerClose.group(1)} が更新をインストールした後、再度開きます。';
   }
-  final updateInstallFailed = RegExp(r'^Update installation failed: (.+)$')
+  final updateNotInstalled = RegExp(r'^Update (.+) was not installed\.$')
       .firstMatch(source);
+  if (updateNotInstalled != null) {
+    return '更新 ${updateNotInstalled.group(1)} をインストールできませんでした。';
+  }
+  // The reason comes from the system and may span lines.
+  final updateInstallFailed = RegExp(
+    r'^Update installation failed: (.+?)( Alera is still running\. Try again\.)?$',
+    dotAll: true,
+  ).firstMatch(source);
   if (updateInstallFailed != null) {
-    return '更新のインストールに失敗しました: ${updateInstallFailed.group(1)}';
+    final again = updateInstallFailed.group(2) == null
+        ? ''
+        : '\nAlera は引き続き動作しています。もう一度お試しください。';
+    return '更新のインストールに失敗しました: ${updateInstallFailed.group(1)}$again';
+  }
+  final updateCheckFailed = RegExp(
+    r'^Update check failed: (.+)$',
+    dotAll: true,
+  ).firstMatch(source);
+  if (updateCheckFailed != null) {
+    return '更新の確認に失敗しました：${updateCheckFailed.group(1)}';
   }
   final packageUpgradeFailed = RegExp(
     r'^The (.+) upgrade could not be started: (.+)$',
