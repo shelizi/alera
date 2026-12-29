@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:alera_management/alera_management.dart';
 import 'package:flutter/material.dart';
 
 typedef ManagementCommand = ({String name, String description, String hint});
@@ -210,8 +211,14 @@ class ManagementSuggestionModel extends ChangeNotifier {
   void update(
     TextEditingValue value,
     List<ManagementCommand> commands,
-    ManagementFileSearch? findFiles,
-  ) {
+    ManagementFileSearch? findFiles, {
+    List<ManagementProjectRef>? projects,
+  }) {
+    if (projects != null && managementProjectCompletion(value) != null) {
+      _updateProjects(managementProjectCompletion(value)!, projects);
+      return;
+    }
+    _projects = const [];
     final completion = managementCompletion(value);
     final token = completion == null
         ? null
@@ -256,6 +263,40 @@ class ManagementSuggestionModel extends ChangeNotifier {
       if (request == _request) _show(token, found ?? const []);
     });
   }
+
+  List<ManagementProjectRef> _projects = const [];
+
+  void _updateProjects(
+    ({String query, int start}) named,
+    List<ManagementProjectRef> projects,
+  ) {
+    final token = '#:${named.start}:${named.query}';
+    if (token == _dismissed) {
+      clear();
+      return;
+    }
+    _stop();
+    _start = named.start;
+    final wanted = named.query.toLowerCase();
+    _projects = [
+      for (final project in projects)
+        if (project.name.toLowerCase().contains(wanted)) project,
+    ];
+    _show(token, [
+      for (final project in _projects)
+        (insert: '', title: '# ${project.name}', detail: ''),
+    ]);
+  }
+
+  /// The project that [item] stands for, or null when it is something else.
+  ManagementProjectRef? projectOf(ManagementSuggestion item) =>
+      _projects.elementAtOrNull(items.indexOf(item));
+
+  /// The draft without the name that led to the choices.
+  TextEditingValue withoutName(TextEditingValue value) => TextEditingValue(
+    text: value.text.replaceRange(_start, value.selection.baseOffset, ''),
+    selection: TextSelection.collapsed(offset: _start),
+  );
 
   void _stop() {
     _timer?.cancel();

@@ -763,3 +763,19 @@ async fn a_chat_of_a_bot_takes_what_the_user_writes_while_it_works() {
     assert_eq!((&read["text"], &read["joined"]), (&json!("Also this"), &json!(true)));
     assert!(read["origin"].is_null() && read["message"].is_null());
 }
+
+#[tokio::test]
+async fn a_message_to_a_bot_can_name_its_project() {
+    let mut fixture = room().await;
+    let live = fixture.actor.management_agent.named_status(&fixture.chat);
+    assert_eq!(live.unwrap()["takesProject"], true);
+    let ask = |project: &str| {
+        json!({"managementSessionId":fixture.chat,"generation":fixture.generation,
+            "text":"Look","projectId":project})
+    };
+    let (unknown, known) = (ask("nowhere"), ask("project"));
+    assert!(call(&mut fixture, "prompt", unknown).await.is_err());
+    call(&mut fixture, "prompt", known).await.unwrap();
+    let shown = prompts(&fixture).pop().unwrap();
+    assert_eq!((&shown["text"], &shown["project"]["id"]), (&json!("Look"), &json!("project")));
+}

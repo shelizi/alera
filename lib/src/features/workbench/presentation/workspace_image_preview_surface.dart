@@ -8,6 +8,7 @@ import 'package:alera/src/features/workbench/application/workspace_file_preview_
 import 'package:alera/src/features/workbench/application/workspace_file_service.dart';
 import 'package:alera/src/features/workbench/application/workspace_image_decoding.dart';
 import 'package:alera/src/features/workbench/domain/workspace.dart';
+import 'package:alera/src/features/workbench/domain/workspace_tab_file_source.dart';
 import 'package:alera/src/features/workbench/domain/workspace_tab_record.dart';
 import 'package:alera/src/features/workbench/presentation/workspace_editor_surface.dart';
 import 'package:alera/src/rust/api/workspace_files.dart' as native;
@@ -50,7 +51,8 @@ class _WorkspaceImagePreviewSurfaceState
   void didUpdateWidget(covariant WorkspaceImagePreviewSurface oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.workspace.path != widget.workspace.path ||
-        oldWidget.tab.filePath != widget.tab.filePath) {
+        oldWidget.tab.filePath != widget.tab.filePath ||
+        oldWidget.tab.externalFilePath != widget.tab.externalFilePath) {
       unawaited(_load());
     }
     if (!oldWidget.autofocus && widget.autofocus) {
@@ -66,15 +68,17 @@ class _WorkspaceImagePreviewSurfaceState
 
   @override
   Widget build(BuildContext context) {
-    final filePath = widget.tab.filePath;
-    if (filePath == null) {
+    final source = workspaceTabFileSource(widget.workspace, widget.tab);
+    if (source == null) {
       return const _ImagePreviewMessage(message: 'This tab has no image.');
     }
 
-    final displayPath = workspaceEditorDisplayPath(
-      workspace: widget.workspace,
-      filePath: filePath,
-    );
+    final displayPath =
+        widget.tab.externalFilePath ??
+        workspaceEditorDisplayPath(
+          workspace: widget.workspace,
+          filePath: source.relativePath,
+        );
     Widget content;
     if (_loading) {
       content = const Center(child: CircularProgressIndicator());
@@ -115,9 +119,8 @@ class _WorkspaceImagePreviewSurfaceState
 
   Future<void> _load() async {
     final generation = ++_loadGeneration;
-    final requestedWorkspacePath = widget.workspace.path;
-    final filePath = widget.tab.filePath;
-    if (filePath == null) {
+    final source = workspaceTabFileSource(widget.workspace, widget.tab);
+    if (source == null) {
       setState(() {
         _resolvedImage = null;
         _loadError = null;
@@ -125,7 +128,8 @@ class _WorkspaceImagePreviewSurfaceState
       });
       return;
     }
-    final requestedFilePath = filePath;
+    final (rootPath: requestedWorkspacePath, relativePath: requestedFilePath) =
+        source;
     setState(() {
       _resolvedImage = null;
       _loadError = null;
@@ -200,8 +204,8 @@ class _WorkspaceImagePreviewSurfaceState
   bool _isCurrentLoad(int generation, String workspacePath, String filePath) {
     return mounted &&
         _loadGeneration == generation &&
-        widget.workspace.path == workspacePath &&
-        widget.tab.filePath == filePath;
+        workspaceTabFileSource(widget.workspace, widget.tab) ==
+            (rootPath: workspacePath, relativePath: filePath);
   }
 
   String _messageFor(Object error) {

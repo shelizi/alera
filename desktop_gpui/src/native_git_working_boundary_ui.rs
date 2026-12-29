@@ -67,7 +67,7 @@ impl Workbench {
             // Classic keeps the space of the chevron so the text lines up.
             .when(sidebar,|row|row.child(div().w(px(14.)).flex_shrink_0()))
             .child(div().flex_1().min_w_0().truncate().text_size(px(12.)).text_color(rgb(MUTED)).child(tr(locale,boundary.label())));
-        if !interactive{return row.into_any_element();}
+        if !interactive || self.read_only_view {return row.into_any_element();}
         let menu=self.boundary_menu(request,cx);
         let dropdown=menu.clone();
         row.when(sidebar,|row|row.child(Button::new((row_id,1usize)).ghost().compact().w(px(30.)).h(px(26.)).p_0().flex_shrink_0()
@@ -84,6 +84,7 @@ impl Workbench {
         let generation=self.workspace_generation;
         let request=self.git_history_request;
         let menu=self.boundary_menu(request,cx);
+        let read_only=self.read_only_view;
         let locale=self.settings_menu_locale;
         let dropdown=menu.clone();
         let (row_id,menu_id)=if sidebar{("git-sidebar-working-boundary","git-sidebar-working-menu")}else{("git-graph-working-boundary","git-graph-working-menu")};
@@ -96,7 +97,7 @@ impl Workbench {
             .child(div().flex_1().min_w_0().flex().items_center().gap_2()
                 .child(div().min_w_0().truncate().text_sm().font_weight(gpui::FontWeight::SEMIBOLD).child(tr(locale,"Uncommitted Changes")))
                 .child(div().min_w_0().truncate().text_xs().text_color(rgb(MUTED)).child(counts.summary(locale))))
-            .child(Button::new(menu_id).icon(IconName::Ellipsis).small().ghost().tooltip(tr(locale,"Commit Actions")).dropdown_menu(dropdown))
+            .when(!read_only,|row|row.child(Button::new(menu_id).icon(IconName::Ellipsis).small().ghost().tooltip(tr(locale,"Commit Actions")).dropdown_menu(dropdown)))
             .on_click(cx.listener(move |view,_,_,cx|{
                 if view.workspace_generation==generation && view.git_history_request==request && !view.git_loading {
                     view.right_sidebar_view=RightSidebarView::Git;
@@ -104,9 +105,8 @@ impl Workbench {
                     view.save_sidebar_layout(cx);
                     view.open_git_all_changes_diff(cx);
                 }
-            }))
-            .context_menu(menu);
-        Some(row.into_any_element())
+            }));
+        Some(if read_only {row.into_any_element()}else{row.context_menu(menu).into_any_element()})
     }
 
     #[cfg_attr(not(all(feature = "workbench-graph-smoke", debug_assertions)), allow(dead_code))]

@@ -32,6 +32,7 @@ pub mod editor_occurrences;
 pub mod editor_search;
 pub mod editor_session;
 pub mod editor_syntax_theme;
+pub mod dropped_files;
 pub mod editor_tabs;
 pub mod editor_text_runs;
 pub mod explorer_drag;
@@ -132,6 +133,7 @@ pub mod management_rooms;
 pub mod management_bots;
 pub mod management_floating;
 pub mod management_citations;
+pub mod message_file_links;
 pub mod management_markdown;
 pub mod runtime_catalog;
 pub mod runtime_host_status;
@@ -175,6 +177,7 @@ pub mod worktree_content_search;
 pub mod workbench_toast;
 pub mod worktree_manager;
 pub mod worktree_progress;
+pub mod worktree_review;
 
 #[cfg(test)]
 mod editor_safety;

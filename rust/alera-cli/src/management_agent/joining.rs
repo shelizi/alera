@@ -2,7 +2,7 @@
 //! takes them at once and decides itself when it reads them: within the running
 //! turn, or as the next one. ACP has no such thing, so for other Agents it
 //! depends on what they announce (`management_acp_transport::steering`).
-use super::{attachments::{listed, Attachment}, json, state, Command, ManagementAgent, ManagerError, Phase, State};
+use super::{about_project::{words, AboutProject}, attachments::{listed, Attachment}, json, state, Command, ManagementAgent, ManagerError, Phase, State};
 use alera_core::management_acp::{ManagementConnection, MAX_PROMPT_BYTES};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -18,6 +18,8 @@ pub(super) struct Waiting {
     pub(super) message: String,
     #[serde(default)]
     files: Value,
+    #[serde(default)]
+    project: Value,
 }
 
 impl Waiting {
@@ -29,6 +31,9 @@ impl Waiting {
         }
         if self.files.is_array() {
             event["attachments"] = self.files.clone();
+        }
+        if self.project.is_object() {
+            event["project"] = self.project.clone();
         }
         event
     }
@@ -59,7 +64,10 @@ impl State {
     /// What the user wrote in this chat and the Agent has not read yet.
     pub(super) fn unread(&self) -> Vec<Value> {
         let own = self.waiting.iter().filter(|waiting| waiting.message.is_empty());
-        own.map(|waiting| json!({"id":waiting.turn,"text":waiting.text,"attachments":waiting.files}))
+        own.map(|waiting| {
+            json!({"id":waiting.turn,"text":waiting.text,"attachments":waiting.files,
+                "project":waiting.project})
+        })
             .collect()
     }
 
@@ -231,7 +239,7 @@ impl ManagementAgent {
         let run = self.exact(generation)?;
         if !state(&run.shared).takes_more() {
             let origin = Some("room");
-            self.prompt_from(generation, text, attached, origin, Some(message))?;
+            self.prompt_from(generation, text, attached, origin, Some(message), None)?;
             state(&run.shared).alone = command;
             return Ok(());
         }
@@ -239,7 +247,7 @@ impl ManagementAgent {
         if command {
             return Err(ManagerError::State);
         }
-        self.join(generation, text, attached, message).map(|_| ())
+        self.join(generation, text, attached, message, None).map(|_| ())
     }
 
     /// Hands over what the user wrote in this chat although the Agent works.
@@ -248,8 +256,9 @@ impl ManagementAgent {
         generation: &str,
         text: String,
         attached: Vec<Attachment>,
+        project: Option<AboutProject>,
     ) -> Result<Value, ManagerError> {
-        let id = self.join(generation, text, attached, "")?;
+        let id = self.join(generation, text, attached, "", project)?;
         Ok(json!({"accepted":true,"waitingId":id}))
     }
 
@@ -259,6 +268,7 @@ impl ManagementAgent {
         text: String,
         attached: Vec<Attachment>,
         message: &str,
+        project: Option<AboutProject>,
     ) -> Result<String, ManagerError> {
         let run = self.exact(generation)?;
         if text.trim().is_empty() && attached.is_empty() || text.len() > MAX_PROMPT_BYTES {
@@ -270,7 +280,7 @@ impl ManagementAgent {
         }
         run.commands
             .try_send(Command::Join {
-                text: text.clone(),
+                text: words(&text, project.as_ref()),
                 attached: attached.clone(),
             })
             .map_err(|_| ManagerError::Queue)?;
@@ -284,6 +294,7 @@ impl ManagementAgent {
                 true => Value::Null,
                 false => listed(&attached),
             },
+            project: project.map_or(Value::Null, |project| project.event()),
         });
         Ok(turn)
     }

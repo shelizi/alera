@@ -277,6 +277,7 @@ class _QueuedRowState extends State<_QueuedRow> {
               Expanded(
                 child: Text(
                   [
+                    if (message.project case final about?) '# ${about.name}',
                     if (message.text.trim().isNotEmpty)
                       message.text.trim().replaceAll(RegExp(r'\s+'), ' '),
                     if (message.attachments.isNotEmpty)

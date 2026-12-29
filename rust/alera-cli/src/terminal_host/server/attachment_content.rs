@@ -154,7 +154,8 @@ async fn recorded(
             if !files.iter().any(|file| wanted(&file.path)) {
                 let named = store.room_messages_named(&[message]).await;
                 if let Some(named) = named.map_err(stored)?.remove(message.as_str()) {
-                    let all = Mentions::new(store, looks).await?;
+                    let all = Mentions::new(store, looks, std::slice::from_ref(&named), inbox);
+                    let all = all.await?;
                     files.extend(all.readable_in(&named, wanted, inbox).await);
                 }
             }

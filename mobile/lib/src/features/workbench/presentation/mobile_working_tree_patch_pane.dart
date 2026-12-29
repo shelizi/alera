@@ -34,6 +34,7 @@ class MobileWorkingTreePatchPane extends ConsumerStatefulWidget {
     this.visitScope,
     this.editTargetBlocked,
     this.onFileSaved,
+    this.readOnly = false,
     required this.emptyMessage,
     required this.errorPrefix,
   });
@@ -49,6 +50,9 @@ class MobileWorkingTreePatchPane extends ConsumerStatefulWidget {
   final Object? visitScope;
   final bool Function(String path)? editTargetBlocked;
   final VoidCallback? onFileSaved;
+
+  /// Offers no staging and no editing.
+  final bool readOnly;
   final String emptyMessage;
   final String errorPrefix;
 
@@ -754,19 +758,22 @@ class _PaneState extends ConsumerState<MobileWorkingTreePatchPane> {
               showWorkingFileProgress: !_choosingRestoreLine,
               stageWorkingChange: widget.area == .unstaged,
               onStageWorkingChange:
-                  (widget.area == .staged || widget.area == .unstaged) &&
+                  !widget.readOnly &&
+                      (widget.area == .staged || widget.area == .unstaged) &&
                       widget.client.supportsWorkspaceGitPartialStage
                   ? (anchor, singleLine) =>
                         unawaited(_partialStage(diff, anchor, singleLine))
                   : null,
               onEditWorkingFile:
-                  widget.area != MobileGitDiffArea.staged &&
+                  !widget.readOnly &&
+                      widget.area != MobileGitDiffArea.staged &&
                       widget.client.supportsWorkspaceTextEdit &&
                       widget.client.supportsCodexWorkspaceFiles
                   ? (target) => unawaited(_edit(diff, target))
                   : null,
               onRestoreWorkingChange:
-                  widget.area == MobileGitDiffArea.unstaged &&
+                  !widget.readOnly &&
+                      widget.area == MobileGitDiffArea.unstaged &&
                       widget.client.supportsWorkspaceGitFullContext &&
                       widget.client.supportsWorkspaceTextEdit &&
                       widget.client.supportsCodexWorkspaceFiles

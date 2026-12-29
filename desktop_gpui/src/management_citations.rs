@@ -1,7 +1,8 @@
 //! What an answer says about the messages it links to: whether they wait for
 //! the user, and what they are when the link itself does not tell.
 use crate::management_markdown::{Block, Inline, InlineStyle};
-use std::ops::Range;
+use crate::message_file_links::FileLink;
+use std::{ops::Range, sync::Arc};
 
 /// What a message waits for that another one refers to.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -50,6 +51,7 @@ pub struct CitedLine {
     pub text: String,
     pub spans: Vec<(Range<usize>, CitedStyle)>,
     pub links: Vec<(Range<usize>, String)>,
+    pub files: Vec<(Range<usize>, Arc<FileLink>)>,
 }
 
 /// Tells every link what is known about its message.
@@ -136,6 +138,12 @@ fn take(
 ) {
     let to = out.text.len();
     out.text.push_str(&line.text[part.clone()]);
+    for (words, file) in &line.files {
+        if part.start <= words.start && words.end <= part.end {
+            let words = words.start - part.start + to..words.end - part.start + to;
+            out.files.push((words, file.clone()));
+        }
+    }
     for (span, inline) in &line.spans {
         let (start, end) = (span.start.max(part.start), span.end.min(part.end));
         if start < end {

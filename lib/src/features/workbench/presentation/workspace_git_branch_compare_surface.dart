@@ -11,6 +11,7 @@ import 'package:alera/src/features/workbench/domain/workspace.dart';
 import 'package:alera/src/features/workbench/domain/workspace_source_control_scope.dart';
 import 'package:alera/src/features/workbench/domain/workspace_tab_record.dart';
 import 'package:alera/src/features/workbench/presentation/workspace_git_diff_surface.dart';
+import 'package:alera/src/features/workbench/presentation/workspace_git_review_scope.dart';
 import 'package:alera/src/features/workbench/presentation/workspace_git_branch_compare_status_filter.dart';
 import 'package:alera/src/shared/infra/git/git_diff_models.dart';
 import 'package:alera/src/shared/infra/git/git_providers.dart';
@@ -328,7 +329,8 @@ class _WorkspaceGitBranchCompareSurfaceState
                 style: Theme.of(context).textTheme.bodySmall,
               ),
               const SizedBox(width: AleraTokens.space8),
-              if (_isBranchComparison)
+              if (_isBranchComparison &&
+                  WorkspaceGitReviewScope.maybeOf(context) == null)
                 OutlinedButton.icon(
                   onPressed: _updating ? null : _updateSnapshot,
                   icon: _updating

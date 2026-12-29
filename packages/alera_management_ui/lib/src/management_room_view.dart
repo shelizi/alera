@@ -38,6 +38,8 @@ import 'management_room_search.dart';
 import 'management_room_work.dart';
 import 'management_room_working.dart';
 import 'management_rooms_controller.dart';
+import 'management_project_tag.dart';
+import 'management_review_buttons.dart';
 import 'management_send_button.dart';
 import 'management_suggestions.dart';
 import 'management_transcript_line.dart';
@@ -71,6 +73,7 @@ class ManagementRoomView extends StatefulWidget {
     this.titled = false,
     this.onOpenChat,
     this.openWorker,
+    this.openReview,
     this.agentIcon,
     this.pickFiles,
     this.pastedFiles,
@@ -102,6 +105,7 @@ class ManagementRoomView extends StatefulWidget {
   /// Shows the chat in which a Bot answers.
   final ValueChanged<String>? onOpenChat;
   final Future<bool> Function(ManagementAssignment worker)? openWorker;
+  final ManagementReviewOpener? openReview;
   final Widget Function(String provider, double size)? agentIcon;
   final Future<List<ManagementAttachment>> Function()? pickFiles;
   final Future<List<ManagementAttachment>> Function()? pastedFiles;
@@ -231,6 +235,7 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
         old.touch != widget.touch ||
         (old.onOpenChat == null) != (widget.onOpenChat == null) ||
         (old.openWorker == null) != (widget.openWorker == null) ||
+        (old.openReview == null) != (widget.openReview == null) ||
         !identical(old.controller, widget.controller)) {
       _list = null;
     }
@@ -1068,6 +1073,27 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
     }
   }
 
+  /// On the newest card of a work, on one that lists changes, and where a Bot
+  /// offers it.
+  Widget? _review(ManagementRoomMessage message, bool newest) {
+    final open = widget.openReview;
+    if (open == null || !_rooms.offers('review')) return null;
+    if (!newest && message.changes == null && message.shows == null) {
+      return null;
+    }
+    final target = ManagementReviewTarget.of(
+      message,
+      _rooms.worker(message.assignmentId),
+    );
+    return target == null
+        ? null
+        : ManagementReviewButtons(
+            target: target,
+            onOpen: open,
+            touch: widget.touch,
+          );
+  }
+
   ManagementRoomEntryActions _actions(
     ManagementRoomMessage message,
     bool newest,
@@ -1475,6 +1501,7 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
           marked: look.marked,
           touch: widget.touch,
           localFiles: widget.localFiles ?? !widget.touch,
+          review: _review(message, look.newest),
           changes: switch (message.changes) {
             final changes? when _rooms.offers('changes') =>
               ManagementRoomChangesCard(
@@ -1863,30 +1890,10 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
   Widget? _projectChoice(BuildContext context) {
     final name = _rooms.ofProject(_project)?.name;
     if (name == null) return null;
-    final theme = Theme.of(context);
-    final label = Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
-      child: Text(
-        '# $name',
-        key: const Key('management-room-about'),
-        maxLines: 1,
-        overflow: TextOverflow.ellipsis,
-        style: theme.textTheme.bodySmall?.copyWith(
-          color: _about == null
-              ? theme.colorScheme.onSurfaceVariant
-              : ManagementColors.link,
-        ),
-      ),
-    );
-    if (_about == null) return Flexible(child: label);
     return Flexible(
-      child: Tooltip(
-        message: managementText(context, 'Remove Project from Message'),
-        child: InkWell(
-          onTap: () => setState(() => _about = null),
-          borderRadius: BorderRadius.circular(4),
-          child: label,
-        ),
+      child: ManagementProjectTag(
+        name: name,
+        onRemove: _about == null ? null : () => setState(() => _about = null),
       ),
     );
   }

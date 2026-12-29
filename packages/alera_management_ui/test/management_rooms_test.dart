@@ -272,6 +272,7 @@ class Rooms {
     List<String> providers = const [],
     Set<String> elsewhere = const {},
     Future<bool> Function(ManagementAssignment worker)? openWorker,
+    ManagementReviewOpener? openReview,
     Future<List<ManagementAttachment>> Function()? pickFiles,
     Future<List<ManagementAttachment>> Function()? pastedFiles,
     Future<bool> Function()? hasPastedFiles,
@@ -301,6 +302,7 @@ class Rooms {
           platform: ManagementChatPlatform(
             roomChanges: changes.stream,
             openWorker: openWorker,
+            openReview: openReview,
             pickFiles: pickFiles,
             pastedFiles: pastedFiles,
             hasPastedFiles: hasPastedFiles,
@@ -870,7 +872,7 @@ void main() {
             {'id': id, 'name': id, 'projectId': project, 'busy': false},
         ],
       };
-    const about = Key('management-room-about');
+    const about = Key('management-project-tag');
     Future<void> write(String text) async {
       await tester.enterText(input, text);
       await settle(tester);

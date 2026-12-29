@@ -446,6 +446,11 @@ impl NativeEditor {
         }
     }
 
+    #[cfg(feature = "workbench-graph-smoke")]
+    pub fn project_folder(&self) -> &Path {
+        &self.workspace_root
+    }
+
     #[cfg(feature = "kit-interaction-smoke")]
     pub fn smoke_type(&mut self, text: &str, cx: &mut Context<Self>) {
         let result = self.doc_mut().replace(None, text);
@@ -1001,6 +1006,19 @@ impl NativeEditor {
             cx.notify();
         }
         Ok(effect)
+    }
+
+    /// Open a file that may lie outside the project. New untitled files still
+    /// belong to the project.
+    pub fn open_from_folder(&mut self, folder: &Path, path: &Path, cx: &mut Context<Self>) -> io::Result<OpenEffect> {
+        let project = self.workspace_root.clone();
+        let effect = self.open_in_place(folder, path, cx);
+        self.workspace_root = project;
+        effect
+    }
+
+    pub fn set_workspace_root(&mut self, root: &Path) {
+        self.workspace_root = root.to_path_buf();
     }
 
     /// Locate a content-search hit in the active native editor. The path

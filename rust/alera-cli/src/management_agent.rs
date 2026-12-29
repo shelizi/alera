@@ -1,5 +1,6 @@
 //! Host-owned, global ACP conversation. UI connections are observers, not
 //! process owners. No Terminal handle or Workspace identity is manufactured.
+pub(crate) use about_project::AboutProject;
 use crate::management_acp_transport::{AcpError, AcpEvent, AcpProcess, AcpSession, Steering};
 use crate::management_actions::{ActionBook, Decision, ManagementAction, Outcome};
 use crate::management_native::{find_launch, Launch, NativeProblem, Patience};
@@ -24,6 +25,7 @@ use tokio::{
 
 #[cfg(test)]
 mod bot_live_probe;
+mod about_project;
 pub(crate) mod attachments;
 pub(crate) mod handoff;
 mod joining;
@@ -254,7 +256,7 @@ impl State {
             "phase": self.phase.wire(), "sessionId": self.native_session_id,
             "configOptions": self.config_options,
             "signedOut": self.signed_out,
-            "takesMore": self.takes_more(), "unread": self.unread(),
+            "takesMore": self.takes_more(), "takesProject": true, "unread": self.unread(),
             "configChangePending": self.config_change_pending,
             "configChangeError": self.config_change_error,
             "loadSession": self.load_session, "turnId": self.turn,
@@ -1074,7 +1076,7 @@ impl ManagementAgent {
         attached: Vec<attachments::Attachment>,
         origin: Option<&'static str>,
     ) -> Result<Value, ManagerError> {
-        self.prompt_from(generation, text, attached, origin, None)
+        self.prompt_from(generation, text, attached, origin, None, None)
     }
 
     fn prompt_from(
@@ -1084,6 +1086,7 @@ impl ManagementAgent {
         attached: Vec<attachments::Attachment>,
         origin: Option<&'static str>,
         room_message: Option<&str>,
+        project: Option<AboutProject>,
     ) -> Result<Value, ManagerError> {
         if text.trim().is_empty() && attached.is_empty() || text.len() > acp::MAX_PROMPT_BYTES {
             return Err(ManagerError::Input);
@@ -1097,7 +1100,7 @@ impl ManagementAgent {
         run.commands
             .try_send(Command::Prompt {
                 turn: turn.clone(),
-                text: text.clone(),
+                text: about_project::words(&text, project.as_ref()),
                 attached: attached.clone(),
             })
             .map_err(|_| ManagerError::Queue)?;
@@ -1111,6 +1114,9 @@ impl ManagementAgent {
         let mut message = json!({"kind":"userPrompt","turnId":turn,"text":text});
         if !attached.is_empty() {
             message["attachments"] = attachments::listed(&attached);
+        }
+        if let Some(project) = &project {
+            message["project"] = project.event();
         }
         // Older apps show the text and ignore who sent it.
         if let Some(origin) = origin {

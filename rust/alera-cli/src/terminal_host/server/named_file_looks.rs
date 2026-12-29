@@ -2,6 +2,7 @@
 //! not answer for a long time, so nothing here is looked at while a page of the
 //! chat is read: the page takes what is known, one thread for each drive looks
 //! beside the Host, and the apps are told when something was found.
+use super::worktree_file_names::FileNames;
 use super::{ServerActor, ServerCommand};
 use std::collections::{HashMap, VecDeque};
 use std::path::{Component, Path, PathBuf};
@@ -55,7 +56,7 @@ pub(super) fn look_at(path: &Path) -> Option<Found> {
 }
 
 /// What answers, or does not, as a whole.
-fn drive(path: &Path) -> PathBuf {
+pub(super) fn drive(path: &Path) -> PathBuf {
     let depth = match path.components().next() {
         Some(Component::Prefix(_)) => 1,
         // Such as /mnt/share or /Volumes/Share.
@@ -84,6 +85,7 @@ type Look = dyn Fn(&Path) -> Option<Found> + Send + Sync;
 pub(super) struct FileLooks {
     looks: Arc<Mutex<Looks>>,
     look: Arc<Look>,
+    pub(super) names: FileNames,
 }
 
 impl Default for FileLooks {
@@ -97,6 +99,7 @@ impl FileLooks {
         Self {
             looks: Arc::default(),
             look: Arc::new(look),
+            names: FileNames::default(),
         }
     }
 
@@ -204,6 +207,7 @@ impl FileLooks {
 
     #[cfg(test)]
     pub(super) async fn settle(&self) {
+        self.names.settle().await;
         while !self.lock().drives.is_empty() {
             tokio::time::sleep(Duration::from_millis(5)).await;
         }

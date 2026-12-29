@@ -652,8 +652,9 @@ impl Workbench {
         state: &Reading,
         cx: &mut Context<Self>,
     ) -> (Option<gpui::AnyElement>, Option<gpui::AnyElement>) {
-        let Some((source, supports_code_review, scope_count)) = self.reading_source(target, ticket)
-        else {
+        // It works through the Host, which a view of another worktree has not.
+        let source = self.reading_source(target, ticket).filter(|_| !self.read_only_view);
+        let Some((source, supports_code_review, scope_count)) = source else {
             return (None, None);
         };
         let is_all_scope = matches!(source, AiSource::Committed { index: None, .. });

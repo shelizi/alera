@@ -11,6 +11,7 @@ extension _WorkspaceGitHistorySurfaceActions
       item,
       globalPosition,
       currentBranchName: _currentRef?.name,
+      readOnly: _reviewing,
     );
     if (!mounted || action == null) {
       return;
@@ -144,6 +145,34 @@ extension _WorkspaceGitHistorySurfaceActions
       final oldPath = _sourceControlScope.toWorkspaceRelativePath(
         fileEntry?.oldPath,
       );
+      if (WorkspaceGitReviewScope.maybeOf(context) case final review?) {
+        final now = DateTime.now();
+        review.openDiff(
+          WorkspaceTabRecord(
+            id: '$originTabId:$cacheKey',
+            workspaceId: workspace.id,
+            title: item.subject,
+            kind: .gitDiff,
+            createdAt: now,
+            updatedAt: now,
+            payload: <String, Object?>{
+              workspaceTabGitDiffSourcePayloadKey:
+                  WorkspaceGitDiffSource.commit.key,
+              workspaceTabGitDiffScopePayloadKey: WorkspaceGitDiffScope.all.key,
+              workspaceTabGitDiffRootPayloadKey:
+                  ?_sourceControlScope.relativeRoot,
+              workspaceTabGitDiffCommitOidPayloadKey: compare.summary.commitOid,
+              workspaceTabGitDiffParentOidPayloadKey:
+                  ?compare.summary.parentOid,
+              workspaceTabGitDiffCompareRefPayloadKey:
+                  compare.summary.compareRef,
+              workspaceTabGitDiffCommitSubjectPayloadKey: item.subject,
+              workspaceTabGitDiffCommitMessagePayloadKey: item.message,
+            },
+          ),
+        );
+        return;
+      }
       await ref
           .read(workbenchControllerProvider.notifier)
           .openGitCommitDiffTab(

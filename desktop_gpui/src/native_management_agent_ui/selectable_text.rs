@@ -19,22 +19,36 @@ thread_local! {
         Default::default();
 }
 
-type OpenLink = Rc<dyn Fn(&str, &mut App)>;
+#[cfg(all(feature = "workbench-graph-smoke", debug_assertions))]
+thread_local! {
+    /// Where each link was drawn last, by its words.
+    pub(super) static LINKS: std::cell::RefCell<HashMap<String, Bounds<Pixels>>> =
+        Default::default();
+}
+
+/// Gets which of the links it is, and where it was clicked.
+type OpenLink = Rc<dyn Fn(usize, Point<Pixels>, &mut Window, &mut App)>;
+
+/// Words that can be clicked.
+pub(super) struct TextLink {
+    pub words: std::ops::Range<usize>,
+    /// Where they lead, when the words do not say it all.
+    pub tooltip: Option<gpui::SharedString>,
+}
 
 pub(super) struct SelectableStyledText {
     id: ElementId,
     text: gpui::SharedString,
     styled: gpui::StyledText,
-    links: Rc<Vec<(std::ops::Range<usize>, String)>>,
+    links: Rc<Vec<TextLink>>,
     open: Option<OpenLink>,
 }
 
 impl SelectableStyledText {
-    /// Words that can be clicked, and what `open` gets for them.
     pub(super) fn with_links(
         mut self,
-        links: Vec<(std::ops::Range<usize>, String)>,
-        open: impl Fn(&str, &mut App) + 'static,
+        links: Vec<TextLink>,
+        open: impl Fn(usize, Point<Pixels>, &mut Window, &mut App) + 'static,
     ) -> Self {
         self.links = Rc::new(links);
         self.open = Some(Rc::new(open));
@@ -48,7 +62,7 @@ impl SelectableStyledText {
         let (layout, links) = (self.styled.layout().clone(), self.links.clone());
         let link_at = Rc::new(move |position: Point<Pixels>| {
             let at = layout.index_for_position(position).ok()?;
-            links.iter().position(|(words, _)| words.contains(&at))
+            links.iter().position(|link| link.words.contains(&at))
         });
         let over = link_at(window.mouse_position());
         if over.is_some() {
@@ -72,7 +86,7 @@ impl SelectableStyledText {
                 }
             }
         });
-        let (links, hitbox) = (self.links.clone(), hitbox.clone());
+        let hitbox = hitbox.clone();
         window.on_mouse_event(move |event: &MouseUpEvent, phase, window, cx| {
             if !phase.capture() {
                 return;
@@ -84,10 +98,53 @@ impl SelectableStyledText {
             let moved = event.position - from;
             let still = moved.x.abs() < px(4.) && moved.y.abs() < px(4.);
             if still && hitbox.is_hovered(window) && link_at(event.position) == Some(link) {
-                open(&links[link].1, cx);
+                open(link, event.position, window, cx);
             }
         });
     }
+}
+
+/// Shows where links lead. The words themselves stay a part of the text, so
+/// nothing covers them.
+fn link_tooltips(
+    text: &SelectableStyledText,
+    window: &mut Window,
+    cx: &mut App,
+) -> Vec<gpui::AnyElement> {
+    let layout = text.styled.layout();
+    let mut shown = Vec::new();
+    for (at, link) in text.links.iter().enumerate() {
+        let ends = (
+            layout.position_for_index(link.words.start),
+            layout.position_for_index(link.words.end),
+        );
+        let (Some(start), Some(end)) = ends else {
+            continue;
+        };
+        let parts = marked(start, end, layout.bounds(), layout.line_height());
+        #[cfg(all(feature = "workbench-graph-smoke", debug_assertions))]
+        LINKS.with_borrow_mut(|links| {
+            links.insert(text.text[link.words.clone()].to_owned(), parts[0])
+        });
+        let Some(tooltip) = &link.tooltip else {
+            continue;
+        };
+        for (part, bounds) in parts.into_iter().enumerate() {
+            let tooltip = tooltip.clone();
+            let id = gpui::SharedString::from(format!("{}-link-{at}-{part}", text.id));
+            let mut area = div()
+                .id(id)
+                .w(bounds.size.width)
+                .h(bounds.size.height)
+                .tooltip(move |window, cx| {
+                    gpui_kit::component::tooltip::Tooltip::new(tooltip.clone()).build(window, cx)
+                })
+                .into_any_element();
+            area.prepaint_as_root(bounds.origin, bounds.size.into(), window, cx);
+            shown.push(area);
+        }
+    }
+    shown
 }
 
 /// The link that the mouse went down on, and where.
@@ -149,7 +206,7 @@ impl IntoElement for SelectableStyledText {
 
 impl Element for SelectableStyledText {
     type RequestLayoutState = (TextSelectionHandle, Pressed);
-    type PrepaintState = Hitbox;
+    type PrepaintState = (Hitbox, Vec<gpui::AnyElement>);
 
     fn id(&self) -> Option<ElementId> {
         Some(self.id.clone())
@@ -190,7 +247,7 @@ impl Element for SelectableStyledText {
         (handle, _): &mut (TextSelectionHandle, Pressed),
         window: &mut Window,
         cx: &mut App,
-    ) -> Hitbox {
+    ) -> (Hitbox, Vec<gpui::AnyElement>) {
         self.styled
             .prepaint(id, inspector, bounds, &mut (), window, cx);
         let hitbox = window.insert_hitbox(bounds, HitboxBehavior::Normal);
@@ -198,7 +255,7 @@ impl Element for SelectableStyledText {
             .with_text_bounds(vec![bounds])
             .with_rendered_element(handle, window, cx);
         handle.register(registration, window, cx);
-        hitbox
+        (hitbox, link_tooltips(self, window, cx))
     }
 
     fn paint(
@@ -207,7 +264,7 @@ impl Element for SelectableStyledText {
         inspector: Option<&InspectorElementId>,
         bounds: Bounds<Pixels>,
         (handle, pressed): &mut (TextSelectionHandle, Pressed),
-        hitbox: &mut Hitbox,
+        (hitbox, tooltips): &mut (Hitbox, Vec<gpui::AnyElement>),
         window: &mut Window,
         cx: &mut App,
     ) {
@@ -245,5 +302,8 @@ impl Element for SelectableStyledText {
         }
         self.styled
             .paint(id, inspector, bounds, &mut (), &mut (), window, cx);
+        for tooltip in tooltips {
+            tooltip.paint(window, cx);
+        }
     }
 }

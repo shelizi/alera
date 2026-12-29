@@ -64,6 +64,7 @@ class WorkspaceGitHistoryScreen extends ConsumerStatefulWidget {
     required this.workspaceId,
     required this.workspaceName,
     this.embedded = false,
+    this.readOnly = false,
     this.initialScope = MobileGitBranchScope.head,
     this.initialBranch,
     this.initialTag,
@@ -78,6 +79,9 @@ class WorkspaceGitHistoryScreen extends ConsumerStatefulWidget {
   final String workspaceId;
   final String workspaceName;
   final bool embedded;
+
+  /// Offers nothing that changes the repository.
+  final bool readOnly;
   final MobileGitBranchScope initialScope;
   final MobileGitSelectedBranch? initialBranch;
   final MobileGitSelectedTag? initialTag;
@@ -1075,7 +1079,8 @@ class _WorkspaceGitHistoryScreenState
         ?.value;
     final supportsBranches = client?.supportsWorkspaceGitBranchHistory == true;
     final supportsPaging = client?.supportsWorkspaceGitHistoryPaging == true;
-    final canIntegrate = client?.supportsWorkspaceGitIntegrate == true;
+    final canIntegrate =
+        !widget.readOnly && client?.supportsWorkspaceGitIntegrate == true;
     final canCommitActions =
         canIntegrate && client?.supportsWorkspaceGitCommitActions == true;
     final canHistoryMutate =
@@ -1209,7 +1214,8 @@ class _WorkspaceGitHistoryScreenState
             if (history == null) {
               return const Center(child: CircularProgressIndicator());
             }
-            final canCheckout = fresh && history.checkoutSupported;
+            final canCheckout =
+                fresh && !widget.readOnly && history.checkoutSupported;
             final detached = history.detachedHead;
             final commits = _filter(history.commits);
             _historyRefs.update(history);

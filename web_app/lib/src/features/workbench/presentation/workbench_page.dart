@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:alera_management_ui/alera_management_ui.dart';
 import 'package:alera_mobile/remote_client.dart';
 import 'package:alera_web/src/app/context_menu.dart';
 import 'package:alera_web/src/app/localization/web_localizations.dart';
@@ -624,6 +625,16 @@ class _WorkbenchPageState extends ConsumerState<WorkbenchPage> {
               child: OpenChatPage(
                 runtimeId: _host.id,
                 workspacePath: workspace?.path,
+                openPlace: workspace == null
+                    ? null
+                    : ManagementOpenPlace(
+                        project: catalog.value?.projects
+                            .where((one) => one.id == workspace.projectId)
+                            .firstOrNull
+                            ?.name,
+                        worktree: workspace.name,
+                        branch: workspace.branch,
+                      ),
                 onOpenTerminal: _openWorkspace,
                 leading: _phone
                     ? PhoneProjectsButton(onPressed: _toggleSidebar)

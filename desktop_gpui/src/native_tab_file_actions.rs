@@ -62,7 +62,10 @@ impl Workbench {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let Some(path) = self.mixed_editor_file(id, cx) else {
+        let outside = matches!(action, MixedContextAction::OpenDefaultApplication | MixedContextAction::RevealFile)
+            .then(|| self.outside_editor_file(id, cx))
+            .flatten();
+        let Some(path) = outside.or_else(|| self.mixed_editor_file(id, cx)) else {
             self.model.set_info_status(tr(
                 self.settings_menu_locale,
                 "Tab changed; action cancelled",
@@ -70,7 +73,7 @@ impl Workbench {
             cx.notify();
             return;
         };
-        let root = self.model.root().to_path_buf();
+        let root = alera_gpui_desktop::dropped_files::document_root(self.model.root(), &path);
         let relative = path
             .strip_prefix(&root)
             .expect("validated workspace path")

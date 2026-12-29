@@ -1,7 +1,9 @@
+import 'management_file_link.dart';
 import 'management_agent_client.dart';
 import 'management_assignment.dart';
 import 'management_cache.dart';
 import 'management_lead_approval.dart';
+import 'management_review.dart';
 import 'management_room_agent.dart';
 import 'management_room_updates.dart';
 
@@ -235,11 +237,13 @@ class ManagementRoomMessage {
     this.question,
     this.attachments = const [],
     this.namedFiles = const [],
+    this.fileLinks = const [],
     this.changes,
     this.held = false,
     this.takenBack,
     this.wakes,
     this.terminal,
+    this.shows,
     this.citations = const {},
   });
 
@@ -319,8 +323,13 @@ class ManagementRoomMessage {
           json['namedFiles'],
           messageId: json['id'] as String?,
         ),
+        fileLinks: ManagementFileLink.listFrom(
+          json['fileLinks'],
+          messageId: json['id'] as String?,
+        ),
         changes: ManagementRoomChanges.fromJson(json['changes']),
         terminal: _terminal(json['opensTerminal']),
+        shows: ManagementReviewTarget.fromJson(json['showsWorktree']),
         held: json['heldUntil'] != null,
         citations: _citations(json['citations']),
         takenBack: _takenBack(json['recall']),
@@ -450,6 +459,9 @@ class ManagementRoomMessage {
 
   /// Files the words name and this app may show. The Host has looked for them.
   final List<ManagementAttachment> namedFiles;
+
+  /// Names in the words that lead to a file.
+  final List<ManagementFileLink> fileLinks;
   final ManagementRoomChanges? changes;
 
   /// Everything to show below the words, each file once.
@@ -464,6 +476,9 @@ class ManagementRoomMessage {
 
   /// A Terminal the user asked a Bot to open.
   final ManagementAssignment? terminal;
+
+  /// A worktree it offers to look at.
+  final ManagementReviewTarget? shows;
 }
 
 /// What the user sent and the Host has not confirmed yet. It is shown at once,

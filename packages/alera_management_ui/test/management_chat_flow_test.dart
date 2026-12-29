@@ -171,6 +171,8 @@ class Host {
         events.add({
           'kind': 'userPrompt',
           'text': text,
+          if (payload['projectId'] case final String project)
+            'project': {'id': project, 'name': project.toUpperCase()},
           if (payload['attachments'] case final List<Object?> files)
             'attachments': [
               for (final file in files) {'name': 'sent', ...file! as Map},

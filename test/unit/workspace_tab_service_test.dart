@@ -7,6 +7,7 @@ import 'package:alera/src/features/workbench/domain/workbench_layout.dart';
 import 'package:alera/src/features/workbench/domain/workspace.dart';
 import 'package:alera/src/shared/infra/git/git_diff_models.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:path/path.dart' as p;
 
 part 'workspace_tab_path_moves_test_cases.dart';
 part 'workspace_tab_git_preview_test_cases.dart';
@@ -310,6 +311,29 @@ void main() {
         expect(repository.tabs.single.id, tab.id);
       },
     );
+
+    test('a dropped outside file opens once and stays private', () async {
+      final repository = _FakeWorkbenchRepository();
+      final service = WorkspaceTabService(repository: repository);
+      Future<WorkspaceTabRecord> open(String name) =>
+          service.openOrCreateExternalFileTab(
+            workspaceId: 'workspace-1',
+            absolutePath: p.join(p.current, 'outside', name),
+          );
+
+      final text = await open('todo.txt');
+      final again = await open('todo.txt');
+      final pdf = await open('Manual.PDF');
+
+      expect(again.id, text.id);
+      expect(repository.tabs, hasLength(2));
+      expect(text.kind, WorkspaceTabKind.editor);
+      expect(text.title, 'todo.txt');
+      expect(text.filePath, isNull);
+      expect(text.externalFilePath, p.join(p.current, 'outside', 'todo.txt'));
+      expect(text.isPrivateFile, isTrue);
+      expect(pdf.kind, WorkspaceTabKind.pdf);
+    });
 
     test('openOrCreateEditorTab reuses an existing editor tab', () async {
       final repository = _FakeWorkbenchRepository();

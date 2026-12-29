@@ -509,6 +509,7 @@ impl MarkdownPreviews {
         self.tabs.iter().map(|(id, preview)| {
             let name = preview.read(cx).relative().file_name().unwrap_or_default().to_string_lossy().into_owned();
             WorkbenchTab {
+                outside_path: None,
                 identity: WorkbenchTabIdentity::MarkdownPreview(*id),
                 kind: WorkbenchTabKind::MarkdownPreview,
                 title: name,
@@ -587,7 +588,7 @@ impl Workbench {
         instance
     }
 
-    fn open_markdown_source(&mut self, path: &Path, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn open_markdown_source(&mut self, path: &Path, window: &mut Window, cx: &mut Context<Self>) {
         if self.open_main_working_editor_path(path, cx).is_ok() {
             if let Some(editor) = self.focused_editor() {
                 window.focus(&editor.read(cx).focus_handle(cx), cx);

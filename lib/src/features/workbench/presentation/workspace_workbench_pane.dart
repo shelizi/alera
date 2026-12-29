@@ -90,90 +90,101 @@ class const _WorkbenchPane({
           child: Column(
             crossAxisAlignment: .stretch,
             children: <Widget>[
-              _WorkspaceTabStrip(
-                workspace: workspace,
-                sourceControlScope: sourceControlScope,
+              _FileDropArea(
                 groupId: groupId,
-                tabs: groupTabs,
-                pinned: upperLeft
-                    ? WorkbenchCoverScope.pinnedOf(context)
-                    : null,
-                activeTabId: covered ? null : activeTab?.id,
-                canCloseSplit: layout.paneGroupIds.length > 1,
-                terminalRuntime: terminalRuntime,
-                agentStatuses: agentStatuses,
-                onSelectTab: (tabId) =>
-                    onSelectTab(groupId: groupId, tabId: tabId),
-                onCloseTab: onCloseTab,
-                onCloseTabs: onCloseTabs,
-                onRenameTab: onRenameTab,
-                onOpenExternalTerminal: onOpenExternalTerminal,
-                onCreateTab: () =>
-                    unawaited(onCreateTab(targetGroupId: groupId)),
-                onCreateUntitledTab: onCreateUntitledTab == null
-                    ? null
-                    : () => unawaited(
-                        onCreateUntitledTab!(targetGroupId: groupId),
-                      ),
-                onCreateAgentTab: (agentType) => unawaited(
-                  onCreateAgentTab(
-                    agentType: agentType,
-                    targetGroupId: groupId,
+                child: _WorkspaceTabStrip(
+                  workspace: workspace,
+                  sourceControlScope: sourceControlScope,
+                  groupId: groupId,
+                  tabs: groupTabs,
+                  pinned: upperLeft
+                      ? WorkbenchCoverScope.pinnedOf(context)
+                      : null,
+                  activeTabId: covered ? null : activeTab?.id,
+                  canCloseSplit: layout.paneGroupIds.length > 1,
+                  terminalRuntime: terminalRuntime,
+                  agentStatuses: agentStatuses,
+                  onSelectTab: (tabId) =>
+                      onSelectTab(groupId: groupId, tabId: tabId),
+                  onCloseTab: onCloseTab,
+                  onCloseTabs: onCloseTabs,
+                  onRenameTab: onRenameTab,
+                  onOpenExternalTerminal: onOpenExternalTerminal,
+                  onCreateTab: () =>
+                      unawaited(onCreateTab(targetGroupId: groupId)),
+                  onCreateUntitledTab: onCreateUntitledTab == null
+                      ? null
+                      : () => unawaited(
+                          onCreateUntitledTab!(targetGroupId: groupId),
+                        ),
+                  onCreateAgentTab: (agentType) => unawaited(
+                    onCreateAgentTab(
+                      agentType: agentType,
+                      targetGroupId: groupId,
+                    ),
                   ),
+                  onSplitGroup: (zone) =>
+                      unawaited(onSplitGroup(groupId: groupId, zone: zone)),
+                  onMergeGroup: () => unawaited(onMergeGroup(groupId: groupId)),
+                  onMoveTab: onMoveTab,
                 ),
-                onSplitGroup: (zone) =>
-                    unawaited(onSplitGroup(groupId: groupId, zone: zone)),
-                onMergeGroup: () => unawaited(onMergeGroup(groupId: groupId)),
-                onMoveTab: onMoveTab,
               ),
               const Divider(height: 1, color: AleraTokens.borderSubtle),
               Expanded(
-                child: WorkbenchCoveredContent(
-                  child: activeTab == null
-                      ? Center(
-                          child: Text(
-                            group?.tabIds.any(detachedTabWindows.isDetached) ??
-                                    false
-                                ? 'Tab is open in a separate window'
-                                : 'No tab selected',
-                          ),
-                        )
-                      : _WorkspaceTabContent(
-                          workspace: workspace,
-                          sourceControlScope: sourceControlScope,
-                          tab: activeTab,
-                          autofocus: layout.activeGroupId == groupId,
-                          terminalRuntime: terminalRuntime,
-                          mobileDriverPresence: mobileDriverPresence,
-                          onOpenEditorTab: (relativePath) {
-                            if (tryOpenBeside(relativePath, .editor)) return;
-                            unawaited(
-                              onOpenEditorTab(
-                                relativePath: relativePath,
-                                targetGroupId: groupId,
-                              ),
-                            );
-                          },
-                          onOpenMarkdownViewerTab: (relativePath, fragment) {
-                            if (tryOpenBeside(
-                              relativePath,
-                              .markdown,
-                              fragment: fragment,
-                            ))
-                              return;
-                            unawaited(
-                              onOpenMarkdownViewerTab(
-                                relativePath: relativePath,
-                                targetGroupId: groupId,
+                // A terminal takes the paths of dropped files itself.
+                child: _FileDropArea(
+                  groupId: groupId,
+                  enabled:
+                      !covered && activeTab?.kind != WorkspaceTabKind.terminal,
+                  child: WorkbenchCoveredContent(
+                    child: activeTab == null
+                        ? Center(
+                            child: Text(
+                              group?.tabIds.any(
+                                        detachedTabWindows.isDetached,
+                                      ) ??
+                                      false
+                                  ? 'Tab is open in a separate window'
+                                  : 'No tab selected',
+                            ),
+                          )
+                        : _WorkspaceTabContent(
+                            workspace: workspace,
+                            sourceControlScope: sourceControlScope,
+                            tab: activeTab,
+                            autofocus: layout.activeGroupId == groupId,
+                            terminalRuntime: terminalRuntime,
+                            mobileDriverPresence: mobileDriverPresence,
+                            onOpenEditorTab: (relativePath) {
+                              if (tryOpenBeside(relativePath, .editor)) return;
+                              unawaited(
+                                onOpenEditorTab(
+                                  relativePath: relativePath,
+                                  targetGroupId: groupId,
+                                ),
+                              );
+                            },
+                            onOpenMarkdownViewerTab: (relativePath, fragment) {
+                              if (tryOpenBeside(
+                                relativePath,
+                                .markdown,
                                 fragment: fragment,
-                              ),
-                            );
-                          },
-                          onOpenMermanPreview: (relativePath) {
-                            if (tryOpenBeside(relativePath, .merman)) return;
-                            unawaited(onOpenMermanPreview(relativePath));
-                          },
-                        ),
+                              ))
+                                return;
+                              unawaited(
+                                onOpenMarkdownViewerTab(
+                                  relativePath: relativePath,
+                                  targetGroupId: groupId,
+                                  fragment: fragment,
+                                ),
+                              );
+                            },
+                            onOpenMermanPreview: (relativePath) {
+                              if (tryOpenBeside(relativePath, .merman)) return;
+                              unawaited(onOpenMermanPreview(relativePath));
+                            },
+                          ),
+                  ),
                 ),
               ),
             ],

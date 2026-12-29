@@ -152,6 +152,7 @@ class _WorkspaceTabsScreenState extends ConsumerState<WorkspaceTabsScreen>
     hostId: widget.hostId,
     bar: bar,
     showWorker: _showWorker,
+    openWorkspace: () => widget.workspace,
     onOpenChanged: (open) {
       if (mounted) setState(() => _chatOpen = open);
     },
@@ -159,12 +160,14 @@ class _WorkspaceTabsScreenState extends ConsumerState<WorkspaceTabsScreen>
 
   void _showWorker(MobileWorkerPlace place) {
     if (!mounted || _closingTabs) return;
+    final tab = place.tab;
     if (place.workspace.id == widget.workspace.id) {
+      if (tab == null) return;
       final tabs = ref
           .read(tabsControllerProvider(widget.hostId, widget.workspace.id))
           .value;
-      if (tabs == null || _selectedTab(tabs)?.id != place.tab.id) {
-        _select(place.tab);
+      if (tabs == null || _selectedTab(tabs)?.id != tab.id) {
+        _select(tab);
       }
       return;
     }

@@ -26,6 +26,9 @@ class const CommittedChangesPane({
   required final String workspaceId,
   required final WorkbenchDocument document,
   required final ValueChanged<WorkbenchDocument> onOpen,
+
+  /// Only to look at, for a worktree that is not the open one.
+  final bool readOnly = false,
 }) extends ConsumerStatefulWidget {
   @override
   ConsumerState<CommittedChangesPane> createState() =>
@@ -151,7 +154,7 @@ class _CommittedChangesPaneState extends ConsumerState<CommittedChangesPane> {
               }),
               style: text.bodySmall,
             ),
-          if (comparedBase != null)
+          if (comparedBase != null && !widget.readOnly)
             OutlinedButton.icon(
               style: OutlinedButton.styleFrom(
                 minimumSize: const Size(0, AleraTokens.space32),
@@ -198,6 +201,7 @@ class _CommittedChangesPaneState extends ConsumerState<CommittedChangesPane> {
         baseCommit: document.baseCommit,
       ),
       onOpen: widget.onOpen,
+      readOnly: widget.readOnly,
     );
     return FilesBesideChanges(files: tree, changes: changes);
   }

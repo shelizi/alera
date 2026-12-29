@@ -407,6 +407,11 @@ pub(super) fn tool_name(payload: &Value) -> Option<String> {
         })
 }
 
+/// The tool an event is about, and what it was given.
+pub fn hook_tool(payload: &Value) -> Option<(String, &Value)> {
+    Some((tool_name(payload)?, tool_input(payload)?))
+}
+
 pub(super) fn tool_input(payload: &Value) -> Option<&Value> {
     const INPUT_KEYS: &[&str] = &[
         "tool_input",

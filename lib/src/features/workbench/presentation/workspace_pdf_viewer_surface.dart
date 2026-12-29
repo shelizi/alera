@@ -10,6 +10,7 @@ import 'package:alera/src/features/workbench/application/workspace_file_service.
 import 'package:alera/src/features/workbench/application/mcp_preview_snapshot.dart';
 import 'package:alera/src/features/workbench/application/mcp_pdf_text_cache.dart';
 import 'package:alera/src/features/workbench/domain/workspace.dart';
+import 'package:alera/src/features/workbench/domain/workspace_tab_file_source.dart';
 import 'package:alera/src/features/workbench/domain/workspace_tab_record.dart';
 import 'package:alera/src/features/workbench/presentation/workspace_editor_surface.dart';
 import 'package:alera/src/rust/api/workspace_files.dart' as native;
@@ -80,7 +81,8 @@ class _WorkspacePdfViewerSurfaceState
         oldWidget.tab.id != widget.tab.id ||
         oldWidget.tab.workspaceId != widget.tab.workspaceId ||
         oldWidget.tab.kind != widget.tab.kind ||
-        oldWidget.tab.filePath != widget.tab.filePath) {
+        oldWidget.tab.filePath != widget.tab.filePath ||
+        oldWidget.tab.externalFilePath != widget.tab.externalFilePath) {
       _mcpPreviewRegistry.unregister(oldWidget.workspace, oldWidget.tab, this);
       _mcpPreviewRegistry.register(
         widget.workspace,
@@ -113,15 +115,17 @@ class _WorkspacePdfViewerSurfaceState
 
   @override
   Widget build(BuildContext context) {
-    final filePath = widget.tab.filePath;
-    if (filePath == null) {
+    final source = workspaceTabFileSource(widget.workspace, widget.tab);
+    if (source == null) {
       return const _PdfViewerMessage(message: 'This tab has no PDF.');
     }
 
-    final displayPath = workspaceEditorDisplayPath(
-      workspace: widget.workspace,
-      filePath: filePath,
-    );
+    final displayPath =
+        widget.tab.externalFilePath ??
+        workspaceEditorDisplayPath(
+          workspace: widget.workspace,
+          filePath: source.relativePath,
+        );
     Widget content;
     if (_loading) {
       content = const Center(child: CircularProgressIndicator());
@@ -211,12 +215,11 @@ class _WorkspacePdfViewerSurfaceState
     _mcpDocument = null;
     _mcpText.reset();
     _outlineGeneration += 1;
-    final requestedWorkspacePath = widget.workspace.path;
-    final filePath = widget.tab.filePath;
+    final source = workspaceTabFileSource(widget.workspace, widget.tab);
     _textSearcher?.dispose();
     _textSearcher = null;
     _searchController.clear();
-    if (filePath == null) {
+    if (source == null) {
       setState(() {
         _resolvedFile = null;
         _loadError = null;
@@ -225,7 +228,10 @@ class _WorkspacePdfViewerSurfaceState
       });
       return;
     }
-    final requestedFilePath = filePath;
+    final (
+      rootPath: requestedWorkspacePath,
+      relativePath: requestedFilePath,
+    ) = source;
     setState(() {
       _resolvedFile = null;
       _loadError = null;
@@ -276,8 +282,8 @@ class _WorkspacePdfViewerSurfaceState
   bool _isCurrentLoad(int generation, String workspacePath, String filePath) {
     return mounted &&
         _loadGeneration == generation &&
-        widget.workspace.path == workspacePath &&
-        widget.tab.filePath == filePath;
+        workspaceTabFileSource(widget.workspace, widget.tab) ==
+            (rootPath: workspacePath, relativePath: filePath);
   }
 
   bool _mcpDocumentIsCurrent(PdfDocument document) =>

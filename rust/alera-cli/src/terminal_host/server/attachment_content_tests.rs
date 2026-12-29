@@ -10,7 +10,7 @@ use serde_json::{json, Value};
 const DESKTOP: u64 = 1;
 const PHONE: u64 = 3;
 
-async fn read(fixture: &Fixture, client: u64, payload: Value) -> Result<Value, String> {
+pub(super) async fn read(fixture: &Fixture, client: u64, payload: Value) -> Result<Value, String> {
     let prefix = if client == PHONE {
         "mobile.management"
     } else {

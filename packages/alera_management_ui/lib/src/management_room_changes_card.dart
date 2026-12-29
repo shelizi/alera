@@ -96,3 +96,17 @@ class _ManagementRoomChangesCardState extends State<ManagementRoomChangesCard> {
     );
   }
 }
+
+/// The difference of [file] as its card draws it.
+ManagementToolDetail managementChangeDetail(
+  ManagementFileChange file,
+  String patch,
+  bool truncated,
+) {
+  // The lines before the first part name the file, which its card does too.
+  final start = RegExp('^@@', multiLine: true).firstMatch(patch)?.start;
+  return ManagementToolDetail(
+    truncated: truncated,
+    diffs: [(file: file, patch: patch.substring(start ?? 0))],
+  );
+}

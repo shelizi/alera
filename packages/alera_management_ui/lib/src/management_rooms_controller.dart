@@ -8,6 +8,7 @@ import 'package:uuid/uuid.dart';
 import 'management_host_reason.dart';
 import 'management_available_agents.dart';
 import 'management_room_agents_controller.dart';
+import 'management_room_changes_card.dart';
 import 'management_suggestions.dart';
 
 /// What a lead starts with, in the language of the user.
@@ -1430,12 +1431,7 @@ class ManagementRoomsController extends ChangeNotifier {
     ManagementFileChange file,
   ) async {
     final diff = await client.roomChangeDiff(message, file.path);
-    // The lines before the first part name the file, which its card does too.
-    final start = RegExp('^@@', multiLine: true).firstMatch(diff.patch)?.start;
-    return ManagementToolDetail(
-      truncated: diff.truncated,
-      diffs: [(file: file, patch: diff.patch.substring(start ?? 0))],
-    );
+    return managementChangeDetail(file, diff.patch, diff.truncated);
   }
 
   /// Ends what the Agent of a Bot is doing for the group chat.

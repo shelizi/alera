@@ -105,6 +105,8 @@ Bots and their schedules are kept by the Host and shared with Classic and paired
 
 **Group Chat** and **Global Agents** in the icon bar at the far left open the same group chat and agent list as in Classic, including the lead settings, workers, questions with choices, and the read state shared through the Host.
 
+File names in the messages of the group chat are links when the Host found the file. One file where the Agent works opens directly, at the line when the name has one; several files, or one that was only found in another project or worktree, are offered in a list. Files of the open worktree open in its editor, all others in a read-only tab beside the chat that names their project and worktree. The open worktree never changes.
+
 ## Sidebar agent icons
 
 Each running session shows as one icon below its worktree, with no limit: icons wrap onto further lines as the sidebar narrows. A badge marks working, waiting, blocked, interrupted and unread completed agents. Click an icon to open that session, hover it for the title and state, and use the chevron to open the detailed rows. **Projects → View Options → Show Agents As List** keeps one row per agent instead; that choice is saved with the GPUI sidebar layout.

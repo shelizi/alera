@@ -8,16 +8,23 @@ import 'package:flutter/services.dart';
 import 'management_chat_platform.dart';
 import 'management_code_highlight.dart';
 import 'management_file_access.dart';
+import 'management_file_lines.dart';
 import 'management_localizations.dart';
 import 'management_markdown.dart';
+import 'management_place_line.dart';
 
 /// Shows a file of a message in a tab where the app has some, and over the
-/// window elsewhere. What Alera cannot show goes to its own program.
+/// window elsewhere. What Alera cannot show goes to its own program. [place]
+/// says which worktree it belongs to. The one that is open stays so for a link
+/// in the words of a message.
 Future<void> openManagementFile(
   BuildContext context,
   ManagementFileAccess access,
-  ManagementAttachment item,
-) async {
+  ManagementAttachment item, {
+  int? line,
+  String? place,
+  bool fromLink = false,
+}) async {
   final platform = access.platform();
   final path = access.local ? item.path : null;
   _Shown shown;
@@ -55,14 +62,24 @@ Future<void> openManagementFile(
     shown = const _Loading();
   }
   if (path != null && shown is! _Note) {
-    if (await platform.openWorkspaceFile?.call(path) ?? false) return;
+    if (await platform.openWorkspaceFile?.call(
+          path,
+          line: line,
+          stay: fromLink,
+        ) ??
+        false) {
+      if (context.mounted) ManagementFileScope.shown(context);
+      return;
+    }
   }
   if (!context.mounted) return;
   if (platform.showFile case final show? when shown is! _Note) {
+    ManagementFileScope.shown(context);
     show(
       ManagementOpenFile(
         id: path ?? '${item.messageId}/${item.ref}/${item.name}',
         name: item.name,
+        place: place,
         view: ManagementFilePreview._(
           key: UniqueKey(),
           access: access,
@@ -70,6 +87,8 @@ Future<void> openManagementFile(
           item: item,
           path: path,
           shown: shown,
+          line: line,
+          place: place,
         ),
       ),
     );
@@ -90,6 +109,8 @@ Future<void> openManagementFile(
           item: item,
           path: path,
           shown: shown,
+          line: line,
+          place: place,
           inDialog: true,
         ),
       ),
@@ -157,6 +178,8 @@ class ManagementFilePreview extends StatefulWidget {
     required this.item,
     required this.path,
     required this.shown,
+    this.line,
+    this.place,
     this.inDialog = false,
   });
   final bool inDialog;
@@ -168,6 +191,10 @@ class ManagementFilePreview extends StatefulWidget {
   final String? path;
   final _Shown shown;
 
+  /// Where to begin.
+  final int? line;
+  final String? place;
+
   @override
   State<ManagementFilePreview> createState() => _ManagementFilePreviewState();
 }
@@ -178,7 +205,7 @@ class _ManagementFilePreviewState extends State<ManagementFilePreview> {
   late var _shown = widget.shown;
   final _place = TransformationController();
   Uint8List? _bytes;
-  bool _source = false;
+  late bool _source = widget.line != null;
 
   @override
   void initState() {
@@ -303,14 +330,29 @@ class _ManagementFilePreviewState extends State<ManagementFilePreview> {
               child: Row(
                 children: [
                   Expanded(
-                    child: Tooltip(
-                      message: path ?? widget.item.name,
-                      child: Text(
-                        widget.item.name,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: theme.textTheme.titleSmall,
-                      ),
+                    child: Row(
+                      children: [
+                        Flexible(
+                          child: Tooltip(
+                            message: path ?? widget.item.name,
+                            child: Text(
+                              widget.item.name,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: theme.textTheme.titleSmall,
+                            ),
+                          ),
+                        ),
+                        if (widget.place case final place?) ...[
+                          const SizedBox(width: 12),
+                          Flexible(
+                            child: ManagementPlaceLine(
+                              icon: Icons.folder_outlined,
+                              text: place,
+                            ),
+                          ),
+                        ],
+                      ],
                     ),
                   ),
                   ...buttons,
@@ -410,6 +452,9 @@ class _ManagementFilePreviewState extends State<ManagementFilePreview> {
         padding: const EdgeInsets.all(16),
         child: ManagementMarkdown(source: shown.text),
       );
+    }
+    if (widget.line case final line?) {
+      return ManagementFileLines(text: shown.text, line: line);
     }
     final brightness = Theme.of(context).brightness;
     final base = managementCodeBase(brightness)

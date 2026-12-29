@@ -40,6 +40,9 @@ impl Workbench {
         let mut ids = std::collections::HashSet::new();
         for owner in self.all_editor_owners() {
             for (instance, label) in owner.read(cx).tab_instances() {
+                if self.is_private_editor(instance, cx) {
+                    continue;
+                }
                 if !ids.insert(instance) || items.len() >= MAX_NATIVE_EDITOR_TABS {
                     return Err("ui_not_ready");
                 }
@@ -100,6 +103,7 @@ impl Workbench {
     fn mcp_native_editor_target(
         &self,
         command: &NativeMcpUiCommand,
+        cx: &App,
     ) -> Result<(NativeContentKind, u64), &'static str> {
         let id = command.arguments["tabId"].as_str().ok_or("tab_missing")?;
         let (window, kind, instance) = parse_native_content_id(id).ok_or("tab_missing")?;
@@ -109,7 +113,18 @@ impl Workbench {
         {
             return Err("workspace_missing");
         }
+        if kind == NativeContentKind::Editor && self.is_private_editor(instance, cx) {
+            return Err("tab_missing");
+        }
         Ok((kind, instance))
+    }
+
+    /// The user dropped a file from outside the project into the window. That
+    /// does not let agents read it.
+    pub(super) fn is_private_editor(&self, instance: u64, cx: &App) -> bool {
+        self.outside_editor_file(
+            &WorkbenchTabIdentity::Editor { editor_epoch: self.editor_epoch, instance }, cx,
+        ).is_some()
     }
 
     /// Select the exact existing comparison. No Git calculation or write is
@@ -246,7 +261,7 @@ impl Workbench {
         }
         if action == "select_tab" {
             let result = self
-                .mcp_native_editor_target(command)
+                .mcp_native_editor_target(command, cx)
                 .and_then(|(kind, instance)| {
                     if kind == NativeContentKind::GitOriginal {
                         return self.focus_native_mcp_original(instance, cx);
@@ -283,7 +298,7 @@ impl Workbench {
             self.mcp_native_editor_catalog(cx)
                 .map(|value| (None, value))
         } else {
-            self.mcp_native_editor_target(command)
+            self.mcp_native_editor_target(command, cx)
                 .and_then(|(kind, instance)| {
                     let editor_owner;
                     let diff_snapshot;

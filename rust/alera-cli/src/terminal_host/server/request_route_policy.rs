@@ -414,6 +414,7 @@ pub(super) fn request_route_policy(request_type: &str) -> RequestRoutePolicy {
         | "mobile.management.roomAgents"
         | "mobile.management.roomCommands"
         | "mobile.management.roomChangeDiff"
+        | "mobile.management.roomReview"
         | "mobile.management.searchRoomMessages"
         | "mobile.management.markRoomRead"
         | "mobile.management.setRoomLiveReplies"

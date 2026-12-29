@@ -2,9 +2,10 @@
 //! resource resolution, HTML rendering or tool execution. Only a link to a
 //! message of the group chat can be opened.
 use crate::management_citations::Citation;
+use crate::message_file_links::FileLink;
 use crate::syntax_highlighting::{SyntaxBackend, SyntaxRequest, SyntaxSpan, SyntectBackend};
 use markdown::mdast::Node;
-use std::ops::Range;
+use std::{ops::Range, sync::Arc};
 
 pub const CODE_THEME: &str = "GitHub Dark";
 const MAX_CODE_BYTES: usize = 8192;
@@ -29,6 +30,8 @@ pub struct Inline {
     pub messages: Vec<(Range<usize>, String)>,
     /// What is known about those messages.
     pub cited: Vec<Citation>,
+    /// The words that name a file.
+    pub files: Vec<(Range<usize>, Arc<FileLink>)>,
 }
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Block {
@@ -331,9 +334,7 @@ pub fn parse_unhighlighted(source: &str) -> Vec<Block> {
     vec![Block::Text {
         inline: Inline {
             text: source.to_owned(),
-            spans: vec![],
-            messages: vec![],
-            cited: vec![],
+            ..Default::default()
         },
         heading: 0,
     }]

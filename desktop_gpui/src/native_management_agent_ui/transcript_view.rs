@@ -2,6 +2,7 @@
 use super::{
     markdown_view::markdown_blocks,
     selectable_text::selectable,
+    chat_project::project_tag,
     prompt_queue::Prompt,
     transcript_line::{opened, TranscriptLine},
     transcript_rows::{turn_label, RowKind, TranscriptRow, TurnState},
@@ -251,7 +252,8 @@ impl NativeManagementPanel {
                     _ => message.text.clone(),
                 };
                 bubble.child(selectable(format!("{key}-text"), shown, []))
-            });
+            })
+            .children(message.project.as_ref().map(|(_, name)| project_tag(name)));
         if folded.is_some() {
             let (chat, target) = (id.to_owned(), message.key.clone());
             let label = if full {
@@ -386,7 +388,8 @@ impl NativeManagementPanel {
                     .flex_col()
                     .gap_2()
                     .children(files)
-                    .when(!text.is_empty(), |bubble| bubble.child(shown)),
+                    .when(!text.is_empty(), |bubble| bubble.child(shown))
+                    .children(prompt.project.as_ref().map(|about| about.tag())),
             )
             .child(
                 div()

@@ -5,6 +5,7 @@ import 'management_assignment_card.dart';
 import 'management_attachments.dart';
 import 'management_close_question.dart';
 import 'management_colors.dart';
+import 'management_file_links.dart';
 import 'management_localizations.dart';
 import 'management_main_button.dart';
 import 'management_markdown.dart';
@@ -74,6 +75,7 @@ class ManagementRoomEntry extends StatelessWidget {
     this.marked = false,
     this.localFiles = false,
     this.changes,
+    this.review,
     this.touch = false,
     this.tools = const [],
     this.folded = false,
@@ -111,6 +113,9 @@ class ManagementRoomEntry extends StatelessWidget {
 
   /// The files its work changed.
   final Widget? changes;
+
+  /// Leads to the worktree it is about.
+  final Widget? review;
 
   /// Whether it was just looked for.
   final bool marked;
@@ -508,6 +513,7 @@ class ManagementRoomEntry extends StatelessWidget {
               padding: const EdgeInsets.only(left: 20, top: 6),
               child: changes,
             ),
+          ?review,
           if (lastReport && ManagementWorkEvidence.of(worker))
             ManagementWorkEvidence(worker!, words: accepted),
           // What a Bot tells a worker is on its way like a message of the user.
@@ -707,21 +713,18 @@ class ManagementRoomEntry extends StatelessWidget {
     padding: const EdgeInsets.only(top: 2),
     child: ManagementSelection(
       mouseOnly: touch,
-      child: Text.rich(
-        TextSpan(
-          children: [
-            for (final sent in message.sent)
-              TextSpan(
-                text: '@${sent.target.name} ',
-                style: const TextStyle(color: ManagementColors.link),
-              ),
+      child: ManagementLinkedWords(
+        before: [
+          for (final sent in message.sent)
             TextSpan(
-              text: managementAsksToClose(_quote?.$2 ?? '')
-                  ? managementText(context, message.text)
-                  : message.text,
+              text: '@${sent.target.name} ',
+              style: const TextStyle(color: ManagementColors.link),
             ),
-          ],
-        ),
+        ],
+        text: managementAsksToClose(_quote?.$2 ?? '')
+            ? managementText(context, message.text)
+            : message.text,
+        links: message.fileLinks,
         style: managementBody(context),
       ),
     ),
@@ -741,6 +744,7 @@ class ManagementRoomEntry extends StatelessWidget {
         null => managementHostWords(context, message.text),
       },
       citations: message.citations,
+      files: message.fileLinks,
       mouseOnly: touch,
     ),
   );

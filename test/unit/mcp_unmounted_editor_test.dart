@@ -185,6 +185,16 @@ void main() {
         await read(tab({workspaceTabExternalFilePathPayloadKey: outside.path})),
         (text: 'external', dirty: false),
       );
+      // The user dropped this one into the window. Agents may not read it.
+      expect(
+        await read(
+          tab({
+            workspaceTabExternalFilePathPayloadKey: outside.path,
+            workspaceTabPrivateFilePayloadKey: true,
+          }),
+        ),
+        isNull,
+      );
       document().attachFile(
         workspacePath: project.path,
         relativePath: 'other.txt',

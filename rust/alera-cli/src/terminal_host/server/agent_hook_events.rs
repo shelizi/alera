@@ -113,6 +113,7 @@ impl ServerActor {
             return;
         }
         self.note_claude_conversation(&event);
+        self.follow_work_place(&event).await;
         let now = chrono::Utc::now();
         // A resumed Agent says nothing more until someone gives it work, so
         // this is what makes it reachable. One that is known already may be

@@ -1219,6 +1219,7 @@ mod tests {
         let entries = [c.clone(), d.clone(), a.clone(), b.clone()]
             .into_iter()
             .map(|identity| WorkbenchTab {
+                outside_path: None,
                 title: format!("{identity:?}"),
                 identity,
                 kind: WorkbenchTabKind::Editor,

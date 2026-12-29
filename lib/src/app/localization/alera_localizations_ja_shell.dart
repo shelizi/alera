@@ -83,6 +83,14 @@ const Map<String, String> _japaneseShell = <String, String>{
   'Group Chat': 'グループチャット',
   'Drop to insert the path': 'ドロップしてパスを挿入',
   'Drop to attach': 'ドロップして添付',
+  'Outside the project': 'プロジェクト外',
+  'Drop to open the files': 'ドロップしてファイルを開く',
+  'Folders cannot be opened as tabs. Drop them on the Explorer to copy them into the project.':
+      'フォルダはタブで開けません。エクスプローラーにドロップするとプロジェクトにコピーできます。',
+  '{name} was not found.': '「{name}」が見つかりません。',
+  '{name} could not be opened.': '「{name}」を開けませんでした。',
+  'At most {count} files open at once. The rest were not opened.':
+      '一度に開けるファイルは {count} 件までです。残りは開いていません。',
   'New Chat': '新しいチャット',
   'Rename Chat': 'チャットの名前を変更',
   'Remove Chat': 'チャットを削除',

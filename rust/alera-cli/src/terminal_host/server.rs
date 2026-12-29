@@ -215,6 +215,9 @@ mod room_notices;
 mod room_notices_tests;
 mod named_file_looks;
 mod room_mentioned_files;
+mod room_file_links;
+mod work_places;
+mod worktree_file_names;
 mod room_updates;
 mod room_page;
 mod room_outline;
@@ -245,6 +248,9 @@ mod room_agents;
 mod room_agents_tests;
 #[cfg(test)]
 mod resumed_bot_work_tests;
+mod room_review;
+#[cfg(test)]
+mod room_review_tests;
 mod room_terminals;
 #[cfg(test)]
 mod room_terminals_tests;

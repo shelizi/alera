@@ -229,6 +229,9 @@ pub(crate) enum ExtraRequest {
         workspace_id: String,
         tab_id: String,
     },
+    ShowChanges {
+        workspace_id: String,
+    },
     AskUser {
         questions: Vec<alera_core::runtime::RoomQuestion>,
     },
@@ -302,6 +305,8 @@ fn extra_catalog() -> Vec<Value> {
             &["assignmentId","text"],false),
         schema("alera.show_terminal","Open a Terminal for the user of the group chat, with exact values from alera.list_agents, alera.list_tabs or alera.list_terminals. Use it whenever the user asks to open or see a Terminal or an Agent. It opens on the device where the user asked, also on a phone, and a message with a button to open it appears in the group chat. alera.select_tab only moves a desktop window.",
             json!({"workspaceId":string(),"tabId":string()}),&["workspaceId","tabId"],false),
+        schema("alera.show_changes","Show the user of the group chat the changes or the Git Graph of a worktree, with an exact workspaceId from alera.list_workspaces or alera.list_agents. Use it whenever the user asks to see a diff, the changes of a branch or its Git Graph, instead of writing the diff into the chat. A message with a button for each appears in the group chat, and the user looks without leaving the worktree that is open.",
+            json!({"workspaceId":string()}),&["workspaceId"],false),
         schema("alera.ask_user","Ask the user of the group chat to choose, with buttons instead of text. Use it whenever the answer is one or several of a few options. multiple allows several. The app adds Other to every question, where the user types an own answer, so never offer such an option yourself. The user can also answer in words. End your turn afterwards: the answer arrives as the next message.",
             json!({"questions":{"type":"array","minItems":1,"maxItems":4,"items":{"type":"object","properties":{
                 "question":{"type":"string","minLength":1,"maxLength":1000},
@@ -359,6 +364,7 @@ impl ExtraRequest {
             "alera.unfollow_agent" => &["assignmentId"],
             "alera.message_worker" => &["assignmentId", "title", "text"],
             "alera.show_terminal" => &["workspaceId", "tabId"],
+            "alera.show_changes" => &["workspaceId"],
             "alera.ask_user" => &["questions"],
             "alera.list_assignments" => &[],
             "alera.get_assignment" => &["assignmentId"],
@@ -597,6 +603,9 @@ impl ExtraRequest {
             "alera.show_terminal" => Self::ShowTerminal {
                 workspace_id: required("workspaceId")?,
                 tab_id: required("tabId")?,
+            },
+            "alera.show_changes" => Self::ShowChanges {
+                workspace_id: required("workspaceId")?,
             },
             "alera.ask_user" => {
                 let questions = args.get("questions").cloned().ok_or("Missing questions")?;
@@ -1177,6 +1186,7 @@ mod tests {
                         | "alera.assign_bot"
                         | "alera.ask_user"
                         | "alera.show_terminal"
+                        | "alera.show_changes"
                         | "alera.cancel_sent_message"
                         | "alera.reorder_sent_messages"
                         | "alera.set_requirement_state"

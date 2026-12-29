@@ -512,6 +512,7 @@ mod tests {
             assert!(dock.open(&session.handle));
             let index = dock.active_tab.unwrap();
             observed.push(WorkbenchTab {
+                outside_path: None,
                 identity: WorkbenchTabIdentity::Host(dock.context_target_at(index).unwrap()),
                 kind: WorkbenchTabKind::Agent,
                 title: session.agent_type.clone().unwrap_or_default(),

@@ -23,6 +23,7 @@ class WorkspaceGitCompareScreen extends ConsumerStatefulWidget {
     required this.targetCommit,
     this.includeBranches = false,
     this.selectedTag,
+    this.embedded = false,
   });
 
   final String hostId;
@@ -31,6 +32,9 @@ class WorkspaceGitCompareScreen extends ConsumerStatefulWidget {
   final String targetCommit;
   final bool includeBranches;
   final MobileGitSelectedTag? selectedTag;
+
+  /// Without a bar of its own, inside of a page that has one.
+  final bool embedded;
 
   @override
   ConsumerState<WorkspaceGitCompareScreen> createState() =>
@@ -113,39 +117,42 @@ class _WorkspaceGitCompareScreenState
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(
-      title: const MobileText('Changed files'),
-      actions: <Widget>[
-        if (ref
-                .watch(hostConnectionControllerProvider(widget.hostId))
-                .asData
-                ?.value
-                .supportsCommittedAiReview ==
-            true)
-          MobileGitAiReviewMenu(
-            onSelected: (kind) => Navigator.of(context).push(
-              MaterialPageRoute<void>(
-                builder: (_) => WorkspaceGitAiReviewScreen(
-                  hostId: widget.hostId,
-                  selection: MobileCommittedAiReviewSelection(
-                    workspaceId: widget.workspaceId,
-                    baseCommit: widget.baseCommit?.toLowerCase(),
-                    targetCommit: widget.targetCommit.toLowerCase(),
-                    includeBranches: widget.includeBranches,
-                    selectedTag: widget.selectedTag,
-                    kind: kind,
+    primary: !widget.embedded,
+    appBar: widget.embedded
+        ? null
+        : AppBar(
+            title: const MobileText('Changed files'),
+            actions: <Widget>[
+              if (ref
+                      .watch(hostConnectionControllerProvider(widget.hostId))
+                      .asData
+                      ?.value
+                      .supportsCommittedAiReview ==
+                  true)
+                MobileGitAiReviewMenu(
+                  onSelected: (kind) => Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) => WorkspaceGitAiReviewScreen(
+                        hostId: widget.hostId,
+                        selection: MobileCommittedAiReviewSelection(
+                          workspaceId: widget.workspaceId,
+                          baseCommit: widget.baseCommit?.toLowerCase(),
+                          targetCommit: widget.targetCommit.toLowerCase(),
+                          includeBranches: widget.includeBranches,
+                          selectedTag: widget.selectedTag,
+                          kind: kind,
+                        ),
+                      ),
+                    ),
                   ),
                 ),
+              IconButton(
+                tooltip: mobileText(context, 'Refresh Git comparison'),
+                onPressed: _refresh,
+                icon: const Icon(Icons.refresh),
               ),
-            ),
+            ],
           ),
-        IconButton(
-          tooltip: mobileText(context, 'Refresh Git comparison'),
-          onPressed: _refresh,
-          icon: const Icon(Icons.refresh),
-        ),
-      ],
-    ),
     body: SafeArea(
       child: FutureBuilder<MobileWorkspaceGitComparison>(
         future: _changes,

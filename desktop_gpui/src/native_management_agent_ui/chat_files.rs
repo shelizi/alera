@@ -477,6 +477,7 @@ impl NativeManagementPanel {
                 name: file.name.clone(),
                 path: path.clone(),
                 picture: picture.clone(),
+                spot: None,
             };
             let tooltip = file.path.clone().unwrap_or_else(|| file.name.clone());
             let shown = path.filter(|path| file.image || is_picture_path(path));

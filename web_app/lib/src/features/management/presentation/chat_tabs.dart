@@ -99,13 +99,15 @@ class const _FileTab({
               child: Row(
                 spacing: AleraTokens.space6,
                 children: [
-                  FileIcon(path: file.name, size: AleraTokens.iconSm),
+                  file.icon == null
+                      ? FileIcon(path: file.name, size: AleraTokens.iconSm)
+                      : Icon(file.icon, size: AleraTokens.iconSm, color: color),
                   ConstrainedBox(
                     constraints: const BoxConstraints(
                       maxWidth: AleraTokens.tabTitleMaxWidthEditor,
                     ),
                     child: Tooltip(
-                      message: file.name,
+                      message: [file.name, ?file.place].join('\n'),
                       child: Text(
                         file.name,
                         maxLines: 1,

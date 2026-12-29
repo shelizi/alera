@@ -410,5 +410,6 @@ impl NativeManagementPanel {
                 form.child(div().text_xs().text_color(rgb(AGENT_WAITING)).child(error))
             })
             .children(self.bot_form_buttons(cx))
+            .children(self.file_menu(true))
     }
 }

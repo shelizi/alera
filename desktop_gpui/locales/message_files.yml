@@ -1,0 +1,11 @@
+_version: 2
+"There are more files with this name.":
+  en: "There are more files with this name."
+  zh-TW: "還有其他同名的檔案。"
+  zh-CN: "还有其他同名的文件。"
+  ja: "同じ名前のファイルがほかにもあります。"
+"Several files have this name. Click to choose one.":
+  en: "Several files have this name. Click to choose one."
+  zh-TW: "有好幾個同名的檔案，點一下就能選擇。"
+  zh-CN: "有多个同名的文件，点击即可选择。"
+  ja: "同じ名前のファイルが複数あります。クリックして選択できます。"

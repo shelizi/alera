@@ -47,7 +47,7 @@ void main() {
         return true;
       },
       openWorkspaceFile: tabs
-          ? (path) async {
+          ? (path, {line, stay = false}) async {
               if (!path.endsWith('mine.txt')) return false;
               opened.addAll(['workspace', path]);
               return true;

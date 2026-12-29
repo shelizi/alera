@@ -1,5 +1,5 @@
 //! Desktop-owned management conversation RPC, separate from Terminal MCP.
-use crate::management_agent::{
+use crate::management_agent::{AboutProject, 
     adapter_discovery_details, AdapterFileStamp, ManagerError,
 };
 use crate::management_native::{find_launch, Patience};
@@ -376,17 +376,18 @@ impl ServerActor {
                     true => required(payload, "text")?,
                     false => payload["text"].as_str().unwrap_or_default(),
                 };
+                let project = self.project_of_prompt(payload).await?;
                 if payload["meanwhile"] == true {
                     return self
                         .management_agent
-                        .tell_meanwhile(required(payload, "generation")?, text.to_owned(), attached)
+                        .tell_meanwhile(required(payload, "generation")?, text.to_owned(), attached, project)
                         .map_err(|error| HostError::state(error.to_string()));
                 }
-                self.management_agent.prompt_with(
+                self.management_agent.prompt_about(
                     required(payload, "generation")?,
                     text.to_owned(),
                     attached,
-                    None,
+                    project,
                 )
             }
             "managementAgent.cancel" => self.management_agent.cancel(
@@ -419,6 +420,22 @@ impl ServerActor {
             _ => return Err(HostError::format("Unknown management agent request.")),
         };
         result.map_err(manager_error)
+    }
+}
+
+impl ServerActor {
+    /// What the user chose with a `#`.
+    async fn project_of_prompt(&self, payload: &Value) -> HostResult<Option<AboutProject>> {
+        let Some(id) = optional(payload, "projectId")? else {
+            return Ok(None);
+        };
+        let project = self.runtime_store.find_project(&id).await;
+        let project = project.map_err(|_| HostError::state("Project unavailable."))?;
+        let project = project.ok_or_else(|| HostError::state("Project not found."))?;
+        Ok(Some(AboutProject {
+            id: project.id,
+            name: project.name,
+        }))
     }
 }
 

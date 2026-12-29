@@ -13,6 +13,7 @@ import 'package:alera/src/features/management_agent/presentation/management_bot_
 import 'package:alera/src/features/management_agent/presentation/management_chat_platform.dart';
 import 'package:alera/src/features/management_agent/presentation/management_composer_drop_target.dart';
 import 'package:alera/src/shared/infra/runtime/runtime_host_providers.dart';
+import 'package:alera/src/features/workbench/application/workbench_controller.dart';
 import 'package:alera_management_ui/alera_management_ui.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
@@ -84,6 +85,8 @@ class ManagementBotTabStrip extends ConsumerWidget {
                         _Tab(
                           key: ValueKey('management-file-tab-${file.id}'),
                           label: file.name,
+                          icon: file.icon,
+                          place: file.place,
                           selected:
                               !covered &&
                               state.showsFile &&
@@ -106,6 +109,8 @@ class _Tab extends StatelessWidget {
   const _Tab({
     super.key,
     required this.label,
+    this.icon,
+    this.place,
     required this.selected,
     required this.onTap,
     required this.onClose,
@@ -114,6 +119,8 @@ class _Tab extends StatelessWidget {
   static const double _maxLabelWidth = 180;
 
   final String label;
+  final IconData? icon;
+  final String? place;
   final bool selected;
   final VoidCallback onTap;
   final VoidCallback onClose;
@@ -147,14 +154,17 @@ class _Tab extends StatelessWidget {
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    AleraFileIcon(pathOrName: label, kind: .file, size: 14),
+                    if (icon case final icon?)
+                      Icon(icon, size: 14, color: color)
+                    else
+                      AleraFileIcon(pathOrName: label, kind: .file, size: 14),
                     const SizedBox(width: AleraTokens.space6),
                     ConstrainedBox(
                       constraints: const BoxConstraints(
                         maxWidth: _maxLabelWidth,
                       ),
                       child: Tooltip(
-                        message: label,
+                        message: [label, ?place].join('\n'),
                         child: Text(
                           label,
                           maxLines: 1,
@@ -207,6 +217,7 @@ class ManagementBotChatPage extends ConsumerWidget {
         client: client,
         memory: tabs.pageMemory,
         page: true,
+        openPlace: _openPlace(ref),
         onClose: tabs.showWorkspace,
         onChoose: (chat, title) => _choose(tabs, chat, title),
         composerBuilder: managementComposerDropTarget,
@@ -222,6 +233,22 @@ class ManagementBotChatPage extends ConsumerWidget {
       tabs: tabs,
     );
   }
+}
+
+/// Where this window is, or null while no worktree is open.
+Widget? _openPlace(WidgetRef ref) {
+  final (project, workspace) = ref.watch(
+    workbenchControllerProvider.select(
+      (state) => (state.activeProject, state.activeWorkspace),
+    ),
+  );
+  return workspace == null
+      ? null
+      : ManagementOpenPlace(
+          project: project?.name,
+          worktree: workspace.name,
+          branch: workspace.branch,
+        );
 }
 
 /// Opens what was chosen in the list. Null is the group chat.
@@ -293,6 +320,7 @@ class _BotChatState extends ConsumerState<_BotChat> {
       onClose: widget.tabs.showWorkspace,
       onlySessionId: widget.id,
       page: true,
+      openPlace: _openPlace(ref),
       onChoose: (chat, title) => _choose(widget.tabs, chat, title),
       composerBuilder: managementComposerDropTarget,
       platform: managementDesktopChatPlatform(

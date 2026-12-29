@@ -75,6 +75,24 @@ class _MobileManagementPageState extends ConsumerState<MobileManagementPage> {
     return true;
   }
 
+  Future<bool> _openWorktree(ManagementReview review) async {
+    final MobileWorkerPlace? place;
+    try {
+      final client = await ref.read(
+        hostConnectionControllerProvider(widget.host.id).future,
+      );
+      place = await findMobileWorktree(client, review);
+    } on Object {
+      return false;
+    }
+    if (place == null) return false;
+    if (!mounted) return true;
+    unawaited(
+      Navigator.of(context).push(mobileWorkerRoute(widget.host.id, place)),
+    );
+    return true;
+  }
+
   @override
   Widget build(BuildContext context) {
     final host = widget.host;
@@ -155,6 +173,8 @@ class _MobileManagementPageState extends ConsumerState<MobileManagementPage> {
                           context,
                           scope,
                           openWorker: _openWorker,
+                          hostId: host.id,
+                          openWorktree: _openWorktree,
                         ),
                         onClose: () => Navigator.of(context).maybePop(),
                       );

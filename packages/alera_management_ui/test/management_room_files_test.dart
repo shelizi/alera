@@ -194,6 +194,89 @@ void main() {
     await close(tester);
   });
 
+  testWidgets('names of files in a report open them, on a phone too', (
+    tester,
+  ) async {
+    final code = [
+      for (var i = 1; i <= 200; i++)
+        i == 120 ? 'void main() => runApp(const App());' : '// line $i',
+    ].join('\n');
+    Map<String, Object?> file(String shown, String project, String worktree) =>
+        {
+          'name': shown.split('/').last,
+          'image': false,
+          'path': '/work/$worktree/$shown',
+          'ref': 'ref-$shown',
+          'shown': shown,
+          'project': project,
+          'worktree': worktree,
+        };
+    for (final phone in [false, true]) {
+      final rooms = room();
+      rooms.host.answers['attachmentContent'] = (request) {
+        expect(request['ref'], 'ref-lib/main.dart');
+        final data = base64Encode(utf8.encode(code));
+        return {'size': code.length, 'data': data, 'next': null};
+      };
+      rooms.say(
+        '修好了 `main.dart:120`，測試在 main_test.dart，樣式照 site.css。沒有 gone.dart。',
+        more: {
+          'author': 'bot',
+          'authorId': bot,
+          'authorName': 'Lead',
+          'fileLinks': [
+            {
+              'text': 'main.dart:120',
+              'line': 120,
+              'near': true,
+              'more': false,
+              'files': [file('lib/main.dart', 'Alera', 'fix-login')],
+            },
+            {
+              'text': 'main_test.dart',
+              'line': null,
+              'near': true,
+              'more': false,
+              'files': [
+                file('test/main_test.dart', 'Alera', 'fix-login'),
+                file('mobile/test/main_test.dart', 'Alera', 'fix-login'),
+              ],
+            },
+            {
+              'text': 'site.css',
+              'line': null,
+              'near': false,
+              'more': false,
+              'files': [file('web/site.css', 'Homepage', 'main')],
+            },
+          ],
+        },
+      );
+      rooms.host.memory.selectedRoom = '';
+      await tester.pumpWidget(rooms.panel(expanded: !phone, phone: phone));
+      await settle(tester);
+      // shot: link-card
+      await tester.tapOnText(find.textRange.ofSubstring('main_test.dart'));
+      await tester.pump(const Duration(milliseconds: 500));
+      await tester.pump(const Duration(milliseconds: 500));
+      expect(find.text('mobile/test/main_test.dart'), findsOneWidget);
+      expect(find.text('Alera › fix-login'), findsNWidgets(2));
+      // shot: link-list
+      await tester.tapAt(const Offset(3, 3));
+      await tester.pump(const Duration(milliseconds: 500));
+      await tester.pump(const Duration(milliseconds: 500));
+      if (phone) {
+        await tester.tapOnText(find.textRange.ofSubstring('main.dart:120'));
+        await settle(tester);
+        await tester.pump(const Duration(milliseconds: 500));
+        expect(find.textContaining('runApp'), findsOneWidget);
+        expect(find.text('Alera › fix-login'), findsOneWidget);
+        // shot: link-phone
+      }
+      await close(tester);
+    }
+  });
+
   test('a file that was sent and is named is shown once', () {
     final message = ManagementRoomMessage.fromJson({
       'sequence': 1,

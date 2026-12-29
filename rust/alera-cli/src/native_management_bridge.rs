@@ -134,6 +134,11 @@ fn check_scope(method: &str, payload: &Value) -> Result<()> {
         ),
         "pinRoomMessage" => (&["messageId", "pinned"], false, false),
         "roomChangeDiff" => (&["messageId", "path"], false, false),
+        "roomReview" => (
+            &["workspaceId", "workspaceInstanceId", "assignmentId", "messageId"],
+            false,
+            false,
+        ),
         "roomCommands" => (&["botId"], false, false),
         "roomRelations" => (&["messageId"], false, false),
         "roomMessages" => (
@@ -204,7 +209,7 @@ fn check_scope(method: &str, payload: &Value) -> Result<()> {
             true,
         ),
         "prompt" => (
-            &["managementSessionId", "generation", "text", "attachments"],
+            &["managementSessionId", "generation", "text", "attachments", "projectId"],
             true,
             true,
         ),
@@ -304,7 +309,7 @@ fn route_request(method: &str) -> (String, u64) {
         "markAgentActivityUnread" => ("agentActivity.markUnread".to_owned(), default_ms),
         "clearAgentActivity" => ("agentActivity.clear".to_owned(), default_ms),
         "actionDecision" => (format!("managementAgent.{method}"), 180_000),
-        "startRoomWorker" | "reopenRoomWorker" | "roomAgentModels" => (format!("managementAgent.{method}"), 60_000),
+        "startRoomWorker" | "reopenRoomWorker" | "roomAgentModels" | "roomReview" => (format!("managementAgent.{method}"), 60_000),
         _ => (format!("managementAgent.{method}"), 15_000),
     }
 }
@@ -431,7 +436,7 @@ mod tests {
         use crate::terminal_host::mobile_management_fields;
         let methods = [
             "rooms", "roomMessages", "roomBoard", "roomAgents", "roomRelations", "roomCommands",
-            "roomChangeDiff", "roomAgentModels", "roomLeadOptions", "searchRoomMessages",
+            "roomChangeDiff", "roomReview", "roomAgentModels", "roomLeadOptions", "searchRoomMessages",
             "pinRoomMessage", "postRoomMessage", "answerRoomQuestion", "startRoomWorker",
             "cancelRoomMessage", "retryRoomMessage", "sendRoomMessageNow", "recallRoomMessage",
             "followRoomAgent", "unfollowRoomAgent", "askLeadToCheck",

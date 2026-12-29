@@ -29,14 +29,18 @@ import 'package:alera/src/features/projects/domain/project.dart';
 import 'package:alera/src/features/workbench/application/workbench_tab_acknowledgements.dart';
 import 'package:alera/src/features/workbench/application/detached_tab_window_service.dart';
 import 'package:alera/src/features/workbench/application/detached_tab_drag_preview.dart';
+import 'package:desktop_drop/desktop_drop.dart';
 import 'package:flutter/foundation.dart';
 import 'package:alera/src/features/keyboard/domain/key_chord.dart';
 import 'package:alera/src/features/workbench/domain/workbench_layout.dart';
+import 'package:alera/src/features/workbench/domain/workspace_tab_file_source.dart';
 import 'package:alera/src/features/workbench/domain/workspace_tab_record.dart';
 import 'package:alera/src/features/workbench/domain/workspace.dart';
 import 'package:alera/src/features/workbench/domain/workspace_source_control_scope.dart';
+import 'package:alera/src/features/workbench/application/external_editor_file_watchers.dart';
 import 'package:alera/src/features/workbench/application/workspace_file_preview_kind.dart';
 import 'package:alera/src/features/workbench/application/workspace_editor_file_watcher.dart';
+import 'package:alera/src/features/workbench/presentation/file_drop_hit_test.dart';
 import 'package:alera/src/features/workbench/presentation/mobile_driver_overlay.dart';
 import 'package:alera/src/features/workbench/presentation/terminal_path_drop.dart';
 import 'package:alera/src/features/workbench/presentation/terminal_runtime.dart';
@@ -62,6 +66,7 @@ import 'package:flutter/services.dart';
 
 part 'workspace_workbench_layout_view.dart';
 part 'workspace_workbench_pane.dart';
+part 'workspace_workbench_file_drop.dart';
 part 'workspace_workbench_tab_content.dart';
 part 'workspace_workbench_tab_strip.dart';
 part 'workspace_workbench_new_tab_button.dart';
@@ -76,6 +81,13 @@ typedef CreateTerminalTabCallback = Future<void> Function({
 typedef CreateUntitledTabCallback = Future<void> Function({
   String? targetGroupId,
 });
+
+/// Files of the computer were dropped on the tabs or the editor of a pane.
+typedef OpenDroppedFilesCallback = void Function(
+  List<String> paths, {
+  required String targetGroupId,
+});
+
 typedef CreateAgentTabCallback = Future<void> Function({
   required AgentType agentType,
   String? targetGroupId,
@@ -260,6 +272,7 @@ class const WorkspaceWorkbenchView({
   final Map<String, AgentStatusEntry>? agentStatuses,
   required final CreateTerminalTabCallback onCreateTab,
   final CreateUntitledTabCallback? onCreateUntitledTab,
+  final OpenDroppedFilesCallback? onOpenDroppedFiles,
   required final CreateAgentTabCallback onCreateAgentTab,
   required final OpenFileTabCallback onOpenEditorTab,
   required final OpenMarkdownFileTabCallback onOpenMarkdownViewerTab,
@@ -287,14 +300,19 @@ class _WorkspaceWorkbenchViewState
     extends ConsumerState<WorkspaceWorkbenchView> {
   final _tabDragController = _WorkbenchTabDragController();
   late final WorkspaceEditorFileWatcher _editorFileWatcher;
+  late final ExternalEditorFileWatchers _externalFileWatchers;
 
   @override
   void initState() {
     super.initState();
-    _editorFileWatcher = WorkspaceEditorFileWatcher(
-      workspaceFiles: ref.read(workspaceFileServiceProvider),
-      editorSessions: ref.read(editorSessionRegistryProvider),
+    final workspaceFiles = ref.read(workspaceFileServiceProvider);
+    final editorSessions = ref.read(editorSessionRegistryProvider);
+    WorkspaceEditorFileWatcher createWatcher() => WorkspaceEditorFileWatcher(
+      workspaceFiles: workspaceFiles,
+      editorSessions: editorSessions,
     );
+    _editorFileWatcher = createWatcher();
+    _externalFileWatchers = ExternalEditorFileWatchers(createWatcher);
     unawaited(_syncEditorFileWatcher());
   }
 
@@ -310,11 +328,18 @@ class _WorkspaceWorkbenchViewState
   @override
   void dispose() {
     unawaited(_editorFileWatcher.dispose());
+    unawaited(_externalFileWatchers.dispose());
     _tabDragController.dispose();
     super.dispose();
   }
 
   Future<void> _syncEditorFileWatcher() {
+    unawaited(
+      _externalFileWatchers.update(<String>[
+        for (final tab in widget.tabs)
+          if (tab.kind == WorkspaceTabKind.editor) ?tab.externalFilePath,
+      ]),
+    );
     return _editorFileWatcher.update(
       workspacePath: widget.workspace.path,
       openRelativePaths: widget.tabs
@@ -342,36 +367,39 @@ class _WorkspaceWorkbenchViewState
         notifier: _tabDragController,
         child: _KeepPreviewTabScope(
           onKeep: widget.onKeepPreviewTab,
-          child: _WorkbenchLayoutView(
-            workspace: widget.workspace,
-            sourceControlScope: widget.sourceControlScope,
-            tabs: widget.tabs
-                .where((tab) => !detachedTabWindows.isDetached(tab.id))
-                .toList(),
-            layout: resolvedLayout,
-            node: resolvedLayout.root,
-            nodePath: const <int>[],
-            terminalRuntime: widget.terminalRuntime,
-            mobileDriverPresence: widget.mobileDriverPresence,
-            agentStatuses: widget.agentStatuses,
-            onCreateTab: widget.onCreateTab,
-            onCreateUntitledTab: widget.onCreateUntitledTab,
-            onCreateAgentTab: widget.onCreateAgentTab,
-            onOpenEditorTab: widget.onOpenEditorTab,
-            onOpenMarkdownViewerTab: widget.onOpenMarkdownViewerTab,
-            onSelectTab: widget.onSelectTab,
-            onCloseTab: widget.onCloseTab,
-            onCloseTabs: widget.onCloseTabs,
-            onRenameTab: widget.onRenameTab,
-            onOpenExternalTerminal: widget.onOpenExternalTerminal,
-            onOpenEditor: widget.onOpenEditor,
-            onOpenMermanPreview: widget.onOpenMermanPreview,
-            onOpenFileBeside: widget.onOpenFileBeside,
-            onMoveTab: widget.onMoveTab,
-            onSplitGroup: widget.onSplitGroup,
-            onMergeGroup: widget.onMergeGroup,
-            onActivateGroup: widget.onActivateGroup,
-            onUpdateSplitRatio: widget.onUpdateSplitRatio,
+          child: _DroppedFilesScope(
+            onOpen: widget.onOpenDroppedFiles,
+            child: _WorkbenchLayoutView(
+              workspace: widget.workspace,
+              sourceControlScope: widget.sourceControlScope,
+              tabs: widget.tabs
+                  .where((tab) => !detachedTabWindows.isDetached(tab.id))
+                  .toList(),
+              layout: resolvedLayout,
+              node: resolvedLayout.root,
+              nodePath: const <int>[],
+              terminalRuntime: widget.terminalRuntime,
+              mobileDriverPresence: widget.mobileDriverPresence,
+              agentStatuses: widget.agentStatuses,
+              onCreateTab: widget.onCreateTab,
+              onCreateUntitledTab: widget.onCreateUntitledTab,
+              onCreateAgentTab: widget.onCreateAgentTab,
+              onOpenEditorTab: widget.onOpenEditorTab,
+              onOpenMarkdownViewerTab: widget.onOpenMarkdownViewerTab,
+              onSelectTab: widget.onSelectTab,
+              onCloseTab: widget.onCloseTab,
+              onCloseTabs: widget.onCloseTabs,
+              onRenameTab: widget.onRenameTab,
+              onOpenExternalTerminal: widget.onOpenExternalTerminal,
+              onOpenEditor: widget.onOpenEditor,
+              onOpenMermanPreview: widget.onOpenMermanPreview,
+              onOpenFileBeside: widget.onOpenFileBeside,
+              onMoveTab: widget.onMoveTab,
+              onSplitGroup: widget.onSplitGroup,
+              onMergeGroup: widget.onMergeGroup,
+              onActivateGroup: widget.onActivateGroup,
+              onUpdateSplitRatio: widget.onUpdateSplitRatio,
+            ),
           ),
         ),
       ),

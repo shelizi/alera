@@ -368,6 +368,7 @@ mod tests {
             "alera.list_agents",
             "alera.unfollow_agent",
             "alera.show_terminal",
+            "alera.show_changes",
             "alera.ask_user",
             "alera.list_assignments",
             "alera.get_assignment",

@@ -17,6 +17,8 @@ use super::{
     room_question_store::{close, ROOM_QUESTION_TABLE},
     room_search_store::ROOM_PIN_TABLE,
     room_terminal_store::ROOM_TERMINAL_TABLE,
+    room_shown_store::SHOWN_WORKTREE_TABLE,
+    work_place_store::WORK_PLACE_TABLE,
     room_undo_store::{hold, ROOM_UNDO_SECONDS, ROOM_UNDO_TABLES},
     store::{format_timestamp, parse_timestamp},
     RuntimeStore,
@@ -145,6 +147,8 @@ pub(super) async fn migrate_rooms(pool: &SqlitePool) -> Result<()> {
     sqlx::query(ROOM_PIN_TABLE).execute(pool).await?;
     sqlx::query(ROOM_OUTLINE_TABLE).execute(pool).await?;
     sqlx::query(ROOM_TERMINAL_TABLE).execute(pool).await?;
+    sqlx::query(SHOWN_WORKTREE_TABLE).execute(pool).await?;
+    sqlx::query(WORK_PLACE_TABLE).execute(pool).await?;
     sqlx::query(KEEP_WARM_TABLE).execute(pool).await?;
     sqlx::query(SYNCED_BOTS_TABLE).execute(pool).await?;
     sqlx::query(BOT_WAKE_NOTICE_TABLE).execute(pool).await?;

@@ -4,7 +4,7 @@ use super::{
     rooms_board::{RoomBoard, RoomPanel}, rooms_work::RoomClosing,
     rooms_lead_model::LeadOptions, prompt_queue::PromptRecall, *,
 };
-use alera_gpui_desktop::management_citations::cite;
+use alera_gpui_desktop::{management_citations::cite, message_file_links::link_files};
 use alera_gpui_desktop::management_room_accepted::AcceptedOnCards;
 use alera_gpui_desktop::management_room_notices::{RoomNotice, RoomNotices};
 use alera_gpui_desktop::{
@@ -95,6 +95,8 @@ pub(super) struct NativeRooms {
     pub relations: Option<RoomRelations>,
     /// A message shown above everything else.
     pub(super) peek: Option<rooms_peek::RoomPeek>,
+    /// The files to choose from after a click on a name.
+    pub(super) file_menu: Option<rooms_file_links::FileMenu>,
     /// A message that is being looked for.
     pub seek: Option<RoomSeek>,
     /// The message someone was led to, until they scroll themselves.
@@ -195,6 +197,7 @@ impl Default for NativeRooms {
             live: Vec::new(),
             relations: None,
             peek: None,
+            file_menu: None,
             seek: None,
             stays,
             working_open: false,
@@ -263,6 +266,7 @@ fn room_row(key: String, layout: u64) -> ManagementHistoryRow {
 pub(super) fn cited_words(message: &RoomMessage, text: &str) -> Vec<MarkdownBlock> {
     let mut words = management_markdown::parse(text);
     cite(&mut words, &message.citations);
+    link_files(&mut words, &message.file_links);
     words
 }
 
@@ -783,7 +787,7 @@ impl NativeManagementPanel {
                     accepted.values().any(|card| *card == message.id),
                     page.happened(message),
                     self.not_accepted(message),
-                    given.contains(message.id.as_str()),
+                    (given.contains(message.id.as_str()), self.room_can("review")),
                 ));
                 room_row(message.id.clone(), layout)
             })
@@ -823,7 +827,9 @@ impl NativeManagementPanel {
         for message in &page.messages {
             // Stored text never changes, but what it refers to does.
             let shown = self.rooms.page.message(&message.id);
-            let same = shown.is_none_or(|shown| shown.citations == message.citations);
+            let same = shown.is_none_or(|shown| {
+                shown.citations == message.citations && shown.file_links == message.file_links
+            });
             if message.target.is_none() && !(same && known.contains_key(&message.id)) {
                 known.insert(message.id.clone(), cited_words(message, &message.text));
             }

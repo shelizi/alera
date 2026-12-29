@@ -43,7 +43,12 @@ mod chat_files;
 mod chat_pictures;
 mod chat_list;
 mod chat_place;
+mod chat_project;
 mod chat_reader;
+#[cfg(all(feature = "workbench-graph-smoke", debug_assertions))]
+pub(super) mod chat_review_smoke;
+#[cfg(all(feature = "workbench-graph-smoke", debug_assertions))]
+pub(super) mod file_links_smoke;
 mod chat_find;
 #[cfg(all(test, windows, feature = "kit-interaction-smoke"))]
 mod chat_host_smoke;
@@ -77,6 +82,7 @@ mod model_menu_parts;
 mod panel_view;
 mod permission_view;
 mod next_message;
+mod open_place;
 mod prompt_queue;
 mod rooms;
 mod rooms_accept;
@@ -89,6 +95,7 @@ mod rooms_changes;
 mod rooms_checks;
 mod rooms_drops;
 mod rooms_entry;
+mod rooms_file_links;
 mod rooms_folded;
 mod rooms_kinds;
 mod rooms_peek;
@@ -121,6 +128,7 @@ mod rooms_reading;
 #[cfg(all(test, windows, feature = "kit-interaction-smoke"))]
 mod rooms_reading_smoke;
 mod rooms_recipient;
+mod rooms_review;
 mod rooms_relations;
 mod rooms_terminal;
 mod rooms_undo;
@@ -264,6 +272,10 @@ pub(super) struct NativeManagementPanel {
     elsewhere: std::collections::HashSet<String>,
     center_chat: Option<String>,
     drag_generation: u64,
+    /// What a message can be about.
+    projects: Vec<chat_project::ChatProject>,
+    /// The worktree the main window is at.
+    open_place: Option<open_place::OpenPlace>,
     expanded: bool,
     mode: Mode,
     busy: bool,
@@ -566,6 +578,8 @@ impl NativeManagementPanel {
             elsewhere: Default::default(),
             center_chat: None,
             drag_generation: 0,
+            projects: Vec::new(),
+            open_place: None,
             expanded: false,
             mode: Mode::Chat,
             busy: false,
@@ -819,6 +833,7 @@ impl NativeManagementPanel {
         Some(prompt_queue::Prompt {
             text: local.draft.read(cx).query().to_owned(),
             files: local.chat.files.ready.clone(),
+            project: local.chat.project.clone(),
         })
     }
     fn select(&mut self, id: Option<String>, cx: &mut Context<Self>) {

@@ -26,7 +26,7 @@ impl Workbench {
         cx: &mut Context<Self>,
     ) -> std::io::Result<()> {
         if let Some(editor) = self.editor.clone() {
-            return editor.update(cx, |editor, cx| editor.open_in_place(root, path, cx)).map(drop);
+            return editor.update(cx, |editor, cx| editor.open_from_folder(root, path, cx)).map(drop);
         }
         let mut tabs = EditorTabs::new(self.draft_store());
         tabs.open_file_at_start(root, path)?;
@@ -40,7 +40,8 @@ impl Workbench {
         let root = self.model.root().to_path_buf();
         let mut failed = Vec::new();
         for path in self.unsaved_workspace_files.remove(&root).unwrap_or_default() {
-            match self.open_restored_file(&root, &path, cx) {
+            let folder = alera_gpui_desktop::dropped_files::document_root(&root, &path);
+            match self.open_restored_file(&folder, &path, cx) {
                 Ok(()) => { self.model.release_path(&path); }
                 Err(_) => failed.push(path),
             }
