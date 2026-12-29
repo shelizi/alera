@@ -1,5 +1,6 @@
 //! Work that goes on after it was accepted, and work from before Alera kept the
 //! conversation of a worker.
+use super::bot_work_requests_tests::tool;
 use super::bot_worker_dispatch_tests::Fixture;
 use super::bot_worker_tracking_tests::{hook, working};
 use super::resumed_bot_work_tests::{close, open_elsewhere, says};
@@ -106,6 +107,60 @@ async fn asks(fixture: &mut Fixture, native: &str, prompt: &str) {
         payload: json!({"hook_event_name":"UserPromptSubmit","session_id":native,"prompt":prompt}),
     };
     fixture.actor.handle_agent_hook_event(event).await;
+}
+
+/// What the line above the composer and the board of every app are made of.
+async fn in_progress(fixture: &mut Fixture) -> Vec<Value> {
+    let rooms = call(fixture, "rooms", json!({})).await.unwrap();
+    let board = call(fixture, "roomBoard", json!({})).await.unwrap();
+    [&rooms["room"]["workers"], &board["assignments"]]
+        .map(|list| {
+            let mut all = list.as_array().unwrap().iter();
+            all.find(|item| item["state"] == "running").cloned().unwrap_or_default()
+        })
+        .to_vec()
+}
+
+#[tokio::test]
+async fn new_work_from_the_lead_is_in_progress_at_once_under_its_own_name() {
+    const ASKED: &str = "使用者原話：「拖曳外部檔案時直接開啟」\n\n彙總：做這個。";
+    for sent_with in ["alera.propose_agent_message", "alera.message_worker"] {
+        let native = id();
+        let mut fixture = accepted(&native).await;
+        fixture.actor.rooms.enabled = true;
+        // The tools take only an ID as Alera makes them.
+        hook(&mut fixture, "claude", &native, "UserPromptSubmit", "").await;
+        hook(&mut fixture, "claude", &native, "Stop", "Second").await;
+        let before = all(&fixture).await.remove(0).id;
+        accept(&mut fixture, &before).await;
+        assert_eq!(in_progress(&mut fixture).await, vec![Value::Null; 2]);
+        let session = fixture.actor.sessions.get_mut("recipient").unwrap();
+        let mut typed = session.capture_test_input();
+        let arguments = match sent_with {
+            "alera.message_worker" => json!({"assignmentId":before,"text":ASKED}),
+            _ => json!({"workspaceId":"workspace","tabId":"tab-recipient",
+                "handle":"recipient","text":ASKED}),
+        };
+        tool(&mut fixture, sent_with, arguments).await.unwrap();
+        let text = String::from_utf8(typed().expect(sent_with).0).unwrap();
+        assert!(text.contains("拖曳外部檔案時直接開啟"), "{sent_with}: {text}");
+        // Its Agent takes it, and has not said a word yet.
+        asks(&mut fixture, &native, ASKED).await;
+        for item in in_progress(&mut fixture).await {
+            assert_eq!(item["title"], "拖曳外部檔案時直接開啟", "{sent_with}");
+            assert_eq!(item["activity"]["state"], "working", "{sent_with}");
+            assert_eq!(item["continues"], json!(before), "{sent_with}");
+        }
+        let store = fixture.actor.runtime_store.clone();
+        let next = all(&fixture).await.remove(0).id;
+        let asked = store.bot_requirements(&next).await.unwrap();
+        assert_eq!(asked.len(), 1, "{sent_with}: it was asked for once");
+        assert_eq!(store.bot_requirements(&before).await.unwrap().len(), 1);
+        assert_eq!(store.newest_continuation("assignment").await.unwrap(), next);
+        hook(&mut fixture, "claude", &native, "Stop", "Done").await;
+        assert_eq!(all(&fixture).await.len(), 3, "{sent_with}");
+        assert_eq!(in_progress(&mut fixture).await, vec![Value::Null; 2]);
+    }
 }
 
 const NOTICE: &str = "<task-notification>\n<status>completed</status>\n</task-notification>";

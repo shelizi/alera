@@ -304,8 +304,12 @@ impl ServerActor {
         id: &str,
         text: &str,
     ) -> HostResult<Value> {
-        let item = self.own_assignment(generation, id).await?;
         let store = self.runtime_store.clone();
+        self.own_assignment(generation, id).await?;
+        // Accepted work may go on under another ID.
+        let id = &store.newest_continuation(id).await.map_err(stored)?;
+        let item = self.own_assignment(generation, id).await?;
+        let accepted = item.state == BotAssignmentState::Accepted;
         let preferences = store.management_preferences().await.map_err(stored)?;
         if !preferences.preferences.mcp_auto_approve {
             return Err(HostError::state(
@@ -353,7 +357,7 @@ impl ServerActor {
             .find(|open| {
                 let target = open.target.as_ref();
                 target.is_some_and(|target| {
-                    target.kind == RoomTargetKind::Assignment && target.id == id
+                    target.kind == RoomTargetKind::Assignment && target.id == *id
                 })
             });
         if first.is_some_and(|first| first.id == message.id) && !item.is_of_a_bot() {
@@ -375,20 +379,23 @@ impl ServerActor {
                 waits.problem.unwrap_or_else(|| "An earlier message goes first.".into())
             )),
         };
+        let next = match accepted {
+            true => " This work stays accepted. What the Agent does now is new work with an ID of its own, which alera.list_assignments shows as soon as the Agent begins.",
+            false => "",
+        };
         Ok(json!({"kind":kind,"assignmentId":id,"messageId":message.id,"link":message_link(&message.id),
-            "note":format!("{note} Alera sends you a message when the Agent has answered, also while its own work still runs in the background, and when it has finished. So end your turn.")}))
+            "note":format!("{note}{next} Alera sends you a message when the Agent has answered, also while its own work still runs in the background, and when it has finished. So end your turn.")}))
     }
 
     /// Whether the Terminal the assignment names is still the same process.
     pub(super) fn can_reach(&self, item: &BotAssignment) -> bool {
-        let live = item
-            .session_id
-            .as_deref()
-            .and_then(|id| self.sessions.get(id));
-        can_be_told(item)
-            && (item.is_of_a_bot()
-                || live.is_some_and(|live| {
-                    live.running() && Some(live.instance_id()) == item.session_instance
-                }))
+        can_be_told(item) && (item.is_of_a_bot() || self.runs_in_its_terminal(item))
+    }
+
+    pub(super) fn runs_in_its_terminal(&self, item: &BotAssignment) -> bool {
+        let live = item.session_id.as_deref();
+        live.and_then(|id| self.sessions.get(id)).is_some_and(|live| {
+            live.running() && Some(live.instance_id()) == item.session_instance
+        })
     }
 }

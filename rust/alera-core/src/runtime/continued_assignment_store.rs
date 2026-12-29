@@ -8,6 +8,7 @@ use super::{
     },
     bot_assignment_store::{excerpt, find, insert},
     bot_wake_store::{enqueue, to_column, BotWakeCause},
+    continued_title::continued_title,
     room_store::{post_assignment_event, post_progress},
     store::format_timestamp,
     RuntimeStore,
@@ -69,7 +70,7 @@ impl RuntimeStore {
             id: id.clone(),
             bot_id: old.bot_id.clone(),
             chat_id: old.chat_id.clone(),
-            title: Some(old.title.clone()),
+            title: Some(continued_title(task).unwrap_or_else(|| old.title.clone())),
             task: excerpt(task).0,
             project_id: old.project_id.clone(),
             workspace_id: old.workspace_id.clone(),
@@ -109,8 +110,15 @@ impl RuntimeStore {
         }
         if matches!(turn, ContinuedTurn::Begun) {
             // What its Agent was sent just before is answered by this turn.
-            sqlx::query("UPDATE roomMessages SET targetId=?1 WHERE targetKind='assignment' AND targetId=?2 AND delivery IN ('sending','delivered')")
-                .bind(&id).bind(previous).execute(&mut *tx).await?;
+            for statement in [
+                "UPDATE roomMessages SET targetId=?1 WHERE targetKind='assignment' AND targetId=?2 AND delivery IN ('queued','sending','delivered')",
+                "UPDATE botRequirements SET assignmentId=?1,position=position+1 WHERE assignmentId=?2 AND messageId IN (SELECT id FROM roomMessages WHERE targetKind='assignment' AND targetId=?1)",
+            ] {
+                sqlx::query(statement).bind(&id).bind(previous).execute(&mut *tx).await?;
+            }
+            // The task is one of these messages, and counts once.
+            sqlx::query("DELETE FROM botRequirements WHERE assignmentId=?1 AND messageId IS NULL AND EXISTS(SELECT 1 FROM botRequirements sent WHERE sent.assignmentId=?1 AND sent.messageId IS NOT NULL AND trim(sent.text)=trim(botRequirements.text))")
+                .bind(&id).execute(&mut *tx).await?;
         }
         let item = find(&mut tx, &id).await?.context("Assignment not found")?;
         if let Some(held) = held {
@@ -133,6 +141,15 @@ impl RuntimeStore {
         post_progress(&mut tx, &item, id, text, &[], now).await?;
         tx.commit().await?;
         Ok(())
+    }
+
+    /// What the work goes on as by now, or the work itself.
+    pub async fn newest_continuation(&self, id: &str) -> Result<String> {
+        let newest: Option<String> = sqlx::query_scalar("WITH RECURSIVE chain(id,step) AS (SELECT ?,0 UNION ALL SELECT c.assignmentId,step+1 FROM assignmentContinuations c JOIN chain ON c.previousId=chain.id) SELECT id FROM chain ORDER BY step DESC LIMIT 1")
+            .bind(id)
+            .fetch_optional(self.pool())
+            .await?;
+        Ok(newest.unwrap_or_else(|| id.to_owned()))
     }
 
     /// The accepted work each of these goes on with.

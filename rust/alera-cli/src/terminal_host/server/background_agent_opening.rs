@@ -98,7 +98,9 @@ impl ServerActor {
         item: BotAssignment,
     ) -> HostResult<BotAssignment> {
         use BotAssignmentState as State;
-        if self.can_reach(&item) {
+        // Accepted work goes on as new work once its Agent begins.
+        let further = item.state == State::Accepted && !item.is_of_a_bot();
+        if self.can_reach(&item) || further && self.runs_in_its_terminal(&item) {
             return Ok(item);
         }
         let gone = || HostError::state(GONE);

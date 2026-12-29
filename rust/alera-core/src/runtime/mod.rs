@@ -46,6 +46,7 @@ mod agent_activity_store;
 #[cfg(test)]
 mod agent_activity_store_tests;
 mod continued_assignment_store;
+mod continued_title;
 mod resumed_assignment_store;
 mod room_attachment_store;
 mod room_change_store;
