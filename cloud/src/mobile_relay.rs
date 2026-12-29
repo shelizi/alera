@@ -1,4 +1,4 @@
-//! Opaque mobile relay. Only the signed peer identity, outer routing header,
+//! Opaque relay from phones, and from other Hosts of the account, to a Host. Only the signed peer identity, outer routing header,
 //! and server control frames are interpreted. No E2E key or plaintext storage.
 use crate::mcp_relay::RelayError;
 use axum::body::Bytes;
@@ -13,16 +13,26 @@ use uuid::Uuid;
 
 const MAX_GROUPS: usize = 256;
 const MAX_MOBILES: usize = 8;
+/// Other Hosts of the account have places of their own.
+const MAX_HOSTS: usize = 8;
+/// Room in the queue of a Host that another Host cannot use, so that it can
+/// neither keep phones out nor close the connection they share.
+const HOST_QUEUE_RESERVE: usize = 6;
 const MAX_SEEN: usize = 8192;
 const QUEUE: usize = 16;
 const BYTE_BUDGET: usize = 64 * 1024 * 1024;
 pub(crate) const FRAME_LIMIT: usize = 1024 * 1024;
 pub(crate) const MCP_ID: &str = "~mcp";
+/// Comes before the ID of a Host that connects to another one. A phone chooses
+/// its own ID, so without it a phone could take the place of a Host.
+pub(crate) const HOST_PREFIX: &str = "~host/";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Role {
     Runtime,
     Mobile,
+    /// A Host that connects to another Host of the same account.
+    Host,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -39,6 +49,14 @@ pub(crate) struct PeerIdentity {
 }
 
 impl PeerIdentity {
+    /// The name in the outer header of each frame.
+    pub(crate) fn route(&self) -> String {
+        match self.role {
+            Role::Host => format!("{HOST_PREFIX}{}", self.client),
+            Role::Runtime | Role::Mobile => self.client.clone(),
+        }
+    }
+
     pub(crate) fn same_identity(&self, next: &Self) -> bool {
         self.account == next.account
             && self.runtime == next.runtime
@@ -97,12 +115,24 @@ impl Drop for Peer {
 
 struct Group {
     runtime: Peer,
-    mobiles: HashMap<String, Peer>,
+    /// Phones and other Hosts, by their route.
+    clients: HashMap<String, Peer>,
 }
 impl Group {
+    fn full(&self, role: Role) -> bool {
+        let limit = match role {
+            Role::Host => MAX_HOSTS,
+            Role::Runtime | Role::Mobile => MAX_MOBILES,
+        };
+        self.clients
+            .values()
+            .filter(|peer| peer.identity.role == role)
+            .count()
+            >= limit
+    }
     fn close(&self, code: u16) {
         self.runtime.close(code);
-        for peer in self.mobiles.values() {
+        for peer in self.clients.values() {
             peer.close(4002);
         }
     }
@@ -151,13 +181,14 @@ impl MobileRelay {
                 continue;
             }
             let peers = std::iter::once(&group.runtime)
-                .chain(group.mobiles.values().filter(|peer| live(peer)));
-            for peer in peers {
+                .chain(group.clients.values().filter(|peer| live(peer)));
+            // Connecting to another Host says nothing about being reachable.
+            for peer in peers.filter(|peer| peer.identity.role != Role::Host) {
                 let identity = &peer.identity;
                 keys.push(presence_key(
                     identity.account,
                     match identity.role {
-                        Role::Runtime => "runtime",
+                        Role::Runtime | Role::Host => "runtime",
                         Role::Mobile => "mobile",
                     },
                     &identity.client,
@@ -190,7 +221,11 @@ impl MobileRelay {
                 continue;
             }
             counts.runtimes += 1;
-            for peer in group.mobiles.values().filter(|peer| live(peer)) {
+            for peer in group
+                .clients
+                .values()
+                .filter(|peer| peer.identity.role == Role::Mobile && live(peer))
+            {
                 counts.mobiles += 1;
                 counts.ready_mobiles += usize::from(peer.ready);
             }
@@ -217,14 +252,14 @@ impl MobileRelay {
             .map_err(|_| RelayError::Busy)
     }
 
-    fn disconnect_mobile(
+    fn disconnect_client(
         &self,
         group: &mut Group,
         id: &str,
         code: u16,
         notify: bool,
     ) -> Result<(), RelayError> {
-        if let Some(peer) = group.mobiles.remove(id) {
+        if let Some(peer) = group.clients.remove(id) {
             peer.close(code);
             if notify {
                 self.enqueue(&group.runtime, disconnect_frame(id))?;
@@ -242,7 +277,7 @@ impl MobileRelay {
         if state.seen.get(&identity.jti).is_some_and(|exp| *exp > now) {
             return Err(RelayError::Replay);
         }
-        if identity.role == Role::Mobile {
+        if identity.role != Role::Runtime {
             let group = state
                 .groups
                 .get(&GroupKey::from(identity))
@@ -251,7 +286,7 @@ impl MobileRelay {
             if identity.runtime_key != group.runtime.identity.client_key {
                 return Err(RelayError::InvalidCredential);
             }
-            if !group.mobiles.contains_key(&identity.client) && group.mobiles.len() >= MAX_MOBILES {
+            if !group.clients.contains_key(&identity.route()) && group.full(identity.role) {
                 return Err(RelayError::Busy);
             }
         }
@@ -307,31 +342,29 @@ impl MobileRelay {
                     key.clone(),
                     Group {
                         runtime: peer,
-                        mobiles: HashMap::new(),
+                        clients: HashMap::new(),
                     },
                 ) {
                     old.close(4001);
                 }
             }
-            Role::Mobile => {
+            Role::Mobile | Role::Host => {
+                let route = identity.route();
                 let group = state.groups.get_mut(&key).ok_or(RelayError::Offline)?;
                 if identity.runtime_key != group.runtime.identity.client_key {
                     return Err(RelayError::InvalidCredential);
                 }
-                if group.mobiles.contains_key(&identity.client) {
-                    if self
-                        .disconnect_mobile(group, &identity.client, 4001, true)
-                        .is_err()
-                    {
+                if group.clients.contains_key(&route) {
+                    if self.disconnect_client(group, &route, 4001, true).is_err() {
                         group.close(1013);
                         state.groups.remove(&key);
                         return Err(RelayError::Busy);
                     }
-                } else if group.mobiles.len() >= MAX_MOBILES {
+                } else if group.full(identity.role) {
                     return Err(RelayError::Busy);
                 }
                 peer.ready = !(control && group.runtime.control);
-                group.mobiles.insert(identity.client.clone(), peer);
+                group.clients.insert(route, peer);
             }
         }
         state.seen.insert(identity.jti.clone(), identity.expires);
@@ -357,14 +390,14 @@ impl MobileRelay {
                 group.close(code);
                 state.groups.remove(key);
             }
-            Role::Mobile
+            Role::Mobile | Role::Host
                 if group
-                    .mobiles
-                    .get(&identity.client)
+                    .clients
+                    .get(&identity.route())
                     .is_some_and(|p| p.generation == generation) =>
             {
                 if self
-                    .disconnect_mobile(group, &identity.client, code, true)
+                    .disconnect_client(group, &identity.route(), code, true)
                     .is_err()
                 {
                     group.close(1013);
@@ -429,9 +462,9 @@ impl PeerLink {
     fn current<'a>(&self, group: &'a mut Group) -> Result<&'a mut Peer, RelayError> {
         let peer = match self.identity.role {
             Role::Runtime => &mut group.runtime,
-            Role::Mobile => group
-                .mobiles
-                .get_mut(&self.identity.client)
+            Role::Mobile | Role::Host => group
+                .clients
+                .get_mut(&self.identity.route())
                 .ok_or(RelayError::Offline)?,
         };
         if peer.generation != self.generation || !peer.live() {
@@ -469,7 +502,7 @@ impl PeerLink {
         if id == MCP_ID || payload.is_empty() {
             return Err(RelayError::InvalidArguments);
         }
-        if self.identity.role == Role::Mobile && id != self.identity.client {
+        if self.identity.role != Role::Runtime && id != self.identity.route() {
             return Err(RelayError::AccessDenied);
         }
         let id = id.to_owned();
@@ -477,7 +510,10 @@ impl PeerLink {
         let group = state.groups.get_mut(&self.key).ok_or(RelayError::Offline)?;
         self.current(group)?;
         match self.identity.role {
-            Role::Mobile => {
+            Role::Host if group.runtime.tx.capacity() <= HOST_QUEUE_RESERVE => {
+                return Err(RelayError::Busy);
+            }
+            Role::Mobile | Role::Host => {
                 // A mobile's first hello is routed even while awaiting ready.
                 if !group.runtime.live() || self.relay.enqueue(&group.runtime, bytes).is_err() {
                     group.close(1013);
@@ -486,7 +522,7 @@ impl PeerLink {
                 }
             }
             Role::Runtime => {
-                let Some(target) = group.mobiles.get(&id) else {
+                let Some(target) = group.clients.get(&id) else {
                     return Ok(());
                 };
                 if !target.ready {
@@ -495,7 +531,7 @@ impl PeerLink {
                 if self.relay.enqueue(target, bytes).is_err() {
                     if self
                         .relay
-                        .disconnect_mobile(group, &id, 1013, true)
+                        .disconnect_client(group, &id, 1013, true)
                         .is_err()
                     {
                         group.close(1013);
@@ -523,8 +559,8 @@ impl PeerLink {
         let mut state = self.relay.0.state.lock().map_err(|_| RelayError::Busy)?;
         let group = state.groups.get_mut(&self.key).ok_or(RelayError::Offline)?;
         self.current(group)?;
-        let Some(mobile) = group
-            .mobiles
+        let Some(peer) = group
+            .clients
             .get_mut(client)
             .filter(|p| p.connection_id == connection)
         else {
@@ -532,13 +568,15 @@ impl PeerLink {
         };
         match kind {
             "peer.ready" => {
-                mobile.ready = true;
+                peer.ready = true;
             }
             "peer.close" => {
-                self.relay.disconnect_mobile(
+                self.relay.disconnect_client(
                     group,
                     client,
-                    if code == Some(4004) { 4004 } else { 1013 },
+                    // Refused, or a Host that accepts no work.
+                    code.filter(|code| matches!(code, 4004 | 4005))
+                        .unwrap_or(1013),
                     false,
                 )?;
             }

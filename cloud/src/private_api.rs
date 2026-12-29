@@ -64,6 +64,7 @@ pub(crate) trait PrivateBackend: Send + Sync {
         request: RelayGrantRequest,
     ) -> Result<RelayGrantResponse, ApiError>;
     async fn devices(&self, auth: &AuthContext) -> Result<DeviceList, ApiError>;
+    async fn peer_hosts(&self, auth: &AuthContext) -> Result<PeerHostsResponse, ApiError>;
     async fn device_challenge(&self, auth: &AuthContext) -> Result<DeviceChallenge, ApiError>;
     async fn change_device(
         &self,
@@ -144,6 +145,7 @@ pub(crate) fn router(
         .route("/v1/devices", get(devices))
         .route("/v1/devices/challenge", post(device_challenge))
         .route("/v1/devices/change", post(change_device))
+        .route("/v1/runtime/peers", get(peer_hosts))
         .route("/v1/relay/identity", post(register_identity))
         .route("/v1/relay/grants", post(grant))
         .route("/v1/mobile/runtimes", get(discover))
@@ -277,6 +279,14 @@ async fn devices(
 ) -> Result<Json<DeviceList>, ApiError> {
     let auth = s.backend.authenticate(&headers, "relay:identity").await?;
     Ok(Json(s.backend.devices(&auth).await?))
+}
+
+async fn peer_hosts(
+    State(s): State<ApiState>,
+    headers: HeaderMap,
+) -> Result<Json<PeerHostsResponse>, ApiError> {
+    let auth = s.backend.authenticate(&headers, "relay:identity").await?;
+    Ok(Json(s.backend.peer_hosts(&auth).await?))
 }
 
 async fn device_challenge(
