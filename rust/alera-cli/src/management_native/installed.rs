@@ -25,6 +25,8 @@ const ASK_AGAIN: Duration = Duration::from_secs(10);
 pub(crate) enum Patience {
     /// The server waits for a list of Agents, and asks for it again.
     Look,
+    /// The user asked to check again, so what failed before does not count.
+    Again,
     /// An Agent is about to start.
     Start,
 }
@@ -136,7 +138,7 @@ pub(super) fn version_of(
         return Told::Nonsense;
     };
     let limit = match patience {
-        Patience::Look => LOOK_WAIT,
+        Patience::Look | Patience::Again => LOOK_WAIT,
         Patience::Start => START_WAIT,
     };
     let deadline = Instant::now() + limit;
@@ -337,6 +339,57 @@ mod tests {
         // An update leaves the shim as it is.
         std::fs::write(&ready, "0.179.0").unwrap();
         assert_eq!(version_of(&program, newer, Patience::Start, &path()), Told::Version(newer));
+    }
+
+    #[test]
+    fn checking_again_does_not_repeat_the_last_failure() {
+        use alera_core::management_acp::ManagementProvider;
+        use crate::management_native::{installed_program, NativeProblem};
+        let folder = tempfile::tempdir().unwrap();
+        let wanted = ManagementProvider::Claude.native_program().unwrap();
+        let system = match cfg!(windows) {
+            true => {
+                std::path::PathBuf::from(std::env::var_os("SystemRoot").unwrap()).join("System32")
+            }
+            false => "/bin".into(),
+        };
+        let path = std::env::join_paths([folder.path().to_owned(), system]).unwrap();
+        let ask = |patience| installed_program(wanted, patience, &path);
+        assert!(matches!(
+            ask(Patience::Again),
+            Err(NativeProblem::Missing(_))
+        ));
+
+        let program = folder.path().join(if cfg!(windows) {
+            "claude.cmd"
+        } else {
+            "claude"
+        });
+        // The file stays the same, like the shim of a package manager.
+        let says = folder.path().join("says");
+        let script = match cfg!(windows) {
+            true => format!("@type \"{}\"\r\n", says.display()),
+            false => format!("#!/bin/sh\ncat '{}'\n", says.display()),
+        };
+        std::fs::write(&program, script).unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = std::fs::Permissions::from_mode(0o755);
+            std::fs::set_permissions(&program, mode).unwrap();
+        }
+        std::fs::write(&says, "no version").unwrap();
+        assert!(matches!(
+            ask(Patience::Again),
+            Err(NativeProblem::Broken(_))
+        ));
+        std::fs::write(&says, "0.0.1").unwrap();
+        // Only a look by hand does not repeat what it was told a moment ago.
+        assert!(matches!(ask(Patience::Look), Err(NativeProblem::Broken(_))));
+        let old = ask(Patience::Again);
+        assert!(matches!(old, Err(NativeProblem::Outdated(_, [0, 0, 1]))));
+        std::fs::write(&says, "999.0.0").unwrap();
+        assert_eq!(ask(Patience::Again).unwrap(), program);
     }
 
     #[test]

@@ -30,6 +30,7 @@ class ManagementChatPlatform {
     this.viewFile,
     this.exportFile,
     this.exportLabel,
+    this.runCommand,
   });
 
   final Future<List<ManagementAttachment>> Function()? pickFiles;
@@ -106,6 +107,15 @@ class ManagementChatPlatform {
 
   /// What [exportFile] does here, when it is not opening another app.
   final String? exportLabel;
+
+  /// Runs a command where the user sees it and can answer it. Completes when
+  /// that Terminal was closed. Null on a device that is not the computer.
+  final Future<void> Function(
+    BuildContext context,
+    String title,
+    String command,
+  )?
+  runCommand;
 }
 
 /// A file of a message that is open in a tab.

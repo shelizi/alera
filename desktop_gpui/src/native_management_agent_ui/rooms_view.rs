@@ -130,7 +130,7 @@ impl NativeManagementPanel {
             .children(self.closing_question(cx))
             .children(self.left_behind(cx))
             .children(self.room_approval(cx))
-            .children(self.lead_missing_note().filter(|_| error.is_none()))
+            .children(self.lead_missing_note(cx).filter(|_| error.is_none()))
             .children(error.map(|error| {
                 div()
                     .px_3()

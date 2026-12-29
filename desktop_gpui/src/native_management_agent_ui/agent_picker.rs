@@ -57,6 +57,15 @@ pub(super) fn agent_icon(provider: &str, selected: bool) -> gpui::AnyElement {
     crate::native_agent_quota_ui::sidebar_agent_identity_icon(provider, selected)
 }
 
+/// What the command against a problem is for.
+pub(super) fn command_text(problem: &Value) -> &'static str {
+    match problem["problem"].as_str() {
+        Some("outdated") => "Update it with: {command}",
+        Some("broken") => "Install it again with: {command}",
+        _ => "Install it with: {command}",
+    }
+}
+
 impl NativeManagementPanel {
     /// Agents that cannot start yet, each with the command that fixes it.
     /// Alera never installs or updates a program by itself.
@@ -140,12 +149,7 @@ impl NativeManagementPanel {
     pub(super) fn native_problem_lines(&self, provider: &str, problem: &Value) -> Vec<String> {
         let mut lines: Vec<_> = self.native_problem(provider, problem).into_iter().collect();
         if let Some(command) = problem["command"].as_str().filter(|_| !lines.is_empty()) {
-            let text = match problem["problem"].as_str() {
-                Some("outdated") => "Update it with: {command}",
-                Some("broken") => "Install it again with: {command}",
-                _ => "Install it with: {command}",
-            };
-            lines.push(self.tf(text, &[("command", command)]));
+            lines.push(self.tf(command_text(problem), &[("command", command)]));
         }
         lines
     }

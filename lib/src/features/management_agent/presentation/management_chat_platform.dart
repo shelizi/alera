@@ -1,4 +1,6 @@
 import 'package:alera/src/app/providers.dart';
+import 'package:alera/src/features/command_terminal/domain/command_terminal_request.dart';
+import 'package:alera/src/features/command_terminal/presentation/command_terminal_launcher.dart';
 import 'package:alera/src/features/management_agent/application/management_agent_client.dart';
 import 'package:alera/src/features/agent_status/domain/agent_status.dart';
 import 'package:alera/src/features/agent_status/presentation/agent_identity_icon.dart';
@@ -87,6 +89,11 @@ ManagementChatPlatform managementDesktopChatPlatform(
   revealFile: (path) async =>
       (await ref.read(workspaceFolderOpenerProvider).reveal(path)).ok,
   viewFile: (path) => managementFileView(path),
+  runCommand: (context, title, command) => showCommandTerminalDialog(
+    context,
+    ref,
+    CommandTerminalRequest(title: title, command: command),
+  ),
 );
 
 /// Opens [path] in the worktree it belongs to. False when it belongs to none

@@ -310,5 +310,8 @@ pub(crate) fn search_path() -> std::ffi::OsString {
     if let Ok(runtime) = tokio::runtime::Handle::try_current() {
         return runtime.block_on(crate::login_shell_environment::program_search_path());
     }
+    #[cfg(windows)]
+    return crate::login_shell_environment::windows_program_search_path();
+    #[cfg(not(windows))]
     std::env::var_os("PATH").unwrap_or_default()
 }

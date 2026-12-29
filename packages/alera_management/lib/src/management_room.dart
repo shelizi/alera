@@ -1100,14 +1100,17 @@ extension ManagementRoomRequests on ManagementAgentClient {
   }, const Duration(seconds: 60));
 
   /// Makes a lead when there is none, with Claude Code if it is there. Null
-  /// while no Agent can be used.
+  /// while no Agent can be used. [recheck] asks the programs again instead of
+  /// repeating what they said a moment ago. Only for a Host with `recheckLead`.
   Future<ManagementRoomLead?> ensureRoomLead({
     required String name,
     required String instructions,
+    bool recheck = false,
   }) async {
     final answer = await request('ensureRoomLead', {
       'name': name,
       'instructions': instructions,
+      if (recheck) 'recheck': true,
     }, const Duration(seconds: 60));
     final lead = answer['lead'];
     return lead is Map

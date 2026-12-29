@@ -800,29 +800,36 @@ impl Workbench {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let locale = self.settings_menu_locale;
+        match self.open_terminal_with_command(command, cx) {
+            Ok(()) => self.dismiss_native_settings(window, cx),
+            Err(why) => {
+                self.agent_profiles_ui.error = Some(tr(self.settings_menu_locale, why));
+                cx.notify();
+            }
+        }
+    }
+
+    /// Creates a terminal in the shown worktree and types the command there.
+    pub(super) fn open_terminal_with_command(
+        &mut self,
+        command: String,
+        cx: &mut Context<Self>,
+    ) -> Result<(), &'static str> {
         let target = PaneAttachGuard::capture(
             self.workspace_generation,
             PaneSlot::Primary,
             &self.mixed_panes,
         );
         let Some(target) = target.filter(|_| !self.terminal_create_flow.is_active()) else {
-            self.agent_profiles_ui.error =
-                Some(tr(locale, "Finish opening the other terminal, then try again."));
-            cx.notify();
-            return;
+            return Err("Finish opening the other terminal, then try again.");
         };
         self.create_host_terminal_in_pane(target, cx);
         match self.terminal_create_pane.as_mut() {
             Some(pending) if self.terminal_create_flow.is_active() => {
                 pending.initial_command = Some(command);
-                self.dismiss_native_settings(window, cx);
+                Ok(())
             }
-            _ => {
-                self.agent_profiles_ui.error =
-                    Some(tr(locale, "Could not open a terminal for this command."));
-                cx.notify();
-            }
+            _ => Err("Could not open a terminal for this command."),
         }
     }
 

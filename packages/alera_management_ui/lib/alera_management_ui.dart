@@ -4466,6 +4466,7 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
     pastedFiles: widget.platform.pastedFiles,
     hasPastedFiles: widget.platform.hasPastedFiles,
     composerBuilder: widget.composerBuilder,
+    runCommand: widget.platform.runCommand,
   );
 
   /// How a link leads from a chat to a message of the group chat. Null where

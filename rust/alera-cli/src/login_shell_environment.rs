@@ -328,6 +328,27 @@ fn installer_folders(home: &Path) -> Vec<PathBuf> {
     folders
 }
 
+/// Where the installers of Node.js, npm and Claude Code put programs on
+/// Windows. A Host that runs does not learn of a PATH that they changed.
+fn windows_installer_folders(home: &Path, programs: Option<OsString>) -> Vec<PathBuf> {
+    let programs = programs.map(|programs| PathBuf::from(programs).join("nodejs"));
+    let mut folders = vec![home.join(".local/bin"), home.join("AppData/Roaming/npm")];
+    folders.extend(programs);
+    folders.retain(|folder| folder.is_dir());
+    folders
+}
+
+/// The folders for programs of the user on Windows, where no shell is asked.
+pub(crate) fn windows_program_search_path() -> OsString {
+    let inherited = env::var_os("PATH").unwrap_or_default();
+    let home = crate::user_home::home_dir();
+    joined(
+        &inherited,
+        home.map(|home| windows_installer_folders(&home, env::var_os("ProgramFiles")))
+            .unwrap_or_default(),
+    )
+}
+
 fn joined(path: &OsStr, more: Vec<PathBuf>) -> OsString {
     let mut folders: Vec<_> = env::split_paths(path)
         .filter(|folder| !folder.as_os_str().is_empty())
@@ -343,10 +364,10 @@ fn joined(path: &OsStr, more: Vec<PathBuf>) -> OsString {
 /// Every folder in which a program of the user may be. A Host started from the
 /// desktop does not have the PATH of the person's shell.
 pub(crate) async fn program_search_path() -> OsString {
-    let inherited = env::var_os("PATH").unwrap_or_default();
     if cfg!(windows) {
-        return inherited;
+        return windows_program_search_path();
     }
+    let inherited = env::var_os("PATH").unwrap_or_default();
     let shell = login_shell_path_segments().await.unwrap_or_default();
     let path = joined(
         OsStr::new(&shell.join(":")),
@@ -369,10 +390,8 @@ pub(crate) fn path_for_program(program: &Path, search: &OsStr) -> OsString {
 
 /// Lets an Agent find what it could find in a terminal.
 pub(crate) async fn apply_program_path(command: &mut Command, program: &Path) {
-    if !cfg!(windows) {
-        let search = program_search_path().await;
-        command.env("PATH", path_for_program(program, &search));
-    }
+    let search = program_search_path().await;
+    command.env("PATH", path_for_program(program, &search));
 }
 
 pub(crate) async fn setup_command_environment() -> Vec<(String, String)> {
@@ -626,6 +645,25 @@ mod tests {
         assert_eq!(
             all[..3],
             [home.path().join("own"), found[1].clone(), found[0].clone()]
+        );
+    }
+
+    #[test]
+    fn windows_finds_what_was_installed_after_the_host_started() {
+        let home = tempfile::tempdir().unwrap();
+        let programs = home.path().join("programs");
+        assert!(windows_installer_folders(home.path(), Some(programs.clone().into())).is_empty());
+        let folders = [
+            home.path().join(".local/bin"),
+            home.path().join("AppData/Roaming/npm"),
+            programs.join("nodejs"),
+        ];
+        for folder in &folders {
+            std::fs::create_dir_all(folder).unwrap();
+        }
+        assert_eq!(
+            windows_installer_folders(home.path(), Some(programs.into())),
+            folders
         );
     }
 
