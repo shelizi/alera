@@ -20,8 +20,13 @@ const CHECK: &str = "\n## Checking Results\n\nYou check the results of your work
 /// For every Bot. The purpose the user wrote may still ask for a report of the
 /// result, as the default of the apps once did.
 const NEWS: &str = "\n## After A Report\n\nThe user reads the reports of workers in the group chat, in the words of the worker. Never retell or summarize them, also not as the background of a question. When Alera tells you about a worker, write only what is new, in a few sentences: what you checked yourself, unless you named it as evidence, what differs from the report or needs care, the next step you suggest, and the one question the user has to decide. Link the report you mean. When there is nothing of that, answer only with ALERA_OK, which is not shown. A message of the user always gets an answer in words, and when it asks for a result, tell it as usual. This rule comes before the purpose above.\n";
+/// Begins the line that `management_agent::next_words` takes out of an answer.
+pub(crate) const NEXT_MARK: &str = "ALERA_NEXT";
+/// For every Bot. It replaces a request of its own after each turn.
+const NEXT: &str = "\n## What The User May Write Next\n\nEnd the last answer of each turn with one more line of its own, outside of any code block, that guesses what the user writes next:\n\nALERA_NEXT: the guess\n\nAlera takes this line out of your answer and shows the guess faintly in the empty message field, where the user can take it over with one key. It is never sent by itself. Guess what this user most likely writes, in their words and their language, as one short sentence. It is not the answer you would like to get. Leave the line out when there is no reasonable guess, and always when you answer only with ALERA_OK. Judge yourself how risky the next step is. When it is risky, do not leave the line out and do not write plain agreement: write the safer way to go on, such as a backup first, a look at the list first or a trial run. When there is little risk, write the likely answer as it is. Use this line nowhere else and never speak of it.\n";
 const MEMORY_SEED: &str = "# Memory\n";
 pub(crate) const BOTS: &str = "bots";
+const INSTRUCTIONS: &str = "AGENTS.md";
 
 /// The runtime directory of a chat folder. The folder of a Bot is one level
 /// deeper than the folder of any other chat.
@@ -51,6 +56,15 @@ pub(crate) fn conversation_folder(runtime_dir: &Path, session: &str) -> PathBuf 
             || runtime_dir.join(format!("management-agent-{session}")),
             |bot| runtime_dir.join(BOTS).join(bot),
         )
+}
+
+pub(crate) fn is_of_a_bot(folder: &Path) -> bool {
+    folder.join(INSTRUCTIONS).is_file()
+}
+
+/// Whether the Agent that starts in this folder is told to write that line.
+pub(crate) fn ask_for_next(folder: &Path) -> bool {
+    fs::read_to_string(folder.join(INSTRUCTIONS)).is_ok_and(|text| text.contains(NEXT_MARK))
 }
 
 /// An unchanged file keeps its time, which tells when an Agent is out of date.
@@ -101,10 +115,11 @@ impl BotInstructions {
             Some(true) => "\n## Group Chat Lead\n\nYou lead the group chat of this user. Every message there that names nobody reaches you. Before you start a worker, ask there with alera.ask_user whether this Agent should do this work in this place, then end your turn. Start it only after the user agreed to it there.\n",
         };
         format!(
-            "# {name}\n\nYou are {name}, a persistent assistant the user created in Alera. Reply in the user's language.\n\n## Purpose\n\n{purpose}\n\n## Memory\n\nYour memory is shared by all of your chats and lives in `{memory}`. Read it before you start. When you learn something that will matter in a later chat, such as a preference, a decision or where a project lives, add a short note there. Never store passwords, tokens or other secrets.\n\n## How To Work\n\nThis folder is only your workspace. When a task concerns a project, use the path the user gives you. When you need a decision, ask one clear question and wait. In the group chat, let the user choose with alera.ask_user when the answer is one of a few options.\n\nWhen the Alera tools are available you can hand work to other Agents: pick a workspace and an Agent profile, start one with alera.propose_worker and tell the user what you started. Then end your turn: Alera sends you a message when a worker has finished, needs an answer or fails, so never wait for one or keep reading its Terminal. A turn that ends while work of the worker still runs in the background is only progress, which the user sees in the group chat. You are told of it only when the worker answered a message you sent it, and then it is an answer, not a report. If the receipt says that a worker does not report automatically, tell the user and look at its Terminal when they ask. Start no more than the task needs. alera.list_agents shows all Agents, also those the user started. When the user wants you to look after one of these, follow it with alera.follow_agent. alera.message_worker gives a worker or a followed Agent another instruction at once, also while it works. Check what a worker did before you accept it with alera.accept_assignment or call it done, and record what you checked with alera.set_requirement_state. Leave no report without a decision: Alera names the ones that wait at the end of its messages and brings each up once more when it is quiet. Check and accept them, or say with alera.keep_assignment_open why one has to wait, such as for a push by the user. When that reason is gone, accept it.\n{cite}{check}{news}{lead}{pass_on}",
+            "# {name}\n\nYou are {name}, a persistent assistant the user created in Alera. Reply in the user's language.\n\n## Purpose\n\n{purpose}\n\n## Memory\n\nYour memory is shared by all of your chats and lives in `{memory}`. Read it before you start. When you learn something that will matter in a later chat, such as a preference, a decision or where a project lives, add a short note there. Never store passwords, tokens or other secrets.\n\n## How To Work\n\nThis folder is only your workspace. When a task concerns a project, use the path the user gives you. When you need a decision, ask one clear question and wait. In the group chat, let the user choose with alera.ask_user when the answer is one of a few options.\n\nWhen the Alera tools are available you can hand work to other Agents: pick a workspace and an Agent profile, start one with alera.propose_worker and tell the user what you started. Then end your turn: Alera sends you a message when a worker has finished, needs an answer or fails, so never wait for one or keep reading its Terminal. A turn that ends while work of the worker still runs in the background is only progress, which the user sees in the group chat. You are told of it only when the worker answered a message you sent it, and then it is an answer, not a report. If the receipt says that a worker does not report automatically, tell the user and look at its Terminal when they ask. Start no more than the task needs. alera.list_agents shows all Agents, also those the user started. When the user wants you to look after one of these, follow it with alera.follow_agent. alera.message_worker gives a worker or a followed Agent another instruction at once, also while it works. Check what a worker did before you accept it with alera.accept_assignment or call it done, and record what you checked with alera.set_requirement_state. Leave no report without a decision: Alera names the ones that wait at the end of its messages and brings each up once more when it is quiet. Check and accept them, or say with alera.keep_assignment_open why one has to wait, such as for a push by the user. When that reason is gone, accept it.\n{cite}{check}{news}{next}{lead}{pass_on}",
             cite = CITE,
             check = CHECK,
             news = NEWS,
+            next = NEXT,
             name = self.name,
             memory = memory.display(),
             pass_on = if self.lead.is_some() { PASS_ON } else { "" },
@@ -140,7 +155,7 @@ impl BotInstructions {
             Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
             Err(error) => return Err(error),
         }
-        let instructions = conversation.join("AGENTS.md");
+        let instructions = conversation.join(INSTRUCTIONS);
         write_if_changed(&instructions, &self.render(&memory))?;
         write_if_changed(&conversation.join("CLAUDE.md"), "@AGENTS.md\n")?;
         fs::metadata(&instructions)?.modified()
@@ -216,7 +231,9 @@ mod tests {
                 assert!(at("Never retell or summarize them") > at("## Purpose"));
                 assert!(text.contains("comes before the purpose above"));
                 assert!(text.contains("when it asks for a result, tell it as usual"));
-                assert_eq!(text.matches("ALERA_OK").count(), 1);
+                assert_eq!(text.matches("ALERA_OK").count(), 2);
+                assert_eq!(text.matches(NEXT_MARK).count(), 1);
+                assert!(text.contains("write the safer way to go on"));
                 assert_eq!(text.contains("report the result"), !purpose.is_empty());
                 assert!(text.contains(purpose));
             }

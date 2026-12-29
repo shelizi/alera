@@ -31,6 +31,7 @@ pub(crate) mod keeping;
 mod lead_approval;
 pub(crate) mod known_options;
 mod lifecycle;
+mod next_words;
 mod updates;
 
 const COMMAND_CAPACITY: usize = 16;
@@ -1090,6 +1091,7 @@ impl ManagementAgent {
         s.turn = Some(turn.clone());
         s.turn_started = Some(tokio::time::Instant::now());
         s.tool_reviews.clear();
+        s.end_reply(false, false);
         s.prompted();
         s.phase = Phase::Queued;
         s.actions.invalidate_pending();
@@ -1368,8 +1370,11 @@ async fn run_process(
         let result = async {
             let generation = state(&shared).generation.clone();
             let servers = management_mcp_servers(&shared, &cwd, provider)?;
-            // Every conversation shows what the user may write next.
-            if persistence.is_some() {
+            // Every conversation shows what the user may write next. A Bot
+            // says it in its answer, which takes no request of its own.
+            let answers_with_it = crate::management_bot_instructions::ask_for_next(&cwd);
+            state(&shared).reported.reply.on = answers_with_it;
+            if persistence.is_some() && !answers_with_it {
                 process.session.want_suggestions().await?;
             }
             state(&shared).stage = if resume.is_some() {
@@ -1447,6 +1452,8 @@ async fn run_process(
                         s.push(event);
                     }
                 }
+                s.end_reply(true, false);
+                s.take_guess();
                 s.images = process.session.capabilities.images;
                 s.stage = "conversation";
                 s.phase = Phase::Ready;
@@ -1510,6 +1517,7 @@ fn revoke_run_admission(s: &mut State) {
     s.config_change_pending = false;
     s.config_options.clear();
     s.signed_out = false;
+    s.end_reply(false, true);
     if let Some(turn) = s.turn.take() {
         s.push(json!({"kind":"turnInterrupted","turnId":turn,"outcome":"unknown"}));
     }
@@ -1912,22 +1920,27 @@ async fn drive<R: AsyncRead + Unpin, W: AsyncWrite + Unpin>(
                         let mut s=state(shared);
                         let turn=s.turn.clone();
                         if stop_reason != "end_turn" { s.actions.invalidate_pending(); }
+                        s.end_reply(false, !ended);
+                        let guess=s.take_guess().filter(|_| ended);
                         let mut finished=json!({"kind":"promptFinished","turnId":turn,"stopReason":stop_reason});
                         if let Some(elapsed)=s.turn_elapsed_ms() { finished["elapsedMs"]=json!(elapsed); }
                         s.push(finished);
                         s.finish_turn();
+                        s.suggest(guess);
                         s.next_turn();
                         }
-                        if ended && persistence.is_some() {
+                        let asks=ended && session.suggests() && state(shared).suggests_nothing();
+                        if asks {
                             state(shared).suggests_until=Some(tokio::time::Instant::now()+updates::SUGGESTION_WAIT);
                         }
-                        if ended {timeout(WRITE_TIMEOUT,session.ask_suggestion()).await.map_err(|_|AcpError::Timeout)??;}
+                        if asks {timeout(WRITE_TIMEOUT,session.ask_suggestion()).await.map_err(|_|AcpError::Timeout)??;}
                     }
                     AcpEvent::PromptRejected{code}=>{
                         cancelling_until=None;
                         let mut s=state(shared);
                         let turn=s.turn.clone();
                         s.actions.invalidate_pending();
+                        s.end_reply(false, true);
                         s.push(json!({"kind":"promptRejected","turnId":turn,"code":code}));
                         s.finish_turn();
                         s.next_turn();

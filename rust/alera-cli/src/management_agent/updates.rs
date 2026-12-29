@@ -21,6 +21,8 @@ pub(super) struct Reported {
     pub(super) usage: Value,
     /// What the Agent expects the user to write next.
     suggestion: Option<String>,
+    #[serde(default)]
+    pub(super) reply: next_words::ReplyEnd,
     details: BTreeMap<String, Detail>,
     /// Whether the person has written since this Agent process started.
     prompted: bool,
@@ -84,16 +86,30 @@ impl State {
                 ) {
                     self.reported.usage["cost"] = json!({"amount":amount,"currency":currency});
                 }
+                // Work in the background can start a turn nobody asked for.
+                // This is all that tells its end.
+                if !replay && self.turn.is_none() {
+                    self.end_reply(false, false);
+                    let guess = self.take_guess();
+                    self.suggest(guess);
+                }
                 return None;
             }
             Some("prompt_suggestion") => {
                 // One that comes late belongs to what is over by now.
                 let text = update["suggestion"].as_str().unwrap_or_default().trim();
                 let fits = !text.is_empty() && text.chars().count() <= MAX_SUGGESTION;
-                if fits && !replay && self.phase == Phase::Ready {
-                    self.reported.suggestion = Some(short(&json!(text), MAX_SUGGESTION));
+                // What the Bot wrote itself comes first.
+                let written = self.reported.reply.on && !self.suggests_nothing();
+                if fits && !replay && !written {
+                    self.suggest(Some(text.to_owned()));
                 }
                 return None;
+            }
+            Some("agent_message_chunk") => self.hear_reply(update)?,
+            Some("user_message_chunk") => {
+                self.end_reply(replay, false);
+                update
             }
             Some("tool_call" | "tool_call_update") => {
                 if !replay {
@@ -101,6 +117,9 @@ impl State {
                         return None;
                     }
                     self.observe_detail(&update);
+                }
+                if update["sessionUpdate"] == "tool_call" {
+                    self.end_reply(replay, false);
                 }
                 project_tool_update(&update)
             }
@@ -115,7 +134,18 @@ impl State {
 
     pub(super) fn prompted(&mut self) {
         self.reported.prompted = true;
+        self.take_guess();
         self.forget_suggestion();
+    }
+
+    pub(super) fn suggest(&mut self, text: Option<String>) {
+        if let Some(text) = text.filter(|_| self.phase == Phase::Ready) {
+            self.reported.suggestion = Some(short(&json!(text), MAX_SUGGESTION));
+        }
+    }
+
+    pub(super) fn suggests_nothing(&self) -> bool {
+        self.reported.suggestion.is_none()
     }
 
     pub(super) fn forget_suggestion(&mut self) {
