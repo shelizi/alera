@@ -219,7 +219,10 @@ impl BotWake {
         if self.cause == BotWakeCause::Interrupted {
             return assignment.state == BotAssignmentState::Stopped;
         }
-        if matches!(self.cause, BotWakeCause::Unaccepted | BotWakeCause::CheckRequested) {
+        if matches!(
+            self.cause,
+            BotWakeCause::Unaccepted | BotWakeCause::CheckRequested
+        ) {
             return assignment.state == BotAssignmentState::Reported
                 && assignment.turn_sequence == self.turn_sequence;
         }

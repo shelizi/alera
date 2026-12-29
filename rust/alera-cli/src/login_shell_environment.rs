@@ -348,9 +348,16 @@ pub(crate) async fn program_search_path() -> OsString {
         return inherited;
     }
     let shell = login_shell_path_segments().await.unwrap_or_default();
-    let path = joined(OsStr::new(&shell.join(":")), env::split_paths(&inherited).collect());
+    let path = joined(
+        OsStr::new(&shell.join(":")),
+        env::split_paths(&inherited).collect(),
+    );
     let home = crate::user_home::home_dir();
-    joined(&path, home.map(|home| installer_folders(&home)).unwrap_or_default())
+    joined(
+        &path,
+        home.map(|home| installer_folders(&home))
+            .unwrap_or_default(),
+    )
 }
 
 /// The PATH a program runs with. A script often needs its interpreter, such as
@@ -555,7 +562,10 @@ mod tests {
         while shell.is_asked() {
             tokio::time::sleep(MS(20)).await;
         }
-        assert_eq!(shell.path.read().await.as_deref(), Some(&["/first".to_owned()][..]));
+        assert_eq!(
+            shell.path.read().await.as_deref(),
+            Some(&["/first".to_owned()][..])
+        );
     }
 
     #[tokio::test]
@@ -613,9 +623,11 @@ mod tests {
         // What the user chose in the shell comes first, and nothing twice.
         let shell = env::join_paths([home.path().join("own"), found[1].clone()]).unwrap();
         let all: Vec<_> = env::split_paths(&joined(&shell, found.clone())).collect();
-        assert_eq!(all[..3], [home.path().join("own"), found[1].clone(), found[0].clone()]);
+        assert_eq!(
+            all[..3],
+            [home.path().join("own"), found[1].clone(), found[0].clone()]
+        );
     }
-
 
     #[test]
     fn parse_hydrated_shell_variables_reads_nul_separated_entries() {

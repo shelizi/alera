@@ -135,7 +135,12 @@ impl RuntimeStore {
 
     /// What an Agent said about work that stays accepted. It is shown as one
     /// more step and told to nobody.
-    pub async fn post_accepted_words(&self, id: &str, text: &str, now: DateTime<Utc>) -> Result<()> {
+    pub async fn post_accepted_words(
+        &self,
+        id: &str,
+        text: &str,
+        now: DateTime<Utc>,
+    ) -> Result<()> {
         let mut tx = self.pool().begin_with("BEGIN IMMEDIATE").await?;
         let item = find(&mut tx, id).await?.context("Assignment not found")?;
         post_progress(&mut tx, &item, id, text, &[], now).await?;

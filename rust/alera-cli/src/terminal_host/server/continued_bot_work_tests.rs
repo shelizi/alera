@@ -62,7 +62,10 @@ async fn work_that_goes_on_after_it_was_accepted_is_told_once_and_accepted_again
     let told = events(&mut fixture).await.len();
     let state = call(&mut fixture, "rooms", json!({})).await.unwrap();
     let worker = &state["room"]["workers"][0];
-    assert_eq!((&worker["id"], &worker["state"]), (&json!(begun[0].id), &json!("running")));
+    assert_eq!(
+        (&worker["id"], &worker["state"]),
+        (&json!(begun[0].id), &json!("running"))
+    );
     assert_eq!(worker["activity"]["state"], "working");
     hook(&mut fixture, "claude", &native, "Stop", "Second").await;
     hook(&mut fixture, "claude", &native, "Stop", "Second").await;
@@ -117,7 +120,9 @@ async fn in_progress(fixture: &mut Fixture) -> Vec<Value> {
     [&rooms["room"]["workers"], &board["assignments"]]
         .map(|list| {
             let mut all = list.as_array().unwrap().iter();
-            all.find(|item| item["state"] == "running").cloned().unwrap_or_default()
+            all.find(|item| item["state"] == "running")
+                .cloned()
+                .unwrap_or_default()
         })
         .to_vec()
 }
@@ -144,7 +149,10 @@ async fn new_work_from_the_lead_is_in_progress_at_once_under_its_own_name() {
         };
         tool(&mut fixture, sent_with, arguments).await.unwrap();
         let text = String::from_utf8(typed().expect(sent_with).0).unwrap();
-        assert!(text.contains("拖曳外部檔案時直接開啟"), "{sent_with}: {text}");
+        assert!(
+            text.contains("拖曳外部檔案時直接開啟"),
+            "{sent_with}: {text}"
+        );
         // Its Agent takes it, and has not said a word yet.
         asks(&mut fixture, &native, ASKED).await;
         for item in in_progress(&mut fixture).await {
@@ -181,13 +189,28 @@ async fn a_remark_about_background_work_is_no_new_work() {
     asks(&mut fixture, &native, NOTICE).await;
     hook(&mut fixture, "claude", &native, "PostToolUse", "").await;
     assert_eq!(all(&fixture).await.len(), 1);
-    hook(&mut fixture, "claude", &native, "Stop", "The build has ended").await;
+    hook(
+        &mut fixture,
+        "claude",
+        &native,
+        "Stop",
+        "The build has ended",
+    )
+    .await;
     let found = all(&fixture).await;
     assert_eq!((found.len(), found[0].state), (1, State::Accepted));
     assert_eq!(wakes(&fixture).await, 0);
     let shown = page(&mut fixture).await;
-    let last = shown["messages"].as_array().unwrap().last().unwrap().clone();
-    assert_eq!((&last["text"], &last["event"]), (&json!("The build has ended"), &Value::Null));
+    let last = shown["messages"]
+        .as_array()
+        .unwrap()
+        .last()
+        .unwrap()
+        .clone();
+    assert_eq!(
+        (&last["text"], &last["event"]),
+        (&json!("The build has ended"), &Value::Null)
+    );
 
     // What the user asks for next is work again, also within such a turn.
     asks(&mut fixture, &native, NOTICE).await;
@@ -208,13 +231,23 @@ async fn an_agent_that_works_on_for_long_after_background_work_is_told() {
         let mut fixture = accepted(&native).await;
         asks(&mut fixture, &native, NOTICE).await;
         let long_ago = chrono::Utc::now() - Duration::minutes(5);
-        fixture.actor.agent_presence.test_began("recipient", long_ago);
+        fixture
+            .actor
+            .agent_presence
+            .test_began("recipient", long_ago);
         if shown_before {
             hook(&mut fixture, "claude", &native, "PostToolUse", "").await;
             let found = all(&fixture).await;
             assert_eq!((found.len(), found[0].state), (2, State::Running));
         }
-        hook(&mut fixture, "claude", &native, "Stop", "Fixed what it found").await;
+        hook(
+            &mut fixture,
+            "claude",
+            &native,
+            "Stop",
+            "Fixed what it found",
+        )
+        .await;
         let found = all(&fixture).await;
         assert_eq!((found.len(), found[0].state), (2, State::Reported));
         assert_eq!(found[0].title, found[1].title);
@@ -298,7 +331,11 @@ async fn accepted_work_goes_on_in_another_tab_and_after_the_host_was_started_aga
         says(&mut fixture, "later", agent, &native, "UserPromptSubmit").await;
         let begun = all(&fixture).await;
         // Codex names its conversation only once it has written it down.
-        let known = if agent == "codex" { (1, State::Accepted) } else { (2, State::Running) };
+        let known = if agent == "codex" {
+            (1, State::Accepted)
+        } else {
+            (2, State::Running)
+        };
         assert_eq!((begun.len(), begun[0].state), known, "{agent}");
         says(&mut fixture, "later", agent, &native, "Stop").await;
         let found = all(&fixture).await;
@@ -441,7 +478,9 @@ async fn accepted_work_goes_on_after_its_tab_was_closed_or_alera_was_started_aga
         let (inbox, mut commands) = tokio::sync::mpsc::unbounded_channel();
         fixture.actor.inbox = inbox;
         let request = json!({"assignmentId":WORK,"text":"Build the image too"});
-        let sent = tool(&mut fixture, "alera.message_worker", request).await.unwrap();
+        let sent = tool(&mut fixture, "alera.message_worker", request)
+            .await
+            .unwrap();
         assert_eq!(sent["kind"], "messageQueued", "{sent}");
         assert!(sent["note"].as_str().unwrap().contains("stays accepted"));
         let typed = loop {
@@ -450,23 +489,43 @@ async fn accepted_work_goes_on_after_its_tab_was_closed_or_alera_was_started_aga
                 _ => continue,
             }
         };
-        assert!(typed.contains("--resume") && typed.contains(NATIVE), "{typed}");
+        assert!(
+            typed.contains("--resume") && typed.contains(NATIVE),
+            "{typed}"
+        );
         assert!(!typed.contains("Fix CI"));
-        assert!(store.find_workspace_tab("tab-recipient").await.unwrap().is_some());
+        assert!(store
+            .find_workspace_tab("tab-recipient")
+            .await
+            .unwrap()
+            .is_some());
 
         let live = fixture.actor.sessions.get_mut("recipient").unwrap();
         let mut written = live.capture_test_input();
         says(&mut fixture, "recipient", "claude", NATIVE, "SessionStart").await;
         tokio::time::sleep(std::time::Duration::from_millis(1600)).await;
         let message = store.open_room_messages().await.unwrap().remove(0);
-        fixture.actor.tell_room_worker(&message, WORK).await.unwrap();
+        fixture
+            .actor
+            .tell_room_worker(&message, WORK)
+            .await
+            .unwrap();
         let (text, _) = written().unwrap();
-        assert!(String::from_utf8(text).unwrap().contains("Build the image too"));
+        assert!(String::from_utf8(text)
+            .unwrap()
+            .contains("Build the image too"));
         let still = all(&fixture).await;
         assert_eq!(still.len(), 1, "nothing began yet");
         assert_eq!(still[0].state, State::Accepted);
 
-        says(&mut fixture, "recipient", "claude", NATIVE, "UserPromptSubmit").await;
+        says(
+            &mut fixture,
+            "recipient",
+            "claude",
+            NATIVE,
+            "UserPromptSubmit",
+        )
+        .await;
         says(&mut fixture, "recipient", "claude", NATIVE, "Stop").await;
         let found = all(&fixture).await;
         assert_eq!(found.len(), 2);
@@ -475,8 +534,18 @@ async fn accepted_work_goes_on_after_its_tab_was_closed_or_alera_was_started_aga
         assert_eq!(next, found[0].id);
         let after = &found[1];
         assert_eq!(
-            (after.state, after.updated_at, after.ended_at, &after.accepted_evidence),
-            (before.state, before.updated_at, before.ended_at, &before.accepted_evidence)
+            (
+                after.state,
+                after.updated_at,
+                after.ended_at,
+                &after.accepted_evidence
+            ),
+            (
+                before.state,
+                before.updated_at,
+                before.ended_at,
+                &before.accepted_evidence
+            )
         );
         for (_, mut session) in fixture.actor.sessions.drain() {
             session.terminate(true, &fixture.actor.history, 1024).await;
@@ -489,23 +558,37 @@ async fn a_worker_that_cannot_go_on_is_refused_with_the_reason_and_the_next_step
     let mut fixture = accepted_and_ended().await;
     let store = fixture.actor.runtime_store.clone();
     let request = || json!({"assignmentId":WORK,"text":"Go on"});
-    let mut tab = store.find_workspace_tab("tab-recipient").await.unwrap().unwrap();
+    let mut tab = store
+        .find_workspace_tab("tab-recipient")
+        .await
+        .unwrap()
+        .unwrap();
     crate::terminal_host::server::agent_title_state::AgentTitleState::new(false).write(&mut tab);
     store.upsert_workspace_tab(tab).await.unwrap();
     for closed in [false, true] {
         if closed {
             store.remove_workspace_tab("tab-recipient").await.unwrap();
         }
-        let refused = tool(&mut fixture, "alera.message_worker", request()).await.unwrap_err();
+        let refused = tool(&mut fixture, "alera.message_worker", request())
+            .await
+            .unwrap_err();
         assert!(refused.contains("cannot be opened again"), "{refused}");
-        assert!(refused.contains("alera.propose_resume_session"), "{refused}");
+        assert!(
+            refused.contains("alera.propose_resume_session"),
+            "{refused}"
+        );
     }
     sqlx::query("UPDATE workspaces SET archivedAt=updatedAt WHERE id='workspace'")
         .execute(store.pool())
         .await
         .unwrap();
-    let refused = tool(&mut fixture, "alera.message_worker", request()).await.unwrap_err();
-    assert!(refused.contains("archived") && refused.contains("restore"), "{refused}");
+    let refused = tool(&mut fixture, "alera.message_worker", request())
+        .await
+        .unwrap_err();
+    assert!(
+        refused.contains("archived") && refused.contains("restore"),
+        "{refused}"
+    );
     assert!(fixture.actor.sessions.is_empty());
     assert_eq!(all(&fixture).await.len(), 1);
     assert!(store.open_room_messages().await.unwrap().is_empty());
@@ -520,12 +603,24 @@ async fn the_user_opens_an_accepted_agent_again_and_it_stays_accepted() {
     let before = all(&fixture).await.remove(0);
     store.remove_workspace_tab("tab-recipient").await.unwrap();
     let request = json!({"assignmentId":WORK});
-    let opened = call(&mut fixture, "reopenRoomWorker", request).await.unwrap();
+    let opened = call(&mut fixture, "reopenRoomWorker", request)
+        .await
+        .unwrap();
     assert_eq!(opened["assignment"]["state"], "accepted");
-    says(&mut fixture, "recipient", "claude", NATIVE, "UserPromptSubmit").await;
+    says(
+        &mut fixture,
+        "recipient",
+        "claude",
+        NATIVE,
+        "UserPromptSubmit",
+    )
+    .await;
     let found = all(&fixture).await;
     assert_eq!((found.len(), found[0].state), (2, State::Running));
-    assert_eq!((found[1].state, found[1].updated_at), (State::Accepted, before.updated_at));
+    assert_eq!(
+        (found[1].state, found[1].updated_at),
+        (State::Accepted, before.updated_at)
+    );
     for (_, mut session) in fixture.actor.sessions.drain() {
         session.terminate(true, &fixture.actor.history, 1024).await;
     }

@@ -10,7 +10,10 @@ const WORK: &str = "work-1";
 async fn led() -> Fixture {
     let fixture = waking().await;
     let store = &fixture.actor.runtime_store;
-    store.set_room_chat(&fixture.bot, &fixture.chat).await.unwrap();
+    store
+        .set_room_chat(&fixture.bot, &fixture.chat)
+        .await
+        .unwrap();
     store.set_room_lead(Some(&fixture.bot)).await.unwrap();
     fixture
 }
@@ -43,7 +46,10 @@ async fn tell(fixture: &mut Fixture, from: DateTime<Utc>) {
 }
 
 fn text(fixture: &Fixture) -> String {
-    sent(fixture).last().unwrap()["text"].as_str().unwrap().to_owned()
+    sent(fixture).last().unwrap()["text"]
+        .as_str()
+        .unwrap()
+        .to_owned()
 }
 
 #[tokio::test]
@@ -52,36 +58,60 @@ async fn work_of_the_user_goes_to_the_lead_that_checks_it() {
     report(&fixture, 1, "All green", Utc::now()).await;
     of_the_user(&fixture).await;
     let before = shown(&mut fixture).await;
-    assert_eq!((&before["botId"], &before["leadCheck"]), (&json!("user"), &json!("open")));
+    assert_eq!(
+        (&before["botId"], &before["leadCheck"]),
+        (&json!("user"), &json!("open"))
+    );
 
     ask(&mut fixture).await.unwrap();
     let asked = shown(&mut fixture).await;
     assert_eq!(asked["state"], "reported", "asking accepts nothing");
-    assert_eq!((&asked["botId"], &asked["leadCheck"]), (&json!(fixture.bot), &json!("asked")));
+    assert_eq!(
+        (&asked["botId"], &asked["leadCheck"]),
+        (&json!(fixture.bot), &json!("asked"))
+    );
     // Pressed again, or on another device.
     ask(&mut fixture).await.unwrap();
     tell(&mut fixture, Utc::now()).await;
     assert_eq!(sent(&fixture).len(), 1);
     let told = text(&fixture);
     assert!(told.contains("the user asks you to check it now"), "{told}");
-    assert!(told.contains("All green") && told.contains("The user did not accept it"), "{told}");
+    assert!(
+        told.contains("All green") && told.contains("The user did not accept it"),
+        "{told}"
+    );
     assert_eq!(shown(&mut fixture).await["leadCheck"], "checking");
     ask(&mut fixture).await.unwrap();
     let store = fixture.actor.runtime_store.clone();
     assert!(store.queued_bot_wakes().await.unwrap().is_empty());
 
     // The lead ends its turn without a decision, so it can be asked again.
-    fixture.actor.management_agent.test_end_turn(&fixture.generation);
+    fixture
+        .actor
+        .management_agent
+        .test_end_turn(&fixture.generation);
     assert_eq!(shown(&mut fixture).await["leadCheck"], "open");
     ask(&mut fixture).await.unwrap();
     let by = BotAssignmentAccepter::Bot;
-    let accepted = BotAssignmentEvent::Accepted { by, evidence: "Ran the tests".into() };
-    store.advance_bot_assignment(WORK, accepted, Utc::now()).await.unwrap();
+    let accepted = BotAssignmentEvent::Accepted {
+        by,
+        evidence: "Ran the tests".into(),
+    };
+    store
+        .advance_bot_assignment(WORK, accepted, Utc::now())
+        .await
+        .unwrap();
     tell(&mut fixture, Utc::now()).await;
     assert_eq!(sent(&fixture).len(), 1, "what was accepted needs no check");
     let done = shown(&mut fixture).await;
-    assert_eq!((&done["state"], &done["leadCheck"]), (&json!("accepted"), &Value::Null));
-    assert!(ask(&mut fixture).await.unwrap_err().contains("no report to check"));
+    assert_eq!(
+        (&done["state"], &done["leadCheck"]),
+        (&json!("accepted"), &Value::Null)
+    );
+    assert!(ask(&mut fixture)
+        .await
+        .unwrap_err()
+        .contains("no report to check"));
 }
 
 #[tokio::test]
@@ -97,11 +127,23 @@ async fn a_report_the_lead_forgot_can_be_brought_up() {
     assert!(!text(&fixture).contains("the user asks you"));
     assert_eq!(shown(&mut fixture).await["leadCheck"], "checking");
     ask(&mut fixture).await.unwrap();
-    fixture.actor.management_agent.test_end_turn(&fixture.generation);
+    fixture
+        .actor
+        .management_agent
+        .test_end_turn(&fixture.generation);
     assert_eq!(shown(&mut fixture).await["leadCheck"], "open");
     ask(&mut fixture).await.unwrap();
-    let item = fixture.actor.runtime_store.bot_assignment(WORK).await.unwrap().unwrap();
-    assert_eq!((item.state, &item.chat_id), (State::Reported, &fixture.chat));
+    let item = fixture
+        .actor
+        .runtime_store
+        .bot_assignment(WORK)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        (item.state, &item.chat_id),
+        (State::Reported, &fixture.chat)
+    );
     tell(&mut fixture, Utc::now()).await;
     assert_eq!(sent(&fixture).len(), 2);
     assert!(text(&fixture).contains("the user asks you to check it now"));
@@ -116,11 +158,19 @@ async fn a_message_in_between_does_not_end_the_check() {
     tell(&mut fixture, start).await;
     let agents = &fixture.actor.management_agent;
     agents.test_connect_native(&fixture.generation);
-    post(&mut fixture, "What time is it?", json!({})).await.unwrap();
-    fixture.actor.management_agent.test_join(&fixture.generation);
+    post(&mut fixture, "What time is it?", json!({}))
+        .await
+        .unwrap();
+    fixture
+        .actor
+        .management_agent
+        .test_join(&fixture.generation);
     assert!(text(&fixture).contains("What time is it?"));
     assert_eq!(shown(&mut fixture).await["leadCheck"], "checking");
-    fixture.actor.management_agent.test_finish(&fixture.generation);
+    fixture
+        .actor
+        .management_agent
+        .test_finish(&fixture.generation);
     assert_eq!(shown(&mut fixture).await["leadCheck"], "open");
 }
 
@@ -144,7 +194,10 @@ async fn an_older_app_still_ends_work_that_a_lead_could_check() {
     let done = json!({"assignmentId":WORK,"evidence":"Marked as done by the user in Alera."});
     call(&mut fixture, "acceptAssignment", done).await.unwrap();
     let item = shown(&mut fixture).await;
-    assert_eq!((&item["state"], &item["botId"]), (&json!("accepted"), &json!("user")));
+    assert_eq!(
+        (&item["state"], &item["botId"]),
+        (&json!("accepted"), &json!("user"))
+    );
 }
 
 #[tokio::test]
@@ -157,8 +210,14 @@ async fn a_paused_lead_says_so_and_the_daily_limit_does_not_hold_the_user_back()
     tell(&mut fixture, start).await;
     let held = shown(&mut fixture).await;
     assert_eq!(held["leadCheck"], "open", "the notice cannot leave");
-    assert!(ask(&mut fixture).await.unwrap_err().contains("paused this Bot"));
-    store.resume_bot_dispatch(&fixture.bot, Utc::now()).await.unwrap();
+    assert!(ask(&mut fixture)
+        .await
+        .unwrap_err()
+        .contains("paused this Bot"));
+    store
+        .resume_bot_dispatch(&fixture.bot, Utc::now())
+        .await
+        .unwrap();
 
     for n in 0..200 {
         sqlx::query("INSERT INTO botWakes(id,assignmentId,cause,turnSequence,botId,chatId,state,batchId,createdAt,sentAt) SELECT ?,assignmentId,cause,?,botId,chatId,'delivered',?,createdAt,createdAt FROM botWakes WHERE state='queued'")

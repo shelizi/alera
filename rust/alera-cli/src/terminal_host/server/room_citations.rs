@@ -56,12 +56,14 @@ impl ServerActor {
                         && reports.get(&item.id).is_some_and(|report| report == id)
                 })
                 // What waits for a button, see `lead_check`.
-                .map(|item| match checks
-                    .get(&item.id)
-                    .map_or(item.bot_id == USER_ASSIGNMENTS, |check| check.0 == "open")
-                {
-                    true => "reported",
-                    false => "checking",
+                .map(|item| {
+                    match checks
+                        .get(&item.id)
+                        .map_or(item.bot_id == USER_ASSIGNMENTS, |check| check.0 == "open")
+                    {
+                        true => "reported",
+                        false => "checking",
+                    }
                 })
             };
             // The title says more than how a report begins.

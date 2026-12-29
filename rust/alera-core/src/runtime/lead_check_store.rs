@@ -65,7 +65,10 @@ impl RuntimeStore {
 
     /// By assignment, what is on its way about its current report. What the
     /// user asked for counts before the rest.
-    pub async fn checks_on_their_way(&self, ids: &[&str]) -> Result<HashMap<String, CheckOnItsWay>> {
+    pub async fn checks_on_their_way(
+        &self,
+        ids: &[&str],
+    ) -> Result<HashMap<String, CheckOnItsWay>> {
         if ids.is_empty() {
             return Ok(HashMap::new());
         }
@@ -100,7 +103,12 @@ mod tests {
         let (_dir, store) = store().await;
         let item = reach(&store, 1, 1, &[State::Running, State::Reported]).await;
         let now = Utc::now();
-        let way = |asked| Some(CheckOnItsWay { asked, blocked: None });
+        let way = |asked| {
+            Some(CheckOnItsWay {
+                asked,
+                blocked: None,
+            })
+        };
         let known = || async {
             let mut known = store.checks_on_their_way(&[&item.id]).await.unwrap();
             known.remove(&item.id)
@@ -119,7 +127,10 @@ mod tests {
         assert!(ask().await.unwrap().1);
         assert_eq!(store.queued_bot_wakes().await.unwrap().len(), 1);
         // A reason to keep it open answers that.
-        store.note_open_reason(&item.id, "Waits for a push", now).await.unwrap();
+        store
+            .note_open_reason(&item.id, "Waits for a push", now)
+            .await
+            .unwrap();
         assert_eq!(known().await, None);
     }
 
@@ -128,16 +139,31 @@ mod tests {
         let (_dir, store) = store().await;
         let running = reach(&store, 1, 1, &[State::Running]).await;
         let now = Utc::now();
-        assert!(store.ask_for_check(&running.id, &id(1), "chat", now).await.is_err());
+        assert!(store
+            .ask_for_check(&running.id, &id(1), "chat", now)
+            .await
+            .is_err());
         let item = reach(&store, 1, 2, &[State::Running, State::Reported]).await;
-        let (taken, new) = store.ask_for_check(&item.id, &id(2), "other", now).await.unwrap();
+        let (taken, new) = store
+            .ask_for_check(&item.id, &id(2), "other", now)
+            .await
+            .unwrap();
         assert!(new);
-        assert_eq!((taken.bot_id.as_str(), taken.chat_id.as_str()), (id(2).as_str(), "other"));
+        assert_eq!(
+            (taken.bot_id.as_str(), taken.chat_id.as_str()),
+            (id(2).as_str(), "other")
+        );
         assert_eq!(taken.state, State::Reported);
         // Another lead takes over what the one before never heard of.
-        let (_, new) = store.ask_for_check(&item.id, &id(3), "third", now).await.unwrap();
+        let (_, new) = store
+            .ask_for_check(&item.id, &id(3), "third", now)
+            .await
+            .unwrap();
         assert!(new);
         let waiting = store.queued_bot_wakes().await.unwrap();
-        assert_eq!(waiting.iter().map(|wake| &*wake.bot_id).collect::<Vec<_>>(), [id(3)]);
+        assert_eq!(
+            waiting.iter().map(|wake| &*wake.bot_id).collect::<Vec<_>>(),
+            [id(3)]
+        );
     }
 }

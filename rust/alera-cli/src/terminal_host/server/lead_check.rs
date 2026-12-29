@@ -5,7 +5,9 @@ use super::room_prompt::ABOUT;
 use super::room_requests::stored;
 use super::ServerActor;
 use crate::terminal_host::host_error::{HostError, HostResult};
-use alera_core::runtime::{BotAssignment, BotAssignmentState, CheckOnItsWay, ManagementBot, ManagementBots};
+use alera_core::runtime::{
+    BotAssignment, BotAssignmentState, CheckOnItsWay, ManagementBot, ManagementBots,
+};
 use chrono::Utc;
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -40,7 +42,9 @@ impl ServerActor {
             self.management_agent.began(chat).is_some_and(|read| {
                 let text = read["text"].as_str().unwrap_or_default();
                 read["origin"] == "wake"
-                    && text.lines().any(|line| line.strip_prefix(ABOUT) == Some(id))
+                    && text
+                        .lines()
+                        .any(|line| line.strip_prefix(ABOUT) == Some(id))
             })
         })
     }
@@ -71,7 +75,10 @@ impl ServerActor {
             // One that is gone or archived never hears of it.
             let way = ways.remove(&item.id).filter(|_| item.bot_id == bot.id);
             let check = match way {
-                Some(CheckOnItsWay { asked: true, blocked }) => ("asked", blocked),
+                Some(CheckOnItsWay {
+                    asked: true,
+                    blocked,
+                }) => ("asked", blocked),
                 Some(CheckOnItsWay { blocked: None, .. }) => ("asked", None),
                 _ if self.checks_now(bot, &item.id) => ("checking", None),
                 _ => ("open", None),
@@ -99,7 +106,10 @@ impl ServerActor {
         if state.paused_reason.is_some() {
             return Err(HostError::state(paused(state.paused_reason.as_deref())));
         }
-        let ways = store.checks_on_their_way(&[&item.id]).await.map_err(stored)?;
+        let ways = store
+            .checks_on_their_way(&[&item.id])
+            .await
+            .map_err(stored)?;
         let told = ways
             .get(&item.id)
             .filter(|_| item.bot_id == bot.id)

@@ -482,7 +482,11 @@ async fn live_prompt_mcp_acceptance(
         } else {
             None
         };
-        if let Ok(exe) = resolve_preset(provider, explicit, &std::env::var_os("PATH").unwrap_or_default()) {
+        if let Ok(exe) = resolve_preset(
+            provider,
+            explicit,
+            &std::env::var_os("PATH").unwrap_or_default(),
+        ) {
             let checked:Result<(),AcpError>=async{
                 let mut process=AcpProcess::spawn(provider,&exe,&cwd,env!("CARGO_PKG_VERSION")).await?;
                 result["handshakeVerified"]=json!(true);

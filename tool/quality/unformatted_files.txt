@@ -29,7 +29,6 @@ mobile/lib/src/features/accounts/infra/alera_cloud_api.dart
 mobile/lib/src/features/accounts/infra/cloud_server_settings.dart
 mobile/lib/src/features/diagnostics/application/diagnostics_settings.dart
 mobile/lib/src/features/runtime/domain/mobile_codex_workspace.dart
-mobile/lib/src/features/runtime/domain/runtime_client_surfaces.dart
 mobile/lib/src/features/runtime/infra/mobile_runtime_codex_workspace_requests.dart
 mobile/lib/src/features/runtime/infra/mobile_runtime_workspace_client.dart
 mobile/lib/src/features/terminal/application/terminal_session_input.dart
