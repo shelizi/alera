@@ -837,6 +837,47 @@ class ManagementRoomLeadOptions {
   final List<ManagementJson> configOptions;
 }
 
+/// One ordered fallback entry used when proposing a worker without profileId.
+class ManagementDispatchOrderEntry {
+  const ManagementDispatchOrderEntry({
+    required this.agent,
+    this.model,
+    this.effort,
+  });
+
+  static ManagementDispatchOrderEntry? fromJson(ManagementJson json) {
+    final agent = json['agent'];
+    if (agent is! String || agent.isEmpty) return null;
+    final model = json['model'];
+    final effort = json['effort'];
+    return ManagementDispatchOrderEntry(
+      agent: agent,
+      model: model is String && model.isNotEmpty ? model : null,
+      effort: effort is String && effort.isNotEmpty ? effort : null,
+    );
+  }
+
+  final String agent;
+  final String? model;
+  final String? effort;
+
+  ManagementJson toJson() => {
+    'agent': agent,
+    if (model case final value? when value.isNotEmpty) 'model': value,
+    if (effort case final value? when value.isNotEmpty) 'effort': value,
+  };
+
+  @override
+  bool operator ==(Object other) =>
+      other is ManagementDispatchOrderEntry &&
+      other.agent == agent &&
+      other.model == model &&
+      other.effort == effort;
+
+  @override
+  int get hashCode => Object.hash(agent, model, effort);
+}
+
 /// The words of a Bot since its last tool, or the tool it uses.
 typedef ManagementRoomLiveReply = ({
   String botId,
@@ -860,6 +901,7 @@ class ManagementRoomState {
     this.wakesADay,
     this.remindMinutes,
     this.workerLimit,
+    this.dispatchOrder,
     this.keepWarm,
     this.live = const [],
     this.features = const {},
@@ -890,6 +932,13 @@ class ManagementRoomState {
     wakesADay: json['wakesADay'] as int?,
     remindMinutes: json['remindMinutes'] as int?,
     workerLimit: json['workerLimit'] as int?,
+    dispatchOrder: switch (json['dispatchOrder']) {
+      final List<Object?> items => [
+        for (final item in managementItems(items))
+          ?ManagementDispatchOrderEntry.fromJson(item),
+      ],
+      _ => null,
+    },
     settingsNews: switch (json['settingsNews']) {
       {'revision': final int _, 'deviceName': final String device} => device,
       _ => null,
@@ -978,6 +1027,10 @@ class ManagementRoomState {
   /// How many Agents a Bot may have at work at once. Null is no limit, and
   /// also what an older Host says, which lacks the feature of this name.
   final int? workerLimit;
+
+  /// Ordered fallback list used when a worker is proposed without profileId.
+  /// Null for an older Host.
+  final List<ManagementDispatchOrderEntry>? dispatchOrder;
   final ManagementKeepWarm? keepWarm;
 
   /// The computer that uploaded lead settings which were not reviewed here.

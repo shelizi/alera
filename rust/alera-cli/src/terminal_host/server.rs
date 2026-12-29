@@ -274,6 +274,9 @@ mod bot_wake_queue_tests;
 mod bot_takeover;
 #[cfg(test)]
 mod bot_takeover_tests;
+mod bot_dispatch_order;
+#[cfg(test)]
+mod bot_dispatch_order_tests;
 mod bot_worker_dispatch;
 mod bot_worker_limit;
 #[cfg(test)]

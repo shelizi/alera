@@ -4,6 +4,7 @@ import 'package:alera_management/alera_management.dart';
 import 'package:flutter/material.dart';
 
 import 'management_check_settings.dart';
+import 'management_dispatch_order_editor.dart';
 import 'management_localizations.dart';
 import 'management_rooms_controller.dart';
 
@@ -56,14 +57,57 @@ class _ManagementLeadSettingsState extends State<ManagementLeadSettings> {
   late bool _asksFirst = _original?.asksFirst ?? false;
   late final int? _knownLimit = widget.rooms.workerLimit;
   late int? _limit = _knownLimit;
+  late final List<ManagementDispatchOrderEntry>? _knownOrder =
+      widget.rooms.dispatchOrder;
+  late final List<ManagementDispatchOrderRowDraft> _orderRows = [
+    for (final entry in _knownOrder ?? const <ManagementDispatchOrderEntry>[])
+      ManagementDispatchOrderRowDraft(
+        agent: entry.agent,
+        model: entry.model,
+        effort: entry.effort,
+      ),
+  ];
 
   bool _saving = false;
   bool _failed = false;
+  bool _invalidOrder = false;
 
   @override
   void dispose() {
     _instructions.dispose();
+    for (final row in _orderRows) {
+      row.dispose();
+    }
     super.dispose();
+  }
+
+  void _addOrderRow() {
+    final used = {for (final row in _orderRows) row.agent};
+    final agent = managementDispatchOrderAgents
+        .firstWhere(
+          (item) => !used.contains(item.id),
+          orElse: () => managementDispatchOrderAgents.first,
+        )
+        .id;
+    setState(() {
+      _orderRows.add(ManagementDispatchOrderRowDraft(agent: agent));
+      _invalidOrder = false;
+    });
+  }
+
+  void _moveOrderRow(int from, int to) {
+    setState(() {
+      final item = _orderRows.removeAt(from);
+      _orderRows.insert(to, item);
+      _invalidOrder = false;
+    });
+  }
+
+  void _removeOrderRow(int index) {
+    setState(() {
+      _orderRows.removeAt(index).dispose();
+      _invalidOrder = false;
+    });
   }
 
   void _close() {
@@ -72,14 +116,28 @@ class _ManagementLeadSettingsState extends State<ManagementLeadSettings> {
   }
 
   Future<void> _save() async {
+    List<ManagementDispatchOrderEntry>? orderUpdate;
+    if (_knownOrder case final known?) {
+      final next = [for (final row in _orderRows) row.toEntry()];
+      if (!validLocalDispatchOrder(next)) {
+        setState(() {
+          _invalidOrder = true;
+          _failed = false;
+        });
+        return;
+      }
+      if (!sameDispatchOrder(next, known)) orderUpdate = next;
+    }
     setState(() {
       _saving = true;
       _failed = false;
+      _invalidOrder = false;
     });
     final saved = await widget.rooms.saveLead(
       instructions: _instructions.text.trim(),
       asksFirst: _asksFirst,
       workerLimit: _limit == _knownLimit ? null : _limit,
+      dispatchOrder: orderUpdate,
     );
     if (!mounted) return;
     if (saved) return _close();
@@ -177,6 +235,19 @@ class _ManagementLeadSettingsState extends State<ManagementLeadSettings> {
                       : (value) => setState(() => _limit = value),
                 ),
               ),
+            if (_knownOrder != null)
+              ManagementDispatchOrderEditor(
+                rows: _orderRows,
+                enabled: !_saving,
+                onAdd: _addOrderRow,
+                onMoveUp: (index) => _moveOrderRow(index, index - 1),
+                onMoveDown: (index) => _moveOrderRow(index, index + 1),
+                onRemove: _removeOrderRow,
+                onAgentChanged: (index, agent) => setState(() {
+                  _orderRows[index].agent = agent;
+                  _invalidOrder = false;
+                }),
+              ),
             if (widget.rooms.wakesADay != null || widget.rooms.keepWarm != null)
               Align(
                 alignment: AlignmentDirectional.centerStart,
@@ -188,6 +259,12 @@ class _ManagementLeadSettingsState extends State<ManagementLeadSettings> {
                   icon: const Icon(Icons.autorenew, size: 16),
                   label: const ManagementText('Automatic Checks'),
                 ),
+              ),
+            if (_invalidOrder)
+              ManagementText(
+                'Duplicate entries or invalid model/effort values cannot be saved.',
+                key: const Key('management-dispatch-order-error'),
+                style: TextStyle(color: theme.colorScheme.error),
               ),
             if (_failed)
               ManagementText(

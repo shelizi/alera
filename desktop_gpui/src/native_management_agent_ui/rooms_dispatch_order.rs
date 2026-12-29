@@ -1,0 +1,297 @@
+//! Ordered fallback list editor rows inside Lead Settings.
+use super::super::*;
+use alera_core::agent_descriptor::{agent_descriptor, AGENT_DESCRIPTORS};
+use alera_core::agent_order::{validate_agent_order, AgentOrderEntry, MAX_AGENT_ORDER_ENTRIES};
+
+pub(super) const INVALID_DISPATCH_ORDER: &str =
+    "Duplicate entries or invalid model/effort values cannot be saved.";
+
+pub(super) struct DispatchOrderRow {
+    pub agent: String,
+    pub model: Entity<QuickOpenInput>,
+    pub effort: Entity<QuickOpenInput>,
+    pub picking_agent: bool,
+}
+
+impl DispatchOrderRow {
+    pub(super) fn new(
+        entry: AgentOrderEntry,
+        model_hint: String,
+        effort_hint: String,
+        cx: &mut Context<NativeManagementPanel>,
+    ) -> Self {
+        let model = single_line_input(model_hint, entry.model.as_deref().unwrap_or(""), cx);
+        let effort = single_line_input(effort_hint, entry.effort.as_deref().unwrap_or(""), cx);
+        Self {
+            agent: entry.agent,
+            model,
+            effort,
+            picking_agent: false,
+        }
+    }
+
+    pub(super) fn to_entry(&self, cx: &gpui::App) -> AgentOrderEntry {
+        let model = trimmed_option(&self.model, cx);
+        let effort = trimmed_option(&self.effort, cx);
+        AgentOrderEntry {
+            agent: self.agent.clone(),
+            model,
+            effort,
+        }
+    }
+
+    pub(super) fn composing(&self, cx: &gpui::App) -> bool {
+        self.model.read(cx).composing() || self.effort.read(cx).composing()
+    }
+}
+
+fn single_line_input(
+    hint: String,
+    initial: &str,
+    cx: &mut Context<NativeManagementPanel>,
+) -> Entity<QuickOpenInput> {
+    let input = cx.new(|cx| {
+        let mut field = QuickOpenInput::automation_input(hint, false, cx);
+        if !initial.is_empty() {
+            field.set_query(initial, cx);
+        }
+        field
+    });
+    cx.observe(&input, |_, _, cx| cx.notify()).detach();
+    input
+}
+
+fn trimmed_option(input: &Entity<QuickOpenInput>, cx: &gpui::App) -> Option<String> {
+    let text = input.read(cx).query().trim();
+    (!text.is_empty()).then(|| text.to_owned())
+}
+
+pub(super) fn next_default_agent(rows: &[DispatchOrderRow]) -> String {
+    AGENT_DESCRIPTORS
+        .iter()
+        .find(|descriptor| !rows.iter().any(|row| row.agent == descriptor.id))
+        .unwrap_or(&AGENT_DESCRIPTORS[0])
+        .id
+        .to_owned()
+}
+
+pub(super) fn collect_and_validate(
+    rows: &[DispatchOrderRow],
+    cx: &gpui::App,
+) -> Result<Vec<AgentOrderEntry>, &'static str> {
+    let entries: Vec<_> = rows.iter().map(|row| row.to_entry(cx)).collect();
+    validate_agent_order(&entries).map_err(|_| INVALID_DISPATCH_ORDER)?;
+    Ok(entries)
+}
+
+pub(super) fn agent_label(id: &str) -> String {
+    agent_descriptor(id)
+        .map(|descriptor| descriptor.display_name.to_owned())
+        .unwrap_or_else(|| id.to_owned())
+}
+
+pub(super) fn render_dispatch_order(
+    panel: &NativeManagementPanel,
+    rows: &[DispatchOrderRow],
+    busy: bool,
+    cx: &mut Context<NativeManagementPanel>,
+) -> gpui::Div {
+    let caption = |text: String| div().text_xs().text_color(rgb(MUTED)).child(text);
+    let add_enabled = !busy && rows.len() < MAX_AGENT_ORDER_ENTRIES;
+    let header = div()
+        .flex()
+        .items_center()
+        .justify_between()
+        .gap_2()
+        .child(
+            div()
+                .font_weight(gpui::FontWeight::MEDIUM)
+                .child(panel.t("Dispatch Order")),
+        )
+        .child(
+            action("management-dispatch-order-add", panel.t("Add Agent"), add_enabled)
+                .xsmall()
+                .on_click(cx.listener(|panel, _, _, cx| panel.add_dispatch_order_row(cx))),
+        );
+    let count = rows.len();
+    let row_views = rows.iter().enumerate().map(|(index, row)| {
+        let pick_id = gpui::SharedString::from(format!("management-dispatch-order-agent-{index}"));
+        let up_id = gpui::SharedString::from(format!("management-dispatch-order-up-{index}"));
+        let down_id = gpui::SharedString::from(format!("management-dispatch-order-down-{index}"));
+        let remove_id =
+            gpui::SharedString::from(format!("management-dispatch-order-remove-{index}"));
+        let picker = row.picking_agent.then(|| {
+            let options = AGENT_DESCRIPTORS.iter().map(|descriptor| {
+                let agent_id = descriptor.id;
+                let id = gpui::SharedString::from(format!(
+                    "management-dispatch-order-pick-{index}-{agent_id}"
+                ));
+                action(id, descriptor.display_name.to_owned(), !busy)
+                    .xsmall()
+                    .selected(row.agent == agent_id)
+                    .on_click(cx.listener(move |panel, _, _, cx| {
+                        panel.set_dispatch_order_agent(index, agent_id, cx);
+                    }))
+            });
+            div().flex().flex_wrap().gap_1().children(options)
+        });
+        div()
+            .flex()
+            .flex_col()
+            .gap_1()
+            .child(
+                div()
+                    .flex()
+                    .flex_wrap()
+                    .items_center()
+                    .gap_1()
+                    .child(div().text_xs().text_color(rgb(MUTED)).child(format!("{}.", index + 1)))
+                    .child(
+                        action(pick_id, agent_label(&row.agent), !busy)
+                            .xsmall()
+                            .selected(row.picking_agent)
+                            .on_click(cx.listener(move |panel, _, _, cx| {
+                                panel.toggle_dispatch_order_picker(index, cx);
+                            })),
+                    )
+                    .child(
+                        action(up_id, panel.t("Move Up"), !busy && index > 0)
+                            .xsmall()
+                            .on_click(cx.listener(move |panel, _, _, cx| {
+                                panel.move_dispatch_order_row(index, index - 1, cx);
+                            })),
+                    )
+                    .child(
+                        action(down_id, panel.t("Move Down"), !busy && index + 1 < count)
+                            .xsmall()
+                            .on_click(cx.listener(move |panel, _, _, cx| {
+                                panel.move_dispatch_order_row(index, index + 1, cx);
+                            })),
+                    )
+                    .child(
+                        action(remove_id, panel.t("Remove"), !busy)
+                            .xsmall()
+                            .on_click(cx.listener(move |panel, _, _, cx| {
+                                panel.remove_dispatch_order_row(index, cx);
+                            })),
+                    ),
+            )
+            .children(picker)
+            .child(
+                div()
+                    .flex()
+                    .gap_2()
+                    .child(div().flex_1().min_w_0().child(row.model.clone()))
+                    .child(div().flex_1().min_w_0().child(row.effort.clone())),
+            )
+    });
+    let empty = rows.is_empty().then(|| {
+        caption(panel.t("No dispatch order configured. The lead picks an Agent as before."))
+    });
+    div()
+        .flex()
+        .flex_col()
+        .gap_2()
+        .child(header)
+        .child(caption(panel.t(
+            "When no Agent is named, Alera picks the first available Agent in this order, skipping Agents that are not installed, waiting for confirmation, or known to be out of quota. Leave empty to keep the current behavior.",
+        )))
+        .children(empty)
+        .children(row_views)
+}
+
+impl NativeManagementPanel {
+    fn add_dispatch_order_row(&mut self, cx: &mut Context<Self>) {
+        let model_hint = self.t("Model (Optional)");
+        let effort_hint = self.t("Effort (Optional)");
+        let agent = self
+            .rooms
+            .lead_form
+            .as_ref()
+            .and_then(|form| form.dispatch_order.as_deref())
+            .map(next_default_agent);
+        let Some(agent) = agent else { return };
+        let row = DispatchOrderRow::new(
+            AgentOrderEntry {
+                agent,
+                model: None,
+                effort: None,
+            },
+            model_hint,
+            effort_hint,
+            cx,
+        );
+        if let Some(rows) = self
+            .rooms
+            .lead_form
+            .as_mut()
+            .and_then(|form| form.dispatch_order.as_mut())
+        {
+            if rows.len() < MAX_AGENT_ORDER_ENTRIES {
+                rows.push(row);
+                self.rooms.error = None;
+            }
+        }
+        cx.notify();
+    }
+
+    fn move_dispatch_order_row(&mut self, from: usize, to: usize, cx: &mut Context<Self>) {
+        if let Some(rows) = self
+            .rooms
+            .lead_form
+            .as_mut()
+            .and_then(|form| form.dispatch_order.as_mut())
+        {
+            if from < rows.len() && to < rows.len() {
+                let item = rows.remove(from);
+                rows.insert(to, item);
+                self.rooms.error = None;
+            }
+        }
+        cx.notify();
+    }
+
+    fn remove_dispatch_order_row(&mut self, index: usize, cx: &mut Context<Self>) {
+        if let Some(rows) = self
+            .rooms
+            .lead_form
+            .as_mut()
+            .and_then(|form| form.dispatch_order.as_mut())
+        {
+            if index < rows.len() {
+                rows.remove(index);
+                self.rooms.error = None;
+            }
+        }
+        cx.notify();
+    }
+
+    fn toggle_dispatch_order_picker(&mut self, index: usize, cx: &mut Context<Self>) {
+        if let Some(rows) = self
+            .rooms
+            .lead_form
+            .as_mut()
+            .and_then(|form| form.dispatch_order.as_mut())
+        {
+            for (i, row) in rows.iter_mut().enumerate() {
+                row.picking_agent = i == index && !row.picking_agent;
+            }
+        }
+        cx.notify();
+    }
+
+    fn set_dispatch_order_agent(&mut self, index: usize, agent: &str, cx: &mut Context<Self>) {
+        if let Some(row) = self
+            .rooms
+            .lead_form
+            .as_mut()
+            .and_then(|form| form.dispatch_order.as_mut())
+            .and_then(|rows| rows.get_mut(index))
+        {
+            row.agent = agent.to_owned();
+            row.picking_agent = false;
+            self.rooms.error = None;
+        }
+        cx.notify();
+    }
+}

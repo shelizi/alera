@@ -57,6 +57,9 @@ pub struct RoomState {
     /// How many Agents a Bot may have at work at once. 0 is no limit, and an
     /// older Host says nothing.
     pub worker_limit: Option<u64>,
+    /// Ordered fallback list when a worker is proposed without profileId.
+    /// None from an older Host.
+    pub dispatch_order: Option<Vec<alera_core::agent_order::AgentOrderEntry>>,
     /// The computer that uploaded lead settings which were not reviewed here.
     pub settings_news: Option<String>,
     pub keep_warm: Option<KeepWarm>,
@@ -107,6 +110,9 @@ impl RoomState {
             worker_limit: room
                 .get("workerLimit")
                 .map(|limit| limit.as_u64().unwrap_or(0)),
+            dispatch_order: room
+                .get("dispatchOrder")
+                .and_then(|value| alera_core::agent_order::parse_agent_order(value).ok()),
             settings_news: known(&room["settingsNews"], "deviceName"),
             keep_warm: KeepWarm::read(&room["keepWarm"]),
             live: room["live"]

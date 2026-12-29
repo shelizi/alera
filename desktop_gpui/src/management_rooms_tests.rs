@@ -321,3 +321,30 @@ fn management_rooms_know_each_bot_a_message_was_for() {
     let asked = json!({"delivery":"answered","recall":"requested"});
     assert!(!read("answered", answered, asked).can_take_back());
 }
+
+#[test]
+fn management_rooms_read_dispatch_order_when_present() {
+    let read = |extra: Value| {
+        let mut room = json!({"workers":[]});
+        for (key, value) in extra.as_object().unwrap() {
+            room[key] = value.clone();
+        }
+        RoomState::read(&json!({"room": room})).unwrap()
+    };
+    assert!(read(json!({})).dispatch_order.is_none());
+    let state = read(json!({
+        "features": ["dispatchOrder"],
+        "dispatchOrder": [
+            {"agent": "claude", "model": "sonnet", "effort": "high"},
+            {"agent": "codex"}
+        ]
+    }));
+    assert!(state.can("dispatchOrder"));
+    let order = state.dispatch_order.unwrap();
+    assert_eq!(order.len(), 2);
+    assert_eq!(order[0].agent, "claude");
+    assert_eq!(order[0].model.as_deref(), Some("sonnet"));
+    assert_eq!(order[0].effort.as_deref(), Some("high"));
+    assert_eq!(order[1].agent, "codex");
+    assert_eq!(order[1].model, None);
+}
