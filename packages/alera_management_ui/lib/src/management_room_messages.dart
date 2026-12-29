@@ -7,6 +7,7 @@ import 'package:flutter/material.dart';
 import 'management_chat_find.dart';
 import 'management_follow_scroll.dart';
 import 'management_localizations.dart';
+import 'management_room_accepted.dart';
 import 'management_room_working.dart';
 import 'management_rooms_controller.dart';
 import 'management_transcript_scroll.dart';
@@ -25,6 +26,13 @@ typedef ManagementRoomMessageLook = ({
 
   /// It was just looked for.
   bool marked,
+
+  /// What the lead said when it accepted this report, which does not show as a
+  /// message of its own.
+  String? accepted,
+
+  /// The report it accepts is right above it.
+  bool belowReport,
 });
 
 /// The messages of the group chat and what is being said right now. It draws
@@ -102,6 +110,19 @@ class ManagementRoomMessagesState extends State<ManagementRoomMessages> {
   Timer? _markTimer;
 
   ManagementRoomsController get _rooms => widget.controller;
+
+  /// For what was loaded just now and is not drawn yet.
+  ManagementRoomAccepted get _accepted =>
+      ManagementRoomAccepted(_rooms.messages, _rooms.worker);
+
+  /// The message below the line about what is new. A hidden one has no place
+  /// for it.
+  String? _lineAt(String? unread) {
+    if (unread == null || !_accepted.hides(unread)) return unread;
+    final messages = _rooms.messages;
+    final at = messages.indexWhere((message) => message.id == unread);
+    return messages.elementAtOrNull(at + 1)?.id;
+  }
 
   @override
   void initState() {
@@ -192,7 +213,7 @@ class ManagementRoomMessagesState extends State<ManagementRoomMessages> {
       _held = false;
       _arriving = true;
     } else if (!_wasSeen && !_arriving) {
-      _unreadFrom = _rooms.firstUnread;
+      _unreadFrom = _lineAt(_rooms.firstUnread);
     }
     _wasSeen = seen;
     if (!seen) return;
@@ -218,14 +239,15 @@ class ManagementRoomMessagesState extends State<ManagementRoomMessages> {
     if (!current()) return;
     final messages = _rooms.messages;
     final unread = _rooms.firstUnread;
-    final at = messages.indexWhere((message) => message.id == unread);
+    final first = unread == null ? null : _accepted.placeOf(unread);
+    final at = messages.indexWhere((message) => message.id == first);
     if (id == null && at >= 0) {
       id = messages[math.max(0, at - 1)].id;
       bottom = at == 0 ? null : 0;
     }
     setState(() {
       _blind = _rooms.missesRead;
-      _unreadFrom = unread;
+      _unreadFrom = _lineAt(unread);
       _follows = id == null;
       _left = id;
       _known = messages.lastOrNull?.id;
@@ -311,7 +333,8 @@ class ManagementRoomMessagesState extends State<ManagementRoomMessages> {
   }
 
   /// Goes to a message that is loaded.
-  void show(String id, {bool mark = true}) {
+  void show(String message, {bool mark = true}) {
+    final id = _accepted.placeOf(message);
     setState(_arrived);
     _place
       ..stays = false
@@ -326,7 +349,8 @@ class ManagementRoomMessagesState extends State<ManagementRoomMessages> {
 
   /// Goes to a message that is loaded, however far away, and stays there while
   /// others are written.
-  void stayAt(String id) {
+  void stayAt(String message) {
+    final id = _accepted.placeOf(message);
     setState(_arrived);
     _place.stays = true;
     if (_place.knows(id)) {
@@ -403,9 +427,11 @@ class ManagementRoomMessagesState extends State<ManagementRoomMessages> {
     final places = {for (final (index, key) in keys.indexed) key: index};
     final left = _left == null ? -1 : places[_left] ?? -1;
     final split = left < 0 ? messages.length : left + 1;
+    final accepted = _accepted;
     final newest = <String, String>{
       for (final message in messages)
-        if (message.assignmentId case final worker?) worker: message.id,
+        if (message.assignmentId case final worker?)
+          worker: accepted.placeOf(message.id),
     };
     final reports = <String, String>{
       for (final message in messages)
@@ -418,6 +444,19 @@ class ManagementRoomMessagesState extends State<ManagementRoomMessages> {
     Widget row(int index) {
       final key = keys[index];
       final message = index < messages.length ? messages[index] : null;
+      // It keeps its row, so nothing else moves and reading goes on from it.
+      if (accepted.hides(key)) {
+        return Padding(
+          key: ValueKey(key),
+          padding: EdgeInsets.zero,
+          child: ManagementRowAnchor(
+            id: key,
+            anchors: _place.anchors,
+            marked: false,
+            child: const SizedBox(width: double.infinity),
+          ),
+        );
+      }
       return Padding(
         key: ValueKey(key),
         padding: const EdgeInsets.only(bottom: 12),
@@ -445,6 +484,8 @@ class ManagementRoomMessagesState extends State<ManagementRoomMessages> {
                             report: reports[message.assignmentId] == key,
                             open: open.contains(key),
                             marked: key == _marked,
+                            accepted: accepted.wordsOn(key),
+                            belowReport: accepted.isBelow(key),
                           )),
                   ],
                 ),

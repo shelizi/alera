@@ -62,8 +62,11 @@ Color managementWorkTint(ColorScheme colors, ManagementAssignment item) =>
 
 /// What the lead checked before it accepted [item].
 class ManagementWorkEvidence extends StatelessWidget {
-  const ManagementWorkEvidence(this.item, {super.key});
+  const ManagementWorkEvidence(this.item, {super.key, this.words});
   final ManagementAssignment item;
+
+  /// All of it, where the work only has its beginning.
+  final String? words;
 
   static bool of(ManagementAssignment? item) =>
       item != null &&
@@ -76,7 +79,7 @@ class ManagementWorkEvidence extends StatelessWidget {
     padding: const EdgeInsets.only(left: 20, top: 4),
     child: Text(
       managementText(context, 'What was checked: {evidence}', {
-        'evidence': item.acceptedEvidence!.trim(),
+        'evidence': words ?? item.acceptedEvidence!.trim(),
       }),
       style: Theme.of(context).textTheme.bodySmall
           ?.copyWith(color: ManagementColors.done),

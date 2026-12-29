@@ -34,6 +34,9 @@ typedef ManagementRoomEntryActions = ({
   VoidCallback? showProject,
   Future<bool> Function(List<List<int>> choices, List<String?> own)? answer,
   VoidCallback? showQuoted,
+
+  /// From an acceptance to the report it is about.
+  VoidCallback? showReport,
 });
 
 String? _deliveryLabel(ManagementRoomDelivery? state) => switch (state) {
@@ -62,6 +65,7 @@ class ManagementRoomEntry extends StatelessWidget {
     this.projectName,
     this.told,
     this.lastReport = false,
+    this.accepted,
     this.accepting = false,
     this.notAccepted,
     this.marked = false,
@@ -88,6 +92,9 @@ class ManagementRoomEntry extends StatelessWidget {
   /// Whether this is what [worker] reported last. Only this can be accepted,
   /// and only this tells whether it was.
   final bool lastReport;
+
+  /// All that was said when it was accepted, if no other message shows it.
+  final String? accepted;
   final bool accepting;
 
   /// Why the result could not be accepted.
@@ -166,6 +173,7 @@ class ManagementRoomEntry extends StatelessWidget {
     final event = message.event;
     final kind = ManagementEntryKind.of(message);
     final buttons = [
+      ('View Report', actions.showReport),
       ('Open Chat', actions.openChat),
       (
         message.terminal == null ? 'Open Agent' : 'Open Terminal',
@@ -464,7 +472,7 @@ class ManagementRoomEntry extends StatelessWidget {
               child: changes,
             ),
           if (lastReport && ManagementWorkEvidence.of(worker))
-            ManagementWorkEvidence(worker!),
+            ManagementWorkEvidence(worker!, words: accepted),
           // What a Bot tells a worker is on its way like a message of the user.
           if (message.target case final target? when !_mine)
             Padding(

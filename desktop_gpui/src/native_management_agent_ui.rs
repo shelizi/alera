@@ -75,6 +75,8 @@ mod next_message;
 mod prompt_queue;
 mod rooms;
 mod rooms_accept;
+#[cfg(all(test, feature = "kit-interaction-smoke"))]
+mod rooms_accepted_smoke;
 mod rooms_agents;
 mod rooms_approval;
 mod rooms_board;

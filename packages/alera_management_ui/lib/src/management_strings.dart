@@ -1688,6 +1688,7 @@ const managementStrings = <String, List<String>>{
     '已送达，这个 Agent 不汇报进度',
     '送達済み（この Agent は進捗を報告しません）',
   ],
+  'View Report': ['查看回報', '查看汇报', '報告を表示'],
   'Go to Original Message': ['前往原訊息', '前往原消息', '元のメッセージへ移動'],
   'Select Text': ['選取文字', '选择文字', 'テキストを選択'],
   'Related Messages': ['相關訊息', '相关消息', '関連メッセージ'],

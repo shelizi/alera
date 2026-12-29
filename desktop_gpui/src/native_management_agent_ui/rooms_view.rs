@@ -378,7 +378,10 @@ impl NativeManagementPanel {
         let worker = message
             .assignment_id
             .as_ref()
-            .filter(|_| page.is_newest_of_worker(message))
+            .filter(|_| {
+                page.is_newest_of_worker(message)
+                    || self.rooms.accepted.values().any(|card| *card == message.id)
+            })
             .and_then(|id| page.workers.get(id));
         let chat = message.target.as_ref().filter(|_| {
             message.problem.is_some()
@@ -422,6 +425,15 @@ impl NativeManagementPanel {
         let own = reported.filter(|item| item.of_user());
         if let Some(item) = own.filter(|item| item.state == AssignmentState::Reported) {
             buttons.insert(0, self.accept_button(message, item, cx));
+        }
+        if let Some(report) = page.report_to_show(message) {
+            let show = button("View Report").on_click(cx.listener(move |panel, _, _, cx| {
+                if peeked {
+                    return panel.peek_message(&report, cx);
+                }
+                panel.show_report(&report, cx);
+            }));
+            buttons.insert(0, show);
         }
         // The rest belongs to the chat itself.
         if peeked {

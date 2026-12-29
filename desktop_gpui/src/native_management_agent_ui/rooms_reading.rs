@@ -102,7 +102,7 @@ impl NativeManagementPanel {
         self.rooms.reading.in_sight = sight;
         if sight {
             if !self.rooms.reading.arriving {
-                self.rooms.reading.unread_from = self.first_unread().map(|(_, id)| id);
+                self.rooms.reading.unread_from = self.unread_line_at();
                 self.redraw_room_rows();
             }
             if self.rooms.reading.stale {
@@ -169,6 +169,16 @@ impl NativeManagementPanel {
         Some((at, message.id.clone()))
     }
 
+    /// The message below the line about what is new. A hidden one has no place
+    /// for it.
+    pub(super) fn unread_line_at(&self) -> Option<String> {
+        let (at, id) = self.first_unread()?;
+        if !self.rooms.accepted.contains_key(&id) {
+            return Some(id);
+        }
+        self.rooms.page.messages.get(at + 1).map(|message| message.id.clone())
+    }
+
     /// Goes on where reading stopped: further up, or at the first new message.
     /// True when what is shown changed.
     pub(super) fn find_room_place(&mut self, cx: &mut Context<Self>) -> bool {
@@ -203,7 +213,12 @@ impl NativeManagementPanel {
             self.load_older(cx);
             return true;
         }
-        let place = found.flatten().or(unread.as_ref().map(|(at, _)| (*at, px(0.))));
+        // A hidden one is in the card above it.
+        let new = unread.as_ref().map(|(at, id)| {
+            let hidden = self.rooms.accepted.contains_key(id);
+            (at - usize::from(hidden), px(0.))
+        });
+        let place = found.flatten().or(new);
         let rows = &self.rooms.rows;
         // The line changes the height of a row that may be measured already.
         self.redraw_room_rows();
@@ -222,7 +237,7 @@ impl NativeManagementPanel {
             let last = last.map_or(0, |message| message.sequence);
             self.rooms.seen.set(last);
         }
-        self.rooms.reading.unread_from = unread.map(|(_, id)| id);
+        self.rooms.reading.unread_from = self.unread_line_at();
         self.rooms.reading.arrive();
         cx.notify();
         true
