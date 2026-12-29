@@ -544,7 +544,7 @@ async fn work_of_an_older_host_can_be_held_and_outlives_a_restart() {
 
 #[tokio::test]
 async fn peer_work_survives_restart_and_replays_once() {
-    let (dir, store) = store().await;
+    let (dir, store) = super::room_store_tests::room().await;
     let mut work = new(1, 3);
     work.bot_id = USER_ASSIGNMENTS.into();
     work.chat_id.clear();
