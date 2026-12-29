@@ -60,7 +60,7 @@ final class WorkspaceSearchControllerProvider
 }
 
 String _$workspaceSearchControllerHash() =>
-    r'6bf641d52f79dd739408c99afc354801c75d0b43';
+    r'8df756f3b6f93f13a4aa34c65d8a8076ba79dcfc';
 
 final class WorkspaceSearchControllerFamily extends $Family
     with

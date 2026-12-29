@@ -54,7 +54,7 @@ final class AgentHookReceiverProvider
   }
 }
 
-String _$agentHookReceiverHash() => r'bffc705b98d5a104dd949995d52cc4adf76e039a';
+String _$agentHookReceiverHash() => r'baa949276241c02c4051d7b26a758dd39bc1e45e';
 
 @ProviderFor(agentHookServer)
 final agentHookServerProvider = AgentHookServerProvider._();

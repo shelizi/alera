@@ -63,7 +63,7 @@ final class MobileAgentActivityControllerProvider
 }
 
 String _$mobileAgentActivityControllerHash() =>
-    r'a4dedef88543d2c55a630bd94181486573d709bf';
+    r'82192c8d8f9193c4bac8386d5bf1d2e3c609417b';
 
 /// Finished turns by tab, or null with a Host that does not keep them for
 /// phones.

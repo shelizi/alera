@@ -17,6 +17,10 @@ final class ClaudeCodeMessageStore extends ChangeNotifier {
   static const _characterLimit = 1024 * 1024;
   final Map<String, _ClaudeTerminalSource> _terminals = {};
 
+  /// Whether copying code blocks needs the hooks of [agentType].
+  static bool readsHooksOf(AgentType agentType) =>
+      agentType == AgentType.claude;
+
   bool hasClaudeSession(String terminalId) =>
       _terminals.containsKey(terminalId);
 
@@ -40,8 +44,7 @@ final class ClaudeCodeMessageStore extends ChangeNotifier {
   }
 
   void observeHookEvent(AgentHookEvent event) {
-    if (event.agentType != AgentType.claude ||
-        event.terminalSessionId.isEmpty) {
+    if (!readsHooksOf(event.agentType) || event.terminalSessionId.isEmpty) {
       return;
     }
     final name = event.hookEventName ?? event.payload['hook_event_name'];

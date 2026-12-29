@@ -105,7 +105,6 @@ class _AleraHorizontalScrollViewState extends State<AleraHorizontalScrollView> {
 
 /// Claims [event] for [controller] when a vertical mouse wheel should move a
 /// horizontal strip.
-@visibleForTesting
 void claimMouseWheelForHorizontalScroll(
   PointerSignalEvent event,
   ScrollController controller,

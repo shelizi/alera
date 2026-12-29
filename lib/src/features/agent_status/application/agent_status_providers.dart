@@ -77,7 +77,7 @@ AgentHookReceiver agentHookReceiver(Ref ref) {
             settings.agents.agentStatusHooks,
             agentType,
           ) ||
-          (agentType == AgentType.claude &&
+          (ClaudeCodeMessageStore.readsHooksOf(agentType) &&
               settings.terminal.showCodeBlockCopyButton);
     },
   );

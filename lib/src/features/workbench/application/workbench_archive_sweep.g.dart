@@ -8,7 +8,7 @@ part of 'workbench_archive_sweep.dart';
 
 // GENERATED CODE - DO NOT MODIFY BY HAND
 // ignore_for_file: type=lint, type=warning
-/// Session-local *expanded* Archived group keys (empty means collapsed).
+/// Session-local expanded Not Active and Archived group keys.
 /// Kept under the historical provider name for compatibility, and out of
 /// [WorkbenchViewPrefs] so it never persists or syncs to other clients.
 
@@ -16,12 +16,12 @@ part of 'workbench_archive_sweep.dart';
 final workbenchArchivedSectionsCollapseProvider =
     WorkbenchArchivedSectionsCollapseProvider._();
 
-/// Session-local *expanded* Archived group keys (empty means collapsed).
+/// Session-local expanded Not Active and Archived group keys.
 /// Kept under the historical provider name for compatibility, and out of
 /// [WorkbenchViewPrefs] so it never persists or syncs to other clients.
 final class WorkbenchArchivedSectionsCollapseProvider
     extends $NotifierProvider<WorkbenchArchivedSectionsCollapse, Set<String>> {
-  /// Session-local *expanded* Archived group keys (empty means collapsed).
+  /// Session-local expanded Not Active and Archived group keys.
   /// Kept under the historical provider name for compatibility, and out of
   /// [WorkbenchViewPrefs] so it never persists or syncs to other clients.
   WorkbenchArchivedSectionsCollapseProvider._()
@@ -56,7 +56,7 @@ final class WorkbenchArchivedSectionsCollapseProvider
 String _$workbenchArchivedSectionsCollapseHash() =>
     r'36b88190cd263381f3222ec792946fe7f97c11c2';
 
-/// Session-local *expanded* Archived group keys (empty means collapsed).
+/// Session-local expanded Not Active and Archived group keys.
 /// Kept under the historical provider name for compatibility, and out of
 /// [WorkbenchViewPrefs] so it never persists or syncs to other clients.
 

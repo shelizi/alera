@@ -61,7 +61,7 @@ final class MobileExistingTabsProvider
 }
 
 String _$mobileExistingTabsHash() =>
-    r'4266b2aafc5eae934504c169918bbd9fa26c9b12';
+    r'7039071fcbcdc52610e4b26efbe4e0358dba6968';
 
 /// The catalog remains on-demand. A mounted view tracks invalidations, but
 /// events alone never start a scan. Explicit refresh/reconnect performs a full

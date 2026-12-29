@@ -33,7 +33,7 @@ final class PushCoordinatorProvider
   PushCoordinator create() => PushCoordinator();
 }
 
-String _$pushCoordinatorHash() => r'b9b26a26623bbd2c2741bfa171d6c16bebb60423';
+String _$pushCoordinatorHash() => r'f8936f0a4b4cc0be42f48f4e81ba5d08a4153517';
 
 abstract class _$PushCoordinator extends $AsyncNotifier<PushCoordinationState> {
   FutureOr<PushCoordinationState> build();

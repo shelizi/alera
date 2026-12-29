@@ -56,7 +56,7 @@ final class SectionSelectionControllerProvider
 }
 
 String _$sectionSelectionControllerHash() =>
-    r'9316984d92ed4bad991cfeb4446264b7d50973ea';
+    r'4d91be56ebb88a624dda91c4a0284fa3f3c77620';
 
 final class SectionSelectionControllerFamily extends $Family
     with
