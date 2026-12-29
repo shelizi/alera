@@ -45,6 +45,15 @@ The same redaction runs on Sentry events, because those are built from the raw t
 
 `ALERA_HOST_LOG` overrides the sidecar's level (`ALERA_HOST_LOG=debug`), following the `ALERA_HOST_*` convention of the makefile's other debug knobs.
 
+## Slow Requests
+
+The runtime host names what takes longer than one second in `runtime.log`: `request` is the name of the request and `took_ms` how long it took. Nothing of what was asked or answered is written, and a name with unusual characters is shown as `unrecognized`.
+
+- `slow request held up the host` (`warn`): every other request waited meanwhile. The regular looks at the Bots and the group chat (`botWakeTick`, `botScheduleTick`, `roomTick`) are named too, because they hold up requests in the same way.
+- `slow background request` (`info`): only the client that asked waited, often for a network or another program. `waited_ms` is how long the request waited for a free place before it began.
+
+`slow statement` lines next to them are single database statements over one second.
+
 ## Crash Reporting
 
 Off by default on both apps and on the sidecar. When enabled, crashes go to Sentry, one project per surface (`alera-runtime`, `alera-desktop-app`, `alera-mobile-app`) because the three version independently and a shared project would make release tracking and issue grouping meaningless.

@@ -160,6 +160,8 @@ pub(super) async fn migrate_rooms(pool: &SqlitePool) -> Result<()> {
 const ROOM_INDEXES: &[&str] = &[
     "CREATE INDEX IF NOT EXISTS roomMessageProjectIdx ON roomMessages(projectId,sequence);",
     "CREATE INDEX IF NOT EXISTS roomMessageDeliveryIdx ON roomMessages(delivery) WHERE delivery IS NOT NULL;",
+    // Read with each look at the Bots. Without it every message is read, texts included.
+    "CREATE INDEX IF NOT EXISTS roomMessageUserIdx ON roomMessages(createdAt) WHERE author='user' AND targetKind IS NOT NULL;",
 ];
 
 const ROOM_TABLES: &[&str] = &[
