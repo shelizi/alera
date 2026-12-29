@@ -308,6 +308,7 @@ mod tests {
             from_user: Vec::new(),
             project: "Project".into(),
             link: None,
+            full_report: None,
         };
         let (message, used) = compose(&[update], &text);
         assert_eq!(used, 1);

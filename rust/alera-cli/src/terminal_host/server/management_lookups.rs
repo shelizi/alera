@@ -133,6 +133,36 @@ impl ServerActor {
         request: WorkRequest,
     ) -> HostResult<Box<dyn FnOnce() -> HostResult<Value> + Send>> {
         match request {
+            WorkRequest::CheckAssignment {
+                assignment_id,
+                target_branch,
+            } => {
+                let item = self.own_assignment(generation, &assignment_id).await?;
+                let workspace = self
+                    .runtime_store
+                    .find_workspace(&item.workspace_id)
+                    .await
+                    .map_err(stored)?;
+                let native_id = self
+                    .runtime_store
+                    .assignment_native_conversation(&assignment_id)
+                    .await
+                    .map_err(stored)?
+                    .or_else(|| item.conversation_id.clone());
+                let roots = match self.runtime_store.agent_quota_settings().await {
+                    Ok(settings) => crate::agent_history_sync::search_roots(&settings).await,
+                    Err(_) => Vec::new(),
+                };
+                Ok(Box::new(move || {
+                    Ok(super::acceptance_check_lookup::build_acceptance_check(
+                        &item,
+                        workspace,
+                        native_id,
+                        roots,
+                        target_branch,
+                    ))
+                }))
+            }
             WorkRequest::Changes { assignment_id } => {
                 let item = self.own_assignment(generation, &assignment_id).await?;
                 let workspace = self.runtime_store.find_workspace(&item.workspace_id).await;

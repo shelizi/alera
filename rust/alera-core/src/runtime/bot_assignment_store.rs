@@ -3,6 +3,7 @@
 //! together and finished work can never be left without a notice.
 use super::{
     bot_assignment_models::*,
+    bot_assignment_report_store::{delete_orphan_reports, delete_reports_for_bot, save_report},
     bot_followed_store::FOLLOWED_AGENT,
     bot_lead_work_store::WorkChain,
     bot_requirement_store::add_requirement,
@@ -324,9 +325,10 @@ async fn prune(connection: &mut SqliteConnection, bot: &str, now: DateTime<Utc>)
         )))
         .bind(bot)
         .bind(surplus)
-        .execute(connection)
+        .execute(&mut *connection)
         .await?;
     }
+    delete_orphan_reports(connection).await?;
     Ok(())
 }
 
@@ -337,6 +339,7 @@ pub(super) async fn forget_bots(
 ) -> Result<()> {
     for bot in bots {
         forget_bot(connection, bot).await?;
+        delete_reports_for_bot(connection, bot).await?;
         for statement in [
             "DELETE FROM botWakes WHERE botId=?",
             "DELETE FROM botAssignments WHERE botId=?",
@@ -391,7 +394,8 @@ pub(super) async fn advance(
             item.session_instance = Some(session_instance);
         }
         BotAssignmentEvent::Reported { report } => {
-            let (text, truncated) = excerpt(report.as_deref().unwrap_or_default());
+            let raw_report = report.as_deref().unwrap_or_default();
+            let (text, truncated) = excerpt(raw_report);
             // What was held back may be shortened already.
             let held = item.report_truncated && item.report.as_ref() == Some(&text);
             let truncated = truncated || held;
@@ -399,6 +403,9 @@ pub(super) async fn advance(
             item.report_truncated = truncated;
             item.reported_at = Some(now);
             item.turn_sequence += 1;
+            if !held {
+                save_report(connection, id, item.turn_sequence, raw_report, now).await?;
+            }
         }
         BotAssignmentEvent::Accepted { by, evidence } => {
             let evidence = evidence.trim();

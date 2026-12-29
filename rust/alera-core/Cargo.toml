@@ -49,3 +49,7 @@ windows = { version = "0.62.2", optional = true, features = ["Win32_Foundation",
 [dev-dependencies]
 tempfile = "3.27.0"
 tokio = { version = "1.53.1", features = ["macros", "rt-multi-thread"] }
+
+[[example]]
+name = "context_saving_compare"
+required-features = ["runtime"]

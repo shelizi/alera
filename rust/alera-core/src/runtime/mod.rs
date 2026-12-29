@@ -29,6 +29,7 @@ mod configuration_store_tests;
 mod configuration_validation;
 mod desktop_shared_settings;
 mod bot_assignment_models;
+mod bot_assignment_report_store;
 mod bot_assignment_store;
 #[cfg(test)]
 mod bot_assignment_store_tests;
@@ -44,6 +45,7 @@ mod bot_requirement_store_tests;
 mod bot_wake_limit_store;
 mod bot_worker_limit_store;
 mod bot_wake_store;
+mod context_compaction;
 mod agent_activity_store;
 #[cfg(test)]
 mod agent_activity_store_tests;
@@ -122,6 +124,7 @@ mod settings_store;
 mod settings_store_tests;
 mod store;
 mod store_error;
+mod test_command_records;
 #[cfg(test)]
 mod store_lock_contention_tests;
 mod text_actions_validation;
@@ -135,6 +138,7 @@ mod workspace_pin_store_tests;
 mod workspace_section_store;
 #[cfg(test)]
 mod workspace_section_store_tests;
+mod worker_report_summary;
 mod worktree_setup_models;
 
 pub use crate::desktop_settings_contract::SHARED_DESKTOP_PATHS;
@@ -158,6 +162,7 @@ pub use management_bot_store::{
     MAX_BOT_NAME,
 };
 pub use bot_assignment_models::*;
+pub use bot_assignment_report_store::StoredAssignmentReport;
 pub use bot_assignment_store::{
     BOT_ASSIGNMENT_LIMIT, BOT_PAUSED_BY_USER, BOT_WORKTREE_BUSY, BOT_WORK_PAUSED,
     MAX_BOT_FAILURES_IN_A_ROW,
@@ -175,6 +180,12 @@ pub use background_work_store::HeldTurn;
 pub use continued_assignment_store::ContinuedTurn;
 pub use unaccepted_work_store::{LONG_RUNNING_AFTER_MINUTES, MAX_OPEN_REASON_CHARS};
 pub use bot_wake_store::{BotWake, BotWakeCause, BotWakeState};
+pub use context_compaction::{
+    assignment_omission_note, compact_with_fallback, filter_assignments_by_completion,
+    omit_action_text, preview_text, slim_requirement_json, slim_sent_message_json,
+    FilteredAssignments, TextPreview, DEFAULT_MESSAGE_PREVIEW_CHARS,
+    DEFAULT_REQUIREMENT_PREVIEW_CHARS,
+};
 pub use room_undo_store::{RoomRecall, ROOM_UNDO_SECONDS};
 pub use bot_requirement_store::{BotProgress, BotRequirement, BotRequirementState};
 pub use bot_closing_store::ClosingAgent;
@@ -215,7 +226,16 @@ pub use runtime_file_security::*;
 pub use settings_models::*;
 pub use store::*;
 pub use store_error::*;
+pub use test_command_records::{
+    bound_test_history, extract_test_commands_from_jsonl, is_test_command,
+    read_test_commands_from_transcript, TestCommandHistory, TestCommandRecord, MAX_TEST_RUNS,
+};
 pub use text_actions_validation::{validate_text_actions_settings, AI_ASSIST_AGENTS};
+pub use worker_report_summary::{
+    clip_full_report, escape_worker_report_tags, extract_worker_summary, page_report,
+    report_block_for_lead, ExtractedSummary, ReportPage, DEFAULT_REPORT_PAGE_CHARS,
+    MAX_FULL_REPORT_BYTES, MAX_REPORT_PAGE_CHARS, MAX_SUMMARY_CHARS, SUMMARY_MARKER,
+};
 pub use workbench_shared_state_models::*;
 pub use worktree_setup_models::*;
 

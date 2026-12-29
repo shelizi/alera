@@ -4,7 +4,10 @@ use super::ServerActor;
 use crate::management_room_mcp::message_link;
 use crate::management_work_mcp::WorkRequest;
 use crate::terminal_host::host_error::{HostError, HostResult};
-use alera_core::runtime::{BotRequirement, RoomAuthor, RoomDelivery, RoomMessage, RoomTargetKind};
+use alera_core::runtime::{
+    compact_with_fallback, slim_requirement_json, slim_sent_message_json, BotRequirement,
+    RoomAuthor, RoomDelivery, RoomMessage, RoomTargetKind,
+};
 use chrono::Utc;
 use serde_json::{json, Value};
 
@@ -24,15 +27,28 @@ fn sent(message: &RoomMessage) -> Value {
 }
 
 pub(super) fn requirements(all: &[BotRequirement]) -> Vec<Value> {
+    requirements_view(all, false)
+}
+
+pub(super) fn requirements_view(all: &[BotRequirement], include_full: bool) -> Vec<Value> {
     let from = all.len().saturating_sub(MAX_REQUIREMENTS);
     all[from..]
         .iter()
         .map(|entry| {
-            json!({"requirementId":entry.id,"text":shown(&entry.text),"state":entry.state,
+            let raw = json!({"requirementId":entry.id,"text":shown(&entry.text),"state":entry.state,
                 "note":entry.note,"messageId":entry.message_id,"fromUser":entry.author == Some(RoomAuthor::User),"deliveryStatus":entry.delivery,
-                "updatedAt":entry.updated_at})
+                "updatedAt":entry.updated_at});
+            compact_with_fallback(raw, |v| slim_requirement_json(v, include_full))
         })
         .collect()
+}
+
+fn sent_preview(message: &RoomMessage, include_text: bool) -> Value {
+    compact_with_fallback(sent(message), |v| slim_sent_message_json(v, include_text, false))
+}
+
+fn sent_receipt(message: &RoomMessage) -> Value {
+    compact_with_fallback(sent(message), |v| slim_sent_message_json(v, false, true))
 }
 
 impl ServerActor {
@@ -46,13 +62,22 @@ impl ServerActor {
             WorkRequest::ListSent {
                 assignment_id,
                 limit,
+                include_text,
             } => {
                 let bot = self.calling_bot(generation).await?;
                 let all = store
                     .bot_sent_messages(&bot, assignment_id.as_deref(), limit)
                     .await;
-                let items: Vec<_> = all.map_err(stored)?.iter().map(sent).collect();
-                Ok(json!({"kind":"sentMessages","items":items,"completionConfirmed":false}))
+                let items: Vec<_> = all
+                    .map_err(stored)?
+                    .iter()
+                    .map(|message| sent_preview(message, include_text))
+                    .collect();
+                let mut result = json!({"kind":"sentMessages","items":items,"completionConfirmed":false});
+                if items.iter().any(|item| item["textTruncated"] == true) {
+                    result["note"] = json!("Previewed; includeText=true or alera.read_room_message.");
+                }
+                Ok(result)
             }
             WorkRequest::CancelSent { message_id } => {
                 self.cancel_sent_message(generation, &message_id).await
@@ -74,12 +99,15 @@ impl ServerActor {
                     .map_err(stored)?
                     .iter()
                     .filter(|message| message.delivery == Some(RoomDelivery::Queued))
-                    .map(sent)
+                    .map(sent_receipt)
                     .collect();
                 let mut result = json!({"kind":"sentMessagesReordered","changed":changed,
                     "assignmentId":assignment_id,"queued":waiting});
                 if !changed {
                     result["reason"] = json!("One of these messages is not queued for this worker any more, so nothing changed.");
+                }
+                if waiting.iter().any(|item| item["textOmitted"] == true) {
+                    result["note"] = json!("Text omitted; use alera.read_room_message.");
                 }
                 Ok(result)
             }
@@ -122,7 +150,8 @@ impl ServerActor {
             }
             WorkRequest::ListBots => self.list_bots(generation).await,
             WorkRequest::AssignBot(work) => self.assign_bot(generation, work).await,
-            WorkRequest::Changes { .. }
+            WorkRequest::CheckAssignment { .. }
+            | WorkRequest::Changes { .. }
             | WorkRequest::CloseAgent { .. }
             | WorkRequest::AgentModels { .. }
             | WorkRequest::Health => {
@@ -153,7 +182,7 @@ impl ServerActor {
     /// when it has to be one of the other kind.
     pub(super) async fn sent_message_status(&self, generation: &str, id: &str) -> Option<Value> {
         let message = self.own_sent_message(generation, id).await.ok()??;
-        let mut status = sent(&message);
+        let mut status = sent_receipt(&message);
         status["kind"] = json!("agentMessageStatus");
         status["completionConfirmed"] = json!(false);
         Some(status)
@@ -179,7 +208,7 @@ impl ServerActor {
             .await
             .map_err(stored)?
             .ok_or_else(missing)?;
-        let mut result = sent(&now);
+        let mut result = sent_receipt(&now);
         result["kind"] = json!("sentMessageCancelled");
         result["cancelled"] = json!(now.delivery == Some(RoomDelivery::Cancelled));
         if !cancelled {
