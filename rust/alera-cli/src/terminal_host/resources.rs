@@ -3,7 +3,7 @@ use std::time::Instant;
 
 use chrono::Utc;
 use serde_json::{json, Value};
-use sysinfo::{Pid, ProcessRefreshKind, ProcessesToUpdate, System};
+use sysinfo::{Pid, ProcessRefreshKind, ProcessStatus, ProcessesToUpdate, System};
 
 mod agent_processes;
 #[cfg(test)]
@@ -76,6 +76,24 @@ pub fn seal_shell_process(pid: u32) -> Option<ShellProcess> {
     system
         .process(sysinfo_pid)
         .map(|process| ShellProcess::coarse(pid, process.start_time()))
+}
+
+/// Whether the process that was sealed as `sealed` still runs.
+///
+/// A zombie has exited and only waits for its parent to read the exit code, so
+/// it does not count as running.
+pub fn sealed_process_is_running(sealed: ShellProcess) -> bool {
+    let pid = Pid::from_u32(sealed.pid);
+    let mut system = System::new();
+    system.refresh_processes_specifics(
+        ProcessesToUpdate::Some(&[pid]),
+        true,
+        ProcessRefreshKind::nothing(),
+    );
+    system.process(pid).is_some_and(|process| {
+        process.start_time() == sealed.start_time
+            && !matches!(process.status(), ProcessStatus::Zombie | ProcessStatus::Dead)
+    })
 }
 
 /// Index the whole process table for identity and parent links only.
