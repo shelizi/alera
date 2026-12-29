@@ -60,6 +60,7 @@ const mobileManagementControls = {
   'setRoomLiveReplies',
   'setRoomUndo',
   'setBotWakesADay',
+  'setBotWorkerLimit',
   'setRoomKeepWarm',
   'setRoomLead',
   'ensureRoomLead',

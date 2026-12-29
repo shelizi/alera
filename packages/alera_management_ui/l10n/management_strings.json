@@ -4508,5 +4508,20 @@
     "這一輪結束了，但沒有回答。",
     "这一轮结束了，但没有回答。",
     "このターンは回答がないまま終了しました。"
+  ],
+  "Workers at the Same Time": [
+    "同時工作的 Agent 數量",
+    "同时工作的 Agent 数量",
+    "同時に作業する Agent の数"
+  ],
+  "No Limit": [
+    "不限制",
+    "不限制",
+    "制限なし"
+  ],
+  "How many Agents the lead may have at work at once, counting only those it started. The same limit counts for each other Bot. When memory is low, it asks you before it starts another one.": [
+    "組長最多可以讓幾個 Agent 同時工作，只計算它自己新開的。其他每個 Bot 也各自適用這個上限。記憶體不足時，它會先問你再開新的。",
+    "组长最多可以让几个 Agent 同时工作，只计算它自己新开的。其他每个 Bot 也各自适用这个上限。内存不足时，它会先问你再开新的。",
+    "リーダーが同時に作業させられる Agent の数です。自分で起動したものだけを数えます。ほかの各 Bot にも同じ上限が適用されます。メモリが少ないときは、新しく起動する前に確認します。"
   ]
 }

@@ -798,6 +798,7 @@ class ManagementRoomState {
     this.showsLive,
     this.undoSeconds = 0,
     this.wakesADay,
+    this.workerLimit,
     this.keepWarm,
     this.live = const [],
     this.features = const {},
@@ -824,6 +825,7 @@ class ManagementRoomState {
     showsLive: json['liveReplies'] as bool?,
     undoSeconds: json['undoSeconds'] as int? ?? 0,
     wakesADay: json['wakesADay'] as int?,
+    workerLimit: json['workerLimit'] as int?,
     settingsNews: switch (json['settingsNews']) {
       {'revision': final int _, 'deviceName': final String device} => device,
       _ => null,
@@ -883,6 +885,10 @@ class ManagementRoomState {
   /// How often a Bot may be told about its Agents in one day. Null for an
   /// older Host.
   final int? wakesADay;
+
+  /// How many Agents a Bot may have at work at once. Null is no limit, and
+  /// also what an older Host says, which lacks the feature of this name.
+  final int? workerLimit;
   final ManagementKeepWarm? keepWarm;
 
   /// The computer that uploaded lead settings which were not reviewed here.

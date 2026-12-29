@@ -105,8 +105,8 @@ fn scene() -> (Value, RoomPage) {
     lead["usage"] = json!({"used":186_000,"size":1_000_000});
     lead["cache"] = json!({"expiresAt":at(43),"contextTokens":186_000,"keeping":true});
     let room = json!({"workers":[work],"lead":lead,"liveReplies":true,"undoSeconds":3,
-        "wakesADay":200,
-        "features":["undo","recall","board","search","close","wakesADay","keepWarm"],
+        "wakesADay":200,"workerLimit":4,
+        "features":["workerLimit","undo","recall","board","search","close","wakesADay","keepWarm"],
         "keepWarm":{"enabled":true,"idleHours":5,"silentMinutes":20,"checksToday":4,"agents":[
             agent("claude", "Claude Code", json!(50), true), agent("codex", "Codex", json!(25), true),
             agent("copilot", "Copilot", json!(25), true), agent("grok", "Grok", Value::Null, false),
@@ -207,7 +207,7 @@ fn scene_step(
             let other = form.fields[1].1.clone();
             other.update(cx, |field, cx| field.focus_native_form(window, cx));
         }
-        _ => {
+        8 => {
             let form = panel.rooms.checks.as_ref().unwrap();
             let saved = form.fields[0].1.read(cx).query() == "1000";
             check(saved, "leaving a number does not save it");
@@ -219,6 +219,17 @@ fn scene_step(
             let end = chrono::Utc::now() + chrono::Duration::minutes(9);
             panel.view["cache"] = json!({"keeping":false,"expiresAt":end.to_rfc3339()});
             check(panel.chat_cache_time(cx).is_some(), "a chat does not show its cache");
+            panel.toggle_lead_form(cx);
+            check(panel.limit_request().is_none(), "an unchanged limit is saved");
+            let form = panel.rooms.lead_form.as_mut().unwrap();
+            check(form.worker_limit == Some(4), "the lead does not show its limit");
+            form.worker_limit = Some(0);
+        }
+        _ => {
+            let none = json!({"limit":null});
+            check(panel.limit_request() == Some(none), "no limit is not sent as null");
+            panel.save_lead(cx);
+            check(!panel.bot_form_open(), "the lead settings stay after the limit was saved");
         }
     });
     window.draw(cx).clear(cx);
@@ -228,7 +239,7 @@ fn scene_step(
 #[test]
 #[ignore = "requires Windows GPUI; run alone with kit-interaction-smoke"]
 fn native_room_scene_hidden_window() {
-    run_steps("room-scene", 9, view("ready"), transcript(), scene_step);
+    run_steps("room-scene", 10, view("ready"), transcript(), scene_step);
 }
 
 /// Undoing brings a message back in front of what was written since.

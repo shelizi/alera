@@ -49,6 +49,9 @@ pub struct RoomState {
     pub undo_seconds: u64,
     /// How often a Bot may be told about its Agents in one day.
     pub wakes_a_day: Option<u64>,
+    /// How many Agents a Bot may have at work at once. 0 is no limit, and an
+    /// older Host says nothing.
+    pub worker_limit: Option<u64>,
     /// The computer that uploaded lead settings which were not reviewed here.
     pub settings_news: Option<String>,
     pub keep_warm: Option<KeepWarm>,
@@ -91,6 +94,9 @@ impl RoomState {
             shows_live: room["liveReplies"].as_bool(),
             undo_seconds: room["undoSeconds"].as_u64().unwrap_or(0),
             wakes_a_day: room["wakesADay"].as_u64(),
+            worker_limit: room
+                .get("workerLimit")
+                .map(|limit| limit.as_u64().unwrap_or(0)),
             settings_news: known(&room["settingsNews"], "deviceName"),
             keep_warm: KeepWarm::read(&room["keepWarm"]),
             live: room["live"]

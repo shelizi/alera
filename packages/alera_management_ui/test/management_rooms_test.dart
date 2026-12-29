@@ -1175,6 +1175,57 @@ void main() {
     await close(tester);
   });
 
+  testWidgets('the number of workers is chosen beside the lead', (
+    tester,
+  ) async {
+    const field = Key('management-worker-limit');
+    final limits = <Object?>[];
+    final rooms = Rooms()
+      ..lead = bot
+      ..leadSettings = {
+        'id': bot,
+        'name': 'Scout',
+        'instructions': 'Be brief.',
+        'provider': 'claude',
+        'asksFirst': false,
+      };
+    rooms.host.answers['setBotWorkerLimit'] = (request) {
+      limits.add(request['limit']);
+      rooms.extra = {...rooms.extra, 'workerLimit': request['limit']};
+      return {'saved': true};
+    };
+    await openRoom(tester, rooms);
+    await tester.tap(find.byKey(leadButton));
+    await tester.pumpAndSettle();
+    // An older Host has no such setting.
+    expect(find.byKey(field), findsNothing);
+    await tester.tap(find.byKey(saveButton));
+    await tester.pumpAndSettle();
+    expect(rooms.saved, hasLength(1));
+    rooms.extra = {
+      'features': ['workerLimit'],
+      'workerLimit': 4,
+    };
+    rooms.changes.add(null);
+    await settle(tester);
+
+    for (final (label, sent) in [('8', 8), ('No Limit', null), ('2', 2)]) {
+      await tester.tap(find.byKey(leadButton));
+      await tester.pumpAndSettle();
+      await tapSeen(tester, find.byKey(field));
+      await tester.tap(find.text(label).last);
+      await tester.pumpAndSettle();
+      await tapSeen(tester, find.byKey(saveButton));
+      await settle(tester);
+      expect(find.text('Lead Settings'), findsNothing);
+      expect(limits.last, sent);
+    }
+    expect(limits, [8, null, 2]);
+    // The lead itself stays as it is, so it may even be answering.
+    expect(rooms.saved, hasLength(1));
+    await close(tester);
+  });
+
   testWidgets('an older Host only names its lead', (tester) async {
     final rooms = Rooms()
       ..settings = false

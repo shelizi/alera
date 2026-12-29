@@ -14,7 +14,7 @@ use serde_json::{json, Value};
 
 pub(super) const MAX_PAGE: i64 = 60;
 /// What an app may offer. An older Host sends none of it.
-const FEATURES: &[&str] = &["attachments", "attachmentContent", "close", "reopen", "board", "commands", "stopAnswer", "changes", "search", "pins", "undo", "recall", "wakesADay", "keepWarm", "ensureLead", "accept", "stopWork", "updates", "followAgents", "ownAnswers", "severalBots"];
+const FEATURES: &[&str] = &["attachments", "attachmentContent", "close", "reopen", "board", "commands", "stopAnswer", "changes", "search", "pins", "undo", "recall", "wakesADay", "workerLimit", "keepWarm", "ensureLead", "accept", "stopWork", "updates", "followAgents", "ownAnswers", "severalBots"];
 /// Decided at the computer only, so a phone is not told about it.
 pub(super) const DESKTOP_FEATURES: &[&str] = &["close", "reopen", "approvals"];
 /// What one verified instruction to an Agent may hold.
@@ -55,6 +55,7 @@ pub(super) fn is_room_request(method: &str) -> bool {
             | "managementAgent.stopRoomAnswer"
             | "managementAgent.setRoomUndo"
             | "managementAgent.setBotWakesADay"
+            | "managementAgent.setBotWorkerLimit"
             | "managementAgent.setRoomKeepWarm"
             | "managementAgent.recallRoomMessage"
     )
@@ -205,6 +206,8 @@ impl ServerActor {
                 room["keepWarm"] = self.show_keep_warm().await?;
                 self.look_at_caches(None);
                 room["wakesADay"] = json!(store.bot_wakes_a_day().await.map_err(stored)?);
+                // Null is no limit.
+                room["workerLimit"] = json!(store.bot_worker_limit().await.map_err(stored)?);
                 room["showsRelations"] = json!(true);
                 room["features"] = json!(FEATURES);
                 self.look_for_lead_settings();
@@ -331,6 +334,7 @@ impl ServerActor {
             "managementAgent.roomCommands" => self.room_commands(payload).await,
             "managementAgent.setRoomKeepWarm" => self.set_keep_warm(payload).await,
             "managementAgent.setBotWakesADay" => self.set_bot_wakes_a_day(payload).await,
+            "managementAgent.setBotWorkerLimit" => self.set_bot_worker_limit(payload).await,
             "managementAgent.setRoomUndo" => self.set_room_undo(payload).await,
             "managementAgent.recallRoomMessage" => {
                 let request: OfMessage = parse(payload)?;

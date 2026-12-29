@@ -72,6 +72,9 @@ pub(super) struct RoomCourier {
     pub(super) warm: super::keep_warm::KeepWarm,
     pub(super) lead: super::room_lead_presence::LeadPresence,
     pub(super) settings_news: super::lead_settings_requests::LeadSettingsNews,
+    /// What a test says is free.
+    #[cfg(test)]
+    pub(super) memory: Option<super::bot_worker_limit::Memory>,
     pub(super) live: super::room_live_replies::LiveReplies,
     pub(super) begun: super::attachment_content::Begun,
     pub(super) updates: super::room_updates::RoomUpdates,

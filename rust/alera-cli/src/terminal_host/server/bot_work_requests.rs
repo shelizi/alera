@@ -7,7 +7,6 @@ use super::ServerActor;
 use crate::terminal_host::host_error::{HostError, HostResult};
 use alera_core::runtime::{
     BotAssignment, BotAssignmentAccepter, BotAssignmentEvent, BotAssignmentState, BotProgress,
-    MAX_ACTIVE_BOT_ASSIGNMENTS,
 };
 use anyhow::Result;
 use chrono::Utc;
@@ -319,7 +318,7 @@ impl ServerActor {
         Ok(
             json!({"botId":bot,"assignments":assignments,"waitingNotices":waiting,
             "dispatch":store.bot_dispatch_state(bot).await?,
-            "maxWorkers":MAX_ACTIVE_BOT_ASSIGNMENTS,"maxWakesADay":store.bot_wakes_a_day().await?,
+            "maxWorkers":store.bot_worker_limit().await?,"maxWakesADay":store.bot_wakes_a_day().await?,
             "wakesToday":store.bot_wake_batches_since(bot, today(Utc::now())).await?}),
         )
     }
