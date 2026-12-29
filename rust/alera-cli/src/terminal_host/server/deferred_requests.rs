@@ -86,12 +86,13 @@ impl ServerActor {
     ) -> HostResult<bool> {
         match early_deferred_route(request_type) {
             Some(EarlyDeferredRoute::ConfigurationCloud) => {
-                return self.try_start_configuration_cloud(
+                return Box::pin(self.try_start_configuration_cloud(
                     client_id,
                     request_id,
                     request_type,
                     payload,
-                );
+                ))
+                .await;
             }
             Some(EarlyDeferredRoute::AccountCloud) => {
                 return self.try_start_account_request(

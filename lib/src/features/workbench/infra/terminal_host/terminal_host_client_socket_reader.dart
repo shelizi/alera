@@ -202,6 +202,7 @@ Future<_TerminalHostConnection> _openHostConnection(
       supportsRemoteAiDictation: control.supportsRemoteAiDictation,
       supportsWorkspaceSections: control.supportsWorkspaceSections,
       supportsConfigurationSync: control.supportsConfigurationSync,
+      supportsLeadSettingsSync: control.supportsLeadSettingsSync,
     );
   }
   final socket = await Socket.connect(
@@ -219,5 +220,6 @@ Future<_TerminalHostConnection> _openHostConnection(
     supportsRemoteAiDictation: control.supportsRemoteAiDictation,
     supportsWorkspaceSections: control.supportsWorkspaceSections,
     supportsConfigurationSync: control.supportsConfigurationSync,
+    supportsLeadSettingsSync: control.supportsLeadSettingsSync,
   );
 }

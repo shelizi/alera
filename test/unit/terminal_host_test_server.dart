@@ -322,6 +322,7 @@ final class _FakeTerminalHostLauncher({
   required final _TerminalHostTestServer server,
   final Future<void>? beforePublish,
   final bool configurationSyncSupported = false,
+  final bool leadSettingsSyncSupported = false,
 }) implements TerminalHostProcessLauncher {
   int starts = 0;
   final List<TerminalHostConfig> configs = <TerminalHostConfig>[];
@@ -354,6 +355,7 @@ final class _FakeTerminalHostLauncher({
           aleraRuntimeHostTerminalDeferredInputCapability,
           aleraRuntimeHostTerminalPulseCapability,
           if (configurationSyncSupported) 'configurationSyncV1',
+          if (leadSettingsSyncSupported) 'leadSettingsSyncV1',
         ],
       }),
     );

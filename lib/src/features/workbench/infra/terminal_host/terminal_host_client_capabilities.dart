@@ -30,6 +30,7 @@ mixin _RuntimeHostCapabilitySupport
       aleraRuntimeHostWorkspaceSectionsCapability =>
         connection.supportsWorkspaceSections,
       'configurationSyncV1' => connection.supportsConfigurationSync,
+      'leadSettingsSyncV1' => connection.supportsLeadSettingsSync,
       _ => false,
     };
   }

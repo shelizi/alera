@@ -31,7 +31,7 @@ pub(crate) struct AccountCredentialStore {
     runtime_dir: PathBuf,
     runtime_id: String,
     origin_digest: String,
-    #[cfg(test)]
+    #[cfg(any(test, all(debug_assertions, feature = "isolated-host-conformance")))]
     isolated_test_file: bool,
 }
 
@@ -41,8 +41,10 @@ impl AccountCredentialStore {
             runtime_dir,
             runtime_id,
             origin_digest: hex::encode(Sha256::digest(canonical_origin.as_bytes())),
-            #[cfg(test)]
-            isolated_test_file: false,
+            // A test Host leaves nothing in the credential store of the user.
+            #[cfg(any(test, all(debug_assertions, feature = "isolated-host-conformance")))]
+            isolated_test_file: cfg!(feature = "isolated-host-conformance")
+                && std::env::var_os("ALERA_TEST_ISOLATED_HOST").is_some_and(|value| value == "1"),
         }
     }
 
@@ -74,7 +76,7 @@ impl AccountCredentialStore {
     }
 
     fn load_blocking(&self) -> Result<Option<StoredAccountCredential>> {
-        #[cfg(test)]
+        #[cfg(any(test, all(debug_assertions, feature = "isolated-host-conformance")))]
         if self.isolated_test_file {
             return self.load_fallback();
         }
@@ -91,7 +93,7 @@ impl AccountCredentialStore {
 
     fn save_blocking(&self, credential: &StoredAccountCredential) -> Result<()> {
         let value = serde_json::to_string(credential)?;
-        #[cfg(test)]
+        #[cfg(any(test, all(debug_assertions, feature = "isolated-host-conformance")))]
         if self.isolated_test_file {
             return write_fallback(&self.fallback_path(), value.as_bytes());
         }
@@ -112,7 +114,7 @@ impl AccountCredentialStore {
     }
 
     fn delete_blocking(&self) -> Result<()> {
-        #[cfg(test)]
+        #[cfg(any(test, all(debug_assertions, feature = "isolated-host-conformance")))]
         if self.isolated_test_file {
             return remove_fallback(&self.fallback_path());
         }

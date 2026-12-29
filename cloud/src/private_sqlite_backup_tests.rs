@@ -13,6 +13,7 @@ async fn fixture(path: &Path) -> SqliteStore {
         "INSERT INTO mobile_enrollments(code_hash,family_id,runtime_id,runtime_key_version,device_id,created_at,expires_at) VALUES(zeroblob(32),'f','r',1,'m',1,100)",
         "INSERT INTO auth_transactions(id,state_hash,provider,redirect_uri,code_challenge,client_id,client_kind,device_name,created_at,expires_at) VALUES('auth',zeroblob(32),'github','http://localhost:9','fixture','r','runtime','fixture',1,100)",
         "INSERT INTO configuration_revisions(account_id,revision,operation_id,request_hash,document,device_name,client_id,summary,created_at) VALUES('a',1,'op',printf('%064d',0),'{}','fixture','r','fixture',1)",
+        "INSERT INTO bots_configuration_revisions(account_id,revision,operation_id,request_hash,document,device_name,client_id,summary,created_at) VALUES('a',1,'op',printf('%064d',0),'{}','fixture','r','fixture',1)",
     ] {
         sqlx::query(statement).execute(store.pool()).await.unwrap();
     }
@@ -36,6 +37,7 @@ async fn online_backup_includes_committed_wal_but_not_uncommitted_write() {
     assert_eq!(report.accounts, 1);
     assert_eq!(report.devices, 1);
     assert_eq!(report.configuration_revisions, 1);
+    assert_eq!(report.bots_configuration_revisions, 1);
     assert!(report.bytes > 0);
     write.commit().await.unwrap();
     assert_eq!(verify(&destination).await.unwrap().accounts, 1);
@@ -57,7 +59,7 @@ async fn mixed_line_ending_backup_and_restore_preserve_original_ledger_and_exact
         .filename(&source)
         .create_if_missing(true);
     let mut connection = SqliteConnection::connect_with(&options).await.unwrap();
-    crate::private_sqlite_migrations::legacy_fixture(&[6, 7], 7)
+    crate::private_sqlite_migrations::legacy_fixture(&[6, 7], 8)
         .run_direct(None, &mut connection, false)
         .await
         .unwrap();
@@ -74,7 +76,7 @@ async fn mixed_line_ending_backup_and_restore_preserve_original_ledger_and_exact
             .unwrap();
     connection.close().await.unwrap();
     assert_eq!(backup(&source, &saved).await.unwrap().accounts, 1);
-    assert_eq!(verify(&saved).await.unwrap().schema_version, 7);
+    assert_eq!(verify(&saved).await.unwrap().schema_version, 8);
     assert_eq!(restore(&saved, &restored).await.unwrap().accounts, 1);
     for path in [&source, &saved, &restored] {
         let mut connection = open(path, true).await.unwrap();
@@ -113,6 +115,7 @@ async fn restore_preserves_settings_but_discards_sessions_and_permissions() {
     );
     assert_eq!(report.accounts, 1);
     assert_eq!(report.configuration_revisions, 1);
+    assert_eq!(report.bots_configuration_revisions, 1);
     let mut connection = open(&restored, true).await.unwrap();
     for (table, query) in [
         (

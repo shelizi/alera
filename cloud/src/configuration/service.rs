@@ -1,6 +1,6 @@
 //! Shared configuration policy and repository contract. Backends retain
 //! their own transaction and session-liveness semantics; no SQL in this layer.
-use super::{validate, PublishConfiguration};
+use super::{validate, validate_bots, PublishConfiguration};
 use crate::{auth::AuthContext, error::ApiError};
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
@@ -10,6 +10,25 @@ use sha2::{Digest, Sha256};
 pub(crate) const HISTORY_LIMIT: i64 = 100;
 pub(crate) const READ_LIMIT: i32 = 120;
 pub(crate) const WRITE_LIMIT: i32 = 20;
+
+/// Each document has its own revisions, conflicts and history. The request
+/// budget is one for the account.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum ConfigurationKind {
+    Settings,
+    Bots,
+}
+impl ConfigurationKind {
+    /// `statement` names the table of the settings and holds no user data.
+    pub(crate) fn sql(self, statement: &'static str) -> sqlx::AssertSqlSafe<String> {
+        sqlx::AssertSqlSafe(match self {
+            Self::Settings => statement.to_owned(),
+            Self::Bots => {
+                statement.replace("configuration_revisions", "bots_configuration_revisions")
+            }
+        })
+    }
+}
 
 #[derive(sqlx::FromRow)]
 pub(crate) struct Revision {
@@ -50,8 +69,11 @@ pub(crate) struct PreparedPublish {
     pub fingerprint: String,
 }
 impl PreparedPublish {
-    fn new(request: PublishConfiguration) -> Result<Self, ApiError> {
-        validate(&request)?;
+    fn new(request: PublishConfiguration, kind: ConfigurationKind) -> Result<Self, ApiError> {
+        match kind {
+            ConfigurationKind::Settings => validate(&request)?,
+            ConfigurationKind::Bots => validate_bots(&request)?,
+        }
         let document = serde_json::to_string(&request.document).map_err(ApiError::internal)?;
         let fingerprint = hex::encode(Sha256::digest(
             serde_json::to_vec(&json!({
@@ -92,6 +114,7 @@ impl PreparedPublish {
 }
 #[async_trait]
 pub(crate) trait ConfigurationRepository: Send + Sync {
+    fn kind(&self) -> ConfigurationKind;
     async fn admit(&self, auth: &AuthContext, operation: &str, limit: i32) -> Result<(), ApiError>;
     async fn head(&self, auth: &AuthContext) -> Result<Option<Revision>, ApiError>;
     async fn history(&self, auth: &AuthContext) -> Result<Vec<RevisionMetadata>, ApiError>;
@@ -147,7 +170,7 @@ impl<R: ConfigurationRepository> ConfigurationService<R> {
     ) -> Result<Value, ApiError> {
         auth.require_scope("configuration:write")?;
         self.0.admit(auth, "write", WRITE_LIMIT).await?;
-        let publish = PreparedPublish::new(request)?;
+        let publish = PreparedPublish::new(request, self.0.kind())?;
         self.0.publish(auth, publish).await?.response()
     }
 }
@@ -158,14 +181,14 @@ mod tests {
     use uuid::Uuid;
     #[test]
     fn shared_publish_rules_enforce_retry_and_revision() {
-        let prepared = PreparedPublish::new(PublishConfiguration {
+        let request = PublishConfiguration {
             operation_id: Uuid::new_v4(),
             expected_revision: None,
             document: json!({"schemaVersion":1,"shared":{},"desktop":{},"mobile":{}}),
             device_name: "Fixture".into(),
             summary: String::new(),
-        })
-        .unwrap();
+        };
+        let prepared = PreparedPublish::new(request, ConfigurationKind::Settings).unwrap();
         assert_eq!(prepared.next_revision(0).unwrap(), 1);
         assert!(prepared.next_revision(1).is_err());
         assert!(prepared.verify_retry(&prepared.fingerprint).is_ok());

@@ -33,6 +33,8 @@ mod cli_tests;
 mod desktop_settings_commands;
 mod host_tools;
 mod hosted_review_retention;
+mod lead_settings_commands;
+mod lead_settings_sync;
 mod login_shell_environment;
 mod managed_workspace;
 #[cfg(test)]

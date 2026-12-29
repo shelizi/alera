@@ -3,7 +3,7 @@
 use crate::{
     api_models::*,
     auth::{AuthContext, TokenService},
-    configuration::PublishConfiguration,
+    configuration::{service::ConfigurationKind, PublishConfiguration},
     database::DatabaseDriver,
     error::ApiError,
     mcp_relay::McpRelay,
@@ -82,15 +82,25 @@ pub(crate) trait PrivateBackend: Send + Sync {
     ) -> Result<MobileEnrollmentTokenResponse, ApiError>;
     /// Refuses a session whose device the owner has not approved.
     async fn require_approved(&self, auth: &AuthContext) -> Result<(), ApiError>;
-    async fn configuration_head(&self, auth: &AuthContext) -> Result<Value, ApiError>;
-    async fn configuration_history(&self, auth: &AuthContext) -> Result<Value, ApiError>;
+    async fn configuration_head(
+        &self,
+        kind: ConfigurationKind,
+        auth: &AuthContext,
+    ) -> Result<Value, ApiError>;
+    async fn configuration_history(
+        &self,
+        kind: ConfigurationKind,
+        auth: &AuthContext,
+    ) -> Result<Value, ApiError>;
     async fn configuration_revision(
         &self,
+        kind: ConfigurationKind,
         auth: &AuthContext,
         request: i64,
     ) -> Result<Value, ApiError>;
     async fn configuration_publish(
         &self,
+        kind: ConfigurationKind,
         auth: &AuthContext,
         request: PublishConfiguration,
     ) -> Result<Value, ApiError>;
@@ -123,15 +133,14 @@ pub(crate) fn router(
         .route("/v1/auth/refresh", post(refresh))
         .route("/v1/auth/revoke", post(revoke))
         .route("/v1/account", get(account))
-        .route(
+        .merge(configuration_routes(
             "/v1/configuration",
-            get(configuration_head).post(configuration_publish),
-        )
-        .route("/v1/configuration/history", get(configuration_history))
-        .route(
-            "/v1/configuration/revisions/{revision}",
-            get(configuration_revision),
-        )
+            ConfigurationKind::Settings,
+        ))
+        .merge(configuration_routes(
+            "/v1/configuration/bots",
+            ConfigurationKind::Bots,
+        ))
         .route("/v1/devices", get(devices))
         .route("/v1/devices/challenge", post(device_challenge))
         .route("/v1/devices/change", post(change_device))
@@ -324,38 +333,32 @@ async fn configuration_access(
     Ok(auth)
 }
 
-async fn configuration_head(
-    State(s): State<ApiState>,
-    headers: HeaderMap,
-) -> Result<Json<Value>, ApiError> {
-    let auth = configuration_access(&s, &headers, "configuration:read").await?;
-    Ok(Json(s.backend.configuration_head(&auth).await?))
-}
-
-async fn configuration_history(
-    State(s): State<ApiState>,
-    headers: HeaderMap,
-) -> Result<Json<Value>, ApiError> {
-    let auth = configuration_access(&s, &headers, "configuration:read").await?;
-    Ok(Json(s.backend.configuration_history(&auth).await?))
-}
-
-async fn configuration_revision(
-    State(s): State<ApiState>,
-    headers: HeaderMap,
-    Path(request): Path<i64>,
-) -> Result<Json<Value>, ApiError> {
-    let auth = configuration_access(&s, &headers, "configuration:read").await?;
-    Ok(Json(
-        s.backend.configuration_revision(&auth, request).await?,
-    ))
-}
-
-async fn configuration_publish(
-    State(s): State<ApiState>,
-    headers: HeaderMap,
-    Json(request): Json<PublishConfiguration>,
-) -> Result<Json<Value>, ApiError> {
-    let auth = configuration_access(&s, &headers, "configuration:write").await?;
-    Ok(Json(s.backend.configuration_publish(&auth, request).await?))
+/// The same requests for each document, which the route decides.
+fn configuration_routes(prefix: &str, kind: ConfigurationKind) -> Router<ApiState> {
+    let head = move |State(s): State<ApiState>, headers: HeaderMap| async move {
+        let auth = configuration_access(&s, &headers, "configuration:read").await?;
+        Ok::<_, ApiError>(Json(s.backend.configuration_head(kind, &auth).await?))
+    };
+    let publish = move |State(s): State<ApiState>,
+                        headers: HeaderMap,
+                        Json(request): Json<PublishConfiguration>| async move {
+        let auth = configuration_access(&s, &headers, "configuration:write").await?;
+        let saved = s.backend.configuration_publish(kind, &auth, request);
+        Ok::<_, ApiError>(Json(saved.await?))
+    };
+    let history = move |State(s): State<ApiState>, headers: HeaderMap| async move {
+        let auth = configuration_access(&s, &headers, "configuration:read").await?;
+        Ok::<_, ApiError>(Json(s.backend.configuration_history(kind, &auth).await?))
+    };
+    let revision = move |State(s): State<ApiState>,
+                         headers: HeaderMap,
+                         Path(revision): Path<i64>| async move {
+        let auth = configuration_access(&s, &headers, "configuration:read").await?;
+        let found = s.backend.configuration_revision(kind, &auth, revision);
+        Ok::<_, ApiError>(Json(found.await?))
+    };
+    Router::new()
+        .route(prefix, get(head).post(publish))
+        .route(&format!("{prefix}/history"), get(history))
+        .route(&format!("{prefix}/revisions/{{revision}}"), get(revision))
 }

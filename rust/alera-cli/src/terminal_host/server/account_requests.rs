@@ -19,6 +19,8 @@ use super::{ServerActor, ServerCommand};
 pub(crate) enum AccountOperation {
     Configuration,
     ConfigurationMutation,
+    LeadSettingsApply,
+    LeadSettingsUpload,
     LocalSignIn,
     SignOut,
     Delete,
@@ -29,7 +31,10 @@ pub(crate) enum AccountOperation {
 impl AccountOperation {
     fn request_type(self) -> &'static str {
         match self {
-            Self::Configuration | Self::ConfigurationMutation => "configuration.cloud",
+            Self::Configuration
+            | Self::ConfigurationMutation
+            | Self::LeadSettingsApply
+            | Self::LeadSettingsUpload => "configuration.cloud",
             Self::LocalSignIn => "account.signIn.local",
             Self::SignOut => "account.signOut",
             Self::Delete => "account.delete",
@@ -63,6 +68,10 @@ pub(crate) enum AccountCommand {
         client_id: u64,
         request_id: i64,
         changed: bool,
+        result: HostResult<Value>,
+    },
+    /// Not counted either, because nobody asked for it.
+    LeadSettingsNews {
         result: HostResult<Value>,
     },
 }
@@ -105,6 +114,7 @@ impl ServerActor {
             AccountCommand::SubscriptionSyncFinished { result } => {
                 self.handle_push_subscription_sync_finished(result)
             }
+            AccountCommand::LeadSettingsNews { result } => self.lead_settings_news_found(result),
             AccountCommand::DevicesFinished {
                 client_id,
                 request_id,
@@ -522,6 +532,21 @@ impl ServerActor {
             Ok(payload) => {
                 if matches!(operation, AccountOperation::ConfigurationMutation) {
                     self.broadcast_authenticated(event("runtimeSettingsChanged", json!({})));
+                }
+                match operation {
+                    AccountOperation::LeadSettingsApply => {
+                        Box::pin(self.lead_settings_applied()).await;
+                    }
+                    // Another account or another version has other news.
+                    AccountOperation::LeadSettingsUpload
+                    | AccountOperation::LocalSignIn
+                    | AccountOperation::SignOut
+                    | AccountOperation::Delete
+                    | AccountOperation::Transfer => {
+                        self.rooms.settings_news = Default::default();
+                        self.notice_room(None);
+                    }
+                    _ => {}
                 }
                 if matches!(operation, AccountOperation::LocalSignIn) {
                     self.restart_remote_relay().await;

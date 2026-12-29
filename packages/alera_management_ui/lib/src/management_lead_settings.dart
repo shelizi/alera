@@ -101,6 +101,13 @@ class _ManagementLeadSettingsState extends State<ManagementLeadSettings> {
               context,
               'The lead gets every message that names nobody. You can still write to others with @.',
             ),
+            if (widget.rooms.settingsNews case final device?)
+              ManagementText(
+                '{device} uploaded newer lead settings. Review them in Settings > Configuration Sync.',
+                key: const Key('management-lead-news'),
+                values: {'device': device},
+                style: TextStyle(color: theme.colorScheme.primary),
+              ),
             TextField(
               key: const Key('management-lead-instructions'),
               controller: _instructions,

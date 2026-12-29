@@ -729,6 +729,7 @@ class ManagementRoomState {
     this.live = const [],
     this.features = const {},
     this.pins = const [],
+    this.settingsNews,
     this.source = const {},
   });
 
@@ -749,6 +750,10 @@ class ManagementRoomState {
     showsLive: json['liveReplies'] as bool?,
     undoSeconds: json['undoSeconds'] as int? ?? 0,
     wakesADay: json['wakesADay'] as int?,
+    settingsNews: switch (json['settingsNews']) {
+      {'revision': final int _, 'deviceName': final String device} => device,
+      _ => null,
+    },
     keepWarm: ManagementKeepWarm.fromJson(json['keepWarm']),
     features: {
       if (json['features'] case final List<Object?> features)
@@ -800,6 +805,10 @@ class ManagementRoomState {
   /// older Host.
   final int? wakesADay;
   final ManagementKeepWarm? keepWarm;
+
+  /// The computer that uploaded lead settings which were not reviewed here.
+  /// Null without any, for a phone and for an older Host.
+  final String? settingsNews;
 
   /// What the Bots are saying right now.
   final List<ManagementRoomLiveReply> live;

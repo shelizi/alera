@@ -301,6 +301,47 @@ async fn follow_bots(
     Ok(())
 }
 
+/// Checks and writes a changed list, in the transaction that read `current`.
+/// None when nothing changed.
+pub(super) async fn save_bots(
+    connection: &mut SqliteConnection,
+    current: &ManagementBots,
+    mut next: ManagementBots,
+) -> Result<Option<ManagementBots>> {
+    let kept: HashSet<String> = next.bots.iter().map(|bot| bot.id.clone()).collect();
+    next.schedules.retain(|item| kept.contains(&item.bot_id));
+    if next == *current {
+        return Ok(None);
+    }
+    next.validate()?;
+    let lead: Option<String> = sqlx::query_scalar("SELECT leadBotId FROM roomState")
+        .fetch_optional(&mut *connection)
+        .await?
+        .flatten();
+    if let Some(lead) = lead.and_then(|id| current.bot(&id)) {
+        let stays = next
+            .bot(&lead.id)
+            .is_some_and(|bot| lead.archived || !bot.archived);
+        if !stays {
+            bail!("The lead of the group chat stays. It cannot be archived or deleted.");
+        }
+    }
+    if next.bots != current.bots {
+        next.revision = current.revision + 1;
+    }
+    let raw = serde_json::to_string(&next)?;
+    if raw.len() > MAX_BYTES {
+        bail!("Too many Bots");
+    }
+    let removed = current.bots.iter().map(|bot| bot.id.as_str());
+    let removed: Vec<&str> = removed.filter(|id| !kept.contains(*id)).collect();
+    forget_bots(connection, removed).await?;
+    sqlx::query("INSERT INTO runtimeMetadata (key,value,updatedAt) VALUES (?,?,strftime('%Y-%m-%dT%H:%M:%fZ','now')) ON CONFLICT(key) DO UPDATE SET value=excluded.value,updatedAt=excluded.updatedAt")
+        .bind(KEY).bind(raw).execute(&mut *connection).await?;
+    follow_bots(connection, current, &next).await?;
+    Ok(Some(next))
+}
+
 impl RuntimeStore {
     pub async fn management_bots(&self) -> Result<ManagementBots> {
         self.get_metadata(KEY).await?.map_or_else(
@@ -324,36 +365,9 @@ impl RuntimeStore {
         }
         let mut next = current.clone();
         edit(&mut next)?;
-        let kept: HashSet<String> = next.bots.iter().map(|bot| bot.id.clone()).collect();
-        next.schedules.retain(|item| kept.contains(&item.bot_id));
-        if next == current {
+        let Some(next) = save_bots(&mut tx, &current, next).await? else {
             return Ok(current);
-        }
-        next.validate()?;
-        let lead: Option<String> = sqlx::query_scalar("SELECT leadBotId FROM roomState")
-            .fetch_optional(&mut *tx)
-            .await?
-            .flatten();
-        if let Some(lead) = lead.and_then(|id| current.bot(&id)) {
-            let stays = next
-                .bot(&lead.id)
-                .is_some_and(|bot| lead.archived || !bot.archived);
-            if !stays {
-                bail!("The lead of the group chat stays. It cannot be archived or deleted.");
-            }
-        }
-        if next.bots != current.bots {
-            next.revision = current.revision + 1;
-        }
-        let raw = serde_json::to_string(&next)?;
-        if raw.len() > MAX_BYTES {
-            bail!("Too many Bots");
-        }
-        let removed = current.bots.iter().map(|bot| bot.id.as_str());
-        forget_bots(&mut tx, removed.filter(|id| !kept.contains(*id))).await?;
-        sqlx::query("INSERT INTO runtimeMetadata (key,value,updatedAt) VALUES (?,?,strftime('%Y-%m-%dT%H:%M:%fZ','now')) ON CONFLICT(key) DO UPDATE SET value=excluded.value,updatedAt=excluded.updatedAt")
-            .bind(KEY).bind(raw).execute(&mut *tx).await?;
-        follow_bots(&mut tx, &current, &next).await?;
+        };
         tx.commit().await?;
         Ok(next)
     }

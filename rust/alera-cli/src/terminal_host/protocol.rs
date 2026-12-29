@@ -210,6 +210,8 @@ pub const RUNTIME_HOST_AI_DICTATION_BACKENDS_CAPABILITY: &str = "aiDictationBack
 /// Desktop account management backed by the Alera cloud identity service.
 /// Account verbs remain unavailable to paired mobile clients.
 pub const RUNTIME_HOST_ACCOUNT_CAPABILITY: &str = "aleraAccountV1";
+/// The lead and group chat settings can be synchronized with the account.
+pub const RUNTIME_HOST_LEAD_SETTINGS_SYNC_CAPABILITY: &str = "leadSettingsSyncV1";
 /// A paired phone may exchange its authenticated runtime connection for a
 /// short-lived cloud enrollment code without learning the runtime credential.
 pub const RUNTIME_HOST_MOBILE_CLOUD_ENROLLMENT_CAPABILITY: &str = "mobileCloudEnrollmentV1";

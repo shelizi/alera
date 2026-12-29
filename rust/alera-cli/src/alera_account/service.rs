@@ -1,6 +1,10 @@
 mod configuration;
 mod devices;
+mod lead_settings;
+#[cfg(test)]
+mod lead_settings_tests;
 pub(crate) use devices::DeviceChange;
+pub(crate) use lead_settings::LeadAgents;
 
 use std::path::PathBuf;
 use std::sync::Arc;

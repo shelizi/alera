@@ -1227,6 +1227,23 @@ diagnostics directory if downgrading to a reader without these fields.
 
 ## Stop, upgrade, backup
 
+### Upgrade that adds the synchronized Bots
+
+SQLite migration `0008` and private PostgreSQL migration `0002` add one empty table, `bots_configuration_revisions`. Nothing that exists is changed, and clients that were not updated keep synchronizing their settings.
+
+1. With the **old** binary, create and verify a backup as described below. A backup can only be verified and restored by a binary with the same schema.
+2. Stop the service and any Web Admin, replace the image or binary of all of them, and start again. The migration runs when the service opens the database.
+3. `GET /health` answers, the overview shows the schema version `8` (SQLite) or `2` (PostgreSQL), and `GET /v1/configuration/bots` without a token answers 401 instead of 404.
+
+Going back needs the old binary **and** the old schema, because it refuses a database with a migration it does not know. Either restore the backup from step 1, which loses later changes and asks every device to sign in and be approved again, or keep all other data and remove only what was added. Stop every process first and make a backup of the current state. This deletes all synchronized Bots from the server, but nothing from the computers:
+
+```sql
+BEGIN;
+DROP TABLE bots_configuration_revisions;
+DELETE FROM _sqlx_migrations WHERE version = 8; -- 2 on PostgreSQL, in the schema alera_private
+COMMIT;
+```
+
 ### Consistent SQLite backup and verified restore
 
 The private operator CLI can create a standalone SQLite snapshot while the server is running on the same local filesystem. It uses SQLite's `VACUUM INTO` to capture committed data, including committed WAL changes. It never copies the live DB file by itself, modifies the source schema, or overwrites an existing output. The destination directory must already exist, be protected from other users, and support hard links. On Unix the output is created with mode 0600; on Windows use a directory with restricted ACLs. Keep backups outside Git, synchronized source directories, and the live SQLite volume, and encrypt them at rest.

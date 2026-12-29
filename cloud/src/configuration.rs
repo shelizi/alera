@@ -10,8 +10,10 @@ use serde_json::Value;
 use uuid::Uuid;
 
 use crate::{auth::authenticate, error::ApiError, state::AppState};
+mod bots;
 mod postgres;
 pub(crate) mod service;
+use bots::validate_bots;
 use postgres::PostgresConfiguration;
 use service::ConfigurationService;
 
@@ -96,14 +98,18 @@ pub(crate) fn validate(request: &PublishConfiguration) -> Result<(), ApiError> {
             .map_err(ApiError::internal)?
             .len()
             > MAX_DOCUMENT_BYTES
-        || request.device_name.trim().is_empty()
-        || request.device_name.len() > 128
-        || request.summary.len() > 512
-        || request.expected_revision.is_some_and(|v| v < 1)
+        || !valid_envelope(request)
     {
         return Err(fail());
     }
     Ok(())
+}
+
+fn valid_envelope(request: &PublishConfiguration) -> bool {
+    !request.device_name.trim().is_empty()
+        && request.device_name.len() <= 128
+        && request.summary.len() <= 512
+        && request.expected_revision.is_none_or(|v| v >= 1)
 }
 
 #[cfg(test)]

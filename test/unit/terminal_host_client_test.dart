@@ -59,12 +59,17 @@ void main() {
           launcher: _FakeTerminalHostLauncher(
             server: server,
             configurationSyncSupported: enabled,
+            leadSettingsSyncSupported: enabled,
           ),
           applicationSupportDirectory: () async => dir,
         );
         try {
           expect(
             await client.supportsRuntimeCapability('configurationSyncV1'),
+            enabled,
+          );
+          expect(
+            await client.supportsRuntimeCapability('leadSettingsSyncV1'),
             enabled,
           );
           expect(

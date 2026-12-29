@@ -274,7 +274,13 @@ impl Profile {
                 inventory["rows"]["accounts"] == restored["accounts"]
                     && inventory["rows"]["relay_devices"] == restored["devices"]
                     && inventory["rows"]["configuration_revisions"]
-                        == restored["configurationRevisions"],
+                        == restored["configurationRevisions"]
+                    // Absent from a report of an earlier version.
+                    && restored
+                        .get("botsConfigurationRevisions")
+                        .is_none_or(|count| {
+                            inventory["rows"]["bots_configuration_revisions"] == *count
+                        }),
                 "target restore inventory differs"
             );
         }

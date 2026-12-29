@@ -6,7 +6,7 @@ use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
-const SETTINGS_KEY: &str = "bots.keepWarm";
+pub(super) const SETTINGS_KEY: &str = "bots.keepWarm";
 
 pub(super) const KEEP_WARM_TABLE: &str = "CREATE TABLE IF NOT EXISTS keepWarmChecks (
     conversation TEXT NOT NULL,

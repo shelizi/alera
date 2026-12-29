@@ -117,6 +117,7 @@ mod native_execution_plans_ui;
 mod native_automations_ui;
 mod native_whisper_models_ui;
 mod native_private_cloud_ui;
+mod native_lead_settings_ui;
 mod native_shared_settings_ui;
 #[cfg(windows)]
 mod native_tray;
@@ -1359,6 +1360,7 @@ struct Workbench {
     private_cloud_request: u64,
     private_cloud_input: Entity<QuickOpenInput>,
     private_cloud_preferences: native_private_cloud_ui::PrivatePreferenceState,
+    lead_settings: native_lead_settings_ui::LeadSettingsPanel,
     history_sync_snapshot: Option<HistorySyncSnapshot>,
     history_sync_loading: bool,
     history_sync_busy: bool,
@@ -16576,6 +16578,7 @@ fn main() {
                             private_cloud_request: 0,
                             private_cloud_input: cx.new(|cx| QuickOpenInput::with_placeholder("https://alera.example.com", cx)),
                             private_cloud_preferences: native_private_cloud_ui::PrivatePreferenceState::default(),
+                            lead_settings: Default::default(),
                             history_sync_snapshot: None,
                             history_sync_loading: false,
                             history_sync_busy: false,

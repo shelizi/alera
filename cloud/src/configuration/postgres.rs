@@ -1,6 +1,7 @@
 //! PostgreSQL adapter. Keep the row lock and SQL transaction in this layer.
 use super::service::{
-    ConfigurationRepository, PreparedPublish, Revision, RevisionMetadata, HISTORY_LIMIT,
+    ConfigurationKind, ConfigurationRepository, PreparedPublish, Revision, RevisionMetadata,
+    HISTORY_LIMIT,
 };
 use crate::{auth::AuthContext, error::ApiError};
 use async_trait::async_trait;
@@ -10,6 +11,9 @@ pub(super) struct PostgresConfiguration<'a>(pub &'a PgPool);
 
 #[async_trait]
 impl ConfigurationRepository for PostgresConfiguration<'_> {
+    fn kind(&self) -> ConfigurationKind {
+        ConfigurationKind::Settings
+    }
     async fn admit(&self, auth: &AuthContext, operation: &str, limit: i32) -> Result<(), ApiError> {
         let count: Option<i32> = sqlx::query_scalar("INSERT INTO configuration_request_limits (account_id, operation) VALUES ($1, $2) ON CONFLICT (account_id, operation) DO UPDATE SET window_started_at = CASE WHEN configuration_request_limits.window_started_at <= now() - interval '1 minute' THEN now() ELSE configuration_request_limits.window_started_at END, request_count = CASE WHEN configuration_request_limits.window_started_at <= now() - interval '1 minute' THEN 1 ELSE configuration_request_limits.request_count + 1 END WHERE configuration_request_limits.window_started_at <= now() - interval '1 minute' OR configuration_request_limits.request_count < $3 RETURNING request_count")
             .bind(auth.account_id).bind(operation).bind(limit).fetch_optional(self.0).await?;

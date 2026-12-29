@@ -324,6 +324,10 @@ pub async fn run(command: DesktopSettingsCommand) -> i32 {
                 || !request.operation.is_object() {
                 return print_error("Invalid preference request");
             }
+            let payload=json!({"accountId":request.account_id,"expectedOrigin":request.expected_origin,"operation":request.operation});
+            if let Some(action)=action.strip_prefix("bots-") {
+                return crate::lead_settings_commands::run(&mut client,action,&payload).await;
+            }
             let route=match action.as_str(){
                 "review"=>"configuration.cloud.nativeReview",
                 "history"=>"configuration.cloud.nativeHistory",
@@ -331,7 +335,7 @@ pub async fn run(command: DesktopSettingsCommand) -> i32 {
                 "retry"=>"configuration.cloud.nativeRetry",
                 _=>return print_error("Unsupported preference action"),
             };
-            (route,json!({"accountId":request.account_id,"expectedOrigin":request.expected_origin,"operation":request.operation}))
+            (route,payload)
         }
         DesktopSettingsAction::PrivateCloudSignOut => ("account.signOut", json!({})),
         DesktopSettingsAction::PrivateCloudCancelSignIn => ("account.signIn.cancel", json!({})),

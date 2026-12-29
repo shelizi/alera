@@ -37,6 +37,15 @@ impl CloudRequestError {
     pub(crate) fn is_unapproved_device(&self) -> bool {
         self.status == StatusCode::FORBIDDEN && self.code.as_deref() == Some("relay_disabled")
     }
+    /// The server is older than the request. An answer of a known route has a
+    /// code.
+    pub(crate) fn is_unknown_endpoint(&self) -> bool {
+        self.status == StatusCode::NOT_FOUND && self.code.is_none()
+    }
+    pub(crate) fn is_revision_conflict(&self) -> bool {
+        self.status == StatusCode::CONFLICT
+            && self.code.as_deref() == Some("configuration_revision_conflict")
+    }
     pub(crate) fn is_relay_key_rotation_conflict(&self) -> bool {
         self.status == StatusCode::CONFLICT
             && self.code.as_deref() == Some("relay_key_rotation_conflict")

@@ -17,6 +17,7 @@ pub(super) struct BackupReport {
     accounts: i64,
     devices: i64,
     configuration_revisions: i64,
+    bots_configuration_revisions: i64,
     bytes: u64,
     requires_sign_in: bool,
     requires_device_approval: bool,
@@ -129,8 +130,8 @@ async fn inspect(path: &Path, operation: &'static str) -> anyhow::Result<BackupR
         "private SQLite schema objects differ from this binary"
     );
     expected.close().await?;
-    let (accounts, devices, configuration_revisions): (i64, i64, i64) = sqlx::query_as(
-        "SELECT (SELECT COUNT(*) FROM accounts),(SELECT COUNT(*) FROM relay_devices),(SELECT COUNT(*) FROM configuration_revisions)",
+    let (accounts, devices, configuration_revisions, bots_configuration_revisions): (i64, i64, i64, i64) = sqlx::query_as(
+        "SELECT (SELECT COUNT(*) FROM accounts),(SELECT COUNT(*) FROM relay_devices),(SELECT COUNT(*) FROM configuration_revisions),(SELECT COUNT(*) FROM bots_configuration_revisions)",
     ).fetch_one(&mut connection).await?;
     connection.close().await?;
     require_no_sidecars(path)?;
@@ -140,6 +141,7 @@ async fn inspect(path: &Path, operation: &'static str) -> anyhow::Result<BackupR
         accounts,
         devices,
         configuration_revisions,
+        bots_configuration_revisions,
         bytes: fs::metadata(path)?.len(),
         requires_sign_in: operation == "restore",
         requires_device_approval: operation == "restore",

@@ -164,6 +164,16 @@ fn management_rooms_know_the_lead_and_whether_it_can_be_set() {
 }
 
 #[test]
+fn management_rooms_name_the_computer_with_newer_lead_settings() {
+    let news = |value: Value| {
+        let state = json!({"rooms":[],"room":{"workers":[],"settingsNews":value}});
+        RoomState::read(&state).unwrap().settings_news
+    };
+    assert_eq!(news(json!({"revision":4,"deviceName":"Laptop"})).as_deref(), Some("Laptop"));
+    assert!(news(Value::Null).is_none());
+}
+
+#[test]
 fn management_rooms_choose_a_worktree_only_when_one_is_free() {
     let start = |busy: bool| {
         RoomStart::read(&json!({"agents":[{"id":"c","name":"Codex"}],

@@ -131,6 +131,7 @@ Future<_TerminalHostControl?> _readControl(File file) async {
         aleraRuntimeHostWorkspaceSectionsCapability,
       ),
       supportsConfigurationSync: capabilities.contains('configurationSyncV1'),
+      supportsLeadSettingsSync: capabilities.contains('leadSettingsSyncV1'),
     );
   } catch (_) {
     return null;

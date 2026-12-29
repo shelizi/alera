@@ -138,6 +138,7 @@ function renderOverview(data) {
     ['手機裝置',db.mobiles],
     ['待核准／停用',db.devicesAwaitingApprovalOrDisabled],
     ['設定版本',db.configurationRevisions],
+    ['Bot 設定版本',db.botsConfigurationRevisions],
   ]);
   const p = panel('伺服器狀態');
   p.append(details([['資料庫',data.storage],['健康探測',data.healthProbe],['即時觀測',live.state],['Socket 上限',live.socketLimit],['已占用 Socket',live.occupiedSocketSlots],['待處理流量',formatBytes(live.chargedQueueBytes)],['登入憑證家族',db.liveLoginFamilies]]));
@@ -260,7 +261,7 @@ function renderHistory(data) {
 }
 const driverName = driver => ({sqlite:'SQLite',postgres:'PostgreSQL'})[driver] || '未知';
 const databaseStates = {ready:'來源結構正確',empty:'目標已初始化且無資料',notEmpty:'目標含資料，不可直接遷移',notConfigured:'尚未設定目標',notChecked:'來源異常，未檢查目標',timeout:'連線或查詢逾時',unavailableOrInvalidSchema:'無法連線或結構版本不符'};
-const migrationTables = {accounts:'帳號',account_identities:'OAuth 身分',local_credentials:'本機登入憑證',relay_devices:'裝置及權限',configuration_revisions:'設定版本',configuration_request_limits:'設定請求限額',auth_transactions:'登入交易',refresh_token_families:'更新憑證家族',refresh_tokens:'更新憑證',mobile_enrollments:'手機配對碼',relay_issued_grants:'Relay 授權',relay_used_grants:'已使用授權'};
+const migrationTables = {accounts:'帳號',account_identities:'OAuth 身分',local_credentials:'本機登入憑證',relay_devices:'裝置及權限',configuration_revisions:'設定版本',bots_configuration_revisions:'Bot 設定版本',configuration_request_limits:'設定請求限額',auth_transactions:'登入交易',refresh_token_families:'更新憑證家族',refresh_tokens:'更新憑證',mobile_enrollments:'手機配對碼',relay_issued_grants:'Relay 授權',relay_used_grants:'已使用授權'};
 function inventoryRows(values) {
   return Object.entries(values || {}).map(([key,count]) => [migrationTables[key] || key,count]);
 }

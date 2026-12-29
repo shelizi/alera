@@ -13,6 +13,7 @@ final class _TerminalHostConnection {
     required this.supportsRemoteAiDictation,
     required this.supportsWorkspaceSections,
     required this.supportsConfigurationSync,
+    required this.supportsLeadSettingsSync,
   }) : _reader = null {
     _socketSub = _socket!.cast<List<int>>().listen(
       _consume,
@@ -38,6 +39,7 @@ final class _TerminalHostConnection {
     required this.supportsRemoteAiDictation,
     required this.supportsWorkspaceSections,
     required this.supportsConfigurationSync,
+    required this.supportsLeadSettingsSync,
   }) : _reader = reader,
        _socket = null {
     lines = reader.lines;
@@ -67,6 +69,7 @@ final class _TerminalHostConnection {
   final bool supportsRemoteAiDictation;
   final bool supportsWorkspaceSections;
   final bool supportsConfigurationSync;
+  final bool supportsLeadSettingsSync;
 
   /// One reader for the whole connection. It starts newline-delimited so the
   /// handshake works against a host without the capability, and switches to
@@ -177,6 +180,7 @@ final class const _TerminalHostControl({
   final bool supportsRemoteAiDictation = false,
   final bool supportsWorkspaceSections = false,
   final bool supportsConfigurationSync = false,
+  final bool supportsLeadSettingsSync = false,
 });
 
 final class const _PendingHostRequest(

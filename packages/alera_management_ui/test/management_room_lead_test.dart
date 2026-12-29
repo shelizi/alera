@@ -349,6 +349,24 @@ void main() {
     await close(tester);
   });
 
+  testWidgets('newer lead settings of another computer are pointed at', (
+    tester,
+  ) async {
+    for (final news in [
+      null,
+      {'revision': 4, 'deviceName': 'Laptop'},
+    ]) {
+      final rooms = withLead()..extra = {'settingsNews': news};
+      await tester.pumpWidget(const SizedBox());
+      await open(tester, rooms);
+      await tap(tester, find.byKey(const Key('management-room-lead')));
+      expect(
+        find.textContaining('Laptop uploaded newer'),
+        news == null ? findsNothing : findsOneWidget,
+      );
+    }
+  });
+
   testWidgets('a new lead prefers an Agent that was tested', (tester) async {
     final rooms = Rooms();
     rooms.host.memory.selectedRoom = '';

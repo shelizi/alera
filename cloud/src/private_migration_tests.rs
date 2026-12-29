@@ -30,7 +30,7 @@ async fn live_preflight_counts_source_and_refuses_missing_nonempty_or_dirty_targ
         .enroll(account, Role::Runtime, "pc", "PC", &[2; 32], 1)
         .await?;
     let inventory = source.migration_inventory().await?;
-    assert_eq!(inventory.rows.len(), 6);
+    assert_eq!(inventory.rows.len(), 7);
     assert_eq!(inventory.discarded.len(), 6);
     assert_eq!(inventory.rows["accounts"], 1);
     assert_eq!(inventory.rows["relay_devices"], 1);
@@ -129,8 +129,12 @@ async fn bidirectional_migration_preserves_persistent_rows_and_requires_new_logi
     let now = chrono::Utc::now().timestamp();
     let doc =
         serde_json::json!({"schemaVersion":1,"shared":{},"desktop":{},"mobile":{}}).to_string();
+    let bots =
+        serde_json::json!({"schemaVersion":1,"lead":null,"groupChat":{"undo":true}}).to_string();
     sqlx::query("INSERT INTO configuration_revisions(account_id,revision,operation_id,request_hash,document,device_name,client_id,summary,created_at) VALUES(?,?,?,?,?,?,?,?,?)")
         .bind(account.to_string()).bind(1i64).bind(Uuid::new_v4().to_string()).bind("a".repeat(64)).bind(&doc).bind("PC").bind("migration-pc").bind("fixture").bind(now).execute(source.pool()).await?;
+    sqlx::query("INSERT INTO bots_configuration_revisions(account_id,revision,operation_id,request_hash,document,device_name,client_id,summary,created_at) VALUES(?,?,?,?,?,?,?,?,?)")
+        .bind(account.to_string()).bind(1i64).bind(Uuid::new_v4().to_string()).bind("a".repeat(64)).bind(&bots).bind("PC").bind("migration-pc").bind("fixture").bind(now).execute(source.pool()).await?;
     sqlx::query("INSERT INTO configuration_request_limits(account_id,operation,window_started_at,request_count) VALUES(?,?,?,?)")
         .bind(account.to_string()).bind("read").bind(now).bind(1i64).execute(source.pool()).await?;
     drop(auth);
@@ -145,6 +149,7 @@ async fn bidirectional_migration_preserves_persistent_rows_and_requires_new_logi
     assert_eq!(preview.rows["accounts"], 2);
     assert_eq!(preview.rows["relay_devices"], 3);
     assert_eq!(preview.rows["configuration_revisions"], 1);
+    assert_eq!(preview.rows["bots_configuration_revisions"], 1);
     assert_eq!(preview.discarded["refresh_token_families"], 1);
     assert!(preview.dry_run);
     let count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM accounts")
@@ -219,6 +224,11 @@ async fn bidirectional_migration_preserves_persistent_rows_and_requires_new_logi
         .fetch_one(dest.pool())
         .await?;
     assert_eq!(stored_doc, doc);
+    let stored_bots: String =
+        sqlx::query_scalar("SELECT document FROM bots_configuration_revisions")
+            .fetch_one(dest.pool())
+            .await?;
+    assert_eq!(stored_bots, bots);
     dest.close().await;
     pg.close().await;
     Ok(())
@@ -287,5 +297,33 @@ async fn migration_failure_never_leaves_partial_destination() -> anyhow::Result<
     conn.close().await?;
     postgres_to_sqlite(&pg, &to_path, false).await?;
     pg.close().await;
+    Ok(())
+}
+
+#[tokio::test]
+#[ignore = "requires disposable PostgreSQL cluster and empty alera_private_upgrade database"]
+async fn an_older_postgres_store_gains_the_bots_and_keeps_its_settings() -> anyhow::Result<()> {
+    let mut url = url::Url::parse(&std::env::var("PRIVATE_TEST_DATABASE_URL")?)?;
+    url.set_path("alera_private_upgrade");
+    let store = PrivatePostgresStore::init(url.as_str()).await?;
+    let account = Uuid::new_v4();
+    store
+        .create_account(account, "upgrade@example.test")
+        .await?;
+    // Back to what version 1 left behind.
+    for statement in [
+        "DROP TABLE bots_configuration_revisions",
+        "DELETE FROM _sqlx_migrations WHERE version=2",
+    ] {
+        sqlx::query(statement).execute(store.pool()).await?;
+    }
+    sqlx::query("INSERT INTO configuration_revisions(account_id,revision,operation_id,request_hash,document,device_name,client_id,summary,created_at) VALUES($1,1,'op',$2,'{}','PC','pc','fixture',1)")
+        .bind(account.to_string()).bind("a".repeat(64)).execute(store.pool()).await?;
+    store.close().await;
+    let store = PrivatePostgresStore::open(url.as_str()).await?;
+    let rows = store.migration_inventory().await?.rows;
+    assert_eq!(rows["configuration_revisions"], 1);
+    assert_eq!(rows["bots_configuration_revisions"], 0);
+    store.close().await;
     Ok(())
 }
