@@ -153,9 +153,9 @@ fn accepted_step(
             }
             3 => {
                 check(starts_at_card(panel), "reading does not go on at the card");
-                check(panel.rooms.reading.seen("") >= 22, "the hidden one stays unread");
                 // Later messages do not move it, and neither does coming back.
-                take(panel, read(22, 31), page(1, 0, 31), cx);
+                take(panel, read(21, 32), page(1, 0, 31), cx);
+                check(panel.rooms.reading.seen("") == 22, "the hidden one stays unread");
             }
             4 => {
                 check(starts_at_card(panel), "a new message moves the card");
@@ -231,8 +231,12 @@ fn accepted_step(
         }
         cx.notify();
     });
-    // The place is found within a few frames.
+    // The place is found within a few frames. The list is a view of its own,
+    // which hears about a change of the panel only after this step.
     for _ in 0..6 {
+        page_entity.update(cx, |panel, cx| {
+            panel.motion.messages.update(cx, |_, cx| cx.notify());
+        });
         window.draw(cx).clear(cx);
     }
     failures

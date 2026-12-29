@@ -21,7 +21,7 @@ pub(super) struct RoomReading {
     /// drawn at the lower edge. Counts the frames until then.
     drawing: Option<u8>,
     /// Where someone read further up, by what was shown.
-    places: HashMap<(String, Option<String>), (String, gpui::Pixels)>,
+    pub(super) places: HashMap<(String, Option<String>), (String, gpui::Pixels)>,
     /// The first message nobody had seen when it was opened.
     pub unread_from: Option<String>,
     /// What was shown up to here, by project, until the Host confirms it.
