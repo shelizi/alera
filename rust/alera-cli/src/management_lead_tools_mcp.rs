@@ -83,14 +83,14 @@ pub(crate) fn catalog() -> Vec<Value> {
         ),
         tool(
             LIST_TODOS,
-            "List this Bot's ordered todo items with each short title and its optional content details (separate from live.plan). Works only in a chat of a Bot.",
+            "List this Bot's unfinished and completed ordered todos with short titles and optional content details (separate from live.plan). The order is only a reference; choose any item that fits the current situation. Works only in a chat of a Bot.",
             json!({}),
             &[],
             true,
         ),
         tool(
             UPSERT_TODO,
-            "Add or update an item in this Bot's ordered todo list. Keep title short (at most 80 characters) and put all remaining information in optional content details. Omit id to add; pass id to edit, change status, reorder (0-based order), or link/clear assignmentId or waitForAssignmentId (pass null to clear). Older title-less requests remain accepted: the first line of content becomes the title and the full content remains in details. Unchanged items are not repeatedly reminded.",
+            "Add or update an item in this Bot's ordered todo list. Keep title short (at most 80 characters) and put all remaining information in optional content details. The order is only a reference; choose any item that fits the current situation. Omit id to add; pass id to edit, change status, reorder (0-based order), or link/clear assignmentId or waitForAssignmentId (pass null to clear). Older title-less requests remain accepted: the first line of content becomes the title and the full content remains in details. At turn end or when waited-for work reports a result, Alera sends one reminder with every unfinished todo when at least one can start; waiting and in-progress items are included with their state. Unchanged lists and wait states are not repeatedly reminded.",
             json!({
                 "id": id(),
                 "title": {
@@ -283,13 +283,9 @@ impl LeadToolRequest {
             },
             UPSERT_TODO => {
                 let id = args.get("id").map(|value| uuid(Some(value))).transpose()?;
-                let title =
-                    text_field(args, "title", MAX_LEAD_TODO_TITLE_CHARS, false)?;
+                let title = text_field(args, "title", MAX_LEAD_TODO_TITLE_CHARS, false)?;
                 let content = todo_details(args)?;
-                if id.is_none()
-                    && title.is_none()
-                    && content.as_deref().is_none_or(str::is_empty)
-                {
+                if id.is_none() && title.is_none() && content.as_deref().is_none_or(str::is_empty) {
                     return Err("Adding a todo requires a short title or content details");
                 }
                 let status = args
@@ -334,8 +330,15 @@ mod tests {
             .iter()
             .find(|tool| tool["name"] == LIST_TODOS)
             .unwrap();
-        assert!(list["description"].as_str().unwrap().contains("short title"));
+        assert!(list["description"]
+            .as_str()
+            .unwrap()
+            .contains("short title"));
         assert!(list["description"].as_str().unwrap().contains("details"));
+        assert!(list["description"]
+            .as_str()
+            .unwrap()
+            .contains("The order is only a reference"));
 
         let upsert = tools
             .iter()
@@ -345,12 +348,14 @@ mod tests {
             upsert["inputSchema"]["properties"]["title"]["maxLength"],
             MAX_LEAD_TODO_TITLE_CHARS
         );
-        assert!(
-            upsert["description"]
-                .as_str()
-                .unwrap()
-                .contains("put all remaining information in optional content details")
-        );
+        assert!(upsert["description"]
+            .as_str()
+            .unwrap()
+            .contains("put all remaining information in optional content details"));
+        assert!(upsert["description"]
+            .as_str()
+            .unwrap()
+            .contains("waiting and in-progress items are included with their state"));
     }
 
     #[test]

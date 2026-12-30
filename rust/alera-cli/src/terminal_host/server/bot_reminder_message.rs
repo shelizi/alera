@@ -89,7 +89,11 @@ mod tests {
                 "Check\nStatus",
                 "Inspect deploy.",
             ),
-            sample(BotReminderKind::Todo, "Verify tests", "Next item in order."),
+            sample(
+                BotReminderKind::Todo,
+                "Open lead todos",
+                "Todo order is only a reference; choose any item.",
+            ),
             sample(
                 BotReminderKind::IdleDispatch,
                 "Open todos",
@@ -98,7 +102,8 @@ mod tests {
         ];
         let text = compose_reminders(&items);
         assert!(text.contains("Timer: CheckStatus\nInspect deploy."));
-        assert!(text.contains("Todo: Verify tests\nNext item in order."));
+        assert!(text
+            .contains("Todo: Open lead todos\nTodo order is only a reference; choose any item."));
         assert!(text.contains("Idle agents: Open todos\nWorker (codex) in Fixture / Main"));
         assert!(text.contains("not shown in the group chat"));
         assert!(text.contains("ALERA_OK"));

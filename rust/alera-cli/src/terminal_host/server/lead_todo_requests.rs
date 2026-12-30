@@ -3,8 +3,10 @@ use super::room_requests::stored;
 use super::ServerActor;
 use crate::terminal_host::host_error::{HostError, HostResult};
 use alera_core::runtime::{
-    lead_todo_dedupe_key, lead_todo_reminder_key, plan_lead_todo_reminders, BotAssignment,
-    BotReminderKind, LeadTodo, LeadTodoPatch, LeadTodoReminderCandidate, LeadTodoStatus,
+    lead_todo_batch_has_actionable_todo, lead_todo_batch_key_from_dedupe_key,
+    lead_todo_batch_reminder_key, lead_todo_dedupe_key, lead_todo_reminder_key,
+    plan_lead_todo_reminders, BotAssignment, BotReminderKind, LeadTodo, LeadTodoPatch,
+    LeadTodoReminderBatch, LeadTodoStatus, LEAD_TODO_BATCH_REMINDER_REF_ID,
 };
 use anyhow::Result;
 use chrono::{DateTime, Utc};
@@ -152,40 +154,92 @@ fn compact_todo_json(item: &LeadTodo) -> Value {
 }
 
 fn reminder_body(
-    candidate: &LeadTodoReminderCandidate,
+    batch: &LeadTodoReminderBatch,
     assignments: &HashMap<String, BotAssignment>,
 ) -> String {
-    let mut lines = Vec::new();
-    let status = match candidate.todo.status {
-        LeadTodoStatus::Pending => "pending",
-        LeadTodoStatus::InProgress => "inProgress",
-        LeadTodoStatus::Completed => "completed",
-    };
-    if candidate.reason == "ready" {
-        if let Some(wid) = &candidate.todo.wait_for_assignment_id {
-            match assignments.get(wid) {
-                Some(work) => lines.push(format!(
-                    "Waiting assignment finished or reported: {} ({wid}, state: {:?}).",
+    let mut lines = vec![
+        "Todo order is only a reference; choose any item that fits the current situation."
+            .to_owned(),
+        "Unfinished todos:".to_owned(),
+    ];
+    for (index, todo) in batch.todos.iter().enumerate() {
+        let waiting = todo
+            .wait_for_assignment_id
+            .as_deref()
+            .and_then(|id| assignments.get(id))
+            .filter(|work| work.state.is_active());
+        let assigned = todo
+            .assignment_id
+            .as_deref()
+            .and_then(|id| assignments.get(id))
+            .filter(|work| work.state.is_active());
+        let (state, note) = if let Some(work) = waiting {
+            (
+                "Waiting",
+                Some(format!(
+                    "Waiting for Agent: {} ({}, state: {:?}).",
                     work.title
                         .chars()
                         .filter(|c| !c.is_control())
                         .collect::<String>(),
+                    work.id,
                     work.state
                 )),
-                None => lines.push(format!("Waiting assignment is no longer present ({wid}).")),
-            }
+            )
+        } else if let Some(work) = assigned {
+            (
+                "In progress",
+                Some(format!(
+                    "Assigned work: {} ({}, state: {:?}).",
+                    work.title
+                        .chars()
+                        .filter(|c| !c.is_control())
+                        .collect::<String>(),
+                    work.id,
+                    work.state
+                )),
+            )
+        } else if todo.status == LeadTodoStatus::InProgress {
+            (
+                "In progress",
+                Some("Already marked in progress.".to_owned()),
+            )
+        } else if let Some(wait_id) = &todo.wait_for_assignment_id {
+            let note = assignments.get(wait_id).map_or_else(
+                || format!("Wait condition resolved; assignment {wait_id} is no longer present."),
+                |work| {
+                    format!(
+                        "Wait condition resolved: {} ({}, state: {:?}).",
+                        work.title
+                            .chars()
+                            .filter(|c| !c.is_control())
+                            .collect::<String>(),
+                        work.id,
+                        work.state
+                    )
+                },
+            );
+            ("Ready to start", Some(note))
+        } else {
+            ("Ready to start", None)
+        };
+        let title: String = todo
+            .title
+            .chars()
+            .filter(|character| !character.is_control())
+            .collect();
+        lines.push(format!("{}. [{state}] {title}", index + 1));
+        if let Some(note) = note {
+            lines.push(format!("   {note}"));
         }
-    } else {
-        lines.push(format!("Next item in order (status: {status})."));
+        if !todo.content.is_empty() {
+            lines.push("   Details:".to_owned());
+            lines.extend(todo.content.lines().map(|line| format!("     {line}")));
+        }
     }
-    if let Some(aid) = &candidate.todo.assignment_id {
-        lines.push(format!("Linked assignment: {aid}."));
-    }
-    lines.push(format!("Todo: {}", candidate.todo.title));
-    if !candidate.todo.content.is_empty() {
-        lines.push(format!("Details:\n{}", candidate.todo.content));
-    }
-    lines.push("Update with alera.upsert_todo when you start or finish it.".to_owned());
+    lines.push(
+        "Use alera.upsert_todo to update the list; its order is only a reference.".to_owned(),
+    );
     lines.join("\n")
 }
 
@@ -393,7 +447,7 @@ impl ServerActor {
         &mut self,
         bot_id: &str,
         known_chat: Option<&str>,
-        include_head: bool,
+        after_lead_turn: bool,
         now: DateTime<Utc>,
     ) -> Result<()> {
         let store = self.runtime_store.clone();
@@ -402,10 +456,9 @@ impl ServerActor {
             return Ok(());
         }
         let assignments = self.assignments_map(bot_id).await?;
-        let candidates = plan_lead_todo_reminders(&todos, &assignments, include_head);
-        if candidates.is_empty() {
+        let Some(batch) = plan_lead_todo_reminders(&todos, &assignments, after_lead_turn) else {
             return Ok(());
-        }
+        };
         let chat_id = match known_chat {
             Some(chat) => chat.to_owned(),
             None => {
@@ -419,24 +472,18 @@ impl ServerActor {
                 chat
             }
         };
-        let mut enqueued = false;
-        for candidate in candidates {
-            let body = reminder_body(&candidate, &assignments);
-            if store
-                .enqueue_todo_reminder(
-                    &candidate.todo,
-                    &chat_id,
-                    &candidate.key,
-                    &candidate.todo.content,
-                    &body,
-                    now,
-                )
-                .await?
-            {
-                enqueued = true;
-            }
-        }
-        if enqueued {
+        let body = reminder_body(&batch, &assignments);
+        if store
+            .enqueue_todo_reminder_batch(
+                &batch,
+                &assignments,
+                &chat_id,
+                "Open lead todos",
+                &body,
+                now,
+            )
+            .await?
+        {
             self.notice_bot_work(bot_id);
         }
         Ok(())
@@ -444,11 +491,22 @@ impl ServerActor {
 
     pub(super) async fn is_todo_reminder_current(
         &self,
-        todo_id: &str,
+        ref_id: &str,
         bot_id: &str,
         dedupe_key: &str,
     ) -> Result<bool> {
-        let Some(todo) = self.runtime_store.lead_todo(bot_id, todo_id).await? else {
+        if ref_id == LEAD_TODO_BATCH_REMINDER_REF_ID {
+            let Some(expected_key) = lead_todo_batch_key_from_dedupe_key(bot_id, dedupe_key) else {
+                return Ok(false);
+            };
+            let todos = self.runtime_store.lead_todos(bot_id).await?;
+            let assignments = self.assignments_map(bot_id).await?;
+            return Ok(
+                lead_todo_batch_reminder_key(&todos, &assignments) == expected_key
+                    && lead_todo_batch_has_actionable_todo(&todos, &assignments),
+            );
+        }
+        let Some(todo) = self.runtime_store.lead_todo(bot_id, ref_id).await? else {
             return Ok(false);
         };
         if todo.status == LeadTodoStatus::Completed {
@@ -555,15 +613,18 @@ mod tests {
     #[test]
     fn todo_reminders_include_full_details() {
         let item = todo("Review build", "Check every target\nRecord the full report");
-        let candidate = LeadTodoReminderCandidate {
-            todo: item,
-            reason: "next",
-            key: "todo:1".into(),
+        let batch = LeadTodoReminderBatch {
+            todos: vec![item],
+            key: "batch-v1:1234".into(),
         };
-        let body = reminder_body(&candidate, &HashMap::new());
-        assert!(body.contains("Todo: Review build"), "{body}");
+        let body = reminder_body(&batch, &HashMap::new());
         assert!(
-            body.contains("Details:\nCheck every target\nRecord the full report"),
+            body.contains("order is only a reference; choose any item"),
+            "{body}"
+        );
+        assert!(body.contains("1. [Ready to start] Review build"), "{body}");
+        assert!(
+            body.contains("Details:\n     Check every target\n     Record the full report"),
             "{body}"
         );
     }

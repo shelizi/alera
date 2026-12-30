@@ -207,8 +207,10 @@ pub use lead_settings_store::{
     LeadSettings, LeadSettingsChange, SharedLead,
 };
 pub use lead_todo_store::{
-    lead_todo_dedupe_key, lead_todo_reminder_key, plan_lead_todo_reminders, LeadTodo,
-    LeadTodoPatch, LeadTodoReminderCandidate, LeadTodoStatus, MAX_LEAD_TODOS,
+    lead_todo_batch_dedupe_key, lead_todo_batch_has_actionable_todo,
+    lead_todo_batch_key_from_dedupe_key, lead_todo_batch_reminder_key, lead_todo_dedupe_key,
+    lead_todo_reminder_key, plan_lead_todo_reminders, LeadTodo, LeadTodoPatch,
+    LeadTodoReminderBatch, LeadTodoStatus, LEAD_TODO_BATCH_REMINDER_REF_ID, MAX_LEAD_TODOS,
     MAX_LEAD_TODO_CONTENT_CHARS, MAX_LEAD_TODO_TITLE_CHARS,
 };
 pub use management_bot_store::{

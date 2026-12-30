@@ -17,6 +17,7 @@ use uuid::Uuid;
 pub const MAX_LEAD_TODOS: usize = 100;
 pub const MAX_LEAD_TODO_TITLE_CHARS: usize = 80;
 pub const MAX_LEAD_TODO_CONTENT_CHARS: usize = 500;
+pub const LEAD_TODO_BATCH_REMINDER_REF_ID: &str = "lead-todo-list";
 
 pub(super) const LEAD_TODO_SCHEMA: &[&str] = &[
     "CREATE TABLE IF NOT EXISTS leadTodos (
@@ -101,9 +102,8 @@ pub struct LeadTodoPatch {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct LeadTodoReminderCandidate {
-    pub todo: LeadTodo,
-    pub reason: &'static str,
+pub struct LeadTodoReminderBatch {
+    pub todos: Vec<LeadTodo>,
     pub key: String,
 }
 
@@ -154,10 +154,7 @@ fn validate_details(raw: &str) -> Result<String> {
 
 fn legacy_title(raw: &str) -> Result<String> {
     let first_line = raw.trim().lines().next().unwrap_or_default().trim();
-    let title: String = first_line
-        .chars()
-        .take(MAX_LEAD_TODO_TITLE_CHARS)
-        .collect();
+    let title: String = first_line.chars().take(MAX_LEAD_TODO_TITLE_CHARS).collect();
     validate_title(&title)
 }
 
@@ -242,73 +239,157 @@ pub fn lead_todo_dedupe_key(todo_id: &str, key: &str) -> String {
     format!("todo:{todo_id}:{key}")
 }
 
-/// Picks todos eligible for reminder without repeating an unchanged item.
-/// `include_head` is true at the end of a lead turn to nudge the first
-/// actionable item; event ticks pass false so only newly satisfied waits fire.
+/// Fingerprints the visible ordered list and linked assignment state for batch deduplication.
+pub fn lead_todo_batch_reminder_key(
+    todos: &[LeadTodo],
+    assignments: &HashMap<String, BotAssignment>,
+) -> String {
+    let mut snapshot = String::new();
+    for todo in todos
+        .iter()
+        .filter(|todo| todo.status != LeadTodoStatus::Completed)
+    {
+        for field in [
+            todo.id.as_str(),
+            todo.title.as_str(),
+            todo.content.as_str(),
+            todo.status.as_str(),
+            todo.assignment_id.as_deref().unwrap_or(""),
+            todo.wait_for_assignment_id.as_deref().unwrap_or(""),
+        ] {
+            snapshot.push_str(&field.len().to_string());
+            snapshot.push(':');
+            snapshot.push_str(field);
+            snapshot.push(';');
+        }
+        for assignment_id in [
+            todo.assignment_id.as_deref(),
+            todo.wait_for_assignment_id.as_deref(),
+        ] {
+            let assignment = match assignment_id {
+                None => "none".to_owned(),
+                Some(id) => assignments.get(id).map_or_else(
+                    || format!("{id}:missing"),
+                    |item| {
+                        format!(
+                            "{}:{:?}:{}:{}",
+                            item.id, item.state, item.turn_sequence, item.title
+                        )
+                    },
+                ),
+            };
+            snapshot.push_str(&assignment.len().to_string());
+            snapshot.push(':');
+            snapshot.push_str(&assignment);
+            snapshot.push(';');
+        }
+    }
+    let fingerprint = snapshot
+        .bytes()
+        .fold(0x6c62272e07bb014262b821756295c58du128, |hash, byte| {
+            (hash ^ u128::from(byte)).wrapping_mul(0x0000000001000000000000000000013bu128)
+        });
+    format!("batch-v1:{fingerprint:032x}")
+}
+
+pub fn lead_todo_batch_dedupe_key(bot_id: &str, key: &str, now: DateTime<Utc>) -> String {
+    format!(
+        "todo-batch:{bot_id}#{key}#{}#{}",
+        now.timestamp_micros(),
+        Uuid::new_v4()
+    )
+}
+
+pub fn lead_todo_batch_key_from_dedupe_key<'a>(
+    bot_id: &str,
+    dedupe_key: &'a str,
+) -> Option<&'a str> {
+    let prefix = format!("todo-batch:{bot_id}#");
+    dedupe_key
+        .strip_prefix(&prefix)?
+        .split_once('#')
+        .map(|(key, _)| key)
+}
+
+fn is_active_assignment(id: Option<&str>, assignments: &HashMap<String, BotAssignment>) -> bool {
+    id.and_then(|id| assignments.get(id))
+        .is_some_and(|item| item.state.is_active())
+}
+
+fn batch_marker(
+    todo: &LeadTodo,
+    batch_key: &str,
+    assignments: &HashMap<String, BotAssignment>,
+) -> String {
+    let wait = todo
+        .wait_for_assignment_id
+        .as_deref()
+        .and_then(|id| assignments.get(id));
+    format!("{batch_key}#{}", lead_todo_reminder_key(todo, wait))
+}
+
+fn item_key_from_batch_marker(marker: Option<&str>) -> Option<&str> {
+    marker?.split_once('#').map(|(_, item_key)| item_key)
+}
+
+pub fn lead_todo_batch_has_actionable_todo(
+    todos: &[LeadTodo],
+    assignments: &HashMap<String, BotAssignment>,
+) -> bool {
+    todos.iter().any(|todo| {
+        todo.status == LeadTodoStatus::Pending
+            && !is_active_assignment(todo.wait_for_assignment_id.as_deref(), assignments)
+            && !is_active_assignment(todo.assignment_id.as_deref(), assignments)
+    })
+}
+
+/// Plans one ordered reminder containing every unfinished todo.
+/// Turn-end checks may remind any changed actionable list; event ticks only
+/// trigger when a waited-for assignment has become inactive.
 pub fn plan_lead_todo_reminders(
     todos: &[LeadTodo],
     assignments: &HashMap<String, BotAssignment>,
-    include_head: bool,
-) -> Vec<LeadTodoReminderCandidate> {
-    let mut selected = Vec::new();
-    let is_active = |id: &Option<String>| {
-        id.as_deref()
-            .and_then(|aid| assignments.get(aid))
-            .is_some_and(|item| item.state.is_active())
-    };
-    if include_head {
-        if let Some(next) = todos.iter().find(|item| {
-            if item.status == LeadTodoStatus::Completed {
+    after_lead_turn: bool,
+) -> Option<LeadTodoReminderBatch> {
+    let open_todos: Vec<_> = todos
+        .iter()
+        .filter(|todo| todo.status != LeadTodoStatus::Completed)
+        .cloned()
+        .collect();
+    if open_todos.is_empty() || !lead_todo_batch_has_actionable_todo(&open_todos, assignments) {
+        return None;
+    }
+
+    let key = lead_todo_batch_reminder_key(&open_todos, assignments);
+    let unchanged = open_todos.iter().all(|todo| {
+        todo.reminded_key.as_deref() == Some(batch_marker(todo, &key, assignments).as_str())
+    });
+    if unchanged {
+        return None;
+    }
+
+    if !after_lead_turn {
+        let wait_became_inactive = open_todos.iter().any(|todo| {
+            let Some(wait_id) = todo.wait_for_assignment_id.as_deref() else {
+                return false;
+            };
+            let wait = assignments.get(wait_id);
+            if wait.is_some_and(|item| item.state.is_active()) {
                 return false;
             }
-            let blocked = is_active(&item.wait_for_assignment_id);
-            let delegated_running =
-                item.status == LeadTodoStatus::InProgress && is_active(&item.assignment_id);
-            !blocked && !delegated_running
-        }) {
-            let wait = next
-                .wait_for_assignment_id
-                .as_deref()
-                .and_then(|aid| assignments.get(aid));
-            let key = lead_todo_reminder_key(next, wait);
-            if next.reminded_key.as_deref() != Some(key.as_str()) {
-                let reason = if next.wait_for_assignment_id.is_some() {
-                    "ready"
-                } else {
-                    "next"
-                };
-                selected.push(LeadTodoReminderCandidate {
-                    todo: next.clone(),
-                    reason,
-                    key,
-                });
-            }
+            let current_item_key = lead_todo_reminder_key(todo, wait);
+            item_key_from_batch_marker(todo.reminded_key.as_deref())
+                != Some(current_item_key.as_str())
+        });
+        if !wait_became_inactive {
+            return None;
         }
     }
-    for todo in todos {
-        if todo.status == LeadTodoStatus::Completed {
-            continue;
-        }
-        let Some(wait_id) = todo.wait_for_assignment_id.as_deref() else {
-            continue;
-        };
-        if is_active(&todo.wait_for_assignment_id) {
-            continue;
-        }
-        if selected.iter().any(|item| item.todo.id == todo.id) {
-            continue;
-        }
-        let wait = assignments.get(wait_id);
-        let key = lead_todo_reminder_key(todo, wait);
-        if todo.reminded_key.as_deref() != Some(key.as_str()) {
-            selected.push(LeadTodoReminderCandidate {
-                todo: todo.clone(),
-                reason: "ready",
-                key,
-            });
-        }
-    }
-    selected
+
+    Some(LeadTodoReminderBatch {
+        todos: open_todos,
+        key,
+    })
 }
 
 impl RuntimeStore {
@@ -336,11 +417,7 @@ impl RuntimeStore {
             Some(raw) => Some(validate_title(raw)?),
             None => patch.content.as_deref().map(legacy_title).transpose()?,
         };
-        let content = patch
-            .content
-            .as_deref()
-            .map(validate_details)
-            .transpose()?;
+        let content = patch.content.as_deref().map(validate_details).transpose()?;
         let mut tx = self.pool().begin_with("BEGIN IMMEDIATE").await?;
         let mut items = load_todos(&mut tx, bot_id).await?;
         if let Some(Some(aid)) = &patch.assignment_id {
@@ -357,6 +434,7 @@ impl RuntimeStore {
             }
             None => None,
         };
+        let mut list_changed = existing_pos.is_none();
         let target_id = if let Some(pos) = existing_pos {
             let current = items[pos].clone();
             let title = title.unwrap_or_else(|| current.title.clone());
@@ -375,6 +453,7 @@ impl RuntimeStore {
                 || status != current.status
                 || assignment_id != current.assignment_id
                 || wait_for_assignment_id != current.wait_for_assignment_id;
+            list_changed |= changed;
             let version = if changed {
                 current.version + 1
             } else {
@@ -395,12 +474,6 @@ impl RuntimeStore {
                 .bind(&timestamp)
                 .bind(&current.id)
                 .bind(bot_id)
-                .execute(&mut *tx)
-                .await?;
-                sqlx::query(
-                    "UPDATE botReminders SET state='consumed' WHERE kind='todo' AND refId=? AND state='queued'",
-                )
-                .bind(&current.id)
                 .execute(&mut *tx)
                 .await?;
             }
@@ -447,6 +520,7 @@ impl RuntimeStore {
         };
         items = load_todos(&mut tx, bot_id).await?;
         let mut ids: Vec<String> = items.iter().map(|item| item.id.clone()).collect();
+        let old_ids = ids.clone();
         if let Some(order) = patch.order {
             if let Some(from) = ids.iter().position(|id| *id == target_id) {
                 let moved = ids.remove(from);
@@ -454,7 +528,16 @@ impl RuntimeStore {
                 ids.insert(to, moved);
             }
         }
+        list_changed |= ids != old_ids;
         write_sort_orders(&mut tx, &ids).await?;
+        if list_changed {
+            sqlx::query(
+                "UPDATE botReminders SET state='consumed' WHERE kind='todo' AND botId=? AND state='queued'",
+            )
+            .bind(bot_id)
+            .execute(&mut *tx)
+            .await?;
+        }
         let items = load_todos(&mut tx, bot_id).await?;
         let item = items
             .iter()
@@ -480,9 +563,9 @@ impl RuntimeStore {
             > 0;
         if removed {
             sqlx::query(
-                "UPDATE botReminders SET state='consumed' WHERE kind='todo' AND refId=? AND state='queued'",
+                "UPDATE botReminders SET state='consumed' WHERE kind='todo' AND botId=? AND state='queued'",
             )
-            .bind(todo_id)
+            .bind(bot_id)
             .execute(&mut *tx)
             .await?;
             let items = load_todos(&mut tx, bot_id).await?;
@@ -501,48 +584,105 @@ impl RuntimeStore {
             .map_err(Into::into)
     }
 
-    /// Marks `todo` as reminded for `key` and enqueues its reminder row in one
-    /// transaction so the same unchanged item is never reminded twice.
-    pub async fn enqueue_todo_reminder(
+    /// Marks every unfinished todo with one batch snapshot and enqueues one
+    /// reminder, so changes replace stale list reminders instead of multiplying them.
+    pub async fn enqueue_todo_reminder_batch(
         &self,
-        todo: &LeadTodo,
+        batch: &LeadTodoReminderBatch,
+        assignments: &HashMap<String, BotAssignment>,
         chat_id: &str,
-        key: &str,
         title: &str,
         body: &str,
         now: DateTime<Utc>,
     ) -> Result<bool> {
-        let dedupe_key = lead_todo_dedupe_key(&todo.id, key);
+        let Some(first) = batch.todos.first() else {
+            return Ok(false);
+        };
+        let bot_id = &first.bot_id;
+        ensure!(
+            batch
+                .todos
+                .iter()
+                .all(|todo| todo.bot_id.as_str() == bot_id.as_str()),
+            "Todo reminder batch has multiple owners"
+        );
+
         let mut tx = self.pool().begin_with("BEGIN IMMEDIATE").await?;
-        let changed = sqlx::query(
-            "UPDATE leadTodos SET remindedKey=?,lastRemindedAt=? WHERE id=? AND botId=? AND version=? AND status<>'completed' AND (remindedKey IS NULL OR remindedKey<>?)",
-        )
-        .bind(key)
-        .bind(format_timestamp(now))
-        .bind(&todo.id)
-        .bind(&todo.bot_id)
-        .bind(todo.version)
-        .bind(key)
-        .execute(&mut *tx)
-        .await?
-        .rows_affected();
-        if changed != 1 {
+        let current = load_todos(&mut tx, bot_id).await?;
+        let open_todos: Vec<_> = current
+            .into_iter()
+            .filter(|todo| todo.status != LeadTodoStatus::Completed)
+            .collect();
+        let same_items = open_todos.len() == batch.todos.len()
+            && open_todos
+                .iter()
+                .zip(&batch.todos)
+                .all(|(current, expected)| {
+                    current.id == expected.id
+                        && current.version == expected.version
+                        && current.sort_order == expected.sort_order
+                });
+        if !same_items
+            || lead_todo_batch_reminder_key(&open_todos, assignments) != batch.key
+            || !lead_todo_batch_has_actionable_todo(&open_todos, assignments)
+        {
+            tx.rollback().await?;
             return Ok(false);
         }
+
+        let unchanged = open_todos.iter().all(|todo| {
+            todo.reminded_key.as_deref()
+                == Some(batch_marker(todo, &batch.key, assignments).as_str())
+        });
+        if unchanged {
+            tx.rollback().await?;
+            return Ok(false);
+        }
+
+        let timestamp = format_timestamp(now);
+        for todo in &open_todos {
+            let marker = batch_marker(todo, &batch.key, assignments);
+            let changed = sqlx::query(
+                "UPDATE leadTodos SET remindedKey=?,lastRemindedAt=? WHERE id=? AND botId=? AND version=? AND status<>'completed'",
+            )
+            .bind(marker)
+            .bind(&timestamp)
+            .bind(&todo.id)
+            .bind(bot_id)
+            .bind(todo.version)
+            .execute(&mut *tx)
+            .await?
+            .rows_affected();
+            if changed != 1 {
+                tx.rollback().await?;
+                return Ok(false);
+            }
+        }
+        sqlx::query(
+            "UPDATE botReminders SET state='consumed' WHERE kind='todo' AND botId=? AND state='queued'",
+        )
+        .bind(bot_id)
+        .execute(&mut *tx)
+        .await?;
+        let dedupe_key = lead_todo_batch_dedupe_key(bot_id, &batch.key, now);
         let inserted = super::bot_reminder_store::insert_reminder(
             &mut tx,
             super::bot_reminder_store::BotReminderKind::Todo,
-            &todo.id,
+            LEAD_TODO_BATCH_REMINDER_REF_ID,
             &dedupe_key,
-            &todo.bot_id,
+            bot_id,
             chat_id,
             title,
             body,
             now,
         )
         .await?;
+        if !inserted {
+            tx.rollback().await?;
+            return Ok(false);
+        }
         tx.commit().await?;
-        Ok(inserted)
+        Ok(true)
     }
 }
 
@@ -660,10 +800,7 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(legacy.title, "Prepare rollout");
-        assert_eq!(
-            legacy.content,
-            "Prepare rollout\nKeep the rollback steps"
-        );
+        assert_eq!(legacy.content, "Prepare rollout\nKeep the rollback steps");
     }
 
     #[tokio::test]
@@ -794,14 +931,17 @@ mod tests {
             .unwrap();
         let mut assignments = HashMap::from([(worker.id.clone(), worker.clone())]);
         let todos = store.lead_todos(&bot).await.unwrap();
-        // While head waits on an active worker, turn end skips to the first actionable item.
-        let planned = plan_lead_todo_reminders(&todos, &assignments, true);
-        assert_eq!(planned.len(), 1);
+        // The reminder keeps list order even when the first item is waiting.
+        let planned = plan_lead_todo_reminders(&todos, &assignments, true).unwrap();
         assert_eq!(
-            (planned[0].todo.id.as_str(), planned[0].reason),
-            (second.id.as_str(), "next")
+            planned
+                .todos
+                .iter()
+                .map(|todo| todo.id.as_str())
+                .collect::<Vec<_>>(),
+            vec![first.id.as_str(), second.id.as_str()]
         );
-        assert!(plan_lead_todo_reminders(&todos, &assignments, false).is_empty());
+        assert!(plan_lead_todo_reminders(&todos, &assignments, false).is_none());
 
         // Once the worker reports, the waiting item becomes ready.
         let (reported, _) = store
@@ -815,30 +955,35 @@ mod tests {
             .await
             .unwrap();
         assignments.insert(worker.id.clone(), reported);
-        let planned = plan_lead_todo_reminders(&todos, &assignments, false);
-        assert_eq!(planned.len(), 1);
+        let ready = plan_lead_todo_reminders(&todos, &assignments, false).unwrap();
         assert_eq!(
-            (planned[0].todo.id.as_str(), planned[0].reason),
-            (first.id.as_str(), "ready")
+            ready
+                .todos
+                .iter()
+                .map(|todo| todo.id.as_str())
+                .collect::<Vec<_>>(),
+            vec![first.id.as_str(), second.id.as_str()]
         );
+        assert_ne!(ready.key, planned.key);
 
-        // Enqueuing marks remindedKey, so neither event tick nor turn end repeats it.
+        // A changed snapshot is enqueued once for the whole list.
         assert!(store
-            .enqueue_todo_reminder(
-                &first,
+            .enqueue_todo_reminder_batch(
+                &ready,
+                &assignments,
                 "chat-1",
-                &planned[0].key,
-                &first.content,
-                "ready",
+                "Open lead todos",
+                "All unfinished items with details.",
                 now
             )
             .await
             .unwrap());
+        assert_eq!(store.queued_bot_reminders().await.unwrap().len(), 1);
         let todos = store.lead_todos(&bot).await.unwrap();
-        assert!(plan_lead_todo_reminders(&todos, &assignments, true).is_empty());
-        assert!(plan_lead_todo_reminders(&todos, &assignments, false).is_empty());
+        assert!(plan_lead_todo_reminders(&todos, &assignments, true).is_none());
+        assert!(plan_lead_todo_reminders(&todos, &assignments, false).is_none());
 
-        // Completing the first item unlocks the second on turn end.
+        // Completing the first item changes the reminder list to the remaining todo.
         store
             .upsert_lead_todo(
                 &bot,
@@ -852,16 +997,19 @@ mod tests {
             .await
             .unwrap();
         let todos = store.lead_todos(&bot).await.unwrap();
-        let planned = plan_lead_todo_reminders(&todos, &assignments, true);
-        assert_eq!(planned.len(), 1);
+        let remaining = plan_lead_todo_reminders(&todos, &assignments, true).unwrap();
         assert_eq!(
-            (planned[0].todo.id.as_str(), planned[0].reason),
-            (second.id.as_str(), "next")
+            remaining
+                .todos
+                .iter()
+                .map(|todo| todo.id.as_str())
+                .collect::<Vec<_>>(),
+            vec![second.id.as_str()]
         );
     }
 
     #[tokio::test]
-    async fn skips_running_delegated_todo_and_stays_silent_when_next_unchanged() {
+    async fn reminders_include_all_open_todos_and_stay_silent_when_unchanged() {
         let (_dir, store) = store().await;
         let bot = id(1);
         let now = Utc::now();
@@ -903,27 +1051,89 @@ mod tests {
             .unwrap();
         let assignments = HashMap::from([(worker.id.clone(), worker)]);
         let todos = store.lead_todos(&bot).await.unwrap();
-        let planned = plan_lead_todo_reminders(&todos, &assignments, true);
-        assert_eq!(planned.len(), 1);
+        let planned = plan_lead_todo_reminders(&todos, &assignments, true).unwrap();
         assert_eq!(
-            (planned[0].todo.id.as_str(), planned[0].reason),
-            (second.id.as_str(), "next")
+            planned
+                .todos
+                .iter()
+                .map(|todo| todo.id.as_str())
+                .collect::<Vec<_>>(),
+            vec![
+                todos[0].id.as_str(),
+                second.id.as_str(),
+                todos[2].id.as_str()
+            ]
         );
 
-        // After the second item is reminded without changing, turn end stays silent
-        // instead of advancing to the third item.
+        // A newly added item changes the snapshot and re-lists previously reminded items.
         assert!(store
-            .enqueue_todo_reminder(
-                &second,
+            .enqueue_todo_reminder_batch(
+                &planned,
+                &assignments,
                 "chat-1",
-                &planned[0].key,
-                &second.content,
-                "next",
+                "Open lead todos",
+                "The complete unfinished list.",
                 now
             )
             .await
             .unwrap());
         let todos = store.lead_todos(&bot).await.unwrap();
-        assert!(plan_lead_todo_reminders(&todos, &assignments, true).is_empty());
+        assert!(plan_lead_todo_reminders(&todos, &assignments, true).is_none());
+
+        store
+            .upsert_lead_todo(
+                &bot,
+                LeadTodoPatch {
+                    title: Some("New item".into()),
+                    ..Default::default()
+                },
+                now,
+            )
+            .await
+            .unwrap();
+        let todos = store.lead_todos(&bot).await.unwrap();
+        let updated = plan_lead_todo_reminders(&todos, &assignments, true).unwrap();
+        assert_eq!(updated.todos.len(), 4);
+        assert_eq!(updated.todos[0].id, todos[0].id);
+        assert_eq!(updated.todos[1].id, second.id);
+        assert_eq!(updated.todos[2].id, todos[2].id);
+        assert_eq!(updated.todos[3].title, "New item");
+    }
+
+    #[tokio::test]
+    async fn only_waiting_or_in_progress_todos_do_not_create_a_reminder() {
+        let (_dir, store) = store().await;
+        let bot = id(1);
+        let now = Utc::now();
+        let worker = reach(&store, 1, 30, &[State::Running]).await;
+        store
+            .upsert_lead_todo(
+                &bot,
+                LeadTodoPatch {
+                    title: Some("Waiting item".into()),
+                    wait_for_assignment_id: Some(Some(worker.id.clone())),
+                    ..Default::default()
+                },
+                now,
+            )
+            .await
+            .unwrap();
+        store
+            .upsert_lead_todo(
+                &bot,
+                LeadTodoPatch {
+                    title: Some("Running item".into()),
+                    status: Some(LeadTodoStatus::InProgress),
+                    assignment_id: Some(Some(worker.id.clone())),
+                    ..Default::default()
+                },
+                now,
+            )
+            .await
+            .unwrap();
+        let todos = store.lead_todos(&bot).await.unwrap();
+        let assignments = HashMap::from([(worker.id.clone(), worker)]);
+        assert!(plan_lead_todo_reminders(&todos, &assignments, true).is_none());
+        assert!(plan_lead_todo_reminders(&todos, &assignments, false).is_none());
     }
 }

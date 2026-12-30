@@ -289,6 +289,18 @@ async fn todos_remind_in_order_on_turn_end_and_wait_satisfaction_without_looping
     .await
     .unwrap();
     let second_id = second["item"]["id"].as_str().unwrap().to_owned();
+    tool(
+        &mut fixture,
+        "alera.upsert_todo",
+        json!({
+            "title":"Delegated check",
+            "content":"Review the worker's result",
+            "status":"inProgress",
+            "assignmentId":work_id
+        }),
+    )
+    .await
+    .unwrap();
     fixture
         .actor
         .management_agent
@@ -299,7 +311,7 @@ async fn todos_remind_in_order_on_turn_end_and_wait_satisfaction_without_looping
         .as_array()
         .unwrap()
         .contains(&json!("todos")));
-    assert_eq!(rooms["room"]["todos"].as_array().unwrap().len(), 2);
+    assert_eq!(rooms["room"]["todos"].as_array().unwrap().len(), 3);
     assert_eq!(rooms["room"]["todos"][0]["title"], "Wait for build");
     assert_eq!(rooms["room"]["todos"][0]["details"], "Check build output");
     assert_eq!(
@@ -312,14 +324,37 @@ async fn todos_remind_in_order_on_turn_end_and_wait_satisfaction_without_looping
     assert_eq!(listed["items"][0]["title"], "Wait for build");
     assert_eq!(listed["items"][0]["content"], "Check build output");
     assert_eq!(listed["items"][1]["title"], "Draft summary");
+    assert_eq!(listed["items"][2]["title"], "Delegated check");
 
-    // Finish a turn while first todo waits on the running worker -> skips to second item once.
+    // Finish a turn while one item waits -> queue the complete list once.
     answer(&mut fixture, 1, None, "Done.").await;
     let queued = store.queued_bot_reminders().await.unwrap();
     assert_eq!(queued.len(), 1);
-    assert_eq!(queued[0].ref_id, second_id);
+    assert_eq!(queued[0].title, "Open lead todos");
+    assert!(
+        queued[0].body.contains("order is only a reference"),
+        "{}",
+        queued[0].body
+    );
+    assert!(
+        queued[0].body.contains("1. [Waiting] Wait for build")
+            && queued[0].body.contains("2. [Ready to start] Draft summary")
+            && queued[0].body.contains("3. [In progress] Delegated check"),
+        "{}",
+        queued[0].body
+    );
+    assert!(
+        queued[0].body.contains("Check build output"),
+        "{}",
+        queued[0].body
+    );
+    assert!(
+        queued[0].body.contains("Waiting for Agent: Build feature"),
+        "{}",
+        queued[0].body
+    );
 
-    // Worker reports -> wait condition is satisfied -> first todo reminder queues once.
+    // Worker reports -> replace the queued snapshot with the complete updated list.
     store
         .advance_bot_assignment(
             &work_id,
@@ -332,9 +367,13 @@ async fn todos_remind_in_order_on_turn_end_and_wait_satisfaction_without_looping
         .unwrap();
     tick(&mut fixture, now).await;
     let queued = store.queued_bot_reminders().await.unwrap();
-    assert_eq!(queued.len(), 2);
-    assert!(queued.iter().any(|item| item.ref_id == first_id));
-    assert!(queued.iter().any(|item| item.ref_id == second_id));
+    assert_eq!(queued.len(), 1);
+    assert!(queued[0]
+        .body
+        .contains("1. [Ready to start] Wait for build"));
+    assert!(queued[0].body.contains("2. [Ready to start] Draft summary"));
+    assert!(queued[0].body.contains("3. [In progress] Delegated check"));
+    assert!(queued[0].body.contains("Review the worker's result"));
 
     // Deliver the reminder and reply ALERA_OK -> not posted to group chat and not re-reminded.
     tick(&mut fixture, now + Duration::seconds(11)).await;
@@ -378,7 +417,7 @@ async fn todos_remind_in_order_on_turn_end_and_wait_satisfaction_without_looping
         .collect();
     assert!(!bot_texts.iter().any(|text| text.contains("ALERA_OK")));
 
-    // Completing the first todo keeps the already-reminded second item silent until changed.
+    // Completing one todo changes the list, so the next turn includes every remaining item.
     call(
         &mut fixture,
         "saveLeadTodo",
@@ -387,7 +426,10 @@ async fn todos_remind_in_order_on_turn_end_and_wait_satisfaction_without_looping
     .await
     .unwrap();
     answer(&mut fixture, 7, None, "Updated.").await;
-    assert!(store.queued_bot_reminders().await.unwrap().is_empty());
+    let queued = store.queued_bot_reminders().await.unwrap();
+    assert_eq!(queued.len(), 1);
+    assert!(queued[0].body.contains("1. [Ready to start] Draft summary"));
+    assert!(queued[0].body.contains("2. [In progress] Delegated check"));
 
     // Reorder and delete via RPC.
     let reordered = call(
@@ -401,5 +443,5 @@ async fn todos_remind_in_order_on_turn_end_and_wait_satisfaction_without_looping
     let after_delete = call(&mut fixture, "deleteLeadTodo", json!({"id":first_id}))
         .await
         .unwrap();
-    assert_eq!(after_delete["items"].as_array().unwrap().len(), 1);
+    assert_eq!(after_delete["items"].as_array().unwrap().len(), 2);
 }
