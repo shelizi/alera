@@ -132,17 +132,11 @@ pub(super) async fn prepare_outgoing_manifest(
         let mut records = Vec::with_capacity(attachments.len());
         for (slot, attachment) in attachments.into_iter().enumerate() {
             let source_path = PathBuf::from(&attachment.path);
-            let strip_root = upload_strip_root(
-                &runtime_dir,
-                attachment.id.as_deref(),
-                &source_path,
-            );
-            let info = prepare_outgoing_peer_file(
-                &attachment.name,
-                &source_path,
-                strip_root.as_deref(),
-            )
-            .map_err(|code| (attachment.name.clone(), code))?;
+            let strip_root =
+                upload_strip_root(&runtime_dir, attachment.id.as_deref(), &source_path);
+            let info =
+                prepare_outgoing_peer_file(&attachment.name, &source_path, strip_root.as_deref())
+                    .map_err(|code| (attachment.name.clone(), code))?;
             let safe_name = sanitize_peer_filename(&info.name, &mut used);
             let file_id = file_id(&command_id, slot);
             manifests.push(AttachmentManifest {
@@ -204,7 +198,8 @@ async fn open_file_peer(
     target: &PeerTarget,
     target_key: &str,
 ) -> Result<PeerConnection, PeerError> {
-    let mut peer = PeerConnection::open(service, &target.runtime_id, Some(&target.public_key)).await?;
+    let mut peer =
+        PeerConnection::open(service, &target.runtime_id, Some(&target.public_key)).await?;
     if peer.account_id != account || peer.hello(&host_name()).await? != "allowed" {
         peer.close().await;
         return Err(PeerError::Refused);
@@ -217,7 +212,11 @@ async fn open_file_peer(
         .peer_targets(account)
         .await
         .ok()
-        .is_some_and(|targets| targets.iter().any(|current| key(account, current) == target_key));
+        .is_some_and(|targets| {
+            targets
+                .iter()
+                .any(|current| key(account, current) == target_key)
+        });
     if !still_paired {
         peer.close().await;
         return Err(PeerError::Refused);
@@ -274,7 +273,9 @@ pub(super) async fn stream_remote_files(
             return;
         }
     };
-    let _ = store.remote_pending_state(&target_key, command_id, true).await;
+    let _ = store
+        .remote_pending_state(&target_key, command_id, true)
+        .await;
     let dispatch_reply = match peer.request("peer.dispatch", body).await {
         Ok(reply) => reply,
         Err(error) => {
@@ -295,7 +296,9 @@ pub(super) async fn stream_remote_files(
     // If B already started or ended this command, sync events and finish.
     if dispatch_reply["awaitingFiles"] != true {
         if let Some(events) = dispatch_reply["events"].as_array() {
-            let _ = store.save_remote_events(&target_key, command_id, 0, events).await;
+            let _ = store
+                .save_remote_events(&target_key, command_id, 0, events)
+                .await;
         }
         let _ = store.set_remote_room_contact(command_id, None).await;
         if let Ok(files) = store.remote_outgoing_files(command_id).await {
@@ -464,7 +467,13 @@ async fn upload_one_file(
         let current_offset = *offset;
         let chunk = tokio::task::spawn_blocking(move || {
             let strip = upload_strip_root(&runtime, upload_id.as_deref(), &local_path);
-            read_outgoing_peer_chunk(&name, &local_path, strip.as_deref(), expected_size, current_offset)
+            read_outgoing_peer_chunk(
+                &name,
+                &local_path,
+                strip.as_deref(),
+                expected_size,
+                current_offset,
+            )
         })
         .await;
         let data = match chunk {
@@ -655,7 +664,15 @@ async fn interrupted(
     if can_go_on(error) {
         pause(store, command_id, Some((file, sent)), inbox).await;
     } else {
-        fail(store, target_key, command_id, Some((file, sent)), error, inbox).await;
+        fail(
+            store,
+            target_key,
+            command_id,
+            Some((file, sent)),
+            error,
+            inbox,
+        )
+        .await;
     }
 }
 

@@ -664,5 +664,8 @@ async fn a_task_of_another_computer_is_never_sent_again_to_the_lead() {
     .await;
     assert!(retried.is_err());
     let kept = store.room_message(&message).await.unwrap().unwrap();
-    assert_eq!(kept.delivery, Some(alera_core::runtime::RoomDelivery::Failed));
+    assert_eq!(
+        kept.delivery,
+        Some(alera_core::runtime::RoomDelivery::Failed)
+    );
 }

@@ -356,13 +356,12 @@ impl RuntimeStore {
         now: DateTime<Utc>,
     ) -> Result<(PeerPendingDispatch, bool)> {
         let mut tx = self.pool().begin_with("BEGIN IMMEDIATE").await?;
-        if let Some(row) = sqlx::query(
-            "SELECT * FROM peerPendingDispatches WHERE source=? AND command=?",
-        )
-        .bind(&new.source)
-        .bind(&new.command)
-        .fetch_optional(&mut *tx)
-        .await?
+        if let Some(row) =
+            sqlx::query("SELECT * FROM peerPendingDispatches WHERE source=? AND command=?")
+                .bind(&new.source)
+                .bind(&new.command)
+                .fetch_optional(&mut *tx)
+                .await?
         {
             let existing = pending_row(&row)?;
             return Ok((existing, false));
@@ -505,17 +504,15 @@ impl RuntimeStore {
         command: &str,
         file_id: &str,
     ) -> Result<Option<PeerIncomingFile>> {
-        sqlx::query(
-            "SELECT * FROM peerIncomingFiles WHERE source=? AND command=? AND fileId=?",
-        )
-        .bind(source)
-        .bind(command)
-        .bind(file_id)
-        .fetch_optional(self.pool())
-        .await?
-        .as_ref()
-        .map(incoming_row)
-        .transpose()
+        sqlx::query("SELECT * FROM peerIncomingFiles WHERE source=? AND command=? AND fileId=?")
+            .bind(source)
+            .bind(command)
+            .bind(file_id)
+            .fetch_optional(self.pool())
+            .await?
+            .as_ref()
+            .map(incoming_row)
+            .transpose()
     }
 
     pub async fn update_peer_incoming_progress(
@@ -650,13 +647,11 @@ impl RuntimeStore {
             bail!("The assignment belongs to a Bot");
         }
         let mut tx = self.pool().begin_with("BEGIN IMMEDIATE").await?;
-        let row = sqlx::query(
-            "SELECT * FROM peerPendingDispatches WHERE source=? AND command=?",
-        )
-        .bind(source)
-        .bind(command)
-        .fetch_optional(&mut *tx)
-        .await?;
+        let row = sqlx::query("SELECT * FROM peerPendingDispatches WHERE source=? AND command=?")
+            .bind(source)
+            .bind(command)
+            .fetch_optional(&mut *tx)
+            .await?;
         let Some(row) = row else {
             return Ok(None);
         };
@@ -730,7 +725,10 @@ impl RuntimeStore {
         problem: Option<&str>,
         now: DateTime<Utc>,
     ) -> Result<Option<(String, String)>> {
-        ensure!(matches!(state, "cancelled" | "failed"), "Invalid pending state");
+        ensure!(
+            matches!(state, "cancelled" | "failed"),
+            "Invalid pending state"
+        );
         let mut tx = self.pool().begin_with("BEGIN IMMEDIATE").await?;
         let row = sqlx::query(
             "SELECT assignmentId, messageId, state FROM peerPendingDispatches
@@ -780,27 +778,24 @@ impl RuntimeStore {
         .bind(command)
         .execute(&mut *tx)
         .await?;
-        let files: Vec<String> = sqlx::query_scalar(
-            "SELECT fileId FROM peerIncomingFiles WHERE source=? AND command=?",
-        )
-        .bind(source)
-        .bind(command)
-        .fetch_all(&mut *tx)
-        .await?;
+        let files: Vec<String> =
+            sqlx::query_scalar("SELECT fileId FROM peerIncomingFiles WHERE source=? AND command=?")
+                .bind(source)
+                .bind(command)
+                .fetch_all(&mut *tx)
+                .await?;
         mark_files_removed(&mut tx, &message_id, &files.into_iter().collect()).await?;
         let delivery = if state == "cancelled" {
             "cancelled"
         } else {
             "failed"
         };
-        sqlx::query(
-            "UPDATE roomMessages SET delivery=?, problem=? WHERE id=?",
-        )
-        .bind(delivery)
-        .bind(problem.and_then(told_problem))
-        .bind(&message_id)
-        .execute(&mut *tx)
-        .await?;
+        sqlx::query("UPDATE roomMessages SET delivery=?, problem=? WHERE id=?")
+            .bind(delivery)
+            .bind(problem.and_then(told_problem))
+            .bind(&message_id)
+            .execute(&mut *tx)
+            .await?;
         tx.commit().await?;
         Ok(Some((assignment_id, message_id)))
     }
@@ -893,7 +888,9 @@ impl RuntimeStore {
         Ok(assignment_ids)
     }
 
-    pub async fn active_peer_file_assignment_ids(&self) -> Result<std::collections::HashSet<String>> {
+    pub async fn active_peer_file_assignment_ids(
+        &self,
+    ) -> Result<std::collections::HashSet<String>> {
         let rows: Vec<String> = sqlx::query_scalar(
             "SELECT DISTINCT assignmentId FROM peerIncomingFiles WHERE state IN ('receiving','ready')",
         )
@@ -902,16 +899,12 @@ impl RuntimeStore {
         Ok(rows.into_iter().collect())
     }
 
-    pub async fn remote_outgoing_files(
-        &self,
-        command: &str,
-    ) -> Result<Vec<RemoteOutgoingFile>> {
-        let rows = sqlx::query(
-            "SELECT * FROM remoteOutgoingFiles WHERE command=? ORDER BY slot, fileId",
-        )
-        .bind(command)
-        .fetch_all(self.pool())
-        .await?;
+    pub async fn remote_outgoing_files(&self, command: &str) -> Result<Vec<RemoteOutgoingFile>> {
+        let rows =
+            sqlx::query("SELECT * FROM remoteOutgoingFiles WHERE command=? ORDER BY slot, fileId")
+                .bind(command)
+                .fetch_all(self.pool())
+                .await?;
         rows.iter().map(outgoing_row).collect()
     }
 
@@ -949,7 +942,10 @@ impl RuntimeStore {
         now: DateTime<Utc>,
     ) -> Result<()> {
         ensure!(
-            matches!(state, "pending" | "sending" | "sent" | "failed" | "cancelled"),
+            matches!(
+                state,
+                "pending" | "sending" | "sent" | "failed" | "cancelled"
+            ),
             "Invalid outgoing file state"
         );
         sqlx::query(

@@ -14,7 +14,10 @@ fn sha256_hex(bytes: &[u8]) -> String {
 #[test]
 fn sanitizes_traversal_bidi_reserved_unicode_and_duplicate_names() {
     let mut used = HashSet::new();
-    assert_eq!(sanitize_peer_filename("../../etc/passwd", &mut used), "passwd");
+    assert_eq!(
+        sanitize_peer_filename("../../etc/passwd", &mut used),
+        "passwd"
+    );
     assert_eq!(
         sanitize_peer_filename(r"C:\secret\..\CON.txt", &mut used),
         "_CON.txt"
@@ -185,7 +188,11 @@ fn writes_chunks_verifies_sha256_and_checks_image_magic_bytes() {
 
     // Cleanup removes only the targeted assignment directory.
     delete_peer_assignment_dir(dir.path(), &assignment);
-    assert!(!dir.path().join(PEER_FILES_DIR_NAME).join(&assignment).exists());
+    assert!(!dir
+        .path()
+        .join(PEER_FILES_DIR_NAME)
+        .join(&assignment)
+        .exists());
 }
 
 #[test]

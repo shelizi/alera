@@ -1,6 +1,8 @@
 //! The only requests a connected computer can make. There is no path from
 //! here to terminals, files, settings or any other request of the Host.
-use super::{shown_name, PeerAccess, PeerIdentity, Standing, PEER_FILES_FEATURE, PEER_PROTOCOL_VERSION};
+use super::{
+    shown_name, PeerAccess, PeerIdentity, Standing, PEER_FILES_FEATURE, PEER_PROTOCOL_VERSION,
+};
 use alera_core::runtime::PeerAuditEntry;
 use serde::{de::DeserializeOwned, Deserialize};
 use serde_json::{json, Value};
@@ -92,7 +94,8 @@ impl PeerAccess {
         );
         // Reading the names again and again says nothing about what was done,
         // and intermediate chunk writes audit once the file completes or fails.
-        if result.is_err() || !matches!(kind.as_str(), "peer.catalog" | "peer.events" | "peer.file") {
+        if result.is_err() || !matches!(kind.as_str(), "peer.catalog" | "peer.events" | "peer.file")
+        {
             self.audit(PeerAuditEntry {
                 runtime_id: peer.runtime_id.clone(),
                 name,

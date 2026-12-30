@@ -225,7 +225,9 @@ async fn remote_attachments_check_capability_secrets_and_persist_metadata() {
     let page = call(&mut actor, "roomMessages", json!({"projectId": PROJECT}))
         .await
         .unwrap();
-    let files = page["assignments"][0]["remote"]["files"].as_array().unwrap();
+    let files = page["assignments"][0]["remote"]["files"]
+        .as_array()
+        .unwrap();
     assert_eq!(files.len(), 1);
     assert_eq!(files[0]["name"], "notes.txt");
     assert!(files[0].get("localPath").is_none());

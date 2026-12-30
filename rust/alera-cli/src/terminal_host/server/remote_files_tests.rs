@@ -36,7 +36,11 @@ async fn sending(store: &RuntimeStore, command: &str) -> RemoteOutgoingFile {
         .remote_pending_state(TARGET, command, true)
         .await
         .unwrap();
-    store.remote_outgoing_files(command).await.unwrap().remove(0)
+    store
+        .remote_outgoing_files(command)
+        .await
+        .unwrap()
+        .remove(0)
 }
 
 #[tokio::test]
@@ -89,8 +93,17 @@ fn nothing_else_asks_a_computer_that_is_getting_files() {
 fn only_an_answer_that_moves_the_file_forward_is_believed() {
     let told = |bytes: Value| next_offset(&json!({"receivedBytes":bytes}), 512, 1000);
     assert_eq!(told(json!(512)), Some(512));
-    for wrong in [json!(0), json!(511), json!(1000), json!(u64::MAX), json!(null)] {
+    for wrong in [
+        json!(0),
+        json!(511),
+        json!(1000),
+        json!(u64::MAX),
+        json!(null),
+    ] {
         assert_eq!(told(wrong), None);
     }
-    assert_eq!(next_offset(&json!({"receivedBytes":1000}), 1000, 1000), None);
+    assert_eq!(
+        next_offset(&json!({"receivedBytes":1000}), 1000, 1000),
+        None
+    );
 }

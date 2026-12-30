@@ -12,7 +12,13 @@ fn uuid_str() -> String {
     uuid::Uuid::new_v4().to_string()
 }
 
-fn pending(source: &str, command: &str, assignment: &str, message: &str, expires_at: chrono::DateTime<Utc>) -> NewPeerPendingDispatch {
+fn pending(
+    source: &str,
+    command: &str,
+    assignment: &str,
+    message: &str,
+    expires_at: chrono::DateTime<Utc>,
+) -> NewPeerPendingDispatch {
     NewPeerPendingDispatch {
         source: source.into(),
         command: command.into(),
@@ -68,21 +74,33 @@ async fn store_with_project(dir: &tempfile::TempDir) -> RuntimeStore {
 
 #[tokio::test]
 async fn pending_dispatch_gates_assignment_until_all_files_are_ready() {
-    let dir = tempfile::Builder::new().prefix("peer-store-").tempdir().unwrap();
+    let dir = tempfile::Builder::new()
+        .prefix("peer-store-")
+        .tempdir()
+        .unwrap();
     let store = store_with_project(&dir).await;
     let now = Utc::now();
     let source = r#"["account","laptop","key-1"]"#;
     let cmd = uuid_str();
     let assignment = uuid_str();
     let message = uuid_str();
-    let new = pending(source, &cmd, &assignment, &message, now + Duration::hours(24));
+    let new = pending(
+        source,
+        &cmd,
+        &assignment,
+        &message,
+        now + Duration::hours(24),
+    );
 
     let (created, first) = store.create_peer_pending_dispatch(&new, now).await.unwrap();
     assert!(first);
     assert_eq!(created.state, "waiting");
     assert_eq!(store.peer_source_reserved_bytes(source).await.unwrap(), 150);
     assert_eq!(store.peer_counts(source).await.unwrap(), (1, 1));
-    assert!(store.peer_command_rekeyed("account", "laptop", "key-2", &cmd).await.unwrap());
+    assert!(store
+        .peer_command_rekeyed("account", "laptop", "key-2", &cmd)
+        .await
+        .unwrap());
 
     // Host restart recovery must leave waiting attachment messages alone.
     store.settle_interrupted_room_messages().await.unwrap();
@@ -95,7 +113,14 @@ async fn pending_dispatch_gates_assignment_until_all_files_are_ready() {
 
     // First ready file appears in roomAttachments immediately for preview.
     let all_ready_1 = store
-        .mark_peer_incoming_file_ready(source, &cmd, &new.files[0].file_id, "/tmp/one.png", true, now)
+        .mark_peer_incoming_file_ready(
+            source,
+            &cmd,
+            &new.files[0].file_id,
+            "/tmp/one.png",
+            true,
+            now,
+        )
         .await
         .unwrap();
     assert!(!all_ready_1);
@@ -125,7 +150,14 @@ async fn pending_dispatch_gates_assignment_until_all_files_are_ready() {
         .is_err());
 
     let all_ready_2 = store
-        .mark_peer_incoming_file_ready(source, &cmd, &new.files[1].file_id, "/tmp/two.txt", false, now)
+        .mark_peer_incoming_file_ready(
+            source,
+            &cmd,
+            &new.files[1].file_id,
+            "/tmp/two.txt",
+            false,
+            now,
+        )
         .await
         .unwrap();
     assert!(all_ready_2);
@@ -163,21 +195,35 @@ async fn pending_dispatch_gates_assignment_until_all_files_are_ready() {
     assert_eq!(pruned, vec![assignment]);
     let after = store.room_attachments(&[message.as_str()]).await.unwrap();
     assert_eq!(after[&message].len(), 2);
-    assert!(after[&message].iter().all(|item| item.deleted && !item.image && item.path.is_empty()));
+    assert!(after[&message]
+        .iter()
+        .all(|item| item.deleted && !item.image && item.path.is_empty()));
     assert_eq!(store.peer_source_reserved_bytes(source).await.unwrap(), 0);
 }
 
 #[tokio::test]
 async fn pending_dispatch_expires_and_outgoing_files_track_progress() {
-    let dir = tempfile::Builder::new().prefix("peer-expire-").tempdir().unwrap();
+    let dir = tempfile::Builder::new()
+        .prefix("peer-expire-")
+        .tempdir()
+        .unwrap();
     let store = store_with_project(&dir).await;
     let now = Utc::now();
     let source = r#"["account","laptop","key-1"]"#;
     let cmd = uuid_str();
     let assignment = uuid_str();
     let message = uuid_str();
-    let new = pending(source, &cmd, &assignment, &message, now - Duration::minutes(1));
-    store.create_peer_pending_dispatch(&new, now - Duration::hours(25)).await.unwrap();
+    let new = pending(
+        source,
+        &cmd,
+        &assignment,
+        &message,
+        now - Duration::minutes(1),
+    );
+    store
+        .create_peer_pending_dispatch(&new, now - Duration::hours(25))
+        .await
+        .unwrap();
     let expired = store.expire_peer_pending_dispatches(now).await.unwrap();
     assert_eq!(expired, vec![(assignment, message.clone())]);
     assert_eq!(store.peer_source_reserved_bytes(source).await.unwrap(), 0);
@@ -189,29 +235,33 @@ async fn pending_dispatch_expires_and_outgoing_files_track_progress() {
         Some("The files did not finish arriving within 24 hours.")
     );
     // The other computer still gets the code.
-    let ended = store.peer_pending_dispatch(source, &cmd).await.unwrap().unwrap();
+    let ended = store
+        .peer_pending_dispatch(source, &cmd)
+        .await
+        .unwrap()
+        .unwrap();
     assert_eq!(ended.problem.as_deref(), Some("attachments_expired"));
 
     let out_cmd = uuid_str();
     let file_id = uuid_str();
     let mut tx = store.begin_write().await.unwrap();
     insert_outgoing_files(
-            &mut tx,
-            &[NewRemoteOutgoingFile {
-                command: out_cmd.clone(),
-                file_id: file_id.clone(),
-                slot: 0,
-                name: "patch.diff".into(),
-                local_path: "/tmp/patch.diff".into(),
-                upload_id: None,
-                expected_size: 4096,
-                expected_sha256: "c".repeat(64),
-                is_image: false,
-            }],
-            now,
-        )
-        .await
-        .unwrap();
+        &mut tx,
+        &[NewRemoteOutgoingFile {
+            command: out_cmd.clone(),
+            file_id: file_id.clone(),
+            slot: 0,
+            name: "patch.diff".into(),
+            local_path: "/tmp/patch.diff".into(),
+            upload_id: None,
+            expected_size: 4096,
+            expected_sha256: "c".repeat(64),
+            is_image: false,
+        }],
+        now,
+    )
+    .await
+    .unwrap();
     tx.commit().await.unwrap();
     store
         .update_remote_outgoing_file(&out_cmd, &file_id, 2048, "sending", None, now)
@@ -229,12 +279,21 @@ async fn pending_dispatch_expires_and_outgoing_files_track_progress() {
 
 #[tokio::test]
 async fn only_a_dispatch_without_an_agent_can_end_and_release_its_space() {
-    let dir = tempfile::Builder::new().prefix("peer-end-").tempdir().unwrap();
+    let dir = tempfile::Builder::new()
+        .prefix("peer-end-")
+        .tempdir()
+        .unwrap();
     let store = store_with_project(&dir).await;
     let now = Utc::now();
     let source = r#"["account","laptop","key-1"]"#;
     let (cmd, assignment, message) = (uuid_str(), uuid_str(), uuid_str());
-    let new = pending(source, &cmd, &assignment, &message, now + Duration::hours(24));
+    let new = pending(
+        source,
+        &cmd,
+        &assignment,
+        &message,
+        now + Duration::hours(24),
+    );
     store.create_peer_pending_dispatch(&new, now).await.unwrap();
     for file in &new.files {
         store
@@ -277,13 +336,22 @@ async fn only_a_dispatch_without_an_agent_can_end_and_release_its_space() {
 
 #[tokio::test]
 async fn cancelled_dispatches_count_for_the_daily_limit() {
-    let dir = tempfile::Builder::new().prefix("peer-daily-").tempdir().unwrap();
+    let dir = tempfile::Builder::new()
+        .prefix("peer-daily-")
+        .tempdir()
+        .unwrap();
     let store = store_with_project(&dir).await;
     let now = Utc::now();
     let source = r#"["account","laptop","key-1"]"#;
     for count in 1..=3 {
         let cmd = uuid_str();
-        let new = pending(source, &cmd, &uuid_str(), &uuid_str(), now + Duration::hours(24));
+        let new = pending(
+            source,
+            &cmd,
+            &uuid_str(),
+            &uuid_str(),
+            now + Duration::hours(24),
+        );
         store.create_peer_pending_dispatch(&new, now).await.unwrap();
         store
             .end_peer_pending_dispatch(source, &cmd, "cancelled", None, now)
@@ -296,15 +364,31 @@ async fn cancelled_dispatches_count_for_the_daily_limit() {
 
 #[tokio::test]
 async fn files_of_a_cancelled_dispatch_are_shown_as_removed() {
-    let dir = tempfile::Builder::new().prefix("peer-removed-").tempdir().unwrap();
+    let dir = tempfile::Builder::new()
+        .prefix("peer-removed-")
+        .tempdir()
+        .unwrap();
     let store = store_with_project(&dir).await;
     let now = Utc::now();
     let source = r#"["account","laptop","key-1"]"#;
     let (cmd, message) = (uuid_str(), uuid_str());
-    let new = pending(source, &cmd, &uuid_str(), &message, now + Duration::hours(24));
+    let new = pending(
+        source,
+        &cmd,
+        &uuid_str(),
+        &message,
+        now + Duration::hours(24),
+    );
     store.create_peer_pending_dispatch(&new, now).await.unwrap();
     store
-        .mark_peer_incoming_file_ready(source, &cmd, &new.files[0].file_id, "/tmp/one.png", true, now)
+        .mark_peer_incoming_file_ready(
+            source,
+            &cmd,
+            &new.files[0].file_id,
+            "/tmp/one.png",
+            true,
+            now,
+        )
         .await
         .unwrap();
     store

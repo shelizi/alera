@@ -290,10 +290,8 @@ impl ServerActor {
                     let account = &account.account_id;
                     for t in store.peer_targets(account).await.unwrap_or_default() {
                         let target_key = key(account, &t);
-                        for (id, after) in store
-                            .remote_pending(&target_key)
-                            .await
-                            .unwrap_or_default()
+                        for (id, after) in
+                            store.remote_pending(&target_key).await.unwrap_or_default()
                         {
                             if super::remote_files::sends_to(&target_key) {
                                 break;

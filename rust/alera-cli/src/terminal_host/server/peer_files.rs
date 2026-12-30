@@ -30,8 +30,9 @@ const MAX_FILE_NAME_BYTES: usize = 240;
 const HASH_BUFFER_BYTES: usize = 64 * 1024;
 const IMAGE_EXTENSIONS: [&str; 5] = ["png", "jpg", "jpeg", "gif", "webp"];
 const WINDOWS_RESERVED_NAMES: [&str; 24] = [
-    "CON", "PRN", "AUX", "NUL", "CONIN$", "CONOUT$", "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8",
-    "COM9", "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9",
+    "CON", "PRN", "AUX", "NUL", "CONIN$", "CONOUT$", "COM1", "COM2", "COM3", "COM4", "COM5",
+    "COM6", "COM7", "COM8", "COM9", "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8",
+    "LPT9",
 ];
 
 #[cfg(windows)]
@@ -106,10 +107,7 @@ fn fit_filename(name: &str, suffix: &str) -> String {
 /// Strips directory prefixes, invalid/control/bidi characters, trailing dots or
 /// spaces, Windows reserved device names, and deduplicates within one message.
 pub(super) fn sanitize_peer_filename(raw: &str, used_lower: &mut HashSet<String>) -> String {
-    let leaf = raw
-        .rsplit(['/', '\\'])
-        .next()
-        .unwrap_or_default();
+    let leaf = raw.rsplit(['/', '\\']).next().unwrap_or_default();
     let cleaned: String = leaf
         .chars()
         .map(|ch| match ch {
@@ -170,7 +168,10 @@ fn is_secret_filename(name: &str) -> bool {
         || lower.starts_with(".env.")
         || lower.ends_with(".env")
         || lower.contains(".env.")
-        || matches!(lower.as_str(), "netrc" | "_netrc" | "git-credentials" | ".git-credentials" | ".npmrc" | ".pypirc")
+        || matches!(
+            lower.as_str(),
+            "netrc" | "_netrc" | "git-credentials" | ".git-credentials" | ".npmrc" | ".pypirc"
+        )
     {
         return true;
     }
@@ -181,7 +182,11 @@ fn is_secret_filename(name: &str) -> bool {
 /// When `strip_root` is provided (e.g. canonical temp or Alera's upload folder),
 /// only components beneath that root are inspected so Windows `AppData` does not
 /// falsely reject screenshots or mobile uploads.
-pub(super) fn is_secret_peer_file(raw_name: &str, source_path: Option<&Path>, strip_root: Option<&Path>) -> bool {
+pub(super) fn is_secret_peer_file(
+    raw_name: &str,
+    source_path: Option<&Path>,
+    strip_root: Option<&Path>,
+) -> bool {
     if is_secret_filename(raw_name) {
         return true;
     }
@@ -259,7 +264,11 @@ fn open_read_no_follow(path: &Path) -> io::Result<File> {
 
 fn open_write_no_follow(path: &Path, create: bool) -> io::Result<File> {
     let mut options = OpenOptions::new();
-    options.read(true).write(true).create(create).truncate(false);
+    options
+        .read(true)
+        .write(true)
+        .create(create)
+        .truncate(false);
     #[cfg(windows)]
     {
         use std::os::windows::fs::OpenOptionsExt;
@@ -310,7 +319,11 @@ fn canonical_root(runtime_dir: &Path, create: bool) -> Result<PathBuf, &'static 
     Ok(canonical)
 }
 
-fn ensure_plain_child_dir(root: &Path, parent: &Path, child: &str) -> Result<PathBuf, &'static str> {
+fn ensure_plain_child_dir(
+    root: &Path,
+    parent: &Path,
+    child: &str,
+) -> Result<PathBuf, &'static str> {
     if !is_canonical_uuid(child) {
         return Err("invalid_request");
     }
@@ -372,8 +385,13 @@ pub(super) fn image_extension(path: &Path) -> Option<String> {
     IMAGE_EXTENSIONS.contains(&ext.as_str()).then_some(ext)
 }
 
-fn verify_sha256_and_magic(file: &mut File, expected_sha256: &str, safe_name: &str) -> Result<bool, &'static str> {
-    file.seek(SeekFrom::Start(0)).map_err(|_| "storage_unavailable")?;
+fn verify_sha256_and_magic(
+    file: &mut File,
+    expected_sha256: &str,
+    safe_name: &str,
+) -> Result<bool, &'static str> {
+    file.seek(SeekFrom::Start(0))
+        .map_err(|_| "storage_unavailable")?;
     let mut hasher = Sha256::new();
     let mut buf = vec![0u8; HASH_BUFFER_BYTES];
     let mut header = Vec::with_capacity(12);
@@ -392,8 +410,8 @@ fn verify_sha256_and_magic(file: &mut File, expected_sha256: &str, safe_name: &s
     if actual != expected_sha256 {
         return Err("hash_mismatch");
     }
-    let is_image = image_extension(Path::new(safe_name))
-        .is_some_and(|ext| matches_image_magic(&ext, &header));
+    let is_image =
+        image_extension(Path::new(safe_name)).is_some_and(|ext| matches_image_magic(&ext, &header));
     Ok(is_image)
 }
 
@@ -482,8 +500,12 @@ pub(super) fn write_peer_chunk_and_maybe_finalize(
     {
         return Err("invalid_request");
     }
-    let (root, message_dir) =
-        peer_message_dir(chunk.runtime_dir, chunk.assignment_id, chunk.message_id, true)?;
+    let (root, message_dir) = peer_message_dir(
+        chunk.runtime_dir,
+        chunk.assignment_id,
+        chunk.message_id,
+        true,
+    )?;
     let part_path = message_dir.join(part_name(chunk.file_id));
     let final_path = message_dir.join(chunk.safe_name);
     if part_path.parent() != Some(message_dir.as_path())

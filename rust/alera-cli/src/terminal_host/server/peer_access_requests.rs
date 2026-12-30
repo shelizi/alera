@@ -131,7 +131,9 @@ pub(super) fn peer_failure(error: &PeerError) -> HostError {
             "file_too_large" => "A file is larger than 25 MB and cannot be sent.",
             "empty_file" => "An empty file cannot be sent.",
             "too_many_files" => "A message can send at most 20 files to another computer.",
-            "storage_full" => "The other computer does not have enough storage space for these files.",
+            "storage_full" => {
+                "The other computer does not have enough storage space for these files."
+            }
             "secret_file" => "A file looks like a secret and was not sent.",
             "hash_mismatch" => "A file could not be verified after transfer.",
             "attachments_expired" => "The files did not finish arriving within 24 hours.",

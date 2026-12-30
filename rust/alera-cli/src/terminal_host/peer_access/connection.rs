@@ -283,7 +283,9 @@ impl PeerConnection {
     }
 
     pub(crate) fn supports_files(&self) -> bool {
-        self.features.iter().any(|feature| feature == PEER_FILES_FEATURE)
+        self.features
+            .iter()
+            .any(|feature| feature == PEER_FILES_FEATURE)
     }
 
     pub(crate) async fn catalog(&mut self) -> Result<Catalog, PeerError> {

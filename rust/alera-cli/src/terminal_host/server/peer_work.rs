@@ -1,9 +1,9 @@
 use super::peer_files::{
     cleanup_orphan_peer_dirs, delete_peer_assignment_dir, is_canonical_uuid, is_secret_peer_file,
     is_sha256_hex, remove_peer_part_file, sanitize_peer_filename, simulated_peer_file_path,
-    write_peer_chunk_and_maybe_finalize, IncomingChunk, PEER_FILES_MAX_PER_MESSAGE,
+    write_peer_chunk_and_maybe_finalize, IncomingChunk, PART_LOST, PEER_FILES_MAX_PER_MESSAGE,
     PEER_FILES_PENDING_TTL_HOURS, PEER_FILES_RETENTION_DAYS, PEER_FILES_SOURCE_QUOTA_BYTES,
-    PART_LOST, PEER_FILE_CHUNK_BYTES, PEER_FILE_MAX_BYTES,
+    PEER_FILE_CHUNK_BYTES, PEER_FILE_MAX_BYTES,
 };
 use super::ServerActor;
 use crate::terminal_host::peer_access::{scope::Catalog, PeerIdentity, Standing};
@@ -100,7 +100,9 @@ pub(super) fn task(body: Value) -> Result<Task, &'static str> {
 }
 
 fn has_attachments(t: &Task) -> bool {
-    t.attachments.as_ref().is_some_and(|files| !files.is_empty())
+    t.attachments
+        .as_ref()
+        .is_some_and(|files| !files.is_empty())
 }
 
 fn authorize(c: &Catalog, t: &Task) -> Result<(), &'static str> {
@@ -139,7 +141,8 @@ fn pending_reply(pending: &PeerPendingDispatch, files: &[PeerIncomingFile]) -> V
         }
         "failed" => {
             let at = pending.updated_at.to_rfc3339();
-            let mut event = json!({"seq": 1, "state": "failed", "report": null, "truncated": false, "at": at});
+            let mut event =
+                json!({"seq": 1, "state": "failed", "report": null, "truncated": false, "at": at});
             if let Some(code) = &pending.problem {
                 event["code"] = json!(code);
             }
@@ -346,7 +349,14 @@ impl ServerActor {
                 .map_err(|_| "unavailable")?
             {
                 return self
-                    .handle_pending_peer_request(kind, &owner, &id, catalog.as_ref(), payload, pending)
+                    .handle_pending_peer_request(
+                        kind,
+                        &owner,
+                        &id,
+                        catalog.as_ref(),
+                        payload,
+                        pending,
+                    )
                     .await;
             }
         }
@@ -446,10 +456,11 @@ impl ServerActor {
             return Err("storage_full");
         }
         // Fail early if the chosen profile cannot accept peer terminal input.
-        let profile = super::dispatch_profiles::dispatch_profile(&self.runtime_store, &t.profile_id)
-            .await
-            .map_err(|_| "unavailable")?
-            .ok_or("profile_denied")?;
+        let profile =
+            super::dispatch_profiles::dispatch_profile(&self.runtime_store, &t.profile_id)
+                .await
+                .map_err(|_| "unavailable")?
+                .ok_or("profile_denied")?;
         let settings = self
             .runtime_store
             .peer_access_settings()
@@ -746,7 +757,9 @@ impl ServerActor {
                 "started": started,
             });
             if started {
-                if let Ok(Some((assignment, _))) = store.peer_command(&owner, &chunk.command_id).await {
+                if let Ok(Some((assignment, _))) =
+                    store.peer_command(&owner, &chunk.command_id).await
+                {
                     if let Ok(page) = store.peer_events(&assignment, 0).await {
                         reply["version"] = page["version"].clone();
                         reply["events"] = page["events"].clone();
