@@ -329,3 +329,26 @@ fn a_profile_that_asks_for_less_needs_its_own_consent() {
     assert!(!profile_allowed(&agreed, &command("codex --yolo")));
     assert!(!profile_allowed(&PeerAccessSettings::default(), &safe));
 }
+
+#[test]
+fn names_of_another_computer_cannot_hide_text() {
+    let catalog = |id: &str, name: &str| -> Catalog {
+        serde_json::from_value(json!({
+            "projects":[{"id":id,"name":name,"worktrees":[{"id":"w","name":name}]}],
+            "profiles":[{"id":"p","name":name,"agentType":"codex"}],
+            "maxConcurrent":2,"dailyLimit":20,
+        }))
+        .unwrap()
+    };
+    let shown = catalog("one", " web\u{202e}site\u{200b}\n ")
+        .from_other()
+        .unwrap();
+    assert_eq!(shown, catalog("one", "website"));
+    let other = "\u{7db2}\u{7ad9} & Co.";
+    assert_eq!(
+        catalog("one", other).from_other(),
+        Some(catalog("one", other))
+    );
+    assert_eq!(catalog("one\u{202e}", "website").from_other(), None);
+    assert_eq!(catalog("one", &"x".repeat(257)).from_other(), None);
+}

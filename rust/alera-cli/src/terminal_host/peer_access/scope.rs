@@ -1,6 +1,6 @@
 //! Which projects and profiles another computer may use, and which profiles
 //! need a separate consent because their Agent asks for less.
-use super::PeerAccess;
+use super::{visible, PeerAccess};
 use alera_core::agent_descriptor::agent_descriptor;
 use alera_core::runtime::{AgentProfile, AgentProfileLaunchMode, PeerAccessSettings, PeerSource};
 use serde::{Deserialize, Serialize};
@@ -88,20 +88,41 @@ pub(crate) struct CatalogProfile {
 }
 
 impl Catalog {
-    /// What another computer sent is stored and shown, so it has a size.
-    pub(crate) fn is_reasonable(&self) -> bool {
+    /// What another computer sent is stored and shown, so nothing in its names
+    /// may hide or reorder text.
+    pub(crate) fn from_other(mut self) -> Option<Self> {
+        if !self.is_reasonable() {
+            return None;
+        }
+        for project in &mut self.projects {
+            project.name = visible(&project.name);
+            for worktree in &mut project.worktrees {
+                worktree.name = visible(&worktree.name);
+            }
+        }
+        for profile in &mut self.profiles {
+            profile.name = visible(&profile.name);
+        }
+        Some(self)
+    }
+
+    /// An ID goes back as it came, so one with hidden characters is refused.
+    fn is_reasonable(&self) -> bool {
         let short = |texts: &[&str]| texts.iter().all(|text| text.len() <= MAX_TEXT);
+        let plain = |id: &str| visible(id) == id;
         self.projects.len() <= MAX_ITEMS
             && self.profiles.len() <= MAX_ITEMS
             && self.projects.iter().all(|p| {
                 short(&[&p.id, &p.name])
+                    && plain(&p.id)
                     && p.worktrees.len() <= MAX_ITEMS
-                    && p.worktrees.iter().all(|w| short(&[&w.id, &w.name]))
+                    && p.worktrees
+                        .iter()
+                        .all(|w| short(&[&w.id, &w.name]) && plain(&w.id))
             })
-            && self
-                .profiles
-                .iter()
-                .all(|p| short(&[&p.id, &p.name, &p.agent_type]))
+            && self.profiles.iter().all(|p| {
+                short(&[&p.id, &p.name, &p.agent_type]) && plain(&p.id) && plain(&p.agent_type)
+            })
     }
 }
 

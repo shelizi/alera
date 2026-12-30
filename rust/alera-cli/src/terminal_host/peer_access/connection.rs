@@ -263,7 +263,7 @@ impl PeerConnection {
         let answer = self.request("peer.catalog", json!({})).await?;
         serde_json::from_value(answer)
             .ok()
-            .filter(Catalog::is_reasonable)
+            .and_then(Catalog::from_other)
             .ok_or(PeerError::InvalidAnswer)
     }
 
