@@ -1,5 +1,5 @@
 //! Streams outgoing attachments from this computer (A) to another computer (B)
-//! in 512 KiB chunks over short encrypted peer connections.
+//! in chunks over short encrypted peer connections.
 use super::peer_access_requests::peer_failure;
 use super::peer_files::{
     prepare_outgoing_peer_file, read_outgoing_peer_chunk, sanitize_peer_filename,
@@ -240,7 +240,7 @@ fn parse_remote_progress(reply: &Value) -> HashMap<String, (u64, String)> {
 }
 
 /// Sends `peer.dispatch` (idempotent) and streams every unfinished file in
-/// 512 KiB chunks until B verifies all hashes and starts the Agent. `accepted`
+/// chunks until B verifies all hashes and starts the Agent. `accepted`
 /// is for a message B already waits for. Only that one goes on by itself.
 #[allow(clippy::too_many_arguments)]
 pub(super) async fn stream_remote_files(

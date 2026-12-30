@@ -12,7 +12,9 @@ const MAX_REQUESTS: usize = 240;
 const MAX_REQUEST_BYTES: usize = 48 * 1024;
 /// Fits a single 512 KiB base64-encoded `peer.file` chunk plus envelope metadata.
 const MAX_FILE_REQUEST_BYTES: usize = 768 * 1024;
-const PARTIAL_FRAGMENT_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(10);
+/// Slow lines need this long for one part of a file. The other computer waits
+/// 30 seconds for the answer.
+const PARTIAL_FRAGMENT_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(25);
 
 fn is_peer_file_envelope(clear: &[u8]) -> bool {
     #[derive(serde::Deserialize)]

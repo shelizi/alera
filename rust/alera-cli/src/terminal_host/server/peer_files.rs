@@ -15,6 +15,9 @@ use std::path::{Component, Path, PathBuf, Prefix};
 pub(super) const PEER_FILES_DIR_NAME: &str = "peer-files";
 /// Below the 1 MiB relay envelope limit once base64-encoded (~683 KiB).
 pub(super) const PEER_FILE_CHUNK_BYTES: usize = 512 * 1024;
+/// What this computer sends at once. The relay turns a computer away when ten
+/// of its frames wait, and the largest part a computer accepts takes fifteen.
+pub(super) const OUTGOING_CHUNK_BYTES: usize = 256 * 1024;
 pub(super) const PEER_FILE_MAX_BYTES: u64 = 25 * 1024 * 1024;
 pub(super) const PEER_FILES_MAX_PER_MESSAGE: usize = 20;
 pub(super) const PEER_FILES_SOURCE_QUOTA_BYTES: u64 = 1024 * 1024 * 1024;
@@ -786,7 +789,7 @@ pub(super) fn prepare_outgoing_peer_file(
     })
 }
 
-/// Reads one 512 KiB chunk from a verified outgoing file on A after re-checking
+/// Reads one chunk from a verified outgoing file on A after re-checking
 /// secrets, symlink/reparse safety, and unchanged total file size.
 pub(super) fn read_outgoing_peer_chunk(
     raw_name: &str,
@@ -802,7 +805,7 @@ pub(super) fn read_outgoing_peer_chunk(
     if size != expected_size {
         return Err("file_changed");
     }
-    let len = (expected_size - offset).min(PEER_FILE_CHUNK_BYTES as u64) as usize;
+    let len = (expected_size - offset).min(OUTGOING_CHUNK_BYTES as u64) as usize;
     let mut data = vec![0u8; len];
     file.seek(SeekFrom::Start(offset))
         .map_err(|_| "read_failed")?;

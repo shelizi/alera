@@ -323,3 +323,21 @@ fn a_file_finished_before_a_restart_is_taken_and_a_lost_part_begins_again() {
     std::fs::write(done.abs_path.unwrap(), b"something else..").unwrap();
     assert_eq!(send(5, 5, payload.len()), Err("invalid_storage_path"));
 }
+
+#[test]
+fn one_part_of_a_file_fits_into_the_queue_of_the_relay() {
+    use base64::Engine as _;
+    let dir = temp_dir("peer-files-queue-");
+    let path = dir.path().join("large.bin");
+    let size = 2 * OUTGOING_CHUNK_BYTES as u64;
+    std::fs::write(&path, vec![7u8; size as usize]).unwrap();
+    let part = read_outgoing_peer_chunk("large.bin", &path, Some(dir.path()), size, 0).unwrap();
+    assert_eq!(part.len(), OUTGOING_CHUNK_BYTES);
+    let data = base64::engine::general_purpose::STANDARD.encode(part);
+    let request = serde_json::json!({"id":u64::MAX,"type":"peer.file","payload":{
+        "commandId":uuid::Uuid::new_v4().to_string(),"fileId":uuid::Uuid::new_v4().to_string(),
+        "offset":u64::MAX,"data":data}});
+    // `QUEUE` less `HOST_QUEUE_RESERVE` in `cloud/src/mobile_relay.rs`.
+    let sealed = request.to_string().len() + 64;
+    assert!(crate::terminal_host::relay_wire::fragment_count(sealed) <= 10);
+}
