@@ -31,7 +31,7 @@ pub(super) struct SemanticNavigationUi {
     status: String,
     root: Option<PathBuf>,
     results: Arc<Vec<NavigationLocation>>,
-    freshness: Option<NavigationFreshness>,
+    pub(super) freshness: Option<NavigationFreshness>,
     buffer_context: Option<Arc<NavigationBufferContext>>,
     scroll: UniformListScrollHandle,
     setting_input: Entity<QuickOpenInput>,
