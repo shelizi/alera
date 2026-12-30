@@ -457,11 +457,10 @@ impl ServerActor {
             attach_mode = Some(mode);
         }
         let sent = match self.room_worker_input_checked(item, is_resume).await {
-            // The exit question is not the empty composer. Do not type into it.
-            Ok(session)
-                if self.agy_ctrl_c_closes(&session)
-                    && !self.agy_background_input_open(&session) =>
-            {
+            // Only the exit confirmation that is on screen now. An empty
+            // composer, including one whose turn is already done, still
+            // receives the message.
+            Ok(session) if self.agy_exit_confirm_showing(&session) => {
                 self.runtime_store
                     .move_room_message(
                         &message.id,

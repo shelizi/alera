@@ -206,6 +206,19 @@ fn rows_plain(
         .join(" ")
 }
 
+/// Text on the screen `vt100` rebuilds from `raw`.
+/// A later paint drops what it covers, so this is not the output history.
+/// None when the size cannot be read. That must not count as the exit line.
+/// The size limit matches `check_prompt`.
+pub(super) fn visible_screen_text(raw: &str, (cols, rows): (u16, u16)) -> Option<String> {
+    if cols == 0 || rows == 0 || usize::from(cols) * usize::from(rows) > 128 * 1024 {
+        return None;
+    }
+    let mut terminal = vt100::Parser::new(rows, cols, 0);
+    terminal.process(raw.as_bytes());
+    Some(rows_plain(terminal.screen(), cols, 0, rows, None))
+}
+
 fn scan_blockers(agent: &str, plain: &str, allow_agy_auto_approved: bool) -> Result<(), &'static str> {
     let has = |words: &[&str]| words.iter().any(|word| plain.contains(word));
     if has(HOOK_REVIEW_PHRASES) {

@@ -3,6 +3,7 @@ use crate::agent_status::AgentHookEvent;
 use crate::terminal_host::buffer::ScrollbackBuffer;
 use crate::terminal_host::orchestration::agent_presence::AgentPresenceState;
 use alera_core::runtime::{BotAssignmentState, RoomDelivery};
+use chrono::Utc;
 use serde_json::json;
 
 const IDLE: &[u8] = include_bytes!("first_message_samples/agy-idle.ansi");
@@ -26,6 +27,26 @@ fn paint(fixture: &mut Fixture, screen: &[u8]) {
     if !screen.is_empty() {
         session.append_output(screen);
     }
+}
+
+/// Keeps earlier output in the tail. A later paint can cover it on screen.
+fn append(fixture: &mut Fixture, screen: &[u8]) {
+    let session = fixture.actor.sessions.get_mut("recipient").unwrap();
+    let _ = session.append_output(screen);
+}
+
+fn mark_done(fixture: &mut Fixture) {
+    let mut presence = fixture
+        .actor
+        .agent_presence
+        .get("recipient")
+        .unwrap()
+        .clone();
+    presence.state = AgentPresenceState::Done;
+    fixture
+        .actor
+        .agent_presence
+        .update_full("recipient", presence);
 }
 
 /// Working because `fullyIdle` is false, with whatever screen the caller paints.
@@ -242,4 +263,133 @@ async fn the_exit_confirmation_takes_neither_ctrl_c_nor_text() {
         .problem
         .unwrap_or_default()
         .contains("Nothing was sent"));
+}
+
+#[tokio::test]
+async fn a_done_agy_on_an_empty_composer_receives_a_message() {
+    let mut fixture = background(LOADING).await;
+    let session = fixture.actor.sessions.get_mut("recipient").unwrap();
+    let mut typed = session.capture_test_input();
+    let queued = tool(&mut fixture, "alera.message_worker", instruct("ping done"))
+        .await
+        .unwrap();
+    assert_eq!(queued["kind"], "messageQueued", "{queued}");
+    assert!(typed().is_none());
+
+    // Finished, so this is no longer the background-work composer. Ctrl+C
+    // would still close agy here. The exit confirmation is not showing.
+    mark_done(&mut fixture);
+    paint(&mut fixture, IDLE);
+    assert_eq!(
+        fixture.actor.agent_presence.get("recipient").unwrap().state,
+        AgentPresenceState::Done
+    );
+    assert!(fixture.actor.agy_ctrl_c_closes("recipient"));
+    assert!(!fixture.actor.agy_background_input_open("recipient"));
+    assert!(!fixture.actor.agy_exit_confirm_showing("recipient"));
+
+    let id = queued["messageId"].as_str().unwrap();
+    let sent = fixture
+        .actor
+        .send_room_message_now(id, false)
+        .await
+        .unwrap();
+    assert_ne!(sent.delivery, Some(RoomDelivery::Queued));
+    let (bytes, enter) = typed().expect("a done agy on an empty composer is typed into");
+    let text = String::from_utf8(bytes.clone()).unwrap();
+    assert!(text.contains("ping done"), "{text}");
+    assert!(!bytes.contains(&3));
+    assert!(!enter.contains(&3));
+    assert_eq!(enter, b"\r");
+    assert!(typed().is_none());
+    let stored = fixture
+        .actor
+        .runtime_store
+        .room_message(id)
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(!stored
+        .problem
+        .unwrap_or_default()
+        .contains("Nothing was sent"));
+}
+
+#[tokio::test]
+async fn a_cleared_exit_prompt_can_be_interrupted_and_then_accepts_a_message() {
+    let mut fixture = background(b"press ctrl+c again to exit\r\n").await;
+    let session = fixture.actor.sessions.get_mut("recipient").unwrap();
+    let mut typed = session.capture_test_input();
+    assert!(fixture.actor.agy_exit_confirm_showing("recipient"));
+    let refused = fixture
+        .actor
+        .queue_verified_agent_interrupt(1, 1, &control())
+        .unwrap_err();
+    assert!(refused.to_string().contains("Nothing was sent"), "{refused}");
+    assert!(typed().is_none());
+
+    // The exit line stays in the output history. The cells are a running turn.
+    append(&mut fixture, b"\x1b[2J\x1b[Hstill working\r\n");
+    assert!(!fixture.actor.agy_exit_confirm_showing("recipient"));
+    assert!(!fixture.actor.agy_ctrl_c_closes("recipient"));
+    fixture
+        .actor
+        .queue_verified_agent_interrupt(1, 2, &control())
+        .unwrap();
+    let (bytes, deferred) = typed().expect("a running turn is interrupted once");
+    assert_eq!(bytes, b"\x03");
+    assert!(deferred.is_empty());
+    assert!(typed().is_none());
+
+    append(&mut fixture, IDLE);
+    assert!(!fixture.actor.agy_exit_confirm_showing("recipient"));
+    assert!(fixture.actor.agy_background_input_open("recipient"));
+    let sent = tool(
+        &mut fixture,
+        "alera.message_worker",
+        instruct("after the prompt"),
+    )
+    .await
+    .unwrap();
+    assert_eq!(sent["kind"], "messageSent", "{sent}");
+    let (bytes, enter) = typed().expect("the empty composer takes the message");
+    let text = String::from_utf8(bytes.clone()).unwrap();
+    assert!(text.contains("after the prompt"), "{text}");
+    assert!(!bytes.contains(&3));
+    assert_eq!(enter, b"\r");
+    assert!(typed().is_none());
+}
+
+#[tokio::test]
+async fn a_queued_message_goes_out_after_the_exit_prompt_clears() {
+    let mut fixture = background(b"press ctrl+c again to exit\r\n").await;
+    let session = fixture.actor.sessions.get_mut("recipient").unwrap();
+    let mut typed = session.capture_test_input();
+    let queued = tool(&mut fixture, "alera.message_worker", instruct("send later"))
+        .await
+        .unwrap();
+    assert_eq!(queued["kind"], "messageQueued", "{queued}");
+    assert!(typed().is_none());
+
+    // Append the idle screen so the phrase remains in the byte history.
+    append(&mut fixture, IDLE);
+    assert!(!fixture.actor.agy_exit_confirm_showing("recipient"));
+    assert!(fixture.actor.agy_background_input_open("recipient"));
+    fixture.actor.handle_room_tick(Utc::now()).await;
+
+    let (bytes, enter) = typed().expect("the queued message is sent once the prompt is gone");
+    let text = String::from_utf8(bytes.clone()).unwrap();
+    assert!(text.contains("send later"), "{text}");
+    assert!(!bytes.contains(&3));
+    assert_eq!(enter, b"\r");
+    assert!(typed().is_none());
+    let id = queued["messageId"].as_str().unwrap();
+    let stored = fixture
+        .actor
+        .runtime_store
+        .room_message(id)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_ne!(stored.delivery, Some(RoomDelivery::Queued));
 }
