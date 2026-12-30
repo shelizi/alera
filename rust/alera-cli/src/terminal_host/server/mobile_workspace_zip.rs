@@ -257,8 +257,8 @@ async fn handle_create(
 
 #[cfg(all(test, any(windows, target_os = "linux")))]
 mod tests {
+    use super::super::mobile_workspace_test_fixture::register_main_workspace;
     use super::*;
-    use alera_core::runtime::{LOCAL_HOST_ID, Project, ProjectKind, Workspace, WorkspaceKind};
 
     static TEST_GATE: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
@@ -276,43 +276,7 @@ mod tests {
         let store = RuntimeStore::open_for_test(&dir.path().join("runtime"))
             .await
             .unwrap();
-        let now = chrono::Utc::now();
-        store
-            .upsert_project(Project {
-                id: "p".into(),
-                name: "Project".into(),
-                repo_path: root.to_string_lossy().into_owned(),
-                created_at: now,
-                updated_at: now,
-                kind: ProjectKind::GitRepository,
-            })
-            .await
-            .unwrap();
-        store
-            .upsert_workspace(Workspace {
-                id: "ws".into(),
-                instance_id: "instance".into(),
-                host_id: LOCAL_HOST_ID.into(),
-                project_id: "p".into(),
-                name: "Workspace".into(),
-                branch: None,
-                path: root.to_string_lossy().into_owned(),
-                created_at: now,
-                updated_at: now,
-                kind: WorkspaceKind::Main,
-                status: WorkspaceStatus::Active,
-                source_branch: None,
-                reuses_existing_branch: false,
-                is_pinned: false,
-                tag_ids: vec![],
-                tag_names: vec![],
-                section_id: None,
-                parent_workspace_id: None,
-                child_count: 0,
-                archived_at: None,
-            })
-            .await
-            .unwrap();
+        register_main_workspace(&store, &root).await;
         let owner = 90123;
         let request = json!({"workspaceId":"ws","relativePath":"empty.zip","sizeBytes":22});
         let inspection = handle(owner, &store, WorkspaceZipInspect, &request)
@@ -367,43 +331,7 @@ mod tests {
         let store = RuntimeStore::open_for_test(&dir.path().join("runtime"))
             .await
             .unwrap();
-        let now = chrono::Utc::now();
-        store
-            .upsert_project(Project {
-                id: "p".into(),
-                name: "Project".into(),
-                repo_path: root.to_string_lossy().into_owned(),
-                created_at: now,
-                updated_at: now,
-                kind: ProjectKind::GitRepository,
-            })
-            .await
-            .unwrap();
-        store
-            .upsert_workspace(Workspace {
-                id: "ws".into(),
-                instance_id: "instance".into(),
-                host_id: LOCAL_HOST_ID.into(),
-                project_id: "p".into(),
-                name: "Workspace".into(),
-                branch: None,
-                path: root.to_string_lossy().into_owned(),
-                created_at: now,
-                updated_at: now,
-                kind: WorkspaceKind::Main,
-                status: WorkspaceStatus::Active,
-                source_branch: None,
-                reuses_existing_branch: false,
-                is_pinned: false,
-                tag_ids: vec![],
-                tag_names: vec![],
-                section_id: None,
-                parent_workspace_id: None,
-                child_count: 0,
-                archived_at: None,
-            })
-            .await
-            .unwrap();
+        register_main_workspace(&store, &root).await;
 
         let owner = 90124;
         let mut payload = json!({"workspaceId":"ws","sourceDirectory":"","showHidden":false,

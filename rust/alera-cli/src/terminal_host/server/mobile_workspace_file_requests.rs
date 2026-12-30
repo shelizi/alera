@@ -3088,6 +3088,10 @@ fn workspace_file_error(error: alera_core::workspace_files::WorkspaceFileError) 
     HostError::state(error.to_string())
 }
 
+#[cfg(test)]
+#[path = "mobile_workspace_test_fixture.rs"]
+mod mobile_workspace_test_fixture;
+
 #[cfg(all(test, unix))]
 #[path = "mobile_workspace_file_requests_platform_tests.rs"]
 mod platform_tests;
@@ -4375,8 +4379,9 @@ mod tests {
 
     #[tokio::test]
     async fn image_preview_rpc_returns_scoped_reduced_png_and_rejects_unsafe_paths() {
+        use super::mobile_workspace_test_fixture::register_main_workspace;
         use super::read_mobile_workspace_image_preview;
-        use alera_core::runtime::{Project, ProjectKind, RuntimeStore, Workspace, WorkspaceKind, WorkspaceStatus, LOCAL_HOST_ID};
+        use alera_core::runtime::RuntimeStore;
         use base64::Engine as _;
         use base64::engine::general_purpose::STANDARD;
         let directory = tempfile::tempdir().unwrap();
@@ -4393,21 +4398,7 @@ mod tests {
         }
         let size = std::fs::metadata(&path).unwrap().len();
         let store = RuntimeStore::open_for_test(&directory.path().join("runtime")).await.unwrap();
-        let now = chrono::Utc::now();
-        store.upsert_project(Project {
-            id: "p".into(), name: "Project".into(),
-            repo_path: root.to_string_lossy().into_owned(),
-            created_at: now, updated_at: now, kind: ProjectKind::GitRepository,
-        }).await.unwrap();
-        store.upsert_workspace(Workspace {
-            id: "ws".into(), instance_id: "instance".into(), host_id: LOCAL_HOST_ID.into(),
-            project_id: "p".into(), name: "Workspace".into(), branch: None,
-            path: root.to_string_lossy().into_owned(), created_at: now, updated_at: now,
-            kind: WorkspaceKind::Main, status: WorkspaceStatus::Active,
-            source_branch: None, reuses_existing_branch: false, is_pinned: false,
-            tag_ids: vec![], tag_names: vec![], section_id: None, parent_workspace_id: None,
-            child_count: 0, archived_at: None,
-        }).await.unwrap();
+        register_main_workspace(&store, &root).await;
         let request = json!({"workspaceId": "ws", "relativePath": "photo.png",
             "sizeBytes": size, "maxEdge": 192});
         let result = read_mobile_workspace_image_preview(&store, &request).await.unwrap();

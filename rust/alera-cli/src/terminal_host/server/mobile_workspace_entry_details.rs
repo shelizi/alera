@@ -71,8 +71,10 @@ pub(super) async fn handle(store: &RuntimeStore, payload: &Value) -> HostResult<
 
 #[cfg(test)]
 mod tests {
+    use super::super::mobile_workspace_test_fixture::register_main_workspace;
     use super::*;
-    use alera_core::runtime::{LOCAL_HOST_ID, Project, ProjectKind, Workspace, WorkspaceKind};
+    use alera_core::runtime::Workspace;
+
     #[tokio::test]
     async fn registered_entry_details_are_scoped_read_only_and_calculated_on_demand() {
         let dir = tempfile::tempdir().unwrap();
@@ -83,43 +85,7 @@ mod tests {
         let store = RuntimeStore::open_for_test(&dir.path().join("runtime"))
             .await
             .unwrap();
-        let now = chrono::Utc::now();
-        store
-            .upsert_project(Project {
-                id: "p".into(),
-                name: "Project".into(),
-                repo_path: root.to_string_lossy().into_owned(),
-                created_at: now,
-                updated_at: now,
-                kind: ProjectKind::GitRepository,
-            })
-            .await
-            .unwrap();
-        store
-            .upsert_workspace(Workspace {
-                id: "ws".into(),
-                instance_id: "instance".into(),
-                host_id: LOCAL_HOST_ID.into(),
-                project_id: "p".into(),
-                name: "Workspace".into(),
-                branch: None,
-                path: root.to_string_lossy().into_owned(),
-                created_at: now,
-                updated_at: now,
-                kind: WorkspaceKind::Main,
-                status: WorkspaceStatus::Active,
-                source_branch: None,
-                reuses_existing_branch: false,
-                is_pinned: false,
-                tag_ids: vec![],
-                tag_names: vec![],
-                section_id: None,
-                parent_workspace_id: None,
-                child_count: 0,
-                archived_at: None,
-            })
-            .await
-            .unwrap();
+        register_main_workspace(&store, &root).await;
 
         let mut payload = json!({"workspaceId":"ws","relativePath":"data","isDirectory":true,
             "includeHidden":false,"calculateContents":false});
