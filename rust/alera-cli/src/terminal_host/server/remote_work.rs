@@ -452,6 +452,26 @@ mod tests {
         assert!(!accepted(&page(running, i64::MAX), i64::MAX));
     }
 
+    #[test]
+    fn checked_page_accepts_exact_limits_and_rejects_one_byte_over() {
+        let base = json!({"seq":1,"state":"reported","report":""});
+        let pad = MAX_EVENT_BYTES - base.to_string().len();
+        let exact_event = json!({"seq":1,"state":"reported","report":"x".repeat(pad)});
+        assert_eq!(exact_event.to_string().len(), MAX_EVENT_BYTES);
+        let over_event = json!({"seq":1,"state":"reported","report":"x".repeat(pad + 1)});
+        assert_eq!(over_event.to_string().len(), MAX_EVENT_BYTES + 1);
+        assert!(checked_page(&json!({"events":[exact_event],"version":1}), 0).is_some());
+        assert!(checked_page(&json!({"events":[over_event],"version":1}), 0).is_none());
+
+        let exact_state = json!({"seq":1,"state":"s".repeat(MAX_STATE_BYTES),"report":""});
+        assert!(checked_page(&json!({"events":[exact_state],"version":1}), 0).is_some());
+
+        let eight: Vec<Value> = (1..=8)
+            .map(|seq| json!({"seq":seq,"state":"running","report":""}))
+            .collect();
+        assert!(checked_page(&json!({"events":eight,"version":8}), 0).is_some());
+    }
+
     #[tokio::test]
     async fn a_list_of_files_without_the_files_is_not_sent() {
         let dir = tempfile::tempdir().unwrap();
