@@ -28,7 +28,6 @@ import 'package:alera_web/src/features/workbench/presentation/agent_history_dial
 import 'package:alera_web/src/features/workbench/presentation/agents_page.dart';
 import 'package:alera_web/src/features/workbench/presentation/collapsed_projects.dart';
 import 'package:alera_web/src/features/workbench/presentation/command_palette.dart';
-import 'package:alera_web/src/features/workbench/presentation/host_menu.dart';
 import 'package:alera_web/src/features/workbench/presentation/host_settings_dialog.dart';
 import 'package:alera_web/src/features/workbench/presentation/icon_action.dart';
 import 'package:alera_web/src/features/workbench/presentation/phone_workbench.dart';
@@ -346,11 +345,6 @@ class _WorkbenchPageState extends ConsumerState<WorkbenchPage> {
       runtimeId: _host.id,
       selectedId: workspace?.id,
       selectedTabId: place?.showDocument ?? false ? null : place?.tabId,
-      header: HostMenu(
-        host: _host,
-        onSelected: _openHost,
-        onManage: _showHosts,
-      ),
       onChatOpened: () => _scaffold.currentState?.closeDrawer(),
       onOpenLink: openLink,
       onSelected: (selected, {tabId}) {
@@ -460,8 +454,9 @@ class _WorkbenchPageState extends ConsumerState<WorkbenchPage> {
                       ),
                     ),
                     WorkbenchStatusBar(
-                      runtimeId: _host.id,
-                      hostName: _host.name,
+                      host: _host,
+                      onHostSelected: _openHost,
+                      onManageHosts: _showHosts,
                       workspace: workspace,
                       onOpenWorkspace: _openWorkspace,
                     ),
@@ -476,7 +471,15 @@ class _WorkbenchPageState extends ConsumerState<WorkbenchPage> {
     children: [
       Expanded(child: sidebar),
       PhoneStatus(
-        runtimeId: _host.id,
+        host: _host,
+        onHostSelected: (host) {
+          _scaffold.currentState?.closeDrawer();
+          _openHost(host);
+        },
+        onManageHosts: () {
+          _scaffold.currentState?.closeDrawer();
+          _showHosts();
+        },
         workspace: workspace,
         onOpenWorkspace: (id) {
           _openWorkspace(id);

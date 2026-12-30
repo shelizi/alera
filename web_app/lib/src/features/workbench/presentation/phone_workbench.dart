@@ -10,6 +10,7 @@ import 'package:alera_web/src/features/workbench/application/agent_activity.dart
 import 'package:alera_web/src/features/workbench/application/workbench_layout_controller.dart';
 import 'package:alera_web/src/features/workbench/domain/workbench_layout.dart';
 import 'package:alera_web/src/features/workbench/presentation/branch_control.dart';
+import 'package:alera_web/src/features/workbench/presentation/host_menu.dart';
 import 'package:alera_web/src/features/workbench/presentation/icon_action.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -237,32 +238,51 @@ class const _Destination({
   }
 }
 
-/// What the status bar of a wide window tells, below the projects. The Host is
-/// already named above them.
+/// What the status bar of a wide window tells, below the projects.
 class const PhoneStatus({
   super.key,
-  required final String runtimeId,
+  required final CloudRuntimeProfile host,
+  required final ValueChanged<CloudRuntimeProfile> onHostSelected,
+  required final VoidCallback onManageHosts,
   required final WorkspaceSummary? workspace,
   required final ValueChanged<String> onOpenWorkspace,
 }) extends StatelessWidget {
   @override
-  Widget build(BuildContext context) => Container(
-    height: AleraWebTokens.phoneButtonSize,
-    decoration: const BoxDecoration(
-      color: AleraTokens.surface,
-      border: Border(top: BorderSide(color: AleraTokens.borderSubtle)),
-    ),
-    child: Row(
-      children: [
-        Expanded(child: QuotaBar(runtimeId: runtimeId)),
-        if (workspace case final workspace?)
-          BranchControl(
-            key: ValueKey((runtimeId, workspace.id)),
-            runtimeId: runtimeId,
-            workspace: workspace,
-            onOpenWorkspace: onOpenWorkspace,
-          ),
-      ],
-    ),
-  );
+  Widget build(BuildContext context) {
+    final runtimeId = host.id;
+    return Container(
+      height: AleraWebTokens.phoneButtonSize,
+      decoration: const BoxDecoration(
+        color: AleraTokens.surface,
+        border: Border(top: BorderSide(color: AleraTokens.borderSubtle)),
+      ),
+      child: LayoutBuilder(
+        builder: (context, box) {
+          final slot = (box.maxWidth * 0.4).clamp(96.0, 140.0);
+          return Row(
+            children: [
+              HostMenu(
+                host: host,
+                onSelected: onHostSelected,
+                onManage: onManageHosts,
+                maxWidth: slot,
+              ),
+              const VerticalDivider(width: 1, color: AleraTokens.borderSubtle),
+              Expanded(child: QuotaBar(runtimeId: runtimeId)),
+              if (workspace case final workspace?)
+                ConstrainedBox(
+                  constraints: BoxConstraints(maxWidth: slot),
+                  child: BranchControl(
+                    key: ValueKey((runtimeId, workspace.id)),
+                    runtimeId: runtimeId,
+                    workspace: workspace,
+                    onOpenWorkspace: onOpenWorkspace,
+                  ),
+                ),
+            ],
+          );
+        },
+      ),
+    );
+  }
 }

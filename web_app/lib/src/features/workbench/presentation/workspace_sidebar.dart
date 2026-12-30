@@ -29,8 +29,8 @@ class const WorkspaceSidebar({
   required final String? selectedId,
   required final String? selectedTabId,
 
-  /// The Host menu, at the top.
-  required final Widget header,
+  /// Optional widget shown above the Bots section.
+  final Widget? header,
   required final ValueChanged<Uri> onOpenLink,
 
   /// Runs after a Bot was opened, which does not select a workspace.
@@ -119,8 +119,10 @@ class _WorkspaceSidebarState extends ConsumerState<WorkspaceSidebar> {
         builder: (context, box) => Column(
           crossAxisAlignment: .stretch,
           children: [
-            SizedBox(height: AleraWebTokens.headerHeight, child: widget.header),
-            const Divider(height: 1, color: AleraTokens.borderSubtle),
+            if (widget.header case final header?) ...[
+              SizedBox(height: AleraWebTokens.headerHeight, child: header),
+              const Divider(height: 1, color: AleraTokens.borderSubtle),
+            ],
             BotsSection(
               runtimeId: runtimeId,
               // The desktop's share, which leaves room for the projects.
