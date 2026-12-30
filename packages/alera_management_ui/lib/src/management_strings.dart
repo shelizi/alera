@@ -3260,4 +3260,29 @@ const managementStrings = <String, List<String>>{
   'This Computer': ['這台電腦', '这台电脑', 'このコンピューター'],
   'Choose an Agent': ['選擇 Agent', '选择 Agent', 'Agent を選択'],
   'Which Agent starts': ['要啟動的 Agent', '要启动的 Agent', '起動する Agent'],
+  'The other computer is being asked by another one.': [
+    '另一台電腦正在回應其他電腦的連線要求。',
+    '另一台电脑正在回应其他电脑的连接请求。',
+    '相手のコンピューターは別のコンピューターからの接続要求に応答しています。',
+  ],
+  'Too many requests. Try again in ten minutes.': [
+    '要求次數過多，請十分鐘後再試。',
+    '请求次数过多，请十分钟后再试。',
+    '要求が多すぎます。10分後にもう一度お試しください。',
+  ],
+  'Computer not paired.': [
+    '尚未與另一台電腦配對。',
+    '尚未与另一台电脑配对。',
+    '相手のコンピューターとペアリングされていません。',
+  ],
+  'Computer no longer paired.': [
+    '已經沒有和另一台電腦配對。',
+    '已经没有和另一台电脑配对。',
+    '相手のコンピューターとのペアリングは解除されています。',
+  ],
+  'Computer not approved.': [
+    '另一台電腦還沒有核准連線。',
+    '另一台电脑还没有批准连接。',
+    '相手のコンピューターは接続を承認していません。',
+  ],
 };
