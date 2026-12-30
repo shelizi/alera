@@ -38,14 +38,15 @@ impl RuntimeStore {
             "CREATE TABLE IF NOT EXISTS peerCommands(
                 source TEXT NOT NULL, command TEXT NOT NULL, body TEXT NOT NULL,
                 assignment TEXT NOT NULL UNIQUE, day TEXT NOT NULL, PRIMARY KEY(source,command))",
-            // Every start another computer asked for today, also one that failed.
-            "CREATE TABLE IF NOT EXISTS peerAttempts(
-                account TEXT NOT NULL, runtime TEXT NOT NULL, command TEXT NOT NULL,
-                day TEXT NOT NULL, PRIMARY KEY(account,runtime,command))",
-            "INSERT OR IGNORE INTO peerAttempts
-             SELECT json_extract(source,'$[0]'),json_extract(source,'$[1]'),command,day
+            // How often each computer had something started, also when it failed.
+            "CREATE TABLE IF NOT EXISTS peerDailyStarts(
+                account TEXT NOT NULL, runtime TEXT NOT NULL, day TEXT NOT NULL,
+                starts INTEGER NOT NULL, PRIMARY KEY(account,runtime,day))",
+            // Only for a day that began before this table was there.
+            "INSERT OR IGNORE INTO peerDailyStarts
+             SELECT json_extract(source,'$[0]'),json_extract(source,'$[1]'),day,count(*)
              FROM peerCommands WHERE day=date('now') AND json_valid(source)
-             AND json_extract(source,'$[1]') IS NOT NULL",
+             AND json_extract(source,'$[1]') IS NOT NULL GROUP BY 1,2,3",
             "CREATE TABLE IF NOT EXISTS peerEvents(
                 assignment TEXT NOT NULL, seq INTEGER NOT NULL, state TEXT NOT NULL,
                 report TEXT, truncated INTEGER NOT NULL, at TEXT NOT NULL, PRIMARY KEY(assignment,seq))",
@@ -146,37 +147,25 @@ impl RuntimeStore {
         )
     }
 
-    /// The open work of a computer and the other starts it asked for today. Its
-    /// key does not matter, so a new approval begins no new count.
-    pub async fn peer_counts(
-        &self,
-        account: &str,
-        runtime: &str,
-        command: &str,
-    ) -> Result<(i64, i64)> {
-        Ok(sqlx::query_as("SELECT (SELECT count(*) FROM peerCommands c JOIN botAssignments a ON a.id=c.assignment WHERE json_extract(c.source,'$[0]')=?1 AND json_extract(c.source,'$[1]')=?2 AND a.state IN ('preparing','running','needsInput','uncertain')),(SELECT count(*) FROM peerAttempts WHERE account=?1 AND runtime=?2 AND command<>?3 AND day=date('now'))")
+    /// The open work of a computer and its starts of today. Its key does not
+    /// matter, so a new approval begins no new count.
+    pub async fn peer_counts(&self, account: &str, runtime: &str) -> Result<(i64, i64)> {
+        Ok(sqlx::query_as("SELECT (SELECT count(*) FROM peerCommands c JOIN botAssignments a ON a.id=c.assignment WHERE json_extract(c.source,'$[0]')=?1 AND json_extract(c.source,'$[1]')=?2 AND a.state IN ('preparing','running','needsInput','uncertain')),coalesce((SELECT starts FROM peerDailyStarts WHERE account=?1 AND runtime=?2 AND day=date('now')),0)")
             .bind(account)
             .bind(runtime)
-            .bind(command)
             .fetch_one(self.pool()).await?)
     }
 
-    /// Must be saved before the start. The same command counts once a day,
-    /// however often it is sent.
-    pub async fn note_peer_attempt(
-        &self,
-        account: &str,
-        runtime: &str,
-        command: &str,
-    ) -> Result<()> {
+    /// Must be saved before each start. A failed one leaves no command behind,
+    /// so the same command can come here again and counts again.
+    pub async fn note_peer_start(&self, account: &str, runtime: &str) -> Result<()> {
         let mut tx = self.pool().begin_with("BEGIN IMMEDIATE").await?;
-        sqlx::query("DELETE FROM peerAttempts WHERE day<date('now')")
+        sqlx::query("DELETE FROM peerDailyStarts WHERE day<date('now')")
             .execute(&mut *tx)
             .await?;
-        sqlx::query("INSERT INTO peerAttempts VALUES(?,?,?,date('now')) ON CONFLICT(account,runtime,command) DO UPDATE SET day=excluded.day")
+        sqlx::query("INSERT INTO peerDailyStarts VALUES(?,?,date('now'),1) ON CONFLICT(account,runtime,day) DO UPDATE SET starts=starts+1")
             .bind(account)
             .bind(runtime)
-            .bind(command)
             .execute(&mut *tx)
             .await?;
         tx.commit().await?;

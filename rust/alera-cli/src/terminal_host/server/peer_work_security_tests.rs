@@ -528,17 +528,22 @@ async fn failed_starts_and_a_new_key_do_not_reset_the_daily_limit() {
     let mut settings = store.peer_access_settings().await.unwrap();
     settings.daily_limit = 2;
     store.set_peer_access_settings(&settings).await.unwrap();
-    let ids: Vec<String> = (0..3).map(|_| uuid::Uuid::new_v4().to_string()).collect();
-    // The second is sent again at the limit and still counts once.
-    for id in [&ids[0], &ids[0], &ids[1], &ids[1]] {
+    let ids: Vec<String> = (0..2).map(|_| uuid::Uuid::new_v4().to_string()).collect();
+    // Trying the same command again is another start.
+    for refusal in [
+        "prompt_not_deliverable",
+        "prompt_not_deliverable",
+        "daily_limit",
+        "daily_limit",
+    ] {
         assert_eq!(
             actor
-                .authorized_peer_work(peer("key-a"), "peer.dispatch", body(id, "hello"))
+                .authorized_peer_work(peer("key-a"), "peer.dispatch", body(&ids[0], "hello"))
                 .await,
-            Err("prompt_not_deliverable")
+            Err(refusal)
         );
     }
-    let counts = store.peer_counts("account", "source", "").await.unwrap();
+    let counts = store.peer_counts("account", "source").await.unwrap();
     assert_eq!(counts, (0, 2));
     allow(actor, "key-b").await;
     let mut settings = store.peer_access_settings().await.unwrap();
@@ -546,14 +551,46 @@ async fn failed_starts_and_a_new_key_do_not_reset_the_daily_limit() {
     store.set_peer_access_settings(&settings).await.unwrap();
     assert_eq!(
         actor
-            .authorized_peer_work(peer("key-b"), "peer.dispatch", body(&ids[2], "hello"))
+            .authorized_peer_work(peer("key-b"), "peer.dispatch", body(&ids[1], "hello"))
             .await,
         Err("daily_limit")
     );
     for (account, runtime) in [("account", "other"), ("other", "source")] {
-        let counts = store.peer_counts(account, runtime, "").await.unwrap();
+        let counts = store.peer_counts(account, runtime).await.unwrap();
         assert_eq!(counts, (0, 0));
     }
+}
+
+#[cfg(feature = "isolated-host-conformance")]
+#[tokio::test]
+async fn work_that_started_is_counted_once_and_answers_at_the_limit() {
+    let _isolated = EnvGuard::set("ALERA_TEST_ISOLATED_HOST", "1");
+    let mut fixture = Fixture::new(true).await;
+    let actor = &mut fixture.actor;
+    allow(actor, "key").await;
+    let store = actor.runtime_store.clone();
+    let mut settings = store.peer_access_settings().await.unwrap();
+    settings.daily_limit = 1;
+    store.set_peer_access_settings(&settings).await.unwrap();
+    let id = uuid::Uuid::new_v4().to_string();
+    for _ in 0..3 {
+        let told = actor
+            .authorized_peer_work(peer("key"), "peer.dispatch", body(&id, "hello"))
+            .await
+            .unwrap();
+        assert_eq!(told["events"][0]["state"], "preparing");
+        let counts = store.peer_counts("account", "source").await.unwrap();
+        assert_eq!(counts, (1, 1));
+    }
+    assert_eq!(actor.sessions.len(), 1);
+    let other = uuid::Uuid::new_v4().to_string();
+    assert_eq!(
+        actor
+            .authorized_peer_work(peer("key"), "peer.dispatch", body(&other, "hello"))
+            .await,
+        Err("daily_limit")
+    );
+    drain(actor).await;
 }
 
 #[cfg(feature = "isolated-host-conformance")]

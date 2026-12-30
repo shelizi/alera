@@ -207,12 +207,13 @@ impl ServerActor {
             }
             let catalog = catalog.as_ref().ok_or("unavailable")?;
             let (account, runtime) = (&peer.account_id, &peer.runtime_id);
-            let counts = store.peer_counts(account, runtime, &id).await;
+            let counts = store.peer_counts(account, runtime).await;
             capacity(catalog, counts.map_err(|_| "unavailable")?)?;
             let t = task(payload.clone())?;
-            // A start that fails counts too, or it could be tried without end.
+            // Work that is stored never comes here, so this is always a start.
+            // One that fails counts too, or it could be tried without end.
             store
-                .note_peer_attempt(account, runtime, &id)
+                .note_peer_start(account, runtime)
                 .await
                 .map_err(|_| "unavailable")?;
             let request = serde_json::from_value(json!({

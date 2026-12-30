@@ -600,7 +600,7 @@ async fn peer_work_survives_restart_and_replays_once() {
         .await
         .unwrap()
         .unwrap();
-    assert_eq!(store.peer_counts("me", "origin", "").await.unwrap(), (1, 0));
+    assert_eq!(store.peer_counts("me", "origin").await.unwrap(), (1, 0));
     assert!(store
         .peer_command("other", "command")
         .await
@@ -668,5 +668,5 @@ async fn peer_work_survives_restart_and_replays_once() {
         .await
         .unwrap()
         .is_empty());
-    assert_eq!(store.peer_counts("me", "origin", "").await.unwrap(), (0, 1));
+    assert_eq!(store.peer_counts("me", "origin").await.unwrap(), (0, 1));
 }
