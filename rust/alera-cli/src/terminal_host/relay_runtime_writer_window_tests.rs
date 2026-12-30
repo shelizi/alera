@@ -56,6 +56,7 @@ async fn replies_never_overfill_the_relay_and_keep_their_order() {
                 close_code: AtomicU16::new(1013),
                 connection_id: std::sync::Mutex::new(None),
                 announce_connection: AtomicBool::new(false),
+                stopped: tokio::sync::Notify::new(),
             }),
             window: window.clone(),
         }

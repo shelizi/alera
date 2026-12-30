@@ -288,13 +288,18 @@ impl AccessDesk {
     }
 
     #[cfg(test)]
-    pub(super) fn test_found(&self, revision: u64, agents: Vec<ManagementProvider>) {
+    pub(crate) fn test_found(&self, revision: u64, agents: Vec<ManagementProvider>) {
         self.state().installed = Some(Installed {
             at: Instant::now(),
             revision,
             paths: BTreeMap::new(),
             agents,
         });
+    }
+
+    #[cfg(test)]
+    pub(crate) fn test_admit(&self, client_id: u64, handle: ClientHandle, store: RuntimeStore) {
+        self.admit(client_id, handle, store, "relay".into(), true);
     }
 
     fn known_agents(&self) -> Option<Installed> {

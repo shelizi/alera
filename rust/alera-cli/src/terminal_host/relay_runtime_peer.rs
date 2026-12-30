@@ -1,4 +1,8 @@
 use super::client_budget::{ClientBudget, FrameReservation};
+use super::peer_dispatch::{
+    authorization_deadline, forward_host_requests, handle_immediate_request,
+    queue_host_request_or_stop, HOST_REQUEST_QUEUE_CAPACITY, HOST_REQUEST_QUEUE_PERMITS_BYTES,
+};
 use super::relay_runtime_auth::{decode_fixed, decode_nonce, GrantClaims, GrantVerifier};
 use super::*;
 use crate::terminal_host::peer_access::PeerIdentity;
@@ -20,7 +24,7 @@ pub(super) struct Peer {
 
 impl Drop for Peer {
     fn drop(&mut self) {
-        self.lifetime.alive.store(false, Ordering::Release);
+        self.lifetime.stop();
         self.task.abort();
     }
 }
@@ -45,12 +49,14 @@ struct ConnectedGuard {
     id: u64,
     inbox: UnboundedSender<ServerCommand>,
     writer: JoinHandle<()>,
+    request_worker: JoinHandle<()>,
     reason: DisconnectReason,
 }
 
 impl Drop for ConnectedGuard {
     fn drop(&mut self) {
         self.writer.abort();
+        self.request_worker.abort();
         let _ = self.inbox.send(ServerCommand::ClientDisconnected {
             id: self.id,
             reason: self.reason,
@@ -67,12 +73,13 @@ impl PeerContext {
             connection_id: std::sync::Mutex::new(None),
             announce_connection: AtomicBool::new(self.control_protocol),
             close_code: std::sync::atomic::AtomicU16::new(1013),
+            stopped: tokio::sync::Notify::new(),
         });
         let budget = self.budget.clone();
         let task_lifetime = lifetime.clone();
         let task = tokio::spawn(async move {
             let result = self.serve(incoming, &task_lifetime).await;
-            task_lifetime.alive.store(false, Ordering::Release);
+            task_lifetime.stop();
             if result.is_err() {
                 tracing::debug!("relay peer ended or rejected a frame");
             }
@@ -212,10 +219,17 @@ impl PeerContext {
             lifetime: lifetime.clone(),
             window: self.budget.window().clone(),
         };
+        let (request_tx, request_rx) = mpsc::channel(HOST_REQUEST_QUEUE_CAPACITY);
         let mut connected = ConnectedGuard {
             id: self.numeric_id,
             inbox: self.inbox.clone(),
             writer: tokio::spawn(writer.run(control_rx, terminal_rx)),
+            request_worker: tokio::spawn(forward_host_requests(
+                request_rx,
+                self.inbox.clone(),
+                self.generation,
+                self.numeric_id,
+            )),
             reason: DisconnectReason::PeerClosed,
         };
         self.inbox.send(ServerCommand::RelayClientConnected {
@@ -227,11 +241,21 @@ impl PeerContext {
         let mut fragments = relay_wire::FragmentReassembler::default();
         let mut partial_since: Option<tokio::time::Instant> = None;
         let mut assembly_reservation = None;
+        let request_bytes = Arc::new(Semaphore::new(HOST_REQUEST_QUEUE_PERMITS_BYTES));
         loop {
             let packet = tokio::select! {
                 _ = &mut connected.writer => {
                     connected.reason = DisconnectReason::TransportWriteFailed;
                     anyhow::bail!("relay peer writer stopped");
+                }
+                _ = &mut connected.request_worker => {
+                    anyhow::bail!("relay peer request worker stopped");
+                }
+                _ = lifetime.wait_stopped() => {
+                    anyhow::bail!("relay peer stopped");
+                }
+                _ = tokio::time::sleep_until(authorization_deadline(lifetime)) => {
+                    anyhow::bail!("relay authorization expired");
                 }
                 packet = incoming.recv() => match packet {
                     Some(packet) => packet,
@@ -288,21 +312,33 @@ impl PeerContext {
                 lifetime.expires_at.store(renewed.exp, Ordering::Release);
                 claims = renewed;
                 handle.send_control(ClientFrame::Json(serde_json::json!({ "id": request["id"], "ok": true, "payload": { "expiresAt": claims.exp } })))?;
-            } else if self.budget.window().take_answer(&request) {
-                // The client logs a warning when its request stays unanswered.
-                handle.send_control(ClientFrame::Json(serde_json::json!({ "id": request["id"], "ok": true, "payload": { "delta": true, "resumed": true } })))?;
-            } else if !self.audience.desk.ask(self.numeric_id, &line) {
-                let (accepted, processed) = oneshot::channel();
-                self.inbox.send(ServerCommand::RelayClientLine {
-                    generation: self.generation,
-                    id: self.numeric_id,
-                    line,
-                    accepted,
-                    expires_at: claims.exp,
-                })?;
-                processed.await?;
+            } else if !handle_immediate_request(
+                &request,
+                &line,
+                &self.audience.desk,
+                self.numeric_id,
+                &handle,
+                self.budget.window(),
+            )? {
+                let reservation = assembly.unwrap_or(packet._reservation);
+                tokio::select! {
+                    _ = &mut connected.writer => {
+                        connected.reason = DisconnectReason::TransportWriteFailed;
+                        anyhow::bail!("relay peer writer stopped");
+                    }
+                    _ = &mut connected.request_worker => {
+                        anyhow::bail!("relay peer request worker stopped");
+                    }
+                    result = queue_host_request_or_stop(
+                        request_tx.clone(),
+                        request_bytes.clone(),
+                        line,
+                        claims.exp,
+                        reservation,
+                        lifetime,
+                    ) => result?,
+                }
             }
-            drop(assembly);
         }
     }
 
@@ -354,11 +390,14 @@ mod tests {
     async fn cancellation_releases_the_actor_client_and_aborts_its_writer() {
         let (inbox, mut receiver) = mpsc::unbounded_channel();
         let writer = tokio::spawn(std::future::pending::<()>());
+        let request_worker = tokio::spawn(std::future::pending::<()>());
         let abort = writer.abort_handle();
+        let request_abort = request_worker.abort_handle();
         let guard = ConnectedGuard {
             id: 42,
             inbox,
             writer,
+            request_worker,
             reason: DisconnectReason::PeerClosed,
         };
         drop(guard);
@@ -371,6 +410,7 @@ mod tests {
         ));
         tokio::task::yield_now().await;
         assert!(abort.is_finished());
+        assert!(request_abort.is_finished());
     }
 
     fn claims(role: &str, client: &str, key: &str, runtime_key: &str) -> GrantClaims {
