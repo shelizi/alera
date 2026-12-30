@@ -533,6 +533,7 @@ impl EditorTabs {
         root: &Path,
         documents: Vec<EditorDocument>,
         confirmed_local_writes: &HashMap<String, String>,
+        conflicts: &[String],
     ) -> io::Result<usize> {
         let Some(store) = self.drafts.clone() else {
             return Ok(0);
@@ -587,6 +588,13 @@ impl EditorTabs {
                     open.root() == remote.root() && open.scratch_id() == remote.scratch_id()
                 },
             ) {
+                if remote
+                    .scratch_id()
+                    .is_some_and(|id| conflicts.iter().any(|conflict| conflict == id))
+                {
+                    store.persist_local_scratch(open)?;
+                    continue;
+                }
                 let confirmed_content = remote
                     .scratch_id()
                     .and_then(|id| confirmed_local_writes.get(id))

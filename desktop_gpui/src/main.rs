@@ -7034,6 +7034,7 @@ impl Workbench {
                 root,
                 documents,
                 &confirmed_local_writes,
+                &conflicts,
             ) {
                 Ok(_) => self.install_editor(tabs, cx),
                 Err(error) => self.model.set_error_status(
@@ -7081,6 +7082,7 @@ impl Workbench {
                     root,
                     primary_documents,
                     &confirmed_local_writes,
+                    &conflicts,
                     store.clone(),
                     window,
                     cx,
@@ -7098,6 +7100,7 @@ impl Workbench {
                     root,
                     secondary_documents,
                     &confirmed_local_writes,
+                    &conflicts,
                     store,
                     window,
                     cx,
