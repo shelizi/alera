@@ -223,6 +223,7 @@ fn parse_remote_progress(reply: &Value) -> HashMap<String, (u64, String)> {
 
 /// Sends `peer.dispatch` (idempotent) and streams every unfinished file in
 /// 512 KiB chunks until B verifies all hashes and starts the Agent.
+#[allow(clippy::too_many_arguments)]
 pub(super) async fn stream_remote_files(
     service: &AleraAccountService,
     store: &RuntimeStore,
@@ -444,7 +445,9 @@ async fn upload_one_file(
         });
         let reply = match peer.request("peer.file", payload).await {
             Ok(reply) => reply,
-            Err(PeerError::Told("hash_mismatch")) if retried_hashes.insert(file.file_id.clone()) => {
+            Err(PeerError::Told(code))
+                if code == "hash_mismatch" && retried_hashes.insert(file.file_id.clone()) =>
+            {
                 // Retry once from offset 0 when B reports a hash mismatch.
                 *offset = 0;
                 let _ = store
