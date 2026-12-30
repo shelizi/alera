@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import 'management_file_problem.dart';
 import 'management_strings.dart';
 
 /// Shared management UI dictionary. English source strings remain wire-neutral.
@@ -29,9 +30,13 @@ String managementTranslate(
   Map<String, Object?> values = const {},
 ]) {
   final index = managementLocaleIndex(locale);
-  final translated = index == null
-      ? source
-      : managementStrings[source]?[index] ?? source;
+  final known = index == null ? null : managementStrings[source]?[index];
+  if (index != null && known == null && values.isEmpty) {
+    if (managementFileProblem(source) case (final template, final name)?) {
+      return managementTranslate(locale, template, {'name': name});
+    }
+  }
+  final translated = known ?? source;
   if (values.isEmpty) return translated;
   // Substitute only once: user-provided text is never interpreted as a template.
   return translated.replaceAllMapped(RegExp(r'\{([a-zA-Z][a-zA-Z0-9]*)\}'), (

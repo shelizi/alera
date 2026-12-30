@@ -3428,4 +3428,49 @@ const managementStrings = <String, List<String>>{
     '无法启动 Agent。',
     'Agent を起動できませんでした。',
   ],
+  '{name} is larger than 25 MB and cannot be sent.': [
+    '{name} 超過 25 MB，無法傳送。',
+    '{name} 超过 25 MB，无法发送。',
+    '{name} は 25 MB を超えているため送信できません。',
+  ],
+  '{name} is empty and cannot be sent.': [
+    '{name} 是空的，無法傳送。',
+    '{name} 是空的，无法发送。',
+    '{name} は空のため送信できません。',
+  ],
+  '{name} looks like a secret file and was not sent.': [
+    '{name} 看起來是機密檔案，沒有傳送。',
+    '{name} 看起来是机密文件，没有发送。',
+    '{name} は機密ファイルと思われるため送信しませんでした。',
+  ],
+  '{name} no longer exists.': [
+    '{name} 已不存在。',
+    '{name} 已不存在。',
+    '{name} はもう存在しません。',
+  ],
+  '{name} changed while it was being sent. Send it again.': [
+    '{name} 在傳送途中有變更，請重新傳送。',
+    '{name} 在发送途中有变更，请重新发送。',
+    '{name} は送信中に変更されました。もう一度送信してください。',
+  ],
+  'The other computer does not have enough storage space for {name}.': [
+    '另一台電腦的空間不足，放不下 {name}。',
+    '另一台电脑的空间不足，放不下 {name}。',
+    '相手のコンピューターには {name} を保存する空き容量がありません。',
+  ],
+  '{name} could not be verified after transfer.': [
+    '{name} 傳送後未通過核對。',
+    '{name} 发送后未通过核对。',
+    '{name} は転送後の検証に失敗しました。',
+  ],
+  '{name} is not a regular file that can be sent.': [
+    '{name} 不是可以傳送的一般檔案。',
+    '{name} 不是可以发送的普通文件。',
+    '{name} は送信できる通常のファイルではありません。',
+  ],
+  '{name} could not be read.': [
+    '無法讀取 {name}。',
+    '无法读取 {name}。',
+    '{name} を読み取れませんでした。',
+  ],
 };
