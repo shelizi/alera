@@ -485,3 +485,117 @@ async fn received_files_stay_when_the_database_cannot_name_them() {
     actor.cleanup_peer_files().await;
     assert!(!folder.exists());
 }
+
+#[cfg(feature = "isolated-host-conformance")]
+fn with_file(command: &str, file: &str, content: &[u8]) -> Value {
+    use sha2::Digest as _;
+    let mut task = body(command, "Look at the file");
+    task["attachments"] = json!([{"fileId":file,"name":"note.txt","size":content.len(),
+        "sha256":hex::encode(sha2::Sha256::digest(content))}]);
+    task
+}
+
+#[cfg(feature = "isolated-host-conformance")]
+fn chunk(command: &str, file: &str, content: &[u8]) -> Value {
+    use base64::Engine as _;
+    json!({"commandId":command,"fileId":file,"offset":0,
+        "data":base64::engine::general_purpose::STANDARD.encode(content)})
+}
+
+#[cfg(feature = "isolated-host-conformance")]
+#[tokio::test]
+async fn complete_files_wait_for_a_free_place_and_then_start_once() {
+    let _isolated = EnvGuard::set("ALERA_TEST_ISOLATED_HOST", "1");
+    let mut fixture = Fixture::new(true).await;
+    let actor = &mut fixture.actor;
+    allow(actor, "key").await;
+    let [first, second, file] = [(); 3].map(|()| uuid::Uuid::new_v4().to_string());
+    let task = with_file(&first, &file, b"hello");
+    for task in [&task, &with_file(&second, &file, b"hello")] {
+        let waiting = actor
+            .authorized_peer_work(peer("key"), "peer.dispatch", task.clone())
+            .await
+            .unwrap();
+        assert_eq!(waiting["awaitingFiles"], true);
+    }
+    let store = actor.runtime_store.clone();
+    let mut settings = store.peer_access_settings().await.unwrap();
+    settings.max_concurrent = 1;
+    store.set_peer_access_settings(&settings).await.unwrap();
+
+    // The other task holds the only place that is left.
+    for _ in 0..2 {
+        let kept = actor
+            .authorized_peer_work(peer("key"), "peer.file", chunk(&first, &file, b"hello"))
+            .await
+            .unwrap();
+        assert_eq!(kept["state"], "ready");
+        assert_eq!(kept["started"], false);
+    }
+    let read = json!({"commandId":first,"after":0});
+    let waiting = actor
+        .authorized_peer_work(peer("key"), "peer.events", read.clone())
+        .await
+        .unwrap();
+    assert_eq!(waiting["awaitingFiles"], true);
+    assert!(actor.sessions.is_empty());
+
+    actor
+        .authorized_peer_work(
+            peer("key"),
+            "peer.stop",
+            json!({"commandId":second,"version":0}),
+        )
+        .await
+        .unwrap();
+    let started = actor
+        .authorized_peer_work(peer("key"), "peer.events", read)
+        .await
+        .unwrap();
+    assert_eq!(started["events"][0]["state"], "preparing", "{started}");
+    actor
+        .authorized_peer_work(peer("key"), "peer.dispatch", task)
+        .await
+        .unwrap();
+    assert_eq!(actor.sessions.len(), 1);
+    drain(actor).await;
+}
+
+#[cfg(feature = "isolated-host-conformance")]
+#[tokio::test]
+async fn a_refused_start_with_files_ends_and_frees_the_space() {
+    let _isolated = EnvGuard::set("ALERA_TEST_ISOLATED_HOST", "1");
+    let mut fixture = Fixture::new(true).await;
+    let actor = &mut fixture.actor;
+    set_profile(actor, "amp", "echo").await;
+    allow(actor, "key").await;
+    let [command, file] = [(); 2].map(|()| uuid::Uuid::new_v4().to_string());
+    actor
+        .authorized_peer_work(
+            peer("key"),
+            "peer.dispatch",
+            with_file(&command, &file, b"hello"),
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        actor
+            .authorized_peer_work(peer("key"), "peer.file", chunk(&command, &file, b"hello"))
+            .await,
+        Err("prompt_not_deliverable")
+    );
+    let owner = json!(["account", "source", "key"]).to_string();
+    let store = actor.runtime_store.clone();
+    assert_eq!(store.peer_source_reserved_bytes(&owner).await.unwrap(), 0);
+    let told = actor
+        .authorized_peer_work(
+            peer("key"),
+            "peer.events",
+            json!({"commandId":command,"after":0}),
+        )
+        .await
+        .unwrap();
+    assert_eq!(told["events"][0]["state"], "failed");
+    assert_eq!(told["events"][0]["code"], "prompt_not_deliverable");
+    assert!(actor.sessions.is_empty());
+}

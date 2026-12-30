@@ -574,12 +574,106 @@ impl ServerActor {
                 pending = updated;
             }
         }
+        if let Some(catalog) = catalog.filter(|_| pending.state == "waiting") {
+            // The reason of a refusal is in the answer below.
+            let started = self
+                .start_ready_peer_dispatch(owner, command_id, catalog)
+                .await
+                .unwrap_or(false);
+            let store = &self.runtime_store;
+            if started {
+                let (assignment, _) = store
+                    .peer_command(owner, command_id)
+                    .await
+                    .map_err(|_| "unavailable")?
+                    .ok_or("unavailable")?;
+                return store
+                    .peer_events(&assignment, 0)
+                    .await
+                    .map_err(|_| "unavailable");
+            }
+            pending = store
+                .peer_pending_dispatch(owner, command_id)
+                .await
+                .map_err(|_| "unavailable")?
+                .ok_or("not_found")?;
+        }
         let files = self
             .runtime_store
             .peer_incoming_files(owner, command_id)
             .await
             .map_err(|_| "unavailable")?;
         Ok(pending_reply(&pending, &files))
+    }
+
+    /// Starts the Agent as soon as every file is there and the limits allow it.
+    /// False while it still waits, so each later request of the other computer
+    /// tries again. This also finishes what a Host that ended left behind.
+    async fn start_ready_peer_dispatch(
+        &mut self,
+        owner: &str,
+        command_id: &str,
+        catalog: &Catalog,
+    ) -> Result<bool, &'static str> {
+        let store = self.runtime_store.clone();
+        let unavailable = |_| "unavailable";
+        let pending = store
+            .peer_pending_dispatch(owner, command_id)
+            .await
+            .map_err(unavailable)?
+            .ok_or("not_found")?;
+        if pending.state != "waiting" {
+            return Ok(pending.state == "started");
+        }
+        let files = store
+            .peer_incoming_files(owner, command_id)
+            .await
+            .map_err(unavailable)?;
+        if files.is_empty() || files.iter().any(|file| file.state != "ready") {
+            return Ok(false);
+        }
+        // It is counted itself, today only when it came today.
+        let (active, today) = store.peer_counts(owner).await.map_err(unavailable)?;
+        let own_day = pending.created_at.date_naive() == Utc::now().date_naive();
+        let others = (active - 1, today - i64::from(own_day));
+        if capacity(catalog, others).is_err() {
+            return Ok(false);
+        }
+        let attachments = store
+            .room_attachments(&[pending.message_id.as_str()])
+            .await
+            .map_err(unavailable)?
+            .remove(&pending.message_id)
+            .unwrap_or_default();
+        let Err(error) = self
+            .start_peer_ready_worker(pending.clone(), owner, attachments)
+            .await
+        else {
+            return Ok(true);
+        };
+        let code = match error.error_code() {
+            Some(super::peer_dispatch_shell::PROMPT_NOT_DELIVERABLE) => {
+                super::peer_dispatch_shell::PROMPT_NOT_DELIVERABLE
+            }
+            Some("task_too_large") => "task_too_large",
+            _ => "start_refused",
+        };
+        let ended = store
+            .end_peer_pending_dispatch(owner, command_id, "failed", Some(code), Utc::now())
+            .await
+            .map_err(unavailable)?;
+        self.notice_room(Some(&pending.project_id));
+        let Some((assignment_id, _)) = ended else {
+            // The Agent runs and reads the files. Only what came after failed.
+            tracing::warn!("a started task of another computer was not updated: {error}");
+            return Ok(true);
+        };
+        let runtime_dir = self.runtime_dir.clone();
+        let _ = tokio::task::spawn_blocking(move || {
+            delete_peer_assignment_dir(&runtime_dir, &assignment_id);
+        })
+        .await;
+        Err(code)
     }
 
     async fn handle_peer_file(
@@ -641,15 +735,19 @@ impl ServerActor {
                 .await
                 .map_err(|_| "unavailable")?;
             let all_ready = all_files.iter().all(|item| item.state == "ready");
+            let started = all_ready
+                && self
+                    .start_ready_peer_dispatch(&owner, &chunk.command_id, catalog)
+                    .await?;
             let mut reply = json!({
                 "fileId": file.file_id,
                 "receivedBytes": file.expected_size,
                 "state": "ready",
                 "image": file.is_image,
                 "allReady": all_ready,
-                "started": pending.state == "started",
+                "started": started,
             });
-            if pending.state == "started" {
+            if started {
                 if let Ok(Some((assignment, _))) = store.peer_command(&owner, &chunk.command_id).await {
                     if let Ok(page) = store.peer_events(&assignment, 0).await {
                         reply["version"] = page["version"].clone();
@@ -794,40 +892,12 @@ impl ServerActor {
             return Ok(reply);
         }
 
-        // Re-check source capacity (excluding this pending dispatch itself)
-        // before starting the Agent so lowered limits still take effect.
-        let (active, today) = store.peer_counts(&owner).await.map_err(|_| "unavailable")?;
-        capacity(catalog, (active.saturating_sub(1), today.saturating_sub(1)))?;
-        let attachments = store
-            .room_attachments(&[pending.message_id.as_str()])
-            .await
-            .map_err(|_| "unavailable")?
-            .remove(&pending.message_id)
-            .unwrap_or_default();
-        if let Err(error) = self
-            .start_peer_ready_worker(pending.clone(), &owner, attachments)
-            .await
+        if !self
+            .start_ready_peer_dispatch(&owner, &chunk.command_id, catalog)
+            .await?
         {
-            let code = if error.error_code()
-                == Some(super::peer_dispatch_shell::PROMPT_NOT_DELIVERABLE)
-            {
-                super::peer_dispatch_shell::PROMPT_NOT_DELIVERABLE
-            } else if error.error_code() == Some("task_too_large") {
-                "task_too_large"
-            } else {
-                "start_refused"
-            };
-            let _ = store
-                .end_peer_pending_dispatch(&owner, &chunk.command_id, "failed", Some(code), Utc::now())
-                .await;
-            let runtime_dir = self.runtime_dir.clone();
-            let assignment_id = pending.assignment_id.clone();
-            let _ = tokio::task::spawn_blocking(move || {
-                delete_peer_assignment_dir(&runtime_dir, &assignment_id);
-            })
-            .await;
             self.notice_room(Some(&pending.project_id));
-            return Err(code);
+            return Ok(reply);
         }
         reply["started"] = json!(true);
         if let Ok(Some((assignment, _))) = store.peer_command(&owner, &chunk.command_id).await {

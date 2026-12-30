@@ -649,7 +649,7 @@ impl RuntimeStore {
         Ok(Some(created))
     }
 
-    /// Cancels or fails a waiting pending dispatch and marks its incoming file
+    /// Cancels or fails a pending dispatch without an Agent and marks its incoming file
     /// rows deleted so storage quota is released immediately.
     /// Returns the assignment ID (folder name under `peer-files`) if changed.
     pub async fn end_peer_pending_dispatch(
@@ -674,11 +674,20 @@ impl RuntimeStore {
             return Ok(None);
         };
         let current: String = row.try_get("state")?;
-        if current != "waiting" {
-            return Ok(None);
-        }
         let assignment_id: String = row.try_get("assignmentId")?;
         let message_id: String = row.try_get("messageId")?;
+        // A start that never opened a terminal takes its assignment back.
+        let ended = current == "waiting"
+            || current == "started"
+                && !sqlx::query_scalar::<_, bool>(
+                    "SELECT EXISTS(SELECT 1 FROM botAssignments WHERE id=?)",
+                )
+                .bind(&assignment_id)
+                .fetch_one(&mut *tx)
+                .await?;
+        if !ended {
+            return Ok(None);
+        }
         let at = format_timestamp(now);
         sqlx::query(
             "UPDATE peerPendingDispatches SET state=?, problem=?, updatedAt=?

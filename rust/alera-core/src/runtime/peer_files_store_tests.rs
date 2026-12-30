@@ -218,3 +218,51 @@ async fn pending_dispatch_expires_and_outgoing_files_track_progress() {
     assert!(!serialized.contains("/tmp/patch.diff"));
     assert!(!serialized.contains("uploadId"));
 }
+
+#[tokio::test]
+async fn only_a_dispatch_without_an_agent_can_end_and_release_its_space() {
+    let dir = tempfile::Builder::new().prefix("peer-end-").tempdir().unwrap();
+    let store = store_with_project(&dir).await;
+    let now = Utc::now();
+    let source = r#"["account","laptop","key-1"]"#;
+    let (cmd, assignment, message) = (uuid_str(), uuid_str(), uuid_str());
+    let new = pending(source, &cmd, &assignment, &message, now + Duration::hours(24));
+    store.create_peer_pending_dispatch(&new, now).await.unwrap();
+    for file in &new.files {
+        store
+            .mark_peer_incoming_file_ready(source, &cmd, &file.file_id, "/tmp/file", false, now)
+            .await
+            .unwrap();
+    }
+    let work = NewBotAssignment {
+        id: assignment.clone(),
+        bot_id: USER_ASSIGNMENTS.into(),
+        chat_id: String::new(),
+        title: None,
+        task: "Check attached file".into(),
+        project_id: "project".into(),
+        workspace_id: "workspace".into(),
+        workspace_instance_id: "inst".into(),
+        workspace_name: "main".into(),
+        profile_id: "worker".into(),
+        profile_name: "Worker".into(),
+        agent_type: "codex".into(),
+    };
+    store
+        .promote_peer_pending_dispatch(source, &cmd, work, now)
+        .await
+        .unwrap()
+        .unwrap();
+    let end = || store.end_peer_pending_dispatch(source, &cmd, "failed", Some("refused"), now);
+    assert_eq!(end().await.unwrap(), None);
+    assert_eq!(store.peer_source_reserved_bytes(source).await.unwrap(), 150);
+
+    store
+        .forget_unstarted_peer_work(&assignment, &message)
+        .await
+        .unwrap();
+    assert_eq!(end().await.unwrap(), Some((assignment, message)));
+    assert_eq!(store.peer_source_reserved_bytes(source).await.unwrap(), 0);
+    let ended = store.peer_pending_dispatch(source, &cmd).await.unwrap();
+    assert_eq!(ended.unwrap().state, "failed");
+}
