@@ -6,9 +6,13 @@ void _registerTerminalSurfaceCodeCopyTests() {
   ) async {
     debugDefaultTargetPlatformOverride = TargetPlatform.windows;
     try {
+      var now = DateTime.utc(2026, 12, 30);
       final runtime = XtermTerminalRuntime(
         ptySessionFactory: _FakeTerminalPtySessionFactory(),
         shellLaunchesBuilder: _testShellLaunches,
+        rendererAdapterOwner: TerminalRuntimeRendererAdapterOwner(
+          now: () => now,
+        ),
         initialSettings: TerminalSettings.defaults.copyWith(
           showCodeBlockCopyButton: true,
         ),
@@ -28,24 +32,68 @@ void _registerTerminalSurfaceCodeCopyTests() {
       final firstOutputScans = scans();
       expect(firstOutputScans, initialScans + 1);
 
-      // Advance the fake frame clock while changing every chunk. The output
-      // throttle must not depend on wall-clock test execution speed.
+      // Advance the injected clock with fake frames while changing every
+      // chunk, independent of wall-clock test execution speed.
       for (var i = 0; i < 60; i++) {
         writeTerminalOutputForTesting(session, 'line-$i\r\n');
+        now = now.add(const Duration(milliseconds: 1));
         await tester.pump(const Duration(milliseconds: 1));
       }
       expect(scans(), firstOutputScans);
 
+      now = now.add(const Duration(milliseconds: 120));
       await tester.pump(const Duration(milliseconds: 120));
       await tester.pump();
       expect(scans(), firstOutputScans + 1);
 
       writeTerminalOutputForTesting(session, 'after-batch\r\n');
+      now = now.add(const Duration(milliseconds: 5));
       await tester.pump(const Duration(milliseconds: 5));
       expect(scans(), firstOutputScans + 1);
+      now = now.add(const Duration(milliseconds: 120));
       await tester.pump(const Duration(milliseconds: 120));
       await tester.pump();
       expect(scans(), firstOutputScans + 2);
+    } finally {
+      await tester.pumpWidget(const SizedBox());
+      debugDefaultTargetPlatformOverride = null;
+    }
+  });
+
+  testWidgets('idle output refreshes the copy overlay without another frame', (
+    tester,
+  ) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.windows;
+    try {
+      var now = DateTime.utc(2026, 12, 30);
+      final runtime = XtermTerminalRuntime(
+        ptySessionFactory: _FakeTerminalPtySessionFactory(),
+        shellLaunchesBuilder: _testShellLaunches,
+        rendererAdapterOwner: TerminalRuntimeRendererAdapterOwner(
+          now: () => now,
+        ),
+        initialSettings: TerminalSettings.defaults.copyWith(
+          showCodeBlockCopyButton: true,
+        ),
+      );
+      addTearDown(runtime.dispose);
+      final session = runtime.sessionFor(workspace: _workspace(), tab: _tab());
+      await _pumpTerminalSurface(tester, session);
+
+      final viewContext = tester.element(find.byType(xterm.TerminalView));
+      int scans() => terminalCodeCopyViewportScansForTesting(viewContext);
+      final initialScans = scans();
+      expect(initialScans, greaterThan(0));
+
+      writeTerminalOutputForTesting(session, 'first-output\r\n');
+      await tester.pump();
+      final firstOutputScans = scans();
+      expect(firstOutputScans, initialScans + 1);
+
+      now = now.add(const Duration(milliseconds: 101));
+      writeTerminalOutputForTesting(session, 'after-idle\r\n');
+      await tester.pump();
+      expect(scans(), firstOutputScans + 1);
     } finally {
       await tester.pumpWidget(const SizedBox());
       debugDefaultTargetPlatformOverride = null;
