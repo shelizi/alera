@@ -34,16 +34,17 @@ void main() {
       await wait(tester, 1500);
       expect(find.text('All green.'), findsOneWidget);
       final asked = _asked(host);
-      // Long enough for the list and the saved history to be read again.
+      // Long enough for the list, saved history, and ready polls (1.8 s each).
       expect(await _builds(() => wait(tester, 7000)), 0);
-      expect(_asked(host), greaterThan(asked + 5));
+      expect(_asked(host), inInclusiveRange(asked + 3, asked + 5));
 
+      // Appending to the tail message updates only that row, not the panel.
       expect(
         await _builds(() async {
           host.say(' And released.');
-          await wait(tester, 2000);
+          await wait(tester, 2500);
         }),
-        greaterThan(0),
+        0,
       );
       expect(find.text('All green. And released.'), findsOneWidget);
       await close(tester);
@@ -95,7 +96,7 @@ void main() {
       ..phase = 'running'
       ..turn = 'turn'
       ..elapsed = 0;
-    await wait(tester, 1000);
+    await wait(tester, 2000);
     expect(find.byTooltip('Cancel turn'), findsOneWidget);
     await close(tester);
   });
@@ -161,6 +162,29 @@ void main() {
     };
     expect(managementSameStatus(view(1), view(900)), isTrue);
     expect(managementSameStatus(view(null), view(900)), isFalse);
+    expect(
+      managementSameStatus(
+        {
+          ...view(1),
+          'live': {
+            'phase': 'running',
+            'turnElapsedMs': 1,
+            'latestCursor': 1,
+            'historySavedThroughCursor': 0,
+          },
+        },
+        {
+          ...view(1),
+          'live': {
+            'phase': 'running',
+            'turnElapsedMs': 1,
+            'latestCursor': 9,
+            'historySavedThroughCursor': 5,
+          },
+        },
+      ),
+      isTrue,
+    );
     expect(managementSameStatus(view(1), view(1, phase: 'ready')), isFalse);
     expect(managementSameAnswer([1, null], [1]), isFalse);
     expect(managementSameAnswer({'a': null}, {'b': null}), isFalse);

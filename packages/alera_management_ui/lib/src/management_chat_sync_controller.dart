@@ -2,6 +2,8 @@ import 'dart:async';
 
 import 'package:alera_management/alera_management.dart';
 
+import 'management_chat_cadence.dart';
+
 /// The validated session list after one synchronization.
 final class ManagementSessionListSyncResult {
   const ManagementSessionListSyncResult({
@@ -49,6 +51,8 @@ final class ManagementChatSyncController {
   final bool Function() _canRead;
   final Future<void> Function() _refresh;
   Timer? _timer;
+  bool _cadenceListening = false;
+  int _pollAtTick = 0;
   bool _disposed = false;
 
   List<ManagementJson> sessions = [];
@@ -77,25 +81,49 @@ final class ManagementChatSyncController {
   bool get active => !['stopped', 'failed', 'loading'].contains(phase);
 
   void schedule({bool immediate = false}) {
-    _timer?.cancel();
+    cancelPolling();
     if (_disposed || !_canRead()) return;
-    final delay = immediate
-        ? 0
-        : !fresh || syncWarning != null
-        ? 1800
-        : working || phase == 'starting'
-        ? (_mobile() ? 300 : 150)
-        : active
-        ? (_mobile() ? 650 : 450)
-        : 1800;
-    _timer = Timer(Duration(milliseconds: delay), () => unawaited(_refresh()));
+    if (immediate) {
+      _timer = Timer(Duration.zero, () => unawaited(_refresh()));
+      return;
+    }
+    if (fresh && syncWarning == null && (working || phase == 'starting')) {
+      final stepTicks = _mobile() ? 3 : 2;
+      _pollAtTick =
+          ((ManagementChatCadence.instance.tick ~/ stepTicks) + 1) * stepTicks;
+      _cadenceListening = true;
+      ManagementChatCadence.instance.addListener(_onCadenceTick);
+      return;
+    }
+    // Ready, stopped, failed, and offline chats all poll every 1.8 s.
+    _timer = Timer(
+      const Duration(milliseconds: 1800),
+      () => unawaited(_refresh()),
+    );
   }
 
-  void cancelPolling() => _timer?.cancel();
+  void _onCadenceTick() {
+    if (_disposed || !_canRead()) {
+      cancelPolling();
+      return;
+    }
+    if (ManagementChatCadence.instance.tick < _pollAtTick) return;
+    cancelPolling();
+    unawaited(_refresh());
+  }
+
+  void cancelPolling() {
+    _timer?.cancel();
+    _timer = null;
+    if (_cadenceListening) {
+      _cadenceListening = false;
+      ManagementChatCadence.instance.removeListener(_onCadenceTick);
+    }
+  }
 
   void dispose() {
     _disposed = true;
-    _timer?.cancel();
+    cancelPolling();
   }
 
   bool _recent(DateTime? value, int milliseconds) =>

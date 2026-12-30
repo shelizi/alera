@@ -316,6 +316,9 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
   String? _found;
 
   List<ManagementTranscriptRow> _rows = const [];
+  final _tailVersion = ValueNotifier<int>(0);
+  ManagementMessage? _tailMessage;
+  String? _tailSessionId;
 
   /// Answers that arrived while this chat was open, by how much of each is
   /// shown. Anything loaded as history is complete from the start.
@@ -747,6 +750,9 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
       _status = {};
       _view = {};
       _listDirty = true;
+      _rows = const [];
+      _tailMessage = null;
+      _tailSessionId = null;
       _sync.lastHistory = null;
       _historyCaughtUp = false;
       _sync.cancelPolling();
@@ -794,6 +800,7 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
     _findFocus.dispose();
     _chatFocus.dispose();
     _rooms?.dispose();
+    _tailVersion.dispose();
     _draft.dispose();
     _draftFocus
       ..removeListener(_prepareAgent)
@@ -1099,6 +1106,9 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
       _fresh = false;
       _error = null;
       _syncWarning = null;
+      _rows = const [];
+      _tailMessage = null;
+      _tailSessionId = null;
       _sync.lastHistory = null;
       _sync.lastSavedCursor = null;
       _historyCaughtUp = false;
@@ -1273,6 +1283,28 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
       }
       requestEpoch = _selectionEpoch;
       final epoch = _selectionEpoch;
+      final beforeCache = _memory.cache(id);
+      final beforeMessages = beforeCache.messages;
+      final beforeCount = beforeMessages.length;
+      final beforeLast = beforeMessages.lastOrNull;
+      final beforeLastKey = beforeLast?.key;
+      final beforeLastKind = beforeLast?.kind;
+      final beforeLastText = beforeLast?.text;
+      final beforeLastActionId = beforeLast?.actionId;
+      final beforeLastAttachmentsLen = beforeLast?.attachments.length ?? 0;
+      final beforePrev = beforeCount >= 2
+          ? beforeMessages[beforeCount - 2]
+          : null;
+      final beforePrevKey = beforePrev?.key;
+      final beforePrevText = beforePrev?.text;
+      final beforeHasOlder = beforeCache.hasOlder;
+      final beforeHistoryLoaded = beforeCache.historyLoaded;
+      final beforeGap = beforeCache.historyGap;
+      final beforePruned = beforeCache.historyPruned;
+      final beforeLocalLimit = beforeCache.localLimit;
+      final beforeHasOutgoing = _memory.outgoing(id) != null;
+      final beforeSyncWarning = _syncWarning;
+      var statusChanged = false;
       final synced = await _sync.syncConversation(
         id: id,
         isCurrent: () => _isCurrent(id, epoch),
@@ -1284,7 +1316,10 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
           _forceFollow = true;
         },
         statusApplied: (changed) {
-          if (changed) setState(() {});
+          if (changed) {
+            statusChanged = true;
+            setState(() {});
+          }
           _trackTurn();
           _suggest();
           _prepareAgent();
@@ -1317,7 +1352,46 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
         // never from a position captured when polling started.
         if (_forceFollow) _place.setFollowing(true);
         final follow = _place.following;
-        setState(() {});
+        final afterMessages = cache.messages;
+        final tailOnly =
+            !statusChanged &&
+            !_place.restoring &&
+            !arrived &&
+            _drawnCaughtUp == _historyCaughtUp &&
+            beforeSyncWarning == null &&
+            !listFailed &&
+            !_finding &&
+            _rows.isNotEmpty &&
+            _rows.last.kind == ManagementRowKind.message &&
+            _rows.last.start == afterMessages.length - 1 &&
+            _rows.last.end == afterMessages.length &&
+            beforeCount > 0 &&
+            afterMessages.length == beforeCount &&
+            beforeLastKey != null &&
+            beforeLastKind == 'assistant' &&
+            afterMessages.last.key == beforeLastKey &&
+            afterMessages.last.kind == 'assistant' &&
+            afterMessages.last.text != beforeLastText &&
+            afterMessages.last.actionId == beforeLastActionId &&
+            afterMessages.last.attachments.length == beforeLastAttachmentsLen &&
+            beforeHasOlder == cache.hasOlder &&
+            beforeHistoryLoaded == cache.historyLoaded &&
+            beforeGap == cache.historyGap &&
+            beforePruned == cache.historyPruned &&
+            beforeLocalLimit == cache.localLimit &&
+            beforeHasOutgoing == (_memory.outgoing(id) != null) &&
+            (beforeCount < 2 ||
+                (afterMessages[beforeCount - 2].key == beforePrevKey &&
+                    afterMessages[beforeCount - 2].text == beforePrevText));
+        if (tailOnly) {
+          _tailSessionId = id;
+          _tailMessage = afterMessages.last;
+          _tailVersion.value++;
+        } else {
+          _tailMessage = null;
+          _tailSessionId = null;
+          setState(() {});
+        }
         if (_place.restoring) {
           _restoreScroll();
         } else if (follow) {
@@ -1664,6 +1738,8 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
         ? null
         : () {
             _listDirty = true;
+            _tailMessage = null;
+            _tailSessionId = null;
             _sync.lastHistory = null;
             unawaited(_refresh());
           },
@@ -2473,12 +2549,33 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
                 .map((message) => workers[message.actionId])
                 .nonNulls,
           ),
-          ManagementRowKind.message => _messageRow(
-            messages[row.start],
-            historyKey(index),
-            endsAnswer: row.endsAnswer,
-            newest: index == newest,
-          ),
+          ManagementRowKind.message =>
+            index == historyRows.length - 1 &&
+                    row.end == messages.length &&
+                    messages[row.start].kind == 'assistant' &&
+                    messages[row.start].key != null
+                ? ValueListenableBuilder<int>(
+                    valueListenable: _tailVersion,
+                    builder: (_, _, _) {
+                      final base = messages[row.start];
+                      final live =
+                          _tailSessionId == id && _tailMessage?.key == base.key
+                          ? _tailMessage!
+                          : base;
+                      return _messageRow(
+                        live,
+                        historyKey(index),
+                        endsAnswer: row.endsAnswer,
+                        newest: index == newest,
+                      );
+                    },
+                  )
+                : _messageRow(
+                    messages[row.start],
+                    historyKey(index),
+                    endsAnswer: row.endsAnswer,
+                    newest: index == newest,
+                  ),
         };
         final column = ManagementColumn(
           key: ValueKey(historyKey(index)),
@@ -2941,6 +3038,8 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
   @override
   Widget build(BuildContext context) {
     _drawnCaughtUp = _historyCaughtUp;
+    _tailMessage = null;
+    _tailSessionId = null;
     _look();
     final panel = ManagementFileScope(
       access: _files,

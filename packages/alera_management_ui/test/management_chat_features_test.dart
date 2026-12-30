@@ -82,7 +82,7 @@ void main() {
     host.live['plan'] = [
       {'content': 'Read', 'status': 'completed'},
     ];
-    await wait(tester);
+    await wait(tester, 2000);
     expect(find.textContaining('Tasks'), findsNothing);
     await close(tester);
   });
@@ -129,7 +129,7 @@ void main() {
     expect(hint(), isNot('Run the tests'));
     await tester.enterText(input, '');
     host.live['phase'] = 'running';
-    await wait(tester);
+    await wait(tester, 2000);
     expect(hint(), isNot('Run the tests'));
     await close(tester);
   });

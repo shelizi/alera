@@ -21,12 +21,19 @@ bool managementSameAnswer(Object? a, Object? b) {
 }
 
 /// Whether two answers about one conversation look the same on screen. How long
-/// a turn runs is only read once, so only whether it is known counts.
+/// a turn runs is only read once, so only whether it is known counts. Sync
+/// cursors are not drawn and are compared by the sync controller directly.
 bool managementSameStatus(Map<String, Object?> a, Map<String, Object?> b) {
   Object? shown(Map<String, Object?> view) => {
     ...view,
     if (view['live'] case final Map<Object?, Object?> live)
-      'live': {...live, 'turnElapsedMs': live['turnElapsedMs'] != null},
+      'live': {
+        for (final entry in live.entries)
+          if (entry.key != 'latestCursor' &&
+              entry.key != 'historySavedThroughCursor')
+            entry.key: entry.value,
+        'turnElapsedMs': live['turnElapsedMs'] != null,
+      },
   };
   return managementSameAnswer(shown(a), shown(b));
 }
