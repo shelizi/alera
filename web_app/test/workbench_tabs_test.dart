@@ -93,15 +93,43 @@ Future<void> _menu(WidgetTester tester, String tab, String entry) async {
 }
 
 void main() {
+  testWidgets('a terminal behind a chat or in a hidden page is paused', (
+    tester,
+  ) async {
+    final client = await _open(tester);
+    const session = 'session-one';
+    Future<void> pump({required bool onScreen}) async {
+      await tester.pumpWidget(tabsApp(client, onScreen: onScreen));
+      await tester.pump(const Duration(seconds: 4));
+    }
+
+    await pump(onScreen: true);
+    expect(client.pauses, isEmpty);
+    await pump(onScreen: false);
+    expect(client.pauses, [(session, true)]);
+    await pump(onScreen: true);
+    expect(client.pauses, [(session, true), (session, false)]);
+
+    client.pauses.clear();
+    addTearDown(() => tester.binding.handleAppLifecycleStateChanged(.resumed));
+    // Another window has the keyboard, but the page is still seen.
+    tester.binding.handleAppLifecycleStateChanged(.inactive);
+    await tester.pump(const Duration(seconds: 4));
+    expect(client.pauses, isEmpty);
+    tester.binding.handleAppLifecycleStateChanged(.hidden);
+    await tester.pump(const Duration(seconds: 4));
+    expect(client.pauses, [(session, true)]);
+    tester.binding.handleAppLifecycleStateChanged(.inactive);
+    await tester.pump(const Duration(seconds: 4));
+    expect(client.pauses, [(session, true), (session, false)]);
+  }, variant: _computer);
+
   testWidgets('an Agent that has not reported has a neutral dot', (
     tester,
   ) async {
     await _open(tester, agentState: 'unknown');
     final dot = tester.widget<AleraStatusDot>(
-      find.descendant(
-        of: _chip('two'),
-        matching: find.byType(AleraStatusDot),
-      ),
+      find.descendant(of: _chip('two'), matching: find.byType(AleraStatusDot)),
     );
     expect(dot.color, AleraTokens.foregroundMuted);
   }, variant: _computer);

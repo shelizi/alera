@@ -1375,6 +1375,64 @@ void main() {
     });
   });
 
+  group('Output paused on purpose', () {
+    test('missed output is marked and ends at the reply', () async {
+      final gateway = await _FakeGateway.start(
+        reply: (_) => const <String, Object?>{'delta': true, 'resumed': true},
+        beforeReply: (request) =>
+            (request['payload'] as Map?)?['paused'] == false
+            ? [output('missed')]
+            : [],
+        afterReply: (request) =>
+            (request['payload'] as Map?)?['paused'] == false
+            ? [output('live')]
+            : [],
+      );
+      addTearDown(gateway.dispose);
+      final client = await MobileRuntimeClient.connect(gateway.endpoint);
+      addTearDown(client.dispose);
+      final received = <MobileTerminalOutputEvent>[];
+      final outputSub = client.terminalOutput.listen(received.add);
+      addTearDown(outputSub.cancel);
+
+      await client.setTerminalOutputPaused('session-1', true);
+      await client.setTerminalOutputPaused('session-1', false);
+      await _waitUntil(() => received.length == 2);
+      expect(
+        [for (final e in received) (utf8.decode(e.data), e.catchesUp)],
+        [('missed', true), ('live', false)],
+      );
+    });
+
+    test('a late ask of the Host does not end the pause', () async {
+      final gateway = await _FakeGateway.start(
+        reply: (_) => const <String, Object?>{'delta': true, 'resumed': true},
+      );
+      addTearDown(gateway.dispose);
+      final client = await MobileRuntimeClient.connect(gateway.endpoint);
+      addTearDown(client.dispose);
+      final asks = <MobileRuntimeEvent>[];
+      final eventSub = client.events.listen(asks.add);
+      addTearDown(eventSub.cancel);
+      List<Object?> sent() => [
+        for (final request in gateway.requestsOfType('setOutputPaused'))
+          gateway.payloadOf(request)['paused'],
+      ];
+
+      await client.setTerminalOutputPaused('session-1', true);
+      gateway.emit('outputResyncRequired', {'sessionId': 'session-1'});
+      await _waitUntil(() => asks.length == 1);
+      await pumpEventQueue();
+      expect(sent(), [true]);
+
+      // The Host forgets the pause with the attachment, and so must this.
+      await client.detachTerminal('session-1');
+      gateway.emit('outputResyncRequired', {'sessionId': 'session-1'});
+      await _waitUntil(() => sent().length == 2);
+      expect(sent(), [true, false]);
+    });
+  });
+
   test('A closed socket ends both streams', () async {
     final gateway = await _FakeGateway.start(
       reply: (_) => const <String, Object?>{},
