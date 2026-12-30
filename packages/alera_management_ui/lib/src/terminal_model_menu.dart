@@ -25,6 +25,7 @@ class TerminalModelChip extends StatelessWidget {
     final scheme = theme.colorScheme;
     final label = state?.chipLabel ?? managementText(context, 'Model');
     final pending = state?.pending != null;
+    final failed = !pending && state?.lastResult?.status == 'failed';
     return Material(
       color: pending ? scheme.primaryContainer : scheme.surfaceContainerHigh,
       borderRadius: BorderRadius.circular(999),
@@ -53,6 +54,8 @@ class TerminalModelChip extends StatelessWidget {
                     color: scheme.primary,
                   ),
                 )
+              else if (failed)
+                Icon(Icons.error_outline, size: 14, color: scheme.error)
               else
                 Icon(Icons.tune, size: 14, color: scheme.onSurfaceVariant),
               ConstrainedBox(
@@ -124,6 +127,10 @@ class _TerminalModelSheetState extends State<_TerminalModelSheet> {
   String? _effort;
   bool _loading = true;
   bool _busy = false;
+
+  /// The sheet closes by itself only after the switch went well, because the
+  /// Host may accept it and still fail to send it.
+  bool _awaitingResult = false;
   String? _error;
 
   @override
@@ -151,6 +158,16 @@ class _TerminalModelSheetState extends State<_TerminalModelSheet> {
     try {
       final loaded = await widget.load();
       if (!mounted) return;
+      if (_awaitingResult && loaded.pending == null) {
+        _awaitingResult = false;
+        if (loaded.lastResult?.status != 'failed') {
+          // The user may have closed it already.
+          if (ModalRoute.of(context)?.isCurrent ?? false) {
+            Navigator.of(context).pop();
+          }
+          return;
+        }
+      }
       setState(() {
         _state = loaded;
         if (!silent || _model == null) _model = loaded.currentModel;
@@ -183,7 +200,15 @@ class _TerminalModelSheetState extends State<_TerminalModelSheet> {
     try {
       await widget.onSubmit(modelChanged, effortChanged);
       if (!mounted) return;
-      Navigator.of(context).pop();
+      if (widget.changes == null) {
+        Navigator.of(context).pop();
+        return;
+      }
+      setState(() {
+        _busy = false;
+        _awaitingResult = true;
+      });
+      await _refresh(silent: true);
     } on Object catch (error) {
       if (!mounted) return;
       setState(() {
@@ -197,6 +222,7 @@ class _TerminalModelSheetState extends State<_TerminalModelSheet> {
     if (_busy) return;
     setState(() {
       _busy = true;
+      _awaitingResult = false;
       _error = null;
     });
     try {

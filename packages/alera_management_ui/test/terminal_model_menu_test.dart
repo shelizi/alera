@@ -252,4 +252,77 @@ void main() {
     expect(loads, 2);
     expect(find.text('Sent, Unconfirmed'), findsOneWidget);
   });
+
+  Future<void> openAndSendHigh(
+    WidgetTester tester,
+    TerminalModelMenuState Function() load,
+    Stream<void> changes,
+  ) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: Builder(
+            builder: (context) => TextButton(
+              onPressed: () => showTerminalModelSheet(
+                context,
+                load: () async => load(),
+                onSubmit: (_, _) async {},
+                onCancel: () async {},
+                changes: changes,
+              ),
+              child: const Text('Open'),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('Open'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('terminal-effort-high')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('terminal-model-send')));
+    await tester.pumpAndSettle();
+  }
+
+  testWidgets('sheet stays open until the switch was sent', (tester) async {
+    final changes = StreamController<void>.broadcast();
+    addTearDown(changes.close);
+    var state = _claudeState();
+    await openAndSendHigh(tester, () {
+      final loaded = state;
+      state = _claudeState(
+        pending: const TerminalModelPending(status: 'applying'),
+      );
+      return loaded;
+    }, changes.stream);
+    expect(find.text('Sending switch command...'), findsOneWidget);
+
+    state = _claudeState(
+      lastResult: const TerminalModelResult(status: 'sentUnconfirmed'),
+    );
+    changes.add(null);
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('terminal-model-send')), findsNothing);
+  });
+
+  testWidgets('sheet shows a failed switch at once', (tester) async {
+    final changes = StreamController<void>.broadcast();
+    addTearDown(changes.close);
+    var state = _claudeState();
+    await openAndSendHigh(tester, () {
+      final loaded = state;
+      state = _claudeState(
+        lastResult: const TerminalModelResult(
+          status: 'failed',
+          reason: 'Terminal session closed.',
+        ),
+      );
+      return loaded;
+    }, changes.stream);
+    expect(
+      find.text('Switch failed: Terminal session closed.'),
+      findsOneWidget,
+    );
+    expect(find.byKey(const Key('terminal-model-send')), findsOneWidget);
+  });
 }
