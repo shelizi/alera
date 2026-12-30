@@ -100,3 +100,44 @@ const List<SettingsSearchEntry> mobileDeviceSearchEntries =
         groupId: 'devices',
       ),
     ];
+
+const List<SettingsSearchEntry> peerAccessSearchEntries = <SettingsSearchEntry>[
+  SettingsSearchEntry(
+    title: 'Access From Other Computers',
+    description: 'Accept work from other Alera computers on your account.',
+    keywords: <String>[
+      'peer',
+      'other computers',
+      'cross host',
+      'dispatch',
+      'projects',
+      'limits',
+      'relay',
+    ],
+    groupId: 'access',
+  ),
+  SettingsSearchEntry(
+    title: 'Allowed Agents',
+    description: 'Choose which agent profiles other computers can run.',
+    keywords: <String>['agent', 'profile', 'risk', 'permission', 'consent'],
+    groupId: 'agents',
+  ),
+  SettingsSearchEntry(
+    title: 'Pairing Requests',
+    description: 'Review incoming six-digit verification codes.',
+    keywords: <String>['pair', 'code', 'approve', 'refuse'],
+    groupId: 'pairing',
+  ),
+  SettingsSearchEntry(
+    title: 'Approved Computers',
+    description: 'Limit, revoke, or forget computers allowed to dispatch work.',
+    keywords: <String>['source', 'revoke', 'forget', 'limit', 'key'],
+    groupId: 'sources',
+  ),
+  SettingsSearchEntry(
+    title: 'Recent Activity',
+    description: 'View 90-day metadata-only peer access history.',
+    keywords: <String>['audit', 'log', 'history', 'activity'],
+    groupId: 'audit',
+  ),
+];

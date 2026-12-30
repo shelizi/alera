@@ -8,6 +8,7 @@ part 'alera_localizations_dynamic_zh_cn.dart';
 part 'alera_localizations_code_review.dart';
 part 'alera_localizations_git_history.dart';
 part 'alera_localizations_lead_settings.dart';
+part 'alera_localizations_peer_access.dart';
 part 'alera_localizations_merge_conflicts.dart';
 part 'alera_localizations_sidebar_reorder.dart';
 part 'alera_localizations_tab_menu.dart';
@@ -143,6 +144,7 @@ class AleraLocalizations {
             _traditionalChineseTabMenu[source] ??
             _traditionalChineseSettingsExtra[source] ??
             _traditionalChineseLeadSettings[source] ??
+            _traditionalChinesePeerAccess[source] ??
             _translateDynamicTraditionalChinese(source) ??
             source,
       _AleraTranslationTable.simplifiedChinese =>
@@ -151,6 +153,7 @@ class AleraLocalizations {
             _simplifiedChineseTabMenu[source] ??
             _simplifiedChineseSettingsExtra[source] ??
             _simplifiedChineseLeadSettings[source] ??
+            _simplifiedChinesePeerAccess[source] ??
             _translateDynamicSimplifiedChinese(source) ??
             source,
       _AleraTranslationTable.japanese =>
@@ -159,6 +162,7 @@ class AleraLocalizations {
             _japaneseTabMenu[source] ??
             _japaneseSettingsExtra[source] ??
             _japaneseLeadSettings[source] ??
+            _japanesePeerAccess[source] ??
             _translateDynamicJapanese(source) ??
             source,
     };
@@ -333,18 +337,21 @@ class AleraLocalizations {
           ..._traditionalChinese.keys,
           ..._traditionalChineseTabMenu.keys,
           ..._traditionalChineseSettingsExtra.keys,
+          ..._traditionalChinesePeerAccess.keys,
         };
       case AppLanguage.simplifiedChinese:
         return <String>{
           ..._simplifiedChinese.keys,
           ..._simplifiedChineseTabMenu.keys,
           ..._simplifiedChineseSettingsExtra.keys,
+          ..._simplifiedChinesePeerAccess.keys,
         };
       case AppLanguage.japanese:
         return <String>{
           ..._japanese.keys,
           ..._japaneseTabMenu.keys,
           ..._japaneseSettingsExtra.keys,
+          ..._japanesePeerAccess.keys,
         };
       case AppLanguage.english:
       case AppLanguage.system:

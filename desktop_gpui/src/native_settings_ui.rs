@@ -1008,6 +1008,7 @@ impl Workbench {
                 self.refresh_private_cloud(cx);
             }
             "mobileDevices" => self.refresh_account_mobile(false, cx),
+            "peerAccess" => self.refresh_peer_access(cx),
             "remoteHosts" => self.refresh_remote_hosts(cx),
             "configurationSync" => self.refresh_private_cloud(cx),
             "quotas" => {

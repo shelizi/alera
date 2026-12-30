@@ -905,6 +905,9 @@ impl Workbench {
         {
             return Some(self.render_account_mobile_row(row.title, cx));
         }
+        if section == "peerAccess" {
+            return Some(self.render_peer_access_row(row.title, cx));
+        }
         if section == "aiAssist" && matches!(row.title, "Generation" | "Commit Messages" | "Merge Conflicts" | "Pull Request Details" | "Reading Diffs" | "Workspace Identity" | "Agent Titles" | "Agent Work Reports" | "Speech Messages") {
             return Some(self.render_ai_assist_settings_row(row.title, cx));
         }
@@ -999,6 +1002,9 @@ impl Workbench {
             }
             Some(SettingsOperationalAction::ReadLocalAccount | SettingsOperationalAction::ManageLocalMobile) => {
                 return Some(self.render_account_mobile_row(row.title, cx));
+            }
+            Some(SettingsOperationalAction::ManagePeerAccess) => {
+                return Some(self.render_peer_access_row(row.title, cx));
             }
             Some(SettingsOperationalAction::SweepIdleWorkspaces) => {
                 return Some(self.render_archive_sweep_setting(cx));

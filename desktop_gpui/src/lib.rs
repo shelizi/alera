@@ -25,6 +25,7 @@ pub mod detached_host_tab;
 pub mod detached_viewport;
 pub mod dropped_files;
 pub mod edition;
+pub mod peer_access_model;
 pub mod editor;
 pub mod editor_occurrences;
 pub mod editor_search;

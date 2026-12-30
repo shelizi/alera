@@ -525,6 +525,28 @@ pub const SECTIONS: &[SettingsSection] = &[
         ],
     },
     SettingsSection {
+        id: "peerAccess", title: "Other Computers", icon: "◎",
+        description: "Accept work from other Alera computers on your account.",
+        nav_group: SettingsNavGroup::Resources, show_group_chips: true,
+        groups: &[
+            group!("Access From Other Computers", "Accept work from other Alera computers on your account." => [
+                row!("Access From Other Computers", "Accept work from other Alera computers on your account.", Toggle),
+            ]),
+            group!("Allowed Agents", "Select which agent profiles other computers can run. Profiles that skip permission prompts require explicit confirmation for every listed risk." => [
+                row!("Allowed Agents", "Choose which agent profiles other computers can run.", Action),
+            ]),
+            group!("Pairing Requests", "Confirm this six-digit code matches the requesting computer before approving." => [
+                row!("Pairing Requests", "Review incoming six-digit verification codes.", Action),
+            ]),
+            group!("Approved Computers", "Limit, revoke, or forget computers allowed to dispatch work." => [
+                row!("Approved Computers", "Manage approved computers.", Action),
+            ]),
+            group!("Recent Activity", "Metadata only from the past 90 days (up to 200 entries). No prompts, file contents, or paths are recorded." => [
+                row!("Recent Activity", "View 90-day metadata-only peer access history.", Action),
+            ]),
+        ],
+    },
+    SettingsSection {
         id: "remoteHosts", title: "Remote Hosts", icon: "▤",
         description: "SSH runtime targets.",
         nav_group: SettingsNavGroup::Resources, show_group_chips: false,
@@ -648,7 +670,7 @@ mod shared_row_tests {
             totals.read_only += current.read_only;
             totals.unavailable += current.unavailable;
         }
-        assert_eq!(SECTIONS.len(), 15);
+        assert_eq!(SECTIONS.len(), 16);
         assert!(
             totals.editable >= 20,
             "Host-backed controls unexpectedly missing"
@@ -671,6 +693,11 @@ mod shared_row_tests {
             ("mobileDevices", "Link A Device", SettingsOperationalAction::ManageLocalMobile),
             ("mobileDevices", "Active Pairing Offers", SettingsOperationalAction::ManageLocalMobile),
             ("mobileDevices", "Paired Devices", SettingsOperationalAction::ManageLocalMobile),
+            ("peerAccess", "Access From Other Computers", SettingsOperationalAction::ManagePeerAccess),
+            ("peerAccess", "Allowed Agents", SettingsOperationalAction::ManagePeerAccess),
+            ("peerAccess", "Pairing Requests", SettingsOperationalAction::ManagePeerAccess),
+            ("peerAccess", "Approved Computers", SettingsOperationalAction::ManagePeerAccess),
+            ("peerAccess", "Recent Activity", SettingsOperationalAction::ManagePeerAccess),
             ("application", "Auto-Archive After Inactivity", SettingsOperationalAction::SweepIdleWorkspaces),
             ("application", "Updates", SettingsOperationalAction::CheckNativeUpdates),
             ("application", "Open Logs Folder", SettingsOperationalAction::OpenLogsFolder),
@@ -946,6 +973,7 @@ pub enum SettingsOperationalAction {
     ManageWhisperModels,
     TestAiDictation,
     ConfigureRemoteDictation,
+    ManagePeerAccess,
 }
 
 pub fn settings_operational_action(
@@ -956,6 +984,7 @@ pub fn settings_operational_action(
         ("remoteHosts", "Remote Hosts") => Some(SettingsOperationalAction::ManageRemoteHosts),
         ("account", "Account") => Some(SettingsOperationalAction::ReadLocalAccount),
         ("mobileDevices", "Mobile Gateway" | "Link A Device" | "Active Pairing Offers" | "Paired Devices") => Some(SettingsOperationalAction::ManageLocalMobile),
+        ("peerAccess", "Access From Other Computers" | "Allowed Agents" | "Pairing Requests" | "Approved Computers" | "Recent Activity") => Some(SettingsOperationalAction::ManagePeerAccess),
         ("application", "Auto-Archive After Inactivity") => Some(SettingsOperationalAction::SweepIdleWorkspaces),
         ("application", "Updates") => Some(SettingsOperationalAction::CheckNativeUpdates),
         ("application", "Star Alera on GitHub") => Some(SettingsOperationalAction::StarAlera),
@@ -1181,6 +1210,7 @@ mod tests {
                 "keyboard",
                 "projects",
                 "mobileDevices",
+                "peerAccess",
                 "remoteHosts",
                 "agentProfiles"
             ]
@@ -1190,7 +1220,7 @@ mod tests {
                 .iter()
                 .filter(|s| s.nav_group == SettingsNavGroup::Resources)
                 .count(),
-            5
+            6
         );
         assert_eq!(section("application").unwrap().groups.len(), 11);
         assert_eq!(section("historySync").unwrap().id, "quotas");

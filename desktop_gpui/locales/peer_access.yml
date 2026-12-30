@@ -1,0 +1,582 @@
+# Peer access (accepting work from other Alera computers). Same words as Classic.
+_version: 2
+"Other Computers":
+  en: "Other Computers"
+  zh-TW: "其他電腦"
+  zh-CN: "其他电脑"
+  ja: "ほかのコンピューター"
+"Accept work from other Alera computers on your account.":
+  en: "Accept work from other Alera computers on your account."
+  zh-TW: "接受來自同一帳號其他 Alera 電腦的派工。"
+  zh-CN: "接受来自同一账号其他 Alera 电脑的派工。"
+  ja: "同じアカウントのほかの Alera コンピューターから作業を受け入れます。"
+"Access From Other Computers":
+  en: "Access From Other Computers"
+  zh-TW: "接受其他電腦派工"
+  zh-CN: "接受其他电脑派工"
+  ja: "ほかのコンピューターからのアクセス"
+"Allowed Agents":
+  en: "Allowed Agents"
+  zh-TW: "允許的 Agent"
+  zh-CN: "允许的 Agent"
+  ja: "許可する Agent"
+"Pairing Requests":
+  en: "Pairing Requests"
+  zh-TW: "配對請求"
+  zh-CN: "配对请求"
+  ja: "ペアリング要求"
+"Approved Computers":
+  en: "Approved Computers"
+  zh-TW: "已批准的電腦"
+  zh-CN: "已批准的电脑"
+  ja: "承認済みコンピューター"
+"Recent Activity":
+  en: "Recent Activity"
+  zh-TW: "近期活動紀錄"
+  zh-CN: "近期活动记录"
+  ja: "最近のアクティビティ"
+"Other computer access unavailable":
+  en: "Other computer access unavailable"
+  zh-TW: "無法取得其他電腦設定"
+  zh-CN: "无法获取其他电脑设置"
+  ja: "ほかのコンピューター設定を利用できません"
+"Accept Work From Other Computers":
+  en: "Accept Work From Other Computers"
+  zh-TW: "接受來自其他電腦的派工"
+  zh-CN: "接受来自其他电脑的派工"
+  ja: "ほかのコンピューターからの作業を受け入れる"
+"Allow approved computers on your Alera account to dispatch work to this computer.":
+  en: "Allow approved computers on your Alera account to dispatch work to this computer."
+  zh-TW: "允許 Alera 帳號中已批准的電腦派工到這台電腦。"
+  zh-CN: "允许 Alera 账号中已批准的电脑派工到这台电脑。"
+  ja: "Alera アカウントで承認されたコンピューターからこのコンピューターへ作業を送ることを許可します。"
+"Security Notice":
+  en: "Security Notice"
+  zh-TW: "安全提醒"
+  zh-CN: "安全提醒"
+  ja: "セキュリティに関する注意"
+"Agents dispatched by another computer run as the current user on this computer. Project limits are not a sandbox.":
+  en: "Agents dispatched by another computer run as the current user on this computer. Project limits are not a sandbox."
+  zh-TW: "其他電腦派來的 Agent 會以這台電腦目前使用者的身分執行，專案限制不是沙盒。"
+  zh-CN: "其他电脑派来的 Agent 会以这台电脑当前用户的身份运行，项目限制不是沙盒。"
+  ja: "別のコンピューターから送られた Agent は、このコンピューターの現在のユーザーとして実行されます。プロジェクト制限はサンドボックスではありません。"
+"Private Cloud Disabled":
+  en: "Private Cloud Disabled"
+  zh-TW: "私有雲未啟用"
+  zh-CN: "私有云未启用"
+  ja: "プライベートクラウドが無効です"
+"Enable your own private cloud server before accepting work from other computers.":
+  en: "Enable your own private cloud server before accepting work from other computers."
+  zh-TW: "請先啟用自己的私有雲伺服器，再開啟接受其他電腦派工。"
+  zh-CN: "请先启用自己的私有云服务器，再开启接受其他电脑派工。"
+  ja: "ほかのコンピューターからの作業を受け入れる前に、プライベートクラウドサーバーを有効にしてください。"
+"Sign In Required":
+  en: "Sign In Required"
+  zh-TW: "需要登入"
+  zh-CN: "需要登录"
+  ja: "サインインが必要です"
+"Sign in to your Alera account before accepting work from other computers.":
+  en: "Sign in to your Alera account before accepting work from other computers."
+  zh-TW: "請先登入 Alera 帳號，再開啟接受其他電腦派工。"
+  zh-CN: "请先登录 Alera 账号，再开启接受其他电脑派工。"
+  ja: "ほかのコンピューターからの作業を受け入れる前に、Alera アカウントにサインインしてください。"
+"Connected to the encrypted relay.":
+  en: "Connected to the encrypted relay."
+  zh-TW: "已連上加密轉發。"
+  zh-CN: "已连上加密转发。"
+  ja: "暗号化リレーに接続しています。"
+"Connecting to the relay.":
+  en: "Connecting to the relay."
+  zh-TW: "正在連線到轉發。"
+  zh-CN: "正在连接到转发。"
+  ja: "リレーに接続しています。"
+"The relay is unavailable. Reconnecting automatically.":
+  en: "The relay is unavailable. Reconnecting automatically."
+  zh-TW: "轉發暫時無法使用，正在自動重連。"
+  zh-CN: "转发暂时不可用，正在自动重连。"
+  ja: "リレーを利用できません。自動的に再接続しています。"
+"Authorization failed. Review your Alera account sign-in.":
+  en: "Authorization failed. Review your Alera account sign-in."
+  zh-TW: "授權失敗，請檢查你的 Alera 帳號登入狀態。"
+  zh-CN: "授权失败，请检查你的 Alera 账号登录状态。"
+  ja: "認証に失敗しました。Alera アカウントのサインイン状態を確認してください。"
+"The relay is not connected.":
+  en: "The relay is not connected."
+  zh-TW: "轉發尚未連線。"
+  zh-CN: "转发尚未连接。"
+  ja: "リレーは接続されていません。"
+"Accepting Work":
+  en: "Accepting Work"
+  zh-TW: "接受派工中"
+  zh-CN: "接受派工中"
+  ja: "受付中"
+"Enabled, but no project is selected so nothing is offered.":
+  en: "Enabled, but no project is selected so nothing is offered."
+  zh-TW: "已啟用，但尚未勾選任何專案，目前不會對外開放。"
+  zh-CN: "已启用，但尚未勾选任何项目，目前不会对外开放。"
+  ja: "有効ですがプロジェクトが選択されていないため、何も公開されていません。"
+"Max Concurrent Tasks":
+  en: "Max Concurrent Tasks"
+  zh-TW: "同時任務上限"
+  zh-CN: "同时任务上限"
+  ja: "最大同時タスク数"
+"Maximum remote tasks running at the same time (1 to 8).":
+  en: "Maximum remote tasks running at the same time (1 to 8)."
+  zh-TW: "同時執行的遠端任務數量上限（1 到 8）。"
+  zh-CN: "同时运行的远程任务数量上限（1 到 8）。"
+  ja: "同時に実行できるリモートタスクの上限（1 から 8）。"
+"Daily Task Limit":
+  en: "Daily Task Limit"
+  zh-TW: "每日任務上限"
+  zh-CN: "每日任务上限"
+  ja: "1 日のタスク上限"
+"Maximum remote tasks accepted per day (1 to 200).":
+  en: "Maximum remote tasks accepted per day (1 to 200)."
+  zh-TW: "每天最多接受的遠端任務數量（1 到 200）。"
+  zh-CN: "每天最多接受的远程任务数量（1 到 200）。"
+  ja: "1 日に受け入れるリモートタスクの上限（1 から 200）。"
+"Allowed Projects":
+  en: "Allowed Projects"
+  zh-TW: "允許的專案"
+  zh-CN: "允许的项目"
+  ja: "許可するプロジェクト"
+"Choose which projects other computers can dispatch work into. Project limits are not a sandbox.":
+  en: "Choose which projects other computers can dispatch work into. Project limits are not a sandbox."
+  zh-TW: "選擇允許其他電腦派工的專案。專案限制不是沙盒。"
+  zh-CN: "选择允许其他电脑派工的项目。项目限制不是沙盒。"
+  ja: "ほかのコンピューターが作業を送れるプロジェクトを選択します。プロジェクト制限はサンドボックスではありません。"
+"No projects found.":
+  en: "No projects found."
+  zh-TW: "找不到專案。"
+  zh-CN: "找不到项目。"
+  ja: "プロジェクトが見つかりません。"
+"Save Changes":
+  en: "Save Changes"
+  zh-TW: "儲存變更"
+  zh-CN: "保存更改"
+  ja: "変更を保存"
+"Changes saved.":
+  en: "Changes saved."
+  zh-TW: "變更已儲存。"
+  zh-CN: "更改已保存。"
+  ja: "変更を保存しました。"
+"Unsaved changes":
+  en: "Unsaved changes"
+  zh-TW: "有未儲存的變更"
+  zh-CN: "有未保存的更改"
+  ja: "未保存の変更があります"
+"Select which agent profiles other computers can run. Profiles that skip permission prompts require explicit confirmation for every listed risk.":
+  en: "Select which agent profiles other computers can run. Profiles that skip permission prompts require explicit confirmation for every listed risk."
+  zh-TW: "選擇允許其他電腦執行的 Agent 設定檔。會跳過權限提示的設定檔必須逐一確認所有風險。"
+  zh-CN: "选择允许其他电脑运行的 Agent 配置文件。会跳过权限提示的配置文件必须逐一确认所有风险。"
+  ja: "ほかのコンピューターが実行できる Agent プロファイルを選択します。権限プロンプトを省略するプロファイルは、すべてのリスクの確認が必要です。"
+"Choose which agent profiles other computers can run.":
+  en: "Choose which agent profiles other computers can run."
+  zh-TW: "選擇允許其他電腦執行的 Agent 設定檔。"
+  zh-CN: "选择允许其他电脑运行的 Agent 配置文件。"
+  ja: "ほかのコンピューターが実行できる Agent プロファイルを選択します。"
+"No agent profiles found.":
+  en: "No agent profiles found."
+  zh-TW: "找不到 Agent 設定檔。"
+  zh-CN: "找不到 Agent 配置文件。"
+  ja: "Agent プロファイルが見つかりません。"
+"No Risks Reported":
+  en: "No Risks Reported"
+  zh-TW: "無已知風險"
+  zh-CN: "无已知风险"
+  ja: "既知のリスクなし"
+"Needs Confirmation":
+  en: "Needs Confirmation"
+  zh-TW: "需要重新確認"
+  zh-CN: "需要重新确认"
+  ja: "再確認が必要"
+"Confirmed":
+  en: "Confirmed"
+  zh-TW: "已確認"
+  zh-CN: "已确认"
+  ja: "確認済み"
+"Review Risks":
+  en: "Review Risks"
+  zh-TW: "檢視風險"
+  zh-CN: "查看风险"
+  ja: "リスクを確認"
+"Confirm Agent Profile Risks":
+  en: "Confirm Agent Profile Risks"
+  zh-TW: "確認 Agent 設定檔風險"
+  zh-CN: "确认 Agent 配置文件风险"
+  ja: "Agent プロファイルのリスク確認"
+"\"{name}\" reports the following permissions or risks. Only allow it if you trust approved computers to run it without these safeguards:":
+  en: "\"{name}\" reports the following permissions or risks. Only allow it if you trust approved computers to run it without these safeguards:"
+  zh-TW: "「{name}」回報了以下權限或風險。只有在你信任已批准的電腦可在少了這些保護下執行時才允許："
+  zh-CN: "“{name}”报告了以下权限或风险。只有在你信任已批准的电脑可在少了这些保护下运行时才允许："
+  ja: "「{name}」には次の権限またはリスクがあります。承認済みコンピューターがこれらの保護なしで実行しても信頼できる場合のみ許可してください:"
+"I Understand And Allow":
+  en: "I Understand And Allow"
+  zh-TW: "我了解並允許"
+  zh-CN: "我了解并允许"
+  ja: "理解して許可"
+"Enable Access From Other Computers?":
+  en: "Enable Access From Other Computers?"
+  zh-TW: "確定要接受其他電腦派工？"
+  zh-CN: "确定要接受其他电脑派工？"
+  ja: "ほかのコンピューターからの作業受付を有効にしますか？"
+"Allowing other computers to dispatch work carries real risk. Agents run as the current user on this computer, and project limits are not a sandbox.":
+  en: "Allowing other computers to dispatch work carries real risk. Agents run as the current user on this computer, and project limits are not a sandbox."
+  zh-TW: "允許其他電腦派工具有實際風險。Agent 會以這台電腦目前使用者的身分執行，專案限制不是沙盒。"
+  zh-CN: "允许其他电脑派工具有实际风险。Agent 会以这台电脑当前用户的身份运行，项目限制不是沙盒。"
+  ja: "ほかのコンピューターからの作業受付にはリスクがあります。Agent はこのコンピューターの現在のユーザーとして実行され、プロジェクト制限はサンドボックスではありません。"
+"Enable Access":
+  en: "Enable Access"
+  zh-TW: "啟用派工"
+  zh-CN: "启用派工"
+  ja: "受付を有効化"
+"Active Work Handling":
+  en: "Active Work Handling"
+  zh-TW: "處理進行中的工作"
+  zh-CN: "处理进行中的工作"
+  ja: "実行中の作業の処理"
+"Access is being closed while remote tasks may still be running. Choose what to do with active tasks.":
+  en: "Access is being closed while remote tasks may still be running. Choose what to do with active tasks."
+  zh-TW: "關閉權限時可能還有遠端派來的任務在執行，請選擇如何處理這些工作。"
+  zh-CN: "关闭权限时可能还有远程派来的任务在运行，请选择如何处理这些工作。"
+  ja: "リモートタスクがまだ実行中の可能性があります。実行中の作業をどうするか選択してください。"
+"Stop Active Work":
+  en: "Stop Active Work"
+  zh-TW: "停止進行中的工作"
+  zh-CN: "停止进行中的工作"
+  ja: "実行中の作業を停止"
+"Keep Active Work":
+  en: "Keep Active Work"
+  zh-TW: "保留進行中的工作"
+  zh-CN: "保留进行中的工作"
+  ja: "実行中の作業を継続"
+"Ask In Group Chat":
+  en: "Ask In Group Chat"
+  zh-TW: "在群組聊天室詢問"
+  zh-CN: "在群组聊天室询问"
+  ja: "グループチャットで確認"
+"Stopped {count} active task(s).":
+  en: "Stopped {count} active task(s)."
+  zh-TW: "已停止 {count} 個進行中的工作。"
+  zh-CN: "已停止 {count} 个进行中的工作。"
+  ja: "実行中の作業を {count} 件停止しました。"
+"Kept {count} active task(s) running.":
+  en: "Kept {count} active task(s) running."
+  zh-TW: "已保留 {count} 個進行中的工作繼續執行。"
+  zh-CN: "已保留 {count} 个进行中的工作继续运行。"
+  ja: "実行中の作業を {count} 件継続しました。"
+"Asked in the group chat whether to stop or keep active work.":
+  en: "Asked in the group chat whether to stop or keep active work."
+  zh-TW: "已在群組聊天室詢問要停止或保留進行中的工作。"
+  zh-CN: "已在群组聊天室询问要停止或保留进行中的工作。"
+  ja: "実行中の作業を停止するか継続するかグループチャットで確認しました。"
+"Access was updated, but handling active work failed. Check recent activity and the group chat.":
+  en: "Access was updated, but handling active work failed. Check recent activity and the group chat."
+  zh-TW: "權限已更新，但處理進行中的工作失敗，請檢查近期活動紀錄與群組聊天室。"
+  zh-CN: "权限已更新，但处理进行中的工作失败，请检查近期活动记录与群组聊天室。"
+  ja: "アクセス設定は更新されましたが、実行中の作業の処理に失敗しました。最近のアクティビティとグループチャットを確認してください。"
+"No pending pairing requests.":
+  en: "No pending pairing requests."
+  zh-TW: "目前沒有待處理的配對請求。"
+  zh-CN: "目前没有待处理的配对请求。"
+  ja: "保留中のペアリング要求はありません。"
+"Verification Code":
+  en: "Verification Code"
+  zh-TW: "驗證碼"
+  zh-CN: "验证码"
+  ja: "確認コード"
+"Confirm this six-digit code matches the requesting computer before approving.":
+  en: "Confirm this six-digit code matches the requesting computer before approving."
+  zh-TW: "批准前，請確認這組六位數驗證碼與發起請求的電腦相同。"
+  zh-CN: "批准前，请确认这组六位数验证码与发起请求的电脑相同。"
+  ja: "承認する前に、この 6 桁のコードが要求元のコンピューターと一致することを確認してください。"
+"Review incoming six-digit verification codes.":
+  en: "Review incoming six-digit verification codes."
+  zh-TW: "檢視收到的六位數驗證碼。"
+  zh-CN: "查看收到的六位数验证码。"
+  ja: "受信した 6 桁の確認コードを確認します。"
+"Refuse":
+  en: "Refuse"
+  zh-TW: "拒絕"
+  zh-CN: "拒绝"
+  ja: "拒否"
+"No approved computers yet.":
+  en: "No approved computers yet."
+  zh-TW: "尚未批准任何電腦。"
+  zh-CN: "尚未批准任何电脑。"
+  ja: "承認済みのコンピューターはまだありません。"
+"Allowed":
+  en: "Allowed"
+  zh-TW: "已允許"
+  zh-CN: "已允许"
+  ja: "許可済み"
+"Key Changed":
+  en: "Key Changed"
+  zh-TW: "金鑰已變更"
+  zh-CN: "密钥已变更"
+  ja: "鍵が変更されました"
+"All allowed projects":
+  en: "All allowed projects"
+  zh-TW: "所有已允許的專案"
+  zh-CN: "所有已允许的项目"
+  ja: "許可されたすべてのプロジェクト"
+"{count} project(s)":
+  en: "{count} project(s)"
+  zh-TW: "{count} 個專案"
+  zh-CN: "{count} 个项目"
+  ja: "{count} 件のプロジェクト"
+"All allowed agents":
+  en: "All allowed agents"
+  zh-TW: "所有已允許的 Agent"
+  zh-CN: "所有已允许的 Agent"
+  ja: "許可されたすべての Agent"
+"{count} agent(s)":
+  en: "{count} agent(s)"
+  zh-TW: "{count} 個 Agent"
+  zh-CN: "{count} 个 Agent"
+  ja: "{count} 件の Agent"
+"Approved: {time}":
+  en: "Approved: {time}"
+  zh-TW: "批准時間：{time}"
+  zh-CN: "批准时间：{time}"
+  ja: "承認日時: {time}"
+"Last seen: {time}":
+  en: "Last seen: {time}"
+  zh-TW: "最後連線：{time}"
+  zh-CN: "最后连接：{time}"
+  ja: "最終接続: {time}"
+"Never":
+  en: "Never"
+  zh-TW: "從未"
+  zh-CN: "从未"
+  ja: "なし"
+"Limit Access":
+  en: "Limit Access"
+  zh-TW: "限制範圍"
+  zh-CN: "限制范围"
+  ja: "範囲を制限"
+"Forget":
+  en: "Forget"
+  zh-TW: "忘記"
+  zh-CN: "忘记"
+  ja: "削除"
+"Limit, revoke, or forget computers allowed to dispatch work.":
+  en: "Limit, revoke, or forget computers allowed to dispatch work."
+  zh-TW: "限制、撤銷或忘記允許派工的電腦。"
+  zh-CN: "限制、撤销或忘记允许派工的电脑。"
+  ja: "作業を送信できるコンピューターの制限、取り消し、削除を行います。"
+"Manage approved computers.":
+  en: "Manage approved computers."
+  zh-TW: "管理已批准的電腦。"
+  zh-CN: "管理已批准的电脑。"
+  ja: "承認済みコンピューターを管理します。"
+"Restrict this computer to a subset of the projects and agent profiles allowed above. It can never exceed global limits.":
+  en: "Restrict this computer to a subset of the projects and agent profiles allowed above. It can never exceed global limits."
+  zh-TW: "將這台電腦限制在上述已允許的專案與 Agent 設定檔子集合內，不可超過全域上限。"
+  zh-CN: "将这台电脑限制在上述已允许的项目与 Agent 配置文件子集内，不可超过全局上限。"
+  ja: "このコンピューターを上で許可されたプロジェクトと Agent プロファイルの一部に制限します。全体の上限は超えられません。"
+"All Allowed Projects":
+  en: "All Allowed Projects"
+  zh-TW: "所有已允許的專案"
+  zh-CN: "所有已允许的项目"
+  ja: "許可されたすべてのプロジェクト"
+"All Allowed Agents":
+  en: "All Allowed Agents"
+  zh-TW: "所有已允許的 Agent"
+  zh-CN: "所有已允许的 Agent"
+  ja: "許可されたすべての Agent"
+"Revoke {name}?":
+  en: "Revoke {name}?"
+  zh-TW: "確定要撤銷「{name}」？"
+  zh-CN: "确定要撤销“{name}”？"
+  ja: "「{name}」を取り消しますか？"
+"This computer loses access immediately. Choose what to do with any active work it dispatched.":
+  en: "This computer loses access immediately. Choose what to do with any active work it dispatched."
+  zh-TW: "這台電腦會立刻失去權限。請選擇如何處理它已派出的進行中工作。"
+  zh-CN: "这台电脑会立刻失去权限。请选择如何处理它已派出的进行中工作。"
+  ja: "このコンピューターのアクセスは直ちに取り消されます。送信済みの実行中作業をどうするか選択してください。"
+"Forget {name}?":
+  en: "Forget {name}?"
+  zh-TW: "確定要忘記「{name}」？"
+  zh-CN: "确定要忘记“{name}”？"
+  ja: "「{name}」を削除しますか？"
+"This computer is removed from the list and loses access immediately. Choose what to do with any active work it dispatched.":
+  en: "This computer is removed from the list and loses access immediately. Choose what to do with any active work it dispatched."
+  zh-TW: "這台電腦會從清單移除並立刻失去權限。請選擇如何處理它已派出的進行中工作。"
+  zh-CN: "这台电脑会从列表移除并立刻失去权限。请选择如何处理它已派出的进行中工作。"
+  ja: "このコンピューターは一覧から削除され、アクセスは直ちに取り消されます。送信済みの実行中作業をどうするか選択してください。"
+"Metadata only from the past 90 days (up to 200 entries). No prompts, file contents, or paths are recorded.":
+  en: "Metadata only from the past 90 days (up to 200 entries). No prompts, file contents, or paths are recorded."
+  zh-TW: "僅保留過去 90 天的中繼資料（最多 200 筆），不記錄提示詞、檔案內容或路徑。"
+  zh-CN: "仅保留过去 90 天的元数据（最多 200 条），不记录提示词、文件内容或路径。"
+  ja: "過去 90 日間のメタデータのみ（最大 200 件）。プロンプト、ファイル内容、パスは記録されません。"
+"View 90-day metadata-only peer access history.":
+  en: "View 90-day metadata-only peer access history."
+  zh-TW: "檢視過去 90 天的中繼資料活動紀錄。"
+  zh-CN: "查看过去 90 天的元数据活动记录。"
+  ja: "過去 90 日間のメタデータ履歴を表示します。"
+"No activity recorded yet.":
+  en: "No activity recorded yet."
+  zh-TW: "尚無活動紀錄。"
+  zh-CN: "尚无活动记录。"
+  ja: "まだアクティビティはありません。"
+"Show Activity Log":
+  en: "Show Activity Log"
+  zh-TW: "顯示活動紀錄"
+  zh-CN: "显示活动记录"
+  ja: "アクティビティを表示"
+"Hide Activity Log":
+  en: "Hide Activity Log"
+  zh-TW: "隱藏活動紀錄"
+  zh-CN: "隐藏活动记录"
+  ja: "アクティビティを非表示"
+"Work ID: {id}":
+  en: "Work ID: {id}"
+  zh-TW: "工作編號：{id}"
+  zh-CN: "工作编号：{id}"
+  ja: "作業 ID: {id}"
+"Reason: {reason}":
+  en: "Reason: {reason}"
+  zh-TW: "原因：{reason}"
+  zh-CN: "原因：{reason}"
+  ja: "理由: {reason}"
+"OK":
+  en: "OK"
+  zh-TW: "成功"
+  zh-CN: "成功"
+  ja: "成功"
+"Refused":
+  en: "Refused"
+  zh-TW: "已拒絕"
+  zh-CN: "已拒绝"
+  ja: "拒否"
+"Uses a custom launch command that Alera cannot inspect.":
+  en: "Uses a custom launch command that Alera cannot inspect."
+  zh-TW: "使用自訂啟動指令，Alera 無法檢查其行為。"
+  zh-CN: "使用自定义启动命令，Alera 无法检查其行为。"
+  ja: "Alera が検査できないカスタム起動コマンドを使用します。"
+"Uses an unknown agent type whose approvals Alera cannot verify.":
+  en: "Uses an unknown agent type whose approvals Alera cannot verify."
+  zh-TW: "使用未知的 Agent 類型，Alera 無法確認其權限提示行為。"
+  zh-CN: "使用未知的 Agent 类型，Alera 无法确认其权限提示行为。"
+  ja: "Alera が承認設定を確認できない不明な Agent タイプです。"
+"Does not declare known approval settings.":
+  en: "Does not declare known approval settings."
+  zh-TW: "未宣告已知的審批設定。"
+  zh-CN: "未声明已知的审批设置。"
+  ja: "既知の承認設定がありません。"
+"Bypasses approvals and sandbox checks.":
+  en: "Bypasses approvals and sandbox checks."
+  zh-TW: "會略過審批與沙盒檢查。"
+  zh-CN: "会跳过审批与沙盒检查。"
+  ja: "承認とサンドボックスの検査を省略します。"
+"Grants full unrestricted filesystem and system access.":
+  en: "Grants full unrestricted filesystem and system access."
+  zh-TW: "授與完整且不受限的檔案系統與系統存取權。"
+  zh-CN: "授予完整且不受限的文件系统与系统访问权。"
+  ja: "ファイルシステムとシステムへの無制限アクセスを許可します。"
+"Never asks before running actions.":
+  en: "Never asks before running actions."
+  zh-TW: "執行操作前從不詢問。"
+  zh-CN: "执行操作前从不询问。"
+  ja: "操作の実行前に確認しません。"
+"Bypasses permission prompts.":
+  en: "Bypasses permission prompts."
+  zh-TW: "會跳過權限提示。"
+  zh-CN: "会跳过权限提示。"
+  ja: "権限プロンプトを省略します。"
+"Runs actions without asking for confirmation.":
+  en: "Runs actions without asking for confirmation."
+  zh-TW: "直接執行操作，不要求確認。"
+  zh-CN: "直接执行操作，不要求确认。"
+  ja: "確認なしで操作を実行します。"
+"Allows skipping permission prompts.":
+  en: "Allows skipping permission prompts."
+  zh-TW: "允許跳過權限提示。"
+  zh-CN: "允许跳过权限提示。"
+  ja: "権限プロンプトの省略を許可します。"
+"Automatically allows all tool actions.":
+  en: "Automatically allows all tool actions."
+  zh-TW: "自動允許所有工具操作。"
+  zh-CN: "自动允许所有工具操作。"
+  ja: "すべてのツール操作を自動許可します。"
+"Runs autonomously in autopilot mode.":
+  en: "Runs autonomously in autopilot mode."
+  zh-TW: "以自動駕駛模式自主執行。"
+  zh-CN: "以自动驾驶模式自主运行。"
+  ja: "オートパイロットモードで自律実行します。"
+"Proceeds without asking the user.":
+  en: "Proceeds without asking the user."
+  zh-TW: "不詢問使用者便繼續執行。"
+  zh-CN: "不询问用户便继续执行。"
+  ja: "ユーザーに確認せず続行します。"
+"Forces tool execution without approval prompts.":
+  en: "Forces tool execution without approval prompts."
+  zh-TW: "強制執行工具，不顯示審批提示。"
+  zh-CN: "强制执行工具，不显示审批提示。"
+  ja: "承認プロンプトなしでツールを強制実行します。"
+"Runs with the sandbox disabled.":
+  en: "Runs with the sandbox disabled."
+  zh-TW: "在停用沙盒的情況下執行。"
+  zh-CN: "在禁用沙盒的情况下运行。"
+  ja: "サンドボックスを無効にして実行します。"
+"Automatically trusts the workspace.":
+  en: "Automatically trusts the workspace."
+  zh-TW: "自動信任工作區。"
+  zh-CN: "自动信任工作区。"
+  ja: "ワークスペースを自動的に信頼します。"
+"Skips permission checks.":
+  en: "Skips permission checks."
+  zh-TW: "跳過權限檢查。"
+  zh-CN: "跳过权限检查。"
+  ja: "権限チェックを省略します。"
+"Automatically approves actions.":
+  en: "Automatically approves actions."
+  zh-TW: "自動核准操作。"
+  zh-CN: "自动批准操作。"
+  ja: "操作を自動承認します。"
+"Automatically approves project trust prompts.":
+  en: "Automatically approves project trust prompts."
+  zh-TW: "自動核准專案信任提示。"
+  zh-CN: "自动批准项目信任提示。"
+  ja: "プロジェクト信頼の確認を自動承認します。"
+"Uses dangerous mode without permission prompts.":
+  en: "Uses dangerous mode without permission prompts."
+  zh-TW: "使用危險模式，不顯示權限提示。"
+  zh-CN: "使用危险模式，不显示权限提示。"
+  ja: "権限プロンプトなしの危険モードを使用します。"
+"Uses smart auto-approval mode.":
+  en: "Uses smart auto-approval mode."
+  zh-TW: "使用智慧自動核准模式。"
+  zh-CN: "使用智能自动批准模式。"
+  ja: "スマート自動承認モードを使用します。"
+"Automatically approves actions classified as safe.":
+  en: "Automatically approves actions classified as safe."
+  zh-TW: "自動核准判定為安全的操作。"
+  zh-CN: "自动批准判定为安全的操作。"
+  ja: "安全と判定された操作を自動承認します。"
+"The settings changed in the meantime. Refresh and try again.":
+  en: "The settings changed in the meantime. Refresh and try again."
+  zh-TW: "設定在這段期間已變更，請重新整理後再試。"
+  zh-CN: "设置在这段期间已更改，请刷新后重试。"
+  ja: "その間に設定が変更されました。再読み込みして再試行してください。"
+"A selected project is no longer available.":
+  en: "A selected project is no longer available."
+  zh-TW: "所選專案已不存在。"
+  zh-CN: "所选项目已不存在。"
+  ja: "選択したプロジェクトが見つかりません。"
+"A selected agent profile is no longer available.":
+  en: "A selected agent profile is no longer available."
+  zh-TW: "所選 Agent 設定檔已不存在。"
+  zh-CN: "所选 Agent 配置文件已不存在。"
+  ja: "選択した Agent プロファイルが見つかりません。"
+"Confirm every risk for each selected agent profile before saving.":
+  en: "Confirm every risk for each selected agent profile before saving."
+  zh-TW: "儲存前請先確認每個所選 Agent 設定檔的全部風險。"
+  zh-CN: "保存前请先确认每个所选 Agent 配置文件的全部风险。"
+  ja: "保存する前に、選択した各 Agent プロファイルのすべてのリスクを確認してください。"
+"This pairing request has expired. Start again on the other computer.":
+  en: "This pairing request has expired. Start again on the other computer."
+  zh-TW: "此配對請求已過期，請在另一台電腦重新發起。"
+  zh-CN: "此配对请求已过期，请在另一台电脑重新发起。"
+  ja: "このペアリング要求は期限切れです。もう一方のコンピューターからやり直してください。"
