@@ -502,7 +502,7 @@ _version: 2
   ja: "カーソルの色"
 "Custom Command":
   en: "Custom Command"
-  zh-TW: "自訂命令"
+  zh-TW: "自訂指令"
   zh-CN: "自定义命令"
   ja: "カスタムコマンド"
 "Custom {editor} Executable":
@@ -1242,7 +1242,7 @@ _version: 2
   ja: "オフ"
 "Off uses the {command} command from the local command environment.":
   en: "Off uses the {command} command from the local command environment."
-  zh-TW: "關閉時使用本機命令環境中的 {command} 命令。"
+  zh-TW: "關閉時使用本機指令環境中的 {command} 指令。"
   zh-CN: "关闭时使用本地命令环境中的 {command} 命令。"
   ja: "オフの場合はローカルのコマンド環境にある {command} コマンドを使います。"
 "Official Alera sign-in is disabled here. Connect a private server under Private Cloud Server.":
@@ -1642,7 +1642,7 @@ _version: 2
   ja: "確認"
 "Review and apply manually. Commands, prompts, credentials and remote service URLs remain local. The server operator can read shared preferences.":
   en: "Review and apply manually. Commands, prompts, credentials and remote service URLs remain local. The server operator can read shared preferences."
-  zh-TW: "手動檢視並套用。命令、提示詞、憑證與遠端服務 URL 會留在本機。伺服器營運者可讀取共用的偏好設定。"
+  zh-TW: "手動檢視並套用。指令、提示詞、憑證與遠端服務 URL 會留在本機。伺服器營運者可讀取共用的偏好設定。"
   zh-CN: "手动查看并应用。命令、提示词、凭据与远程服务 URL 会留在本地。服务器运营者可读取共享的偏好设置。"
   ja: "手動で確認して適用します。コマンド、プロンプト、認証情報、リモートサービスの URL はローカルに残ります。共有された設定はサーバー運営者が読み取れます。"
 "Review Changes":
@@ -1942,7 +1942,7 @@ _version: 2
   ja: "一部の設定をリセットできませんでした。"
 "Speech processing requires a built-in agent; custom commands are not supported.":
   en: "Speech processing requires a built-in agent; custom commands are not supported."
-  zh-TW: "語音處理需要內建 Agent，不支援自訂命令。"
+  zh-TW: "語音處理需要內建 Agent，不支援自訂指令。"
   zh-CN: "语音处理需要内置 Agent，不支持自定义命令。"
   ja: "音声処理には内蔵の Agent が必要です。カスタムコマンドには対応していません。"
 "Speech-to-text model accepted by the configured API.":
@@ -2127,7 +2127,7 @@ _version: 2
   ja: "Runtime の停止結果を確認できませんでした。再度停止せずに終了するか、キャンセルできます。"
 "The saved custom command is kept. Edit it in the Classic app.":
   en: "The saved custom command is kept. Edit it in the Classic app."
-  zh-TW: "已保留儲存的自訂命令。請在 Classic 應用程式中編輯。"
+  zh-TW: "已保留儲存的自訂指令。請在 Classic 應用程式中編輯。"
   zh-CN: "已保留保存的自定义命令。请在 Classic 应用中编辑。"
   ja: "保存済みのカスタムコマンドは保持されます。Classic アプリで編集してください。"
 "The saved system speech engine is unavailable on this platform.":
@@ -2182,7 +2182,7 @@ _version: 2
   ja: "これらの設定は別の場所で変更されました。保存する前に変更を元に戻してください。"
 "This agent has no model list command. Enter an exact model ID or use its default.":
   en: "This agent has no model list command. Enter an exact model ID or use its default."
-  zh-TW: "此 Agent 沒有列出模型的命令。請輸入確切的模型 ID 或使用預設值。"
+  zh-TW: "此 Agent 沒有列出模型的指令。請輸入確切的模型 ID 或使用預設值。"
   zh-CN: "此 Agent 没有列出模型的命令。请输入准确的模型 ID 或使用默认值。"
   ja: "この Agent にはモデル一覧のコマンドがありません。正確なモデル ID を入力するか、既定値を使ってください。"
 "This prompt needs a read-only agent, so Codex is used until you choose one.":

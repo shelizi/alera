@@ -448,7 +448,7 @@ _version: 2
   ja: "除外するファイル"
 "Select an Agent Profile and enter a task":
   en: "Select an Agent Profile and enter a task"
-  zh-TW: "請選取 Agent 設定檔並輸入任務"
+  zh-TW: "請選取 Agent Profile 並輸入任務"
   zh-CN: "请选择 Agent 配置文件并输入任务"
   ja: "Agent プロファイルを選択してタスクを入力してください"
 "Open Alera workspace":
@@ -533,12 +533,12 @@ _version: 2
   ja: "Host が起動しました。保存したタブに再接続しています…"
 "Alera CLI not installed; cannot list Agent Profiles":
   en: "Alera CLI not installed; cannot list Agent Profiles"
-  zh-TW: "尚未安裝 Alera CLI，無法列出 Agent 設定檔"
+  zh-TW: "尚未安裝 Alera CLI，無法列出 Agent Profile"
   zh-CN: "尚未安装 Alera CLI，无法列出 Agent 配置文件"
   ja: "Alera CLI がインストールされていないため、Agent プロファイルを一覧表示できません"
 "Listing Host Agent Profiles…":
   en: "Listing Host Agent Profiles…"
-  zh-TW: "正在列出 Host 的 Agent 設定檔…"
+  zh-TW: "正在列出 Host 的 Agent Profile…"
   zh-CN: "正在列出 Host 的 Agent 配置文件…"
   ja: "Host の Agent プロファイルを取得しています…"
 "Pane changed; reopen New Agent":
@@ -558,7 +558,7 @@ _version: 2
   ja: "先に前の Agent タブを確認し、更新または追跡の終了を行ってください"
 "Select an existing Agent Profile first":
   en: "Select an existing Agent Profile first"
-  zh-TW: "請先選取現有的 Agent 設定檔"
+  zh-TW: "請先選取現有的 Agent Profile"
   zh-CN: "请先选择现有的 Agent 配置文件"
   ja: "先に既存の Agent プロファイルを選択してください"
 "Finish IME composition before launching an Agent":
@@ -733,17 +733,17 @@ _version: 2
   ja: "ターミナルを確認しましたが、対応するペインのリクエストがありません。登録済みのワークスペースまたは新規タブの復元メニューを使用してください"
 "Host Agent Profile PTY attached; Hook recognized. Provider sign-in not verified.":
   en: "Host Agent Profile PTY attached; Hook recognized. Provider sign-in not verified."
-  zh-TW: "已附加 Agent 設定檔終端機並辨識 Hook，尚未驗證供應商登入。"
+  zh-TW: "已附加 Agent Profile 終端機並辨識 Hook，尚未驗證供應商登入。"
   zh-CN: "已附加 Agent 配置文件终端并识别 Hook，尚未验证提供商登录。"
   ja: "Agent プロファイルのターミナルに接続し、Hook を認識しました。プロバイダーのサインインは未確認です。"
 "Host Agent Profile PTY attached; Hook not detected. Check Terminal for sign-in instructions.":
   en: "Host Agent Profile PTY attached; Hook not detected. Check Terminal for sign-in instructions."
-  zh-TW: "已附加 Agent 設定檔終端機但未偵測到 Hook，請查看終端機的登入指示。"
+  zh-TW: "已附加 Agent Profile 終端機但未偵測到 Hook，請查看終端機的登入指示。"
   zh-CN: "已附加 Agent 配置文件终端但未检测到 Hook，请查看终端的登录指示。"
   ja: "Agent プロファイルのターミナルに接続しましたが、Hook を検出できません。ターミナルのサインイン手順を確認してください。"
 "Agent Profile terminal ready; provider sign-in not verified":
   en: "Agent Profile terminal ready; provider sign-in not verified"
-  zh-TW: "Agent 設定檔終端機已就緒，尚未驗證供應商登入"
+  zh-TW: "Agent Profile 終端機已就緒，尚未驗證供應商登入"
   zh-CN: "Agent 配置文件终端已就绪，尚未验证提供商登录"
   ja: "Agent プロファイルのターミナルの準備ができました。プロバイダーのサインインは未確認です"
 "Agent exists, but preview could not attach; close another tab and Refresh, or use the registered Workspace or the New Tab recovery menu":
@@ -1248,7 +1248,7 @@ _version: 2
   ja: "Worktree ID（任意）"
 "Official Claude/Codex Profile ID to resume…":
   en: "Official Claude/Codex Profile ID to resume…"
-  zh-TW: "要續接的官方 Claude/Codex 設定檔 ID…"
+  zh-TW: "要續接的官方 Claude/Codex Profile ID…"
   zh-CN: "要继续的官方 Claude/Codex 配置文件 ID…"
   ja: "再開する公式 Claude/Codex プロファイル ID…"
 "Native history search is off until you explicitly opt in":
@@ -1562,7 +1562,7 @@ _version: 2
 # native_branch_picker_ui.rs
 "Current branch":
   en: "Current branch"
-  zh-TW: "目前 Branch"
+  zh-TW: "目前分支"
   zh-CN: "当前分支"
   ja: "現在のブランチ"
 "Local branches":
@@ -1828,7 +1828,7 @@ _version: 2
   ja: "確認済みのコミットから新しいブランチと管理対象の Worktree を作成します。現在のチェックアウトと未保存の編集内容は変わりません。"
 "Create an annotated tag with your Git identity and message. It is not pushed to a remote.":
   en: "Create an annotated tag with your Git identity and message. It is not pushed to a remote."
-  zh-TW: "使用你的 Git 身分與訊息建立附註標籤，不會推送到遠端。"
+  zh-TW: "使用你的 Git 身分與訊息建立附註 Tag，不會推送到遠端。"
   zh-CN: "使用你的 Git 身分与消息创建附注标签，不会推送到远程。"
   ja: "あなたの Git の情報とメッセージで注釈付きタグを作成します。リモートにはプッシュしません。"
 "Create a local branch pointing to this commit without switching branches.":
@@ -1838,7 +1838,7 @@ _version: 2
   ja: "このコミットを指すローカルブランチを作成します。ブランチは切り替えません。"
 "Create a lightweight tag pointing to this commit, without checkout or push.":
   en: "Create a lightweight tag pointing to this commit, without checkout or push."
-  zh-TW: "建立指向此提交的輕量標籤，不簽出也不推送。"
+  zh-TW: "建立指向此提交的輕量 Tag，不簽出也不推送。"
   zh-CN: "创建指向此提交的轻量标签，不检出也不推送。"
   ja: "このコミットを指す軽量タグを作成します。チェックアウトもプッシュもしません。"
 "Graph context changed. Close and reopen this dialog.":
@@ -1858,7 +1858,7 @@ _version: 2
   ja: "確認できます。既存の参照は上書きしません。"
 "Tag annotation (up to 4096 bytes)":
   en: "Tag annotation (up to 4096 bytes)"
-  zh-TW: "標籤附註（最多 4096 位元組）"
+  zh-TW: "Tag 附註（最多 4096 位元組）"
   zh-CN: "标签附注（最多 4096 字节）"
   ja: "タグの注釈（最大 4096 バイト）"
 "Reviewed source or repository changed; refresh Graph":
@@ -2054,12 +2054,12 @@ _version: 2
 # native_git_ref_menu_ui.rs
 "Delete Local Tag":
   en: "Delete Local Tag"
-  zh-TW: "刪除本機標籤"
+  zh-TW: "刪除本機 Tag"
   zh-CN: "删除本地标签"
   ja: "ローカルタグを削除"
 "Only the reviewed local tag is deleted. Remote tags and working files are unchanged.":
   en: "Only the reviewed local tag is deleted. Remote tags and working files are unchanged."
-  zh-TW: "只刪除已確認的本機標籤，遠端標籤與工作檔案不變。"
+  zh-TW: "只刪除已確認的本機 Tag，遠端 Tag 與工作檔案不變。"
   zh-CN: "只删除已确认的本地标签，远程标签与工作文件不变。"
   ja: "確認済みのローカルタグだけを削除します。リモートのタグと作業ファイルは変わりません。"
 "Delete Merged Branch":
@@ -2307,7 +2307,7 @@ _version: 2
   ja: "指定のセッションを再開"
 "Official CLI Profile ID from Settings · verify account/Worktree · confirm twice to resume":
   en: "Official CLI Profile ID from Settings · verify account/Worktree · confirm twice to resume"
-  zh-TW: "設定中的官方 CLI 設定檔 ID · 請確認帳號與 Worktree · 需確認兩次才會續接"
+  zh-TW: "設定中的官方 CLI Profile ID · 請確認帳號與 Worktree · 需確認兩次才會續接"
   zh-CN: "设置中的官方 CLI 配置文件 ID · 请确认账号与 Worktree · 需确认两次才会继续"
   ja: "設定の公式 CLI プロファイル ID · アカウントと Worktree を確認 · 再開には 2 回の確認が必要です"
 "Confirm exact Resume of this Session":
@@ -2397,12 +2397,12 @@ _version: 2
   ja: "再開には登録済みの Claude/Codex のアカウントが必要です"
 "Finish IME composition before selecting a Profile":
   en: "Finish IME composition before selecting a Profile"
-  zh-TW: "請先完成輸入法選字再選取設定檔"
+  zh-TW: "請先完成輸入法選字再選取 Profile"
   zh-CN: "请先完成输入法组字再选择配置文件"
   ja: "プロファイルを選択する前に IME の変換を確定してください"
 "Enter the matching official CLI Profile ID from Settings":
   en: "Enter the matching official CLI Profile ID from Settings"
-  zh-TW: "請輸入設定中對應的官方 CLI 設定檔 ID"
+  zh-TW: "請輸入設定中對應的官方 CLI Profile ID"
   zh-CN: "请输入设置中对应的官方 CLI 配置文件 ID"
   ja: "設定にある対応する公式 CLI プロファイル ID を入力してください"
 "Previous Resume acknowledgement is unknown. Inspect Live Agents first; then confirm the SAME result to reuse its ORIGINAL request ID":
@@ -2767,7 +2767,7 @@ _version: 2
   ja: "インストール済みの Agent が変更されました。起動する前に更新してください"
 "Agent Profile changed; select again":
   en: "Agent Profile changed; select again"
-  zh-TW: "Agent 設定檔已變更，請重新選取"
+  zh-TW: "Agent Profile 已變更，請重新選取"
   zh-CN: "Agent 配置文件已更改，请重新选择"
   ja: "Agent プロファイルが変更されました。選び直してください"
 "Workspace selection is no longer registered. Refresh Host workspaces":
@@ -2893,7 +2893,7 @@ _version: 2
   ja: "既定（新規タブと同じ）"
 "Profile (optional)":
   en: "Profile (optional)"
-  zh-TW: "設定檔（選填）"
+  zh-TW: "Profile（選填）"
   zh-CN: "配置文件（选填）"
   ja: "プロファイル（任意）"
 "Select":
@@ -2918,7 +2918,7 @@ _version: 2
   ja: "インストール済みの Agent が見つかりません。設定を確認するか、選択肢を更新してください。"
 "Initial task (Profile's Host credentials and settings apply)":
   en: "Initial task (Profile's Host credentials and settings apply)"
-  zh-TW: "初始任務（使用設定檔的 Host 憑證與設定）"
+  zh-TW: "初始任務（使用 Profile 的 Host 憑證與設定）"
   zh-CN: "初始任务（使用配置文件的 Host 凭证与设置）"
   ja: "最初のタスク（プロファイルの Host 認証情報と設定を使用）"
 "Launch in selected Worktree":
@@ -3998,7 +3998,7 @@ _version: 2
   ja: "タグを管理"
 "New Tag…":
   en: "New Tag…"
-  zh-TW: "新增標籤…"
+  zh-TW: "新增 Tag…"
   zh-CN: "添加标签…"
   ja: "新しいタグ…"
 "Set Parent Workspace":
@@ -4793,12 +4793,12 @@ _version: 2
   ja: "ステージ済みの変更をコミット"
 "Create Lightweight Tag":
   en: "Create Lightweight Tag"
-  zh-TW: "建立輕量標籤"
+  zh-TW: "建立輕量 Tag"
   zh-CN: "创建轻量标签"
   ja: "軽量タグを作成"
 "Create Annotated Tag":
   en: "Create Annotated Tag"
-  zh-TW: "建立附註標籤"
+  zh-TW: "建立附註 Tag"
   zh-CN: "创建附注标签"
   ja: "注釈付きタグを作成"
 "Applied latest stash; original stash retained until explicitly dropped":
@@ -4818,7 +4818,7 @@ _version: 2
   ja: "ローカルブランチ"
 "lightweight tag":
   en: "lightweight tag"
-  zh-TW: "輕量標籤"
+  zh-TW: "輕量 Tag"
   zh-CN: "轻量标签"
   ja: "軽量タグ"
 "The branch is not fully merged":
@@ -4853,12 +4853,12 @@ _version: 2
   ja: "Runtime Host が履歴同期の変更を拒否しました"
 "Runtime Host unavailable. Check that Classic/Host is running, then refresh Agent Profiles.":
   en: "Runtime Host unavailable. Check that Classic/Host is running, then refresh Agent Profiles."
-  zh-TW: "Runtime Host 無法使用。請確認經典版或 Host 正在執行，再重新整理 Agent 設定檔。"
+  zh-TW: "Runtime Host 無法使用。請確認經典版或 Host 正在執行，再重新整理 Agent Profile。"
   zh-CN: "Runtime Host 无法使用。请确认经典版或 Host 正在运行，再刷新 Agent 配置文件。"
   ja: "Runtime Host を利用できません。クラシック版または Host が実行中か確認し、エージェントプロファイルを更新してください。"
 "Alera CLI or required Host resource is missing. Verify CLI path and refresh Agent Profiles.":
   en: "Alera CLI or required Host resource is missing. Verify CLI path and refresh Agent Profiles."
-  zh-TW: "缺少 Alera CLI 或必要的 Host 資源。請確認 CLI 路徑並重新整理 Agent 設定檔。"
+  zh-TW: "缺少 Alera CLI 或必要的 Host 資源。請確認 CLI 路徑並重新整理 Agent Profile。"
   zh-CN: "缺少 Alera CLI 或必要的 Host 资源。请确认 CLI 路径并刷新 Agent 配置文件。"
   ja: "Alera CLI または必要な Host リソースがありません。CLI のパスを確認し、エージェントプロファイルを更新してください。"
 "Host denied the request. Check permissions and Provider sign-in separately; login status is not verified.":
@@ -4868,12 +4868,12 @@ _version: 2
   ja: "Host が要求を拒否しました。権限とプロバイダーのサインインを個別に確認してください。ログイン状態は未確認です。"
 "Agent Profile or workspace changed. Refresh the Host catalog and reselect it.":
   en: "Agent Profile or workspace changed. Refresh the Host catalog and reselect it."
-  zh-TW: "Agent 設定檔或工作區已變更。請重新整理 Host 清單並重新選取。"
+  zh-TW: "Agent Profile 或工作區已變更。請重新整理 Host 清單並重新選取。"
   zh-CN: "Agent 配置文件或工作区已更改。请刷新 Host 列表并重新选择。"
   ja: "エージェントプロファイルまたはワークスペースが変わりました。Host の一覧を更新して選び直してください。"
 "Profile or prompt was rejected. Review the selected Profile and task input.":
   en: "Profile or prompt was rejected. Review the selected Profile and task input."
-  zh-TW: "設定檔或提示被拒絕。請檢查選取的設定檔和任務內容。"
+  zh-TW: "Profile 或提示被拒絕。請檢查選取的 Profile 和任務內容。"
   zh-CN: "配置文件或提示被拒绝。请检查选择的配置文件和任务内容。"
   ja: "プロファイルまたはプロンプトが拒否されました。選択したプロファイルとタスクの入力を確認してください。"
 "Host did not confirm this launch. Provider login status is unknown; check sign-in separately.":
@@ -5228,7 +5228,7 @@ _version: 2
   ja: "ローカル Whisper の文字起こしに失敗しました。"
 "Invalid local usage profile summary":
   en: "Invalid local usage profile summary"
-  zh-TW: "本機用量設定檔摘要無效"
+  zh-TW: "本機用量 Profile 摘要無效"
   zh-CN: "本地用量配置文件摘要无效"
   ja: "ローカル使用量プロファイルの概要が無効です"
 "Agent working":

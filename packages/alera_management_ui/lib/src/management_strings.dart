@@ -54,7 +54,7 @@ const managementStrings = <String, List<String>>{
   ],
   'Changing model settings…': ['正在切換模型設定…', '正在切换模型设置…', 'モデル設定を変更中…'],
   'Agent did not confirm the configuration change.': [
-    '代理未確認設定變更。',
+    'Agent 未確認設定變更。',
     '代理未确认设置变更。',
     'エージェントが設定変更を確認しませんでした。',
   ],
@@ -74,7 +74,7 @@ const managementStrings = <String, List<String>>{
     '完了したツール呼び出し {count} 件',
   ],
   'Leave blank for Agent-generated title.': [
-    '留空由代理自動命名。',
+    '留空由 Agent 自動命名。',
     '留空由代理自动命名。',
     '空欄にするとエージェントがタイトルを付けます。',
   ],
@@ -85,7 +85,7 @@ const managementStrings = <String, List<String>>{
   ],
   'Management Agent': ['管理代理', '管理代理', '管理エージェント'],
   'You': ['你', '你', 'あなた'],
-  'Agent': ['代理', '代理', 'エージェント'],
+  'Agent': ['Agent', '代理', 'エージェント'],
   'Tool': ['工具', '工具', 'ツール'],
   'Status': ['狀態', '状态', '状態'],
   'assistant': ['代理', '代理', 'エージェント'],
@@ -117,7 +117,7 @@ const managementStrings = <String, List<String>>{
   'cleanup unconfirmed': ['未確認清理完成', '未确认清理完成', '後処理未確認'],
   'Reported status history': ['回報狀態歷程', '报告状态历史', '報告された状態履歴'],
   'No status reported by the Agent.': [
-    '代理尚未回報狀態。',
+    'Agent 尚未回報狀態。',
     '代理尚未报告状态。',
     'エージェントから状態が報告されていません。',
   ],
@@ -215,11 +215,11 @@ const managementStrings = <String, List<String>>{
   'No sessions yet': ['尚無對話', '暂无会话', 'セッションがありません'],
   'No matching sessions': ['沒有符合的對話', '没有匹配的会话', '一致するセッションがありません'],
   'Choose session': ['選擇對話', '选择会话', 'セッションを選択'],
-  'Choose Agent': ['選擇代理', '选择代理', 'エージェントを選択'],
+  'Choose Agent': ['選擇 Agent', '选择代理', 'エージェントを選択'],
   'Back to conversation': ['返回對話', '返回会话', '会話に戻る'],
   'New session': ['新對話', '新会话', '新規セッション'],
   'New session (default Agent)': [
-    '新對話（預設代理）',
+    '新對話（預設 Agent）',
     '新会话（默认代理）',
     '新規セッション（既定のエージェント）',
   ],
@@ -243,7 +243,7 @@ const managementStrings = <String, List<String>>{
     '管理セッションを読み込み中…',
   ],
   'Ask about projects, Agents, settings, or opening a Terminal.': [
-    '可以詢問專案、代理、設定，或請代理開啟終端機。',
+    '可以詢問專案、Agent、設定，或請 Agent 開啟終端機。',
     '可以询问项目、代理、设置，或请代理打开终端。',
     'プロジェクト、エージェント、設定、ターミナルの起動について質問できます。',
   ],
@@ -256,7 +256,7 @@ const managementStrings = <String, List<String>>{
   ],
   'Cancel turn': ['取消本輪對話', '取消本轮会话', 'ターンをキャンセル'],
   'Cancel send': ['取消送出', '取消发送', '送信をキャンセル'],
-  'Starting Agent…': ['正在啟動代理…', '正在启动代理…', 'エージェントを起動中…'],
+  'Starting Agent…': ['正在啟動 Agent…', '正在启动代理…', 'エージェントを起動中…'],
   'Disconnected · cached history only': [
     '已斷線 · 僅顯示快取歷史',
     '已断开 · 仅显示缓存历史',
@@ -327,7 +327,7 @@ const managementStrings = <String, List<String>>{
     '自動送信がタイムアウトしました。下書きは保持されています。',
   ],
   'Agent startup identity changed; draft retained.': [
-    '代理啟動識別已變更，草稿已保留。',
+    'Agent 啟動識別已變更，草稿已保留。',
     '代理启动标识已变更，草稿已保留。',
     '起動対象が変更されました。下書きは保持されています。',
   ],
@@ -337,7 +337,7 @@ const managementStrings = <String, List<String>>{
     '自動送信をキャンセルしました。下書きは保持されています。',
   ],
   'Agent did not become ready; draft retained.': [
-    '代理未就緒，草稿已保留。',
+    'Agent 未就緒，草稿已保留。',
     '代理未就绪，草稿已保留。',
     'エージェントの準備ができませんでした。下書きは保持されています。',
   ],
@@ -428,9 +428,9 @@ const managementStrings = <String, List<String>>{
   ],
   'Loading earlier messages…': ['正在載入較早訊息…', '正在加载较早消息…', '過去のメッセージを読み込み中…'],
   'Load earlier messages': ['載入較早訊息', '加载较早消息', '過去のメッセージを読み込む'],
-  'Default Agent': ['預設代理', '默认代理', '既定のエージェント'],
+  'Default Agent': ['預設 Agent', '默认代理', '既定のエージェント'],
   'Default Agent and ACP adapter': [
-    '預設代理與 ACP 介接器',
+    '預設 Agent 與 ACP 介接器',
     '默认代理与 ACP 适配器',
     '既定のエージェントと ACP アダプター',
   ],
@@ -561,9 +561,9 @@ const managementStrings = <String, List<String>>{
         '适用于此 Host 已验证的配对或 Relay 设备。仅最高权限允许远程审核操作及 ACP 权限。',
         'この Host の認証済みデバイスに適用されます。最上位の権限のみ、操作と ACP 権限のリモート承認が可能です。',
       ],
-  'Allow Agent history search': ['允許代理搜尋歷史', '允许代理搜索历史', 'エージェントの履歴検索を許可'],
-  'Agent history search: On': ['代理歷史搜尋：開啟', '代理历史搜索：开启', '履歴検索：オン'],
-  'Agent history search: Off': ['代理歷史搜尋：關閉', '代理历史搜索：关闭', '履歴検索：オフ'],
+  'Allow Agent history search': ['允許 Agent 搜尋歷史', '允许代理搜索历史', 'エージェントの履歴検索を許可'],
+  'Agent history search: On': ['Agent 歷史搜尋：開啟', '代理历史搜索：开启', '履歴検索：オン'],
+  'Agent history search: Off': ['Agent 歷史搜尋：關閉', '代理历史搜索：关闭', '履歴検索：オフ'],
   'Index bounded previous user-message summaries locally and share matching titles and session identities with the configured management Agent.':
       [
         '在本機建立有限的先前使用者訊息摘要索引，並與已設定的管理代理分享符合的標題與對話識別。',
@@ -626,8 +626,8 @@ const managementStrings = <String, List<String>>{
   ],
   'Review settings changes': ['審核設定變更', '审核设置变更', '設定変更を確認'],
   'Open Terminal': ['開啟終端機', '打开终端', 'ターミナルを開く'],
-  'Resume Agent session': ['恢復代理對話', '恢复代理会话', 'エージェントのセッションを再開'],
-  'Review Agent instruction': ['審核代理指令', '审核代理指令', 'エージェントへの指示を確認'],
+  'Resume Agent session': ['恢復 Agent 對話', '恢复代理会话', 'エージェントのセッションを再開'],
+  'Review Agent instruction': ['審核 Agent 指令', '审核代理指令', 'エージェントへの指示を確認'],
   'Management action': ['管理操作', '管理操作', '管理操作'],
   'Management action: {status}': [
     '管理操作：{status}',
@@ -640,7 +640,7 @@ const managementStrings = <String, List<String>>{
     '正確な指示（一度だけ送信）：',
   ],
   'A delivered receipt does not confirm Agent task completion.': [
-    '已送達的回執不代表代理任務已完成。',
+    '已送達的回執不代表 Agent 任務已完成。',
     '已送达的回执不代表代理任务已完成。',
     '配信済みレシートはタスク完了を保証しません。',
   ],
@@ -656,8 +656,8 @@ const managementStrings = <String, List<String>>{
   ],
   'Approve': ['核准', '批准', '承認'],
   'Decline': ['拒絕', '拒绝', '拒否'],
-  'Agent permission request': ['代理權限請求', '代理权限请求', 'エージェントの権限要求'],
-  'Agent permission': ['代理權限', '代理权限', 'エージェントの権限'],
+  'Agent permission request': ['Agent 權限請求', '代理权限请求', 'エージェントの権限要求'],
+  'Agent permission': ['Agent 權限', '代理权限', 'エージェントの権限'],
   'Details matched to this turn’s tool call.': [
     '詳細資料與本輪工具呼叫相符。',
     '详细信息与本轮工具调用匹配。',
@@ -715,9 +715,9 @@ const managementStrings = <String, List<String>>{
     '对应原生轮次已中断。',
     '対応するターンは中断されました。',
   ],
-  'Agent turn not verified.': ['尚未驗證代理輪次。', '尚未验证代理轮次。', 'エージェントのターンは未確認です。'],
+  'Agent turn not verified.': ['尚未驗證 Agent 輪次。', '尚未验证代理轮次。', 'エージェントのターンは未確認です。'],
   'A bounded Agent report is available to the management conversation.': [
-    '管理對話可取得有限的代理回報。',
+    '管理對話可取得有限的 Agent 回報。',
     '管理会话可获取有限的代理报告。',
     '管理会話で限定的なエージェントレポートを利用できます。',
   ],
@@ -1516,7 +1516,7 @@ const managementStrings = <String, List<String>>{
   'Recommended': ['推薦', '推荐', 'おすすめ'],
   'Not Fully Tested': ['尚未完整測試', '尚未完整测试', '検証は一部のみ'],
   'Model': ['模型', '模型', 'モデル'],
-  'Agent Default': ['代理預設', '代理默认', 'Agent の既定'],
+  'Agent Default': ['Agent 預設值', '代理默认', 'Agent の既定'],
   'Loading models…': ['正在載入模型…', '正在加载模型…', 'モデルを読み込み中…'],
   'The models could not be loaded. Try again.': [
     '無法載入模型，請再試一次。',

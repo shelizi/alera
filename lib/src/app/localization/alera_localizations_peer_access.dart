@@ -51,13 +51,13 @@ const Map<String, String> _traditionalChinesePeerAccess = <String, String>{
   'Discard Changes': '放棄變更',
   'Unsaved changes': '有未儲存的變更',
   'Select which agent profiles other computers can run. Profiles that skip permission prompts require explicit confirmation for every listed risk.':
-      '選擇允許其他電腦執行的 Agent 設定檔。會跳過權限提示的設定檔必須逐一確認所有風險。',
-  'No agent profiles found.': '找不到 Agent 設定檔。',
+      '選擇允許其他電腦執行的 Agent Profile。會跳過權限提示的 Profile 必須逐一確認所有風險。',
+  'No agent profiles found.': '找不到 Agent Profile。',
   'No Risks Reported': '無已知風險',
   'Needs Confirmation': '需要重新確認',
   'Confirmed': '已確認',
   'Review Risks': '檢視風險',
-  'Confirm Agent Profile Risks': '確認 Agent 設定檔風險',
+  'Confirm Agent Profile Risks': '確認 Agent Profile 風險',
   '"{name}" reports the following permissions or risks. Only allow it if you trust approved computers to run it without these safeguards:':
       '「{name}」回報了以下權限或風險。只有在你信任已批准的電腦可在少了這些保護下執行時才允許：',
   'I Understand And Allow': '我了解並允許',
@@ -101,7 +101,7 @@ const Map<String, String> _traditionalChinesePeerAccess = <String, String>{
   'Forget': '忘記',
   'Limit Access For {name}': '限制「{name}」的範圍',
   'Restrict this computer to a subset of the projects and agent profiles allowed above. It can never exceed global limits.':
-      '將這台電腦限制在上述已允許的專案與 Agent 設定檔子集合內，不可超過全域上限。',
+      '將這台電腦限制在上述已允許的專案與 Agent Profile 子集合內，不可超過全域上限。',
   'All Allowed Projects': '所有已允許的專案',
   'All Allowed Agents': '所有已允許的 Agent',
   'Revoke {name}?': '確定要撤銷「{name}」？',
@@ -149,9 +149,9 @@ const Map<String, String> _traditionalChinesePeerAccess = <String, String>{
   'The settings changed in the meantime. Refresh and try again.':
       '設定在這段期間已變更，請重新整理後再試。',
   'A selected project is no longer available.': '所選專案已不存在。',
-  'A selected agent profile is no longer available.': '所選 Agent 設定檔已不存在。',
+  'A selected agent profile is no longer available.': '所選 Agent Profile 已不存在。',
   'Confirm every risk for each selected agent profile before saving.':
-      '儲存前請先確認每個所選 Agent 設定檔的全部風險。',
+      '儲存前請先確認每個所選 Agent Profile 的全部風險。',
   'This pairing request has expired. Start again on the other computer.':
       '此配對請求已過期，請在另一台電腦重新發起。',
 };

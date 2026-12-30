@@ -26,7 +26,7 @@ _version: 2
   ja: "ローカル下書き参照番号"
 "Plan names and profiles are hidden. This view cannot approve a draft.":
   en: "Plan names and profiles are hidden. This view cannot approve a draft."
-  zh-TW: "此處隱藏計畫名稱與設定檔，無法核准草稿。"
+  zh-TW: "此處隱藏計畫名稱與 Profile，無法核准草稿。"
   zh-CN: "此处隐藏计划名称与配置文件，无法批准草稿。"
   ja: "計画名とプロファイルは非表示です。この画面では下書きを承認できません。"
 "Refresh to review the current workspace.":
@@ -126,7 +126,7 @@ _version: 2
   ja: "ステージ"
 "Fallback profiles":
   en: "Fallback profiles"
-  zh-TW: "備援設定檔"
+  zh-TW: "備援 Profile"
   zh-CN: "备用配置"
   ja: "フォールバックプロファイル"
 "Draft":

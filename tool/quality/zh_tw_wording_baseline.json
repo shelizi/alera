@@ -77,81 +77,12 @@
       }
     },
     {
-      "source": "Add Tag",
-      "translations": {
-        "classic": "新增 Tag",
-        "gpui": "新增標籤"
-      }
-    },
-    {
-      "source": "Add Tag…",
-      "translations": {
-        "classic": "新增 Tag…",
-        "gpui": "新增標籤…"
-      }
-    },
-    {
       "source": "Added",
       "translations": {
         "classic": "新增時間",
         "mobile": "新增",
         "web": "新增時間",
         "gpui": "新增時間"
-      }
-    },
-    {
-      "source": "Agent",
-      "translations": {
-        "classic": "Agent",
-        "mobile": "代理",
-        "web": "Agent",
-        "gpui": "Agent"
-      }
-    },
-    {
-      "source": "Agent Default",
-      "translations": {
-        "classic": "Agent 預設值",
-        "mobile": "代理預設",
-        "web": "代理預設",
-        "gpui": "Agent 預設值"
-      }
-    },
-    {
-      "source": "Agent default",
-      "translations": {
-        "classic": "Agent 預設值",
-        "mobile": "代理預設值"
-      }
-    },
-    {
-      "source": "Agent profile cloned",
-      "translations": {
-        "classic": "Agent Profile 已複製",
-        "gpui": "Agent 設定檔已複製"
-      }
-    },
-    {
-      "source": "Agent profile saved",
-      "translations": {
-        "classic": "Agent Profile 已儲存",
-        "gpui": "Agent 設定檔已儲存"
-      }
-    },
-    {
-      "source": "Agent Profiles Skill",
-      "translations": {
-        "classic": "Agent Profiles 技能",
-        "gpui": "Agent Profiles Skill"
-      }
-    },
-    {
-      "source": "Agents",
-      "translations": {
-        "classic": "代理程式",
-        "mobile": "Agents",
-        "web": "Agent",
-        "gpui": "代理程式"
       }
     },
     {
@@ -166,15 +97,7 @@
       "source": "Alera builds the interactive command from these agent-specific settings.",
       "translations": {
         "classic": "Alera 會依這些 Agent 專屬設定建立互動式指令。",
-        "gpui": "Alera 會依這些 Agent 專屬設定組合互動式命令。"
-      }
-    },
-    {
-      "source": "Alera CLI Command",
-      "translations": {
-        "classic": "Alera CLI 指令",
-        "mobile": "Alera CLI 指令",
-        "gpui": "Alera CLI 命令"
+        "gpui": "Alera 會依這些 Agent 專屬設定組合互動式指令。"
       }
     },
     {
@@ -197,7 +120,7 @@
       "source": "Alias and profile are required.",
       "translations": {
         "classic": "別名與 Profile 為必填。",
-        "mobile": "必須輸入別名及設定檔。",
+        "mobile": "必須輸入別名及 Profile。",
         "gpui": "別名與 Profile 為必填。"
       }
     },
@@ -205,16 +128,8 @@
       "source": "Alias and profile must be unique.",
       "translations": {
         "classic": "別名與 Profile 不可重複。",
-        "mobile": "別名及設定檔不可重複。",
+        "mobile": "別名及 Profile 不可重複。",
         "gpui": "別名與 Profile 不可重複。"
-      }
-    },
-    {
-      "source": "All Branches",
-      "translations": {
-        "classic": "所有 Branch",
-        "web": "所有分支",
-        "gpui": "所有分支"
       }
     },
     {
@@ -449,15 +364,6 @@
       }
     },
     {
-      "source": "Branch Name",
-      "translations": {
-        "classic": "Branch 名稱",
-        "mobile": "分支名稱",
-        "web": "分支名稱",
-        "gpui": "分支名稱"
-      }
-    },
-    {
       "source": "Bypass both approval prompts and sandbox isolation.",
       "translations": {
         "classic": "同時略過核准提示與沙盒隔離。",
@@ -578,7 +484,7 @@
     {
       "source": "Checkout Remote Branch",
       "translations": {
-        "classic": "Checkout 遠端 Branch",
+        "classic": "Checkout 遠端分支",
         "mobile": "簽出遠端分支",
         "gpui": "簽出遠端分支"
       }
@@ -711,32 +617,10 @@
       }
     },
     {
-      "source": "Command",
-      "translations": {
-        "classic": "指令",
-        "gpui": "命令"
-      }
-    },
-    {
-      "source": "Command Palette",
-      "translations": {
-        "classic": "指令面板",
-        "web": "指令面板",
-        "gpui": "命令面板"
-      }
-    },
-    {
-      "source": "Command Preview",
-      "translations": {
-        "classic": "指令預覽",
-        "gpui": "命令預覽"
-      }
-    },
-    {
       "source": "Commands run from the new linked workspace.",
       "translations": {
         "classic": "從新的 linked workspace 執行的指令。",
-        "gpui": "在新建立的連結工作區中執行的命令。"
+        "gpui": "在新建立的連結工作區中執行的指令。"
       }
     },
     {
@@ -930,14 +814,6 @@
       }
     },
     {
-      "source": "Copy Branch Name",
-      "translations": {
-        "classic": "複製 Branch 名稱",
-        "web": "複製分支名稱",
-        "gpui": "複製 Branch 名稱"
-      }
-    },
-    {
       "source": "Copy Commit Hash",
       "translations": {
         "classic": "複製 Commit Hash",
@@ -952,39 +828,10 @@
       }
     },
     {
-      "source": "Copy Tag Name",
-      "translations": {
-        "classic": "複製 Tag 名稱",
-        "gpui": "複製標籤名稱"
-      }
-    },
-    {
       "source": "Could not paste clipboard image.",
       "translations": {
         "classic": "無法貼上剪貼簿圖片。",
         "gpui": "無法貼上剪貼簿中的圖片。"
-      }
-    },
-    {
-      "source": "Create Branch",
-      "translations": {
-        "classic": "建立 Branch",
-        "gpui": "建立分支"
-      }
-    },
-    {
-      "source": "Create Branch Here",
-      "translations": {
-        "classic": "在此建立 Branch",
-        "web": "在此建立分支",
-        "gpui": "在此建立分支"
-      }
-    },
-    {
-      "source": "Create Branch Here…",
-      "translations": {
-        "classic": "在此建立 Branch…",
-        "gpui": "在此建立分支…"
       }
     },
     {
@@ -1025,22 +872,6 @@
       }
     },
     {
-      "source": "Current Branch",
-      "translations": {
-        "classic": "目前 Branch",
-        "mobile": "目前分支",
-        "web": "目前分支",
-        "gpui": "目前 Branch"
-      }
-    },
-    {
-      "source": "Current branch",
-      "translations": {
-        "mobile": "目前分支",
-        "gpui": "目前 Branch"
-      }
-    },
-    {
       "source": "Cursor Hooks",
       "translations": {
         "classic": "Cursor 狀態 Hook",
@@ -1069,13 +900,6 @@
       }
     },
     {
-      "source": "Declare a profile to let a run dispatch work to it.",
-      "translations": {
-        "classic": "建立 Profile，讓執行工作可以派送給它。",
-        "gpui": "建立設定檔，讓執行工作可以派送給它。"
-      }
-    },
-    {
       "source": "Default terminal typography for new sessions.",
       "translations": {
         "classic": "新工作階段的預設終端機字型設定。",
@@ -1083,39 +907,10 @@
       }
     },
     {
-      "source": "Delete Branch",
-      "translations": {
-        "classic": "刪除 Branch",
-        "web": "刪除分支",
-        "gpui": "刪除分支"
-      }
-    },
-    {
       "source": "Delete Branch?",
       "translations": {
         "classic": "要刪除此分支嗎？",
         "gpui": "要刪除分支嗎？"
-      }
-    },
-    {
-      "source": "Delete Remote Branch",
-      "translations": {
-        "classic": "刪除遠端 Branch",
-        "gpui": "刪除遠端分支"
-      }
-    },
-    {
-      "source": "Delete Tag?",
-      "translations": {
-        "classic": "要刪除 Tag 嗎？",
-        "gpui": "要刪除標籤嗎？"
-      }
-    },
-    {
-      "source": "Delete the local tag \"{tag}\"?",
-      "translations": {
-        "classic": "要刪除本機 Tag「{tag}」嗎？",
-        "gpui": "要刪除本機標籤「{tag}」嗎？"
       }
     },
     {
@@ -1906,21 +1701,6 @@
       }
     },
     {
-      "source": "Merge Into Current Branch",
-      "translations": {
-        "classic": "合併到目前 Branch",
-        "web": "合併到目前分支",
-        "gpui": "合併到目前分支"
-      }
-    },
-    {
-      "source": "Merge into Current Branch",
-      "translations": {
-        "classic": "合併到目前 Branch",
-        "gpui": "合併到目前分支"
-      }
-    },
-    {
       "source": "Merge {branch} into {current}?",
       "translations": {
         "classic": "要將 {branch} 合併至 {current} 嗎？",
@@ -1937,7 +1717,7 @@
     {
       "source": "Merged Branch Visibility",
       "translations": {
-        "classic": "已合併 Branch 顯示",
+        "classic": "已合併分支顯示",
         "web": "已合併分支的顯示方式",
         "gpui": "已合併分支顯示"
       }
@@ -2095,13 +1875,6 @@
       "translations": {
         "classic": "目前沒有有效邀請",
         "gpui": "沒有作用中的配對邀請"
-      }
-    },
-    {
-      "source": "No agent profiles",
-      "translations": {
-        "classic": "尚無 Agent Profile",
-        "gpui": "沒有 Agent 設定檔"
       }
     },
     {
@@ -2305,7 +2078,7 @@
       "source": "Override a supported agent CLI executable on this device. Leave a path blank to use the default command from PATH.",
       "translations": {
         "classic": "覆寫此裝置上支援的 Agent CLI 執行檔。路徑留空會使用 PATH 中的預設指令。",
-        "gpui": "覆寫此裝置上支援的 Agent CLI 執行檔。路徑留空則使用 PATH 中的預設命令。"
+        "gpui": "覆寫此裝置上支援的 Agent CLI 執行檔。路徑留空則使用 PATH 中的預設指令。"
       }
     },
     {
@@ -2498,7 +2271,7 @@
     {
       "source": "Pull into Current Branch",
       "translations": {
-        "classic": "Pull 到目前 Branch",
+        "classic": "Pull 到目前分支",
         "mobile": "拉取至目前分支",
         "gpui": "拉取到目前分支"
       }
@@ -2540,14 +2313,7 @@
       "source": "Push Tag",
       "translations": {
         "classic": "Push Tag",
-        "gpui": "推送標籤"
-      }
-    },
-    {
-      "source": "Query the default Claude account separately from configured CCS profiles.",
-      "translations": {
-        "classic": "將預設 Claude 帳號與已設定的 CCS Profile 分開查詢。",
-        "gpui": "將預設 Claude 帳號與已設定的 CCS Profiles 分開查詢。"
+        "gpui": "推送 Tag"
       }
     },
     {
@@ -2617,7 +2383,7 @@
     {
       "source": "Rebase Current Branch Onto This Commit",
       "translations": {
-        "classic": "將目前 Branch Rebase 到此 Commit",
+        "classic": "將目前分支 Rebase 到此 Commit",
         "gpui": "將目前分支 Rebase 到此提交"
       }
     },
@@ -2666,17 +2432,10 @@
       }
     },
     {
-      "source": "Register the Alera command on PATH for terminals and agents.",
-      "translations": {
-        "classic": "將 Alera 指令註冊到 PATH，供終端機與 Agent 使用。",
-        "gpui": "將 Alera 命令註冊到 PATH，供終端機與 Agent 使用。"
-      }
-    },
-    {
       "source": "Register the CLI command and install agent instructions.",
       "translations": {
         "classic": "註冊 CLI 指令並安裝 Agent 指示。",
-        "gpui": "註冊 CLI 命令並安裝 Agent 操作指引。"
+        "gpui": "註冊 CLI 指令並安裝 Agent 操作指引。"
       }
     },
     {
@@ -2699,13 +2458,6 @@
       "translations": {
         "classic": "這會從目前分支移除 {commit}「{subject}」，且無法復原。",
         "gpui": "會從目前分支移除 {commit}「{subject}」。此操作無法復原。"
-      }
-    },
-    {
-      "source": "Rename Branch...",
-      "translations": {
-        "classic": "重新命名 Branch...",
-        "gpui": "重新命名分支..."
       }
     },
     {
@@ -2740,15 +2492,8 @@
     {
       "source": "Research models and design, manage, and validate quota-aware Agent Profiles.",
       "translations": {
-        "classic": "研究模型，並設計、管理及驗證具配額感知能力的 Agent Profiles。",
-        "gpui": "研究模型，並設計、管理與驗證具配額感知能力的 Agent Profiles。"
-      }
-    },
-    {
-      "source": "Reset Current Branch Here",
-      "translations": {
-        "classic": "在此重設目前 Branch",
-        "gpui": "在此重設目前分支"
+        "classic": "研究模型，並設計、管理及驗證具配額感知能力的 Agent Profile。",
+        "gpui": "研究模型，並設計、管理與驗證具配額感知能力的 Agent Profile。"
       }
     },
     {
@@ -2871,7 +2616,7 @@
       "source": "Run quota commands locally or through the installed Alera runtime for this workspace.",
       "translations": {
         "classic": "在本機或透過此工作區已安裝的 Alera 執行環境執行配額指令。",
-        "gpui": "在本機或透過此工作區已安裝的 Alera Runtime 執行配額命令。"
+        "gpui": "在本機或透過此工作區已安裝的 Alera Runtime 執行配額指令。"
       }
     },
     {
@@ -2966,13 +2711,6 @@
       "translations": {
         "classic": "選擇已知的 Agent Persona，或輸入精確名稱。",
         "gpui": "選擇已知的 Agent Persona，或輸入確切名稱。"
-      }
-    },
-    {
-      "source": "Select Branch",
-      "translations": {
-        "classic": "選擇 Branch",
-        "mobile": "選擇分支"
       }
     },
     {
@@ -3092,7 +2830,7 @@
       "translations": {
         "classic": "Setup 指令",
         "mobile": "設定指令",
-        "gpui": "設定命令"
+        "gpui": "設定指令"
       }
     },
     {
@@ -3205,14 +2943,6 @@
       }
     },
     {
-      "source": "Source Branch",
-      "translations": {
-        "classic": "來源 Branch",
-        "mobile": "來源分支",
-        "gpui": "來源 Branch"
-      }
-    },
-    {
       "source": "Source Control",
       "translations": {
         "classic": "原始碼控制",
@@ -3308,14 +3038,6 @@
       }
     },
     {
-      "source": "Switch to Branch",
-      "translations": {
-        "classic": "切換到 Branch",
-        "web": "切換到分支",
-        "gpui": "切換到分支"
-      }
-    },
-    {
       "source": "Switched to {branch}",
       "translations": {
         "classic": "已切換至 {branch}",
@@ -3344,13 +3066,6 @@
         "classic": "Tag 名稱",
         "mobile": "標籤名稱",
         "gpui": "標籤名稱"
-      }
-    },
-    {
-      "source": "Tag name",
-      "translations": {
-        "classic": "Tag 名稱",
-        "mobile": "標籤名稱"
       }
     },
     {
