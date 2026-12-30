@@ -72,6 +72,8 @@ class _Runtime implements MobileRuntimeClient {
   @override
   bool get isConnectionUsable => usable;
   @override
+  Stream<MobileRuntimeEvent> get events => const Stream.empty();
+  @override
   Set<String> get runtimeCapabilities => {
     mobileManagementCapability,
     if (supported) mobileBotsCapability,

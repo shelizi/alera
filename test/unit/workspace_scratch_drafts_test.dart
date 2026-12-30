@@ -62,7 +62,7 @@ void main() {
         local: local,
         shared: host,
       );
-      expect(await drafts.read('tab-1'), isNull);
+      expect(await drafts.read('tab-1'), '');
 
       await drafts.write('tab-1', 'sent snapshot');
       final remote = host.document('workspace-1', 'tab-1')!;

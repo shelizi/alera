@@ -494,6 +494,8 @@ const Map<String, String> _traditionalChineseShell = <String, String>{
   'Go Forward': '前進',
   'Find in Files': '在檔案中尋找',
   'Find in Terminal': '在終端機中尋找',
+  'Find in Group Chat': '在群組聊天室中尋找',
+  'Open the group chat message search.': '開啟群組聊天室訊息搜尋。',
   'Toggle Terminal Composer': '切換終端機輸入區',
   'Replace in Files': '在檔案中取代',
   'Save File': '儲存檔案',

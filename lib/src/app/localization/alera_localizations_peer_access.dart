@@ -44,6 +44,12 @@ const Map<String, String> _traditionalChinesePeerAccess = <String, String>{
   'Allowed Projects': '允許的專案',
   'Choose which projects other computers can dispatch work into. Project limits are not a sandbox.':
       '選擇允許其他電腦派工的專案。專案限制不是沙盒。',
+  'Choose which agent profiles other computers can run.':
+      '選擇其他電腦可以執行哪些 Agent 設定檔。',
+  'Review incoming six-digit verification codes.': '檢查收到的六位數驗證碼。',
+  'Limit, revoke, or forget computers allowed to dispatch work.':
+      '限制、撤銷或忘記獲准派工的電腦。',
+  'View 90-day metadata-only peer access history.': '查看近 90 天僅含中繼資料的跨電腦存取紀錄。',
   'No projects found.': '找不到專案。',
   'Save Changes': '儲存變更',
   'Saving…': '儲存中…',
@@ -198,6 +204,12 @@ const Map<String, String> _simplifiedChinesePeerAccess = <String, String>{
   'Allowed Projects': '允许的项目',
   'Choose which projects other computers can dispatch work into. Project limits are not a sandbox.':
       '选择允许其他电脑派工的项目。项目限制不是沙盒。',
+  'Choose which agent profiles other computers can run.':
+      '选择其他电脑可以运行哪些 Agent 配置文件。',
+  'Review incoming six-digit verification codes.': '查看收到的六位数验证码。',
+  'Limit, revoke, or forget computers allowed to dispatch work.':
+      '限制、撤销或忘记获准派工的电脑。',
+  'View 90-day metadata-only peer access history.': '查看近 90 天仅含元数据的跨电脑访问记录。',
   'No projects found.': '找不到项目。',
   'Save Changes': '保存更改',
   'Saving…': '保存中…',
@@ -353,6 +365,13 @@ const Map<String, String> _japanesePeerAccess = <String, String>{
   'Allowed Projects': '許可するプロジェクト',
   'Choose which projects other computers can dispatch work into. Project limits are not a sandbox.':
       'ほかのコンピューターが作業を送れるプロジェクトを選択します。プロジェクト制限はサンドボックスではありません。',
+  'Choose which agent profiles other computers can run.':
+      'ほかのコンピューターで実行できる Agent プロファイルを選択します。',
+  'Review incoming six-digit verification codes.': '届いた 6 桁の確認コードを確認します。',
+  'Limit, revoke, or forget computers allowed to dispatch work.':
+      '作業を送ることが許可されたコンピューターを制限、取り消し、または削除します。',
+  'View 90-day metadata-only peer access history.':
+      '過去 90 日間のメタデータのみのコンピューターアクセス履歴を表示します。',
   'No projects found.': 'プロジェクトが見つかりません。',
   'Save Changes': '変更を保存',
   'Saving…': '保存中…',

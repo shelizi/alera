@@ -284,7 +284,7 @@ class _WorkspaceEditorSurfaceState extends ConsumerState<WorkspaceEditorSurface>
       workspaceId: workspaceId,
       local: UntitledDraftStore.shared,
       shared: repository is WorkbenchSharedScratchRepository
-          ? repository
+          ? repository as WorkbenchSharedScratchRepository
           : null,
     );
   }
