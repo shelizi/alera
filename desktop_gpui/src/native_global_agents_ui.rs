@@ -643,7 +643,7 @@ mod gpui_dashboard_parity_tests {
             running("c", "work", "tab-c", "2026-11-23T06:00:00Z"),
         ];
         let mut board = DashboardLaneBoard::new();
-        let filters = (String::new(), false, false);
+        let filters = (String::new(), false, false, Vec::new());
         board.reconcile(
             UiLocale::English,
             &sessions.iter().collect::<Vec<_>>(),
@@ -704,7 +704,7 @@ mod gpui_dashboard_parity_tests {
         board.reconcile(
             UiLocale::English,
             &sessions.iter().collect::<Vec<_>>(),
-            ("query".into(), false, false),
+            ("query".into(), false, false, Vec::new()),
             None,
         );
         assert_eq!(board.lanes[5].list.logical_scroll_top().item_ix, 0);

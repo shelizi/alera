@@ -134,6 +134,8 @@ mod rooms_review;
 #[cfg(all(test, windows, feature = "kit-interaction-smoke"))]
 mod rooms_scroll_smoke;
 mod rooms_search;
+#[cfg(test)]
+mod rooms_search_tests;
 #[cfg(all(test, windows, feature = "kit-interaction-smoke"))]
 mod rooms_select_smoke;
 #[cfg(all(test, windows, feature = "kit-interaction-smoke"))]

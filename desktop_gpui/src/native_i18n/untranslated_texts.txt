@@ -173,6 +173,8 @@
 "AleraGpuiEditorFind > Input"
 "AleraGpuiNativeDocumentFind > Input"
 "AleraKitEditor > Input"
+"AleraManagementAgent > AleraManagementRoom"
+"AleraManagementAgent > AleraManagementRoom > Input"
 
 # Code samples of the theme preview, examples and default paths.
 "  // Syntax colors"

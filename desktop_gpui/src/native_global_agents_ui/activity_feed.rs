@@ -13,17 +13,18 @@ use alera_gpui_desktop::{
     management_room_agents::RoomAgentLink,
     management_runtime_bridge::ManagementRelay,
     native_i18n::management_tr,
+    session::PreviewSessionStore,
 };
 use std::{cell::RefCell, collections::BTreeSet, rc::Rc};
 
 #[derive(Clone, Default)]
 pub(crate) struct SharedAgentTypeFilter {
     selected: Rc<RefCell<BTreeSet<String>>>,
-    store: Option<crate::session::PreviewSessionStore>,
+    store: Option<PreviewSessionStore>,
 }
 
 impl SharedAgentTypeFilter {
-    pub(crate) fn load(store: Option<crate::session::PreviewSessionStore>) -> Self {
+    pub(crate) fn load(store: Option<PreviewSessionStore>) -> Self {
         let initial: BTreeSet<String> = store
             .as_ref()
             .and_then(|s| s.load_agent_type_filter().ok())
@@ -38,21 +39,21 @@ impl SharedAgentTypeFilter {
     }
 
     pub(crate) fn snapshot(&self) -> BTreeSet<String> {
-        self.selected.borrow().clone()
+        self.selected.as_ref().borrow().clone()
     }
 
     pub(crate) fn sorted_keys(&self) -> Vec<String> {
-        self.selected.borrow().iter().cloned().collect()
+        self.selected.as_ref().borrow().iter().cloned().collect()
     }
 
     pub(crate) fn matches(&self, raw: &str) -> bool {
-        matches_agent_type_filter(raw, &self.selected.borrow())
+        matches_agent_type_filter(raw, &self.selected.as_ref().borrow())
     }
 
     pub(crate) fn toggle(&self, key: &str) {
         let normalized = normalize_agent_filter_key(key);
         let next = {
-            let mut selected = self.selected.borrow_mut();
+            let mut selected = self.selected.as_ref().borrow_mut();
             if !selected.insert(normalized.clone()) {
                 selected.remove(&normalized);
             }
@@ -65,7 +66,7 @@ impl SharedAgentTypeFilter {
 
     pub(crate) fn clear(&self) {
         {
-            let mut selected = self.selected.borrow_mut();
+            let mut selected = self.selected.as_ref().borrow_mut();
             if selected.is_empty() {
                 return;
             }
@@ -205,7 +206,7 @@ pub(crate) struct AgentActivityUi {
 }
 
 impl AgentActivityUi {
-    pub(crate) fn new_with_store(store: Option<crate::session::PreviewSessionStore>) -> Self {
+    pub(crate) fn new_with_store(store: Option<PreviewSessionStore>) -> Self {
         Self {
             store: AgentActivityStore::default(),
             relay: None,
