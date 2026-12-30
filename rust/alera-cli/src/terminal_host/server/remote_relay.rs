@@ -104,7 +104,9 @@ impl ServerActor {
         if let Some((_, activity)) = self.account_push.relay_presence.get_mut(&id) {
             *activity = Utc::now();
         }
-        if expires_at > Utc::now().timestamp() {
+        if expires_at <= Utc::now().timestamp() {
+            self.disconnect_client_soon(id, super::DisconnectReason::Unauthenticated);
+        } else {
             self.handle_line(id, line).await;
         }
         let _ = accepted.send(());
@@ -180,5 +182,52 @@ impl ServerActor {
         for client_id in client_ids {
             self.dispose_client(client_id).await;
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::terminal_host::client::ClientHandle;
+    use crate::terminal_host::server::actor_test_harness::{local_client, test_actor};
+    use std::collections::HashMap;
+
+    #[tokio::test]
+    async fn expired_relay_request_disconnects_instead_of_being_skipped() {
+        let directory = tempfile::tempdir().unwrap();
+        let (local, _local_frames) = ClientHandle::test_channels();
+        let mut actor = test_actor(
+            &directory,
+            HashMap::from([(1, local_client(local))]),
+            HashMap::new(),
+        )
+        .await;
+        actor.account_push.private_cloud_enabled = true;
+        let generation = actor.account_push.relay_generation;
+        let (relay, _relay_frames) = ClientHandle::test_channels();
+        actor
+            .handle_relay_command(ServerCommand::RelayClientConnected {
+                generation,
+                id: 42,
+                handle: relay,
+                client_id: "test-phone".into(),
+            })
+            .await;
+
+        let (inbox, mut commands) = tokio::sync::mpsc::unbounded_channel();
+        actor.inbox = inbox;
+        let (accepted, processed) = oneshot::channel();
+        actor
+            .handle_relay_line(42, "{}".into(), accepted, Utc::now().timestamp() - 1)
+            .await;
+        processed.unwrap();
+
+        assert!(matches!(
+            commands.recv().await,
+            Some(ServerCommand::ClientDisconnected {
+                id: 42,
+                reason: super::super::DisconnectReason::Unauthenticated,
+            })
+        ));
     }
 }

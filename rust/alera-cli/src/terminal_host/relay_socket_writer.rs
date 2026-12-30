@@ -8,7 +8,7 @@ use std::{
     },
     time::Duration,
 };
-use tokio::sync::{mpsc, oneshot};
+use tokio::sync::{mpsc, oneshot, Notify};
 use tokio_tungstenite::tungstenite::Message;
 
 pub(super) struct PeerLifetime {
@@ -17,12 +17,25 @@ pub(super) struct PeerLifetime {
     pub announce_connection: AtomicBool,
     pub connection_id: std::sync::Mutex<Option<String>>,
     pub close_code: std::sync::atomic::AtomicU16,
+    pub(super) stopped: Notify,
 }
 
 impl PeerLifetime {
     pub fn valid(&self) -> bool {
         self.alive.load(Ordering::Acquire)
             && self.expires_at.load(Ordering::Acquire) > chrono::Utc::now().timestamp()
+    }
+
+    pub fn stop(&self) {
+        if self.alive.swap(false, Ordering::AcqRel) {
+            self.stopped.notify_one();
+        }
+    }
+
+    pub async fn wait_stopped(&self) {
+        while self.alive.load(Ordering::Acquire) {
+            self.stopped.notified().await;
+        }
     }
 }
 
@@ -141,6 +154,7 @@ mod tests {
             close_code: std::sync::atomic::AtomicU16::new(1013),
             connection_id: std::sync::Mutex::new(None),
             announce_connection: AtomicBool::new(false),
+            stopped: Notify::new(),
         });
         let (written_one, mut receipt_one) = oneshot::channel();
         let (written_two, receipt_two) = oneshot::channel();

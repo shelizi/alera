@@ -187,6 +187,7 @@ mod tests {
             close_code: AtomicU16::new(1013),
             connection_id: std::sync::Mutex::new(None),
             announce_connection: AtomicBool::new(false),
+            stopped: tokio::sync::Notify::new(),
         });
         let (control, control_rx) = mpsc::unbounded_channel();
         let (terminal, terminal_rx) = mpsc::channel(8);
@@ -270,6 +271,7 @@ mod tests {
                 close_code: AtomicU16::new(1013),
                 connection_id: std::sync::Mutex::new(None),
                 announce_connection: AtomicBool::new(false),
+                stopped: tokio::sync::Notify::new(),
             });
             let (control, control_rx) = mpsc::unbounded_channel();
             let (_terminal, terminal_rx) = mpsc::channel(2);

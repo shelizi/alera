@@ -39,6 +39,8 @@ use health::RelayHealth;
 mod host;
 #[path = "relay_runtime_peer.rs"]
 mod peer;
+#[path = "relay_runtime_peer_dispatch.rs"]
+mod peer_dispatch;
 #[path = "relay_socket_writer.rs"]
 mod socket_writer;
 #[path = "relay_runtime_writer.rs"]
@@ -386,8 +388,20 @@ async fn connect_and_serve(
                     peers.insert(client_id.clone(), peer);
                 }
                 let peer = peers.get(&client_id).unwrap();
-                let Some(reservation) = peer.budget.reserve_bytes(payload.len() * 2 + 256) else { peer.lifetime.alive.store(false, Ordering::Release); continue; };
-                if peer.sender.try_send(peer::Packet { payload: payload.to_vec(), _reservation: reservation }).is_err() { peer.lifetime.alive.store(false, Ordering::Release); }
+                let Some(reservation) = peer.budget.reserve_bytes(payload.len() * 2 + 256) else {
+                    peer.lifetime.stop();
+                    continue;
+                };
+                if peer
+                    .sender
+                    .try_send(peer::Packet {
+                        payload: payload.to_vec(),
+                        _reservation: reservation,
+                    })
+                    .is_err()
+                {
+                    peer.lifetime.stop();
+                }
             }
         }
     }
