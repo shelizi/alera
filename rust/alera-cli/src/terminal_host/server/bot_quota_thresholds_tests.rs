@@ -9,7 +9,7 @@ use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::time::Instant;
 
-async fn setup_lead(providers: &[&str]) -> Fixture {
+pub(super) async fn setup_lead(providers: &[&str]) -> Fixture {
     let fixture = waking().await;
     let store = &fixture.actor.runtime_store;
     let bot_id = fixture.bot.clone();
@@ -32,12 +32,12 @@ async fn setup_lead(providers: &[&str]) -> Fixture {
     fixture
 }
 
-async fn deliver_thresholds(fixture: &mut Fixture, at: DateTime<Utc>) {
+pub(super) async fn deliver_thresholds(fixture: &mut Fixture, at: DateTime<Utc>) {
     tick(fixture, at).await;
     tick(fixture, at + Duration::seconds(3)).await;
 }
 
-fn wake_texts(fixture: &Fixture) -> Vec<String> {
+pub(super) fn wake_texts(fixture: &Fixture) -> Vec<String> {
     sent(fixture)
         .into_iter()
         .filter(|event| event["origin"] == "wake")
@@ -49,7 +49,7 @@ fn snapshot_payload(snapshots: Value) -> Value {
     json!({ "snapshots": snapshots })
 }
 
-fn set_cache(fixture: &mut Fixture, fetched_at: Instant, snapshots: Value) {
+pub(super) fn set_cache(fixture: &mut Fixture, fetched_at: Instant, snapshots: Value) {
     fixture.actor.agent_quota_cache = Some((fetched_at, 0, snapshot_payload(snapshots)));
 }
 

@@ -28,10 +28,18 @@ pub struct QuotaPeriodKey {
     pub period_label: String,
 }
 
+const RECOVERED: &str = "recovered:";
+
+impl super::QuotaThresholdAlert {
+    pub fn is_recovery(&self) -> bool {
+        self.dedupe_key.starts_with(RECOVERED)
+    }
+}
+
 impl QuotaPeriodKey {
     /// Begins the dedupe key of every recovery reminder of this account.
     fn account_prefix(agent: &str, account_key: &str) -> String {
-        format!("recovered:{agent}:{account_key}:")
+        format!("{RECOVERED}{agent}:{account_key}:")
     }
 
     fn prefix(&self) -> String {
@@ -245,6 +253,7 @@ mod tests {
         let queued = store.queued_quota_threshold_alerts().await.unwrap();
         assert_eq!(queued.len(), 1);
         assert_eq!(queued[0].body, "second");
+        assert!(queued[0].is_recovery());
         let ids = [queued[0].id.clone()];
         store.claim_quota_threshold_alerts(&ids, now).await.unwrap();
         store

@@ -2,6 +2,8 @@
 //! (75%, 50%, 25%, 10%) and delivers reminders to the lead Bot using the
 //! existing `BotWakeQueue` chat delivery path.
 use super::bot_chat_delivery::{waits_for_user, ChatDelivery, DeliveryProgress};
+#[cfg(not(test))]
+use super::bot_quota_recovered::{is_used, next_quota_read};
 use super::bot_wake_message::line;
 #[cfg(not(test))]
 use super::host_service_agent_quota::quota_environment_signature;
@@ -13,8 +15,6 @@ use anyhow::Result;
 use chrono::{DateTime, Duration, Utc};
 use serde_json::{json, Value};
 use std::collections::HashMap;
-#[cfg(not(test))]
-use std::time::Instant;
 
 const HEAD: &str = "[Alera] Quota alert. This message was sent by Alera, not by the user.\n";
 const TAIL: &str = "\nAdjust upcoming dispatch plans accordingly. If no action is needed right now, answer only with: ALERA_OK";
@@ -22,7 +22,7 @@ const WATCH_EVERY: Duration = Duration::seconds(1);
 const RETRY_AFTER: Duration = Duration::minutes(5);
 const SETTLE_FOR: Duration = Duration::seconds(2);
 
-fn format_remaining_percent(value: f64) -> String {
+pub(super) fn format_remaining_percent(value: f64) -> String {
     let rounded = value.round();
     if (value - rounded).abs() < 0.05 {
         format!("{}%", rounded as i64)
@@ -85,7 +85,7 @@ fn reset_key_for_period(period: &Value) -> String {
     }
 }
 
-fn format_reset_time(period: &Value) -> String {
+pub(super) fn format_reset_time(period: &Value) -> String {
     if let Some(ms) = period.get("resetsAt").and_then(Value::as_i64) {
         if let Some(dt) = DateTime::from_timestamp_millis(ms) {
             return dt.to_rfc3339();
@@ -127,6 +127,25 @@ impl ServerActor {
         }
     }
 
+    /// The lead and the chat in which it is told about quotas.
+    pub(super) async fn quota_reminder_target(&self) -> Result<Option<(String, String)>> {
+        let Some(lead_id) = self.runtime_store.room_state().await?.lead_bot_id else {
+            return Ok(None);
+        };
+        let all = self
+            .bots()
+            .await
+            .map_err(|error| anyhow::anyhow!("{error}"))?;
+        let Some(lead) = all.bot(&lead_id).filter(|bot| !bot.archived) else {
+            return Ok(None);
+        };
+        let Some(home) = lead.home() else {
+            return Ok(None);
+        };
+        let chat = self.wake_target(&all, lead, home).await?;
+        Ok(chat.map(|chat| (lead_id, chat)))
+    }
+
     /// Checks the current cached quota reading (never stale or unread) against
     /// remaining-quota thresholds and queues alerts for the lead Bot.
     pub(super) async fn evaluate_quota_thresholds(&self, now: DateTime<Utc>) -> Result<usize> {
@@ -143,20 +162,7 @@ impl ServerActor {
         if view["stale"] == true {
             return Ok(0);
         }
-        let Some(lead_id) = self.runtime_store.room_state().await?.lead_bot_id else {
-            return Ok(0);
-        };
-        let all = self
-            .bots()
-            .await
-            .map_err(|error| anyhow::anyhow!("{error}"))?;
-        let Some(lead) = all.bot(&lead_id).filter(|bot| !bot.archived) else {
-            return Ok(0);
-        };
-        let Some(home) = lead.home() else {
-            return Ok(0);
-        };
-        let Some(chat_id) = self.wake_target(&all, lead, home).await? else {
+        let Some((lead_id, chat_id)) = self.quota_reminder_target().await? else {
             return Ok(0);
         };
         let Some(rows) = view.get("agents").and_then(Value::as_array) else {
@@ -201,7 +207,7 @@ impl ServerActor {
                     .runtime_store
                     .record_quota_threshold_crossing(
                         &check,
-                        &lead.id,
+                        &lead_id,
                         &chat_id,
                         |threshold| {
                             format_alert_body(
@@ -222,7 +228,7 @@ impl ServerActor {
             }
         }
         if queued > 0 {
-            self.notice_bot_work(&lead.id);
+            self.notice_bot_work(&lead_id);
         }
         Ok(queued)
     }
@@ -236,6 +242,13 @@ impl ServerActor {
         if let Err(error) = self.evaluate_quota_thresholds(now).await {
             tracing::warn!("quota thresholds could not be checked: {error}");
         }
+        let reset_at = match self.evaluate_quota_recoveries(now).await {
+            Ok(next) => next,
+            Err(error) => {
+                tracing::warn!("quota resets could not be checked: {error}");
+                None
+            }
+        };
         let refresh_at = self.maybe_refresh_quota_for_thresholds(now).await;
         let send_at = match self.send_quota_threshold_alerts(now).await {
             Ok(next) => next,
@@ -244,7 +257,7 @@ impl ServerActor {
                 Some(now + Duration::minutes(1))
             }
         };
-        send_at.into_iter().chain(refresh_at).min()
+        send_at.into_iter().chain(refresh_at).chain(reset_at).min()
     }
 
     async fn maybe_refresh_quota_for_thresholds(
@@ -258,21 +271,19 @@ impl ServerActor {
         }
         #[cfg(not(test))]
         {
-            let cache_fresh = self
-                .agent_quota_cache
-                .as_ref()
-                .is_some_and(|(at, _, _)| at.elapsed() < AGENT_QUOTA_CACHE_TTL);
-            if cache_fresh {
-                let remaining = self
-                    .agent_quota_cache
-                    .as_ref()
-                    .map(|(at, _, _)| AGENT_QUOTA_CACHE_TTL.saturating_sub(at.elapsed()))
-                    .unwrap_or(AGENT_QUOTA_CACHE_TTL);
-                return Some(now + Duration::from_std(remaining).unwrap_or(Duration::minutes(15)));
-            }
-            let last_attempt = self.bot_wakes.quota_refresh_attempted_at;
-            if last_attempt.is_some_and(|at| at.elapsed() < AGENT_QUOTA_CACHE_TTL) {
-                return Some(now + Duration::minutes(15));
+            let read_at = self.quotas_read_at(now);
+            let attempted_at = self.bot_wakes.quota_refresh_attempted_at;
+            let resets: Vec<i64> = match self.runtime_store.quota_recovery_watches().await {
+                Ok(watches) => watches
+                    .iter()
+                    .filter(|watch| is_used(&watch.cycle))
+                    .map(|watch| watch.cycle.resets_at)
+                    .collect(),
+                Err(_) => Vec::new(),
+            };
+            let due = next_quota_read(now, read_at, attempted_at, &resets);
+            if due > now {
+                return Some(due);
             }
             let has_lead = self
                 .runtime_store
@@ -290,7 +301,7 @@ impl ServerActor {
             if settings.enabled_providers.is_empty() {
                 return None;
             }
-            self.bot_wakes.quota_refresh_attempted_at = Some(Instant::now());
+            self.bot_wakes.quota_refresh_attempted_at = Some(now);
             let signature = quota_environment_signature(&json!({}));
             let enabled = settings.enabled_providers.clone();
             let store = self.runtime_store.clone();
@@ -333,7 +344,7 @@ impl ServerActor {
                     });
                 },
             );
-            Some(now + Duration::minutes(15))
+            Some(next_quota_read(now, read_at, Some(now), &resets))
         }
     }
 
@@ -378,6 +389,11 @@ impl ServerActor {
                 continue;
             };
             if self.bot_schedules.uses(&target) || wanted.contains(&target) {
+                sooner(now + WATCH_EVERY);
+                continue;
+            }
+            // News about workers is on its way to this chat and takes them along.
+            if self.bot_wakes.is_telling(&target) {
                 sooner(now + WATCH_EVERY);
                 continue;
             }
