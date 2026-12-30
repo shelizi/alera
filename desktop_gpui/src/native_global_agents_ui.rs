@@ -1844,6 +1844,7 @@ impl Workbench {
             cx,
         );
         self.refresh_global_agent_inspector(cx);
+        self.start_global_agent_inspector_polling(cx);
         cx.notify();
     }
 
@@ -1855,8 +1856,8 @@ impl Workbench {
         cx.notify();
     }
 
-    /// A single Workbench timer calls this only while the Modal is visible.
-    /// It never creates, attaches, focuses or resizes a Host PTY.
+    /// The Inspector's epoch-bound timer calls this only while the Modal is
+    /// visible. It never creates, attaches, focuses or resizes a Host PTY.
     pub(super) fn refresh_global_agent_inspector(&mut self, cx: &mut Context<Self>) {
         let Some(state) = self.global_agent_inspector.as_mut() else {
             return;

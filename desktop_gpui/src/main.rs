@@ -148,6 +148,7 @@ mod native_whisper_models_ui;
 mod native_workbench_search_render;
 mod native_workbench_shortcuts;
 mod native_workbench_terminal_render;
+mod workbench_idle_timers;
 mod native_workbench_window_setup;
 mod native_workspace_directory_ui;
 mod native_workspace_replace_ui;
@@ -1311,6 +1312,7 @@ struct Workbench {
     git_metadata_queue: GitMetadataQueue,
     git_metadata_error: Option<String>,
     git_watch_service: Option<GitWatchService>,
+    git_watch_signal: Arc<workbench_idle_timers::IdleWakeSignal>,
     git_error: Option<String>,
     git_diff: Option<String>,
     git_branch_comparison: Option<Arc<BranchFileComparison>>,
@@ -1647,6 +1649,7 @@ struct Workbench {
     terminal_focus_lease: Option<(PaneSlot, TerminalTabContextTarget, u64)>,
     terminal_auto_resize: TerminalAutoResizeGate,
     terminal_viewport_observations: native_terminal_grid_ui::ViewportObservations,
+    terminal_resize_signal: Arc<workbench_idle_timers::IdleWakeSignal>,
     // Outstanding legacy main-window resize calls must finish before the
     // same Host handle can move to the independent observed viewport.
     main_terminal_resize_inflight: Vec<String>,
@@ -3213,13 +3216,17 @@ impl Workbench {
         // Drop the old watcher first: events from a different workspace must
         // never invalidate the new workspace's Git snapshot.
         self.git_watch_service = None;
-        match GitWatchService::start(self.model.root(), self.git_root()) {
+        let wake = self.git_watch_signal.clone();
+        match GitWatchService::start_with_wake(self.model.root(), self.git_root(), move || {
+            wake.raise();
+        }) {
             Ok(service) => self.git_watch_service = Some(service),
             Err(error) => {
                 self.git_action_status = format!("{error}; manual Refresh remains available");
                 cx.notify();
             }
         }
+        self.git_watch_signal.raise();
     }
 
     fn pump_git_watch(&mut self, cx: &mut Context<Self>) {
@@ -10253,16 +10260,16 @@ impl Workbench {
         {
             self.main_terminal_resize_inflight.swap_remove(index);
         }
+        self.terminal_resize_signal.raise();
     }
 
     fn flush_auto_terminal_resizes(&mut self, cx: &mut Context<Self>) {
         self.flush_detached_viewport(cx);
+        self.observe_auto_terminal_viewports();
         let Some(bridge) = self.runtime_bridge.clone() else {
             return;
         };
         let now = Instant::now();
-        self.terminal_auto_resize
-            .observe(self.terminal_viewport_observations.borrow().clone(), now);
         for change in self
             .terminal_auto_resize
             .take_ready_excluding(now, &self.main_terminal_resize_inflight)
@@ -10325,6 +10332,13 @@ impl Workbench {
                 }).ok();
             }).detach();
         }
+    }
+
+    fn observe_auto_terminal_viewports(&mut self) {
+        self.terminal_auto_resize.observe(
+            self.terminal_viewport_observations.borrow().clone(),
+            Instant::now(),
+        );
     }
 
     /// Mouse selection is a bounded snapshot of primary VT screen rows;
@@ -14849,28 +14863,86 @@ impl Workbench {
         terminal_window: gpui::AnyWindowHandle,
         cx: &mut Context<Self>,
     ) {
-        // One bounded Git invalidation timer for the entire Workbench,
-        // independent of Terminal sessions and invisible when idle.
-        cx.spawn(async move |view, cx| loop {
-            cx.background_executor()
-                .timer(Duration::from_millis(250))
-                .await;
-            if view.update(cx, |view, cx| view.pump_git_watch(cx)).is_err() {
-                break;
-            }
-        })
-        .detach();
-        // A single dormant-when-closed timer streams the exact Inspector
-        // session into an independent VT grid without stealing Pane focus.
-        cx.spawn(async move |view, cx| loop {
-            cx.background_executor()
-                .timer(Duration::from_millis(650))
-                .await;
-            if view
-                .update(cx, |view, cx| view.refresh_global_agent_inspector(cx))
-                .is_err()
-            {
-                break;
+        // File watcher callbacks wake immediately; active semantic stamps
+        // retain their atomic check cadence and external files keep a slow
+        // fallback without waking the Git scan every 250ms.
+        let git_wake = self.git_watch_signal.clone();
+        cx.spawn(async move |view, cx| {
+            let mut last_pump = None;
+            let mut pump_requested = false;
+            loop {
+                if !pump_requested {
+                    let delay = view
+                        .update(cx, |view, _| {
+                            workbench_idle_timers::git_watch_fallback_delay(
+                                view.semantic_navigation.freshness.is_some(),
+                            )
+                        })
+                        .unwrap_or(Duration::from_secs(2));
+                    if git_wake
+                        .raised_or(cx.background_executor().timer(delay))
+                        .await
+                    {
+                        if view
+                            .update(cx, |view, _| {
+                                if let Some(watch) = view.git_watch_service.as_mut() {
+                                    watch.observe_events(Instant::now());
+                                }
+                            })
+                            .is_err()
+                        {
+                            break;
+                        }
+                    }
+                    pump_requested = true;
+                }
+                let (now, debounce_delay) = match view.update(cx, |view, _| {
+                    let now = Instant::now();
+                    let debounce_delay = view
+                        .git_watch_service
+                        .as_ref()
+                        .and_then(|watch| watch.next_wake_delay(now));
+                    (now, debounce_delay)
+                }) {
+                    Ok(deadlines) => deadlines,
+                    Err(_) => break,
+                };
+                if let Some(wait) = workbench_idle_timers::git_pump_wait(
+                    now,
+                    last_pump,
+                    debounce_delay,
+                )
+                .filter(|wait| !wait.is_zero())
+                {
+                    if git_wake
+                        .raised_or(cx.background_executor().timer(wait))
+                        .await
+                    {
+                        if view
+                            .update(cx, |view, _| {
+                                if let Some(watch) = view.git_watch_service.as_mut() {
+                                    watch.observe_events(Instant::now());
+                                }
+                            })
+                            .is_err()
+                        {
+                            break;
+                        }
+                        continue;
+                    }
+                }
+                if view.update(cx, |view, cx| view.pump_git_watch(cx)).is_err() {
+                    break;
+                }
+                last_pump = Some(Instant::now());
+                pump_requested = view
+                    .update(cx, |view, _| {
+                        view.git_watch_service
+                            .as_ref()
+                            .and_then(|watch| watch.next_wake_delay(Instant::now()))
+                            .is_some()
+                    })
+                    .unwrap_or(false);
             }
         })
         .detach();
@@ -14942,23 +15014,58 @@ impl Workbench {
             }
         })
         .detach();
-        // Auto-resize gets its own single per-Workbench debounce poll. Don't
-        // make users see the old 80x24 VT grid until the unrelated 1.5s
-        // housekeeping timer fires (a common normal new-Tab UX gap).
+        // Viewport probes wake this driver only for new geometry. One 300ms
+        // quiet deadline preserves the resize debounce; detached requests
+        // keep one bounded acknowledgement timeout while they are pending.
+        let resize_wake = self.terminal_resize_signal.clone();
         cx.spawn(async move |view, cx| loop {
-            cx.background_executor()
-                .timer(Duration::from_millis(150))
-                .await;
-            if view
-                .update(cx, |view, cx| view.flush_auto_terminal_resizes(cx))
-                .is_err()
-            {
+            let deadline = match view.update(cx, |view, _| {
+                let now = Instant::now();
+                let main_deadline = view
+                    .terminal_auto_resize
+                    .next_wake_deadline(&view.main_terminal_resize_inflight)
+                    .map(|deadline| {
+                        if view.runtime_bridge.is_some() || deadline > now {
+                            deadline
+                        } else {
+                            now + Duration::from_secs(1)
+                        }
+                    });
+                let detached_deadline = view.detached_viewport_resize_deadline(now);
+                workbench_idle_timers::next_deadline_delay(
+                    now,
+                    [main_deadline, detached_deadline],
+                )
+            }) {
+                Ok(deadline) => deadline,
+                Err(_) => break,
+            };
+            let signaled = if let Some(wait) = deadline {
+                resize_wake
+                    .raised_or(cx.background_executor().timer(wait))
+                    .await
+            } else {
+                resize_wake.raised().await;
+                true
+            };
+            if signaled {
+                if view
+                    .update(cx, |view, _| view.observe_auto_terminal_viewports())
+                    .is_err()
+                {
+                    break;
+                }
+                continue;
+            }
+            if view.update(cx, |view, cx| view.flush_auto_terminal_resizes(cx)).is_err() {
                 break;
             }
         })
         .detach();
-        // Housekeeping retains its existing 1.5s interval and is independent
-        // of Terminal resize and the fast output reader.
+        // Keep this deadline owner at 1.5s: it drains the legacy MCP event
+        // receiver, advances the terminal-create timeout, and checks shared
+        // Host state whose owners expose no change signal. Each Host read or
+        // redraw below is still guarded by its own due/active state.
         cx.spawn(async move |view, cx| loop {
             cx.background_executor().timer(Duration::from_millis(1500)).await;
             if view
@@ -15842,6 +15949,8 @@ impl Render for Workbench {
             ));
         // Observe actual scroll viewport masks in the paint pass, rather
         // than inferring pane sizes from the outer window's chrome.
+        let previous_viewport_observations =
+            self.terminal_viewport_observations.borrow().clone();
         let viewport_observations = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
         self.terminal_viewport_observations = viewport_observations.clone();
         let primary_fit_visible = self.settings_section.is_none()
@@ -15884,6 +15993,24 @@ impl Render for Workbench {
                     .is_some_and(|tab| tab.running)
             })
             .cloned();
+        let previous_viewport_targets = previous_viewport_observations
+            .iter()
+            .map(|proposal| proposal.target.clone())
+            .collect::<Vec<_>>();
+        let current_viewport_targets = [
+            primary_fit_target.clone(),
+            inner_fit_target.clone(),
+            mixed_fit_target.clone(),
+        ]
+        .into_iter()
+        .flatten()
+        .collect::<Vec<_>>();
+        if !workbench_idle_timers::same_target_multiset(
+            &previous_viewport_targets,
+            &current_viewport_targets,
+        ) {
+            self.terminal_resize_signal.raise();
+        }
         let index_loading = self.file_index_loading;
         let reference_count = self.references_matches.len();
         let reference_symbol = self.references_symbol.clone();
@@ -17517,7 +17644,7 @@ impl Render for Workbench {
                                             .id("terminal-colored-grid")
                                             .on_hover(cx.listener(|this, hovered: &bool, _, cx| if !*hovered { this.leave_terminal_link(PaneSlot::Primary, cx); }))
                                             .relative()
-                                            .child(native_terminal_grid_ui::probe_with_top_inset(primary_fit_target.clone(), viewport_observations.clone(), terminal_cell_width_px, terminal_row_height_px, terminal_appearance, terminal_model_reserved_top))
+                                            .child(native_terminal_grid_ui::probe_with_top_inset(primary_fit_target.clone(), viewport_observations.clone(), previous_viewport_observations.clone(), self.terminal_resize_signal.clone(), terminal_cell_width_px, terminal_row_height_px, terminal_appearance, terminal_model_reserved_top))
                                             .min_w_0()
                                             .bg(rgb(terminal_theme_bg))
                                             .key_context("AleraGpuiTerminalRaw")
@@ -17668,7 +17795,7 @@ impl Render for Workbench {
                                         div()
                                             .id("terminal-output-scroll")
                                             .relative()
-                                            .child(native_terminal_grid_ui::probe_with_top_inset(primary_fit_target.clone(), viewport_observations.clone(), terminal_cell_width_px, terminal_row_height_px, terminal_appearance, terminal_model_reserved_top))
+                                            .child(native_terminal_grid_ui::probe_with_top_inset(primary_fit_target.clone(), viewport_observations.clone(), previous_viewport_observations.clone(), self.terminal_resize_signal.clone(), terminal_cell_width_px, terminal_row_height_px, terminal_appearance, terminal_model_reserved_top))
                                             .min_w_0()
                                             .min_h_0()
                                             .bg(rgb(terminal_theme_bg))
@@ -17726,6 +17853,8 @@ impl Render for Workbench {
                                                 terminal_secondary_output,
                                                 inner_fit_target.clone(),
                                                 viewport_observations.clone(),
+                                                previous_viewport_observations.clone(),
+                                                self.terminal_resize_signal.clone(),
                                                 native_workbench_terminal_render::LegacyTerminalPreviewStyle {
                                                     terminal_split_horizontal,
                                                     terminal_font_family: &terminal_font_family,
@@ -17828,7 +17957,7 @@ impl Render for Workbench {
                                                     .child(div()
                                                     .id("mixed-secondary-content")
                                                     .relative()
-                                                     .child(native_terminal_grid_ui::probe_with_top_inset(mixed_fit_target.clone(), viewport_observations.clone(), terminal_cell_width_px, terminal_row_height_px, terminal_appearance, secondary_terminal_model_reserved_top))
+                                                     .child(native_terminal_grid_ui::probe_with_top_inset(mixed_fit_target.clone(), viewport_observations.clone(), previous_viewport_observations.clone(), self.terminal_resize_signal.clone(), terminal_cell_width_px, terminal_row_height_px, terminal_appearance, secondary_terminal_model_reserved_top))
                                                     .flex_1()
                                                     .min_h_0()
                                                     .min_w_0()
@@ -19002,6 +19131,7 @@ fn workbench_state(
         git_metadata_queue: GitMetadataQueue::default(),
         git_metadata_error: None,
         git_watch_service: None,
+        git_watch_signal: Arc::default(),
         git_error: None,
         git_diff: None,
         git_branch_comparison: None,
@@ -19312,6 +19442,7 @@ fn workbench_state(
         terminal_focus_lease: None,
         terminal_auto_resize: TerminalAutoResizeGate::default(),
         terminal_viewport_observations: Default::default(),
+        terminal_resize_signal: Arc::default(),
         main_terminal_resize_inflight: Vec::new(),
         terminal_line_selection: None,
         terminal_pointer_capture: None,

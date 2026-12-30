@@ -462,6 +462,7 @@ impl Workbench {
             Ok(found) => {
                 let unmonitored = found.freshness.is_none();
                 state.freshness = found.freshness;
+                self.git_watch_signal.raise();
                 let found = found.result;
                 state.status = format!(
                     "{} location(s){}{}",

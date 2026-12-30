@@ -1,4 +1,5 @@
 //! Native Workbench previews share the existing Host terminal identity and input handlers.
+use alera_gpui_desktop::terminal::TerminalViewportProposal;
 use super::*;
 
 pub(super) type LegacyTerminalPreview = (
@@ -28,6 +29,8 @@ impl Workbench {
         terminal_secondary_output: Option<LegacyTerminalPreview>,
         inner_fit_target: Option<TerminalTabContextTarget>,
         viewport_observations: native_terminal_grid_ui::ViewportObservations,
+        previous_viewport_observations: Vec<TerminalViewportProposal>,
+        viewport_wake: Arc<workbench_idle_timers::IdleWakeSignal>,
         style: LegacyTerminalPreviewStyle<'_>,
         cx: &mut Context<Self>,
     ) -> gpui::AnyElement {
@@ -148,7 +151,7 @@ impl Workbench {
                     this.drop_external_paths(paths.paths(), PaneSlot::Primary, true, window, cx);
                 }))
                 .relative()
-                .child(native_terminal_grid_ui::probe(inner_fit_target.clone(), viewport_observations.clone(), terminal_cell_width_px, terminal_row_height_px, terminal_appearance))
+                .child(native_terminal_grid_ui::probe(inner_fit_target.clone(), viewport_observations.clone(), previous_viewport_observations.clone(), viewport_wake.clone(), terminal_cell_width_px, terminal_row_height_px, terminal_appearance))
                 .flex_1()
                 .min_h_0()
                 .min_w_0()
