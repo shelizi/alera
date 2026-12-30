@@ -28,6 +28,8 @@ pub(crate) enum ConnectionEvent {
         reason: &'static str,
         elapsed_ms: u64,
     },
+    /// The Host tells this only to an App connection.
+    ManagementSessionChanged(String),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -163,6 +165,16 @@ impl MultiplexedHostConnection {
     }
 }
 
+fn management_change(event: &str, payload: Option<&Value>) -> Option<ConnectionEvent> {
+    if event != "managementSessionChanged" {
+        return None;
+    }
+    let id = payload?["managementSessionId"].as_str()?;
+    (1..=128)
+        .contains(&id.len())
+        .then(|| ConnectionEvent::ManagementSessionChanged(id.to_owned()))
+}
+
 async fn read_bounded_line(reader: &mut BufReader<OwnedReadHalf>) -> std::io::Result<Option<String>> {
     let mut bytes = Vec::new();
     let read = reader
@@ -280,7 +292,12 @@ async fn run_driver(
                         let Ok(parsed) = serde_json::from_str::<IncomingFrame>(&line) else {
                             continue;
                         };
-                        if parsed.event.is_some() {
+                        if let Some(event) = &parsed.event {
+                            if let (Some(change), Some(events)) =
+                                (management_change(event, parsed.payload.as_ref()), &events)
+                            {
+                                let _ = events.send(change);
+                            }
                             // Any valid Host event proves the Host is alive.
                             heartbeat.note_host_response();
                             pending.retain(|_, entry| !matches!(entry.kind, PendingKind::HeartbeatProbe));
@@ -509,5 +526,27 @@ impl SharedHostSession {
                 Err(MultiplexError::NotConnected { reason, elapsed_ms })
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_a_changed_conversation_is_passed_on() {
+        let change = |event: &str, payload: Value| management_change(event, Some(&payload));
+        assert_eq!(
+            change(
+                "managementSessionChanged",
+                json!({"managementSessionId":"a"})
+            ),
+            Some(ConnectionEvent::ManagementSessionChanged("a".into()))
+        );
+        for payload in [json!({}), json!({"managementSessionId":""}), Value::Null] {
+            assert_eq!(change("managementSessionChanged", payload), None);
+        }
+        assert_eq!(change("output", json!({"managementSessionId":"a"})), None);
+        assert_eq!(management_change("managementSessionChanged", None), None);
     }
 }

@@ -103,6 +103,7 @@ pub mod management_room_updates;
 pub mod management_room_waiting;
 pub mod management_rooms;
 pub mod management_runtime_bridge;
+pub mod management_session_changes;
 #[cfg(feature = "native-ui")]
 pub mod markdown_graphics;
 pub mod markdown_references;
