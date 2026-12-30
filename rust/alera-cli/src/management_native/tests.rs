@@ -786,6 +786,63 @@ fn claude_suggests_only_where_it_is_shown() {
     assert_eq!(update["suggestion"], "Run the tests");
 }
 
+fn newer(id: &str) -> Value {
+    json!({"id":id,"method":RENEW_TOOLS,"params":{"mcpServers":[{"name":"alera-management",
+        "command":"newer","args":["mcp"],"env":[{"name":"TOKEN","value":"secret"}]}]}})
+}
+
+fn server_of(out: &Outbox) -> &Value {
+    let request = &out.to_agent[0]["request"];
+    assert_eq!(request["subtype"], "mcp_set_servers");
+    &request["servers"]["alera-management"]["command"]
+}
+
+#[test]
+fn claude_exchanges_its_tools_between_turns_only() {
+    let (mut claude, message) = claude_turn();
+    assert!(host(&mut claude, newer("a")).to_agent.is_empty());
+    let result = json!({"type":"result","subtype":"success","user_message_uuid":message});
+    let out = program(&mut claude, result);
+    assert_eq!(out.to_client.last().unwrap()["id"], 9);
+    assert_eq!(server_of(&out), "newer");
+    let answer = agreed(&out, json!({"added":["alera-management"],"errors":{}}));
+    let out = program(&mut claude, answer);
+    assert_eq!(out.to_client[0]["id"], "a");
+    assert_eq!(out.to_client[0]["result"]["tools"], TOOLS_NEW);
+
+    // Work in the background can use a tool as well.
+    let own = json!({"type":"assistant","message":{"id":"m","content":[]}});
+    program(&mut claude, own);
+    assert!(host(&mut claude, newer("b")).to_agent.is_empty());
+    let origin = json!({"kind":"task-notification"});
+    let result = json!({"type":"result","subtype":"success","origin":origin});
+    assert_eq!(server_of(&program(&mut claude, result)), "newer");
+}
+
+#[test]
+fn claude_gets_its_former_tools_back_when_the_newer_do_not_start() {
+    for (errors, tools) in [
+        (json!({}), json!(TOOLS_FORMER)),
+        (json!({"alera-management":"Connection closed"}), Value::Null),
+    ] {
+        let (mut claude, _) = claude(json!({}));
+        let out = host(&mut claude, newer("a"));
+        // The next Host asks again before the first answer.
+        assert!(host(&mut claude, newer("b")).to_agent.is_empty());
+        let failed = json!({"errors":{"alera-management":"Connection closed"}});
+        let failed = agreed(&out, failed);
+        let out = program(&mut claude, failed);
+        assert!(out.to_client.is_empty());
+        assert_eq!(out.to_agent.len(), 1);
+        assert_eq!(server_of(&out), "alera");
+        let answer = agreed(&out, json!({"errors":errors}));
+        let out = program(&mut claude, answer);
+        assert_eq!(out.to_client[0]["id"], "a");
+        assert_eq!(out.to_client[0]["result"]["tools"], tools);
+        assert_eq!(server_of(&out), "newer");
+    }
+}
+
 /// Each way a program can disappoint, and what a new chat then does.
 #[test]
 fn an_old_copy_on_path_does_not_hide_a_newer_one() {

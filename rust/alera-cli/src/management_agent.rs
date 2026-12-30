@@ -33,6 +33,7 @@ pub(crate) mod keeping;
 mod lead_approval;
 pub(crate) mod known_options;
 mod lifecycle;
+mod newer_tools;
 mod next_words;
 mod updates;
 
@@ -133,6 +134,7 @@ struct State {
     load_session: bool,
     mcp_token: Option<zeroize::Zeroizing<String>>,
     mcp_discovered: bool,
+    tools: newer_tools::ToolsOfAgent,
     turn: Option<String>,
     /// The message of the group chat that began this turn.
     answers: Option<String>,
@@ -195,6 +197,7 @@ impl State {
             load_session: false,
             mcp_token: None,
             mcp_discovered: false,
+            tools: Default::default(),
             turn: None,
             answers: None,
             alone: false,
@@ -985,6 +988,7 @@ impl ManagementAgent {
         initial.management_session_id = options.persistence.as_ref().map(|p| p.id.clone());
         initial.on_change = options.on_session_changed;
         if options.enable_mcp {
+            initial.tools.has = Some(newer_tools::current().to_owned());
             initial.mcp_token = Some(zeroize::Zeroizing::new(format!(
                 "{}{}",
                 uuid::Uuid::new_v4().simple(),
@@ -1705,6 +1709,11 @@ fn management_mcp_servers(
                 }
                 .into(),
             },
+            // Without a difference an Agent keeps the server it already runs.
+            acp::McpEnvironment {
+                name: crate::management_mcp::TOOLS_ENV.into(),
+                value: newer_tools::current().into(),
+            },
         ],
     }])
 }
@@ -1916,6 +1925,9 @@ async fn drive<R: AsyncRead + Unpin, W: AsyncWrite + Unpin>(
         .then(|| tokio::time::Instant::now() + CANCEL_TIMEOUT);
     let ledger = session.ledger();
     keeping::begin(shared, session).await?;
+    if newer_tools::offer(shared, session, persistence).await? {
+        return Ok(());
+    }
     dispatch_next_held(shared, session, persistence).await?;
     let mut checkpoint = tokio::time::interval(CHECKPOINT_INTERVAL);
     checkpoint.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
@@ -2083,6 +2095,7 @@ async fn drive<R: AsyncRead + Unpin, W: AsyncWrite + Unpin>(
                         s.next_turn();
                         s.notify_changed();
                         }
+                        if newer_tools::offer(shared, session, persistence).await? {return Ok(())}
                         dispatch_next_held(shared, session, persistence).await?;
                         let asks=ended && session.suggests() && state(shared).suggests_nothing() && state(shared).phase == Phase::Ready;
                         if asks {
@@ -2104,7 +2117,11 @@ async fn drive<R: AsyncRead + Unpin, W: AsyncWrite + Unpin>(
                         s.next_turn();
                         s.notify_changed();
                         }
+                        if newer_tools::offer(shared, session, persistence).await? {return Ok(())}
                         dispatch_next_held(shared, session, persistence).await?;
+                    }
+                    AcpEvent::ToolsRenewed(now)=>{
+                        if newer_tools::answered(shared, session, persistence, now).await? {return Ok(())}
                     }
                 }
             }

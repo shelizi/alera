@@ -68,6 +68,9 @@ struct SavedState {
     /// It only ever lives in the memory of the Host and of the Worker.
     mcp_token: Option<String>,
     mcp_discovered: bool,
+    /// Missing from a Bot that has older tools than this was written down.
+    #[serde(default)]
+    tools: Option<String>,
     turn: Option<String>,
     answers: Option<String>,
     alone: bool,
@@ -115,6 +118,7 @@ impl State {
             load_session,
             mcp_token,
             mcp_discovered,
+            tools,
             turn,
             answers,
             alone,
@@ -156,6 +160,7 @@ impl State {
             load_session: *load_session,
             mcp_token: mcp_token.as_ref().map(|token| token.to_string()),
             mcp_discovered: *mcp_discovered,
+            tools: tools.has.clone(),
             turn: turn.clone(),
             answers: answers.clone(),
             alone: *alone,
@@ -206,6 +211,7 @@ impl State {
         s.load_session = saved.load_session;
         s.mcp_token = saved.mcp_token.map(zeroize::Zeroizing::new);
         s.mcp_discovered = saved.mcp_discovered;
+        s.tools.has = saved.tools;
         s.turn = saved.turn;
         s.answers = saved.answers;
         s.alone = saved.alone;
@@ -440,6 +446,7 @@ impl ManagementAgent {
             choices: lifecycle::choice_file(&folder, &record.id),
             folder,
         };
+        newer_tools::reopen_when_quiet(&shared, &commands, &persistence);
         let task = tokio::spawn(go_on(
             shared.clone(),
             process,

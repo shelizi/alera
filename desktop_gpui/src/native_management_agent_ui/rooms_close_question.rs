@@ -53,6 +53,8 @@ pub(super) fn host_words(locale: UiLocale, text: &str) -> String {
         "The lead switched because its quota ran out."
             | "The lead returned to its first choice after quota recovery."
             | "No lead Agent is available. Messages are queued until quota recovers."
+            | "This Bot could not get the new tools of Alera. It goes on in the same conversation with its earlier ones."
+            | "This Bot lost its Alera tools during an update. Its program is started again when it is idle and continues the same conversation."
     ) {
         return management_tr(locale, reason) + &text[reason.len()..];
     }

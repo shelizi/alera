@@ -124,6 +124,30 @@ impl ServerActor {
         Ok(())
     }
 
+    /// Says in the group chat when a Bot did not get the tools of this Host.
+    pub(super) async fn tell_about_tools(&mut self, chat: &str) {
+        let Some(note) = self.management_agent.take_tools_note(chat) else {
+            return;
+        };
+        if let Err(error) = self.post_tools_note(chat, note).await {
+            tracing::warn!("a notice about the tools of a Bot was not posted: {error}");
+        }
+    }
+
+    pub(super) async fn post_tools_note(&mut self, chat: &str, note: &str) -> Result<()> {
+        let bots = self.runtime_store.management_bots().await?;
+        let mut bots = bots.bots.iter();
+        let bot = bots.find(|bot| bot.own_session_ids.iter().any(|own| own == chat));
+        // A conversation without a Bot has no place in the group chat.
+        if let Some(bot) = bot {
+            self.runtime_store
+                .post_room_bot_note(&bot.id, &bot.name, note, chrono::Utc::now())
+                .await?;
+            self.notice_room(None);
+        }
+        Ok(())
+    }
+
     async fn take_over_bot(&mut self, worker: &WorkerRecord) -> Result<Option<Heard>> {
         let id = &worker.session_id;
         let Some(attached) = bot_worker::attach(&self.runtime_dir, id).await? else {

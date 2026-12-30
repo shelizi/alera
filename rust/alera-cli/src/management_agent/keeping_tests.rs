@@ -389,6 +389,89 @@ async fn the_next_host_knows_which_messages_arrived() {
     agent.shutdown().await;
 }
 
+/// Ends the Host and makes its Bot look like one of an earlier version.
+async fn outlive_an_update(fixture: &Fixture, agent: ManagementAgent) -> ManagementAgent {
+    abandon(&fixture.id);
+    drop(agent);
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    let attached = bot_worker::attach(fixture.root.path(), &fixture.id);
+    let mut attached = attached.await.unwrap().unwrap();
+    let mut saved: Value = serde_json::from_slice(&attached.snapshot).unwrap();
+    let owner = saved["above"]["owner"].as_object_mut().unwrap();
+    assert!(owner.remove("tools").unwrap().is_string());
+    attached.snapshot = saved.to_string().into_bytes();
+    let record = fixture.record().await;
+    let survivor = survivor(&record, &fixture.store, attached).await.unwrap();
+    let mut agent = ManagementAgent::default();
+    agent.keep_online(Some(&fixture.id));
+    let (store, folder) = (fixture.store.clone(), fixture.folder.clone());
+    agent.take_over(&record, store, folder, survivor, || {});
+    agent
+}
+
+async fn use_adapter(fixture: &Fixture, path: &Path) {
+    let mut stored = fixture.store.management_preferences().await.unwrap();
+    let path = path.to_str().unwrap().to_owned();
+    let paths = &mut stored.preferences.adapter_paths;
+    paths.insert(ManagementProvider::Claude, path);
+    let changed = fixture
+        .store
+        .compare_and_set_management_preferences(stored.revision, stored.preferences);
+    changed.await.unwrap();
+}
+
+#[tokio::test]
+async fn an_adapter_with_older_tools_opens_its_conversation_again_when_it_is_quiet() {
+    let Some(fixture) = Fixture::new().await else {
+        return;
+    };
+    use_adapter(&fixture, &fixture.executable).await;
+    let agent = fixture.start().await;
+    ask(&fixture, &agent, "count").await;
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    let agent = outlive_an_update(&fixture, agent).await;
+    let status = agent.named_status(&fixture.id).unwrap();
+    assert_eq!(status["phase"], "running");
+    // Also the one that stays online, but not before its turn has ended.
+    fixture.until(&agent, |s| s["phase"] == "stopped").await;
+    assert!(told(&agent, &fixture.id).ends_with("40 "));
+    assert!(agent.take_tools_note(&fixture.id).is_none());
+    drop(agent);
+    let mut agent = fixture.start().await;
+    let status = agent.named_status(&fixture.id).unwrap();
+    assert_eq!(status["sessionId"], "s");
+    assert_eq!(fixture.seen(), ["count", "load"]);
+    agent.shutdown().await;
+}
+
+#[tokio::test]
+async fn an_adapter_that_could_not_start_again_goes_on_with_its_older_tools() {
+    let Some(fixture) = Fixture::new().await else {
+        return;
+    };
+    let name = fixture.executable.file_name().unwrap();
+    use_adapter(&fixture, &fixture.root.path().join("missing").join(name)).await;
+    let agent = fixture.start().await;
+    ask(&fixture, &agent, "one").await;
+    fixture.until(&agent, |s| s["phase"] == "ready").await;
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    let mut agent = outlive_an_update(&fixture, agent).await;
+    let mut note = None;
+    for _ in 0..400 {
+        note = agent.take_tools_note(&fixture.id);
+        if note.is_some() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(25)).await;
+    }
+    assert!(note.unwrap().contains("earlier ones"));
+    tokio::time::sleep(Duration::from_millis(600)).await;
+    ask(&fixture, &agent, "two").await;
+    fixture.until(&agent, |s| s["phase"] == "ready").await;
+    assert_eq!(fixture.seen(), ["one", "two"]);
+    agent.shutdown().await;
+}
+
 /// Everything the Agent said, as it is told to the apps.
 fn told(agent: &ManagementAgent, id: &str) -> String {
     let events = &state(&agent.named[id].shared).events;

@@ -722,6 +722,7 @@ impl ServerActor {
             }
             ServerCommand::ManagementSessionChanged(session_id) => {
                 self.notice_management_session(&session_id).await;
+                self.tell_about_tools(&session_id).await;
             }
             ServerCommand::AdmittedClientLine {
                 id,
