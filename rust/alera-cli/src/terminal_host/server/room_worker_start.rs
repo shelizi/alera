@@ -534,7 +534,8 @@ impl ServerActor {
             self.agent_presence
                 .management_input_permit_for_idle_composer(session)
         } else {
-            self.agent_presence.terminal_management_input_permit(session)
+            self.agent_presence
+                .terminal_management_input_permit(session)
         }
         .ok_or_else(|| HostError::state("Another message is on its way."))?;
         let live = self

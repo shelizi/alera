@@ -689,7 +689,9 @@ impl ServerActor {
             match self.prepare_lead_agent_changes(reader, chat).await {
                 Ok(prepared) => prepared,
                 Err(error) => {
-                    tracing::warn!("Agent changes were not added to the group-chat message: {error}");
+                    tracing::warn!(
+                        "Agent changes were not added to the group-chat message: {error}"
+                    );
                     None
                 }
             }
@@ -728,7 +730,9 @@ impl ServerActor {
         if sent.is_ok() {
             if let Some(prepared) = agent_changes {
                 if let Err(error) = self.commit_lead_agent_changes(prepared).await {
-                    tracing::warn!("Agent changes were sent but their snapshot was not saved: {error}");
+                    tracing::warn!(
+                        "Agent changes were sent but their snapshot was not saved: {error}"
+                    );
                 }
             }
         }

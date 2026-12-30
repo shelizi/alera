@@ -352,12 +352,20 @@ async fn restored_and_resumed_agents_queue_and_deliver_in_order_once() {
             .insert("recipient".into(), None);
         let mut typed = session.capture_test_input();
 
-        let first = tool(&mut fixture, "alera.propose_agent_message", propose("first"))
-            .await
-            .unwrap();
-        let second = tool(&mut fixture, "alera.propose_agent_message", propose("second"))
-            .await
-            .unwrap();
+        let first = tool(
+            &mut fixture,
+            "alera.propose_agent_message",
+            propose("first"),
+        )
+        .await
+        .unwrap();
+        let second = tool(
+            &mut fixture,
+            "alera.propose_agent_message",
+            propose("second"),
+        )
+        .await
+        .unwrap();
         let first_id = first["messageId"].as_str().unwrap().to_owned();
         let second_id = second["messageId"].as_str().unwrap().to_owned();
         assert_eq!(first["reason"], OPENING_WORKER, "{agent}");
@@ -413,7 +421,10 @@ async fn restored_and_resumed_agents_queue_and_deliver_in_order_once() {
             .detected = Some(agent);
         fixture.actor.handle_room_tick(Utc::now()).await;
         let (bytes, _) = typed().expect("first message delivered");
-        assert!(String::from_utf8(bytes).unwrap().contains("first"), "{agent}");
+        assert!(
+            String::from_utf8(bytes).unwrap().contains("first"),
+            "{agent}"
+        );
         assert!(typed().is_none(), "{agent}");
         fixture
             .actor
@@ -450,7 +461,8 @@ async fn restored_and_resumed_agents_queue_and_deliver_in_order_once() {
             let rollouts = fixture.dir.path().join("sessions/2026/12/30");
             std::fs::create_dir_all(&rollouts).unwrap();
             let rollout = rollouts.join(format!("rollout-2026-12-30T10-00-00-{native}.jsonl"));
-            let meta = json!({"type":"session_meta","payload":{"id":native,"cwd":fixture.dir.path()}});
+            let meta =
+                json!({"type":"session_meta","payload":{"id":native,"cwd":fixture.dir.path()}});
             std::fs::write(&rollout, format!("{meta}\n")).unwrap();
             for (name, extra) in [
                 ("UserPromptSubmit", json!({"prompt":"first"})),
@@ -477,14 +489,13 @@ async fn restored_and_resumed_agents_queue_and_deliver_in_order_once() {
             hook(&mut fixture, agent, &native, "UserPromptSubmit", "first").await;
             hook(&mut fixture, agent, &native, "Stop", "Done").await;
         }
-        fixture
-            .actor
-            .rooms
-            .reopened
-            .remove("recipient");
+        fixture.actor.rooms.reopened.remove("recipient");
         fixture.actor.handle_room_tick(Utc::now()).await;
         let (bytes, _) = typed().expect("second message delivered");
-        assert!(String::from_utf8(bytes).unwrap().contains("second"), "{agent}");
+        assert!(
+            String::from_utf8(bytes).unwrap().contains("second"),
+            "{agent}"
+        );
         assert!(typed().is_none(), "{agent}");
         let first_msg = fixture
             .actor
@@ -554,9 +565,7 @@ async fn restored_and_resumed_agents_queue_and_deliver_in_order_once() {
         // follow_terminal records a silent Agent as Stopped, so room delivery waits AFTER_INTERRUPT (1500ms).
         tokio::time::sleep(std::time::Duration::from_millis(1600)).await;
         fixture.actor.handle_room_tick(Utc::now()).await;
-        let (bytes, _) = typed().unwrap_or_else(|| {
-            panic!("{agent} should receive queued message")
-        });
+        let (bytes, _) = typed().unwrap_or_else(|| panic!("{agent} should receive queued message"));
         assert!(String::from_utf8(bytes).unwrap().contains("go"), "{agent}");
         assert!(typed().is_none(), "{agent}");
         let msg = fixture
@@ -665,9 +674,13 @@ async fn recovered_grok_lists_as_unknown_and_accepts_message_and_terminal_input(
     session.agent_identity.detected = Some("grok");
     session.append_output(grok_idle);
     let mut typed = session.capture_test_input();
-    let receipt = tool(&mut fixture, "alera.propose_agent_message", propose("from message"))
-        .await
-        .unwrap();
+    let receipt = tool(
+        &mut fixture,
+        "alera.propose_agent_message",
+        propose("from message"),
+    )
+    .await
+    .unwrap();
     let (bytes, enter) = typed().unwrap_or_else(|| panic!("{receipt}"));
     assert!(String::from_utf8(bytes).unwrap().contains("from message"));
     assert_eq!(enter, b"\r");
@@ -734,9 +747,13 @@ async fn recovered_agy_accepts_verified_idle_screen_once_and_refuses_blockers() 
     let session = fixture.actor.sessions.get_mut("recipient").unwrap();
     session.buffer = crate::terminal_host::buffer::ScrollbackBuffer::new(65536, &[]);
     session.append_output(agy_idle);
-    let receipt = tool(&mut fixture, "alera.propose_agent_message", propose("ship it"))
-        .await
-        .unwrap();
+    let receipt = tool(
+        &mut fixture,
+        "alera.propose_agent_message",
+        propose("ship it"),
+    )
+    .await
+    .unwrap();
     let (bytes, enter) = typed().unwrap_or_else(|| panic!("{receipt}"));
     assert!(String::from_utf8(bytes).unwrap().contains("ship it"));
     assert_eq!(enter, b"\r");

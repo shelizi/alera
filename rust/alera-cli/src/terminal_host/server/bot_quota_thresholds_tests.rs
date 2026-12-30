@@ -487,7 +487,10 @@ async fn quota_threshold_alert_emits_management_session_changed_without_content(
 
     let mut fixture = setup_lead(&["codex"]).await;
     let (app, mut app_rx) = ClientHandle::test_channels();
-    fixture.actor.clients.insert(99, ClientState::local(app, true));
+    fixture
+        .actor
+        .clients
+        .insert(99, ClientState::local(app, true));
     let now = Utc::now();
     let reset_ms = (now + Duration::hours(4)).timestamp_millis();
     set_cache(
@@ -519,6 +522,9 @@ async fn quota_threshold_alert_emits_management_session_changed_without_content(
         }
     }
     assert_eq!(seen.len(), 1);
-    assert_eq!(seen[0]["payload"], json!({"managementSessionId": fixture.chat}));
+    assert_eq!(
+        seen[0]["payload"],
+        json!({"managementSessionId": fixture.chat})
+    );
     assert!(!seen[0].to_string().contains("25% threshold"));
 }

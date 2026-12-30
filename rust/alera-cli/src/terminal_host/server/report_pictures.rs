@@ -145,7 +145,9 @@ fn extract_markdown_targets(text: &str) -> Vec<String> {
         };
         let trimmed = after_open.trim_start();
         let target = if let Some(inner) = trimmed.strip_prefix('<') {
-            inner.split_once('>').map(|(path, _)| path.trim().to_owned())
+            inner
+                .split_once('>')
+                .map(|(path, _)| path.trim().to_owned())
         } else {
             // Stop at an optional title or the matching closing parenthesis.
             let mut depth = 0usize;
@@ -483,7 +485,8 @@ pub(super) fn copy_report_images(
         {
             continue;
         }
-        let Some((file, size, name, canonical)) = open_verified_image(&candidate.path, limits.max_bytes)
+        let Some((file, size, name, canonical)) =
+            open_verified_image(&candidate.path, limits.max_bytes)
         else {
             continue;
         };
@@ -502,7 +505,8 @@ pub(super) fn copy_report_images(
         }
         let id = uuid::Uuid::new_v4().to_string();
         let target = message_dir.join(format!("{id}-{name}"));
-        let Some(written) = copy_capped(file, &target, limits.max_bytes.min(remaining_total)) else {
+        let Some(written) = copy_capped(file, &target, limits.max_bytes.min(remaining_total))
+        else {
             continue;
         };
         total_bytes = total_bytes.saturating_add(written);
@@ -543,7 +547,11 @@ pub(super) fn list_picture_dirs(runtime_dir: &Path) -> Vec<String> {
         .collect()
 }
 
-pub(super) fn remove_orphan_picture_dirs(runtime_dir: &Path, all_dirs: &[String], live: &HashSet<String>) {
+pub(super) fn remove_orphan_picture_dirs(
+    runtime_dir: &Path,
+    all_dirs: &[String],
+    live: &HashSet<String>,
+) {
     let root = runtime_dir.join(REPORT_PICTURES_DIR);
     for dir_name in all_dirs {
         if live.contains(dir_name) {

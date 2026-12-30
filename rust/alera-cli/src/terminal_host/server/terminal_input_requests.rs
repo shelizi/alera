@@ -69,7 +69,9 @@ impl ServerActor {
             .ok_or_else(|| HostError::state("Unsupported Agent interrupt adapter."))?;
         let interrupt_bytes = descriptor.interrupt_bytes;
         if interrupt_bytes == b"\x03" && self.agy_ctrl_c_closes(&session_id) {
-            return Err(HostError::state(super::agy_background_input::EMPTY_INTERRUPT));
+            return Err(HostError::state(
+                super::agy_background_input::EMPTY_INTERRUPT,
+            ));
         }
         self.agent_presence.invalidate_management_input(&session_id);
         let session = self

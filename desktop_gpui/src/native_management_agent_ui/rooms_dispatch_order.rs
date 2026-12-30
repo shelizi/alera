@@ -1,7 +1,7 @@
 //! Ordered fallback list editor rows inside Lead Settings.
 use super::super::*;
-use alera_core::agent_descriptor::{AGENT_DESCRIPTORS, agent_descriptor};
-use alera_core::agent_order::{AgentOrderEntry, MAX_AGENT_ORDER_ENTRIES, validate_agent_order};
+use alera_core::agent_descriptor::{agent_descriptor, AGENT_DESCRIPTORS};
+use alera_core::agent_order::{validate_agent_order, AgentOrderEntry, MAX_AGENT_ORDER_ENTRIES};
 use alera_gpui_desktop::management_rooms::AgentModels;
 use std::sync::atomic::{AtomicU64, Ordering};
 

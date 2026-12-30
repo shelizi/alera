@@ -340,6 +340,9 @@ mod quota_screen;
 mod reconnected_agents;
 mod remote_relay;
 mod remote_work;
+mod report_pictures;
+#[cfg(test)]
+mod report_pictures_tests;
 mod request_payloads;
 mod request_route_policy;
 mod requests;
@@ -356,9 +359,6 @@ mod room_approval_tests;
 mod room_attachments;
 #[cfg(test)]
 mod room_attachments_tests;
-mod report_pictures;
-#[cfg(test)]
-mod report_pictures_tests;
 mod room_changes;
 #[cfg(test)]
 mod room_changes_tests;

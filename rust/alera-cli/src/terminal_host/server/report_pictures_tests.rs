@@ -72,7 +72,10 @@ fn extracts_markdown_file_urls_and_slash_variants_while_rejecting_network_paths(
         "back.gif",
         "fwd.bmp",
     ] {
-        assert!(names.iter().any(|name| name == expected), "{expected} missing in {names:?}");
+        assert!(
+            names.iter().any(|name| name == expected),
+            "{expected} missing in {names:?}"
+        );
     }
 }
 
@@ -251,7 +254,11 @@ fn enforces_size_count_and_total_storage_limits() {
     let dirs = list_picture_dirs(runtime.path());
     assert_eq!(dirs, vec![msg_id.clone()]);
     remove_orphan_picture_dirs(runtime.path(), &dirs, &HashSet::new());
-    assert!(!runtime.path().join(REPORT_PICTURES_DIR).join(&msg_id).exists());
+    assert!(!runtime
+        .path()
+        .join(REPORT_PICTURES_DIR)
+        .join(&msg_id)
+        .exists());
 }
 
 #[tokio::test]

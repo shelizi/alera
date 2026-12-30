@@ -53,7 +53,9 @@ impl Session {
         } else {
             &output[..]
         };
-        std::str::from_utf8(slice).map(str::to_owned).map_err(|_| UNKNOWN)
+        std::str::from_utf8(slice)
+            .map(str::to_owned)
+            .map_err(|_| UNKNOWN)
     }
 
     pub(super) fn first_message_provider(&self) -> Result<&'static str, &'static str> {
@@ -219,7 +221,11 @@ pub(super) fn visible_screen_text(raw: &str, (cols, rows): (u16, u16)) -> Option
     Some(rows_plain(terminal.screen(), cols, 0, rows, None))
 }
 
-fn scan_blockers(agent: &str, plain: &str, allow_agy_auto_approved: bool) -> Result<(), &'static str> {
+fn scan_blockers(
+    agent: &str,
+    plain: &str,
+    allow_agy_auto_approved: bool,
+) -> Result<(), &'static str> {
     let has = |words: &[&str]| words.iter().any(|word| plain.contains(word));
     if has(HOOK_REVIEW_PHRASES) {
         return Err(REVIEW);
@@ -234,7 +240,9 @@ fn scan_blockers(agent: &str, plain: &str, allow_agy_auto_approved: bool) -> Res
         return Err(QUOTA_MENU);
     }
     let approve_text = if agent == "agy" && allow_agy_auto_approved {
-        plain.replace("always-approve", "").replace("auto-approved", "")
+        plain
+            .replace("always-approve", "")
+            .replace("auto-approved", "")
     } else {
         plain.replace("always-approve", "")
     };
@@ -254,7 +262,10 @@ fn check_adjacent_guard(plain: &str) -> Result<(), &'static str> {
     if super::quota_screen::has_quota_menu(plain) {
         return Err(QUOTA_MENU);
     }
-    if ADJACENT_MENU_PHRASES.iter().any(|word| plain.contains(word)) {
+    if ADJACENT_MENU_PHRASES
+        .iter()
+        .any(|word| plain.contains(word))
+    {
         return Err(CONFIRM);
     }
     if WORKING_PHRASES.iter().any(|word| plain.contains(word)) {
@@ -404,15 +415,17 @@ fn match_idle_composer(agent: &str, screen: &vt100::Screen, cols: u16) -> Option
         }),
         "claude" => {
             empty_composer_between_rules(screen, cols, "❯", true).and_then(|(row, footer)| {
-                (footer.contains("shift+tab to cycle") || footer.contains("for agents")).then(|| {
-                    let top = row - 1;
-                    ComposerBounds {
-                        guard_top: top.saturating_sub(2),
-                        top,
-                        prompt_row: row,
-                        allow_agy_auto_approved: false,
-                    }
-                })
+                (footer.contains("shift+tab to cycle") || footer.contains("for agents")).then(
+                    || {
+                        let top = row - 1;
+                        ComposerBounds {
+                            guard_top: top.saturating_sub(2),
+                            top,
+                            prompt_row: row,
+                            allow_agy_auto_approved: false,
+                        }
+                    },
+                )
             })
         }
         "devin" => {
@@ -601,8 +614,12 @@ mod tests {
         assert_eq!(check_prompt("codex", &scrollback, (80, 24), true), Ok(()));
         let below = format!("{IDLE}\x1b[22;1HChoose an account?\x1b[21;3H");
         assert_eq!(check_prompt("codex", &below, (80, 24), true), Err(UNKNOWN));
-        let adjacent_working = format!("{IDLE}\x1b[20;1H• Working (3s • esc to interrupt)\x1b[21;3H");
-        assert_eq!(check_prompt("codex", &adjacent_working, (80, 24), true), Err(UNKNOWN));
+        let adjacent_working =
+            format!("{IDLE}\x1b[20;1H• Working (3s • esc to interrupt)\x1b[21;3H");
+        assert_eq!(
+            check_prompt("codex", &adjacent_working, (80, 24), true),
+            Err(UNKNOWN)
+        );
         let grok = include_str!("first_message_samples/grok-1.ansi");
         let moved = format!("{grok}\x1b[1;7H");
         assert_eq!(check_prompt("grok", &moved, (80, 24), true), Err(UNKNOWN));
@@ -618,10 +635,7 @@ mod tests {
             Err(UNKNOWN)
         );
         assert_eq!(check(&format!("{IDLE}\x1b[?2026h")), Err(UNKNOWN));
-        assert_eq!(
-            check(&format!("{IDLE}\x1b[2;3HSign in\x1b[21;3H")),
-            Ok(())
-        );
+        assert_eq!(check(&format!("{IDLE}\x1b[2;3HSign in\x1b[21;3H")), Ok(()));
         assert_eq!(
             check(&format!("{IDLE}\x1b[22;3HSign in\x1b[21;3H")),
             Err(LOGIN)
@@ -675,7 +689,10 @@ mod tests {
             ] {
                 let mut shell = make(declared, detected, mode);
                 shell.append_output(IDLE.as_bytes());
-                assert!(shell.unreported_agent().is_none(), "{mode}: {declared:?}/{detected:?}");
+                assert!(
+                    shell.unreported_agent().is_none(),
+                    "{mode}: {declared:?}/{detected:?}"
+                );
                 assert!(shell.first_message_provider().is_err());
             }
 
@@ -692,7 +709,10 @@ mod tests {
                 (&agy_trust[..], TRUST),
                 (&b"Trust this folder?"[..], TRUST),
                 (&b"Sign in to continue"[..], LOGIN),
-                (&b"Rate limit exceeded\r\n> 1. Upgrade to Pro\r\n2. Switch model"[..], QUOTA_MENU),
+                (
+                    &b"Rate limit exceeded\r\n> 1. Upgrade to Pro\r\n2. Switch model"[..],
+                    QUOTA_MENU,
+                ),
                 (&b"Do you want to proceed?"[..], CONFIRM),
             ] {
                 let mut blocked = make(Some("codex"), Some("codex"), mode);
@@ -742,11 +762,31 @@ mod tests {
                 11,
                 16,
                 &[
-                    ("loading", include_bytes!("first_message_samples/agy-loading.ansi"), UNKNOWN),
-                    ("trust-1", include_bytes!("first_message_samples/agy-1.ansi"), TRUST),
-                    ("trust-2", include_bytes!("first_message_samples/agy-2.ansi"), TRUST),
-                    ("tos", include_bytes!("first_message_samples/agy-tos.ansi"), UNKNOWN),
-                    ("theme", include_bytes!("first_message_samples/agy-theme.ansi"), CONFIRM),
+                    (
+                        "loading",
+                        include_bytes!("first_message_samples/agy-loading.ansi"),
+                        UNKNOWN,
+                    ),
+                    (
+                        "trust-1",
+                        include_bytes!("first_message_samples/agy-1.ansi"),
+                        TRUST,
+                    ),
+                    (
+                        "trust-2",
+                        include_bytes!("first_message_samples/agy-2.ansi"),
+                        TRUST,
+                    ),
+                    (
+                        "tos",
+                        include_bytes!("first_message_samples/agy-tos.ansi"),
+                        UNKNOWN,
+                    ),
+                    (
+                        "theme",
+                        include_bytes!("first_message_samples/agy-theme.ansi"),
+                        CONFIRM,
+                    ),
                 ],
             ),
             (
@@ -756,9 +796,21 @@ mod tests {
                 20,
                 24,
                 &[
-                    ("loading", include_bytes!("first_message_samples/claude-loading.ansi"), UNKNOWN),
-                    ("trust", include_bytes!("first_message_samples/claude-trust.ansi"), TRUST),
-                    ("onboarding", include_bytes!("first_message_samples/claude-onboarding.ansi"), UNKNOWN),
+                    (
+                        "loading",
+                        include_bytes!("first_message_samples/claude-loading.ansi"),
+                        UNKNOWN,
+                    ),
+                    (
+                        "trust",
+                        include_bytes!("first_message_samples/claude-trust.ansi"),
+                        TRUST,
+                    ),
+                    (
+                        "onboarding",
+                        include_bytes!("first_message_samples/claude-onboarding.ansi"),
+                        UNKNOWN,
+                    ),
                 ],
             ),
             (
@@ -768,8 +820,16 @@ mod tests {
                 11,
                 16,
                 &[
-                    ("loading", include_bytes!("first_message_samples/devin-loading.ansi"), UNKNOWN),
-                    ("trust", include_bytes!("first_message_samples/devin-trust.ansi"), TRUST),
+                    (
+                        "loading",
+                        include_bytes!("first_message_samples/devin-loading.ansi"),
+                        UNKNOWN,
+                    ),
+                    (
+                        "trust",
+                        include_bytes!("first_message_samples/devin-trust.ansi"),
+                        TRUST,
+                    ),
                 ],
             ),
             (
@@ -779,14 +839,21 @@ mod tests {
                 20,
                 24,
                 &[
-                    ("loading", include_bytes!("first_message_samples/copilot-loading.ansi"), UNKNOWN),
-                    ("trust", include_bytes!("first_message_samples/copilot-trust.ansi"), TRUST),
+                    (
+                        "loading",
+                        include_bytes!("first_message_samples/copilot-loading.ansi"),
+                        UNKNOWN,
+                    ),
+                    (
+                        "trust",
+                        include_bytes!("first_message_samples/copilot-trust.ansi"),
+                        TRUST,
+                    ),
                 ],
             ),
         ];
 
-        for &(agent, idle, cursor_home, adjacent_row, below_or_footer_row, live_refusals) in cases
-        {
+        for &(agent, idle, cursor_home, adjacent_row, below_or_footer_row, live_refusals) in cases {
             let inject = |row: u16, text: &str| {
                 let mut combined = idle.to_vec();
                 combined.extend_from_slice(format!("\x1b[{row};1H\x1b[K{text}").as_bytes());
@@ -799,9 +866,17 @@ mod tests {
             }
             // Draft typed with default foreground (cursor moved right or moved back to col 2).
             let draft_moved = append(idle, b"\x1b[mdraft");
-            assert_eq!(check(agent, &draft_moved), Err(UNKNOWN), "{agent} draft moved");
+            assert_eq!(
+                check(agent, &draft_moved),
+                Err(UNKNOWN),
+                "{agent} draft moved"
+            );
             let draft_at_col2 = append(&append(idle, b"\x1b[mdraft"), cursor_home);
-            assert_eq!(check(agent, &draft_at_col2), Err(UNKNOWN), "{agent} draft at col 2");
+            assert_eq!(
+                check(agent, &draft_at_col2),
+                Err(UNKNOWN),
+                "{agent} draft at col 2"
+            );
             // Prior conversation at row 2 must not falsely block a verified idle composer.
             for scrollback in [
                 "Which option?",
@@ -809,7 +884,11 @@ mod tests {
                 "Rate limit exceeded\r\n> 1. Upgrade to Pro\r\n2. Switch model",
                 "Do you want to proceed?",
             ] {
-                assert_eq!(check(agent, &inject(2, scrollback)), Ok(()), "{agent} scrollback {scrollback}");
+                assert_eq!(
+                    check(agent, &inject(2, scrollback)),
+                    Ok(()),
+                    "{agent} scrollback {scrollback}"
+                );
             }
             // Working, unknown question, hidden cursor, incomplete paint.
             assert_eq!(
@@ -850,12 +929,19 @@ mod tests {
                 "{agent} quota menu"
             );
             assert_eq!(
-                check(agent, &inject(below_or_footer_row, "Do you want to proceed?")),
+                check(
+                    agent,
+                    &inject(below_or_footer_row, "Do you want to proceed?")
+                ),
                 Err(CONFIRM),
                 "{agent} confirm"
             );
             // Cross-agent isolation: Codex idle must never pass as another Agent.
-            assert_eq!(check(agent, IDLE.as_bytes()), Err(UNKNOWN), "{agent} vs codex");
+            assert_eq!(
+                check(agent, IDLE.as_bytes()),
+                Err(UNKNOWN),
+                "{agent} vs codex"
+            );
         }
 
         // Real Claude classic idle screen carries `?` inside dimmed placeholder text.
@@ -1006,8 +1092,11 @@ mod tests {
         ];
 
         for case in cases {
-            let cursor_home =
-                format!("\x1b[{};{}H", case.prompt_0based.0 + 1, case.prompt_0based.1 + 1);
+            let cursor_home = format!(
+                "\x1b[{};{}H",
+                case.prompt_0based.0 + 1,
+                case.prompt_0based.1 + 1
+            );
             let mut base = case.idle.to_vec();
             base.extend_from_slice(case.shift_to_bottom);
             let visible_count = usize::from(case.top_0based);
@@ -1050,7 +1139,11 @@ mod tests {
                 ("menu-yesno", "Continue? Yes/No", CONFIRM),
                 ("menu-permission", "Permission required", CONFIRM),
                 ("hook-review", "Hooks need review", REVIEW),
-                ("quota-menu", "Rate limit exceeded · Upgrade to Pro", QUOTA_MENU),
+                (
+                    "quota-menu",
+                    "Rate limit exceeded · Upgrade to Pro",
+                    QUOTA_MENU,
+                ),
             ] {
                 assert_eq!(
                     check(case.agent, &with_row(adjacent_1based, text)),
@@ -1062,7 +1155,10 @@ mod tests {
 
             if case.top_0based >= 2 {
                 assert_eq!(
-                    check(case.agent, &with_row(case.top_0based - 1, "• Working (5s • esc to interrupt)")),
+                    check(
+                        case.agent,
+                        &with_row(case.top_0based - 1, "• Working (5s • esc to interrupt)")
+                    ),
                     Err(UNKNOWN),
                     "{} guard_top working bar",
                     case.label
@@ -1071,7 +1167,10 @@ mod tests {
 
             if case.check_footer_working {
                 assert_eq!(
-                    check(case.agent, &with_row(case.footer_1based, "esc to interrupt")),
+                    check(
+                        case.agent,
+                        &with_row(case.footer_1based, "esc to interrupt")
+                    ),
                     Err(UNKNOWN),
                     "{} footer working bar",
                     case.label

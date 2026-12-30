@@ -258,9 +258,8 @@ impl ServerActor {
     /// Whether this Host took the Terminal over and knows no Agent there, so it
     /// may hold only the shell.
     pub(super) fn may_be_a_plain_shell(&self, session: &str) -> bool {
-        let taken_over = |live: &Session| {
-            live.agent_identity.unheard && live.first_message_provider().is_err()
-        };
+        let taken_over =
+            |live: &Session| live.agent_identity.unheard && live.first_message_provider().is_err();
         self.sessions.get(session).is_some_and(taken_over)
             && self.agent_presence.get(session).is_none()
     }

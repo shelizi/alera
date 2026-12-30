@@ -228,7 +228,7 @@ impl NativeManagementPanel {
 
     fn lead_order(&self) -> Option<Vec<AgentOrderEntry>> {
         let state = self.rooms.state.as_ref()?;
-        state.lead_order.clone().filter(|_|state.can("leadOrder"))
+        state.lead_order.clone().filter(|_| state.can("leadOrder"))
     }
 
     fn dispatch_order(&self) -> Option<Vec<AgentOrderEntry>> {
@@ -240,20 +240,22 @@ impl NativeManagementPanel {
     }
 
     fn dispatch_order_request(&self, cx: &gpui::App) -> Result<Option<Value>, &'static str> {
-        let Some(form) = &self.rooms.lead_form else {return Ok(None);};
+        let Some(form) = &self.rooms.lead_form else {
+            return Ok(None);
+        };
         let mut request = json!({});
-        for (key,rows,original) in [
-            ("order",&form.dispatch_order,self.dispatch_order()),
-            ("leadOrder",&form.lead_order,self.lead_order()),
+        for (key, rows, original) in [
+            ("order", &form.dispatch_order, self.dispatch_order()),
+            ("leadOrder", &form.lead_order, self.lead_order()),
         ] {
-            if let Some(rows)=rows {
-                let next=dispatch_order::collect_and_validate(rows,cx)?;
-                if original.as_deref()!=Some(next.as_slice()) {
-                    request[key]=json!(next);
+            if let Some(rows) = rows {
+                let next = dispatch_order::collect_and_validate(rows, cx)?;
+                if original.as_deref() != Some(next.as_slice()) {
+                    request[key] = json!(next);
                 }
             }
         }
-        Ok((request!=json!({})).then_some(request))
+        Ok((request != json!({})).then_some(request))
     }
 
     /// None while it stays as it is.
@@ -267,8 +269,12 @@ impl NativeManagementPanel {
     pub(super) fn lead_request(&self, cx: &gpui::App) -> Option<Value> {
         let form = self.rooms.lead_form.as_ref()?;
         let instructions = form.instructions.read(cx);
-        let order_composing = form.dispatch_order.iter().chain(&form.lead_order)
-            .flatten().any(|row|row.composing(cx));
+        let order_composing = form
+            .dispatch_order
+            .iter()
+            .chain(&form.lead_order)
+            .flatten()
+            .any(|row| row.composing(cx));
         if instructions.composing() || order_composing || !fits(instructions.query()) {
             return None;
         }
@@ -298,7 +304,9 @@ impl NativeManagementPanel {
             request["instructions"] == lead.instructions.as_str()
                 && request["asksFirst"] == lead.asks_first
         });
-        if same && !self.rooms.busy && (limit.is_some() || report_format.is_some() || order.is_some())
+        if same
+            && !self.rooms.busy
+            && (limit.is_some() || report_format.is_some() || order.is_some())
         {
             self.rooms.lead_form = None;
             if let Some(limit) = limit {
@@ -455,7 +463,9 @@ impl NativeManagementPanel {
                     "Outline (default) asks Agents for commit hash, key files, test results, and risks, adding details only when needed. Full keeps the existing format with no extra instructions.",
                 )))
         });
-        let lead_order = form.lead_order.as_deref()
+        let lead_order = form
+            .lead_order
+            .as_deref()
             .map(|rows| dispatch_order::render_dispatch_order(self, rows, true, busy, cx));
         let order = form
             .dispatch_order
@@ -518,8 +528,14 @@ mod tests {
 
     #[test]
     fn management_room_lead_is_looked_for_less_often_later() {
-        assert!([0, 3].map(lead_wait).iter().all(|wait| wait.as_secs() == 15));
-        assert!([4, 90].map(lead_wait).iter().all(|wait| wait.as_secs() == 60));
+        assert!([0, 3]
+            .map(lead_wait)
+            .iter()
+            .all(|wait| wait.as_secs() == 15));
+        assert!([4, 90]
+            .map(lead_wait)
+            .iter()
+            .all(|wait| wait.as_secs() == 60));
     }
 
     #[test]

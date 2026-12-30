@@ -222,22 +222,43 @@ async fn a_resumed_codex_with_mismatched_folder_name_uses_verified_idle_screen_a
     title.write(&mut tab);
     store.upsert_workspace_tab(tab).await.unwrap();
 
-    let reset = |actor: &mut ServerActor, tab_title: &str, screen: &[u8], agent: Option<&'static str>| {
-        let session = actor.sessions.get_mut("recipient").unwrap();
-        session.buffer = crate::terminal_host::buffer::ScrollbackBuffer::new(65536, &[]);
-        session.append_output(format!("\x1b]0;{tab_title}\x07").as_bytes());
-        session.append_output(screen);
-        session.agent_identity.detected = agent;
-    };
+    let reset =
+        |actor: &mut ServerActor, tab_title: &str, screen: &[u8], agent: Option<&'static str>| {
+            let session = actor.sessions.get_mut("recipient").unwrap();
+            session.buffer = crate::terminal_host::buffer::ScrollbackBuffer::new(65536, &[]);
+            session.append_output(format!("\x1b]0;{tab_title}\x07").as_bytes());
+            session.append_output(screen);
+            session.agent_identity.detected = agent;
+        };
 
     let idle = include_bytes!("first_message_samples/codex-3.ansi");
     let review = include_bytes!("first_message_samples/codex-1.ansi");
     let trust = include_bytes!("first_message_samples/agy-1.ansi");
     for (label, tab_title, screen, agent) in [
-        ("mismatched title loading", "my-repo", &b"\x1b[2J"[..], Some("codex")),
-        ("mismatched title review", "my-repo", &review[..], Some("codex")),
-        ("mismatched title trust", "my-repo", &trust[..], Some("codex")),
-        ("mismatched title login", "my-repo", &b"Please sign in"[..], Some("codex")),
+        (
+            "mismatched title loading",
+            "my-repo",
+            &b"\x1b[2J"[..],
+            Some("codex"),
+        ),
+        (
+            "mismatched title review",
+            "my-repo",
+            &review[..],
+            Some("codex"),
+        ),
+        (
+            "mismatched title trust",
+            "my-repo",
+            &trust[..],
+            Some("codex"),
+        ),
+        (
+            "mismatched title login",
+            "my-repo",
+            &b"Please sign in"[..],
+            Some("codex"),
+        ),
         (
             "mismatched title quota",
             "my-repo",
@@ -250,12 +271,27 @@ async fn a_resumed_codex_with_mismatched_folder_name_uses_verified_idle_screen_a
             &b"Do you want to proceed?"[..],
             Some("codex"),
         ),
-        ("shell title with idle bytes", "cmd.exe - codex resume", &idle[..], Some("codex")),
+        (
+            "shell title with idle bytes",
+            "cmd.exe - codex resume",
+            &idle[..],
+            Some("codex"),
+        ),
         ("plain shell no codex", "my-repo", &idle[..], None),
         // Even a matching project title must fail closed on a screen blocker.
         ("matching title review", "wt-1", &review[..], Some("codex")),
-        ("matching title trust", "wt-1", &b"Trust this folder?"[..], Some("codex")),
-        ("matching title login", "wt-1", &b"Sign in to continue"[..], Some("codex")),
+        (
+            "matching title trust",
+            "wt-1",
+            &b"Trust this folder?"[..],
+            Some("codex"),
+        ),
+        (
+            "matching title login",
+            "wt-1",
+            &b"Sign in to continue"[..],
+            Some("codex"),
+        ),
         (
             "matching title quota",
             "wt-1",

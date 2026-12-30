@@ -189,7 +189,10 @@ mod tests {
             &dir,
             HashMap::from([
                 (1, local_client(client)),
-                (2, super::super::actor_test_harness::mobile_client(mobile, "phone")),
+                (
+                    2,
+                    super::super::actor_test_harness::mobile_client(mobile, "phone"),
+                ),
             ]),
             HashMap::new(),
         )

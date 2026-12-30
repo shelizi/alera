@@ -44,7 +44,9 @@ fn is_shell_or_busy_title(title: &str) -> bool {
         "tmux",
         "codex ",
     ];
-    if SHELL_PREFIXES.iter().any(|prefix| lower.starts_with(prefix))
+    if SHELL_PREFIXES
+        .iter()
+        .any(|prefix| lower.starts_with(prefix))
         || matches!(lower.as_str(), "cmd" | "sh" | "codex")
     {
         return true;
@@ -67,8 +69,7 @@ fn strip_ascii_ci_prefix<'a>(value: &'a str, prefix: &str) -> Option<&'a str> {
 fn strip_ascii_ci_suffix<'a>(value: &'a str, suffix: &str) -> Option<&'a str> {
     let start = value.len().checked_sub(suffix.len())?;
     let tail = value.get(start..)?;
-    tail.eq_ignore_ascii_case(suffix)
-        .then(|| &value[..start])
+    tail.eq_ignore_ascii_case(suffix).then(|| &value[..start])
 }
 
 /// `project`, `thread | project`, or `project | thread` (ASCII case-insensitive

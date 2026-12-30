@@ -178,9 +178,7 @@ impl ServerActor {
     pub(super) fn agent_presence_items(&self) -> Value {
         let mut items: Vec<Value> = self
             .present_agents()
-            .map(|(handle, session, presence)| {
-                self.terminal_item(handle, session, Some(presence))
-            })
+            .map(|(handle, session, presence)| self.terminal_item(handle, session, Some(presence)))
             .collect();
         for (handle, session) in &self.sessions {
             if self.agent_presence.get(handle).is_some() {

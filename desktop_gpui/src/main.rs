@@ -64,7 +64,6 @@ mod native_detached_editor_ui;
 mod native_detached_terminal_ui;
 mod native_diagnostics;
 mod native_diagnostics_ui;
-mod native_peer_access_ui;
 #[cfg(windows)]
 mod native_document_preview_ui;
 #[cfg(all(feature = "workbench-graph-smoke", debug_assertions))]
@@ -86,6 +85,7 @@ mod native_local_dictation_ui;
 mod native_management_agent_ui;
 mod native_mcp_editor_ui;
 mod native_microphone;
+mod native_peer_access_ui;
 mod native_popup_ui;
 mod native_powershell_ui;
 mod native_privacy_support_ui;

@@ -136,14 +136,10 @@ impl RuntimeStore {
         .bind(message_id)
         .fetch_all(&mut *tx)
         .await?;
-        let mut existing_ids: HashSet<String> = existing_rows
-            .iter()
-            .map(|(id, _)| id.clone())
-            .collect();
-        let mut existing_sources: HashSet<String> = existing_rows
-            .iter()
-            .map(|(_, path)| path.clone())
-            .collect();
+        let mut existing_ids: HashSet<String> =
+            existing_rows.iter().map(|(id, _)| id.clone()).collect();
+        let mut existing_sources: HashSet<String> =
+            existing_rows.iter().map(|(_, path)| path.clone()).collect();
         let mut accepted = HashSet::new();
         for (attachment, sources) in items {
             if existing_ids.len() >= max_per_message {

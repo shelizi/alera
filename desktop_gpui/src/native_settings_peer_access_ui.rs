@@ -31,7 +31,11 @@ fn expiry_label(locale: UiLocale, seconds: i64) -> String {
 
 fn local_timestamp(raw: &str) -> Option<String> {
     let time = chrono::DateTime::parse_from_rfc3339(raw).ok()?;
-    Some(time.with_timezone(&chrono::Local).format("%Y-%m-%d %H:%M").to_string())
+    Some(
+        time.with_timezone(&chrono::Local)
+            .format("%Y-%m-%d %H:%M")
+            .to_string(),
+    )
 }
 
 fn risk_label(locale: UiLocale, marker: &str) -> String {
@@ -168,9 +172,9 @@ impl Workbench {
                             false,
                         )
                         .disabled(self.peer_access_ui.busy)
-                        .on_click(cx.listener(|view, _, _, cx| {
-                            view.resolve_peer_active_work(None, cx)
-                        })),
+                        .on_click(
+                            cx.listener(|view, _, _, cx| view.resolve_peer_active_work(None, cx)),
+                        ),
                     )
                     .child(
                         native_components::action_button(
@@ -354,7 +358,10 @@ impl Workbench {
         rows.push(
             setting_row(
                 tr(locale, "Max Concurrent Tasks"),
-                tr(locale, "Maximum remote tasks running at the same time (1 to 8)."),
+                tr(
+                    locale,
+                    "Maximum remote tasks running at the same time (1 to 8).",
+                ),
                 CONTROL_WIDTH,
                 field(&state.max_concurrent_input),
             )
@@ -575,16 +582,18 @@ impl Workbench {
                                             false,
                                         )
                                         .disabled(!ready)
-                                        .on_click(cx.listener(move |view, _, window, cx| {
-                                            view.toggle_peer_profile_consent(
-                                                review_id.clone(),
-                                                review_name.clone(),
-                                                review_risks.clone(),
-                                                true,
-                                                window,
-                                                cx,
-                                            );
-                                        })),
+                                        .on_click(
+                                            cx.listener(move |view, _, window, cx| {
+                                                view.toggle_peer_profile_consent(
+                                                    review_id.clone(),
+                                                    review_name.clone(),
+                                                    review_risks.clone(),
+                                                    true,
+                                                    window,
+                                                    cx,
+                                                );
+                                            }),
+                                        ),
                                     )
                                 }),
                         )
@@ -615,13 +624,21 @@ impl Workbench {
                 .child(setting_note(tr(locale, "No pending pairing requests.")))
                 .into_any_element();
         };
-        let name = question.get("name").and_then(Value::as_str).unwrap_or_default().to_owned();
+        let name = question
+            .get("name")
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_owned();
         let request_id = question
             .get("requestId")
             .and_then(Value::as_str)
             .unwrap_or_default()
             .to_owned();
-        let code = question.get("code").and_then(Value::as_str).unwrap_or_default().to_owned();
+        let code = question
+            .get("code")
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_owned();
         let expiry = question
             .get("expiresAt")
             .and_then(Value::as_str)
@@ -721,8 +738,9 @@ impl Workbench {
                 };
                 let agent_summary = match source["profileIds"].as_array() {
                     None => tr(locale, "All allowed agents"),
-                    Some(items) => tr(locale, "{count} agent(s)")
-                        .replace("{count}", &items.len().to_string()),
+                    Some(items) => {
+                        tr(locale, "{count} agent(s)").replace("{count}", &items.len().to_string())
+                    }
                 };
                 let approved = source["approvedAt"]
                     .as_str()
@@ -768,7 +786,11 @@ impl Workbench {
                             .child(setting_text(name, detail))
                             .child(native_components::status_tag(
                                 tr(locale, state_label),
-                                if state_kind == "allowed" { TOOLBAR } else { AGENT_WAITING },
+                                if state_kind == "allowed" {
+                                    TOOLBAR
+                                } else {
+                                    AGENT_WAITING
+                                },
                                 if state_kind == "allowed" { TEXT } else { PANEL },
                             )),
                     )
@@ -785,33 +807,37 @@ impl Workbench {
                                     false,
                                 )
                                 .disabled(!ready)
-                                .on_click(cx.listener(move |view, _, _, cx| {
-                                    let all_projects = limit_source["projectIds"].is_null();
-                                    let all_profiles = limit_source["profileIds"].is_null();
-                                    let project_ids: BTreeSet<String> = limit_source["projectIds"]
-                                        .as_array()
-                                        .into_iter()
-                                        .flatten()
-                                        .filter_map(Value::as_str)
-                                        .map(str::to_owned)
-                                        .collect();
-                                    let profile_ids: BTreeSet<String> = limit_source["profileIds"]
-                                        .as_array()
-                                        .into_iter()
-                                        .flatten()
-                                        .filter_map(Value::as_str)
-                                        .map(str::to_owned)
-                                        .collect();
-                                    view.peer_access_ui.source_limit_draft =
-                                        Some(SourceLimitDraft {
-                                            runtime_id: limit_id.clone(),
-                                            all_projects,
-                                            project_ids,
-                                            all_profiles,
-                                            profile_ids,
-                                        });
-                                    cx.notify();
-                                })),
+                                .on_click(cx.listener(
+                                    move |view, _, _, cx| {
+                                        let all_projects = limit_source["projectIds"].is_null();
+                                        let all_profiles = limit_source["profileIds"].is_null();
+                                        let project_ids: BTreeSet<String> = limit_source
+                                            ["projectIds"]
+                                            .as_array()
+                                            .into_iter()
+                                            .flatten()
+                                            .filter_map(Value::as_str)
+                                            .map(str::to_owned)
+                                            .collect();
+                                        let profile_ids: BTreeSet<String> = limit_source
+                                            ["profileIds"]
+                                            .as_array()
+                                            .into_iter()
+                                            .flatten()
+                                            .filter_map(Value::as_str)
+                                            .map(str::to_owned)
+                                            .collect();
+                                        view.peer_access_ui.source_limit_draft =
+                                            Some(SourceLimitDraft {
+                                                runtime_id: limit_id.clone(),
+                                                all_projects,
+                                                project_ids,
+                                                all_profiles,
+                                                profile_ids,
+                                            });
+                                        cx.notify();
+                                    },
+                                )),
                             )
                             .when(state_kind != "revoked", |row| {
                                 row.child(
@@ -822,14 +848,16 @@ impl Workbench {
                                         true,
                                     )
                                     .disabled(!ready)
-                                    .on_click(cx.listener(move |view, _, _, cx| {
-                                        view.peer_access_ui.pending_active_work =
-                                            Some(PendingActiveWork::Revoke {
-                                                runtime_id: revoke_id.clone(),
-                                                name: revoke_name.clone(),
-                                            });
-                                        cx.notify();
-                                    })),
+                                    .on_click(cx.listener(
+                                        move |view, _, _, cx| {
+                                            view.peer_access_ui.pending_active_work =
+                                                Some(PendingActiveWork::Revoke {
+                                                    runtime_id: revoke_id.clone(),
+                                                    name: revoke_name.clone(),
+                                                });
+                                            cx.notify();
+                                        },
+                                    )),
                                 )
                             })
                             .child(
@@ -840,14 +868,16 @@ impl Workbench {
                                     true,
                                 )
                                 .disabled(!ready)
-                                .on_click(cx.listener(move |view, _, _, cx| {
-                                    view.peer_access_ui.pending_active_work =
-                                        Some(PendingActiveWork::Forget {
-                                            runtime_id: forget_id.clone(),
-                                            name: forget_name.clone(),
-                                        });
-                                    cx.notify();
-                                })),
+                                .on_click(cx.listener(
+                                    move |view, _, _, cx| {
+                                        view.peer_access_ui.pending_active_work =
+                                            Some(PendingActiveWork::Forget {
+                                                runtime_id: forget_id.clone(),
+                                                name: forget_name.clone(),
+                                            });
+                                        cx.notify();
+                                    },
+                                )),
                             ),
                     );
                 if let Some(limit_draft) = editing_here {
@@ -906,7 +936,9 @@ impl Workbench {
         ];
         if !draft.all_projects {
             for project in snapshot["projects"].as_array().into_iter().flatten() {
-                let Some(id) = project["id"].as_str() else { continue };
+                let Some(id) = project["id"].as_str() else {
+                    continue;
+                };
                 if !global_projects.contains(id) {
                     continue;
                 }
@@ -944,7 +976,9 @@ impl Workbench {
         ));
         if !draft.all_profiles {
             for profile in snapshot["profiles"].as_array().into_iter().flatten() {
-                let Some(id) = profile["id"].as_str() else { continue };
+                let Some(id) = profile["id"].as_str() else {
+                    continue;
+                };
                 if !global_profiles.contains(id) {
                     continue;
                 }
@@ -1123,7 +1157,11 @@ impl Workbench {
                             .child(setting_text(action, parts.join(" · ")))
                             .child(native_components::status_tag(
                                 outcome_label,
-                                if outcome == "ok" { TOOLBAR } else { AGENT_WAITING },
+                                if outcome == "ok" {
+                                    TOOLBAR
+                                } else {
+                                    AGENT_WAITING
+                                },
                                 if outcome == "ok" { TEXT } else { PANEL },
                             ))
                             .into_any_element(),

@@ -221,7 +221,10 @@ async fn timer_reminder_emits_management_session_changed_without_content() {
 
     let mut fixture = waking().await;
     let (app, mut app_rx) = ClientHandle::test_channels();
-    fixture.actor.clients.insert(99, ClientState::local(app, true));
+    fixture
+        .actor
+        .clients
+        .insert(99, ClientState::local(app, true));
     let now = Utc::now();
     let bot_id = fixture.bot.clone();
     let sched_id = uuid::Uuid::new_v4().to_string();
@@ -230,24 +233,25 @@ async fn timer_reminder_emits_management_session_changed_without_content() {
         .actor
         .runtime_store
         .edit_management_bots(None, move |all| {
-            all.schedules.push(alera_core::runtime::ManagementBotSchedule {
-                id: sched_id_for_edit,
-                bot_id,
-                name: "Private reminder title".into(),
-                prompt: "Secret reminder body".into(),
-                schedule: alera_core::runtime::AutomationSchedule::OneTime {
-                    at: now,
-                    timezone: "UTC".into(),
-                },
-                enabled: false,
-                session_id: None,
-                next_run_at: None,
-                last_run_at: None,
-                last_result: None,
-                last_error: None,
-                deliver_to_group_chat: true,
-                countdown_seconds: None,
-            });
+            all.schedules
+                .push(alera_core::runtime::ManagementBotSchedule {
+                    id: sched_id_for_edit,
+                    bot_id,
+                    name: "Private reminder title".into(),
+                    prompt: "Secret reminder body".into(),
+                    schedule: alera_core::runtime::AutomationSchedule::OneTime {
+                        at: now,
+                        timezone: "UTC".into(),
+                    },
+                    enabled: false,
+                    session_id: None,
+                    next_run_at: None,
+                    last_run_at: None,
+                    last_result: None,
+                    last_error: None,
+                    deliver_to_group_chat: true,
+                    countdown_seconds: None,
+                });
             Ok(())
         })
         .await
@@ -286,7 +290,10 @@ async fn timer_reminder_emits_management_session_changed_without_content() {
         }
     }
     assert_eq!(seen.len(), 1);
-    assert_eq!(seen[0]["payload"], serde_json::json!({"managementSessionId": fixture.chat}));
+    assert_eq!(
+        seen[0]["payload"],
+        serde_json::json!({"managementSessionId": fixture.chat})
+    );
     assert!(!seen[0].to_string().contains("Secret reminder body"));
     assert!(!seen[0].to_string().contains("Private reminder title"));
 }

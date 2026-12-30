@@ -60,8 +60,7 @@ impl Workbench {
                 match result {
                     Ok(settings) => {
                         view.install_native_settings(settings, cx);
-                        view.native_scrollback_status =
-                            String::new();
+                        view.native_scrollback_status = String::new();
                     }
                     Err(error) => {
                         view.native_scrollback_status =
@@ -76,13 +75,24 @@ impl Workbench {
         cx.notify();
     }
 
-    pub(super) fn reload_host_shell_environment(&mut self,cx:&mut Context<Self>){
-        if self.settings_section.as_deref()!=Some("terminal") || self.shell_environment_reload_busy || cfg!(windows){return;}
-        let Some(bridge)=self.runtime_bridge.clone().or_else(||RuntimeCliBridge::discover().ok()) else{
-            self.shell_environment_reload_status="Runtime Host unavailable".into();cx.notify();return;
+    pub(super) fn reload_host_shell_environment(&mut self, cx: &mut Context<Self>) {
+        if self.settings_section.as_deref() != Some("terminal")
+            || self.shell_environment_reload_busy
+            || cfg!(windows)
+        {
+            return;
+        }
+        let Some(bridge) = self
+            .runtime_bridge
+            .clone()
+            .or_else(|| RuntimeCliBridge::discover().ok())
+        else {
+            self.shell_environment_reload_status = "Runtime Host unavailable".into();
+            cx.notify();
+            return;
         };
-        self.shell_environment_reload_busy=true;
-        self.shell_environment_reload_status="Reloading Host login shell environment…".into();
+        self.shell_environment_reload_busy = true;
+        self.shell_environment_reload_status = "Reloading Host login shell environment…".into();
         cx.spawn(async move|owner,cx|{
             let result=cx.background_spawn(async move{bridge.reload_shell_environment()}).await;
             let _=owner.update(cx,|view,cx|{
@@ -98,39 +108,73 @@ impl Workbench {
         cx.notify();
     }
 
-    pub(super) fn change_native_terminal_close_confirmation(&mut self,next:bool,cx:&mut Context<Self>){
-        if self.native_close_confirmation_busy{return;}
-        let expected=self.native_settings.terminal_confirm_close_running_processes;
-        if next==expected{return;}
-        let Some(store)=self.native_settings_store.clone() else{
-            self.native_close_confirmation_status="Settings are unavailable.".into();cx.notify();return;
+    pub(super) fn change_native_terminal_close_confirmation(
+        &mut self,
+        next: bool,
+        cx: &mut Context<Self>,
+    ) {
+        if self.native_close_confirmation_busy {
+            return;
+        }
+        let expected = self
+            .native_settings
+            .terminal_confirm_close_running_processes;
+        if next == expected {
+            return;
+        }
+        let Some(store) = self.native_settings_store.clone() else {
+            self.native_close_confirmation_status = "Settings are unavailable.".into();
+            cx.notify();
+            return;
         };
-        self.native_close_confirmation_busy=true;
-        cx.spawn(async move|view,cx|{
-            let result=cx.background_spawn(async move{store.compare_and_set_terminal_close_confirmation(expected,next)}).await;
-            let _=view.update(cx,|view,cx|{
-                view.native_close_confirmation_busy=false;
-                match result{
-                    Ok(())=>{view.native_settings.terminal_confirm_close_running_processes=next;view.native_close_confirmation_status.clear();},
-                    Err(error)=>view.native_close_confirmation_status=format!("Save refused: {error}; reopen Settings to retry"),
+        self.native_close_confirmation_busy = true;
+        cx.spawn(async move |view, cx| {
+            let result = cx
+                .background_spawn(async move {
+                    store.compare_and_set_terminal_close_confirmation(expected, next)
+                })
+                .await;
+            let _ = view.update(cx, |view, cx| {
+                view.native_close_confirmation_busy = false;
+                match result {
+                    Ok(()) => {
+                        view.native_settings
+                            .terminal_confirm_close_running_processes = next;
+                        view.native_close_confirmation_status.clear();
+                    }
+                    Err(error) => {
+                        view.native_close_confirmation_status =
+                            format!("Save refused: {error}; reopen Settings to retry")
+                    }
                 }
                 cx.notify();
             });
-        }).detach();
+        })
+        .detach();
         cx.notify();
     }
 
     pub(super) fn change_native_osc52(&mut self, next: bool, cx: &mut Context<Self>) {
-        if self.settings_section.as_deref() != Some("terminal") || self.native_osc52_busy { return; }
+        if self.settings_section.as_deref() != Some("terminal") || self.native_osc52_busy {
+            return;
+        }
         let expected = self.native_settings.terminal_allow_osc52_clipboard;
-        if next == expected { return; }
-        let Some(store) = self.native_settings_store.clone() else { return; };
+        if next == expected {
+            return;
+        }
+        let Some(store) = self.native_settings_store.clone() else {
+            return;
+        };
         self.native_osc52_busy = true;
         // Do not allow a partial sequence to survive either consent change.
         self.terminals.invalidate_osc52_except(None);
         cx.notify();
         cx.spawn(async move |owner, cx| {
-            let result = cx.background_spawn(async move { store.compare_and_set_terminal_osc52(expected, next) }).await;
+            let result = cx
+                .background_spawn(
+                    async move { store.compare_and_set_terminal_osc52(expected, next) },
+                )
+                .await;
             let _ = owner.update(cx, |view, cx| {
                 view.native_osc52_busy = false;
                 match result {
@@ -141,34 +185,54 @@ impl Workbench {
                     Err(error) => {
                         // Fail closed even if a conflicting window enabled it.
                         view.native_settings.terminal_allow_osc52_clipboard = false;
-                        view.native_osc52_status = format!("Disabled for this window: {error}. Reopen Settings to review.");
+                        view.native_osc52_status = format!(
+                            "Disabled for this window: {error}. Reopen Settings to review."
+                        );
                     }
                 }
                 view.terminals.invalidate_osc52_except(None);
                 cx.notify();
             });
-        }).detach();
+        })
+        .detach();
     }
 
-    pub(super) fn change_native_code_copy(&mut self,next:bool,cx:&mut Context<Self>){
-        if self.native_code_copy_busy{return;}
-        let expected=self.native_settings.terminal_show_code_block_copy_button;
-        if next==expected{return;}
-        let Some(store)=self.native_settings_store.clone() else {
-            self.native_code_copy_status="Settings are unavailable.".into();cx.notify();return;
+    pub(super) fn change_native_code_copy(&mut self, next: bool, cx: &mut Context<Self>) {
+        if self.native_code_copy_busy {
+            return;
+        }
+        let expected = self.native_settings.terminal_show_code_block_copy_button;
+        if next == expected {
+            return;
+        }
+        let Some(store) = self.native_settings_store.clone() else {
+            self.native_code_copy_status = "Settings are unavailable.".into();
+            cx.notify();
+            return;
         };
-        self.native_code_copy_busy=true;
-        cx.spawn(async move|view,cx|{
-            let result=cx.background_spawn(async move{store.compare_and_set_terminal_code_copy(expected,next)}).await;
-            let _=view.update(cx,|view,cx|{
-                view.native_code_copy_busy=false;
-                match result{
-                    Ok(())=>{view.native_settings.terminal_show_code_block_copy_button=next;view.native_code_copy_status.clear();},
-                    Err(error)=>view.native_code_copy_status=format!("Save refused: {error}; reopen Settings to retry"),
+        self.native_code_copy_busy = true;
+        cx.spawn(async move |view, cx| {
+            let result = cx
+                .background_spawn(async move {
+                    store.compare_and_set_terminal_code_copy(expected, next)
+                })
+                .await;
+            let _ = view.update(cx, |view, cx| {
+                view.native_code_copy_busy = false;
+                match result {
+                    Ok(()) => {
+                        view.native_settings.terminal_show_code_block_copy_button = next;
+                        view.native_code_copy_status.clear();
+                    }
+                    Err(error) => {
+                        view.native_code_copy_status =
+                            format!("Save refused: {error}; reopen Settings to retry")
+                    }
                 }
                 cx.notify();
             });
-        }).detach();
+        })
+        .detach();
         cx.notify();
     }
 
@@ -240,9 +304,12 @@ impl Workbench {
     pub(super) fn project_settings_changed(&self, cx: &App) -> bool {
         self.project_settings_editing
             && self.project_settings_config.as_ref().is_some_and(|saved| {
-                self.project_settings_draft(saved, cx).map_or(true, |draft| {
-                    !alera_gpui_desktop::project_settings_preview::host_config_matches(saved, &draft)
-                })
+                self.project_settings_draft(saved, cx)
+                    .map_or(true, |draft| {
+                        !alera_gpui_desktop::project_settings_preview::host_config_matches(
+                            saved, &draft,
+                        )
+                    })
             })
     }
 
@@ -355,10 +422,8 @@ impl Workbench {
         }) else {
             self.project_settings_project_id = None;
             self.project_settings_config = None;
-            self.project_settings_error = Some(
-                "Could not load the project settings. Refresh and try again."
-                    .to_owned(),
-            );
+            self.project_settings_error =
+                Some("Could not load the project settings. Refresh and try again.".to_owned());
             cx.notify();
             return;
         };
@@ -486,7 +551,9 @@ impl Workbench {
             to: String::new(),
             overwrite: false,
         };
-        if let Ok(row) = Self::new_host_project_copy_rule_input(&draft, self.settings_menu_locale, cx) {
+        if let Ok(row) =
+            Self::new_host_project_copy_rule_input(&draft, self.settings_menu_locale, cx)
+        {
             self.project_settings_copy_inputs.push(row);
             self.project_settings_save_status.clear();
             cx.notify();
@@ -525,7 +592,8 @@ impl Workbench {
         if self.project_settings_setup_inputs.len()
             >= alera_gpui_desktop::project_settings_preview::MAX_PROJECT_RULES
         {
-            self.project_settings_save_status = "A project can have at most 64 setup commands.".into();
+            self.project_settings_save_status =
+                "A project can have at most 64 setup commands.".into();
             cx.notify();
             return;
         }
@@ -561,12 +629,14 @@ impl Workbench {
             return;
         }
         let Some(config) = self.project_settings_config.as_ref() else {
-            self.project_settings_save_status = "Could not load the project settings. Refresh and try again.".into();
+            self.project_settings_save_status =
+                "Could not load the project settings. Refresh and try again.".into();
             cx.notify();
             return;
         };
         if self.project_settings_project_id.is_none() {
-            self.project_settings_save_status = "Could not load the project settings. Refresh and try again.".into();
+            self.project_settings_save_status =
+                "Could not load the project settings. Refresh and try again.".into();
             cx.notify();
             return;
         }
@@ -629,7 +699,10 @@ impl Workbench {
             cx.notify();
             return;
         }
-        let hint = tr(self.settings_menu_locale, "Add project-specific agent instructions");
+        let hint = tr(
+            self.settings_menu_locale,
+            "Add project-specific agent instructions",
+        );
         self.project_settings_prompt_input
             .update(cx, |input, cx| input.set_placeholder(hint, cx));
         self.project_settings_copy_inputs = copy_inputs;
@@ -661,13 +734,13 @@ impl Workbench {
                 .iter()
                 .any(|input| input.read(cx).composing())
         {
-            self.project_settings_save_status =
-                "Finish typing before saving.".into();
+            self.project_settings_save_status = "Finish typing before saving.".into();
             cx.notify();
             return;
         }
         let Some(project_id) = self.project_settings_project_id.clone() else {
-            self.project_settings_save_status = "Could not load the project settings. Refresh and try again.".into();
+            self.project_settings_save_status =
+                "Could not load the project settings. Refresh and try again.".into();
             cx.notify();
             return;
         };
@@ -711,7 +784,8 @@ impl Workbench {
         let encoded = match serde_json::to_string(&revised) {
             Ok(encoded) => encoded,
             Err(_) => {
-                self.project_settings_save_status = "Could not load the project settings. Refresh and try again.".into();
+                self.project_settings_save_status =
+                    "Could not load the project settings. Refresh and try again.".into();
                 cx.notify();
                 return;
             }
@@ -728,8 +802,7 @@ impl Workbench {
             self.project_settings_mutation_request.wrapping_add(1);
         let request = self.project_settings_mutation_request;
         self.project_settings_save_busy = true;
-        self.project_settings_save_status =
-            "Saving".into();
+        self.project_settings_save_status = "Saving".into();
         cx.spawn(async move |view, cx| {
             let project_for_host = project_id.clone();
             let result = cx.background_spawn(async move {
@@ -843,12 +916,14 @@ impl Workbench {
             )
         }) != Some(project_id.as_str())
         {
-            self.project_settings_save_status = "Could not load the project settings. Refresh and try again.".into();
+            self.project_settings_save_status =
+                "Could not load the project settings. Refresh and try again.".into();
             cx.notify();
             return;
         }
         let Some(original) = self.project_settings_config.clone() else {
-            self.project_settings_save_status = "Could not load the project settings. Refresh and try again.".into();
+            self.project_settings_save_status =
+                "Could not load the project settings. Refresh and try again.".into();
             cx.notify();
             return;
         };
@@ -862,8 +937,7 @@ impl Workbench {
             self.project_settings_mutation_request.wrapping_add(1);
         let request = self.project_settings_mutation_request;
         self.project_settings_save_busy = true;
-        self.project_settings_save_status =
-            "Saving".into();
+        self.project_settings_save_status = "Saving".into();
         cx.spawn(async move |view, cx| {
             let selected_project_id = project_id.clone();
             let result = cx.background_spawn(async move {
@@ -987,7 +1061,9 @@ impl Workbench {
         }
         if self.settings_section.as_deref() != Some(section) {
             self.cancel_keyboard_recording();
-            if self.settings_section.is_none(){self.cancel_local_dictation(cx);}
+            if self.settings_section.is_none() {
+                self.cancel_local_dictation(cx);
+            }
             self.leave_dictation_settings(cx);
             self.leave_mobile_pairing_settings();
             self.leave_configuration_review();
@@ -1002,7 +1078,10 @@ impl Workbench {
         self.settings_catalog_scroll.scroll_to_item(scroll_target);
         self.reveal_settings_page(section, cx);
         match section {
-            "application" => { self.refresh_workspace_directory(cx); self.refresh_privacy_policy(cx); }
+            "application" => {
+                self.refresh_workspace_directory(cx);
+                self.refresh_privacy_policy(cx);
+            }
             "account" => {
                 self.refresh_account_mobile(true, cx);
                 self.refresh_private_cloud(cx);
@@ -1073,7 +1152,12 @@ impl Workbench {
             .or_else(|| visible.first().copied());
         Some(self.render_native_settings_shell(
             (viewport_width, viewport_height),
-            NativeSettingsShellSelection { locale, query, visible, selected },
+            NativeSettingsShellSelection {
+                locale,
+                query,
+                visible,
+                selected,
+            },
             cx,
         ))
     }

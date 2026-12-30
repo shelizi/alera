@@ -1,6 +1,6 @@
 //! Layout and navigation of the independent Native Settings modal.
-use super::*;
 use super::native_settings_scrolling::with_scrollbar;
+use super::*;
 use alera_gpui_desktop::native_i18n::UiLocale;
 use gpui_kit::base::ScrollbarAxis;
 
@@ -92,8 +92,10 @@ impl Workbench {
             }))
             .on_click(cx.listener(move |view, _, _window, cx| {
                 if let Err(code) = view.show_native_settings_section(id, cx) {
-                    view.model
-                        .set_status(format!("{} {code}", tr(view.settings_menu_locale, "Settings are unavailable.")));
+                    view.model.set_status(format!(
+                        "{} {code}",
+                        tr(view.settings_menu_locale, "Settings are unavailable.")
+                    ));
                 }
                 cx.notify();
             }))
@@ -108,7 +110,12 @@ impl Workbench {
     ) -> gpui::AnyElement {
         let (viewport_width, viewport_height) = viewport;
         let rem_size = f32::from(gpui_kit::component::Theme::global(cx).font_size);
-        let NativeSettingsShellSelection { locale, query, visible, selected } = selection;
+        let NativeSettingsShellSelection {
+            locale,
+            query,
+            visible,
+            selected,
+        } = selection;
         let section = selected.map(|selected| selected.id).unwrap_or("");
         let metrics = NativeModalSize::Settings.resolve(viewport_width, viewport_height);
         let compact = metrics.stacked_navigation;
@@ -147,65 +154,77 @@ impl Workbench {
                             .child(self.settings_menu_search.clone()),
                     ),
             )
-            .child(with_scrollbar(
-                div()
-                    .id("native-settings-nav")
-                    .track_scroll(&self.settings_nav_scroll)
-                    .flex()
-                    .gap_1()
-                    .p_2()
-                    .when(compact, |nav| nav.flex_row().items_center().overflow_x_scroll())
-                    .when(!compact, |nav| {
-                        nav.flex_col().flex_1().min_h_0().pr(px(16.0)).overflow_y_scroll()
-                    })
-                    // One flat list, so a page can be scrolled to by its index.
-                    .children(
-                        [SettingsNavGroup::Preferences, SettingsNavGroup::Resources]
-                            .into_iter()
-                            .flat_map(|group| {
-                                let items = visible
-                                    .iter()
-                                    .copied()
-                                    .filter(|item| item.nav_group == group)
-                                    .collect::<Vec<_>>();
-                                let title = (!items.is_empty()).then(|| {
-                                    div()
-                                        .flex_shrink_0()
-                                        .px_3()
-                                        .py_1()
-                                        .text_xs()
-                                        .text_color(rgb(MUTED))
-                                        .child(tr(locale, group.title()))
-                                        .into_any_element()
-                                });
-                                let pages = items.into_iter().map(|item| {
-                                    self.native_settings_nav_item(
-                                        item.id,
-                                        item.title,
-                                        matching_row_count_localized(item, &query, locale),
-                                        section == item.id,
-                                        compact,
-                                        cx,
-                                    )
-                                });
-                                title.into_iter().chain(pages).collect::<Vec<_>>()
-                            }),
-                    )
-                    .when(visible.is_empty(), |nav| {
-                        nav.child(
-                            div()
-                                .px_3()
-                                .py_2()
-                                .text_sm()
-                                .text_color(rgb(MUTED))
-                                .child(tr(locale, "No matching settings.")),
+            .child(
+                with_scrollbar(
+                    div()
+                        .id("native-settings-nav")
+                        .track_scroll(&self.settings_nav_scroll)
+                        .flex()
+                        .gap_1()
+                        .p_2()
+                        .when(compact, |nav| {
+                            nav.flex_row().items_center().overflow_x_scroll()
+                        })
+                        .when(!compact, |nav| {
+                            nav.flex_col()
+                                .flex_1()
+                                .min_h_0()
+                                .pr(px(16.0))
+                                .overflow_y_scroll()
+                        })
+                        // One flat list, so a page can be scrolled to by its index.
+                        .children(
+                            [SettingsNavGroup::Preferences, SettingsNavGroup::Resources]
+                                .into_iter()
+                                .flat_map(|group| {
+                                    let items = visible
+                                        .iter()
+                                        .copied()
+                                        .filter(|item| item.nav_group == group)
+                                        .collect::<Vec<_>>();
+                                    let title = (!items.is_empty()).then(|| {
+                                        div()
+                                            .flex_shrink_0()
+                                            .px_3()
+                                            .py_1()
+                                            .text_xs()
+                                            .text_color(rgb(MUTED))
+                                            .child(tr(locale, group.title()))
+                                            .into_any_element()
+                                    });
+                                    let pages = items.into_iter().map(|item| {
+                                        self.native_settings_nav_item(
+                                            item.id,
+                                            item.title,
+                                            matching_row_count_localized(item, &query, locale),
+                                            section == item.id,
+                                            compact,
+                                            cx,
+                                        )
+                                    });
+                                    title.into_iter().chain(pages).collect::<Vec<_>>()
+                                }),
                         )
-                    }),
-                "native-settings-nav-scrollbar",
-                &self.settings_nav_scroll,
-                if compact { ScrollbarAxis::Horizontal } else { ScrollbarAxis::Vertical },
-            )
-            .flex_1());
+                        .when(visible.is_empty(), |nav| {
+                            nav.child(
+                                div()
+                                    .px_3()
+                                    .py_2()
+                                    .text_sm()
+                                    .text_color(rgb(MUTED))
+                                    .child(tr(locale, "No matching settings.")),
+                            )
+                        }),
+                    "native-settings-nav-scrollbar",
+                    &self.settings_nav_scroll,
+                    if compact {
+                        ScrollbarAxis::Horizontal
+                    } else {
+                        ScrollbarAxis::Vertical
+                    },
+                )
+                .flex_1(),
+            );
         let heading = selected
             .map(|selected| tr(locale, selected.title))
             .unwrap_or_else(|| tr(locale, "Settings"));
@@ -228,7 +247,7 @@ impl Workbench {
         // In a short window the description and the jump buttons would leave
         // the rows themselves no room at all.
         let short = modal_body_height - if compact { 108.0 } else { 0.0 } < rem_size * 22.0;
-        let dictation_transport=self.render_dictation_test_transport(cx);
+        let dictation_transport = self.render_dictation_test_transport(cx);
         let content = div()
             .id("native-settings-content")
             .flex_1()
@@ -279,12 +298,15 @@ impl Workbench {
                                         actions.child(
                                             native_components::compact_action(
                                                 "native-settings-reset-section",
-                                                tr(locale, "Reset {section}").replace("{section}", &heading),
+                                                tr(locale, "Reset {section}")
+                                                    .replace("{section}", &heading),
                                                 ready,
                                             )
-                                            .on_click(cx.listener(move |view, _, _, cx| {
-                                                view.reset_settings_section(section, cx);
-                                            })),
+                                            .on_click(
+                                                cx.listener(move |view, _, _, cx| {
+                                                    view.reset_settings_section(section, cx);
+                                                }),
+                                            ),
                                         )
                                     })
                                     .child(
@@ -294,9 +316,11 @@ impl Workbench {
                                             tr(locale, "Close"),
                                             false,
                                         )
-                                        .on_click(cx.listener(|view, _, window, cx| {
-                                            view.dismiss_native_settings(window, cx);
-                                        })),
+                                        .on_click(
+                                            cx.listener(|view, _, window, cx| {
+                                                view.dismiss_native_settings(window, cx);
+                                            }),
+                                        ),
                                     ),
                             ),
                     )
@@ -307,45 +331,56 @@ impl Workbench {
                             .child(tr(locale, selected.description))
                     }))
                     .children(dictation_transport)
-                    .children(selected.filter(|selected| selected.show_group_chips && !short).map(
-                        |selected| {
-                            div().flex().flex_wrap().gap_2().children(
-                                selected.groups.iter().enumerate().filter_map(|(index, group)| {
-                                    Some(native_components::choice_button(
-                                        ("native-settings-group-chip", index), tr(locale, group.chip?), false, true,
-                                    )
-                                        .on_click(cx.listener(move |view, _, _, cx| {
-                                            view.settings_catalog_scroll.scroll_to_item(index);
-                                            cx.notify();
-                                        })))
-                                }),
-                            )
-                        },
-                    )),
+                    .children(
+                        selected
+                            .filter(|selected| selected.show_group_chips && !short)
+                            .map(|selected| {
+                                div().flex().flex_wrap().gap_2().children(
+                                    selected.groups.iter().enumerate().filter_map(
+                                        |(index, group)| {
+                                            Some(
+                                                native_components::choice_button(
+                                                    ("native-settings-group-chip", index),
+                                                    tr(locale, group.chip?),
+                                                    false,
+                                                    true,
+                                                )
+                                                .on_click(cx.listener(move |view, _, _, cx| {
+                                                    view.settings_catalog_scroll
+                                                        .scroll_to_item(index);
+                                                    cx.notify();
+                                                })),
+                                            )
+                                        },
+                                    ),
+                                )
+                            }),
+                    ),
             )
-            .child(with_scrollbar(
-                div()
-                    .id("native-settings-rows")
-                    .flex_1()
-                    .min_h_0()
-                    .overflow_y_scroll()
-                    .track_scroll(&self.settings_catalog_scroll)
-                    .p(px(24.0))
-                    .flex()
-                    .flex_col()
-                    .gap_4()
-                    .children(preview),
-                "native-settings-rows-scrollbar",
-                &self.settings_catalog_scroll,
-                ScrollbarAxis::Vertical,
+            .child(
+                with_scrollbar(
+                    div()
+                        .id("native-settings-rows")
+                        .flex_1()
+                        .min_h_0()
+                        .overflow_y_scroll()
+                        .track_scroll(&self.settings_catalog_scroll)
+                        .p(px(24.0))
+                        .flex()
+                        .flex_col()
+                        .gap_4()
+                        .children(preview),
+                    "native-settings-rows-scrollbar",
+                    &self.settings_catalog_scroll,
+                    ScrollbarAxis::Vertical,
+                )
+                .flex_1(),
             )
-            .flex_1())
             .children(self.native_settings_error.clone().map(|error| {
-                div()
-                    .px_4()
-                    .text_sm()
-                    .text_color(rgb(MUTED))
-                    .child(format!("{} {error}", tr(locale, "Settings could not be loaded.")))
+                div().px_4().text_sm().text_color(rgb(MUTED)).child(format!(
+                    "{} {error}",
+                    tr(locale, "Settings could not be loaded.")
+                ))
             }))
             .children(self.settings_shared_error.clone().map(|error| {
                 div()
@@ -360,7 +395,10 @@ impl Workbench {
                             .min_w_0()
                             .text_sm()
                             .text_color(rgb(MUTED))
-                            .child(format!("{} {error}", tr(locale, "Settings are unavailable."))),
+                            .child(format!(
+                                "{} {error}",
+                                tr(locale, "Settings are unavailable.")
+                            )),
                     )
                     .child(
                         native_components::action_button(

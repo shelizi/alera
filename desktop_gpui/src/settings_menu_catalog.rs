@@ -571,7 +571,11 @@ pub const SECTIONS: &[SettingsSection] = &[
 /// Older callers may still open the former History Sync page; Classic keeps
 /// those controls inside Quotas.
 pub fn canonical_section_id(id: &str) -> &str {
-    if id == "historySync" { "quotas" } else { id }
+    if id == "historySync" {
+        "quotas"
+    } else {
+        id
+    }
 }
 
 pub fn section(id: &str) -> Option<&'static SettingsSection> {
@@ -589,7 +593,9 @@ pub fn shared_setting_row_path(section: &str, title: &str) -> Option<&'static st
         ("application", "Show Dock Badge") => "general.showDockBadge",
         ("application", "Show Tray Badge") => "general.showTrayBadge",
         ("application", "Empty Host Shutdown") => "terminal.hostEmptyShutdownDelaySeconds",
-        ("application", "Detached Session Shutdown") => "terminal.hostDetachedSessionShutdownDelaySeconds",
+        ("application", "Detached Session Shutdown") => {
+            "terminal.hostDetachedSessionShutdownDelaySeconds"
+        }
         ("editor", "Two-row tabs") => "editor.twoRowTabs",
         ("editor", "External Editor") => "editor.externalEditor",
         ("terminal", "Font Family") => "terminal.fontFamily",
@@ -638,17 +644,32 @@ pub fn shared_setting_row_path(section: &str, title: &str) -> Option<&'static st
 mod shared_row_tests {
     use super::*;
     #[test]
-    fn classic_hook_rows_match_all_canonical_agent_ids(){
-        let group=section("agents").unwrap().groups.iter().find(|g|g.title=="Status Hooks").unwrap();
-        let ids=group.rows.iter().map(|row|{
-            assert_eq!(settings_row_support("agents",row.title),SettingsRowSupport::Editable);
-            agent_hook_row_id("agents",row.title).expect("all hook rows have a Host key")
-        }).collect::<Vec<_>>();
-        let expected=alera_core::agent_descriptor::AGENT_DESCRIPTORS.iter().map(|d|d.id).collect::<Vec<_>>();
-        assert_eq!(ids,expected);
-        assert!(ids.iter().all(|id|agent_hook_setting_id_supported(id)));
+    fn classic_hook_rows_match_all_canonical_agent_ids() {
+        let group = section("agents")
+            .unwrap()
+            .groups
+            .iter()
+            .find(|g| g.title == "Status Hooks")
+            .unwrap();
+        let ids = group
+            .rows
+            .iter()
+            .map(|row| {
+                assert_eq!(
+                    settings_row_support("agents", row.title),
+                    SettingsRowSupport::Editable
+                );
+                agent_hook_row_id("agents", row.title).expect("all hook rows have a Host key")
+            })
+            .collect::<Vec<_>>();
+        let expected = alera_core::agent_descriptor::AGENT_DESCRIPTORS
+            .iter()
+            .map(|d| d.id)
+            .collect::<Vec<_>>();
+        assert_eq!(ids, expected);
+        assert!(ids.iter().all(|id| agent_hook_setting_id_supported(id)));
         assert!(!agent_hook_setting_id_supported("unknown"));
-        assert!(agent_hook_row_id("editor","Codex Hooks").is_none());
+        assert!(agent_hook_row_id("editor", "Codex Hooks").is_none());
     }
     #[test]
     fn s01_every_visible_classic_row_has_one_grounded_capability() {
@@ -678,65 +699,244 @@ mod shared_row_tests {
         // Assert the exact connected action contract, not merely a lower
         // bound: adding an unsupported clickable row must still fail.
         let expected_actions = [
-            ("application", "Star Alera on GitHub", SettingsOperationalAction::StarAlera),
-            ("agents", "All Alera Skills", SettingsOperationalAction::InstallAleraSkills),
-            ("agents", "Alera CLI Skill", SettingsOperationalAction::InstallAleraSkills),
-            ("agents", "Agent Profiles Skill", SettingsOperationalAction::InstallAleraSkills),
-            ("agents", "Alera Orchestration Skill", SettingsOperationalAction::InstallAleraSkills),
-            ("agents", "Alera CLI Command", SettingsOperationalAction::ConfigureAgentRuntime),
-            ("agents", "Agent Executables", SettingsOperationalAction::ConfigureAgentRuntime),
-            ("agents", "Git Bash Executable", SettingsOperationalAction::ConfigureAgentRuntime),
-            ("agents", "Keep Computer Awake While Agents Are Working", SettingsOperationalAction::ConfigureAgentRuntime),
-            ("remoteHosts", "Remote Hosts", SettingsOperationalAction::ManageRemoteHosts),
-            ("account", "Account", SettingsOperationalAction::ReadLocalAccount),
-            ("mobileDevices", "Mobile Gateway", SettingsOperationalAction::ManageLocalMobile),
-            ("mobileDevices", "Link A Device", SettingsOperationalAction::ManageLocalMobile),
-            ("mobileDevices", "Active Pairing Offers", SettingsOperationalAction::ManageLocalMobile),
-            ("mobileDevices", "Paired Devices", SettingsOperationalAction::ManageLocalMobile),
-            ("peerAccess", "Access From Other Computers", SettingsOperationalAction::ManagePeerAccess),
-            ("peerAccess", "Allowed Agents", SettingsOperationalAction::ManagePeerAccess),
-            ("peerAccess", "Pairing Requests", SettingsOperationalAction::ManagePeerAccess),
-            ("peerAccess", "Approved Computers", SettingsOperationalAction::ManagePeerAccess),
-            ("peerAccess", "Recent Activity", SettingsOperationalAction::ManagePeerAccess),
-            ("application", "Auto-Archive After Inactivity", SettingsOperationalAction::SweepIdleWorkspaces),
-            ("application", "Updates", SettingsOperationalAction::CheckNativeUpdates),
-            ("application", "Open Logs Folder", SettingsOperationalAction::OpenLogsFolder),
-            ("application", "Export Diagnostics", SettingsOperationalAction::ExportDiagnostics),
-            ("account", "Private Cloud Server", SettingsOperationalAction::ManagePrivateCloud),
-            ("projects", "Project Settings", SettingsOperationalAction::ViewHostProjectSettings),
-            ("quotas", "Provider Quotas", SettingsOperationalAction::OpenQuotaOverview),
-            ("quotas", "Claude Profiles", SettingsOperationalAction::ManageQuotaSettings),
-            ("quotas", "Credential Environment", SettingsOperationalAction::ManageQuotaSettings),
-            ("keyboard", "Search shortcuts", SettingsOperationalAction::SearchNativeKeyboardShortcuts),
-            ("keyboard", "Reset Keyboard Shortcuts", SettingsOperationalAction::ResetNativeKeyboardShortcuts),
-            ("agentProfiles", "Agent Profiles", SettingsOperationalAction::RefreshHostAgentProfiles),
-            ("terminal", "Scrollback Lines", SettingsOperationalAction::ConfigureNativeScrollback),
-            ("terminal", "Terminal Engine", SettingsOperationalAction::ConfigureNativeTerminalEngine),
-            ("terminal", "Reload Shell Environment", SettingsOperationalAction::ReloadShellEnvironment),
-            ("textActions", "Text Actions", SettingsOperationalAction::ManageTextActions),
-            ("editor", "Language Intelligence", SettingsOperationalAction::ManageLanguageServers),
-            ("editor", "Check External Editor", SettingsOperationalAction::CheckExternalEditor),
-            ("aiDictation", "Local Whisper Models", SettingsOperationalAction::ManageWhisperModels),
-            ("aiDictation", "Test AI Dictation", SettingsOperationalAction::TestAiDictation),
-            ("aiDictation", "Remote Transcription", SettingsOperationalAction::ConfigureRemoteDictation),
+            (
+                "application",
+                "Star Alera on GitHub",
+                SettingsOperationalAction::StarAlera,
+            ),
+            (
+                "agents",
+                "All Alera Skills",
+                SettingsOperationalAction::InstallAleraSkills,
+            ),
+            (
+                "agents",
+                "Alera CLI Skill",
+                SettingsOperationalAction::InstallAleraSkills,
+            ),
+            (
+                "agents",
+                "Agent Profiles Skill",
+                SettingsOperationalAction::InstallAleraSkills,
+            ),
+            (
+                "agents",
+                "Alera Orchestration Skill",
+                SettingsOperationalAction::InstallAleraSkills,
+            ),
+            (
+                "agents",
+                "Alera CLI Command",
+                SettingsOperationalAction::ConfigureAgentRuntime,
+            ),
+            (
+                "agents",
+                "Agent Executables",
+                SettingsOperationalAction::ConfigureAgentRuntime,
+            ),
+            (
+                "agents",
+                "Git Bash Executable",
+                SettingsOperationalAction::ConfigureAgentRuntime,
+            ),
+            (
+                "agents",
+                "Keep Computer Awake While Agents Are Working",
+                SettingsOperationalAction::ConfigureAgentRuntime,
+            ),
+            (
+                "remoteHosts",
+                "Remote Hosts",
+                SettingsOperationalAction::ManageRemoteHosts,
+            ),
+            (
+                "account",
+                "Account",
+                SettingsOperationalAction::ReadLocalAccount,
+            ),
+            (
+                "mobileDevices",
+                "Mobile Gateway",
+                SettingsOperationalAction::ManageLocalMobile,
+            ),
+            (
+                "mobileDevices",
+                "Link A Device",
+                SettingsOperationalAction::ManageLocalMobile,
+            ),
+            (
+                "mobileDevices",
+                "Active Pairing Offers",
+                SettingsOperationalAction::ManageLocalMobile,
+            ),
+            (
+                "mobileDevices",
+                "Paired Devices",
+                SettingsOperationalAction::ManageLocalMobile,
+            ),
+            (
+                "peerAccess",
+                "Access From Other Computers",
+                SettingsOperationalAction::ManagePeerAccess,
+            ),
+            (
+                "peerAccess",
+                "Allowed Agents",
+                SettingsOperationalAction::ManagePeerAccess,
+            ),
+            (
+                "peerAccess",
+                "Pairing Requests",
+                SettingsOperationalAction::ManagePeerAccess,
+            ),
+            (
+                "peerAccess",
+                "Approved Computers",
+                SettingsOperationalAction::ManagePeerAccess,
+            ),
+            (
+                "peerAccess",
+                "Recent Activity",
+                SettingsOperationalAction::ManagePeerAccess,
+            ),
+            (
+                "application",
+                "Auto-Archive After Inactivity",
+                SettingsOperationalAction::SweepIdleWorkspaces,
+            ),
+            (
+                "application",
+                "Updates",
+                SettingsOperationalAction::CheckNativeUpdates,
+            ),
+            (
+                "application",
+                "Open Logs Folder",
+                SettingsOperationalAction::OpenLogsFolder,
+            ),
+            (
+                "application",
+                "Export Diagnostics",
+                SettingsOperationalAction::ExportDiagnostics,
+            ),
+            (
+                "account",
+                "Private Cloud Server",
+                SettingsOperationalAction::ManagePrivateCloud,
+            ),
+            (
+                "projects",
+                "Project Settings",
+                SettingsOperationalAction::ViewHostProjectSettings,
+            ),
+            (
+                "quotas",
+                "Provider Quotas",
+                SettingsOperationalAction::OpenQuotaOverview,
+            ),
+            (
+                "quotas",
+                "Claude Profiles",
+                SettingsOperationalAction::ManageQuotaSettings,
+            ),
+            (
+                "quotas",
+                "Credential Environment",
+                SettingsOperationalAction::ManageQuotaSettings,
+            ),
+            (
+                "keyboard",
+                "Search shortcuts",
+                SettingsOperationalAction::SearchNativeKeyboardShortcuts,
+            ),
+            (
+                "keyboard",
+                "Reset Keyboard Shortcuts",
+                SettingsOperationalAction::ResetNativeKeyboardShortcuts,
+            ),
+            (
+                "agentProfiles",
+                "Agent Profiles",
+                SettingsOperationalAction::RefreshHostAgentProfiles,
+            ),
+            (
+                "terminal",
+                "Scrollback Lines",
+                SettingsOperationalAction::ConfigureNativeScrollback,
+            ),
+            (
+                "terminal",
+                "Terminal Engine",
+                SettingsOperationalAction::ConfigureNativeTerminalEngine,
+            ),
+            (
+                "terminal",
+                "Reload Shell Environment",
+                SettingsOperationalAction::ReloadShellEnvironment,
+            ),
+            (
+                "textActions",
+                "Text Actions",
+                SettingsOperationalAction::ManageTextActions,
+            ),
+            (
+                "editor",
+                "Language Intelligence",
+                SettingsOperationalAction::ManageLanguageServers,
+            ),
+            (
+                "editor",
+                "Check External Editor",
+                SettingsOperationalAction::CheckExternalEditor,
+            ),
+            (
+                "aiDictation",
+                "Local Whisper Models",
+                SettingsOperationalAction::ManageWhisperModels,
+            ),
+            (
+                "aiDictation",
+                "Test AI Dictation",
+                SettingsOperationalAction::TestAiDictation,
+            ),
+            (
+                "aiDictation",
+                "Remote Transcription",
+                SettingsOperationalAction::ConfigureRemoteDictation,
+            ),
         ];
         assert_eq!(totals.actions, expected_actions.len());
         for (section, title, action) in expected_actions {
             assert_eq!(settings_operational_action(section, title), Some(action));
-            assert_eq!(settings_row_support(section, title), SettingsRowSupport::OperationalAction);
+            assert_eq!(
+                settings_row_support(section, title),
+                SettingsRowSupport::OperationalAction
+            );
         }
-        assert_eq!(totals.read_only, 8, "safety rows must not gain write controls");
+        assert_eq!(
+            totals.read_only, 8,
+            "safety rows must not gain write controls"
+        );
         let configuration = section("configurationSync").unwrap();
         let counts = settings_support_counts(configuration);
         assert_eq!(counts.total(), 1, "no placeholder Cloud action");
-        assert_eq!(counts.read_only, 1, "the local Configuration Sync review is read-only");
-        assert_eq!(settings_operational_action("configurationSync", "Upload configuration"), None);
+        assert_eq!(
+            counts.read_only, 1,
+            "the local Configuration Sync review is read-only"
+        );
+        assert_eq!(
+            settings_operational_action("configurationSync", "Upload configuration"),
+            None
+        );
         assert_eq!(
             settings_support_counts(section("application").unwrap()).unavailable,
             4,
             "The four automation settings have no Runtime CLI route yet"
         );
-        assert_eq!(totals.unavailable, 4, "Every other catalog row has a real control or an explicit read-only policy");
+        assert_eq!(
+            totals.unavailable, 4,
+            "Every other catalog row has a real control or an explicit read-only policy"
+        );
         assert_eq!(
             settings_support_counts(section("editor").unwrap()).editable,
             11,
@@ -840,25 +1040,34 @@ mod shared_row_tests {
                         assert!(
                             shared_setting_row_path(section.id, row.title)
                                 .is_some_and(alera_core::desktop_settings_contract::cli_writable)
-                                || agent_hook_row_id(section.id,row.title).is_some()
+                                || agent_hook_row_id(section.id, row.title).is_some()
                                 || matches!(
                                     (section.id, row.title),
-                                    ("application", "App Language") | ("application", "Workspace Directory") | ("application", "Keep Computer Awake") | ("application", "Keep Runtime Open When App Quits") | ("application", "Log Level") | ("application", "Show Pull Request Status") | ("application", "Notify When Checks Fail")
-                | ("quotas", "History Sharing Mode")
-                | ("editor", "Default Code Open Target")
-                | ("editor", "Custom Executable")
-                | ("editor", "Open Workspaces in New Window")
-                | ("editor", "Auto-open New Workspaces Externally")
-                | ("aiAssist", "Generation")
-                | ("aiAssist", "Commit Messages")
-                | ("aiAssist", "Merge Conflicts")
-                | ("aiAssist", "Pull Request Details")
-                | ("aiAssist", "Reading Diffs")
-                | ("aiAssist", "Workspace Identity")
-                | ("aiAssist", "Agent Titles")
-                | ("aiAssist", "Agent Work Reports")
-                | ("aiAssist", "Speech Messages")
-                | ("terminal", "PowerShell 7 Executable") | ("terminal", "Allow OSC 52 Clipboard Writes") | ("terminal", "Show Code Block Copy Button") | ("terminal", "Confirm Before Closing Busy Terminals")
+                                    ("application", "App Language")
+                                        | ("application", "Workspace Directory")
+                                        | ("application", "Keep Computer Awake")
+                                        | ("application", "Keep Runtime Open When App Quits")
+                                        | ("application", "Log Level")
+                                        | ("application", "Show Pull Request Status")
+                                        | ("application", "Notify When Checks Fail")
+                                        | ("quotas", "History Sharing Mode")
+                                        | ("editor", "Default Code Open Target")
+                                        | ("editor", "Custom Executable")
+                                        | ("editor", "Open Workspaces in New Window")
+                                        | ("editor", "Auto-open New Workspaces Externally")
+                                        | ("aiAssist", "Generation")
+                                        | ("aiAssist", "Commit Messages")
+                                        | ("aiAssist", "Merge Conflicts")
+                                        | ("aiAssist", "Pull Request Details")
+                                        | ("aiAssist", "Reading Diffs")
+                                        | ("aiAssist", "Workspace Identity")
+                                        | ("aiAssist", "Agent Titles")
+                                        | ("aiAssist", "Agent Work Reports")
+                                        | ("aiAssist", "Speech Messages")
+                                        | ("terminal", "PowerShell 7 Executable")
+                                        | ("terminal", "Allow OSC 52 Clipboard Writes")
+                                        | ("terminal", "Show Code Block Copy Button")
+                                        | ("terminal", "Confirm Before Closing Busy Terminals")
                                 ),
                             "Catalog row is marked editable with no authorized handler: {} / {}",
                             section.id,
@@ -887,29 +1096,45 @@ pub enum SettingsRowSupport {
 
 /// Classic's exact hook preference keys. The Host still owns installation,
 /// removal and status reporting; UI writes only the existing boolean map.
-pub const AGENT_HOOK_ROWS: &[(&str,&str)] = &[
-    ("Codex Hooks","codex"),("Claude Code Hooks","claude"),
-    ("GitHub Copilot Hooks","copilot"),("Cursor Hooks","cursor"),
-    ("Antigravity Hooks","agy"),("OpenCode Hooks","opencode"),
-    ("OpenCode 2 Hooks","opencode2"),("Pi Hooks","pi"),
-    ("Amp Hooks","amp"),("Grok Build Hooks","grok"),
-    ("Devin Hooks","devin"),("fx Status","fx"),
-    ("Mistral Vibe Hooks","vibe"),
+pub const AGENT_HOOK_ROWS: &[(&str, &str)] = &[
+    ("Codex Hooks", "codex"),
+    ("Claude Code Hooks", "claude"),
+    ("GitHub Copilot Hooks", "copilot"),
+    ("Cursor Hooks", "cursor"),
+    ("Antigravity Hooks", "agy"),
+    ("OpenCode Hooks", "opencode"),
+    ("OpenCode 2 Hooks", "opencode2"),
+    ("Pi Hooks", "pi"),
+    ("Amp Hooks", "amp"),
+    ("Grok Build Hooks", "grok"),
+    ("Devin Hooks", "devin"),
+    ("fx Status", "fx"),
+    ("Mistral Vibe Hooks", "vibe"),
 ];
-pub fn agent_hook_row_id(section:&str,title:&str)->Option<&'static str>{
-    if section!="agents"{return None;}
-    AGENT_HOOK_ROWS.iter().find_map(|(name,id)|(*name==title).then_some(*id))
+pub fn agent_hook_row_id(section: &str, title: &str) -> Option<&'static str> {
+    if section != "agents" {
+        return None;
+    }
+    AGENT_HOOK_ROWS
+        .iter()
+        .find_map(|(name, id)| (*name == title).then_some(*id))
 }
-pub fn agent_hook_setting_id_supported(id:&str)->bool{
-    AGENT_HOOK_ROWS.iter().any(|(_,provider)|*provider==id)
+pub fn agent_hook_setting_id_supported(id: &str) -> bool {
+    AGENT_HOOK_ROWS.iter().any(|(_, provider)| *provider == id)
 }
 
 pub fn settings_row_support(section: &str, title: &str) -> SettingsRowSupport {
     if shared_setting_row_path(section, title).is_some()
-        || agent_hook_row_id(section,title).is_some()
+        || agent_hook_row_id(section, title).is_some()
         || matches!(
             (section, title),
-            ("application", "App Language") | ("application", "Workspace Directory") | ("application", "Keep Computer Awake") | ("application", "Keep Runtime Open When App Quits") | ("application", "Log Level") | ("application", "Show Pull Request Status") | ("application", "Notify When Checks Fail")
+            ("application", "App Language")
+                | ("application", "Workspace Directory")
+                | ("application", "Keep Computer Awake")
+                | ("application", "Keep Runtime Open When App Quits")
+                | ("application", "Log Level")
+                | ("application", "Show Pull Request Status")
+                | ("application", "Notify When Checks Fail")
                 | ("quotas", "History Sharing Mode")
                 | ("editor", "Default Code Open Target")
                 | ("editor", "Custom Executable")
@@ -924,7 +1149,10 @@ pub fn settings_row_support(section: &str, title: &str) -> SettingsRowSupport {
                 | ("aiAssist", "Agent Titles")
                 | ("aiAssist", "Agent Work Reports")
                 | ("aiAssist", "Speech Messages")
-                | ("terminal", "PowerShell 7 Executable") | ("terminal", "Allow OSC 52 Clipboard Writes") | ("terminal", "Show Code Block Copy Button") | ("terminal", "Confirm Before Closing Busy Terminals")
+                | ("terminal", "PowerShell 7 Executable")
+                | ("terminal", "Allow OSC 52 Clipboard Writes")
+                | ("terminal", "Show Code Block Copy Button")
+                | ("terminal", "Confirm Before Closing Busy Terminals")
         )
     {
         return SettingsRowSupport::Editable;
@@ -935,7 +1163,8 @@ pub fn settings_row_support(section: &str, title: &str) -> SettingsRowSupport {
     match (section, title) {
         ("application", "Confirm Project Removal")
         | ("application", "Confirm Workspace Removal")
-        | ("account", "Mobile Push") | ("account", "Runtime Ownership")
+        | ("account", "Mobile Push")
+        | ("account", "Runtime Ownership")
         | ("agents", "MCP connection diagnostics")
         | ("quotas", "Codex Accounts")
         | ("configurationSync", "Configuration Sync")
@@ -983,9 +1212,21 @@ pub fn settings_operational_action(
     match (section, title) {
         ("remoteHosts", "Remote Hosts") => Some(SettingsOperationalAction::ManageRemoteHosts),
         ("account", "Account") => Some(SettingsOperationalAction::ReadLocalAccount),
-        ("mobileDevices", "Mobile Gateway" | "Link A Device" | "Active Pairing Offers" | "Paired Devices") => Some(SettingsOperationalAction::ManageLocalMobile),
-        ("peerAccess", "Access From Other Computers" | "Allowed Agents" | "Pairing Requests" | "Approved Computers" | "Recent Activity") => Some(SettingsOperationalAction::ManagePeerAccess),
-        ("application", "Auto-Archive After Inactivity") => Some(SettingsOperationalAction::SweepIdleWorkspaces),
+        (
+            "mobileDevices",
+            "Mobile Gateway" | "Link A Device" | "Active Pairing Offers" | "Paired Devices",
+        ) => Some(SettingsOperationalAction::ManageLocalMobile),
+        (
+            "peerAccess",
+            "Access From Other Computers"
+            | "Allowed Agents"
+            | "Pairing Requests"
+            | "Approved Computers"
+            | "Recent Activity",
+        ) => Some(SettingsOperationalAction::ManagePeerAccess),
+        ("application", "Auto-Archive After Inactivity") => {
+            Some(SettingsOperationalAction::SweepIdleWorkspaces)
+        }
         ("application", "Updates") => Some(SettingsOperationalAction::CheckNativeUpdates),
         ("application", "Star Alera on GitHub") => Some(SettingsOperationalAction::StarAlera),
         ("application", "Open Logs Folder") => Some(SettingsOperationalAction::OpenLogsFolder),
@@ -995,9 +1236,23 @@ pub fn settings_operational_action(
             Some(SettingsOperationalAction::ViewHostProjectSettings)
         }
         ("quotas", "Provider Quotas") => Some(SettingsOperationalAction::OpenQuotaOverview),
-        ("quotas", "Claude Profiles" | "Credential Environment") => Some(SettingsOperationalAction::ManageQuotaSettings),
-        ("agents", "All Alera Skills" | "Alera CLI Skill" | "Alera Orchestration Skill" | "Agent Profiles Skill") => Some(SettingsOperationalAction::InstallAleraSkills),
-        ("agents", "Alera CLI Command" | "Agent Executables" | "Git Bash Executable" | "Keep Computer Awake While Agents Are Working") => Some(SettingsOperationalAction::ConfigureAgentRuntime),
+        ("quotas", "Claude Profiles" | "Credential Environment") => {
+            Some(SettingsOperationalAction::ManageQuotaSettings)
+        }
+        (
+            "agents",
+            "All Alera Skills"
+            | "Alera CLI Skill"
+            | "Alera Orchestration Skill"
+            | "Agent Profiles Skill",
+        ) => Some(SettingsOperationalAction::InstallAleraSkills),
+        (
+            "agents",
+            "Alera CLI Command"
+            | "Agent Executables"
+            | "Git Bash Executable"
+            | "Keep Computer Awake While Agents Are Working",
+        ) => Some(SettingsOperationalAction::ConfigureAgentRuntime),
         ("keyboard", "Search shortcuts") => {
             Some(SettingsOperationalAction::SearchNativeKeyboardShortcuts)
         }
@@ -1008,13 +1263,23 @@ pub fn settings_operational_action(
             Some(SettingsOperationalAction::RefreshHostAgentProfiles)
         }
         ("textActions", "Text Actions") => Some(SettingsOperationalAction::ManageTextActions),
-        ("editor", "Language Intelligence") => Some(SettingsOperationalAction::ManageLanguageServers),
+        ("editor", "Language Intelligence") => {
+            Some(SettingsOperationalAction::ManageLanguageServers)
+        }
         ("editor", "Check External Editor") => Some(SettingsOperationalAction::CheckExternalEditor),
-        ("aiDictation", "Local Whisper Models") => Some(SettingsOperationalAction::ManageWhisperModels),
+        ("aiDictation", "Local Whisper Models") => {
+            Some(SettingsOperationalAction::ManageWhisperModels)
+        }
         ("aiDictation", "Test AI Dictation") => Some(SettingsOperationalAction::TestAiDictation),
-        ("aiDictation", "Remote Transcription") => Some(SettingsOperationalAction::ConfigureRemoteDictation),
-        ("terminal", "Reload Shell Environment") => Some(SettingsOperationalAction::ReloadShellEnvironment),
-        ("terminal", "Terminal Engine") => Some(SettingsOperationalAction::ConfigureNativeTerminalEngine),
+        ("aiDictation", "Remote Transcription") => {
+            Some(SettingsOperationalAction::ConfigureRemoteDictation)
+        }
+        ("terminal", "Reload Shell Environment") => {
+            Some(SettingsOperationalAction::ReloadShellEnvironment)
+        }
+        ("terminal", "Terminal Engine") => {
+            Some(SettingsOperationalAction::ConfigureNativeTerminalEngine)
+        }
         ("terminal", "Scrollback Lines") => {
             Some(SettingsOperationalAction::ConfigureNativeScrollback)
         }
@@ -1232,7 +1497,12 @@ mod tests {
         for section in SECTIONS {
             assert_eq!(
                 section.show_group_chips,
-                section.groups.iter().filter(|group| group.chip.is_some()).count() >= 3,
+                section
+                    .groups
+                    .iter()
+                    .filter(|group| group.chip.is_some())
+                    .count()
+                    >= 3,
                 "Classic renders chips only for three or more declared groups: {}",
                 section.id
             );
@@ -1396,7 +1666,8 @@ mod tests {
         let classic_editor_export =
             include_str!("../../lib/src/features/settings/domain/editor_syntax_theme_catalog.dart");
         assert!(
-            classic_editor_export.contains("export 'package:alera_editor_theme/alera_editor_theme.dart';"),
+            classic_editor_export
+                .contains("export 'package:alera_editor_theme/alera_editor_theme.dart';"),
             "Classic editor themes must still use the shared package"
         );
         let classic_editor_catalog =

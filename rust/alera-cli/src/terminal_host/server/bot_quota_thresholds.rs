@@ -412,7 +412,9 @@ impl ServerActor {
                             match self.prepare_lead_agent_changes(&bot.id, &target).await {
                                 Ok(prepared) => prepared,
                                 Err(error) => {
-                                    tracing::warn!("Agent changes were not added to the quota alert: {error}");
+                                    tracing::warn!(
+                                        "Agent changes were not added to the quota alert: {error}"
+                                    );
                                     None
                                 }
                             };

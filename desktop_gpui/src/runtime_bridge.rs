@@ -897,7 +897,9 @@ impl RuntimeCliBridge {
                 "Classic Runtime Host is not running",
             ));
         }
-        self.rpc_client.request(method, payload).map_err(|error| error.into_io())
+        self.rpc_client
+            .request(method, payload)
+            .map_err(|error| error.into_io())
     }
 
     pub fn local_mobile_gateway_set(&self, expected: &Value, enabled: bool) -> io::Result<Value> {

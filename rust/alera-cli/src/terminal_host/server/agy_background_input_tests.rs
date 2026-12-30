@@ -57,10 +57,7 @@ async fn background(screen: &[u8]) -> Fixture {
     fixture
         .actor
         .runtime_store
-        .set_metadata(
-            "settings.agents.agentStatusHooks",
-            r#"{"agy":true}"#,
-        )
+        .set_metadata("settings.agents.agentStatusHooks", r#"{"agy":true}"#)
         .await
         .unwrap();
     hook(&mut fixture, "agy", &native, "PreInvocation", "").await;
@@ -106,9 +103,13 @@ async fn an_empty_composer_takes_one_message_while_background_work_runs() {
     assert_eq!(enter, b"\r");
     assert!(typed().is_none());
 
-    let second = tool(&mut fixture, "alera.message_worker", instruct("second ping"))
-        .await
-        .unwrap();
+    let second = tool(
+        &mut fixture,
+        "alera.message_worker",
+        instruct("second ping"),
+    )
+    .await
+    .unwrap();
     assert_eq!(second["kind"], "messageQueued", "{second}");
     assert!(typed().is_none());
 
@@ -181,10 +182,7 @@ async fn ctrl_c_is_not_sent_at_an_empty_composer() {
             .actor
             .queue_verified_agent_interrupt(1, request, &payload)
             .unwrap_err();
-        assert!(
-            error.to_string().contains("Nothing was sent"),
-            "{error}"
-        );
+        assert!(error.to_string().contains("Nothing was sent"), "{error}");
     }
     assert!(typed().is_none());
 }
@@ -325,7 +323,10 @@ async fn a_cleared_exit_prompt_can_be_interrupted_and_then_accepts_a_message() {
         .actor
         .queue_verified_agent_interrupt(1, 1, &control())
         .unwrap_err();
-    assert!(refused.to_string().contains("Nothing was sent"), "{refused}");
+    assert!(
+        refused.to_string().contains("Nothing was sent"),
+        "{refused}"
+    );
     assert!(typed().is_none());
 
     // The exit line stays in the output history. The cells are a running turn.

@@ -3,8 +3,8 @@
 use super::{
     bounded,
     choices::{Choices, Model},
-    claude_tools as tools, initialized, parts, Outbox, Part, Translator, SIGNED_OUT,
-    TOOLS_FORMER, TOOLS_NEW,
+    claude_tools as tools, initialized, parts, Outbox, Part, Translator, SIGNED_OUT, TOOLS_FORMER,
+    TOOLS_NEW,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -37,10 +37,21 @@ enum Asked {
     Settings,
     Servers,
     /// Newer tools of Alera, and the earlier ones when those did not start.
-    NewTools { id: Value, servers: Value },
-    FormerTools { id: Value },
-    Model { id: Value, value: String },
-    Effort { id: Value, value: String },
+    NewTools {
+        id: Value,
+        servers: Value,
+    },
+    FormerTools {
+        id: Value,
+    },
+    Model {
+        id: Value,
+        value: String,
+    },
+    Effort {
+        id: Value,
+        value: String,
+    },
     Title,
     Nothing,
 }
@@ -150,9 +161,10 @@ impl Claude {
     /// A call to a server that is taken away would end without an answer.
     fn renew(&mut self, out: &mut Outbox) {
         // One of an earlier Host may still put its former server back.
-        let exchanging = self.asked.values().any(|asked| {
-            matches!(asked, Asked::NewTools { .. } | Asked::FormerTools { .. })
-        });
+        let exchanging = self
+            .asked
+            .values()
+            .any(|asked| matches!(asked, Asked::NewTools { .. } | Asked::FormerTools { .. }));
         if exchanging || self.turn.is_some() || self.on_its_own || self.opening.is_some() {
             return;
         }
@@ -293,7 +305,11 @@ impl Claude {
             }
             Asked::FormerTools { id } => {
                 let back = done && started(result);
-                let now = if back { json!(TOOLS_FORMER) } else { Value::Null };
+                let now = if back {
+                    json!(TOOLS_FORMER)
+                } else {
+                    Value::Null
+                };
                 out.reply(&id, json!({"tools":now}));
             }
             Asked::Settings => {

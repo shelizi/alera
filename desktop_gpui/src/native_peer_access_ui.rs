@@ -105,8 +105,10 @@ impl PeerAccessUi {
     pub(super) fn new(cx: &mut Context<Workbench>) -> Self {
         let max_concurrent_input = cx.new(|cx| QuickOpenInput::with_placeholder("1-8", cx));
         let daily_limit_input = cx.new(|cx| QuickOpenInput::with_placeholder("1-200", cx));
-        cx.observe(&max_concurrent_input, |_, _, cx| cx.notify()).detach();
-        cx.observe(&daily_limit_input, |_, _, cx| cx.notify()).detach();
+        cx.observe(&max_concurrent_input, |_, _, cx| cx.notify())
+            .detach();
+        cx.observe(&daily_limit_input, |_, _, cx| cx.notify())
+            .detach();
         Self {
             snapshot: None,
             baseline: None,
@@ -269,10 +271,7 @@ impl Workbench {
                 state.audit_loading = false;
                 match result {
                     Ok(value) => {
-                        state.audit_items = value["items"]
-                            .as_array()
-                            .cloned()
-                            .unwrap_or_default();
+                        state.audit_items = value["items"].as_array().cloned().unwrap_or_default();
                     }
                     Err(error) => {
                         state.audit_error = error.to_string();
@@ -286,17 +285,30 @@ impl Workbench {
 
     pub(super) fn sync_peer_limit_inputs(&mut self, cx: &mut Context<Self>) -> bool {
         let locale = self.settings_menu_locale;
-        let concurrent_raw = self.peer_access_ui.max_concurrent_input.read(cx).query().to_owned();
-        let daily_raw = self.peer_access_ui.daily_limit_input.read(cx).query().to_owned();
+        let concurrent_raw = self
+            .peer_access_ui
+            .max_concurrent_input
+            .read(cx)
+            .query()
+            .to_owned();
+        let daily_raw = self
+            .peer_access_ui
+            .daily_limit_input
+            .read(cx)
+            .query()
+            .to_owned();
         let Some(concurrent) =
             parse_bounded_limit(&concurrent_raw, MIN_PEER_CONCURRENT, MAX_PEER_CONCURRENT)
         else {
-            self.peer_access_ui.error_message =
-                tr(locale, "Maximum remote tasks running at the same time (1 to 8).");
+            self.peer_access_ui.error_message = tr(
+                locale,
+                "Maximum remote tasks running at the same time (1 to 8).",
+            );
             cx.notify();
             return false;
         };
-        let Some(daily) = parse_bounded_limit(&daily_raw, MIN_PEER_DAILY_LIMIT, MAX_PEER_DAILY_LIMIT)
+        let Some(daily) =
+            parse_bounded_limit(&daily_raw, MIN_PEER_DAILY_LIMIT, MAX_PEER_DAILY_LIMIT)
         else {
             self.peer_access_ui.error_message =
                 tr(locale, "Maximum remote tasks accepted per day (1 to 200).");

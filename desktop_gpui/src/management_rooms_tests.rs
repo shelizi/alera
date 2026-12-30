@@ -405,10 +405,7 @@ fn management_rooms_reads_host_model_detection_choices() {
     .unwrap();
     assert!(models.chooses_model);
     assert!(!models.complete);
-    assert_eq!(
-        models.efforts,
-        vec!["low".to_owned(), "high".to_owned()]
-    );
+    assert_eq!(models.efforts, vec!["low".to_owned(), "high".to_owned()]);
     assert_eq!(
         models.problem.as_deref(),
         Some("some models were unavailable")

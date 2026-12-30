@@ -91,9 +91,15 @@ fn dictation_engine_choices() -> Vec<(&'static str, &'static str)> {
 
 fn dictation_engine_description(engine: &str) -> &'static str {
     match engine {
-        "codexSubscription" => "Use the experimental Codex app-server realtime API with your Codex subscription.",
-        "openAiCompatible" => "Send recordings to an OpenAI-compatible audio transcription endpoint.",
-        "systemOnDevice" => "Use the platform recognizer only when it guarantees offline processing.",
+        "codexSubscription" => {
+            "Use the experimental Codex app-server realtime API with your Codex subscription."
+        }
+        "openAiCompatible" => {
+            "Send recordings to an OpenAI-compatible audio transcription endpoint."
+        }
+        "systemOnDevice" => {
+            "Use the platform recognizer only when it guarantees offline processing."
+        }
         "systemRecognition" => "Use the platform speech service, which may process audio online.",
         _ => "Record locally and transcribe with the selected Whisper model.",
     }
@@ -157,7 +163,10 @@ impl Workbench {
             ),
         )
         .when(!self.native_scrollback_status.is_empty(), |panel| {
-            panel.child(setting_note(tr_message(locale, &self.native_scrollback_status)))
+            panel.child(setting_note(tr_message(
+                locale,
+                &self.native_scrollback_status,
+            )))
         })
         .into_any_element()
     }
@@ -250,30 +259,39 @@ impl Workbench {
         // Removing a project or worktree here always shows its impact and
         // asks first, so neither switch can be turned off from this app.
         if section != "application"
-            || !matches!(row.title, "Confirm Project Removal" | "Confirm Workspace Removal")
+            || !matches!(
+                row.title,
+                "Confirm Project Removal" | "Confirm Workspace Removal"
+            )
         {
             return None;
         }
         let locale = self.settings_menu_locale;
         let project = row.title == "Confirm Project Removal";
-        let checked = !project || !self.shared_rows_loaded()
-            || self.native_settings.get("general.confirmProjectRemoval")
-                .and_then(|value| value.as_bool()).unwrap_or(true);
-        Some(setting_switch_row(
-            format!("setting-{}", row.title),
-            tr(locale, row.title),
-            tr(locale, row.detail),
-            checked,
-            false,
-            |_, _, _| {},
+        let checked = !project
+            || !self.shared_rows_loaded()
+            || self
+                .native_settings
+                .get("general.confirmProjectRemoval")
+                .and_then(|value| value.as_bool())
+                .unwrap_or(true);
+        Some(
+            setting_switch_row(
+                format!("setting-{}", row.title),
+                tr(locale, row.title),
+                tr(locale, row.detail),
+                checked,
+                false,
+                |_, _, _| {},
+            )
+            .when(project, |panel| {
+                panel.child(setting_note(tr(
+                    locale,
+                    "Alera Native always shows what will be removed and asks first.",
+                )))
+            })
+            .into_any_element(),
         )
-        .when(project, |panel| {
-            panel.child(setting_note(tr(
-                locale,
-                "Alera Native always shows what will be removed and asks first.",
-            )))
-        })
-        .into_any_element())
     }
 
     fn render_shared_switch_row(
@@ -316,7 +334,10 @@ impl Workbench {
                 format!("setting-{path}"),
                 selected,
                 choices.iter().map(|(value, label)| {
-                    ((*value).to_owned(), gpui::SharedString::from(tr(locale, label)))
+                    (
+                        (*value).to_owned(),
+                        gpui::SharedString::from(tr(locale, label)),
+                    )
                 }),
                 self.shared_rows_editable(),
                 cx.listener(move |view, value: &str, _, cx| {
@@ -366,7 +387,9 @@ impl Workbench {
                         tr(locale, "Search terminal themes")
                     },
                     selected,
-                    choices.iter().map(|choice| (choice.to_string(), gpui::SharedString::from(*choice))),
+                    choices
+                        .iter()
+                        .map(|choice| (choice.to_string(), gpui::SharedString::from(*choice))),
                     true,
                 ))
                 .children(terminal_palette.map(|palette| {
@@ -392,28 +415,36 @@ impl Workbench {
                                 .child(tr(locale, "✓ Alera")),
                         )
                         .child(
-                            div()
-                                .flex()
-                                .gap_1()
-                                .children(palette.ansi.iter().copied().enumerate().map(
-                                    |(index, color)| {
+                            div().flex().gap_1().children(
+                                palette
+                                    .ansi
+                                    .iter()
+                                    .copied()
+                                    .enumerate()
+                                    .map(|(index, color)| {
                                         div()
                                             .id(("native-terminal-theme-color", index))
                                             .flex_1()
                                             .h(px(11.0))
                                             .rounded_sm()
                                             .bg(rgb(color))
-                                    },
-                                )),
+                                    }),
+                            ),
                         )
                 }))
                 .children(editor_palette.map(|palette| {
-                    let keyword = palette.first_color(&["keyword"]).unwrap_or(palette.foreground);
+                    let keyword = palette
+                        .first_color(&["keyword"])
+                        .unwrap_or(palette.foreground);
                     let function = palette
                         .first_color(&["title.function_", "function", "title"])
                         .unwrap_or(palette.foreground);
-                    let string = palette.first_color(&["string"]).unwrap_or(palette.foreground);
-                    let comment = palette.first_color(&["comment"]).unwrap_or(palette.foreground);
+                    let string = palette
+                        .first_color(&["string"])
+                        .unwrap_or(palette.foreground);
+                    let comment = palette
+                        .first_color(&["comment"])
+                        .unwrap_or(palette.foreground);
                     div()
                         .rounded_md()
                         .border_1()
@@ -440,42 +471,52 @@ impl Workbench {
                                 .flex_col()
                                 .gap_1()
                                 .child(
-                                    gpui::StyledText::new("class ThemePreview {")
-                                        .with_highlights([
+                                    gpui::StyledText::new("class ThemePreview {").with_highlights(
+                                        [
                                             (0..5, editor_preview_highlight(palette, &["keyword"])),
-                                            (6..18, editor_preview_highlight(palette, &["title.class_", "class-title"])),
-                                        ]),
+                                            (
+                                                6..18,
+                                                editor_preview_highlight(
+                                                    palette,
+                                                    &["title.class_", "class-title"],
+                                                ),
+                                            ),
+                                        ],
+                                    ),
                                 )
                                 .child(
                                     gpui::StyledText::new("  final name = 'Alera';")
                                         .with_highlights([
                                             (2..7, editor_preview_highlight(palette, &["keyword"])),
-                                            (8..12, editor_preview_highlight(palette, &["variable"])),
-                                            (15..22, editor_preview_highlight(palette, &["string"])),
+                                            (
+                                                8..12,
+                                                editor_preview_highlight(palette, &["variable"]),
+                                            ),
+                                            (
+                                                15..22,
+                                                editor_preview_highlight(palette, &["string"]),
+                                            ),
                                         ]),
                                 )
-                                .child(
-                                    gpui::StyledText::new("  // Syntax colors")
-                                        .with_highlights([
-                                            (2..18, editor_preview_highlight(palette, &["comment"])),
-                                        ]),
-                                )
+                                .child(gpui::StyledText::new("  // Syntax colors").with_highlights(
+                                    [(2..18, editor_preview_highlight(palette, &["comment"]))],
+                                ))
                                 .child("}"),
                         )
                         .child(
-                            div()
-                                .flex()
-                                .gap_1()
-                                .children([keyword, function, string, comment].into_iter().enumerate().map(
-                                    |(index, color)| {
+                            div().flex().gap_1().children(
+                                [keyword, function, string, comment]
+                                    .into_iter()
+                                    .enumerate()
+                                    .map(|(index, color)| {
                                         div()
                                             .id(("native-editor-theme-color", index))
                                             .flex_1()
                                             .h(px(11.0))
                                             .rounded_sm()
                                             .bg(rgb(color))
-                                    },
-                                )),
+                                    }),
+                            ),
                         )
                 }))
                 .into_any_element();
@@ -483,35 +524,60 @@ impl Workbench {
 
         match path {
             "terminal.toolbarCorner" => {
-                return self.render_shared_dropdown_row(row, row.detail, path, selected, &[
-                    ("topLeft", "Top Left"),
-                    ("topRight", "Top Right"),
-                    ("bottomLeft", "Bottom Left"),
-                    ("bottomRight", "Bottom Right"),
-                ], cx);
+                return self.render_shared_dropdown_row(
+                    row,
+                    row.detail,
+                    path,
+                    selected,
+                    &[
+                        ("topLeft", "Top Left"),
+                        ("topRight", "Top Right"),
+                        ("bottomLeft", "Bottom Left"),
+                        ("bottomRight", "Bottom Right"),
+                    ],
+                    cx,
+                );
             }
             "editor.externalEditor" => {
-                return self.render_shared_dropdown_row(row, row.detail, path, selected, &[
-                    ("zed", "Zed"),
-                    ("vscode", "Visual Studio Code"),
-                ], cx);
+                return self.render_shared_dropdown_row(
+                    row,
+                    row.detail,
+                    path,
+                    selected,
+                    &[("zed", "Zed"), ("vscode", "Visual Studio Code")],
+                    cx,
+                );
             }
             "aiDictation.transcriptionEngine" => {
                 return self.render_shared_dropdown_row(
-                    row, dictation_engine_description(selected), path, selected,
-                    &dictation_engine_choices(), cx,
+                    row,
+                    dictation_engine_description(selected),
+                    path,
+                    selected,
+                    &dictation_engine_choices(),
+                    cx,
                 );
             }
             "aiDictation.rewriteMode" => {
-                return self.render_shared_dropdown_row(row, row.detail, path, selected, &[
-                    ("off", "Off"),
-                    ("cleanUp", "Clean Up"),
-                    ("summarize", "Summarize"),
-                ], cx);
+                return self.render_shared_dropdown_row(
+                    row,
+                    row.detail,
+                    path,
+                    selected,
+                    &[
+                        ("off", "Off"),
+                        ("cleanUp", "Clean Up"),
+                        ("summarize", "Summarize"),
+                    ],
+                    cx,
+                );
             }
             "terminal.cursorShape" => {
-                const SHAPES: [(&str, &str); 3] =
-                    [("block", "Block"), ("bar", "Bar"), ("underline", "Underline")];
+                const SHAPES: [(&str, &str); 3] = [
+                    ("block", "Block"),
+                    ("bar", "Bar"),
+                    ("underline", "Underline"),
+                ];
                 let enabled = self.shared_rows_editable();
                 return setting_row(
                     tr(locale, row.title),
@@ -526,12 +592,24 @@ impl Workbench {
                                 .disabled(!enabled)
                         }))
                         .on_click(cx.listener(move |view, selected: &Vec<usize>, _, cx| {
-                            let [index] = selected.as_slice() else { return; };
-                            let Some((value, _)) = SHAPES.get(*index) else { return; };
+                            let [index] = selected.as_slice() else {
+                                return;
+                            };
+                            let Some((value, _)) = SHAPES.get(*index) else {
+                                return;
+                            };
                             if view.shared_rows_editable()
-                                && view.settings_extra_values.get(path).and_then(serde_json::Value::as_str) != Some(*value)
+                                && view
+                                    .settings_extra_values
+                                    .get(path)
+                                    .and_then(serde_json::Value::as_str)
+                                    != Some(*value)
                             {
-                                view.change_shared_desktop_setting(path, serde_json::json!(value), cx);
+                                view.change_shared_desktop_setting(
+                                    path,
+                                    serde_json::json!(value),
+                                    cx,
+                                );
                             }
                         })),
                 )
@@ -744,10 +822,26 @@ impl Workbench {
         cx: &mut Context<Self>,
     ) -> gpui::AnyElement {
         const ROWS: [(&str, &str, &str); 4] = [
-            ("foreground", "Foreground Color", "Override the terminal text color."),
-            ("background", "Background Color", "Override the terminal background color."),
-            ("cursor", "Cursor Color", "Override the terminal cursor color."),
-            ("selection", "Selection Color", "Override the terminal selection color."),
+            (
+                "foreground",
+                "Foreground Color",
+                "Override the terminal text color.",
+            ),
+            (
+                "background",
+                "Background Color",
+                "Override the terminal background color.",
+            ),
+            (
+                "cursor",
+                "Cursor Color",
+                "Override the terminal cursor color.",
+            ),
+            (
+                "selection",
+                "Selection Color",
+                "Override the terminal selection color.",
+            ),
         ];
         let locale = self.settings_menu_locale;
         let enabled = self.shared_rows_editable();
@@ -755,28 +849,37 @@ impl Workbench {
         let mut base = self.settings_extra_values.clone();
         base.insert("terminal.colorOverrides".into(), serde_json::json!({}));
         let theme = alera_gpui_desktop::terminal::terminal_theme_from_shared(&base);
-        let fallback = [theme.foreground, theme.background, theme.cursor, theme.selection];
+        let fallback = [
+            theme.foreground,
+            theme.background,
+            theme.cursor,
+            theme.selection,
+        ];
         div()
             .flex()
             .flex_col()
-            .children(ROWS.into_iter().enumerate().map(|(index, (field, title, detail))| {
-                setting_row(
-                    tr(locale, title),
-                    tr(locale, detail),
-                    CONTROL_WIDTH,
-                    SettingColorField::new(
-                        field,
-                        tr(locale, title),
-                        confirmed[field].as_str().map(str::to_owned),
-                        fallback[index],
-                        enabled,
-                        owned_listener(cx, move |view, next: Option<String>, _, cx| {
-                            view.change_terminal_color(field, next, cx);
-                        }),
-                    ),
-                )
-                .when(index > 0, |row| row.border_t_1().border_color(rgb(BORDER)))
-            }))
+            .children(
+                ROWS.into_iter()
+                    .enumerate()
+                    .map(|(index, (field, title, detail))| {
+                        setting_row(
+                            tr(locale, title),
+                            tr(locale, detail),
+                            CONTROL_WIDTH,
+                            SettingColorField::new(
+                                field,
+                                tr(locale, title),
+                                confirmed[field].as_str().map(str::to_owned),
+                                fallback[index],
+                                enabled,
+                                owned_listener(cx, move |view, next: Option<String>, _, cx| {
+                                    view.change_terminal_color(field, next, cx);
+                                }),
+                            ),
+                        )
+                        .when(index > 0, |row| row.border_t_1().border_color(rgb(BORDER)))
+                    }),
+            )
             .into_any_element()
     }
 
@@ -791,7 +894,8 @@ impl Workbench {
             return;
         }
         let current = self.settings_extra_values.get(PATH).cloned();
-        let Some(mut colors) = current.as_ref()
+        let Some(mut colors) = current
+            .as_ref()
             .and_then(alera_core::desktop_settings_contract::normalize_terminal_color_overrides)
         else {
             return;
@@ -835,46 +939,133 @@ impl Workbench {
         .into_any_element()
     }
 
-    fn render_dictation_language_row(&self,row:&PreviewRow,confirmed:&serde_json::Value,cx:&mut Context<Self>)->gpui::AnyElement {
-        const PATH:&str="aiDictation.language";
-        let text=self.settings_dictation_language_input.read(cx).query().trim();
-        let candidate=if text.is_empty(){serde_json::Value::Null}else{serde_json::json!(text)};
-        let stale=self.settings_dictation_language_base.as_ref()!=Some(confirmed);
-        let valid=alera_core::desktop_settings_contract::valid_extended_portable(PATH,&candidate);
-        let ready=!stale && valid && &candidate!=confirmed && self.shared_catalog_state()==CatalogHostState::Ready;
-        let locale=self.settings_menu_locale;
-        setting_row(tr(locale,row.title),tr(locale,row.detail),CONTROL_WIDTH,
-            div().w_full().rounded_md().border_1().border_color(rgb(BORDER)).bg(rgb(TOOLBAR)).px_2()
-                .child(self.settings_dictation_language_input.clone()))
-            .when(stale||&candidate!=confirmed,|panel|panel.child(div().flex().items_center().justify_end().gap_2()
-                .child(native_components::graph_review_action("dictation-language-save",ready,
-                    native_components::compact_action("dictation-language-save",tr(locale,"Save"),ready)
-                    .on_click(cx.listener(|view,_,window,cx| {
-                        if view.settings_section.as_deref()!=Some("aiDictation") || view.shared_catalog_state()!=CatalogHostState::Ready
-                            || view.settings_dictation_language_base.as_ref()!=view.settings_extra_values.get(PATH) { return; }
-                        if !view.settings_dictation_language_input.update(cx,|input,cx|input.form_action_ready(window,cx)){return;}
-                        let draft=view.settings_dictation_language_input.read(cx).query().trim();
-                        let candidate=if draft.is_empty(){serde_json::Value::Null}else{serde_json::json!(draft)};
-                        if alera_core::desktop_settings_contract::valid_extended_portable(PATH,&candidate)
-                            && view.settings_extra_values.get(PATH)!=Some(&candidate) {
-                            view.change_shared_desktop_setting(PATH,candidate,cx);
-                        }
-                    }))))
-                .child(native_components::graph_review_action("dictation-language-reset",true,
-                    native_components::compact_action("dictation-language-reset",tr(locale,"Undo"),true)
-                        .on_click(cx.listener(|view,_,window,cx| {
-                            if !view.settings_dictation_language_input.update(cx,|input,cx|input.form_action_ready(window,cx)){return;}
-                            if let Some(current)=view.settings_extra_values.get(PATH).cloned() {
-                                let text=current.as_str().unwrap_or("");
-                                if view.settings_dictation_language_input.update(cx,|input,cx|input.set_query(text,cx)) {
-                                    view.settings_dictation_language_base=Some(current);
+    fn render_dictation_language_row(
+        &self,
+        row: &PreviewRow,
+        confirmed: &serde_json::Value,
+        cx: &mut Context<Self>,
+    ) -> gpui::AnyElement {
+        const PATH: &str = "aiDictation.language";
+        let text = self
+            .settings_dictation_language_input
+            .read(cx)
+            .query()
+            .trim();
+        let candidate = if text.is_empty() {
+            serde_json::Value::Null
+        } else {
+            serde_json::json!(text)
+        };
+        let stale = self.settings_dictation_language_base.as_ref() != Some(confirmed);
+        let valid =
+            alera_core::desktop_settings_contract::valid_extended_portable(PATH, &candidate);
+        let ready = !stale
+            && valid
+            && &candidate != confirmed
+            && self.shared_catalog_state() == CatalogHostState::Ready;
+        let locale = self.settings_menu_locale;
+        setting_row(
+            tr(locale, row.title),
+            tr(locale, row.detail),
+            CONTROL_WIDTH,
+            div()
+                .w_full()
+                .rounded_md()
+                .border_1()
+                .border_color(rgb(BORDER))
+                .bg(rgb(TOOLBAR))
+                .px_2()
+                .child(self.settings_dictation_language_input.clone()),
+        )
+        .when(stale || &candidate != confirmed, |panel| {
+            panel.child(
+                div()
+                    .flex()
+                    .items_center()
+                    .justify_end()
+                    .gap_2()
+                    .child(native_components::graph_review_action(
+                        "dictation-language-save",
+                        ready,
+                        native_components::compact_action(
+                            "dictation-language-save",
+                            tr(locale, "Save"),
+                            ready,
+                        )
+                        .on_click(cx.listener(|view, _, window, cx| {
+                            if view.settings_section.as_deref() != Some("aiDictation")
+                                || view.shared_catalog_state() != CatalogHostState::Ready
+                                || view.settings_dictation_language_base.as_ref()
+                                    != view.settings_extra_values.get(PATH)
+                            {
+                                return;
+                            }
+                            if !view
+                                .settings_dictation_language_input
+                                .update(cx, |input, cx| input.form_action_ready(window, cx))
+                            {
+                                return;
+                            }
+                            let draft = view
+                                .settings_dictation_language_input
+                                .read(cx)
+                                .query()
+                                .trim();
+                            let candidate = if draft.is_empty() {
+                                serde_json::Value::Null
+                            } else {
+                                serde_json::json!(draft)
+                            };
+                            if alera_core::desktop_settings_contract::valid_extended_portable(
+                                PATH, &candidate,
+                            ) && view.settings_extra_values.get(PATH) != Some(&candidate)
+                            {
+                                view.change_shared_desktop_setting(PATH, candidate, cx);
+                            }
+                        })),
+                    ))
+                    .child(native_components::graph_review_action(
+                        "dictation-language-reset",
+                        true,
+                        native_components::compact_action(
+                            "dictation-language-reset",
+                            tr(locale, "Undo"),
+                            true,
+                        )
+                        .on_click(cx.listener(|view, _, window, cx| {
+                            if !view
+                                .settings_dictation_language_input
+                                .update(cx, |input, cx| input.form_action_ready(window, cx))
+                            {
+                                return;
+                            }
+                            if let Some(current) = view.settings_extra_values.get(PATH).cloned() {
+                                let text = current.as_str().unwrap_or("");
+                                if view
+                                    .settings_dictation_language_input
+                                    .update(cx, |input, cx| input.set_query(text, cx))
+                                {
+                                    view.settings_dictation_language_base = Some(current);
                                 }
                             }
                             cx.notify();
-                        }))))))
-            .when(stale,|panel|panel.child(setting_note(tr(locale,"This setting changed elsewhere. Undo your edit before saving."))))
-            .when(!valid,|panel|panel.child(setting_note(tr(locale,"Use a language code or locale such as zh-TW, or leave blank."))))
-            .into_any_element()
+                        })),
+                    )),
+            )
+        })
+        .when(stale, |panel| {
+            panel.child(setting_note(tr(
+                locale,
+                "This setting changed elsewhere. Undo your edit before saving.",
+            )))
+        })
+        .when(!valid, |panel| {
+            panel.child(setting_note(tr(
+                locale,
+                "Use a language code or locale such as zh-TW, or leave blank.",
+            )))
+        })
+        .into_any_element()
     }
 
     fn render_connected_settings_row(
@@ -888,7 +1079,12 @@ impl Workbench {
             return Some(self.render_configuration_policy(row.title, cx));
         }
         if section == "quotas" && row.title == "History Sharing Mode" {
-            return Some(div().p_4().child(self.render_history_sync_settings(cx)).into_any_element());
+            return Some(
+                div()
+                    .p_4()
+                    .child(self.render_history_sync_settings(cx))
+                    .into_any_element(),
+            );
         }
         if section == "quotas" && row.title == "Codex Accounts" {
             return Some(self.render_codex_accounts(cx));
@@ -908,14 +1104,34 @@ impl Workbench {
         if section == "peerAccess" {
             return Some(self.render_peer_access_row(row.title, cx));
         }
-        if section == "aiAssist" && matches!(row.title, "Generation" | "Commit Messages" | "Merge Conflicts" | "Pull Request Details" | "Reading Diffs" | "Workspace Identity" | "Agent Titles" | "Agent Work Reports" | "Speech Messages") {
+        if section == "aiAssist"
+            && matches!(
+                row.title,
+                "Generation"
+                    | "Commit Messages"
+                    | "Merge Conflicts"
+                    | "Pull Request Details"
+                    | "Reading Diffs"
+                    | "Workspace Identity"
+                    | "Agent Titles"
+                    | "Agent Work Reports"
+                    | "Speech Messages"
+            )
+        {
             return Some(self.render_ai_assist_settings_row(row.title, cx));
         }
         if section == "application" && row.title == "App Language" {
             return Some(self.render_settings_language_row(row, cx));
         }
-        if section == "application" && matches!(row.title, "Show Pull Request Status" | "Notify When Checks Fail") {
-            return Some(self.render_pull_request_setting(row.title == "Notify When Checks Fail", cx));
+        if section == "application"
+            && matches!(
+                row.title,
+                "Show Pull Request Status" | "Notify When Checks Fail"
+            )
+        {
+            return Some(
+                self.render_pull_request_setting(row.title == "Notify When Checks Fail", cx),
+            );
         }
         if section == "application" && row.title == "Log Level" {
             return Some(self.render_diagnostics_log_level(cx));
@@ -929,55 +1145,82 @@ impl Workbench {
         if section == "application" && row.title == "Workspace Directory" {
             return Some(self.render_workspace_directory(cx));
         }
-        if section=="terminal"&&row.title=="Confirm Before Closing Busy Terminals"{
+        if section == "terminal" && row.title == "Confirm Before Closing Busy Terminals" {
             let locale = self.settings_menu_locale;
-            return Some(setting_switch_row(
-                "native-terminal-close-confirmation",
-                tr(locale, row.title),
-                tr(locale, row.detail),
-                self.native_settings.terminal_confirm_close_running_processes,
-                !self.native_close_confirmation_busy && self.native_settings_store.is_some(),
-                cx.listener(|view, checked: &bool, _, cx| view.change_native_terminal_close_confirmation(*checked, cx)),
-            )
-            .when(!self.native_close_confirmation_status.is_empty(), |panel| {
-                panel.child(setting_note(tr_message(locale, &self.native_close_confirmation_status)))
-            })
-            .into_any_element());
+            return Some(
+                setting_switch_row(
+                    "native-terminal-close-confirmation",
+                    tr(locale, row.title),
+                    tr(locale, row.detail),
+                    self.native_settings
+                        .terminal_confirm_close_running_processes,
+                    !self.native_close_confirmation_busy && self.native_settings_store.is_some(),
+                    cx.listener(|view, checked: &bool, _, cx| {
+                        view.change_native_terminal_close_confirmation(*checked, cx)
+                    }),
+                )
+                .when(!self.native_close_confirmation_status.is_empty(), |panel| {
+                    panel.child(setting_note(tr_message(
+                        locale,
+                        &self.native_close_confirmation_status,
+                    )))
+                })
+                .into_any_element(),
+            );
         }
         if section == "terminal" && row.title == "Allow OSC 52 Clipboard Writes" {
             let locale = self.settings_menu_locale;
-            return Some(setting_switch_row(
-                "native-terminal-osc52",
-                tr(locale, row.title),
-                tr(locale, row.detail),
-                self.native_settings.terminal_allow_osc52_clipboard,
-                !self.native_osc52_busy && self.native_settings_store.is_some(),
-                cx.listener(|view, checked: &bool, _, cx| view.change_native_osc52(*checked, cx)),
-            )
-            .when(!self.native_osc52_status.is_empty(), |panel| {
-                panel.child(setting_note(tr_message(locale, &self.native_osc52_status)))
-            })
-            .into_any_element());
+            return Some(
+                setting_switch_row(
+                    "native-terminal-osc52",
+                    tr(locale, row.title),
+                    tr(locale, row.detail),
+                    self.native_settings.terminal_allow_osc52_clipboard,
+                    !self.native_osc52_busy && self.native_settings_store.is_some(),
+                    cx.listener(|view, checked: &bool, _, cx| {
+                        view.change_native_osc52(*checked, cx)
+                    }),
+                )
+                .when(!self.native_osc52_status.is_empty(), |panel| {
+                    panel.child(setting_note(tr_message(locale, &self.native_osc52_status)))
+                })
+                .into_any_element(),
+            );
         }
         if section == "terminal" && row.title == "Show Code Block Copy Button" {
             let locale = self.settings_menu_locale;
-            return Some(setting_switch_row(
-                "native-terminal-code-copy",
-                tr(locale, row.title),
-                tr(locale, row.detail),
-                self.native_settings.terminal_show_code_block_copy_button,
-                !self.native_code_copy_busy && self.native_settings_store.is_some(),
-                cx.listener(|view, checked: &bool, _, cx| view.change_native_code_copy(*checked, cx)),
-            )
-            .when(!self.native_code_copy_status.is_empty(), |panel| {
-                panel.child(setting_note(tr_message(locale, &self.native_code_copy_status)))
-            })
-            .into_any_element());
+            return Some(
+                setting_switch_row(
+                    "native-terminal-code-copy",
+                    tr(locale, row.title),
+                    tr(locale, row.detail),
+                    self.native_settings.terminal_show_code_block_copy_button,
+                    !self.native_code_copy_busy && self.native_settings_store.is_some(),
+                    cx.listener(|view, checked: &bool, _, cx| {
+                        view.change_native_code_copy(*checked, cx)
+                    }),
+                )
+                .when(!self.native_code_copy_status.is_empty(), |panel| {
+                    panel.child(setting_note(tr_message(
+                        locale,
+                        &self.native_code_copy_status,
+                    )))
+                })
+                .into_any_element(),
+            );
         }
         if section == "terminal" && row.title == "PowerShell 7 Executable" {
             return Some(self.render_powershell_setting(cx));
         }
-        if section == "editor" && matches!(row.title, "Default Code Open Target" | "Custom Executable" | "Open Workspaces in New Window" | "Auto-open New Workspaces Externally") {
+        if section == "editor"
+            && matches!(
+                row.title,
+                "Default Code Open Target"
+                    | "Custom Executable"
+                    | "Open Workspaces in New Window"
+                    | "Auto-open New Workspaces Externally"
+            )
+        {
             return Some(self.render_external_editor_local_row(row.title, cx));
         }
         match settings_operational_action(section, row.title) {
@@ -988,7 +1231,7 @@ impl Workbench {
                 return Some(self.render_github_star(cx));
             }
             Some(SettingsOperationalAction::InstallAleraSkills) => {
-                return Some(self.render_native_skill_install(row.title,cx));
+                return Some(self.render_native_skill_install(row.title, cx));
             }
             Some(SettingsOperationalAction::ManageQuotaSettings) => {
                 return Some(if row.title == "Credential Environment" {
@@ -1000,7 +1243,10 @@ impl Workbench {
             Some(SettingsOperationalAction::ManageRemoteHosts) => {
                 return Some(self.render_remote_hosts(cx));
             }
-            Some(SettingsOperationalAction::ReadLocalAccount | SettingsOperationalAction::ManageLocalMobile) => {
+            Some(
+                SettingsOperationalAction::ReadLocalAccount
+                | SettingsOperationalAction::ManageLocalMobile,
+            ) => {
                 return Some(self.render_account_mobile_row(row.title, cx));
             }
             Some(SettingsOperationalAction::ManagePeerAccess) => {
@@ -1044,7 +1290,7 @@ impl Workbench {
                 return Some(self.render_agent_profiles_page(cx));
             }
             Some(SettingsOperationalAction::CheckExternalEditor) => {
-                return Some(self.render_external_editor_local_row(row.title,cx));
+                return Some(self.render_external_editor_local_row(row.title, cx));
             }
             Some(SettingsOperationalAction::ManageLanguageServers) => {
                 return Some(self.render_language_server_settings(cx));
@@ -1061,24 +1307,33 @@ impl Workbench {
             Some(SettingsOperationalAction::TestAiDictation) => {
                 return Some(self.render_dictation_test_settings(cx));
             }
-            Some(SettingsOperationalAction::ReloadShellEnvironment)=>{
+            Some(SettingsOperationalAction::ReloadShellEnvironment) => {
                 let locale = self.settings_menu_locale;
-                return Some(setting_button_row(
-                    "reload-shell-environment",
-                    tr(locale, row.title),
-                    tr(locale, row.detail),
-                    tr(locale, "Reload"),
-                    !cfg!(windows) && !self.shell_environment_reload_busy
-                        && self.runtime_bridge.is_some(),
-                    cx.listener(|view, _, _, cx| view.reload_host_shell_environment(cx)),
-                )
-                .when(cfg!(windows), |panel| panel.child(setting_note(tr(
-                    locale, "Windows terminals already receive the current environment.",
-                ))))
-                .when(!self.shell_environment_reload_status.is_empty(), |panel| {
-                    panel.child(setting_note(tr_message(locale, &self.shell_environment_reload_status)))
-                })
-                .into_any_element());
+                return Some(
+                    setting_button_row(
+                        "reload-shell-environment",
+                        tr(locale, row.title),
+                        tr(locale, row.detail),
+                        tr(locale, "Reload"),
+                        !cfg!(windows)
+                            && !self.shell_environment_reload_busy
+                            && self.runtime_bridge.is_some(),
+                        cx.listener(|view, _, _, cx| view.reload_host_shell_environment(cx)),
+                    )
+                    .when(cfg!(windows), |panel| {
+                        panel.child(setting_note(tr(
+                            locale,
+                            "Windows terminals already receive the current environment.",
+                        )))
+                    })
+                    .when(!self.shell_environment_reload_status.is_empty(), |panel| {
+                        panel.child(setting_note(tr_message(
+                            locale,
+                            &self.shell_environment_reload_status,
+                        )))
+                    })
+                    .into_any_element(),
+                );
             }
             Some(SettingsOperationalAction::ConfigureNativeScrollback) => {
                 return Some(self.render_native_scrollback_setting(row, cx));
@@ -1088,8 +1343,8 @@ impl Workbench {
             }
             None => {}
         }
-        if let Some(agent)=agent_hook_row_id(section,row.title){
-            return Some(self.render_agent_hook_toggle(row,agent,cx));
+        if let Some(agent) = agent_hook_row_id(section, row.title) {
+            return Some(self.render_agent_hook_toggle(row, agent, cx));
         }
         let path = shared_setting_row_path(section, row.title)?;
         if !self.shared_rows_loaded() {
@@ -1099,16 +1354,16 @@ impl Workbench {
             .native_settings
             .get(path)
             .or_else(|| self.settings_extra_values.get(path).cloned())?;
-        if path=="terminal.loginShell" {
+        if path == "terminal.loginShell" {
             // An unset preference follows the platform, as in Classic.
             let checked = value.as_bool().unwrap_or(cfg!(target_os = "macos"));
             return Some(self.render_shared_switch_row(row, path, checked, cx));
         }
-        if path=="terminal.colorOverrides" {
-            return Some(self.render_terminal_color_overrides(&value,cx));
+        if path == "terminal.colorOverrides" {
+            return Some(self.render_terminal_color_overrides(&value, cx));
         }
         if path == "terminal.wordSeparators" {
-            return Some(self.render_word_separators_row(row,&value,cx));
+            return Some(self.render_word_separators_row(row, &value, cx));
         }
         if path == "aiDictation.language" {
             return Some(self.render_dictation_language_row(row, &value, cx));
@@ -1124,11 +1379,11 @@ impl Workbench {
         let numeric = match path {
             "general.autoGitFetchIntervalMinutes" => Some((1.0, 1.0, 60.0)),
             "terminal.fontSize" => Some((1.0, 8.0, 32.0)),
-            "terminal.hostScrollbackBytes" => Some((1.0,1.0,256.0)),
-            "terminal.outputRefreshFps" => Some((5.0,5.0,120.0)),
-            "terminal.bufferBudgetMegabytes" => Some((64.0,0.0,4096.0)),
-            "terminal.hostEmptyShutdownDelaySeconds" => Some((5.0,5.0,3600.0)),
-            "terminal.hostDetachedSessionShutdownDelaySeconds" => Some((60.0,5.0,86400.0)),
+            "terminal.hostScrollbackBytes" => Some((1.0, 1.0, 256.0)),
+            "terminal.outputRefreshFps" => Some((5.0, 5.0, 120.0)),
+            "terminal.bufferBudgetMegabytes" => Some((64.0, 0.0, 4096.0)),
+            "terminal.hostEmptyShutdownDelaySeconds" => Some((5.0, 5.0, 3600.0)),
+            "terminal.hostDetachedSessionShutdownDelaySeconds" => Some((60.0, 5.0, 86400.0)),
             "terminal.fontWeight" => Some((100.0, 100.0, 900.0)),
             "terminal.cursorOpacity" => Some((0.05, 0.0, 1.0)),
             "terminal.paddingX" | "terminal.paddingY" => Some((1.0, 0.0, 64.0)),
@@ -1142,7 +1397,9 @@ impl Workbench {
         };
         if let Some((step, min, max)) = numeric {
             return value.as_f64().map(|number| {
-                self.native_settings_number_row(row.title, row.detail, path, number, step, min, max, cx)
+                self.native_settings_number_row(
+                    row.title, row.detail, path, number, step, min, max, cx,
+                )
             });
         }
         value
@@ -1233,7 +1490,12 @@ impl Workbench {
             tr(locale, "Agent sessions"),
         )));
         for session in diagnostics["sessions"].as_array().into_iter().flatten() {
-            let short: String = session["handle"].as_str().unwrap_or("").chars().take(12).collect();
+            let short: String = session["handle"]
+                .as_str()
+                .unwrap_or("")
+                .chars()
+                .take(12)
+                .collect();
             panel = panel.child(div().text_xs().child(format!(
                 "{} · {short} · {}",
                 session["provider"].as_str().unwrap_or(&tr(locale, "Agent")),
@@ -1242,14 +1504,23 @@ impl Workbench {
         }
         if let Some(tools) = diagnostics["tools"].as_array() {
             panel = panel
-                .child(setting_note(tr_message(locale, &format!(
-                    "alera-workbench · {} {}",
-                    tools.len(),
-                    tr(locale, "Available MCP tools"),
-                ))))
-                .child(div().text_xs().font_family("JetBrains Mono").child(
-                    tools.iter().filter_map(|tool| tool.as_str()).collect::<Vec<_>>().join(", "),
-                ));
+                .child(setting_note(tr_message(
+                    locale,
+                    &format!(
+                        "alera-workbench · {} {}",
+                        tools.len(),
+                        tr(locale, "Available MCP tools"),
+                    ),
+                )))
+                .child(
+                    div().text_xs().font_family("JetBrains Mono").child(
+                        tools
+                            .iter()
+                            .filter_map(|tool| tool.as_str())
+                            .collect::<Vec<_>>()
+                            .join(", "),
+                    ),
+                );
         }
         panel.into_any_element()
     }
@@ -1273,7 +1544,11 @@ impl Workbench {
                 "native-settings-locale-select",
                 self.settings_menu_language.as_str(),
                 APP_LANGUAGE_CHOICES.into_iter().map(|(preference, label)| {
-                    let label = if preference == "system" { tr(locale, label) } else { label.into() };
+                    let label = if preference == "system" {
+                        tr(locale, label)
+                    } else {
+                        label.into()
+                    };
                     (preference.to_owned(), gpui::SharedString::from(label))
                 }),
                 self.shared_rows_editable(),
@@ -1294,17 +1569,29 @@ impl Workbench {
 
 #[cfg(test)]
 mod tests {
-    use super::{catalog_host_state, dictation_engine_choices, dictation_engine_description, CatalogHostState};
+    use super::{
+        catalog_host_state, dictation_engine_choices, dictation_engine_description,
+        CatalogHostState,
+    };
 
     #[test]
     fn dictation_offers_only_engines_this_platform_supports() {
         let engines = dictation_engine_choices();
         assert_eq!(engines[0].0, "localWhisper");
-        assert_eq!(engines.iter().any(|(id, _)| *id == "systemOnDevice"), cfg!(target_os = "macos"));
-        assert_eq!(engines.iter().any(|(id, _)| *id == "systemRecognition"), cfg!(windows));
-        assert!(engines.iter().all(|(id, _)| alera_core::desktop_settings_contract::valid_extended_portable(
-            "aiDictation.transcriptionEngine", &serde_json::json!(id),
-        ) && !dictation_engine_description(id).is_empty()));
+        assert_eq!(
+            engines.iter().any(|(id, _)| *id == "systemOnDevice"),
+            cfg!(target_os = "macos")
+        );
+        assert_eq!(
+            engines.iter().any(|(id, _)| *id == "systemRecognition"),
+            cfg!(windows)
+        );
+        assert!(engines.iter().all(|(id, _)| {
+            alera_core::desktop_settings_contract::valid_extended_portable(
+                "aiDictation.transcriptionEngine",
+                &serde_json::json!(id),
+            ) && !dictation_engine_description(id).is_empty()
+        }));
     }
 
     #[test]

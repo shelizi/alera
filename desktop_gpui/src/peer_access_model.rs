@@ -127,17 +127,38 @@ mod tests {
         let empty = json!({"enabled": true, "projectIds": []});
         assert!(is_settings_closing(&open, &disabled));
         assert!(is_settings_closing(&open, &empty));
-        assert!(!is_settings_closing(&open, &json!({"enabled": true, "projectIds": ["p2"]})));
+        assert!(!is_settings_closing(
+            &open,
+            &json!({"enabled": true, "projectIds": ["p2"]})
+        ));
     }
 
     #[test]
     fn bounded_limit_validates_host_ranges() {
-        assert_eq!(parse_bounded_limit("1", MIN_PEER_CONCURRENT, MAX_PEER_CONCURRENT), Some(1));
-        assert_eq!(parse_bounded_limit("8", MIN_PEER_CONCURRENT, MAX_PEER_CONCURRENT), Some(8));
-        assert_eq!(parse_bounded_limit("9", MIN_PEER_CONCURRENT, MAX_PEER_CONCURRENT), None);
-        assert_eq!(parse_bounded_limit("0", MIN_PEER_DAILY_LIMIT, MAX_PEER_DAILY_LIMIT), None);
-        assert_eq!(parse_bounded_limit("200", MIN_PEER_DAILY_LIMIT, MAX_PEER_DAILY_LIMIT), Some(200));
-        assert_eq!(parse_bounded_limit("201", MIN_PEER_DAILY_LIMIT, MAX_PEER_DAILY_LIMIT), None);
+        assert_eq!(
+            parse_bounded_limit("1", MIN_PEER_CONCURRENT, MAX_PEER_CONCURRENT),
+            Some(1)
+        );
+        assert_eq!(
+            parse_bounded_limit("8", MIN_PEER_CONCURRENT, MAX_PEER_CONCURRENT),
+            Some(8)
+        );
+        assert_eq!(
+            parse_bounded_limit("9", MIN_PEER_CONCURRENT, MAX_PEER_CONCURRENT),
+            None
+        );
+        assert_eq!(
+            parse_bounded_limit("0", MIN_PEER_DAILY_LIMIT, MAX_PEER_DAILY_LIMIT),
+            None
+        );
+        assert_eq!(
+            parse_bounded_limit("200", MIN_PEER_DAILY_LIMIT, MAX_PEER_DAILY_LIMIT),
+            Some(200)
+        );
+        assert_eq!(
+            parse_bounded_limit("201", MIN_PEER_DAILY_LIMIT, MAX_PEER_DAILY_LIMIT),
+            None
+        );
         assert_eq!(parse_bounded_limit("abc", 1, 8), None);
     }
 

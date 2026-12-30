@@ -25,7 +25,6 @@ pub mod detached_host_tab;
 pub mod detached_viewport;
 pub mod dropped_files;
 pub mod edition;
-pub mod peer_access_model;
 pub mod editor;
 pub mod editor_occurrences;
 pub mod editor_search;
@@ -132,6 +131,7 @@ pub mod native_shortcut_catalog;
 #[cfg(windows)]
 pub mod native_toast_activation;
 pub mod native_updates;
+pub mod peer_access_model;
 pub mod project_search;
 pub mod project_settings_preview;
 pub mod project_tree;
