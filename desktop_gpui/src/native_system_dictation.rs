@@ -32,8 +32,7 @@ fn run(_: Option<&str>, mut bytes: Option<Vec<u8>>, _: u64, _: &AtomicBool) -> i
 fn run(locale: Option<&str>, mut bytes: Option<Vec<u8>>, timeout: u64, cancelled: &AtomicBool) -> io::Result<String> {
     use std::{
         io::{Read, Write},
-        os::windows::process::CommandExt,
-        process::{Command, Stdio},
+        process::Stdio,
         sync::atomic::Ordering,
         thread,
         time::{Duration, Instant},
@@ -50,8 +49,7 @@ fn run(locale: Option<&str>, mut bytes: Option<Vec<u8>>, timeout: u64, cancelled
         return Err(io::Error::other("Windows system speech service unavailable"));
     };
     let exe = std::path::PathBuf::from(root).join("System32/WindowsPowerShell/v1.0/powershell.exe");
-    let mut child = match Command::new(exe)
-        .creation_flags(0x08000000)
+    let mut child = match alera_core::child_process::windowless_command(exe)
         .args(["-NoLogo", "-NoProfile", "-NonInteractive", "-Command", SCRIPT])
         .env("ALERA_SYSTEM_SPEECH_LOCALE", locale.unwrap_or(""))
         .env("ALERA_SYSTEM_SPEECH_MODE", if bytes.is_some() { "transcribe" } else { "probe" })
