@@ -23,6 +23,8 @@ pub(super) struct Pending {
     message: String,
     tab: String,
     deadline: Instant,
+    /// The user ended the access and let this work go on.
+    kept: bool,
     stage: Stage,
 }
 enum Stage {
@@ -46,6 +48,7 @@ impl ServerActor {
             message: message.into(),
             tab: session.map_or_else(String::new, |s| s.tab_id.clone()),
             deadline: Instant::now() + LIMIT,
+            kept: false,
             stage: Stage::Launch,
         };
         if session.is_none() || self.agent_identity_probe.peer_starts.contains_key(&key) {
@@ -158,6 +161,9 @@ impl ServerActor {
             return;
         };
         let bytes = build_agent_prompt_paste_bytes(prompt);
+        if !self.may_give_peer_task(&key).await {
+            return;
+        }
         let live = self.sessions.get_mut(&key.0).unwrap();
         live.agent_identity.first_message_sent = true;
         live.agent_identity.first_message_start = Some(live.output_stream_range().1);
@@ -188,7 +194,43 @@ impl ServerActor {
         }
     }
 
-    pub(super) fn peer_submit_ready(&self, id: String, instance: u64, agent: &str) -> bool {
+    /// The last look before Enter, after which the Agent has the task.
+    pub(super) async fn peer_submit_allowed(
+        &mut self,
+        id: String,
+        instance: u64,
+        agent: &str,
+    ) -> bool {
+        self.peer_submit_ready(id.clone(), instance, agent)
+            && self.may_give_peer_task(&(id, instance)).await
+    }
+
+    /// Stops the work when its source may not start it any more.
+    pub(super) async fn may_give_peer_task(&mut self, key: &Key) -> bool {
+        let Some(start) = self.agent_identity_probe.peer_starts.get(key) else {
+            return false;
+        };
+        if start.kept {
+            return true;
+        }
+        let assignment = start.assignment.clone();
+        let Err(source) = self.check_peer_task(&assignment).await else {
+            return true;
+        };
+        let stop = self.stop_peer_work_ids(&[assignment], &source.runtime_id, &source.name);
+        Box::pin(stop).await;
+        self.notice_room(None);
+        false
+    }
+
+    pub(super) fn keep_peer_start(&mut self, assignment: &str) {
+        let starts = self.agent_identity_probe.peer_starts.values_mut();
+        for start in starts.filter(|start| start.assignment == assignment) {
+            start.kept = true;
+        }
+    }
+
+    fn peer_submit_ready(&self, id: String, instance: u64, agent: &str) -> bool {
         let key = (id, instance);
         let Some(start) = self.agent_identity_probe.peer_starts.get(&key) else {
             return false;
@@ -219,6 +261,12 @@ impl ServerActor {
                 .agent_presence
                 .get(&key.0)
                 .is_none_or(|p| p.agent_type == agent && p.state.accepts_injection())
+    }
+
+    /// The Agent of this work was not given its task yet.
+    pub(super) fn waits_for_peer_task(&self, assignment: &str) -> bool {
+        let starts = &self.agent_identity_probe.peer_starts;
+        starts.values().any(|start| start.assignment == assignment)
     }
 
     pub(super) async fn cancel_peer_start(&mut self, assignment: &str) {

@@ -1,7 +1,7 @@
 //! The side that asks: a short encrypted connection to another computer of
 //! the account. It opens for one purpose and closes after it, so no grant has
 //! to be renewed.
-use super::{scope::Catalog, PEER_PROTOCOL_VERSION};
+use super::{scope::Catalog, PEER_FILES_FEATURE, PEER_PROTOCOL_VERSION};
 use crate::terminal_host::{
     alera_account::{AleraAccountService, CloudRequestError, RelayGrant},
     relay_connection::relay_request,
@@ -21,6 +21,7 @@ use tokio_tungstenite::{
 
 const OPEN_WITHIN: Duration = Duration::from_secs(20);
 const ANSWER_WITHIN: Duration = Duration::from_secs(15);
+const FILE_ANSWER_WITHIN: Duration = Duration::from_secs(30);
 const MAX_FRAME: usize = 1024 * 1024 + 130;
 
 /// Every reason has a text of its own in the apps.
@@ -70,6 +71,8 @@ pub(crate) struct PeerConnection {
     pub account_id: String,
     /// The key the other side proved to have.
     pub public_key: String,
+    /// Optional capabilities reported by `peer.hello`.
+    pub features: Vec<String>,
 }
 
 fn check(grant: &RelayGrant, own_id: &str, own_key: &str, target: &str) -> Option<String> {
@@ -197,11 +200,17 @@ impl PeerConnection {
             next: 1,
             account_id: grant.account_id.clone(),
             public_key: key,
+            features: Vec::new(),
         })
     }
 
     pub(crate) async fn request(&mut self, kind: &str, payload: Value) -> Result<Value, PeerError> {
-        tokio::time::timeout(ANSWER_WITHIN, self.exchange(kind, payload))
+        let wait = if kind == "peer.file" {
+            FILE_ANSWER_WITHIN
+        } else {
+            ANSWER_WITHIN
+        };
+        tokio::time::timeout(wait, self.exchange(kind, payload))
             .await
             .map_err(|_| PeerError::Offline)?
     }
@@ -214,7 +223,10 @@ impl PeerConnection {
             .send
             .seal(text.as_bytes())
             .map_err(|_| PeerError::InvalidAnswer)?;
-        send(&mut self.socket, &self.route, &sealed).await?;
+        let frames = relay_wire::fragment(&sealed).map_err(|_| PeerError::InvalidAnswer)?;
+        for frame in frames {
+            send(&mut self.socket, &self.route, &frame).await?;
+        }
         let sealed = loop {
             let frame = receive(&mut self.socket, &self.route).await?;
             let whole = self.fragments.accept(&frame);
@@ -253,17 +265,34 @@ impl PeerConnection {
     pub(crate) async fn hello(&mut self, name: &str) -> Result<String, PeerError> {
         let body = json!({"version":PEER_PROTOCOL_VERSION,"name":name});
         let answer = self.request("peer.hello", body).await?;
+        self.features = answer["features"]
+            .as_array()
+            .map(|items| {
+                items
+                    .iter()
+                    .filter_map(Value::as_str)
+                    .take(32)
+                    .map(str::to_owned)
+                    .collect()
+            })
+            .unwrap_or_default();
         match answer["state"].as_str() {
             Some(state @ ("allowed" | "new" | "keyChanged")) => Ok(state.into()),
             _ => Err(PeerError::InvalidAnswer),
         }
     }
 
+    pub(crate) fn supports_files(&self) -> bool {
+        self.features
+            .iter()
+            .any(|feature| feature == PEER_FILES_FEATURE)
+    }
+
     pub(crate) async fn catalog(&mut self) -> Result<Catalog, PeerError> {
         let answer = self.request("peer.catalog", json!({})).await?;
         serde_json::from_value(answer)
             .ok()
-            .filter(Catalog::is_reasonable)
+            .and_then(Catalog::from_other)
             .ok_or(PeerError::InvalidAnswer)
     }
 

@@ -41,6 +41,16 @@ pub enum ServerCommand {
         payload: Value,
         reply: tokio::sync::oneshot::Sender<Result<Value, &'static str>>,
     },
+    PeerFileWritten {
+        written: Box<super::peer_file_writing::PeerFileWritten>,
+        reply: super::peer_file_writing::PeerReply,
+    },
+    RemoteFilesPrepared {
+        client_id: u64,
+        request_id: i64,
+        request: Box<super::remote_room_work::StartRemote>,
+        prepared: HostResult<super::remote_files::PreparedFiles>,
+    },
     PeerHostAsked {
         client_id: u64,
         request_id: i64,

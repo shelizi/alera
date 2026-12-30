@@ -134,6 +134,7 @@ fn attachment(path: &Path) -> Option<RoomAttachment> {
         name: path.file_name()?.to_str()?.to_owned(),
         image: is_picture(path),
         path: path.to_string_lossy().into_owned(),
+        deleted: false,
     })
 }
 

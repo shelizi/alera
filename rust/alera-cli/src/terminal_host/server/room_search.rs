@@ -1,6 +1,7 @@
 //! Earlier messages of the group chat: finding them, for the user and for a
 //! Bot, and keeping some of them at the top. Only the user pins, so no tool of
 //! a Bot reaches that.
+use super::room_outline::name_other_computers;
 use super::room_page::{start_of, MAX_START};
 use super::room_requests::{named, parse, stored, MAX_PAGE};
 use super::ServerActor;
@@ -226,6 +227,9 @@ impl ServerActor {
             found.remove(0);
         }
         let next = more.then(|| found.first().map(|message| message.sequence));
+        name_other_computers(store, &mut found)
+            .await
+            .map_err(stored)?;
         // The user can still undo these, or has.
         let held = store.room_holds(Utc::now()).await.map_err(stored)?;
         let ids: Vec<&str> = found.iter().map(|message| message.id.as_str()).collect();

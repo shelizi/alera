@@ -265,6 +265,11 @@ _version: 2
   zh-TW: "已保留 {count} 個進行中的工作繼續執行。"
   zh-CN: "已保留 {count} 个进行中的工作继续运行。"
   ja: "実行中の作業を {count} 件継続しました。"
+"Cancelled {count} task(s) that waited for files.":
+  en: "Cancelled {count} task(s) that waited for files."
+  zh-TW: "已取消 {count} 個還在等待檔案的工作。"
+  zh-CN: "已取消 {count} 个还在等待文件的工作。"
+  ja: "ファイル待ちの作業を {count} 件取り消しました。"
 "Asked in the group chat whether to stop or keep active work.":
   en: "Asked in the group chat whether to stop or keep active work."
   zh-TW: "已在群組聊天室詢問要停止或保留進行中的工作。"

@@ -201,6 +201,12 @@ impl PeerAccessUi {
                 self.notice_warning = false;
             }
         }
+        let waiting = result["cancelledWaiting"].as_array().map_or(0, Vec::len);
+        if waiting > 0 {
+            let cancelled = tr(locale, "Cancelled {count} task(s) that waited for files.")
+                .replace("{count}", &waiting.to_string());
+            self.notice_message = format!("{} {cancelled}", self.notice_message);
+        }
     }
 }
 

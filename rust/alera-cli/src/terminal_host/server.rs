@@ -321,6 +321,8 @@ mod output_resume_tests;
 mod peer_access_interop_tests;
 mod peer_access_requests;
 mod peer_dispatch_shell;
+mod peer_file_writing;
+mod peer_files;
 mod peer_startup;
 mod peer_work;
 mod pi_resume_checkpoint;
@@ -346,6 +348,7 @@ mod quota_screen;
 mod reconnected_agents;
 #[cfg(test)]
 mod relay_catch_up_tests;
+mod remote_files;
 mod remote_relay;
 mod remote_room_work;
 #[cfg(test)]
@@ -660,10 +663,26 @@ impl ServerActor {
                 reply,
             } => {
                 if !reply.is_closed() {
-                    let _ = reply.send(self.peer_work(peer, &kind, payload).await);
+                    Box::pin(self.take_peer_request(peer, &kind, payload, reply)).await;
                 }
             }
-            ServerCommand::PeerPoll => self.poll_peer_work(),
+            ServerCommand::PeerFileWritten { written, reply } => {
+                // Also stored when the other computer left in the meantime.
+                let _ = reply.send(Box::pin(self.end_peer_file(*written)).await);
+            }
+            ServerCommand::RemoteFilesPrepared {
+                client_id,
+                request_id,
+                request,
+                prepared,
+            } => {
+                let result = Box::pin(self.finish_remote_files(*request, prepared)).await;
+                self.finish_deferred_request(client_id, request_id, result);
+            }
+            ServerCommand::PeerPoll => {
+                self.cleanup_peer_files_if_due().await;
+                self.poll_peer_work();
+            }
             ServerCommand::RemoteWorkChanged => self.notice_room(None),
             ServerCommand::RemoteHostSeen {
                 account,
@@ -1107,7 +1126,9 @@ impl ServerActor {
                 agent,
                 reply,
             } => {
-                let _ = reply.send(self.peer_submit_ready(session_id, instance, agent));
+                let allowed = self.peer_submit_allowed(session_id, instance, agent);
+                let allowed = Box::pin(allowed).await;
+                let _ = reply.send(allowed);
             }
             ServerCommand::PeerStartupCheck {
                 session_id,

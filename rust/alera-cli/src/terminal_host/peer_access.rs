@@ -17,6 +17,7 @@ pub(crate) mod scope;
 mod tests;
 
 pub(crate) const PEER_PROTOCOL_VERSION: u32 = 1;
+pub(crate) const PEER_FILES_FEATURE: &str = "peerFilesV1";
 const MAX_NAME: usize = 64;
 
 /// Who is at the other end. The encrypted connection proved it.
@@ -47,12 +48,16 @@ pub(crate) struct PeerAccess {
 /// Names of another computer are shown to the user, so nothing in them may
 /// hide or reorder text.
 pub(crate) fn shown_name(name: &str) -> String {
+    visible(name).chars().take(MAX_NAME).collect()
+}
+
+fn visible(text: &str) -> String {
     let hidden = |c: &char| {
         c.is_control()
             || matches!(c, '\u{200b}'..='\u{200f}' | '\u{2028}'..='\u{202e}' | '\u{2060}'..='\u{2069}' | '\u{feff}')
     };
-    let name: String = name.chars().filter(|c| !hidden(c)).collect();
-    name.trim().chars().take(MAX_NAME).collect()
+    let text: String = text.chars().filter(|c| !hidden(c)).collect();
+    text.trim().to_owned()
 }
 
 impl PeerAccess {

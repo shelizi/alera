@@ -265,7 +265,10 @@ pub(super) async fn refuse_dispatch(
 }
 
 /// Another worker would edit the same files just as well, whoever started it.
-async fn refuse_busy_worktree(connection: &mut SqliteConnection, workspace: &str) -> Result<()> {
+pub(super) async fn refuse_busy_worktree(
+    connection: &mut SqliteConnection,
+    workspace: &str,
+) -> Result<()> {
     // Work of a Bot may be about no worktree at all.
     if workspace.is_empty() {
         return Ok(());

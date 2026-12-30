@@ -82,12 +82,16 @@ void main() {
       ],
       'activeWorkAction': 'stop',
       'stoppedAssignmentIds': <String>['a-1'],
+      'cancelledWaiting': <Object?>[
+        <String, Object?>{'assignmentId': 'a-2'},
+      ],
     });
     expect(result.status.relayState, 'connected');
     expect(result.status.sources.single.state, PeerSourceState.keyChanged);
     expect(result.status.question?.code, '123456');
     expect(result.activeWorkAction, 'stop');
     expect(result.stoppedAssignmentIds, <String>['a-1']);
+    expect(result.cancelledWaiting, 1);
   });
 
   test('detects incomplete profile consent and closing transitions', () {
@@ -145,6 +149,7 @@ void main() {
       'dangerous',
       'smart',
       'smartApprove',
+      'acceptEdits',
     ];
     const errorCodes = <String>[
       'peer_settings_changed',

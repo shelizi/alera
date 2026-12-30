@@ -1,5 +1,6 @@
 use super::{
     peer_access_requests::{peer_failure, stored},
+    remote_files::ask_turn,
     remote_room_work::remote_work_followed,
     ServerActor, ServerCommand,
 };
@@ -11,6 +12,34 @@ use crate::terminal_host::{
 use alera_core::runtime::{PeerAuditEntry, PeerTarget, RuntimeStore};
 use chrono::Utc;
 use serde_json::{json, Value};
+
+/// A report has at most 4 KiB, which JSON may escape to six times as much.
+const MAX_EVENT_BYTES: usize = 32 * 1024;
+const MAX_STATE_BYTES: usize = 40;
+/// Everything here is stored, so one piece of work has an end.
+const MAX_EVENTS: i64 = 10_000;
+/// The rest waits for the next look, or one computer holds up all others.
+const MAX_PAGES: usize = 64;
+
+/// The events after `after` and the last one the other computer has. Nothing
+/// it sends is stored before this check.
+pub(super) fn checked_page(page: &Value, after: i64) -> Option<(&Vec<Value>, i64)> {
+    let events = page["events"].as_array()?;
+    let version = page["version"].as_i64()?;
+    let end = after.checked_add(events.len() as i64)?;
+    let fits = |event: &Value| {
+        event["state"]
+            .as_str()
+            .is_some_and(|state| state.len() <= MAX_STATE_BYTES)
+            && event.to_string().len() <= MAX_EVENT_BYTES
+    };
+    (events.len() <= 8
+        && version <= MAX_EVENTS
+        && end <= version
+        && (version == after || !events.is_empty())
+        && events.iter().all(fits))
+    .then_some((events, version))
+}
 
 fn audit_work_id(id: &str) -> Option<String> {
     uuid::Uuid::parse_str(id).ok().map(|id| id.to_string())
@@ -50,6 +79,17 @@ pub(super) fn key(account: &str, t: &PeerTarget) -> String {
     json!([account, t.runtime_id, t.public_key]).to_string()
 }
 
+/// Whether this refusal proves that the other computer has no such work.
+pub(super) fn never_came(kind: &str, code: &str) -> bool {
+    match code {
+        "not_found" => true,
+        // After a conflict the work exists there, so it did arrive.
+        "unavailable" | "start_refused" | "command_conflict" | "source_changed" => false,
+        _ => kind == "peer.dispatch",
+    }
+}
+
+/// `attempt` is the one a question is about. Sending counts a new one.
 async fn exchange(
     service: &AleraAccountService,
     store: &RuntimeStore,
@@ -57,6 +97,7 @@ async fn exchange(
     t: &PeerTarget,
     kind: &str,
     body: Value,
+    mut attempt: Option<i64>,
 ) -> HostResult<Value> {
     let target = key(account, t);
     let id = body["commandId"]
@@ -80,10 +121,8 @@ async fn exchange(
         return Err(HostError::unauthorized("Computer not approved."));
     }
     if kind == "peer.dispatch" {
-        store
-            .remote_pending_state(&target, &id, true)
-            .await
-            .map_err(stored)?;
+        let begun = store.begin_remote_send(&target, &id).await;
+        attempt = Some(begun.map_err(stored)?);
     }
     // A target may have been forgotten while the handshake was in flight.
     if !store
@@ -96,51 +135,65 @@ async fn exchange(
         return Err(HostError::unauthorized("Computer no longer paired."));
     }
     let mut response = peer.request(kind, body).await;
+    let mut pages = 0;
     loop {
-        if matches!(&response,Err(PeerError::Told(code)) if code=="not_found") {
-            store
-                .remote_pending_state(&target, &id, false)
-                .await
-                .map_err(stored)?;
-        }
-        if kind == "peer.dispatch"
-            && matches!(&response,Err(PeerError::Told(code)) if code!="unavailable" && code!="start_refused")
-        {
-            store
-                .remote_pending_state(&target, &id, false)
-                .await
-                .map_err(stored)?;
+        if let Err(PeerError::Told(code)) = &response {
+            if let Some(attempt) = attempt.filter(|_| never_came(kind, code)) {
+                let gone = store.remote_never_arrived(&target, &id, attempt).await;
+                gone.map_err(stored)?;
+            }
+            if code == "source_changed" {
+                let lost = store.remote_out_of_reach(&target, &id).await;
+                lost.map_err(stored)?;
+            }
         }
         let page = response.map_err(|e| peer_failure(&e))?;
-        let events = page["events"]
-            .as_array()
-            .ok_or_else(|| peer_failure(&PeerError::InvalidAnswer))?;
-        let version = page["version"]
-            .as_i64()
-            .ok_or_else(|| peer_failure(&PeerError::InvalidAnswer))?;
-        if events.len() > 8
-            || version < after
-            || (version > after && events.is_empty())
-            || events.iter().any(|e| e["state"].as_str().is_none())
-            || after
-                .checked_add(events.len() as i64)
-                .is_none_or(|n| n > version)
-        {
-            return Err(peer_failure(&PeerError::InvalidAnswer));
+        // It waits for files and has nothing to report yet.
+        if page["awaitingFiles"] == true {
+            peer.close().await;
+            return Ok(page);
         }
+        let (events, version) =
+            checked_page(&page, after).ok_or_else(|| peer_failure(&PeerError::InvalidAnswer))?;
         store
             .save_remote_events(&target, &id, after, events)
             .await
             .map_err(stored)?;
         after += events.len() as i64;
-        if after == version {
+        pages += 1;
+        if after == version || pages == MAX_PAGES {
             peer.close().await;
-            return Ok(json!({"version":version}));
+            return Ok(json!({"version":after}));
         }
         response = peer
             .request("peer.events", json!({"commandId":id,"after":after}))
             .await;
     }
+}
+
+/// Asks for what is new of work that was sent before. It starts nothing, and
+/// "not_found" says that this attempt never arrived.
+pub(super) async fn follow(
+    service: &AleraAccountService,
+    store: &RuntimeStore,
+    account: &str,
+    target: &PeerTarget,
+    id: &str,
+    after: i64,
+    attempt: i64,
+) -> HostResult<Value> {
+    let body = json!({"commandId":id,"after":after});
+    let attempt = Some(attempt);
+    exchange(
+        service,
+        store,
+        account,
+        target,
+        "peer.events",
+        body,
+        attempt,
+    )
+    .await
 }
 
 pub(super) async fn local(
@@ -161,8 +214,20 @@ pub(super) async fn local(
         .into_iter()
         .find(|t| runtime == t.runtime_id)
         .ok_or_else(|| HostError::state("Computer not paired."))?;
+    to_target(service, store, account, &t, kind, body).await
+}
 
-    let target = key(account, &t);
+/// For a computer whose key the caller already compared. It is not looked up
+/// again, because its ID may have another key by now.
+pub(super) async fn to_target(
+    service: &AleraAccountService,
+    store: &RuntimeStore,
+    account: &str,
+    t: &PeerTarget,
+    kind: &str,
+    body: Value,
+) -> HostResult<Value> {
+    let target = key(account, t);
     let invalid = || HostError::format("Invalid remote work request.");
     if kind == "peerHosts.work" {
         let work = store.remote_work(&target).await.map_err(stored)?;
@@ -178,15 +243,20 @@ pub(super) async fn local(
         );
     }
     let wire = if kind == "peerHosts.dispatch" {
-        if body.get("attachments").is_some() {
+        let has_attachments = body
+            .get("attachments")
+            .is_some_and(|items| items.as_array().is_some_and(|list| !list.is_empty()));
+        // A list alone has nothing behind it, and the other computer would wait
+        // a day for files that never come.
+        if has_attachments {
             let error = HostError::conflict(
                 "attachments_not_supported",
-                "Attachments cannot be sent to another computer yet.",
+                "Files can only be sent with a message in the group chat.",
                 Value::Null,
             );
             audit_originating(
                 store,
-                &t,
+                t,
                 kind,
                 &id,
                 "refused",
@@ -196,14 +266,14 @@ pub(super) async fn local(
             return Err(error);
         }
         if let Err(code) = super::peer_work::task(body.clone()) {
-            audit_originating(store, &t, kind, &id, "refused", Some(code.into())).await;
+            audit_originating(store, t, kind, &id, "refused", Some(code.into())).await;
             return Err(HostError::format(code));
         }
         if let Err(error) = store.remember_remote(&target, &id, &body.to_string()).await {
             let error = stored(error);
             audit_originating(
                 store,
-                &t,
+                t,
                 kind,
                 &id,
                 "refused",
@@ -219,7 +289,7 @@ pub(super) async fn local(
             None => {
                 audit_originating(
                     store,
-                    &t,
+                    t,
                     kind,
                     &id,
                     "refused",
@@ -229,16 +299,24 @@ pub(super) async fn local(
                 return Err(invalid());
             }
         };
+        let has_outgoing_files = version == 0
+            && !store
+                .remote_outgoing_files(&id)
+                .await
+                .map_err(stored)?
+                .is_empty();
         if !store
             .remote_work(&target)
             .await
             .map_err(stored)?
             .iter()
-            .any(|(known, _, v, _)| known == &id && *v == version && version > 0)
+            .any(|(known, _, v, _)| {
+                known == &id && (*v == version && version > 0 || has_outgoing_files && *v == 0)
+            })
         {
             audit_originating(
                 store,
-                &t,
+                t,
                 kind,
                 &id,
                 "refused",
@@ -249,12 +327,12 @@ pub(super) async fn local(
         }
         "peer.stop"
     };
-    let result = exchange(service, store, account, &t, wire, body).await;
+    let result = exchange(service, store, account, t, wire, body, None).await;
     match &result {
-        Ok(_) => audit_originating(store, &t, kind, &id, "ok", None).await,
+        Ok(_) => audit_originating(store, t, kind, &id, "ok", None).await,
         Err(error) => {
             let (outcome, reason) = outcome_of(error);
-            audit_originating(store, &t, kind, &id, outcome, reason).await;
+            audit_originating(store, t, kind, &id, outcome, reason).await;
         }
     }
     result
@@ -265,30 +343,61 @@ impl ServerActor {
         let service = self.account_push.service.clone();
         let enabled = self.account_push.private_cloud_enabled;
         let store = self.runtime_store.clone();
+        let runtime_dir = self.runtime_dir.clone();
         let inbox = self.inbox.downgrade();
         tokio::spawn(async move {
             if enabled {
                 if let Ok(Some(account)) = service.local_account().await {
                     let account = &account.account_id;
                     for t in store.peer_targets(account).await.unwrap_or_default() {
-                        for (id, after) in store
-                            .remote_pending(&key(account, &t))
-                            .await
-                            .unwrap_or_default()
-                        {
-                            let result = exchange(
-                                &service,
-                                &store,
-                                account,
-                                &t,
-                                "peer.events",
-                                json!({"commandId":id,"after":after}),
-                            )
-                            .await;
-                            if remote_work_followed(&store, &id, after, &result).await {
+                        let target_key = key(account, &t);
+                        let pending = store.remote_pending(&target_key).await;
+                        for (id, after, attempt) in pending.unwrap_or_default() {
+                            let Some(turn) = ask_turn(&target_key).await else {
+                                break;
+                            };
+                            let result =
+                                follow(&service, &store, account, &t, &id, after, attempt).await;
+                            drop(turn);
+                            if remote_work_followed(&store, &id, after, Some(attempt), &result)
+                                .await
+                            {
                                 if let Some(inbox) = inbox.upgrade() {
                                     let _ = inbox.send(ServerCommand::RemoteWorkChanged);
                                 }
+                            }
+                            // Files that were cut off go on once it is known
+                            // that the other computer still waits for them.
+                            if !matches!(&result, Ok(page) if page["awaitingFiles"] == true) {
+                                continue;
+                            }
+                            let files = store.remote_outgoing_files(&id).await.unwrap_or_default();
+                            let unfinished = |state: &str| matches!(state, "pending" | "sending");
+                            if !files.iter().any(|file| unfinished(&file.state)) {
+                                continue;
+                            }
+                            let known = store.remote_work(&target_key).await.unwrap_or_default();
+                            let body = known.into_iter().find(|(known, ..)| known == &id);
+                            if let Some((_, body, ..)) = body {
+                                // Work on other computers is not kept waiting.
+                                let (service, store) = (service.clone(), store.clone());
+                                let (runtime_dir, inbox) = (runtime_dir.clone(), inbox.clone());
+                                let (account, t) = (account.clone(), t.clone());
+                                tokio::spawn(async move {
+                                    super::remote_files::stream_remote_files(
+                                        &service,
+                                        &store,
+                                        runtime_dir,
+                                        &account,
+                                        &t,
+                                        &id,
+                                        &body,
+                                        true,
+                                        &inbox,
+                                    )
+                                    .await;
+                                });
+                                break;
                             }
                         }
                     }
@@ -307,6 +416,70 @@ mod tests {
     use super::*;
     use crate::terminal_host::alera_account::AleraAccountService;
     use chrono::Duration;
+
+    #[test]
+    fn what_another_computer_reports_has_a_size() {
+        let event = |state: &str, report: String| json!({"seq":1,"state":state,"report":report});
+        let page = |event: Value, version: i64| json!({"events":[event],"version":version});
+        let accepted = |page: &Value, after: i64| checked_page(page, after).is_some();
+        // The longest report of an honest computer passes.
+        let longest = page(event("reported", "\u{1}".repeat(4096)), 1);
+        assert!(accepted(&longest, 0));
+        assert!(accepted(&json!({"events":[],"version":3}), 3));
+        assert!(accepted(
+            &page(event("running", String::new()), MAX_EVENTS),
+            0
+        ));
+
+        let running = event("running", String::new());
+        for refused in [
+            page(event("reported", "x".repeat(MAX_EVENT_BYTES)), 1),
+            page(event(&"x".repeat(MAX_STATE_BYTES + 1), String::new()), 1),
+            page(
+                json!({"seq":1,"state":"running","more":"x".repeat(MAX_EVENT_BYTES)}),
+                1,
+            ),
+            page(json!({"seq":1}), 1),
+            page(running.clone(), MAX_EVENTS + 1),
+            page(running.clone(), 0),
+            json!({"events":[],"version":1}),
+            json!({"events":vec![running.clone(); 9],"version":9}),
+        ] {
+            assert!(!accepted(&refused, 0), "{:.200}", refused.to_string());
+        }
+        // Nothing can be taken back.
+        assert!(!accepted(&json!({"events":[],"version":2}), 3));
+        assert!(!accepted(&page(running, i64::MAX), i64::MAX));
+    }
+
+    #[tokio::test]
+    async fn a_list_of_files_without_the_files_is_not_sent() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = RuntimeStore::open_for_test(dir.path()).await.unwrap();
+        store
+            .confirm_peer_target("account", "remote-1", "Build Box", "key-1")
+            .await
+            .unwrap();
+        let feature = crate::terminal_host::peer_access::PEER_FILES_FEATURE.to_owned();
+        store
+            .save_peer_target_features("account", "remote-1", "key-1", &[feature])
+            .await
+            .unwrap();
+        let service = AleraAccountService::new(dir.path().to_path_buf(), store.clone())
+            .await
+            .unwrap();
+        let body = json!({"runtimeId":"remote-1","commandId":uuid::Uuid::new_v4().to_string(),
+            "projectId":"p","workspaceId":"w","profileId":"a","text":"task",
+            "attachments":[{"fileId":uuid::Uuid::new_v4().to_string(),"name":"shot.png",
+                "size":5,"sha256":"a".repeat(64)}]});
+        let refused = local(&service, &store, "account", "peerHosts.dispatch", body).await;
+        assert_eq!(
+            refused.unwrap_err().error_code(),
+            Some("attachments_not_supported")
+        );
+        let target = key("account", &store.peer_targets("account").await.unwrap()[0]);
+        assert!(store.remote_work(&target).await.unwrap().is_empty());
+    }
 
     #[tokio::test]
     async fn originating_peer_actions_write_metadata_only_audit_with_90_day_retention() {
@@ -346,7 +519,12 @@ mod tests {
                 "workspaceId": "w1",
                 "profileId": "worker",
                 "text": secret_text,
-                "attachments": []
+                "attachments": [{
+                    "fileId": uuid::Uuid::new_v4().to_string(),
+                    "name": "notes.txt",
+                    "size": 10,
+                    "sha256": "a".repeat(64)
+                }]
             }),
         )
         .await;
@@ -382,5 +560,44 @@ mod tests {
         let serialized = serde_json::to_string(&audit).unwrap();
         assert!(!serialized.contains(secret_text));
         assert!(!serialized.contains("/private/path"));
+    }
+
+    /// Between the look at the key and the sending the user may confirm
+    /// another one. The task stays with the computer it was written for.
+    #[tokio::test]
+    async fn a_task_never_moves_to_a_key_confirmed_meanwhile() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = RuntimeStore::open_for_test(dir.path()).await.unwrap();
+        let service = AleraAccountService::new(dir.path().to_path_buf(), store.clone())
+            .await
+            .unwrap();
+        for key in ["key-1", "key-2"] {
+            store
+                .confirm_peer_target("account", "remote-1", "Build Box", key)
+                .await
+                .unwrap();
+        }
+        let new = store.peer_targets("account").await.unwrap().remove(0);
+        let old = PeerTarget {
+            public_key: "key-1".into(),
+            ..new.clone()
+        };
+        let id = uuid::Uuid::new_v4().to_string();
+        let task = json!({"commandId":id,"projectId":"p1","workspaceId":"w1",
+            "profileId":"worker","text":"hello"});
+        let sent = to_target(
+            &service,
+            &store,
+            "account",
+            &old,
+            "peerHosts.dispatch",
+            task,
+        )
+        .await;
+        assert!(sent.is_err());
+        let kept = store.remote_work(&key("account", &old)).await.unwrap();
+        assert_eq!((kept.len(), kept[0].3), (1, false));
+        let other = store.remote_work(&key("account", &new)).await.unwrap();
+        assert!(other.is_empty());
     }
 }

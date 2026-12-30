@@ -49,7 +49,7 @@ pub(super) const PEER_ACCESS_SCHEMA: &[&str] = &[
 const SETTINGS_KEY: &str = "peerAccess.settings";
 const AUDIT_DAYS: i64 = 90;
 /// Per computer, so that one cannot push the traces of another out.
-const AUDIT_PER_HOST: i64 = 2000;
+const AUDIT_PER_KIND: i64 = 2000;
 /// The same refusal again within this time is one entry.
 const AUDIT_REPEAT_SECONDS: i64 = 60;
 pub const MAX_PEER_CONCURRENT: u32 = 8;
@@ -133,6 +133,7 @@ pub struct PeerTarget {
     pub catalog: Option<serde_json::Value>,
     pub catalog_at: Option<DateTime<Utc>>,
     pub confirmed_at: DateTime<Utc>,
+    pub features: Vec<String>,
 }
 
 /// Never holds contents or paths.
@@ -180,6 +181,7 @@ fn source(row: &SqliteRow) -> Result<PeerSource> {
 
 fn target(row: &SqliteRow) -> Result<PeerTarget> {
     let catalog: Option<String> = row.try_get("catalog")?;
+    let features: Option<String> = row.try_get("features")?;
     Ok(PeerTarget {
         runtime_id: row.try_get("runtimeId")?,
         name: row.try_get("name")?,
@@ -187,6 +189,9 @@ fn target(row: &SqliteRow) -> Result<PeerTarget> {
         catalog: catalog.and_then(|text| serde_json::from_str(&text).ok()),
         catalog_at: time(row, "catalogAt")?,
         confirmed_at: time(row, "confirmedAt")?.unwrap_or_default(),
+        features: features
+            .and_then(|text| serde_json::from_str(&text).ok())
+            .unwrap_or_default(),
     })
 }
 
@@ -195,6 +200,8 @@ impl RuntimeStore {
         for statement in PEER_ACCESS_SCHEMA {
             sqlx::query(*statement).execute(self.pool()).await?;
         }
+        self.ensure_column("peerTargets", "features", "TEXT")
+            .await?;
         Ok(())
     }
 
@@ -317,13 +324,21 @@ impl RuntimeStore {
         entry: &PeerAuditEntry,
         now: DateTime<Utc>,
     ) -> Result<()> {
+        // A computer that follows its work greets every few seconds, and the
+        // same dispatch asked for again starts nothing.
+        let once_within = match (entry.outcome.as_str(), entry.action.as_str()) {
+            ("refused", _) => Duration::seconds(AUDIT_REPEAT_SECONDS),
+            ("ok", "peer.hello") => Duration::days(1),
+            ("ok", "peer.dispatch") if entry.work_id.is_some() => Duration::days(AUDIT_DAYS),
+            _ => Duration::zero(),
+        };
         let mut tx = self.pool().begin_with("BEGIN IMMEDIATE").await?;
-        let repeated: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM peerAudit WHERE runtimeId=? AND action=? AND outcome=? AND reason IS ? AND workId IS ? AND outcome='refused' AND at>?)")
+        let repeated: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM peerAudit WHERE runtimeId=? AND action=? AND outcome=? AND reason IS ? AND workId IS ? AND at>?)")
             .bind(&entry.runtime_id).bind(&entry.action).bind(&entry.outcome)
             .bind(&entry.reason).bind(&entry.work_id)
-            .bind(format_timestamp(now - Duration::seconds(AUDIT_REPEAT_SECONDS)))
+            .bind(format_timestamp(now - once_within))
             .fetch_one(&mut *tx).await?;
-        if repeated {
+        if repeated && !once_within.is_zero() {
             return Ok(());
         }
         sqlx::query("INSERT INTO peerAudit(at,runtimeId,name,action,workId,outcome,reason) VALUES(?,?,?,?,?,?,?)")
@@ -334,8 +349,11 @@ impl RuntimeStore {
             .bind(format_timestamp(now - Duration::days(AUDIT_DAYS)))
             .execute(&mut *tx)
             .await?;
-        sqlx::query("DELETE FROM peerAudit WHERE runtimeId=?1 AND sequence<=(SELECT sequence FROM peerAudit WHERE runtimeId=?1 ORDER BY sequence DESC LIMIT 1 OFFSET ?2)")
-            .bind(&entry.runtime_id).bind(AUDIT_PER_HOST)
+        // Each kind has its own limit, or many requests of one kind would push
+        // out what the same computer started.
+        sqlx::query("DELETE FROM peerAudit WHERE runtimeId=?1 AND action=?3 AND outcome=?4 AND sequence<=(SELECT sequence FROM peerAudit WHERE runtimeId=?1 AND action=?3 AND outcome=?4 ORDER BY sequence DESC LIMIT 1 OFFSET ?2)")
+            .bind(&entry.runtime_id).bind(AUDIT_PER_KIND)
+            .bind(&entry.action).bind(&entry.outcome)
             .execute(&mut *tx).await?;
         tx.commit().await?;
         Ok(())
@@ -382,10 +400,31 @@ impl RuntimeStore {
         sqlx::query("INSERT INTO peerTargets(accountId,runtimeId,name,publicKey,confirmedAt) VALUES(?,?,?,?,?)
              ON CONFLICT(accountId,runtimeId) DO UPDATE SET name=excluded.name,confirmedAt=excluded.confirmedAt,
                  catalog=CASE WHEN publicKey=excluded.publicKey THEN catalog END,
-                 catalogAt=CASE WHEN publicKey=excluded.publicKey THEN catalogAt END,publicKey=excluded.publicKey")
+                 catalogAt=CASE WHEN publicKey=excluded.publicKey THEN catalogAt END,
+                 features=CASE WHEN publicKey=excluded.publicKey THEN features END,
+                 publicKey=excluded.publicKey")
             .bind(account).bind(runtime).bind(name).bind(key)
             .bind(format_timestamp(Utc::now()))
             .execute(self.pool()).await?;
+        Ok(())
+    }
+
+    pub async fn save_peer_target_features(
+        &self,
+        account: &str,
+        runtime: &str,
+        key: &str,
+        features: &[String],
+    ) -> Result<()> {
+        sqlx::query(
+            "UPDATE peerTargets SET features=? WHERE accountId=? AND runtimeId=? AND publicKey=?",
+        )
+        .bind(serde_json::to_string(features)?)
+        .bind(account)
+        .bind(runtime)
+        .bind(key)
+        .execute(self.pool())
+        .await?;
         Ok(())
     }
 

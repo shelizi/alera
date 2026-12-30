@@ -95,6 +95,13 @@ class _PeerAccessSettingsPaneState
         _notice = context.tr('Changes saved.');
         _noticeIsWarning = false;
     }
+    if (result.cancelledWaiting > 0) {
+      final cancelled = context.trTemplate(
+        'Cancelled {count} task(s) that waited for files.',
+        <String, String>{'count': result.cancelledWaiting.toString()},
+      );
+      _notice = '$_notice $cancelled';
+    }
   }
 
   Future<void> _toggleEnabled(PeerAccessStatus status, bool enabled) async {

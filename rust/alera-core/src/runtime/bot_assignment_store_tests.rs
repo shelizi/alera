@@ -594,13 +594,13 @@ async fn peer_work_survives_restart_and_replays_once() {
         }),
         attachments: vec![],
     };
-    let scope = Some(("origin", "command", "body"));
+    let scope = Some(("[\"me\",\"origin\",\"key\"]", "command", "body"));
     store
         .create_scoped_assignment(work, message(), start(), scope)
         .await
         .unwrap()
         .unwrap();
-    assert_eq!(store.peer_counts("origin").await.unwrap(), (1, 1));
+    assert_eq!(store.peer_counts("me", "origin").await.unwrap(), (1, 0));
     assert!(store
         .peer_command("other", "command")
         .await
@@ -668,5 +668,5 @@ async fn peer_work_survives_restart_and_replays_once() {
         .await
         .unwrap()
         .is_empty());
-    assert_eq!(store.peer_counts("origin").await.unwrap(), (0, 1));
+    assert_eq!(store.peer_counts("me", "origin").await.unwrap(), (0, 1));
 }

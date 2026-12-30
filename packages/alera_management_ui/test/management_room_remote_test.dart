@@ -49,7 +49,23 @@ class _Hosts {
           request['text'] as String,
           id: id,
           project: _website,
-          more: {'author': 'user', 'authorName': 'You', 'delivery': 'sending'},
+          more: {
+            'author': 'user',
+            'authorName': 'You',
+            'delivery': 'sending',
+            if (request['attachments'] != null)
+              'attachments': [
+                for (final item in request['attachments'] as List<Object?>)
+                  if (item is Map)
+                    {
+                      'name': (item['path'] as String? ?? 'file')
+                          .split(RegExp(r'[\\/]'))
+                          .last,
+                      'path': item['path'],
+                      'image': false,
+                    },
+              ],
+          },
         );
       }
       if (loseAnswer) {
@@ -62,6 +78,10 @@ class _Hosts {
     };
     answers['stopAssignment'] = (request) {
       stopped.add(request);
+      return const <String, Object?>{};
+    };
+    answers['checkRemoteWork'] = (request) {
+      checked.add(request);
       return const <String, Object?>{};
     };
     Future<ManagementJson> request(
@@ -79,6 +99,26 @@ class _Hosts {
   final sent = <ManagementJson>[];
   final begun = <String>[];
   final stopped = <ManagementJson>[];
+  final checked = <ManagementJson>[];
+
+  /// A task nobody confirmed, and its work with the same ID.
+  void unsure([ManagementJson more = const {}]) {
+    work = [
+      job('uncertain', {'arrived': false, ...more}),
+    ];
+    rooms.say(
+      'Fix the header',
+      id: 'job',
+      project: _website,
+      more: {
+        'author': 'user',
+        'authorName': 'You',
+        'delivery': 'uncertain',
+        'problem': 'The other computer is not connected.',
+      },
+    );
+  }
+
   String? refusal;
 
   /// Set when the Host stored the message and the answer never arrived.
@@ -398,7 +438,9 @@ void main() {
     await tester.tap(find.byKey(const Key('management-room-attach')));
     await settle(tester);
     expect(
-      find.text('Files cannot be sent to another computer yet.'),
+      find.text(
+        'The other computer does not support receiving files yet. Update Alera there.',
+      ),
       findsOneWidget,
     );
     await tester.tap(_send, warnIfMissed: false);
@@ -411,6 +453,100 @@ void main() {
     await tester.tap(_send);
     await settle(tester);
     expect(hosts.sent, hasLength(1));
+    await close(tester);
+  });
+
+  testWidgets('files send when the other computer supports them', (
+    tester,
+  ) async {
+    final hosts = _Hosts();
+    hosts.studio = {
+      ...hosts.studio,
+      'supportsAttachments': true,
+      'profiles': [
+        {'id': 'claude', 'name': 'Claude', 'agentType': 'claude'},
+      ],
+    };
+    await hosts.show(
+      tester,
+      pickFiles: () async => [ManagementAttachment.file(r'C:\work\plan.md')],
+    );
+    await tester.enterText(input, 'Fix the header #website');
+    await settle(tester);
+    await _enterKey(tester);
+    await tester.tap(find.byKey(const Key('management-room-attach')));
+    await settle(tester);
+    expect(_problem, findsNothing);
+    await tester.tap(_send);
+    await settle(tester);
+    expect(hosts.sent, hasLength(1));
+    expect(hosts.sent.single['attachments'], [
+      {'path': r'C:\work\plan.md'},
+    ]);
+    await close(tester);
+  });
+
+  testWidgets('file transfer progress and waiting states render clearly', (
+    tester,
+  ) async {
+    final hosts = _Hosts();
+    hosts
+      ..work = [
+        hosts.job('preparing', {
+          'files': [
+            {
+              'fileId': 'f1',
+              'name': 'done.png',
+              'size': 100,
+              'sentBytes': 100,
+              'state': 'sent',
+            },
+            {
+              'fileId': 'f2',
+              'name': 'patch.diff',
+              'size': 200,
+              'sentBytes': 100,
+              'state': 'sending',
+            },
+          ],
+        }),
+      ]
+      ..rooms.say(
+        'Check this',
+        project: _website,
+        more: {
+          'author': 'user',
+          'authorName': 'You',
+          'assignmentId': 'job',
+          'delivery': 'sending',
+          'attachments': [
+            {'id': 'f1', 'name': 'old.png', 'image': false, 'deleted': true},
+          ],
+          'peerFiles': {
+            'state': 'waitingFiles',
+            'files': [
+              {
+                'fileId': 'f1',
+                'name': 'done.png',
+                'size': 100,
+                'receivedBytes': 100,
+                'state': 'ready',
+              },
+              {
+                'fileId': 'f2',
+                'name': 'patch.diff',
+                'size': 200,
+                'receivedBytes': 100,
+                'state': 'receiving',
+              },
+            ],
+          },
+        },
+      );
+    await hosts.show(tester);
+    expect(find.textContaining('Sending attachment 2/2 (50%)'), findsOneWidget);
+    expect(find.text('Waiting for attachments (1/2)'), findsOneWidget);
+    expect(find.text('old.png (File removed)'), findsOneWidget);
     await close(tester);
   });
 
@@ -444,6 +580,45 @@ void main() {
     expect(find.textContaining('This is how it stood at'), findsOneWidget);
     expect(find.textContaining('Stopping…'), findsOneWidget);
     expect(find.text('Stop'), findsNothing);
+    await close(tester);
+  });
+
+  testWidgets('an unknown result can be asked for but not sent again', (
+    tester,
+  ) async {
+    const away = 'The other computer is not connected.';
+    final hosts = _Hosts()..unsure({'contact': away, 'canCheck': true});
+    await hosts.show(tester);
+    expect(find.textContaining('not known whether it arrived'), findsOneWidget);
+    expect(find.textContaining('once Studio says'), findsOneWidget);
+    expect(find.textContaining(away), findsOneWidget);
+    expect(find.text('Retry'), findsNothing);
+    await tester.tap(find.text('Check Again').first);
+    await settle(tester);
+    expect(hosts.checked, [
+      {'assignmentId': 'job'},
+    ]);
+    expect(hosts.sent, isEmpty);
+    await close(tester);
+  });
+
+  testWidgets('work of another key says where to look', (tester) async {
+    const other = 'This work began before the other computer got a new key';
+    final hosts = _Hosts()..unsure({'contact': '$other.'});
+    await hosts.show(tester);
+    expect(find.textContaining(other), findsOneWidget);
+    expect(find.text('Asking the Other Computer…'), findsNothing);
+    expect(find.textContaining('Alera keeps asking'), findsNothing);
+    expect(find.text('Check Again'), findsNothing);
+    expect(find.text('Retry'), findsNothing);
+    await close(tester);
+  });
+
+  testWidgets('a phone does not ask the other computer', (tester) async {
+    final hosts = _Hosts(phone: true)..unsure({'canCheck': true});
+    await hosts.show(tester, touch: true);
+    expect(find.textContaining('not known whether it arrived'), findsOneWidget);
+    expect(find.text('Check Again'), findsNothing);
     await close(tester);
   });
 
@@ -517,10 +692,7 @@ void main() {
   ) async {
     final hosts = await _chooseWebsite(tester);
 
-    hosts.studio = {
-      ..._readyStudio(),
-      'projects': <Object?>[],
-    };
+    hosts.studio = {..._readyStudio(), 'projects': <Object?>[]};
     await _refreshChoice(tester);
     expect(
       find.text('The other computer does not offer this project any more.'),
@@ -546,20 +718,13 @@ void main() {
         'problem': 'The other computer is not connected.',
       };
     await _refreshChoice(tester);
-    expect(
-      find.text('The other computer is not connected.'),
-      findsOneWidget,
-    );
+    expect(find.text('The other computer is not connected.'), findsOneWidget);
     await _doesNotSend(tester, hosts);
 
     hosts.studio = {
       ..._readyStudio(),
       'projects': [
-        {
-          'id': 'website',
-          'name': 'Website',
-          'worktrees': <Object?>[],
-        },
+        {'id': 'website', 'name': 'Website', 'worktrees': <Object?>[]},
       ],
     };
     await _refreshChoice(tester);
@@ -592,14 +757,32 @@ void main() {
     expect(hosts.sent, hasLength(2));
     expect(hosts.sent.first['messageId'], hosts.sent.last['messageId']);
     expect(hosts.begun, <String>[hosts.sent.first['messageId'] as String]);
-    expect(
-      [
-        for (final message in hosts.controller.messages)
-          if (message.text == 'Fix the header') message.id,
-      ],
-      hosts.begun,
-    );
+    expect([
+      for (final message in hosts.controller.messages)
+        if (message.text == 'Fix the header') message.id,
+    ], hosts.begun);
     expect(find.text('Retry'), findsNothing);
+    await close(tester);
+  });
+
+  testWidgets('only the computer that sent work sends it again', (
+    tester,
+  ) async {
+    final hosts = _Hosts(other: false);
+    for (final (text, from) in [('Mine', null), ('Theirs', 'Laptop')]) {
+      hosts.rooms.say(
+        text,
+        more: {
+          'author': 'user',
+          'authorName': 'You',
+          'delivery': 'failed',
+          'from': ?from,
+        },
+      );
+    }
+    await hosts.show(tester);
+    expect(find.text('Theirs'), findsOneWidget);
+    expect(find.text('Retry'), findsOneWidget);
     await close(tester);
   });
 }

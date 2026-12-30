@@ -346,6 +346,7 @@ class ManagementRoomMessage {
     this.citations = const {},
     this.searchMatches = const [],
     this.from,
+    this.peerFiles,
   });
 
   static ManagementRoomMessage? fromJson(ManagementJson json) {
@@ -444,6 +445,7 @@ class ManagementRoomMessage {
         citations: _citations(json['citations']),
         takenBack: _takenBack(json['recall']),
         from: json['from'] as String?,
+        peerFiles: ManagementRemoteIncomingFiles.fromJson(json['peerFiles']),
       );
     }
     return null;
@@ -517,6 +519,7 @@ class ManagementRoomMessage {
 
   /// The computer that asked this one for the work it is about.
   final String? from;
+  final ManagementRemoteIncomingFiles? peerFiles;
 
   /// Unicode scalar ranges matched by fuzzy room search.
   final List<(int, int)> searchMatches;

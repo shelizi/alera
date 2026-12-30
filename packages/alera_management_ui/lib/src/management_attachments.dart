@@ -81,11 +81,17 @@ class ManagementAttachmentChips extends StatelessWidget {
 
   /// Whether there is more of [item] to see here than its name.
   bool _shows(ManagementAttachment item, ManagementFileAccess? access) =>
-      item.image && (_picture(item) != null || _loads(item, access));
+      !item.deleted &&
+      item.image &&
+      (_picture(item) != null || _loads(item, access));
 
   /// Whether the Host has to send [item] first.
   static bool _loads(ManagementAttachment item, ManagementFileAccess? access) =>
-      item.image && item.ref != null && access != null && !access.local;
+      !item.deleted &&
+      item.image &&
+      item.ref != null &&
+      access != null &&
+      !access.local;
 
   Widget _opening(
     BuildContext context,
@@ -105,7 +111,7 @@ class ManagementAttachmentChips extends StatelessWidget {
   }
 
   ImageProvider? _picture(ManagementAttachment item) {
-    if (!item.image) return null;
+    if (item.deleted || !item.image) return null;
     final bytes = item.bytes;
     final path = item.path;
     final ImageProvider source;
@@ -161,7 +167,13 @@ class ManagementAttachmentChips extends StatelessWidget {
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          item.ready || item.bytes == null
+          item.deleted
+              ? Icon(
+                  Icons.delete_outline,
+                  size: 16,
+                  color: colors.onSurfaceVariant,
+                )
+              : item.ready || item.bytes == null
               ? Icon(
                   item.image
                       ? Icons.image_outlined
@@ -177,10 +189,16 @@ class ManagementAttachmentChips extends StatelessWidget {
           const SizedBox(width: 6),
           Flexible(
             child: Text(
-              item.name,
+              item.deleted
+                  ? '${item.name} (${managementText(context, 'File removed')})'
+                  : item.name,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: theme.textTheme.bodySmall,
+              style: item.deleted
+                  ? theme.textTheme.bodySmall?.copyWith(
+                      color: colors.onSurfaceVariant,
+                    )
+                  : theme.textTheme.bodySmall,
             ),
           ),
           if (removes) ?remove,

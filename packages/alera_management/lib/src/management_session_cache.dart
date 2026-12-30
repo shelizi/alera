@@ -47,6 +47,7 @@ class ManagementAttachment {
     this.bytes,
     this.ref,
     this.messageId,
+    this.deleted = false,
   });
 
   /// A file on the computer of the Host.
@@ -86,6 +87,9 @@ class ManagementAttachment {
   /// The message of the group chat that carries it.
   final String? messageId;
 
+  /// True after a received peer file passed its retention window and was removed.
+  final bool deleted;
+
   bool get ready => id != null || path != null;
   ManagementJson toRequest() => id != null ? {'id': id} : {'path': path};
 
@@ -102,6 +106,7 @@ class ManagementAttachment {
           image: item['image'] == true,
           ref: item['ref'] as String?,
           messageId: messageId,
+          deleted: item['deleted'] == true,
         ),
   ];
 }

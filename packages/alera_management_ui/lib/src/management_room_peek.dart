@@ -422,6 +422,7 @@ class _ManagementRoomPeekState extends State<ManagementRoomPeek> {
             : () => _leave(() => open(opens)),
         offersWorker: true,
         discard: null,
+        check: null,
         accept:
             widget.canControl &&
                 report &&

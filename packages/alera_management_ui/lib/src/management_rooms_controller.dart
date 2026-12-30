@@ -1167,8 +1167,10 @@ class ManagementRoomsController extends ChangeNotifier {
       _notify();
       return false;
     }
-    if (remote != null && attachments.isNotEmpty) {
-      _error = 'Files cannot be sent to another computer yet.';
+    if (remote != null &&
+        attachments.isNotEmpty &&
+        _remote.of(remote.runtimeId)?.supportsAttachments != true) {
+      _error = 'The other computer does not support receiving files yet. Update Alera there.';
       _notify();
       return false;
     }
@@ -1268,6 +1270,7 @@ class ManagementRoomsController extends ChangeNotifier {
               id: outgoing.id,
               start: remote,
               text: outgoing.text,
+              attachments: outgoing.attachments,
             )
           : startIn == null
           ? client.postRoomMessage(
@@ -1501,6 +1504,12 @@ class ManagementRoomsController extends ChangeNotifier {
         ? 'The worker could not be stopped. Open its Terminal to check it.'
         : 'The answer could not be stopped. Try again.',
     reasons: item.remote != null,
+  );
+
+  Future<bool> checkRemote(ManagementAssignment item) => _act(
+    () => client.checkRemoteWork(item.id),
+    'The other computer could not be asked. Try again.',
+    reasons: true,
   );
 
   /// Answers on their way, and those the Host took but has not caught up with.

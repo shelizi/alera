@@ -6,6 +6,8 @@ use super::{
     bot_assignment_models::BotAssignmentState,
     bot_assignment_store::title,
     bot_wake_store::from_column,
+    peer_files_store::{insert_outgoing_files, NewRemoteOutgoingFile},
+    room_attachment_store::RoomAttachment,
     room_notice_store::{note, RoomNoticeKind},
     room_store::{find, post, prune, shorten, NewRoomMessage, RoomDelivery, RoomMessage},
     store::format_timestamp,
@@ -95,6 +97,10 @@ pub struct RemoteRoomWork {
     pub version: i64,
     /// Whether something may still change.
     pub open: bool,
+    /// How often it was sent.
+    pub attempt: i64,
+    /// The other computer keeps it for an earlier key of this one.
+    pub out_of_reach: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -108,6 +114,8 @@ pub struct RemoteRoomProject {
 const WORK: &str = "SELECT w.*,
     m.delivery AS sent,
     COALESCE(a.pending,0) AS pending,
+    COALESCE(a.attempt,0) AS attempt,
+    COALESCE(a.outOfReach,0) AS outOfReach,
     (SELECT event FROM remoteReports r WHERE r.target=w.target AND r.command=w.command ORDER BY seq DESC LIMIT 1) AS lastEvent,
     (SELECT event FROM remoteReports r WHERE r.target=w.target AND r.command=w.command AND json_extract(event,'$.state')='reported' ORDER BY seq DESC LIMIT 1) AS lastReport,
     (SELECT id FROM roomMessages e WHERE e.assignmentId=w.command AND e.event='reported' ORDER BY sequence DESC LIMIT 1) AS reportMessageId
@@ -160,6 +168,8 @@ fn work(row: &SqliteRow) -> Result<RemoteRoomWork> {
         reported_at: text_of(&report, "at"),
         report: text_of(&report, "report"),
         report_message_id: row.try_get("reportMessageId")?,
+        attempt: row.try_get("attempt")?,
+        out_of_reach: row.try_get("outOfReach")?,
         version: last["seq"].as_i64().unwrap_or(0),
     })
 }
@@ -224,6 +234,9 @@ pub(super) async fn post_remote_event(
         State::Failed if event["code"] == "prompt_not_deliverable" => {
             "The task text cannot be given to this Agent.".to_owned()
         }
+        State::Failed if event["code"] == "attachments_expired" => {
+            "The files did not finish arriving within 24 hours.".to_owned()
+        }
         State::Failed => "The other computer could not start the Agent.".to_owned(),
         State::NeedsInput | State::Accepted | State::Stopped | State::Lost | State::Uncertain => {
             String::new()
@@ -274,6 +287,19 @@ impl RuntimeStore {
         new: &NewRemoteRoomWork,
         now: DateTime<Utc>,
     ) -> Result<(RoomMessage, bool)> {
+        self.begin_remote_room_work_with_files(new, Vec::new(), &[], now)
+            .await
+    }
+
+    /// The files are stored in the same step. Without them the other computer
+    /// would wait for something this one does not know of.
+    pub async fn begin_remote_room_work_with_files(
+        &self,
+        new: &NewRemoteRoomWork,
+        attachments: Vec<RoomAttachment>,
+        files: &[NewRemoteOutgoingFile],
+        now: DateTime<Utc>,
+    ) -> Result<(RoomMessage, bool)> {
         let mut tx = self.begin_write().await?;
         if let Some(known) = find(&mut tx, &new.message_id).await? {
             let saved: Option<String> = sqlx::query_scalar(
@@ -291,6 +317,7 @@ impl RuntimeStore {
         let message = NewRoomMessage {
             id: new.message_id.clone(),
             text: new.text.clone(),
+            attachments,
             ..Default::default()
         };
         let (message, _) = post(&mut tx, &message, Some(RoomDelivery::Sending), now).await?;
@@ -314,17 +341,14 @@ impl RuntimeStore {
             .bind(format_timestamp(now))
             .execute(&mut *tx)
             .await?;
+        insert_outgoing_files(&mut tx, files, now).await?;
         tx.commit().await?;
         Ok((message, true))
     }
 
-    /// Takes a message that never arrived up again and returns what to ask.
-    /// None when it is no longer in that state.
-    pub async fn retry_remote_room_work(
-        &self,
-        command: &str,
-        target: &str,
-    ) -> Result<Option<String>> {
+    /// Takes a message that never arrived up again and returns what to ask the
+    /// same computer. None when it is no longer in that state.
+    pub async fn retry_remote_room_work(&self, command: &str) -> Result<Option<String>> {
         let mut tx = self.begin_write().await?;
         let body: Option<String> = sqlx::query_scalar(
             "SELECT a.body FROM roomRemoteWork w JOIN remoteAssignments a ON a.target=w.target AND a.command=w.command WHERE w.command=? AND a.pending=0 AND NOT EXISTS(SELECT 1 FROM remoteReports r WHERE r.command=w.command)",
@@ -342,17 +366,14 @@ impl RuntimeStore {
         if moved.rows_affected() != 1 {
             return Ok(None);
         }
-        // The computer may have been paired again with another key.
-        sqlx::query("INSERT OR IGNORE INTO remoteAssignments(target,command,body) VALUES(?,?,?)")
-            .bind(target)
+        // An answer that is still on its way was about the time before.
+        sqlx::query("UPDATE remoteAssignments SET attempt=attempt+1 WHERE command=?1 AND target=(SELECT target FROM roomRemoteWork WHERE command=?1)")
             .bind(command)
-            .bind(&body)
             .execute(&mut *tx)
             .await?;
         sqlx::query(
-            "UPDATE roomRemoteWork SET target=?,contactProblem=NULL,stopProblem=NULL WHERE command=?",
+            "UPDATE roomRemoteWork SET contactProblem=NULL,stopProblem=NULL WHERE command=?",
         )
-        .bind(target)
         .bind(command)
         .execute(&mut *tx)
         .await?;
@@ -362,10 +383,12 @@ impl RuntimeStore {
 
     /// What became of a message the other computer did not confirm: unknown as
     /// long as it may have arrived, and failed when it surely did not. True
-    /// when something changed.
+    /// when something changed. An answer names the attempt it is about and
+    /// changes no later one. The sender itself needs no `attempt`.
     pub async fn settle_remote_room_work(
         &self,
         command: &str,
+        attempt: Option<i64>,
         problem: Option<&str>,
     ) -> Result<bool> {
         let changed = sqlx::query("UPDATE roomMessages SET
@@ -374,27 +397,33 @@ impl RuntimeStore {
             WHERE id=?1 AND delivery IN ('sending','uncertain')
                 AND EXISTS(SELECT 1 FROM roomRemoteWork WHERE command=?1)
                 AND NOT EXISTS(SELECT 1 FROM remoteReports WHERE command=?1)
-                AND (delivery='sending' OR NOT EXISTS(SELECT 1 FROM roomRemoteWork w JOIN remoteAssignments a ON a.target=w.target AND a.command=w.command WHERE w.command=?1 AND a.pending=1))")
+                AND (delivery='sending' OR NOT EXISTS(SELECT 1 FROM roomRemoteWork w JOIN remoteAssignments a ON a.target=w.target AND a.command=w.command WHERE w.command=?1 AND a.pending=1))
+                AND (?5 IS NULL OR EXISTS(SELECT 1 FROM roomRemoteWork w JOIN remoteAssignments a ON a.target=w.target AND a.command=w.command WHERE w.command=?1 AND a.attempt=?5))")
             .bind(command)
             .bind(problem)
             .bind(CLOSED)
             .bind(NOT_ARRIVED)
+            .bind(attempt)
             .execute(self.pool())
             .await?;
         Ok(changed.rows_affected() == 1)
     }
 
-    /// True when it is another problem than before.
+    /// True when it is another problem than before. See
+    /// [`Self::settle_remote_room_work`] for `attempt`.
     pub async fn set_remote_room_contact(
         &self,
         command: &str,
+        attempt: Option<i64>,
         problem: Option<&str>,
     ) -> Result<bool> {
         let changed = sqlx::query(
-            "UPDATE roomRemoteWork SET contactProblem=?1 WHERE command=?2 AND contactProblem IS NOT ?1",
+            "UPDATE roomRemoteWork SET contactProblem=?1 WHERE command=?2 AND contactProblem IS NOT ?1
+                AND (?3 IS NULL OR EXISTS(SELECT 1 FROM remoteAssignments a WHERE a.target=roomRemoteWork.target AND a.command=?2 AND a.attempt=?3))",
         )
         .bind(problem)
         .bind(command)
+        .bind(attempt)
         .execute(self.pool())
         .await?;
         Ok(changed.rows_affected() == 1)
@@ -476,11 +505,12 @@ impl RuntimeStore {
     }
 
     /// Which computer asked for this work, for work that came from another one.
+    /// It stays marked after the user removed that computer.
     pub async fn peer_work_sources(&self, ids: &[&str]) -> Result<HashMap<String, String>> {
         if ids.is_empty() {
             return Ok(HashMap::new());
         }
-        let rows: Vec<(String, String)> = sqlx::query_as("SELECT c.assignment,s.name FROM peerCommands c JOIN peerSources s ON s.accountId=json_extract(c.source,'$[0]') AND s.runtimeId=json_extract(c.source,'$[1]') WHERE c.assignment IN (SELECT value FROM json_each(?))")
+        let rows: Vec<(String, String)> = sqlx::query_as("SELECT c.assignment,coalesce(s.name,'Removed computer') FROM peerCommands c LEFT JOIN peerSources s ON s.accountId=json_extract(c.source,'$[0]') AND s.runtimeId=json_extract(c.source,'$[1]') WHERE c.assignment IN (SELECT value FROM json_each(?))")
             .bind(serde_json::to_string(ids)?)
             .fetch_all(self.pool())
             .await?;
@@ -493,10 +523,21 @@ impl RuntimeStore {
         if ids.is_empty() {
             return Ok(HashMap::new());
         }
-        let rows: Vec<(String, String)> = sqlx::query_as("SELECT m.id,s.name FROM roomMessages m JOIN botAssignments a ON a.id=m.targetId AND a.createdAt=m.createdAt JOIN peerCommands c ON c.assignment=a.id JOIN peerSources s ON s.accountId=json_extract(c.source,'$[0]') AND s.runtimeId=json_extract(c.source,'$[1]') WHERE m.author='user' AND m.id IN (SELECT value FROM json_each(?))")
-            .bind(serde_json::to_string(ids)?)
-            .fetch_all(self.pool())
-            .await?;
+        let rows: Vec<(String, String)> = sqlx::query_as(
+            "SELECT m.id,coalesce(s.name,'Removed computer') FROM roomMessages m
+             JOIN botAssignments a ON a.id=m.targetId AND a.createdAt=m.createdAt
+             JOIN peerCommands c ON c.assignment=a.id
+             LEFT JOIN peerSources s ON s.accountId=json_extract(c.source,'$[0]') AND s.runtimeId=json_extract(c.source,'$[1]')
+             WHERE m.author='user' AND m.id IN (SELECT value FROM json_each(?1))
+             UNION ALL
+             SELECT p.messageId,coalesce(s.name,'Removed computer') FROM peerPendingDispatches p
+             LEFT JOIN peerSources s ON s.accountId=json_extract(p.source,'$[0]') AND s.runtimeId=json_extract(p.source,'$[1]')
+             WHERE p.state IN ('waiting','starting','cancelled','failed')
+             AND p.messageId IN (SELECT value FROM json_each(?1))",
+        )
+        .bind(serde_json::to_string(ids)?)
+        .fetch_all(self.pool())
+        .await?;
         Ok(rows.into_iter().collect())
     }
 }

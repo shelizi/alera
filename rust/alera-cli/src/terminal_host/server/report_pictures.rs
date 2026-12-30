@@ -523,6 +523,7 @@ pub(super) fn copy_report_images(
                 name,
                 path: target.to_string_lossy().into_owned(),
                 image: true,
+                deleted: false,
             },
             sources,
         ));

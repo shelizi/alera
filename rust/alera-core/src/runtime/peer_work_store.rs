@@ -38,6 +38,15 @@ impl RuntimeStore {
             "CREATE TABLE IF NOT EXISTS peerCommands(
                 source TEXT NOT NULL, command TEXT NOT NULL, body TEXT NOT NULL,
                 assignment TEXT NOT NULL UNIQUE, day TEXT NOT NULL, PRIMARY KEY(source,command))",
+            // How often each computer had something started, also when it failed.
+            "CREATE TABLE IF NOT EXISTS peerDailyStarts(
+                account TEXT NOT NULL, runtime TEXT NOT NULL, day TEXT NOT NULL,
+                starts INTEGER NOT NULL, PRIMARY KEY(account,runtime,day))",
+            // Only for a day that began before this table was there.
+            "INSERT OR IGNORE INTO peerDailyStarts
+             SELECT json_extract(source,'$[0]'),json_extract(source,'$[1]'),day,count(*)
+             FROM peerCommands WHERE day=date('now') AND json_valid(source)
+             AND json_extract(source,'$[1]') IS NOT NULL GROUP BY 1,2,3",
             "CREATE TABLE IF NOT EXISTS peerEvents(
                 assignment TEXT NOT NULL, seq INTEGER NOT NULL, state TEXT NOT NULL,
                 report TEXT, truncated INTEGER NOT NULL, at TEXT NOT NULL, PRIMARY KEY(assignment,seq))",
@@ -71,6 +80,16 @@ impl RuntimeStore {
             sqlx::query(sql)
             .execute(self.pool()).await?;
         }
+        // How often it was sent, so an answer about an earlier time is known.
+        self.ensure_column("remoteAssignments", "attempt", "INTEGER NOT NULL DEFAULT 0")
+            .await?;
+        // The other computer keeps it for an earlier key of this one.
+        self.ensure_column(
+            "remoteAssignments",
+            "outOfReach",
+            "INTEGER NOT NULL DEFAULT 0",
+        )
+        .await?;
         Ok(())
     }
 
@@ -82,11 +101,15 @@ impl RuntimeStore {
         key: &str,
         command: &str,
     ) -> Result<bool> {
-        let rows: Vec<String> =
-            sqlx::query_scalar("SELECT source FROM peerCommands WHERE command=?")
-                .bind(command)
-                .fetch_all(self.pool())
-                .await?;
+        let rows: Vec<String> = sqlx::query_scalar(
+            "SELECT source FROM peerCommands WHERE command=?
+             UNION ALL
+             SELECT source FROM peerPendingDispatches WHERE command=?",
+        )
+        .bind(command)
+        .bind(command)
+        .fetch_all(self.pool())
+        .await?;
         Ok(rows.into_iter().any(|source| {
             serde_json::from_str::<(String, String, String)>(&source).is_ok_and(
                 |(saved_account, saved_runtime, saved_key)| {
@@ -128,11 +151,42 @@ impl RuntimeStore {
                 .await?,
         )
     }
-    pub async fn peer_counts(&self, source: &str) -> Result<(i64, i64)> {
-        Ok(sqlx::query_as("SELECT count(*) FILTER(WHERE state IN ('preparing','running','needsInput','uncertain')),count(*) FILTER(WHERE day=date('now')) FROM peerCommands LEFT JOIN botAssignments ON assignment=id WHERE source=?")
-            .bind(source)
+    /// Who asked for this work, as `[account, runtime, key]`, and the request.
+    pub async fn peer_command_of(&self, assignment: &str) -> Result<Option<(String, String)>> {
+        Ok(
+            sqlx::query_as("SELECT source,body FROM peerCommands WHERE assignment=?")
+                .bind(assignment)
+                .fetch_optional(self.pool())
+                .await?,
+        )
+    }
+
+    /// The open work of a computer, with what waits for its files, and its
+    /// starts of today. Its key does not matter, so a new approval begins no
+    /// new count.
+    pub async fn peer_counts(&self, account: &str, runtime: &str) -> Result<(i64, i64)> {
+        Ok(sqlx::query_as("SELECT (SELECT count(*) FROM peerCommands c JOIN botAssignments a ON a.id=c.assignment WHERE json_extract(c.source,'$[0]')=?1 AND json_extract(c.source,'$[1]')=?2 AND a.state IN ('preparing','running','needsInput','uncertain'))+(SELECT count(*) FROM peerPendingDispatches p WHERE json_extract(p.source,'$[0]')=?1 AND json_extract(p.source,'$[1]')=?2 AND p.state IN ('waiting','starting')),coalesce((SELECT starts FROM peerDailyStarts WHERE account=?1 AND runtime=?2 AND day=date('now')),0)")
+            .bind(account)
+            .bind(runtime)
             .fetch_one(self.pool()).await?)
     }
+
+    /// Must be saved before each start. A failed one leaves no command behind,
+    /// so the same command can come here again and counts again.
+    pub async fn note_peer_start(&self, account: &str, runtime: &str) -> Result<()> {
+        let mut tx = self.pool().begin_with("BEGIN IMMEDIATE").await?;
+        sqlx::query("DELETE FROM peerDailyStarts WHERE day<date('now')")
+            .execute(&mut *tx)
+            .await?;
+        sqlx::query("INSERT INTO peerDailyStarts VALUES(?,?,date('now'),1) ON CONFLICT(account,runtime,day) DO UPDATE SET starts=starts+1")
+            .bind(account)
+            .bind(runtime)
+            .execute(&mut *tx)
+            .await?;
+        tx.commit().await?;
+        Ok(())
+    }
+
     /// Active tasks dispatched by one source runtime, or all sources when None.
     /// Pass `account: None` when closing access while signed out.
     pub async fn active_peer_work(
@@ -314,20 +368,39 @@ impl RuntimeStore {
         Ok(())
     }
     /// Without what is being sent right now. The other computer may not have it
-    /// yet, and its answer would read as if it never came.
-    pub async fn remote_pending(&self, target: &str) -> Result<Vec<(String, i64)>> {
-        Ok(sqlx::query_as("SELECT command,coalesce((SELECT max(seq) FROM remoteReports r WHERE r.target=a.target AND r.command=a.command),0) FROM remoteAssignments a WHERE target=? AND pending=1 AND NOT EXISTS(SELECT 1 FROM roomRemoteWork w JOIN roomMessages m ON m.id=w.command WHERE w.command=a.command AND m.delivery='sending')")
+    /// yet, and its answer would read as if it never came. A message with files
+    /// stays in that state until all arrived, so whoever asks has to leave out
+    /// those whose files are on their way right now. With the last event and
+    /// the attempt an answer is about.
+    pub async fn remote_pending(&self, target: &str) -> Result<Vec<(String, i64, i64)>> {
+        Ok(sqlx::query_as("SELECT command,coalesce((SELECT max(seq) FROM remoteReports r WHERE r.target=a.target AND r.command=a.command),0),attempt FROM remoteAssignments a WHERE target=? AND pending=1 AND outOfReach=0 AND (EXISTS(SELECT 1 FROM remoteOutgoingFiles f WHERE f.command=a.command) OR NOT EXISTS(SELECT 1 FROM roomRemoteWork w JOIN roomMessages m ON m.id=w.command WHERE w.command=a.command AND m.delivery='sending'))")
             .bind(target)
             .fetch_all(self.pool()).await?)
     }
-    pub async fn remote_pending_state(&self, target: &str, id: &str, pending: bool) -> Result<()> {
-        sqlx::query("UPDATE remoteAssignments SET pending=? WHERE target=? AND command=? AND NOT EXISTS(SELECT 1 FROM remoteReports WHERE target=? AND command=?)")
-            .bind(pending)
+    /// Counts one more time it is sent. From now on it may have arrived.
+    pub async fn begin_remote_send(&self, target: &str, id: &str) -> Result<i64> {
+        Ok(sqlx::query_scalar("UPDATE remoteAssignments SET attempt=attempt+1,pending=CASE WHEN EXISTS(SELECT 1 FROM remoteReports r WHERE r.target=remoteAssignments.target AND r.command=remoteAssignments.command) THEN pending ELSE 1 END WHERE target=? AND command=? RETURNING attempt")
             .bind(target)
             .bind(id)
+            .fetch_one(self.pool()).await?)
+    }
+    /// The other computer does not have it. That says nothing of a later
+    /// attempt than the one it was asked about.
+    pub async fn remote_never_arrived(&self, target: &str, id: &str, attempt: i64) -> Result<()> {
+        sqlx::query("UPDATE remoteAssignments SET pending=0 WHERE target=?1 AND command=?2 AND attempt=?3 AND NOT EXISTS(SELECT 1 FROM remoteReports WHERE target=?1 AND command=?2)")
             .bind(target)
             .bind(id)
+            .bind(attempt)
             .execute(self.pool()).await?;
+        Ok(())
+    }
+    /// It exists there, but no question about it can be answered any more.
+    pub async fn remote_out_of_reach(&self, target: &str, id: &str) -> Result<()> {
+        sqlx::query("UPDATE remoteAssignments SET outOfReach=1 WHERE target=? AND command=?")
+            .bind(target)
+            .bind(id)
+            .execute(self.pool())
+            .await?;
         Ok(())
     }
     pub async fn remote_work(&self, target: &str) -> Result<Vec<(String, String, i64, bool)>> {

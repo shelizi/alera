@@ -15,7 +15,9 @@ use crate::terminal_host::peer_access::{
     shown_name,
 };
 use crate::terminal_host::protocol::{error_response, event, ok_response};
-use alera_core::runtime::{PeerAccessSettings, PeerAuditEntry, PeerTarget, RuntimeStore};
+use alera_core::runtime::{
+    PeerAccessSettings, PeerAuditEntry, PeerTarget, RuntimeStore, WaitingPeerWork,
+};
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -94,6 +96,9 @@ fn refused(code: &str, message: &str) -> HostError {
     HostError::conflict(code, message, Value::Null)
 }
 
+/// The other computer keeps the work for an earlier key of this one.
+pub(super) const SOURCE_CHANGED: &str = "This work began before this computer got a new key, so it cannot be followed or stopped from here. Open Alera on the other computer to see it.";
+
 pub(super) fn peer_failure(error: &PeerError) -> HostError {
     let message = match error {
         PeerError::Offline => "The other computer is not connected.",
@@ -123,8 +128,28 @@ pub(super) fn peer_failure(error: &PeerError) -> HostError {
             "stop_refused" => "This work cannot be stopped any more.",
             "not_approved" => "The other computer does not accept work from this one any more.",
             "not_found" => "The other computer does not know this work.",
+            "source_changed" => SOURCE_CHANGED,
             "unavailable" => "The other computer could not answer. Try again in a moment.",
             "invalid_request" | "unknown_request" => "The other computer needs a newer Alera.",
+            "attachments_not_supported" => {
+                "The other computer does not support receiving files yet. Update Alera there."
+            }
+            "file_too_large" => "A file is larger than 25 MB and cannot be sent.",
+            "empty_file" => "An empty file cannot be sent.",
+            "too_many_files" => "A message can send at most 20 files to another computer.",
+            "storage_full" => {
+                "The other computer does not have enough storage space for these files."
+            }
+            "secret_file" => "A file looks like a secret and was not sent.",
+            "hash_mismatch" => "A file could not be verified after transfer.",
+            "attachments_expired" => "The files did not finish arriving within 24 hours.",
+            "task_too_large" => "The message and attached file paths exceed 4096 bytes.",
+            "offset_mismatch" => "The file transfer is out of sync. Try again.",
+            "not_waiting" => "This work is no longer waiting for files.",
+            "file_changed" => "A file changed while it was being sent. Send it again.",
+            "file_missing" => "A file no longer exists.",
+            "file_rejected" => "The other computer rejected a file.",
+            "invalid_path" | "invalid_storage_path" => "A file path is not allowed.",
             _ => "The other computer refused the request.",
         },
     };
@@ -183,23 +208,28 @@ pub(super) async fn look(
     let looked = async {
         let mut peer = PeerConnection::open(service, id, Some(key)).await?;
         let state = peer.hello(&host_name()).await?;
+        let features = peer.features.clone();
         let catalog = match state.as_str() {
             "allowed" => Some(json!(peer.catalog().await?)),
             _ => None,
         };
         peer.close().await;
-        Ok((state, catalog))
+        Ok((state, catalog, features))
     };
     let (state, catalog, at) = match looked.await {
-        Ok((_, Some(catalog))) => {
+        Ok((_, Some(catalog), features)) => {
             let saved = store.save_peer_catalog(account, id, key, Some(&catalog));
             saved.await.map_err(stored)?;
+            let _ = store
+                .save_peer_target_features(account, id, key, &features)
+                .await;
             ("allowed".into(), Some(catalog), Some(Utc::now()))
         }
         // The user over there did not agree yet, or not any more.
-        Ok((state, None)) => {
+        Ok((state, None, _)) => {
             let saved = store.save_peer_catalog(account, id, key, None);
             saved.await.map_err(stored)?;
+            let _ = store.save_peer_target_features(account, id, key, &[]).await;
             let state = if state == "new" {
                 "waiting"
             } else {
@@ -210,6 +240,7 @@ pub(super) async fn look(
         Err(PeerError::Told(code)) => {
             let saved = store.save_peer_catalog(account, id, key, None);
             saved.await.map_err(stored)?;
+            let _ = store.save_peer_target_features(account, id, key, &[]).await;
             (code, None, None)
         }
         Err(error) => (error.to_string(), target.catalog.clone(), target.catalog_at),
@@ -350,7 +381,11 @@ impl ServerActor {
         Ok(())
     }
 
-    async fn handle_peer_access(&mut self, request: &str, payload: &Value) -> HostResult<Value> {
+    pub(super) async fn handle_peer_access(
+        &mut self,
+        request: &str,
+        payload: &Value,
+    ) -> HostResult<Value> {
         let store = self.runtime_store.clone();
         // The name of the computer it is about, for the record.
         let mut about = (String::new(), String::new());
@@ -446,11 +481,31 @@ impl ServerActor {
         // revocation still takes effect even if active-work handling is slow or fails.
         self.follow_peer_access().await;
         self.peer_access_changed();
+        let mut cancelled_waiting = None;
         let active_result = if let Some((account_filter, runtime_filter, action)) = active_scope {
-            match store
+            cancelled_waiting = Some(
+                self.cancel_waiting_peer_work(
+                    account_filter.as_deref(),
+                    runtime_filter.as_deref(),
+                    &about.1,
+                )
+                .await,
+            );
+            let mut found = store
                 .active_peer_work(account_filter.as_deref(), runtime_filter.as_deref())
-                .await
-            {
+                .await;
+            // An Agent that has no task yet must not get it while the user is
+            // still asked. Only `keep` lets it go on.
+            if let (Ok(active), None) = (&mut found, &action) {
+                let waiting: Vec<String> = active
+                    .iter()
+                    .filter(|item| self.waits_for_peer_task(&item.assignment_id))
+                    .map(|item| item.assignment_id.clone())
+                    .collect();
+                let (stopped, _) = self.stop_peer_work_ids(&waiting, &about.0, &about.1).await;
+                active.retain(|item| !stopped.contains(&item.assignment_id));
+            }
+            match found {
                 Err(error) => {
                     tracing::warn!(%error, "failed to list active peer work after closing access");
                     access
@@ -483,10 +538,15 @@ impl ServerActor {
                             "stoppedAssignmentIds": stopped,
                         }))
                     }
-                    Some(ActiveWorkAction::Keep) => Some(json!({
-                        "activeWork": active,
-                        "activeWorkAction": "keep",
-                    })),
+                    Some(ActiveWorkAction::Keep) => {
+                        for item in &active {
+                            self.keep_peer_start(&item.assignment_id);
+                        }
+                        Some(json!({
+                            "activeWork": active,
+                            "activeWorkAction": "keep",
+                        }))
+                    }
                     None => {
                         let ids: Vec<String> = active
                             .iter()
@@ -536,7 +596,83 @@ impl ServerActor {
                 }
             }
         }
+        if let Some((cancelled, had_failure)) = cancelled_waiting {
+            status["cancelledWaiting"] = json!(cancelled);
+            if had_failure {
+                status["activeWorkAction"] = json!("failed");
+            }
+        }
         Ok(status)
+    }
+
+    /// A task that still waits for its files never began, so it ends whatever
+    /// the user decides about running work, and its place and space are free.
+    async fn cancel_waiting_peer_work(
+        &mut self,
+        account: Option<&str>,
+        runtime_id: Option<&str>,
+        source_name: &str,
+    ) -> (Vec<WaitingPeerWork>, bool) {
+        let store = self.runtime_store.clone();
+        let access = self.account_push.peer_access.clone();
+        let waiting = match store.waiting_peer_work(account, runtime_id).await {
+            Ok(waiting) => waiting,
+            Err(error) => {
+                tracing::warn!(%error, "failed to list waiting peer work after closing access");
+                access
+                    .audit(PeerAuditEntry {
+                        runtime_id: runtime_id.unwrap_or_default().to_owned(),
+                        name: source_name.to_owned(),
+                        action: "peerAccess.activeWork".into(),
+                        outcome: "failed".into(),
+                        reason: Some("waiting_work_lookup_failed".into()),
+                        ..Default::default()
+                    })
+                    .await;
+                return (Vec::new(), true);
+            }
+        };
+        let mut cancelled = Vec::new();
+        let mut had_failure = false;
+        for item in waiting {
+            let (source, command) = (&item.source, &item.command_id);
+            let ended = store
+                .end_peer_pending_dispatch(
+                    source,
+                    command,
+                    "cancelled",
+                    Some("stopped"),
+                    Utc::now(),
+                )
+                .await;
+            let (outcome, reason) = match ended {
+                Ok(Some((assignment_id, _))) => {
+                    self.discard_peer_files(assignment_id);
+                    self.notice_room(Some(&item.project_id));
+                    ("ok", None)
+                }
+                Ok(None) => continue,
+                Err(error) => {
+                    tracing::warn!(%error, "failed to cancel waiting peer work");
+                    had_failure = true;
+                    ("failed", Some("waiting_work_not_cancelled".into()))
+                }
+            };
+            access
+                .audit(PeerAuditEntry {
+                    runtime_id: item.runtime_id.clone(),
+                    name: source_name.to_owned(),
+                    action: "peerAccess.stopWork".into(),
+                    work_id: Some(item.assignment_id.clone()),
+                    outcome: outcome.into(),
+                    reason,
+                })
+                .await;
+            if outcome == "ok" {
+                cancelled.push(item);
+            }
+        }
+        (cancelled, had_failure)
     }
 
     pub(super) async fn stop_peer_work_ids(

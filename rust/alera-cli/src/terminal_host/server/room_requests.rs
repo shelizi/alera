@@ -70,6 +70,7 @@ pub(super) fn is_room_request(method: &str) -> bool {
             | "managementAgent.startRoomWorker"
             | "managementAgent.startRemoteRoomWorker"
             | "managementAgent.remoteProjects"
+            | "managementAgent.checkRemoteWork"
             | "managementAgent.sendRoomMessageNow"
             | "managementAgent.markRoomRead"
             | "managementAgent.setRoomLiveReplies"
@@ -350,6 +351,7 @@ impl ServerActor {
                 let message = self.start_remote_room_worker(parse(payload)?).await?;
                 self.show_message(&message).await
             }
+            "managementAgent.checkRemoteWork" => self.check_remote_work(parse(payload)?).await,
             "managementAgent.remoteProjects" => self.remote_projects(parse(payload)?).await,
             "managementAgent.sendRoomMessageNow" => {
                 let request: OfMessage = parse(payload)?;
@@ -367,6 +369,17 @@ impl ServerActor {
                 if self.is_remote_work(&request.message_id).await? {
                     let message = self.retry_remote_work(&request.message_id).await?;
                     return self.show_message(&message).await;
+                }
+                // It names no Bot, so the lead would take it for a message of
+                // the user of this computer.
+                let theirs = store
+                    .peer_pending_dispatch_by_message(&[request.message_id.as_str()])
+                    .await
+                    .map_err(stored)?;
+                if !theirs.is_empty() {
+                    return Err(HostError::state(
+                        "Only the other computer can send this again.",
+                    ));
                 }
                 self.change_room_message(payload, RoomDelivery::Failed, RoomDelivery::Queued)
                     .await

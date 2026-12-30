@@ -5489,7 +5489,7 @@
     "无法要求另一台电脑停止，请重试。",
     "相手のコンピューターに停止を要求できませんでした。もう一度お試しください。"
   ],
-  "Asking the Other Computer\u2026": [
+  "Asking the Other Computer…": [
     "正在向另一台電腦確認…",
     "正在向另一台电脑确认…",
     "相手のコンピューターに確認中…"
@@ -5578,5 +5578,195 @@
     "另一台電腦還沒有核准連線。",
     "另一台电脑还没有批准连接。",
     "相手のコンピューターは接続を承認していません。"
+  ],
+  "This computer is not connected to the other one any more. Connect to it again to follow this work.": [
+    "這台電腦已不再與另一台連線。請重新連線，以繼續追蹤這項工作。",
+    "这台电脑已不再与另一台连接。请重新连接，以继续跟踪这项工作。",
+    "このコンピューターは相手と接続されていません。この作業を追跡するには、もう一度接続してください。"
+  ],
+  "This work began before the other computer got a new key, so it cannot be followed or stopped from here. Open Alera there to see it.": [
+    "這項工作在另一台電腦換新金鑰之前就已開始，因此無法從這裡追蹤或停止。請在那台電腦上開啟 Alera 查看。",
+    "这项工作在另一台电脑更换新密钥之前就已开始，因此无法从这里跟踪或停止。请在那台电脑上打开 Alera 查看。",
+    "この作業は相手のコンピューターのキーが新しくなる前に始まったため、ここからは追跡も停止もできません。相手側で Alera を開いて確認してください。"
+  ],
+  "This work began before this computer got a new key, so it cannot be followed or stopped from here. Open Alera on the other computer to see it.": [
+    "這項工作在這台電腦換新金鑰之前就已開始，因此無法從這裡追蹤或停止。請在另一台電腦上開啟 Alera 查看。",
+    "这项工作在这台电脑更换新密钥之前就已开始，因此无法从这里跟踪或停止。请在另一台电脑上打开 Alera 查看。",
+    "この作業はこのコンピューターのキーが新しくなる前に始まったため、ここからは追跡も停止もできません。相手のコンピューターで Alera を開いて確認してください。"
+  ],
+  "The other computer got a new key after this was written. Send it as a new message.": [
+    "寫下這則訊息後，另一台電腦換了新金鑰。請改用新訊息傳送。",
+    "写下这条消息后，另一台电脑更换了新密钥。请改用新消息发送。",
+    "このメッセージを書いた後に相手のコンピューターのキーが新しくなりました。新しいメッセージとして送信してください。"
+  ],
+  "It is not known whether it arrived.": [
+    "不確定是否已送達。",
+    "不确定是否已送达。",
+    "届いたかどうか不明です。"
+  ],
+  "Alera keeps asking. It can be sent again once {name} says that it never got it.": [
+    "Alera 會持續詢問。{name} 回覆沒有收到後，就能重新傳送。",
+    "Alera 会持续询问。{name} 回复没有收到后，就能重新发送。",
+    "Alera は確認を続けます。{name} が受け取っていないと答えると、もう一度送信できます。"
+  ],
+  "The other computer could not be asked. Try again.": [
+    "無法詢問另一台電腦。請再試一次。",
+    "无法询问另一台电脑。请再试一次。",
+    "相手のコンピューターに確認できませんでした。もう一度お試しください。"
+  ],
+  "The other computer does not support receiving files yet. Update Alera there.": [
+    "另一台電腦還不支援接收檔案，請先更新該台電腦的 Alera。",
+    "另一台电脑还不支持接收文件，请先更新该台电脑的 Alera。",
+    "相手のコンピューターはまだファイル受信に対応していません。そちらの Alera を更新してください。"
+  ],
+  "The other computer is not connected. File transfer paused.": [
+    "另一台電腦未連線，檔案傳送已暫停。",
+    "另一台电脑未连接，文件传输已暂停。",
+    "相手のコンピューターに接続されていません。ファイル送信を一時停止しました。"
+  ],
+  "Sending attachment {index}/{total} ({percent}%)": [
+    "正在傳送附件 {index}/{total}（{percent}%）",
+    "正在发送附件 {index}/{total}（{percent}%）",
+    "添付ファイルを送信中 {index}/{total}（{percent}%）"
+  ],
+  "Waiting for attachments ({done}/{total})": [
+    "等待附件中（{done}/{total}）",
+    "等待附件中（{done}/{total}）",
+    "添付ファイル待ち（{done}/{total}）"
+  ],
+  "{name} could not be sent.": [
+    "無法傳送 {name}。",
+    "无法发送 {name}。",
+    "{name} を送信できませんでした。"
+  ],
+  "File removed": [
+    "檔案已清除",
+    "文件已清除",
+    "ファイル削除済み"
+  ],
+  "A file is larger than 25 MB and cannot be sent.": [
+    "檔案超過 25 MB，無法傳送。",
+    "文件超过 25 MB，无法发送。",
+    "ファイルが 25 MB を超えているため送信できません。"
+  ],
+  "An empty file cannot be sent.": [
+    "無法傳送空檔案。",
+    "无法发送空文件。",
+    "空のファイルは送信できません。"
+  ],
+  "A message can send at most 20 files to another computer.": [
+    "傳送到另一台電腦時，每則訊息最多 20 個檔案。",
+    "发送到另一台电脑时，每条消息最多 20 个文件。",
+    "別のコンピューターへは 1 メッセージあたり最大 20 個のファイルを送信できます。"
+  ],
+  "The other computer does not have enough storage space for these files.": [
+    "另一台電腦的空間不足，無法接收這些檔案。",
+    "另一台电脑的空间不足，无法接收这些文件。",
+    "相手のコンピューターにこれらのファイルを保存する空き容量がありません。"
+  ],
+  "A file looks like a secret and was not sent.": [
+    "檔案看起來包含機密資訊，未予傳送。",
+    "文件看起来包含机密信息，未予发送。",
+    "機密情報の可能性があるファイルのため送信しませんでした。"
+  ],
+  "A file could not be verified after transfer.": [
+    "檔案傳送後驗證失敗。",
+    "文件传输后验证失败。",
+    "送信後のファイル検証に失敗しました。"
+  ],
+  "The files did not finish arriving within 24 hours.": [
+    "附件未在 24 小時內傳送完成。",
+    "附件未在 24 小时内传输完成。",
+    "添付ファイルが 24 時間以内に届きませんでした。"
+  ],
+  "The message and attached file paths exceed 4096 bytes.": [
+    "訊息文字與附件路徑合計超過 4096 位元組。",
+    "消息文字与附件路径合计超过 4096 字节。",
+    "メッセージ本文と添付ファイルパスの合計が 4096 バイトを超えています。"
+  ],
+  "The file transfer is out of sync. Try again.": [
+    "檔案傳送進度不一致，請再試一次。",
+    "文件传输进度不一致，请重试。",
+    "ファイル送信の位置が一致しません。もう一度お試しください。"
+  ],
+  "This work is no longer waiting for files.": [
+    "這項工作已不再等待附件。",
+    "这项工作已不再等待附件。",
+    "この作業はもう添付ファイルを待っていません。"
+  ],
+  "A file changed while it was being sent. Send it again.": [
+    "檔案在傳送期間有變動，請重新傳送。",
+    "文件在发送期间有变动，请重新发送。",
+    "送信中にファイルが変更されました。もう一度送信してください。"
+  ],
+  "A file no longer exists.": [
+    "檔案已不存在。",
+    "文件已不存在。",
+    "ファイルが見つかりません。"
+  ],
+  "The other computer rejected a file.": [
+    "另一台電腦拒絕接收檔案。",
+    "另一台电脑拒绝接收文件。",
+    "相手のコンピューターがファイルを拒否しました。"
+  ],
+  "A file path is not allowed.": [
+    "不允許使用這個檔案路徑。",
+    "不允许使用这个文件路径。",
+    "このファイルパスは許可されていません。"
+  ],
+  "Only the other computer can send this again.": [
+    "只有另一台電腦可以重新傳送這則訊息。",
+    "只有另一台电脑可以重新发送这条消息。",
+    "再送信できるのは相手のコンピューターだけです。"
+  ],
+  "The Agent could not be started.": [
+    "無法啟動 Agent。",
+    "无法启动 Agent。",
+    "Agent を起動できませんでした。"
+  ],
+  "{name} is larger than 25 MB and cannot be sent.": [
+    "{name} 超過 25 MB，無法傳送。",
+    "{name} 超过 25 MB，无法发送。",
+    "{name} は 25 MB を超えているため送信できません。"
+  ],
+  "{name} is empty and cannot be sent.": [
+    "{name} 是空的，無法傳送。",
+    "{name} 是空的，无法发送。",
+    "{name} は空のため送信できません。"
+  ],
+  "{name} looks like a secret file and was not sent.": [
+    "{name} 看起來是機密檔案，沒有傳送。",
+    "{name} 看起来是机密文件，没有发送。",
+    "{name} は機密ファイルと思われるため送信しませんでした。"
+  ],
+  "{name} no longer exists.": [
+    "{name} 已不存在。",
+    "{name} 已不存在。",
+    "{name} はもう存在しません。"
+  ],
+  "{name} changed while it was being sent. Send it again.": [
+    "{name} 在傳送途中有變更，請重新傳送。",
+    "{name} 在发送途中有变更，请重新发送。",
+    "{name} は送信中に変更されました。もう一度送信してください。"
+  ],
+  "The other computer does not have enough storage space for {name}.": [
+    "另一台電腦的空間不足，放不下 {name}。",
+    "另一台电脑的空间不足，放不下 {name}。",
+    "相手のコンピューターには {name} を保存する空き容量がありません。"
+  ],
+  "{name} could not be verified after transfer.": [
+    "{name} 傳送後未通過核對。",
+    "{name} 发送后未通过核对。",
+    "{name} は転送後の検証に失敗しました。"
+  ],
+  "{name} is not a regular file that can be sent.": [
+    "{name} 不是可以傳送的一般檔案。",
+    "{name} 不是可以发送的普通文件。",
+    "{name} は送信できる通常のファイルではありません。"
+  ],
+  "{name} could not be read.": [
+    "無法讀取 {name}。",
+    "无法读取 {name}。",
+    "{name} を読み取れませんでした。"
   ]
 }

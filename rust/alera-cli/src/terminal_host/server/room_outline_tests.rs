@@ -78,3 +78,64 @@ async fn a_bot_reads_one_whole_message_by_its_link() {
         assert!(read(&mut fixture, &gone).await.is_err());
     }
 }
+
+#[tokio::test]
+async fn a_task_from_another_computer_is_never_told_as_words_of_the_user() {
+    let mut fixture = room().await;
+    let task = post(&mut fixture, "Run the script", json!({}))
+        .await
+        .unwrap();
+    let id = task["id"].as_str().unwrap().to_owned();
+    let store = fixture.actor.runtime_store.clone();
+    for (sql, values) in [
+        (
+            "INSERT INTO peerCommands(source,command,body,assignment,day) VALUES(?,'c','{}',?,date('now'))",
+            [json!(["account", "laptop", "key"]).to_string(), "far".into()],
+        ),
+        (
+            "INSERT INTO botAssignments(id,botId,chatId,title,task,projectId,workspaceId,workspaceInstanceId,workspaceName,profileId,profileName,agentType,state,reportTruncated,createdAt,updatedAt) SELECT ?,'user','','Task','task','project','workspace','i','Main','worker','Worker','codex','running',0,createdAt,createdAt FROM roomMessages WHERE id=?",
+            ["far".into(), id.clone()],
+        ),
+        (
+            "UPDATE roomMessages SET targetKind='assignment',targetId=?,targetName='Task' WHERE id=?",
+            ["far".into(), id.clone()],
+        ),
+    ] {
+        let [first, second] = values;
+        let mut connection = store.pool().acquire().await.unwrap();
+        sqlx::query(sql)
+            .bind(first)
+            .bind(second)
+            .execute(&mut *connection)
+            .await
+            .unwrap();
+    }
+    // Also after the user removed the computer it came from.
+    let sources = store.peer_message_sources(&[id.as_str()]).await.unwrap();
+    assert_eq!(sources[&id], "Removed computer");
+    store
+        .approve_peer_source("account", "laptop", "Laptop", "key")
+        .await
+        .unwrap();
+
+    let bot = json!({"kind":"bot","id":fixture.bot});
+    post(&mut fixture, "What is new?", json!({"target":bot}))
+        .await
+        .unwrap();
+    let text = last_prompt(&fixture);
+    let link = format!("alera-message:{id}");
+    let line = text.lines().find(|line| line.contains(&link)).unwrap();
+    assert!(
+        line.contains("Worker on another computer, Laptop") && !line.contains("User"),
+        "{line}"
+    );
+    let found = read(&mut fixture, &id).await.unwrap();
+    assert_eq!(found["message"]["author"], "worker");
+    answer(&mut fixture, 1, Some("room"), "Fine.").await;
+
+    let more = json!({"target":bot,"replyTo":id});
+    post(&mut fixture, "What about this?", more).await.unwrap();
+    let text = last_prompt(&fixture);
+    assert!(text.contains("Worker on another computer, Laptop (alera-message:"));
+    assert!(!text.contains("The user (alera-message:"), "{text}");
+}

@@ -93,6 +93,9 @@ mod orchestration_task_store;
 mod peer_access_store;
 #[cfg(test)]
 mod peer_access_store_tests;
+mod peer_files_store;
+#[cfg(test)]
+mod peer_files_store_tests;
 mod peer_work_store;
 mod project_clone_job_store;
 mod project_clone_models;
@@ -240,6 +243,10 @@ pub use orchestration_task_store::{NewOrchestrationTask, OrchestrationTaskCounts
 pub use peer_access_store::{
     PeerAccessSettings, PeerAuditEntry, PeerAuditRecord, PeerSource, PeerSourceState, PeerTarget,
     MAX_PEER_CONCURRENT, MAX_PEER_DAILY,
+};
+pub use peer_files_store::{
+    NewPeerIncomingFile, NewPeerPendingDispatch, NewRemoteOutgoingFile, PeerIncomingFile,
+    PeerPendingDispatch, RemoteOutgoingFile, WaitingPeerWork,
 };
 pub use peer_work_store::{ActivePeerWork, PeerStopQuestion};
 pub use project_clone_models::*;

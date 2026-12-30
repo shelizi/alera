@@ -181,7 +181,10 @@ async fn a_computer_gets_the_chosen_names_after_the_approval_and_nothing_else() 
     let laptop = peer("laptop", "k1");
     let hello = json!({"version":1,"name":"Lap\u{202e}top\n"});
     let reply = ask(&access, &laptop, "peer.hello", hello.clone()).await;
-    assert_eq!(reply["payload"], json!({"version":1,"state":"new"}));
+    assert_eq!(
+        reply["payload"],
+        json!({"version":1,"state":"new","features":["peerFilesV1"]})
+    );
     let reply = ask(&access, &laptop, "peer.catalog", json!({})).await;
     assert_eq!(code_of(&reply), "not_approved");
 
@@ -250,7 +253,7 @@ async fn every_request_reads_the_permission_again() {
     let (_dir, access) = fixture().await;
     let store = access.store.clone();
     let laptop = peer("laptop", "k1");
-    for kind in ["peer.dispatch", "peer.events", "peer.stop"] {
+    for kind in ["peer.dispatch", "peer.events", "peer.stop", "peer.file"] {
         assert_eq!(
             code_of(&ask(&access, &laptop, kind, json!({})).await),
             "not_approved"
@@ -304,6 +307,20 @@ fn a_profile_that_asks_for_less_needs_its_own_consent() {
     assert_eq!(profile_risks(&safe), set([]));
     let bypass = managed("claude", json!({"permissionMode":"bypassPermissions"}));
     assert_eq!(profile_risks(&bypass), set(["bypassPermissions"]));
+    for (agent, key, mode, risk) in [
+        ("claude", "permissionMode", "auto", "smartApprove"),
+        ("claude", "permissionMode", "acceptEdits", "acceptEdits"),
+        ("grok", "permissionMode", "auto", "smartApprove"),
+        ("cursor", "permissionMode", "autoReview", "smartApprove"),
+        ("devin", "permissionMode", "accept-edits", "acceptEdits"),
+        ("vibe", "approvalPolicy", "accept-edits", "acceptEdits"),
+        ("agy", "mode", "accept-edits", "acceptEdits"),
+    ] {
+        let profile = managed(agent, json!({key: mode}));
+        assert_eq!(profile_risks(&profile), set([risk]), "{agent} {mode}");
+    }
+    let asks = managed("devin", json!({"permissionMode":"auto"}));
+    assert_eq!(profile_risks(&asks), set([]));
     for agent in ["amp", "fx", "pi"] {
         assert_eq!(
             profile_risks(&managed(agent, json!({}))),
@@ -328,4 +345,27 @@ fn a_profile_that_asks_for_less_needs_its_own_consent() {
     assert!(profile_allowed(&agreed, &command("codex")));
     assert!(!profile_allowed(&agreed, &command("codex --yolo")));
     assert!(!profile_allowed(&PeerAccessSettings::default(), &safe));
+}
+
+#[test]
+fn names_of_another_computer_cannot_hide_text() {
+    let catalog = |id: &str, name: &str| -> Catalog {
+        serde_json::from_value(json!({
+            "projects":[{"id":id,"name":name,"worktrees":[{"id":"w","name":name}]}],
+            "profiles":[{"id":"p","name":name,"agentType":"codex"}],
+            "maxConcurrent":2,"dailyLimit":20,
+        }))
+        .unwrap()
+    };
+    let shown = catalog("one", " web\u{202e}site\u{200b}\n ")
+        .from_other()
+        .unwrap();
+    assert_eq!(shown, catalog("one", "website"));
+    let other = "\u{7db2}\u{7ad9} & Co.";
+    assert_eq!(
+        catalog("one", other).from_other(),
+        Some(catalog("one", other))
+    );
+    assert_eq!(catalog("one\u{202e}", "website").from_other(), None);
+    assert_eq!(catalog("one", &"x".repeat(257)).from_other(), None);
 }

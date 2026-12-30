@@ -120,6 +120,36 @@ impl ServerActor {
         };
         let remote = self.remote_work_of(messages).await?;
         let sources = store.peer_message_sources(&ids).await.map_err(stored)?;
+        let pending_peer = store
+            .peer_pending_dispatch_by_message(&ids)
+            .await
+            .map_err(stored)?;
+        let pending_map: HashMap<String, _> = pending_peer
+            .into_iter()
+            .map(|item| (item.message_id.clone(), item))
+            .collect();
+        let incoming_files = if pending_map.is_empty() {
+            Vec::new()
+        } else {
+            store
+                .peer_incoming_files_for_messages(&ids)
+                .await
+                .map_err(stored)?
+        };
+        let mut incoming_by_message: HashMap<String, Vec<Value>> = HashMap::new();
+        for file in incoming_files {
+            incoming_by_message
+                .entry(file.message_id)
+                .or_default()
+                .push(json!({
+                    "fileId": file.file_id,
+                    "name": file.safe_name,
+                    "size": file.expected_size,
+                    "receivedBytes": file.received_bytes,
+                    "state": file.state,
+                    "problem": file.problem,
+                }));
+        }
         // What another computer names is not on this one.
         let own: Vec<RoomMessage>;
         let own = match remote.is_empty() {
@@ -179,6 +209,14 @@ impl ServerActor {
             }
             if let Some(source) = sources.get(&message.id) {
                 value["from"] = json!(source);
+            }
+            if let Some(pending) = pending_map.get(&message.id) {
+                if pending.state == "waiting" || pending.state == "starting" {
+                    value["peerFiles"] = json!({
+                        "state": "waitingFiles",
+                        "files": incoming_by_message.get(&message.id).cloned().unwrap_or_default(),
+                    });
+                }
             }
             let answered = answered_by(message);
             value["replyTo"] = json!(answered);

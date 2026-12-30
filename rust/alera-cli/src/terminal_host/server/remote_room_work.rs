@@ -1,22 +1,24 @@
 //! Work the user sends to another computer from the group chat, and what is
 //! shown of it. The other computer checks every request itself and owns the
 //! work. This one never guesses how it stands there.
-use super::peer_access_requests::{look, peer_failure};
-use super::remote_work::{key, local};
+use super::peer_access_requests::{look, peer_failure, SOURCE_CHANGED};
+use super::remote_files::{ask_turn, prepare_outgoing_manifest, sends_to, PreparedFiles};
+use super::remote_work::{follow, key, to_target};
 use super::room_attachments::check_worker_text;
 use super::room_page::{start_of, MAX_START};
-use super::room_requests::{check_text, stored};
+use super::room_requests::{check_text, parse, stored};
 use super::{ServerActor, ServerCommand};
 use crate::terminal_host::host_error::{HostError, HostResult};
 use crate::terminal_host::peer_access::{connection::PeerError, scope::Catalog, shown_name};
 use alera_core::runtime::{
-    BotAssignmentState, NewRemoteRoomWork, PeerTarget, RemoteRoomWork, RoomMessage, RuntimeStore,
-    USER_ASSIGNMENTS,
+    BotAssignmentState, NewRemoteRoomWork, PeerTarget, RemoteRoomWork, RoomAttachment, RoomMessage,
+    RuntimeStore, USER_ASSIGNMENTS,
 };
 use chrono::Utc;
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 use tokio::time::Instant;
 
@@ -30,10 +32,15 @@ const MAX_OPEN: i64 = 200;
 
 const SIGNED_OUT: &str = "Sign in to Alera to reach the other computer.";
 const NOT_PAIRED: &str = "This computer is not connected to the other one any more.";
+const NOT_FOLLOWED: &str = "This computer is not connected to the other one any more. Connect to it again to follow this work.";
+/// Another key may be another computer, which must never get hold of the work.
+const OTHER_KEY: &str = "This work began before the other computer got a new key, so it cannot be followed or stopped from here. Open Alera there to see it.";
+const WRITTEN_FOR_OTHER_KEY: &str =
+    "The other computer got a new key after this was written. Send it as a new message.";
 
-#[derive(Deserialize)]
+#[derive(Clone, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub(super) struct StartRemote {
+pub struct StartRemote {
     message_id: String,
     runtime_id: String,
     project_id: String,
@@ -51,6 +58,20 @@ pub(super) struct RemoteProjects {
     refresh: bool,
 }
 
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(super) struct CheckRemote {
+    assignment_id: String,
+}
+
+/// A message that may be sent, without its files.
+struct RemoteStart {
+    account: String,
+    target: PeerTarget,
+    new: NewRemoteRoomWork,
+    body: Value,
+}
+
 struct Seen {
     at: Instant,
     /// None while the answer is awaited.
@@ -61,12 +82,46 @@ struct Seen {
 #[derive(Default)]
 pub(super) struct RemoteHosts(HashMap<(String, String), Seen>);
 
+/// The work the other computer is asked about because the user wants to know.
+#[derive(Default)]
+pub(super) struct RemoteChecks(Arc<Mutex<HashSet<String>>>);
+
+impl RemoteChecks {
+    /// None while it is asked already.
+    pub(super) fn begin(&self, id: &str) -> Option<RemoteCheck> {
+        let mut asked = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        asked.insert(id.to_owned()).then(|| RemoteCheck {
+            all: self.0.clone(),
+            id: id.to_owned(),
+        })
+    }
+
+    pub(super) fn all(&self) -> HashSet<String> {
+        let asked = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        asked.clone()
+    }
+}
+
+/// Ends with the task that asks, however that ends.
+pub(super) struct RemoteCheck {
+    all: Arc<Mutex<HashSet<String>>>,
+    id: String,
+}
+
+impl Drop for RemoteCheck {
+    fn drop(&mut self) {
+        let mut asked = self.all.lock().unwrap_or_else(PoisonError::into_inner);
+        asked.remove(&self.id);
+    }
+}
+
 /// The computers this one may ask, as the user knows them.
 struct Known {
     signed_in: bool,
     targets: Vec<PeerTarget>,
     names: HashMap<String, String>,
     keys: HashSet<String>,
+    checks: HashSet<String>,
 }
 
 fn words(error: &HostError) -> String {
@@ -126,6 +181,7 @@ pub(super) async fn remote_work_followed(
     store: &RuntimeStore,
     command: &str,
     before: i64,
+    attempt: Option<i64>,
     result: &HostResult<Value>,
 ) -> bool {
     let followed = async {
@@ -136,10 +192,12 @@ pub(super) async fn remote_work_followed(
         let problem = result.as_ref().err().map(words);
         let missing = matches!(result, Err(error) if error.error_code() == Some("not_found"));
         if missing && work.version == 0 {
-            changed |= store.settle_remote_room_work(command, None).await?;
+            changed |= store
+                .settle_remote_room_work(command, attempt, None)
+                .await?;
         }
         changed |= store
-            .set_remote_room_contact(command, problem.as_deref())
+            .set_remote_room_contact(command, attempt, problem.as_deref())
             .await?;
         anyhow::Ok(changed)
     };
@@ -149,17 +207,41 @@ pub(super) async fn remote_work_followed(
     })
 }
 
-fn show(work: &RemoteRoomWork, known: &Known) -> Value {
+/// Whether there is something to ask for. What is being sent right now may not
+/// be there yet, and what surely never arrived is not asked for.
+fn follows(work: &RemoteRoomWork) -> bool {
+    work.open && !work.out_of_reach && !(work.version == 0 && work.state == "preparing")
+}
+
+fn show(
+    work: &RemoteRoomWork,
+    known: &Known,
+    outgoing: &[alera_core::runtime::RemoteOutgoingFile],
+) -> Value {
     let host = known.names.get(&work.runtime_id).unwrap_or(&work.host_name);
     let contact = if !work.open {
         None
+    } else if work.out_of_reach {
+        Some(SOURCE_CHANGED)
     } else if !known.signed_in {
         Some(SIGNED_OUT)
     } else if !known.keys.contains(&work.target) {
-        Some(NOT_PAIRED)
+        Some(if known.names.contains_key(&work.runtime_id) {
+            OTHER_KEY
+        } else {
+            NOT_FOLLOWED
+        })
     } else {
         work.contact_problem.as_deref()
     };
+    let checking = known.checks.contains(&work.command);
+    let unsure = contact.is_some() || work.state == "uncertain";
+    let can_check = unsure
+        && !checking
+        && follows(work)
+        && known.signed_in
+        && known.keys.contains(&work.target)
+        && !sends_to(&work.target);
     // What it did last is not what it does while nobody can ask.
     let activity = match work.state.as_str() {
         "running" => "working",
@@ -171,7 +253,27 @@ fn show(work: &RemoteRoomWork, known: &Known) -> Value {
         _ => Value::Null,
     };
     let updated = work.changed_at.as_ref().unwrap_or(&work.created_at);
+    let files: Vec<Value> = outgoing
+        .iter()
+        .map(|file| {
+            json!({
+                "fileId": file.file_id,
+                "name": file.name,
+                "size": file.expected_size,
+                "sentBytes": file.sent_bytes,
+                "state": file.state,
+                "problem": file.problem,
+            })
+        })
+        .collect();
     // An older app shows the title and does not know the rest.
+    let mut remote = json!({"runtimeId":work.runtime_id,"hostName":host,
+        "projectName":work.project_name,"title":work.title,"contact":contact,
+        "arrived":work.version > 0,"checking":checking,"canCheck":can_check,
+        "stopping":work.stopping,"stopProblem":work.stop_problem});
+    if !files.is_empty() {
+        remote["files"] = json!(files);
+    }
     json!({"id":work.command,"botId":USER_ASSIGNMENTS,"chatId":"",
         "title":format!("{host} / {}", work.title),"workerBotId":null,
         "state":work.state,"projectId":work.project,"workspaceId":"",
@@ -182,9 +284,7 @@ fn show(work: &RemoteRoomWork, known: &Known) -> Value {
         "updatedAt":updated,"reportedAt":work.reported_at,"endedAt":null,
         "lastError":null,"acceptedBy":null,"acceptedEvidence":null,"approval":null,
         "activity":activity,"cache":null,"reportMessageId":work.report_message_id,
-        "remote":{"runtimeId":work.runtime_id,"hostName":host,
-            "projectName":work.project_name,"title":work.title,"contact":contact,
-            "stopping":work.stopping,"stopProblem":work.stop_problem}})
+        "remote":remote})
 }
 
 impl ServerActor {
@@ -210,6 +310,7 @@ impl ServerActor {
             signed_in: account.is_some(),
             names: names(&targets),
             keys: keys.collect(),
+            checks: self.rooms.remote_checks.all(),
             targets,
         })
     }
@@ -224,7 +325,19 @@ impl ServerActor {
             return Ok(Vec::new());
         }
         let known = self.known_hosts().await?;
-        Ok(found.iter().map(|work| show(work, &known)).collect())
+        let ids: Vec<&str> = found.iter().map(|work| work.command.as_str()).collect();
+        let files = self
+            .runtime_store
+            .remote_outgoing_files_named(&ids)
+            .await
+            .map_err(stored)?;
+        Ok(found
+            .iter()
+            .map(|work| {
+                let outgoing = files.get(&work.command).map(Vec::as_slice).unwrap_or(&[]);
+                show(work, &known, outgoing)
+            })
+            .collect())
     }
 
     /// What these messages speak of, and what still runs.
@@ -350,9 +463,14 @@ impl ServerActor {
                 (Some(_), Some(state)) => state,
             };
             let catalog = target.catalog.clone().unwrap_or_default();
+            let supports_attachments = target
+                .features
+                .iter()
+                .any(|feature| feature == crate::terminal_host::peer_access::PEER_FILES_FEATURE);
             json!({"runtimeId":target.runtime_id,"name":known.names[&target.runtime_id],
                 "state":state,"problem":answer.and_then(state_problem),
                 "catalogAt":target.catalog_at,
+                "supportsAttachments":supports_attachments,
                 "projects":catalog.get("projects").cloned().unwrap_or(json!([])),
                 "profiles":catalog.get("profiles").cloned().unwrap_or(json!([]))})
         });
@@ -383,21 +501,75 @@ impl ServerActor {
         Ok((account, target, name))
     }
 
-    /// Stored before it leaves, so the answer comes at once and the message
-    /// survives the end of this Host.
+    /// Large files are read beside the server actor. What can be refused before
+    /// is refused at once.
+    pub(super) async fn start_remote_files(
+        &mut self,
+        client_id: u64,
+        request_id: i64,
+        payload: &Value,
+    ) -> HostResult<()> {
+        self.require_desktop_app(client_id)?;
+        let request: StartRemote = parse(payload)?;
+        let (_, files) = self.check_remote_start(&request).await?;
+        let runtime_dir = self.runtime_dir.clone();
+        let inbox = self.inbox.clone();
+        tokio::spawn(async move {
+            let id = request.message_id.clone();
+            let prepared = prepare_outgoing_manifest(runtime_dir, id, files).await;
+            let _ = inbox.send(ServerCommand::RemoteFilesPrepared {
+                client_id,
+                request_id,
+                request: Box::new(request),
+                prepared,
+            });
+        });
+        Ok(())
+    }
+
+    /// The message is stored even when the app that sent it closed since.
+    pub(super) async fn finish_remote_files(
+        &mut self,
+        request: StartRemote,
+        prepared: HostResult<PreparedFiles>,
+    ) -> HostResult<Value> {
+        let checked = self.check_remote_start(&request).await?;
+        let message = self.store_remote_start(checked, prepared?).await?;
+        self.show_message(&message).await
+    }
+
     pub(super) async fn start_remote_room_worker(
         &mut self,
         request: StartRemote,
     ) -> HostResult<RoomMessage> {
-        let files = request.attachments.as_ref();
-        if files.is_some_and(|files| files.as_array().is_none_or(|files| !files.is_empty())) {
-            return Err(HostError::state(
-                "Files cannot be sent to another computer yet.",
-            ));
-        }
+        let checked = self.check_remote_start(&request).await?;
+        let prepared = if checked.1.is_empty() {
+            Default::default()
+        } else {
+            let runtime_dir = self.runtime_dir.clone();
+            let id = request.message_id.clone();
+            prepare_outgoing_manifest(runtime_dir, id, checked.1.clone()).await?
+        };
+        self.store_remote_start(checked, prepared).await
+    }
+
+    async fn check_remote_start(
+        &self,
+        request: &StartRemote,
+    ) -> HostResult<(RemoteStart, Vec<RoomAttachment>)> {
+        let local_files = self.room_files(request.attachments.clone()).await?;
         let text = check_text(&request.message_id, &request.text)?;
         check_worker_text(&text)?;
         let (account, target, host) = self.remote_target(&request.runtime_id).await?;
+        let supports_files = target
+            .features
+            .iter()
+            .any(|feature| feature == crate::terminal_host::peer_access::PEER_FILES_FEATURE);
+        if !local_files.is_empty() && !supports_files {
+            return Err(HostError::state(
+                "The other computer does not support receiving files yet. Update Alera there.",
+            ));
+        }
         let catalog = target.catalog.as_ref();
         let catalog: Catalog = catalog
             .and_then(|catalog| serde_json::from_value(catalog.clone()).ok())
@@ -417,11 +589,15 @@ impl ServerActor {
         let profile = profiles
             .find(|profile| profile.id == request.profile_id)
             .ok_or_else(|| gone("profile_denied"))?;
-        let body = json!({"commandId":request.message_id,"projectId":project.id,
-            "workspaceId":worktree.id,"profileId":profile.id,"text":text})
-        .to_string();
+        let body = json!({
+            "commandId": request.message_id,
+            "projectId": project.id,
+            "workspaceId": worktree.id,
+            "profileId": profile.id,
+            "text": text,
+        });
         let new = NewRemoteRoomWork {
-            message_id: request.message_id,
+            message_id: request.message_id.clone(),
             target: key(&account, &target),
             runtime_id: target.runtime_id.clone(),
             project_id: project.id.clone(),
@@ -431,15 +607,45 @@ impl ServerActor {
             profile_name: profile.name.clone(),
             agent_type: profile.agent_type.clone(),
             text,
+            body: String::new(),
+        };
+        let start = RemoteStart {
+            account,
+            target,
+            new,
             body,
         };
+        Ok((start, local_files))
+    }
+
+    /// Stored before it leaves, so the message survives the end of this Host.
+    async fn store_remote_start(
+        &mut self,
+        (start, local_files): (RemoteStart, Vec<RoomAttachment>),
+        (manifest, outgoing_records): PreparedFiles,
+    ) -> HostResult<RoomMessage> {
+        let RemoteStart {
+            account,
+            target,
+            mut new,
+            mut body,
+        } = start;
+        if !manifest.is_empty() {
+            body["attachments"] = json!(manifest);
+        }
+        new.body = body.to_string();
+        let has_files = !outgoing_records.is_empty();
         let begun = self
             .runtime_store
-            .begin_remote_room_work(&new, Utc::now())
+            .begin_remote_room_work_with_files(&new, local_files, &outgoing_records, Utc::now())
             .await;
         let (message, first) = begun.map_err(stored)?;
         if first {
-            self.send_remote_work(account, new.runtime_id, new.message_id, new.body);
+            if has_files {
+                self.send_remote_work_with_files(account, target, new.message_id, new.body);
+            } else {
+                self.send_remote_work(account, target, new.message_id, new.body);
+            }
             self.notice_room(None);
         }
         Ok(message)
@@ -452,35 +658,112 @@ impl ServerActor {
         let work = store.remote_room_work(id).await.map_err(stored)?;
         let work = work.ok_or_else(missing)?;
         let (account, target, _) = self.remote_target(&work.runtime_id).await?;
-        let body = store.retry_remote_room_work(id, &key(&account, &target));
-        let Some(body) = body.await.map_err(stored)? else {
+        if key(&account, &target) != work.target {
+            return Err(HostError::state(WRITTEN_FOR_OTHER_KEY));
+        }
+        let body = store.retry_remote_room_work(id).await;
+        let Some(body) = body.map_err(stored)? else {
             return Err(HostError::state("The message is no longer in that state."));
         };
-        self.send_remote_work(account, work.runtime_id, id.to_owned(), body);
+        let outgoing = store.remote_outgoing_files(id).await.map_err(stored)?;
+        if !outgoing.is_empty() {
+            store
+                .reset_remote_outgoing_files_for_retry(id, Utc::now())
+                .await
+                .map_err(stored)?;
+            self.send_remote_work_with_files(account, target, id.to_owned(), body);
+        } else {
+            self.send_remote_work(account, target, id.to_owned(), body);
+        }
         self.notice_room(None);
         let message = store.room_message(id).await.map_err(stored)?;
         message.ok_or_else(missing)
     }
 
-    fn send_remote_work(&self, account: String, runtime_id: String, id: String, body: String) {
+    fn send_remote_work_with_files(
+        &self,
+        account: String,
+        target: PeerTarget,
+        id: String,
+        body: String,
+    ) {
+        let service = self.account_push.service.clone();
+        let store = self.runtime_store.clone();
+        let runtime_dir = self.runtime_dir.clone();
+        let inbox = self.inbox.downgrade();
+        tokio::spawn(async move {
+            super::remote_files::stream_remote_files(
+                &service,
+                &store,
+                runtime_dir,
+                &account,
+                &target,
+                &id,
+                &body,
+                false,
+                &inbox,
+            )
+            .await;
+        });
+    }
+
+    fn send_remote_work(&self, account: String, target: PeerTarget, id: String, body: String) {
         let service = self.account_push.service.clone();
         let store = self.runtime_store.clone();
         let inbox = self.inbox.downgrade();
         tokio::spawn(async move {
-            let mut body: Value = serde_json::from_str(&body).unwrap_or_default();
-            body["runtimeId"] = json!(runtime_id);
-            let sent = local(&service, &store, &account, "peerHosts.dispatch", body).await;
+            let body: Value = serde_json::from_str(&body).unwrap_or_default();
+            let kind = "peerHosts.dispatch";
+            let sent = to_target(&service, &store, &account, &target, kind, body).await;
             let problem = sent.as_ref().err().map(words);
             // Does nothing when the other computer already told of the work.
-            let settled = store.settle_remote_room_work(&id, problem.as_deref()).await;
+            let settled = store
+                .settle_remote_room_work(&id, None, problem.as_deref())
+                .await;
             if let Err(error) = settled {
                 tracing::error!("a message to another computer was not settled: {error}");
             }
-            remote_work_followed(&store, &id, 0, &sent).await;
+            remote_work_followed(&store, &id, 0, None, &sent).await;
             if let Some(inbox) = inbox.upgrade() {
                 let _ = inbox.send(ServerCommand::RemoteWorkChanged);
             }
         });
+    }
+
+    /// Asks the other computer now instead of at the next regular look. Only
+    /// its answer decides whether a message may be sent again.
+    pub(super) async fn check_remote_work(&mut self, request: CheckRemote) -> HostResult<Value> {
+        let id = request.assignment_id;
+        let store = self.runtime_store.clone();
+        let work = store.remote_room_work(&id).await.map_err(stored)?;
+        let work = work.ok_or_else(|| HostError::state("Assignment not found"))?;
+        if !follows(&work) {
+            return Err(HostError::state("The message is no longer in that state."));
+        }
+        let (account, target, _) = self.remote_target(&work.runtime_id).await?;
+        if key(&account, &target) != work.target {
+            return Err(HostError::state(OTHER_KEY));
+        }
+        let Some(check) = self.rooms.remote_checks.begin(&id) else {
+            return Ok(json!({}));
+        };
+        let service = self.account_push.service.clone();
+        let inbox = self.inbox.downgrade();
+        tokio::spawn(async move {
+            // While files are sent there, the sending tells how it stands.
+            if let Some(turn) = ask_turn(&work.target).await {
+                let (seen, attempt) = (work.version, work.attempt);
+                let told = follow(&service, &store, &account, &target, &id, seen, attempt).await;
+                remote_work_followed(&store, &id, seen, Some(attempt), &told).await;
+                drop(turn);
+            }
+            drop(check);
+            if let Some(inbox) = inbox.upgrade() {
+                let _ = inbox.send(ServerCommand::RemoteWorkChanged);
+            }
+        });
+        self.notice_room(None);
+        Ok(json!({}))
     }
 
     /// The other computer stops only what stands as this one last saw it.
@@ -488,20 +771,41 @@ impl ServerActor {
         let store = self.runtime_store.clone();
         let work = store.remote_room_work(id).await.map_err(stored)?;
         let work = work.ok_or_else(|| HostError::state("Assignment not found"))?;
-        if work.version == 0 {
+        let outgoing = store.remote_outgoing_files(id).await.map_err(stored)?;
+        let cancelling_files = work.version == 0 && !outgoing.is_empty();
+        if work.version == 0 && !cancelling_files {
             return Err(HostError::state(
                 "The other computer did not confirm this work yet. Try again in a moment.",
             ));
         }
-        if !active(&work.state) {
+        if !cancelling_files && !active(&work.state) {
             return Err(HostError::state("This worker is not active any more."));
+        }
+        if work.out_of_reach {
+            return Err(HostError::state(SOURCE_CHANGED));
         }
         let (account, target, _) = self.remote_target(&work.runtime_id).await?;
         if key(&account, &target) != work.target {
-            return Err(HostError::state(NOT_PAIRED));
+            return Err(HostError::state(OTHER_KEY));
         }
         if !store.begin_remote_room_stop(id).await.map_err(stored)? {
             return Ok(());
+        }
+        if cancelling_files {
+            for file in &outgoing {
+                if file.state != "sent" {
+                    let _ = store
+                        .update_remote_outgoing_file(
+                            id,
+                            &file.file_id,
+                            file.sent_bytes,
+                            "cancelled",
+                            None,
+                            Utc::now(),
+                        )
+                        .await;
+                }
+            }
         }
         let service = self.account_push.service.clone();
         let inbox = self.inbox.downgrade();
@@ -516,10 +820,11 @@ impl ServerActor {
                     problem = None;
                     break;
                 }
-                let body =
-                    json!({"runtimeId":work.runtime_id,"commandId":id,"version":work.version});
-                let asked = local(&service, &store, &account, "peerHosts.stop", body).await;
-                remote_work_followed(&store, &id, work.version, &asked).await;
+                let body = json!({"commandId":id,"version":work.version});
+                let kind = "peerHosts.stop";
+                let asked = to_target(&service, &store, &account, &target, kind, body).await;
+                let attempt = Some(work.attempt);
+                remote_work_followed(&store, &id, work.version, attempt, &asked).await;
                 if let Err(error) = asked {
                     problem = Some(words(&error));
                     break;

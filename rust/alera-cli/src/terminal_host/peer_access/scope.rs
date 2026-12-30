@@ -1,6 +1,6 @@
 //! Which projects and profiles another computer may use, and which profiles
 //! need a separate consent because their Agent asks for less.
-use super::PeerAccess;
+use super::{visible, PeerAccess};
 use alera_core::agent_descriptor::agent_descriptor;
 use alera_core::runtime::{AgentProfile, AgentProfileLaunchMode, PeerAccessSettings, PeerSource};
 use serde::{Deserialize, Serialize};
@@ -10,6 +10,18 @@ use std::collections::BTreeSet;
 
 const MAX_ITEMS: usize = 500;
 const MAX_TEXT: usize = 256;
+
+/// Modes that act without a question in a part of the cases. The risk score of
+/// a profile leaves them out, but nobody sits before an Agent that another
+/// computer started. The third value is what the apps explain.
+const UNASKED_MODES: &[(&str, &str, &str)] = &[
+    ("permissionMode", "auto", "smartApprove"),
+    ("permissionMode", "autoReview", "smartApprove"),
+    ("permissionMode", "acceptEdits", "acceptEdits"),
+    ("permissionMode", "accept-edits", "acceptEdits"),
+    ("approvalPolicy", "accept-edits", "acceptEdits"),
+    ("mode", "accept-edits", "acceptEdits"),
+];
 
 /// Everything in a profile that lets its Agent act without a question, or
 /// about which Alera cannot tell. Empty when the Agent asks as usual.
@@ -27,11 +39,17 @@ pub(crate) fn profile_risks(profile: &AgentProfile) -> BTreeSet<String> {
     if agent.risk_rules.is_empty() || agent.id == "pi" {
         risks.insert("noKnownApprovals".into());
     }
+    let config = profile.managed_config.as_ref();
+    for (key, mode, marker) in UNASKED_MODES {
+        // Devin calls the mode that asks before every change "auto".
+        let asks = agent.id == "devin" && *mode == "auto";
+        let chosen = config.and_then(|c| c.get(*key)).and_then(Value::as_str);
+        if chosen == Some(*mode) && !asks {
+            risks.insert((*marker).into());
+        }
+    }
     for rule in agent.risk_rules {
-        let value = profile
-            .managed_config
-            .as_ref()
-            .and_then(|c| c.get(rule.key));
+        let value = config.and_then(|c| c.get(rule.key));
         let matches = match (rule.expected_bool, rule.expected_str) {
             (Some(expected), _) => value == Some(&Value::Bool(expected)),
             (_, Some(expected)) => value.and_then(Value::as_str) == Some(expected),
@@ -88,20 +106,41 @@ pub(crate) struct CatalogProfile {
 }
 
 impl Catalog {
-    /// What another computer sent is stored and shown, so it has a size.
-    pub(crate) fn is_reasonable(&self) -> bool {
+    /// What another computer sent is stored and shown, so nothing in its names
+    /// may hide or reorder text.
+    pub(crate) fn from_other(mut self) -> Option<Self> {
+        if !self.is_reasonable() {
+            return None;
+        }
+        for project in &mut self.projects {
+            project.name = visible(&project.name);
+            for worktree in &mut project.worktrees {
+                worktree.name = visible(&worktree.name);
+            }
+        }
+        for profile in &mut self.profiles {
+            profile.name = visible(&profile.name);
+        }
+        Some(self)
+    }
+
+    /// An ID goes back as it came, so one with hidden characters is refused.
+    fn is_reasonable(&self) -> bool {
         let short = |texts: &[&str]| texts.iter().all(|text| text.len() <= MAX_TEXT);
+        let plain = |id: &str| visible(id) == id;
         self.projects.len() <= MAX_ITEMS
             && self.profiles.len() <= MAX_ITEMS
             && self.projects.iter().all(|p| {
                 short(&[&p.id, &p.name])
+                    && plain(&p.id)
                     && p.worktrees.len() <= MAX_ITEMS
-                    && p.worktrees.iter().all(|w| short(&[&w.id, &w.name]))
+                    && p.worktrees
+                        .iter()
+                        .all(|w| short(&[&w.id, &w.name]) && plain(&w.id))
             })
-            && self
-                .profiles
-                .iter()
-                .all(|p| short(&[&p.id, &p.name, &p.agent_type]))
+            && self.profiles.iter().all(|p| {
+                short(&[&p.id, &p.name, &p.agent_type]) && plain(&p.id) && plain(&p.agent_type)
+            })
     }
 }
 
