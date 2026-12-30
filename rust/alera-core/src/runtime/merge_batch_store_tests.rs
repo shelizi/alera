@@ -36,33 +36,33 @@ async fn batches_and_the_latest_check_evidence_survive_restarts() {
         .unwrap();
     assert_eq!(branch.required_checks.len(), 3);
     store
-        .record_merge_check(
-            &batch.id,
-            "fix/login",
-            MergeCheckKind::Test,
-            true,
-            "tester one",
-            "lead",
-            "Lead",
-            &commit(1),
-            Some("first run"),
+        .record_merge_check(NewMergeCheck {
+            batch_id: &batch.id,
+            branch_name: "fix/login",
+            kind: MergeCheckKind::Test,
+            passed: true,
+            actor: "tester one",
+            recorded_by_bot_id: "lead",
+            recorded_by_name: "Lead",
+            commit: &commit(1),
+            note: Some("first run"),
             now,
-        )
+        })
         .await
         .unwrap();
     store
-        .record_merge_check(
-            &batch.id,
-            "fix/login",
-            MergeCheckKind::Test,
-            false,
-            "tester two",
-            "lead",
-            "Lead",
-            &commit(2),
-            Some("new commit failed"),
+        .record_merge_check(NewMergeCheck {
+            batch_id: &batch.id,
+            branch_name: "fix/login",
+            kind: MergeCheckKind::Test,
+            passed: false,
+            actor: "tester two",
+            recorded_by_bot_id: "lead",
+            recorded_by_name: "Lead",
+            commit: &commit(2),
+            note: Some("new commit failed"),
             now,
-        )
+        })
         .await
         .unwrap();
     assert!(store
@@ -144,33 +144,33 @@ async fn invalid_requirements_and_commits_are_rejected() {
         .await
         .unwrap();
     assert!(store
-        .record_merge_check(
-            &batch.id,
-            "missing",
-            MergeCheckKind::Test,
-            true,
-            "tester",
-            "lead",
-            "Lead",
-            &commit(1),
-            None,
+        .record_merge_check(NewMergeCheck {
+            batch_id: &batch.id,
+            branch_name: "missing",
+            kind: MergeCheckKind::Test,
+            passed: true,
+            actor: "tester",
+            recorded_by_bot_id: "lead",
+            recorded_by_name: "Lead",
+            commit: &commit(1),
+            note: None,
             now,
-        )
+        })
         .await
         .is_err());
     assert!(store
-        .record_merge_check(
-            &batch.id,
-            "branch",
-            MergeCheckKind::Test,
-            true,
-            "tester",
-            "lead",
-            "Lead",
-            "not-a-commit",
-            None,
+        .record_merge_check(NewMergeCheck {
+            batch_id: &batch.id,
+            branch_name: "branch",
+            kind: MergeCheckKind::Test,
+            passed: true,
+            actor: "tester",
+            recorded_by_bot_id: "lead",
+            recorded_by_name: "Lead",
+            commit: "not-a-commit",
+            note: None,
             now,
-        )
+        })
         .await
         .is_err());
 }

@@ -51,7 +51,7 @@ final class BackgroundNoticesProvider
   BackgroundNotices create() => BackgroundNotices();
 }
 
-String _$backgroundNoticesHash() => r'6105461fcbb92cfb7e021181d08826f25414ddfd';
+String _$backgroundNoticesHash() => r'0ea711ec25135c8b8f2f3c76f0fe3afb2634242f';
 
 /// Tells the user what happened in the group chats while the app is not in
 /// front. It owns one [HostNoticeLink] per paired Host, only while the user

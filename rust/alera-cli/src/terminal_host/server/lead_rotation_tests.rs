@@ -96,10 +96,19 @@ async fn quota_rejection_preserves_message_id_once_and_pauses_until_recovery() {
         Some((tokio::time::Instant::now(), revision, vec![Provider::Codex]));
     use alera_core::runtime::ManagementStoredEvent;
     let events = [
-        ManagementStoredEvent { cursor: 1, event: json!({"kind":"userPrompt","origin":"room","text":"Finish this"}) },
-        ManagementStoredEvent { cursor: 2, event: json!({"kind":"promptRejected","quotaExhausted":true,"message":"quota exhausted"}) },
+        ManagementStoredEvent {
+            cursor: 1,
+            event: json!({"kind":"userPrompt","origin":"room","text":"Finish this"}),
+        },
+        ManagementStoredEvent {
+            cursor: 2,
+            event: json!({"kind":"promptRejected","quotaExhausted":true,"message":"quota exhausted"}),
+        },
     ];
-    store.append_management_history(&f.chat, &f.generation, &events).await.unwrap();
+    store
+        .append_management_history(&f.chat, &f.generation, &events)
+        .await
+        .unwrap();
     f.actor.handle_room_tick(now).await;
     assert_eq!(f.actor.rooms.rotation.held.as_ref(), Some(&bot));
     assert_eq!(state(&f, &message).await, Some(RoomDelivery::Queued));
@@ -177,7 +186,8 @@ async fn empty_order_busy_lead_and_other_bots_do_not_switch() {
     .await
     .unwrap();
     let now = Utc::now();
-    let view = json!({"agents":[{"agent":"codex","status":"ok","periods":[{"remainingPercent":0}]}]});
+    let view =
+        json!({"agents":[{"agent":"codex","status":"ok","periods":[{"remainingPercent":0}]}]});
     f.actor.rooms.rotation.reading = Some((tokio::time::Instant::now(), view.clone()));
     // Empty leadOrder disables automatic switching.
     assert!(!f.actor.rotate_lead(&[], now).await.unwrap());
@@ -257,7 +267,12 @@ async fn requeue_persists_state_and_room_page_hides_continuation() {
     let now = Utc::now();
     assert!(f
         .actor
-        .requeue_lead_turn(&chat, chat.posted_sequence + 1, std::slice::from_ref(&id), now)
+        .requeue_lead_turn(
+            &chat,
+            chat.posted_sequence + 1,
+            std::slice::from_ref(&id),
+            now
+        )
         .await
         .unwrap());
     let stored = store.room_message(&id).await.unwrap().unwrap();
@@ -299,7 +314,8 @@ async fn failed_switch_skips_candidate_and_keeps_messages_held() {
     let blocker = f.actor.runtime_dir.join("management-agent-choices");
     std::fs::create_dir_all(&f.actor.runtime_dir).unwrap();
     std::fs::write(&blocker, "not a directory").unwrap();
-    let view = json!({"agents":[{"agent":"codex","status":"ok","periods":[{"remainingPercent":0}]}]});
+    let view =
+        json!({"agents":[{"agent":"codex","status":"ok","periods":[{"remainingPercent":0}]}]});
     f.actor.rooms.rotation.reading = Some((tokio::time::Instant::now(), view));
     assert!(!f.actor.rotate_lead(&[], Utc::now()).await.unwrap());
     let saved = f.actor.lead_rotation().await.unwrap();

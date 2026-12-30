@@ -124,9 +124,14 @@ impl ServerActor {
             else {
                 continue;
             };
-            if session.agent_identity.detected.is_some() && session.agent_identity.detected != item.agent {
-                if session.agent_identity.first_message_sent && session.agent_identity.first_message_start.is_some() {
-                    self.agent_presence.revoke_management_input(&item.session_id);
+            if session.agent_identity.detected.is_some()
+                && session.agent_identity.detected != item.agent
+            {
+                if session.agent_identity.first_message_sent
+                    && session.agent_identity.first_message_start.is_some()
+                {
+                    self.agent_presence
+                        .revoke_management_input(&item.session_id);
                 }
                 session.agent_identity.first_message_start = None;
             }

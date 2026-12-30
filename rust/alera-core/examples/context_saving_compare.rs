@@ -79,7 +79,10 @@ fn legacy_excerpt(report: &str) -> (String, bool) {
     while !trimmed.is_char_boundary(tail) {
         tail += 1;
     }
-    (format!("{}{GAP}{}", &trimmed[..head], &trimmed[tail..]), true)
+    (
+        format!("{}{GAP}{}", &trimmed[..head], &trimmed[tail..]),
+        true,
+    )
 }
 
 fn make_assignment(sample: &SampleAssignment, now: DateTime<Utc>) -> BotAssignment {
@@ -187,11 +190,7 @@ fn render_old(case: &SampleCase, now: DateTime<Utc>) -> (Value, usize) {
     let requirements: Vec<Value> = case.requirements.iter().map(clip_legacy_500).collect();
     // Matches `management_lookups::changes` at c482c5a73: file names and metadata
     // only, without unified patches or transcript tool logs.
-    let committed_files: Vec<&str> = case
-        .changed_files
-        .iter()
-        .map(|f| f.path.as_str())
-        .collect();
+    let committed_files: Vec<&str> = case.changed_files.iter().map(|f| f.path.as_str()).collect();
     let inspection = json!({
         "kind": "assignmentChanges",
         "assignmentId": case.id,

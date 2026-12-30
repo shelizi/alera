@@ -1,6 +1,8 @@
 //! Shared storage helper for the ordered fallback list of dispatch Agents.
 use super::RuntimeStore;
-use crate::agent_order::{parse_agent_order, validate_agent_order, AgentOrderEntry, DISPATCH_ORDER_PATH};
+use crate::agent_order::{
+    parse_agent_order, validate_agent_order, AgentOrderEntry, DISPATCH_ORDER_PATH,
+};
 use anyhow::Result;
 
 impl RuntimeStore {
@@ -25,7 +27,9 @@ impl RuntimeStore {
                 Ok(_) => return Ok(entries),
                 Err(error)
                     if attempt == 0
-                        && error.to_string().contains("desktop_settings_revision_conflict") =>
+                        && error
+                            .to_string()
+                            .contains("desktop_settings_revision_conflict") =>
                 {
                     continue;
                 }

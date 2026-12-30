@@ -146,7 +146,10 @@ fn uuid(value: Option<&Value>) -> Result<String, &'static str> {
         .ok_or("Expected a canonical UUID")
 }
 
-fn nullable_uuid(args: &Map<String, Value>, key: &str) -> Result<Option<Option<String>>, &'static str> {
+fn nullable_uuid(
+    args: &Map<String, Value>,
+    key: &str,
+) -> Result<Option<Option<String>>, &'static str> {
     match args.get(key) {
         None => Ok(None),
         Some(Value::Null) => Ok(Some(None)),
@@ -213,8 +216,9 @@ impl LeadToolRequest {
                     })
                     .transpose()?;
                 let cron = text_field(args, "cron", 256, false)?;
-                let timing_count =
-                    usize::from(delay.is_some()) + usize::from(at.is_some()) + usize::from(cron.is_some());
+                let timing_count = usize::from(delay.is_some())
+                    + usize::from(at.is_some())
+                    + usize::from(cron.is_some());
                 if timing_count > 1 {
                     return Err("Supply only one of delaySeconds, at, or cron");
                 }

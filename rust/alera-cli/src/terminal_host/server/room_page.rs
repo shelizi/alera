@@ -366,7 +366,9 @@ impl ServerActor {
                     .is_ok_and(|waited| waited < super::bot_worker_tracking::ASK_AFTER)
             });
         match seen {
-            Some(seen) if seen.state == AgentPresenceState::Done && item.background_until.is_some() => {
+            Some(seen)
+                if seen.state == AgentPresenceState::Done && item.background_until.is_some() =>
+            {
                 json!({"state":AgentPresenceState::Working.as_str(),"since":seen.state_started_at})
             }
             Some(seen) if seen.state == AgentPresenceState::Done => match awaiting_start {

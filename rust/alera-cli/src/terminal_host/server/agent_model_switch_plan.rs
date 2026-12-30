@@ -337,5 +337,8 @@ pub(super) fn format_switch_notice(
     if let Some(effort) = effort {
         parts.push(format!("effort {effort}"));
     }
-    format!("Model change for {title}: {} ({outcome}).", parts.join(", "))
+    format!(
+        "Model change for {title}: {} ({outcome}).",
+        parts.join(", ")
+    )
 }

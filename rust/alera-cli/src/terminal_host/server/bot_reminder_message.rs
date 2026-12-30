@@ -41,7 +41,10 @@ pub(super) fn merge_reminders(wake_message: String, reminders: &[BotReminder]) -
     if reminders.is_empty() {
         return wake_message;
     }
-    let sections = format!("\nAlso due now (not shown in the group chat):\n{}", reminder_sections(reminders));
+    let sections = format!(
+        "\nAlso due now (not shown in the group chat):\n{}",
+        reminder_sections(reminders)
+    );
     if let Some(at) = wake_message.rfind("\nCheck a result before you accept it") {
         let mut merged = String::with_capacity(wake_message.len() + sections.len());
         merged.push_str(&wake_message[..at]);
@@ -80,7 +83,11 @@ mod tests {
     #[test]
     fn reminder_messages_strip_control_chars_and_mention_alera_ok() {
         let items = [
-            sample(BotReminderKind::Schedule, "Check\nStatus", "Inspect deploy."),
+            sample(
+                BotReminderKind::Schedule,
+                "Check\nStatus",
+                "Inspect deploy.",
+            ),
             sample(BotReminderKind::Todo, "Verify tests", "Next item in order."),
         ];
         let text = compose_reminders(&items);
@@ -92,7 +99,9 @@ mod tests {
 
     #[test]
     fn merging_with_wake_keeps_closing_instructions_at_the_end() {
-        let wake = "[Alera] Work update.\nAssignment: a1\nCheck a result before you accept it. ALERA_OK".to_owned();
+        let wake =
+            "[Alera] Work update.\nAssignment: a1\nCheck a result before you accept it. ALERA_OK"
+                .to_owned();
         let items = [sample(BotReminderKind::Schedule, "Ping", "Check logs")];
         let merged = merge_reminders(wake, &items);
         assert!(merged.find("Timer: Ping").unwrap() < merged.find("Check a result").unwrap());

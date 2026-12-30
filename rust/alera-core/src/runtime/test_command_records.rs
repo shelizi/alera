@@ -53,7 +53,10 @@ fn clip_chars(text: &str, max_chars: usize) -> (String, usize, bool) {
     if total <= max_chars {
         return (text.to_owned(), total, false);
     }
-    let gap = format!("\n[... {} chars omitted ...]\n", total.saturating_sub(max_chars));
+    let gap = format!(
+        "\n[... {} chars omitted ...]\n",
+        total.saturating_sub(max_chars)
+    );
     let gap_len = gap.chars().count();
     if max_chars <= gap_len + 2 {
         return (text.chars().take(max_chars).collect(), total, true);
@@ -154,7 +157,10 @@ fn codex_command_from_args(args: &Value) -> Option<String> {
     } else {
         args.clone()
     };
-    if let Some(cmd) = parsed["command"].as_str().or_else(|| parsed["cmd"].as_str()) {
+    if let Some(cmd) = parsed["command"]
+        .as_str()
+        .or_else(|| parsed["cmd"].as_str())
+    {
         return Some(cmd.to_owned());
     }
     if let Some(arr) = parsed["command"].as_array() {
@@ -293,7 +299,8 @@ pub fn extract_test_commands_from_jsonl(
                         let Some((cmd, cmd_ts)) = pending.remove(id) else {
                             continue;
                         };
-                        let (raw_output, exit_code) = codex_output_text_and_exit(&payload["output"]);
+                        let (raw_output, exit_code) =
+                            codex_output_text_and_exit(&payload["output"]);
                         let (output, orig_chars, output_truncated) =
                             clip_chars(raw_output.trim(), MAX_TEST_OUTPUT_CHARS);
                         let (command, _, _) = clip_chars(cmd.trim(), MAX_TEST_COMMAND_CHARS);
@@ -405,7 +412,9 @@ mod tests {
 
     #[test]
     fn recognizes_chained_test_commands_and_skips_non_tests() {
-        assert!(is_test_command("cd rust && CARGO_BUILD_JOBS=4 cargo test -p alera-core"));
+        assert!(is_test_command(
+            "cd rust && CARGO_BUILD_JOBS=4 cargo test -p alera-core"
+        ));
         assert!(is_test_command("flutter test test/unit/foo_test.dart"));
         assert!(is_test_command("npm run test:unit"));
         assert!(!is_test_command("git status --short"));

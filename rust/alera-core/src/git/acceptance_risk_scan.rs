@@ -45,7 +45,13 @@ const SECRET_FILE_NAMES: &[&str] = &[
 ];
 
 const SECRET_EXTENSIONS: &[&str] = &[
-    ".pem", ".key", ".p12", ".pfx", ".jks", ".keystore", ".secret",
+    ".pem",
+    ".key",
+    ".p12",
+    ".pfx",
+    ".jks",
+    ".keystore",
+    ".secret",
 ];
 
 const SECRET_TEMPLATE_SUFFIXES: &[&str] = &[".example", ".sample", ".template", ".dist"];
@@ -250,13 +256,23 @@ fn is_auth_path(path_lower: &str) -> bool {
         return true;
     }
     // Only compound auth-token names count, avoiding visual_tokens.rs / design_tokens.
-    ["access_token", "auth_token", "refresh_token", "api_token", "id_token", "token_store"]
-        .iter()
-        .any(|compound| name.contains(compound))
+    [
+        "access_token",
+        "auth_token",
+        "refresh_token",
+        "api_token",
+        "id_token",
+        "token_store",
+    ]
+    .iter()
+    .any(|compound| name.contains(compound))
 }
 
 fn is_test_skip_line(line_lower: &str) -> bool {
-    if TEST_SKIP_PATTERNS.iter().any(|pat| line_lower.contains(pat)) {
+    if TEST_SKIP_PATTERNS
+        .iter()
+        .any(|pat| line_lower.contains(pat))
+    {
         return true;
     }
     let trimmed = line_lower.trim_start();
@@ -389,22 +405,23 @@ fn count_test_decls(line_lower: &str) -> usize {
 pub fn scan_acceptance_risks(files: &[ScannedFile<'_>]) -> RiskScanResult {
     let mut seen: BTreeSet<(&'static str, String, Option<usize>, &'static str)> = BTreeSet::new();
     let mut out = RiskScanResult::default();
-    let mut push = |category: &'static str, path: &str, line: Option<usize>, reason: &'static str| {
-        if !seen.insert((category, path.to_owned(), line, reason)) {
-            return;
-        }
-        *out.summary.entry(category).or_insert(0) += 1;
-        if out.risks.len() < MAX_CHECK_RISKS {
-            out.risks.push(AcceptanceRisk {
-                category,
-                path: path.to_owned(),
-                line,
-                reason: reason.to_owned(),
-            });
-        } else {
-            out.omitted += 1;
-        }
-    };
+    let mut push =
+        |category: &'static str, path: &str, line: Option<usize>, reason: &'static str| {
+            if !seen.insert((category, path.to_owned(), line, reason)) {
+                return;
+            }
+            *out.summary.entry(category).or_insert(0) += 1;
+            if out.risks.len() < MAX_CHECK_RISKS {
+                out.risks.push(AcceptanceRisk {
+                    category,
+                    path: path.to_owned(),
+                    line,
+                    reason: reason.to_owned(),
+                });
+            } else {
+                out.omitted += 1;
+            }
+        };
 
     for file in files {
         let lower_path = normalize(file.path);
@@ -464,7 +481,10 @@ pub fn scan_acceptance_risks(files: &[ScannedFile<'_>]) -> RiskScanResult {
                         "SQL schema or destructive statement added",
                     );
                 }
-                if AUTH_LINE_WORDS.iter().any(|word| contains_word(&lower, word)) {
+                if AUTH_LINE_WORDS
+                    .iter()
+                    .any(|word| contains_word(&lower, word))
+                {
                     push(
                         "authOrPermissions",
                         file.path,
@@ -499,7 +519,12 @@ pub fn scan_acceptance_risks(files: &[ScannedFile<'_>]) -> RiskScanResult {
             }
         }
         if file.change != "deleted" && removed_tests > added_tests {
-            push("deletedTest", file.path, None, "net test declarations removed");
+            push(
+                "deletedTest",
+                file.path,
+                None,
+                "net test declarations removed",
+            );
         }
     }
     out
@@ -535,7 +560,11 @@ mod tests {
         assert_eq!(result.summary["secret"], 2);
         let serialized = serde_json::to_string(&result.risks).unwrap();
         assert!(!serialized.contains(&fake_tok));
-        let tok_risk = result.risks.iter().find(|r| r.path == "src/config.rs").unwrap();
+        let tok_risk = result
+            .risks
+            .iter()
+            .find(|r| r.path == "src/config.rs")
+            .unwrap();
         assert_eq!(tok_risk.line, Some(11));
         assert!(result.risks.iter().any(|r| r.path == ".env.local"));
         assert!(!result.risks.iter().any(|r| r.path == ".env.example"));
@@ -555,7 +584,11 @@ mod tests {
                 patch_text: "@@ -1,0 +1,2 @@\n+let tail = lines.iter().skip(offset).collect::<Vec<_>>();\n+let _ = \"authoring\";\n",
             },
         ]);
-        assert!(result.risks.is_empty(), "unexpected risks: {:?}", result.risks);
+        assert!(
+            result.risks.is_empty(),
+            "unexpected risks: {:?}",
+            result.risks
+        );
     }
 
     #[test]
@@ -569,7 +602,8 @@ mod tests {
             ScannedFile {
                 path: "src/service.rs",
                 change: "modified",
-                patch_text: "@@ -1,2 +1,2 @@\n-#[test]\n-fn old_case() {}\n+#[ignore]\n+fn skipped() {}\n",
+                patch_text:
+                    "@@ -1,2 +1,2 @@\n-#[test]\n-fn old_case() {}\n+#[ignore]\n+fn skipped() {}\n",
             },
             ScannedFile {
                 path: "src/runtime/room_store.rs",
@@ -584,6 +618,13 @@ mod tests {
         ]);
         assert!(result.summary.get("deletedTest").copied().unwrap_or(0) >= 2);
         assert!(result.summary.get("database").copied().unwrap_or(0) >= 2);
-        assert!(result.summary.get("authOrPermissions").copied().unwrap_or(0) >= 2);
+        assert!(
+            result
+                .summary
+                .get("authOrPermissions")
+                .copied()
+                .unwrap_or(0)
+                >= 2
+        );
     }
 }

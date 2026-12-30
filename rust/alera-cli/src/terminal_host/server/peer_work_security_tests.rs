@@ -1,16 +1,24 @@
+#[cfg(feature = "isolated-host-conformance")]
 use super::super::bot_worker_dispatch_tests::Fixture;
-#[cfg(windows)]
+#[cfg(all(feature = "isolated-host-conformance", windows))]
 use super::super::peer_dispatch_shell::take_peer_launch_note;
+#[cfg(feature = "isolated-host-conformance")]
 use crate::terminal_host::peer_access::scope::profile_risks;
+#[cfg(feature = "isolated-host-conformance")]
 use crate::terminal_host::peer_access::PeerIdentity;
+#[cfg(feature = "isolated-host-conformance")]
 use crate::terminal_host::server::ServerActor;
-use serde_json::{json, Value};
+use serde_json::json;
+#[cfg(feature = "isolated-host-conformance")]
+use serde_json::Value;
 
+#[cfg(feature = "isolated-host-conformance")]
 struct EnvGuard {
     key: &'static str,
     previous: Option<String>,
 }
 
+#[cfg(feature = "isolated-host-conformance")]
 impl EnvGuard {
     fn set(key: &'static str, value: &str) -> Self {
         let previous = std::env::var(key).ok();
@@ -19,6 +27,7 @@ impl EnvGuard {
     }
 }
 
+#[cfg(feature = "isolated-host-conformance")]
 impl Drop for EnvGuard {
     fn drop(&mut self) {
         match &self.previous {
@@ -28,6 +37,7 @@ impl Drop for EnvGuard {
     }
 }
 
+#[cfg(feature = "isolated-host-conformance")]
 fn peer(key: &str) -> PeerIdentity {
     PeerIdentity {
         account_id: "account".into(),
@@ -36,10 +46,12 @@ fn peer(key: &str) -> PeerIdentity {
     }
 }
 
+#[cfg(feature = "isolated-host-conformance")]
 fn body(id: &str, text: &str) -> Value {
     json!({"commandId":id,"projectId":"project","workspaceId":"workspace","profileId":"worker","text":text})
 }
 
+#[cfg(feature = "isolated-host-conformance")]
 async fn allow(actor: &ServerActor, key: &str) {
     let store = actor.runtime_store.clone();
     let mut settings = store.peer_access_settings().await.unwrap();
@@ -56,12 +68,14 @@ async fn allow(actor: &ServerActor, key: &str) {
         .unwrap();
 }
 
+#[cfg(feature = "isolated-host-conformance")]
 async fn drain(actor: &mut ServerActor) {
     for (_, mut session) in actor.sessions.drain() {
-        let _ = session.terminate(true, &actor.history, 1024);
+        drop(session.terminate(true, &actor.history, 1024));
     }
 }
 
+#[cfg(feature = "isolated-host-conformance")]
 async fn set_profile(actor: &ServerActor, agent_type: &str, command: &str) {
     let store = actor.runtime_store.clone();
     let mut profile = store.find_agent_profile("worker").await.unwrap().unwrap();
@@ -82,7 +96,11 @@ fn python_exe() -> std::path::PathBuf {
         .expect("python.exe on PATH")
 }
 
-pub(crate) fn write_fake_agent(dir: &std::path::Path, delay:u64, gate:&str) -> std::path::PathBuf {
+pub(crate) fn write_fake_agent(
+    dir: &std::path::Path,
+    delay: u64,
+    gate: &str,
+) -> std::path::PathBuf {
     let script = dir.join("agent.cmd");
     std::fs::write(&script, "@echo off\r\nsetlocal DisableDelayedExpansion\r\n>>\"%~dp0args.txt\" echo(%*\r\n>>\"%~dp0runs.txt\" echo ran\r\nnode \"%~dp0codex\"\r\n").unwrap();
     // The CLI entry point is recognized by the real process probe. The fake
@@ -92,9 +110,12 @@ pub(crate) fn write_fake_agent(dir: &std::path::Path, delay:u64, gate:&str) -> s
     let python = python_exe();
     #[cfg(not(windows))]
     let python = std::path::PathBuf::from("python3");
-    let launcher = format!(r#"require('child_process').execFileSync({}, [__dirname+'/read.py'], {{stdio:'inherit'}});"#,json!(python));
-    std::fs::write(dir.join("codex"),launcher).unwrap();
-    let program=r#"import os, sys, time
+    let launcher = format!(
+        r#"require('child_process').execFileSync({}, [__dirname+'/read.py'], {{stdio:'inherit'}});"#,
+        json!(python)
+    );
+    std::fs::write(dir.join("codex"), launcher).unwrap();
+    let program = r#"import os, sys, time
 from pathlib import Path
 root=Path(__file__).parent
 if os.name=='nt':
@@ -132,110 +153,157 @@ while True:
             time.sleep(15)
             break
 "#;
-    std::fs::write(dir.join("read.py"),program.replace("DELAY",&delay.to_string()).replace("GATE",gate)).unwrap();
+    std::fs::write(
+        dir.join("read.py"),
+        program
+            .replace("DELAY", &delay.to_string())
+            .replace("GATE", gate),
+    )
+    .unwrap();
     script
 }
 
 #[cfg(all(feature = "isolated-host-conformance", windows))]
-async fn exercise_cmd(kind:&str) {
+async fn exercise_cmd(kind: &str) {
     use std::time::Duration;
     let _isolated = EnvGuard::set("ALERA_TEST_ISOLATED_HOST", "1");
     let _prefer_cmd = EnvGuard::set("ALERA_TEST_INTERACTIVE_SHELL", "cmd.exe");
     let _harness = EnvGuard::set("ALERA_TEST_PTY_HARNESS_BOOTSTRAP", "1");
     let dir = tempfile::tempdir().unwrap();
-    let script = write_fake_agent(dir.path(),if kind=="slow"{5000}else{0},kind);
-    if kind=="exit"{std::fs::write(&script,"@exit /b 1\r\n").unwrap();}
-    let script=if kind=="missing"{dir.path().join("missing.cmd")}else{script};
+    let script = write_fake_agent(dir.path(), if kind == "slow" { 5000 } else { 0 }, kind);
+    if kind == "exit" {
+        std::fs::write(&script, "@exit /b 1\r\n").unwrap();
+    }
+    let script = if kind == "missing" {
+        dir.path().join("missing.cmd")
+    } else {
+        script
+    };
     let pwned = dir.path().join("pwned.txt");
     let text = format!(
         "請用繁體中文保留「派工順序」與原文。\na %OS% !VAR! \"x&echo BROKEN\" \" --danger \"\nline\u{1b} & echo PWNED>\"{}\"\necho PWNED>\"{}\"",
         pwned.display(),
         pwned.display()
     );
-    let mut fixture=Fixture::new(true).await;
-    let actor=&mut fixture.actor;
-    let (tx,mut rx)=tokio::sync::mpsc::unbounded_channel();
-    actor.inbox=tx;
-    set_profile(actor,"codex",&script.display().to_string()).await;
-    allow(actor,"key").await;
-    let id=uuid::Uuid::new_v4().to_string();
-    let request=body(&id,&text);
-    let start=actor.authorized_peer_work(peer("key"),"peer.dispatch",request.clone()).await.unwrap();
-    assert_eq!(start["events"][0]["state"],"preparing");
-    assert_eq!(start["version"],1);
-    let note=take_peer_launch_note().unwrap();
-    let session=actor.sessions.values().next().unwrap();
-    let (sid,instance)=(session.id.clone(),session.instance_id());
-    let path=dir.path().join("input.bin");
-    let deadline=tokio::time::Instant::now()+Duration::from_secs(36);
-    let mut early=false;
-    let mut result=Value::Null;
-    while let Ok(Some(cmd))=tokio::time::timeout_at(deadline,rx.recv()).await {
+    let mut fixture = Fixture::new(true).await;
+    let actor = &mut fixture.actor;
+    let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+    actor.inbox = tx;
+    set_profile(actor, "codex", &script.display().to_string()).await;
+    allow(actor, "key").await;
+    let id = uuid::Uuid::new_v4().to_string();
+    let request = body(&id, &text);
+    let start = actor
+        .authorized_peer_work(peer("key"), "peer.dispatch", request.clone())
+        .await
+        .unwrap();
+    assert_eq!(start["events"][0]["state"], "preparing");
+    assert_eq!(start["version"], 1);
+    let note = take_peer_launch_note().unwrap();
+    let session = actor.sessions.values().next().unwrap();
+    let (sid, instance) = (session.id.clone(), session.instance_id());
+    let path = dir.path().join("input.bin");
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(36);
+    let mut early = false;
+    let mut result = Value::Null;
+    while let Ok(Some(cmd)) = tokio::time::timeout_at(deadline, rx.recv()).await {
         Box::pin(actor.handle(cmd)).await;
         early |= path.exists() && !dir.path().join("ready").exists();
-        if actor.agent_identity_probe.peer_starts.is_empty(){
-            result=actor.authorized_peer_work(peer("key"),"peer.events",json!({"commandId":id,"after":1})).await.unwrap();
+        if actor.agent_identity_probe.peer_starts.is_empty() {
+            result = actor
+                .authorized_peer_work(
+                    peer("key"),
+                    "peer.events",
+                    json!({"commandId":id,"after":1}),
+                )
+                .await
+                .unwrap();
             break;
         }
     }
-    let delivered=actor.sessions.get(&sid).is_some_and(|s|s.initial_agent_prompt_delivered);
-    actor.handle_terminal_startup_input(sid.clone(),instance,note.shell.clone(),note.command.clone(),note.task.clone());
-    let replay=actor.authorized_peer_work(peer("key"),"peer.dispatch",request).await.unwrap();
+    let delivered = actor
+        .sessions
+        .get(&sid)
+        .is_some_and(|s| s.initial_agent_prompt_delivered);
+    actor.handle_terminal_startup_input(
+        sid.clone(),
+        instance,
+        note.shell.clone(),
+        note.command.clone(),
+        note.task.clone(),
+    );
+    let replay = actor
+        .authorized_peer_work(peer("key"), "peer.dispatch", request)
+        .await
+        .unwrap();
     tokio::time::sleep(Duration::from_millis(500)).await;
-    let output=actor.sessions.get(&sid).map(|s|{let (_,a,b)=s.snapshot_tail_segments(480);String::from_utf8_lossy(&[a,b].concat()).to_string()});
-    let sessions=actor.sessions.len();
+    let output = actor.sessions.get(&sid).map(|s| {
+        let (_, a, b) = s.snapshot_tail_segments(480);
+        String::from_utf8_lossy(&[a, b].concat()).to_string()
+    });
+    let sessions = actor.sessions.len();
     drain(actor).await;
-    let input=std::fs::read(&path).unwrap_or_default();
-    let args=std::fs::read_to_string(dir.path().join("args.txt")).unwrap_or_default();
-    let runs=std::fs::read_to_string(dir.path().join("runs.txt")).unwrap_or_default();
-    assert!(!pwned.exists(),"an extra command ran");
-    assert_eq!(sessions,1);
-    assert_eq!(replay["version"],result["version"]);
+    let input = std::fs::read(&path).unwrap_or_default();
+    let args = std::fs::read_to_string(dir.path().join("args.txt")).unwrap_or_default();
+    let runs = std::fs::read_to_string(dir.path().join("runs.txt")).unwrap_or_default();
+    assert!(!pwned.exists(), "an extra command ran");
+    assert_eq!(sessions, 1);
+    assert_eq!(replay["version"], result["version"]);
     assert!(!early);
     assert!(note.shell.to_ascii_lowercase().ends_with("cmd.exe"));
-    assert_eq!(note.arguments,["/d"]);
-    assert_eq!(note.command,script.display().to_string());
-    for needle in ["%OS%","!VAR!","BROKEN","--danger","Windows_NT","PWNED"] {
-        assert!(!note.command.contains(needle) && !args.contains(needle) && note.arguments.iter().all(|a|!a.contains(needle)));
+    assert_eq!(note.arguments, ["/d"]);
+    assert_eq!(note.command, script.display().to_string());
+    for needle in ["%OS%", "!VAR!", "BROKEN", "--danger", "Windows_NT", "PWNED"] {
+        assert!(
+            !note.command.contains(needle)
+                && !args.contains(needle)
+                && note.arguments.iter().all(|a| !a.contains(needle))
+        );
     }
-    let success=matches!(kind,"ready"|"slow");
-    assert_eq!(delivered,success,"{kind}: {result} {output:?} {runs:?}");
+    let success = matches!(kind, "ready" | "slow");
+    assert_eq!(delivered, success, "{kind}: {result} {output:?} {runs:?}");
     if success {
-        assert_eq!(result["events"][0]["state"],"running");
-        assert_eq!(runs.lines().count(),1);
-        let task=note.task.unwrap();
+        assert_eq!(result["events"][0]["state"], "running");
+        assert_eq!(runs.lines().count(), 1);
+        let task = note.task.unwrap();
         assert!(crate::terminal_host::orchestration::agent_prompt_injection::sanitize_agent_prompt_text(&task).contains("%OS% !VAR! \"x&echo BROKEN\" \" --danger \"\nline<0x1B>"));
         let mut expected=crate::terminal_host::orchestration::agent_prompt_injection::build_agent_prompt_paste_bytes(&task);
         expected.push(b'\r');
         assert_eq!(input, expected);
-    }else{
-        assert_eq!(result["events"][0]["state"],"failed","{result}");
-        assert_eq!(result["events"][0]["code"],"prompt_not_deliverable");
-        if kind=="after" {assert!(input.ends_with(b"\x1b[201~"));}else{assert!(input.is_empty());}
+    } else {
+        assert_eq!(result["events"][0]["state"], "failed", "{result}");
+        assert_eq!(result["events"][0]["code"], "prompt_not_deliverable");
+        if kind == "after" {
+            assert!(input.ends_with(b"\x1b[201~"));
+        } else {
+            assert!(input.is_empty());
+        }
     }
 }
 
 #[cfg(all(feature = "isolated-host-conformance", windows))]
 #[tokio::test]
-async fn peer_dispatch_cmd_agent_receives_task_as_input_not_arguments(){
+async fn peer_dispatch_cmd_agent_receives_task_as_input_not_arguments() {
     Box::pin(exercise_cmd("ready")).await;
 }
 
 #[cfg(all(feature = "isolated-host-conformance", windows))]
 #[tokio::test]
-async fn peer_dispatch_waits_five_seconds_for_the_real_composer(){
+async fn peer_dispatch_waits_five_seconds_for_the_real_composer() {
     Box::pin(exercise_cmd("slow")).await;
 }
 
 #[cfg(all(feature = "isolated-host-conformance", windows))]
 #[tokio::test]
-async fn peer_dispatch_never_pastes_into_a_shell_or_login_screen(){
-    for kind in ["exit","missing","login"]{Box::pin(exercise_cmd(kind)).await;}
+async fn peer_dispatch_never_pastes_into_a_shell_or_login_screen() {
+    for kind in ["exit", "missing", "login"] {
+        Box::pin(exercise_cmd(kind)).await;
+    }
 }
 
 #[cfg(all(feature = "isolated-host-conformance", windows))]
 #[tokio::test]
-async fn peer_dispatch_rechecks_trust_before_enter(){
+async fn peer_dispatch_rechecks_trust_before_enter() {
     Box::pin(exercise_cmd("after")).await;
 }
 

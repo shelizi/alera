@@ -243,7 +243,10 @@ impl BotWake {
         }
         // An answer or undelivered notice stays relevant, whatever became of
         // the work since.
-        if matches!(self.cause, BotWakeCause::Answered | BotWakeCause::Undelivered) {
+        if matches!(
+            self.cause,
+            BotWakeCause::Answered | BotWakeCause::Undelivered
+        ) {
             return true;
         }
         if matches!(

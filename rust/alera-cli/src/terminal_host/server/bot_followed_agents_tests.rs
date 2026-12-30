@@ -273,7 +273,13 @@ async fn first_message_is_listed_followed_and_delivered_once() {
             let first_id = receipt["messageId"].as_str().unwrap().to_owned();
             fixture
                 .actor
-                .finish_management_agent_message("recipient", instance, ROOM_GENERATION, &first_id, None)
+                .finish_management_agent_message(
+                    "recipient",
+                    instance,
+                    ROOM_GENERATION,
+                    &first_id,
+                    None,
+                )
                 .await;
             let queued = tool(&mut fixture, name, request).await.unwrap();
             assert_eq!(queued["kind"], "messageQueued", "{agent}: {queued}");
@@ -375,7 +381,10 @@ async fn first_message_refuses_gates_and_unknown_screens_through_both_tools() {
             if name == "alera.propose_agent_message" {
                 let queued = tool(&mut fixture, name, request.clone()).await.unwrap();
                 assert_eq!(queued["kind"], "messageQueued", "{name} {agent}: {queued}");
-                assert_eq!(queued["deliveryStatus"], "queued", "{name} {agent}: {queued}");
+                assert_eq!(
+                    queued["deliveryStatus"], "queued",
+                    "{name} {agent}: {queued}"
+                );
                 assert!(
                     queued["reason"]
                         .as_str()
@@ -472,7 +481,12 @@ async fn propose_agent_message_follows_idle_unfollowed_agent_on_delivery_once() 
         .unwrap();
     assert_eq!(receipt["status"], "queued", "{receipt}");
     assert!(typed().is_some());
-    assert!(fixture.actor.bot_worker("recipient").await.unwrap().is_none());
+    assert!(fixture
+        .actor
+        .bot_worker("recipient")
+        .await
+        .unwrap()
+        .is_none());
 
     let action_id = receipt["actionId"].as_str().unwrap().to_owned();
     fixture

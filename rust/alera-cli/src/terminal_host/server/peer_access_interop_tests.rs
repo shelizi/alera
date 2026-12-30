@@ -132,12 +132,17 @@ impl Host {
         let actor = tokio::task::spawn_local(async move {
             while let Some(command) = inbox.recv().await {
                 #[cfg(feature = "isolated-host-conformance")]
-                let dispatch = matches!(&command, ServerCommand::Pty {
-                    event: crate::terminal_host::session::PtyEvent::InputWritten {
-                        completion: crate::terminal_host::session::PtyWriteCompletion::PeerPrompt { .. },
-                        error: None,
-                    }, ..
-                });
+                let dispatch = matches!(
+                    &command,
+                    ServerCommand::Pty {
+                        event: crate::terminal_host::session::PtyEvent::InputWritten {
+                            completion:
+                                crate::terminal_host::session::PtyWriteCompletion::PeerPrompt { .. },
+                            error: None,
+                        },
+                        ..
+                    }
+                );
                 Box::pin(actor.handle(command)).await;
                 // The fixture has no hooks. Report only after the writer acknowledged Enter.
                 #[cfg(feature = "isolated-host-conformance")]
@@ -302,11 +307,12 @@ async fn two_hosts() {
             kind: ProjectKind::Folder,
         };
         studio.store.upsert_project(project).await.unwrap();
-        let script = super::peer_work::security_tests::write_fake_agent(studio.dir.path(), 0, "ready");
+        let script =
+            super::peer_work::security_tests::write_fake_agent(studio.dir.path(), 0, "ready");
         let command = if cfg!(windows) {
             script.display().to_string()
         } else {
-            format!("node '{}'",studio.dir.path().join("codex").display())
+            format!("node '{}'", studio.dir.path().join("codex").display())
         };
         let profile = json!({"id":id,"name":id,"agentType":"codex","command":command,
             "createdAt":Utc::now(),"updatedAt":Utc::now()});
@@ -497,11 +503,18 @@ async fn exercise_work(laptop: &mut Host, studio: &mut Host) {
     timeout(Duration::from_secs(18), async {
         loop {
             let work = store.bot_assignments(USER_ASSIGNMENTS).await.unwrap();
-            if work[0].report.as_deref() == Some("done") { break; }
-            assert_ne!(work[0].state, alera_core::runtime::BotAssignmentState::Failed);
+            if work[0].report.as_deref() == Some("done") {
+                break;
+            }
+            assert_ne!(
+                work[0].state,
+                alera_core::runtime::BotAssignmentState::Failed
+            );
             sleep(Duration::from_millis(100)).await;
         }
-    }).await.unwrap();
+    })
+    .await
+    .unwrap();
     laptop.commands.send(ServerCommand::PeerPoll).unwrap();
     let read = json!({"runtimeId":studio.id,"commandId":id,"after":2});
     timeout(Duration::from_secs(20), async {

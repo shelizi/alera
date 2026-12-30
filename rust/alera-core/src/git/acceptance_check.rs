@@ -520,7 +520,13 @@ mod tests {
             .unwrap();
         repo.set_head("refs/heads/main").unwrap();
         // Diverging commit on target branch.
-        commit_file(&repo, "app.rs", "line1\nmain-change\nline3\n", "main edit", 150);
+        commit_file(
+            &repo,
+            "app.rs",
+            "line1\nmain-change\nline3\n",
+            "main edit",
+            150,
+        );
         // Feature branch from base.
         repo.branch("feat", &repo.find_commit(base).unwrap(), true)
             .unwrap();

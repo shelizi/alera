@@ -668,7 +668,12 @@ mod confirm_audit_tests {
         let audit = actor.runtime_store.peer_audit(10).await.unwrap();
         assert!(audit.iter().any(|row| row.entry.outcome == "refused"));
         assert_eq!(
-            actor.runtime_store.peer_targets("account").await.unwrap().len(),
+            actor
+                .runtime_store
+                .peer_targets("account")
+                .await
+                .unwrap()
+                .len(),
             1
         );
 

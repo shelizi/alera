@@ -147,7 +147,7 @@ pub(super) async fn local(
                 Value::Null,
             ));
         }
-        super::peer_work::task(body.clone()).map_err(|code| HostError::format(code))?;
+        super::peer_work::task(body.clone()).map_err(HostError::format)?;
         store
             .remember_remote(&target, id, &body.to_string())
             .await

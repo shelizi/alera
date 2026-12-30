@@ -270,7 +270,10 @@ async fn queued_prompts_for_unsupported_acp_survive_host_restart_and_run_in_orde
     assert_eq!(fixture.seen(), ["count", "second", "third"]);
     let events = fixture.history().await;
     assert_eq!(
-        events.iter().filter(|e| e["kind"] == "promptFinished").count(),
+        events
+            .iter()
+            .filter(|e| e["kind"] == "promptFinished")
+            .count(),
         3
     );
     agent.shutdown().await;

@@ -147,7 +147,10 @@ impl RuntimeStore {
             .transpose()?;
         let kind = to_column(new.kind)?;
         let reason = short(&new.reason, MAX_REASON_CHARS);
-        let reset_text = new.reset_text.as_deref().map(|t| short(t, MAX_RESET_TEXT_CHARS));
+        let reset_text = new
+            .reset_text
+            .as_deref()
+            .map(|t| short(t, MAX_RESET_TEXT_CHARS));
         let resets_at = new.resets_at.map(format_timestamp);
         let at = format_timestamp(now);
         let is_new_episode = match &existing {

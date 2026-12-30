@@ -70,16 +70,20 @@ impl ServerActor {
             super::lead_rotation::validate(order).map_err(HostError::format)?;
         }
         let saved = if let Some(order) = request.order {
-            self
-            .runtime_store
-            .set_bot_dispatch_order(order)
-            .await
-            .map_err(|error| HostError::format(error.to_string()))?
+            self.runtime_store
+                .set_bot_dispatch_order(order)
+                .await
+                .map_err(|error| HostError::format(error.to_string()))?
         } else {
-            self.runtime_store.bot_dispatch_order().await.map_err(super::room_requests::stored)?
+            self.runtime_store
+                .bot_dispatch_order()
+                .await
+                .map_err(super::room_requests::stored)?
         };
         if let Some(order) = request.lead_order {
-            self.set_lead_order(order).await.map_err(super::room_requests::stored)?;
+            self.set_lead_order(order)
+                .await
+                .map_err(super::room_requests::stored)?;
         }
         self.notice_room(None);
         Ok(json!({"saved": true, "order": saved}))
@@ -174,7 +178,10 @@ impl ServerActor {
                 continue;
             }
             let effective_choice = WorkerChoice {
-                model: explicit_choice.model.clone().or_else(|| entry.model.clone()),
+                model: explicit_choice
+                    .model
+                    .clone()
+                    .or_else(|| entry.model.clone()),
                 effort: explicit_choice
                     .effort
                     .clone()

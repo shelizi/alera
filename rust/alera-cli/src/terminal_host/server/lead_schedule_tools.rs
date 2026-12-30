@@ -118,7 +118,8 @@ impl ServerActor {
                 known
             }
             None => {
-                let (Some(name), Some(prompt), Some(timing)) = (spec.name, spec.prompt, spec.timing)
+                let (Some(name), Some(prompt), Some(timing)) =
+                    (spec.name, spec.prompt, spec.timing)
                 else {
                     return Err(HostError::format(
                         "Creating a schedule requires name, prompt, and timing.",
@@ -176,7 +177,10 @@ impl ServerActor {
             })
             .await?;
         if cancel_queued.load(std::sync::atomic::Ordering::Relaxed) {
-            let _ = self.runtime_store.consume_schedule_reminders(&result_id).await;
+            let _ = self
+                .runtime_store
+                .consume_schedule_reminders(&result_id)
+                .await;
         }
         self.wake_bot_schedules();
         let saved_item = saved

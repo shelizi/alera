@@ -255,7 +255,14 @@ pub(crate) fn argument_names(name: &str) -> Option<&'static [&'static str]> {
         GET_MERGE_BATCH => &["batchId", "details"],
         MERGE_BRANCH => &["batchId", "branch", "integrationBranch"],
         READ_SCREEN => &["workspaceId", "tabId", "handle"],
-        SEND_KEYS => &["workspaceId", "tabId", "handle", "screenId", "keys", "reason"],
+        SEND_KEYS => &[
+            "workspaceId",
+            "tabId",
+            "handle",
+            "screenId",
+            "keys",
+            "reason",
+        ],
         _ => return crate::management_lead_tools_mcp::argument_names(name),
     })
 }
@@ -347,7 +354,10 @@ impl WorkRequest {
             },
             CHECK => Self::CheckAssignment {
                 assignment_id: assignment_id()?,
-                target_branch: args.get("targetBranch").map(|_| exact("targetBranch")).transpose()?,
+                target_branch: args
+                    .get("targetBranch")
+                    .map(|_| exact("targetBranch"))
+                    .transpose()?,
             },
             GET_MODEL => Self::GetAgentModel {
                 assignment_id: assignment_id()?,
@@ -517,9 +527,13 @@ impl WorkRequest {
                 let screen_id = args
                     .get("screenId")
                     .and_then(Value::as_str)
-                    .filter(|value| value.len() == 16 && value.bytes().all(|b| b.is_ascii_hexdigit()))
+                    .filter(|value| {
+                        value.len() == 16 && value.bytes().all(|b| b.is_ascii_hexdigit())
+                    })
                     .map(|value| value.to_ascii_lowercase())
-                    .ok_or("Expected a 16-character hex screenId from alera.read_terminal_screen")?;
+                    .ok_or(
+                        "Expected a 16-character hex screenId from alera.read_terminal_screen",
+                    )?;
                 let raw_keys = args
                     .get("keys")
                     .and_then(Value::as_array)
@@ -529,7 +543,11 @@ impl WorkRequest {
                 for item in raw_keys {
                     let key = item
                         .as_str()
-                        .filter(|value| !value.is_empty() && value.chars().count() <= 16 && !value.chars().any(char::is_control))
+                        .filter(|value| {
+                            !value.is_empty()
+                                && value.chars().count() <= 16
+                                && !value.chars().any(char::is_control)
+                        })
                         .ok_or("Expected a valid key name")?;
                     keys.push(key.to_owned());
                 }
@@ -576,7 +594,9 @@ impl WorkRequest {
                         )?,
                 })
             }
-            _ => Self::Lead(crate::management_lead_tools_mcp::LeadToolRequest::parse(name, args)?),
+            _ => Self::Lead(crate::management_lead_tools_mcp::LeadToolRequest::parse(
+                name, args,
+            )?),
         })
     }
 }

@@ -8,19 +8,19 @@ part of 'management_room_badge.dart';
 
 // GENERATED CODE - DO NOT MODIFY BY HAND
 // ignore_for_file: type=lint, type=warning
-/// What the pinned group chat counts: new messages, or the workers that wait
+/// What the pinned group chat counts: new messages, or what waits
 /// for the user when those are more. Asked again only when the Host says that
 /// something changed.
 
 @ProviderFor(ManagementRoomBadge)
 final managementRoomBadgeProvider = ManagementRoomBadgeProvider._();
 
-/// What the pinned group chat counts: new messages, or the workers that wait
+/// What the pinned group chat counts: new messages, or what waits
 /// for the user when those are more. Asked again only when the Host says that
 /// something changed.
 final class ManagementRoomBadgeProvider
     extends $NotifierProvider<ManagementRoomBadge, int> {
-  /// What the pinned group chat counts: new messages, or the workers that wait
+  /// What the pinned group chat counts: new messages, or what waits
   /// for the user when those are more. Asked again only when the Host says that
   /// something changed.
   ManagementRoomBadgeProvider._()
@@ -53,7 +53,7 @@ final class ManagementRoomBadgeProvider
 String _$managementRoomBadgeHash() =>
     r'f8cb908108f0959b5e5faebada602bcb5b5a8543';
 
-/// What the pinned group chat counts: new messages, or the workers that wait
+/// What the pinned group chat counts: new messages, or what waits
 /// for the user when those are more. Asked again only when the Host says that
 /// something changed.
 

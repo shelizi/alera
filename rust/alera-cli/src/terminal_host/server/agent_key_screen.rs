@@ -233,8 +233,10 @@ fn normalize_lines(lines: &[String]) -> Vec<String> {
     static CLOCK_RE: LazyLock<Regex> =
         LazyLock::new(|| Regex::new(r"\b\d{1,2}:\d{2}(?::\d{2})?\b").unwrap());
     static DURATION_RE: LazyLock<Regex> = LazyLock::new(|| {
-        Regex::new(r"\b(?:\d+h\s*\d+m(?:\s*\d+(?:\.\d+)?s)?|\d+m\s*\d+(?:\.\d+)?s|\d+(?:\.\d+)?s)\b")
-            .unwrap()
+        Regex::new(
+            r"\b(?:\d+h\s*\d+m(?:\s*\d+(?:\.\d+)?s)?|\d+m\s*\d+(?:\.\d+)?s|\d+(?:\.\d+)?s)\b",
+        )
+        .unwrap()
     });
     static DOTS_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?:\.{1,3}|…)+$").unwrap());
 
@@ -246,7 +248,18 @@ fn normalize_lines(lines: &[String]) -> Vec<String> {
                 !('\u{2800}'..='\u{28FF}').contains(ch)
                     && !matches!(
                         ch,
-                        '✳' | '✢' | '✶' | '✻' | '✽' | '◐' | '◓' | '◑' | '◒' | '◴' | '◷' | '◶' | '◵'
+                        '✳' | '✢'
+                            | '✶'
+                            | '✻'
+                            | '✽'
+                            | '◐'
+                            | '◓'
+                            | '◑'
+                            | '◒'
+                            | '◴'
+                            | '◷'
+                            | '◶'
+                            | '◵'
                     )
             })
             .collect();
@@ -272,10 +285,11 @@ fn latest_osc_status(raw: &[u8]) -> Option<String> {
 pub(super) fn redact_secret_text(value: &str) -> String {
     static EMAIL_RE: LazyLock<Regex> =
         LazyLock::new(|| Regex::new(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}").unwrap());
-    static BEARER_RE: LazyLock<Regex> =
-        LazyLock::new(|| Regex::new(r"(?i)bearer\s+\S+").unwrap());
-    static KEY_RE: LazyLock<Regex> =
-        LazyLock::new(|| Regex::new(r"(?i)\b(?:sk-[A-Za-z0-9_-]{8,}|ghp_[A-Za-z0-9]{16,}|[A-Za-z0-9_-]{32,})\b").unwrap());
+    static BEARER_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)bearer\s+\S+").unwrap());
+    static KEY_RE: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(r"(?i)\b(?:sk-[A-Za-z0-9_-]{8,}|ghp_[A-Za-z0-9]{16,}|[A-Za-z0-9_-]{32,})\b")
+            .unwrap()
+    });
     let base = redact_known_patterns(value);
     let step1 = EMAIL_RE.replace_all(&base, "[redacted]");
     let step2 = BEARER_RE.replace_all(&step1, "Bearer [redacted]");
@@ -284,12 +298,15 @@ pub(super) fn redact_secret_text(value: &str) -> String {
 
 pub(super) fn is_dismiss_only(keys: &[String]) -> bool {
     !keys.is_empty()
-        && keys
-            .iter()
-            .all(|key| matches!(key.as_str(), "Esc" | "Escape") || key.eq_ignore_ascii_case("Ctrl+c"))
+        && keys.iter().all(|key| {
+            matches!(key.as_str(), "Esc" | "Escape") || key.eq_ignore_ascii_case("Ctrl+c")
+        })
 }
 
-pub(super) fn encode_keys(keys: &[String], application_cursor: bool) -> Result<Vec<u8>, &'static str> {
+pub(super) fn encode_keys(
+    keys: &[String],
+    application_cursor: bool,
+) -> Result<Vec<u8>, &'static str> {
     if keys.is_empty() || keys.len() > MAX_KEYS {
         return Err("Expected 1-16 keys.");
     }
@@ -300,10 +317,26 @@ pub(super) fn encode_keys(keys: &[String], application_cursor: bool) -> Result<V
             "Enter" => bytes.push(b'\r'),
             "Tab" => bytes.push(b'\t'),
             "Shift+Tab" => bytes.extend_from_slice(b"\x1b[Z"),
-            "Up" => bytes.extend_from_slice(if application_cursor { b"\x1bOA" } else { b"\x1b[A" }),
-            "Down" => bytes.extend_from_slice(if application_cursor { b"\x1bOB" } else { b"\x1b[B" }),
-            "Right" => bytes.extend_from_slice(if application_cursor { b"\x1bOC" } else { b"\x1b[C" }),
-            "Left" => bytes.extend_from_slice(if application_cursor { b"\x1bOD" } else { b"\x1b[D" }),
+            "Up" => bytes.extend_from_slice(if application_cursor {
+                b"\x1bOA"
+            } else {
+                b"\x1b[A"
+            }),
+            "Down" => bytes.extend_from_slice(if application_cursor {
+                b"\x1bOB"
+            } else {
+                b"\x1b[B"
+            }),
+            "Right" => bytes.extend_from_slice(if application_cursor {
+                b"\x1bOC"
+            } else {
+                b"\x1b[C"
+            }),
+            "Left" => bytes.extend_from_slice(if application_cursor {
+                b"\x1bOD"
+            } else {
+                b"\x1b[D"
+            }),
             "Backspace" => bytes.push(0x7f),
             "Space" => bytes.push(b' '),
             other if other.len() > 5 && other[..5].eq_ignore_ascii_case("ctrl+") => {
@@ -333,13 +366,17 @@ pub(super) fn encode_keys(keys: &[String], application_cursor: bool) -> Result<V
     Ok(bytes)
 }
 
-pub(super) fn classify_screen(screen: &RenderedScreen, allowed_roots: &[PathBuf]) -> ScreenDecision {
+pub(super) fn classify_screen(
+    screen: &RenderedScreen,
+    allowed_roots: &[PathBuf],
+) -> ScreenDecision {
     let plain = &screen.plain_lower;
     let has = |words: &[&str]| words.iter().any(|word| plain.contains(word));
 
     if has(HOOK_REVIEW_PHRASES)
         || screen.osc_status.as_deref().is_some_and(|status| {
-            status.contains("hook") && (status.contains("state=blocked") || status.contains("state=waiting"))
+            status.contains("hook")
+                && (status.contains("state=blocked") || status.contains("state=waiting"))
         })
     {
         return ScreenDecision::Blocked {
@@ -427,9 +464,11 @@ pub(super) fn classify_screen(screen: &RenderedScreen, allowed_roots: &[PathBuf]
         };
     }
 
-    if screen.osc_status.as_deref().is_some_and(|status| {
-        status.contains("state=blocked") || status.contains("state=waiting")
-    }) {
+    if screen
+        .osc_status
+        .as_deref()
+        .is_some_and(|status| status.contains("state=blocked") || status.contains("state=waiting"))
+    {
         return ScreenDecision::Blocked {
             classification: "permission",
             reason: PERMISSION_REASON,
@@ -454,7 +493,7 @@ fn extract_absolute_paths(lines: &[String]) -> Vec<String> {
 
     let mut found = Vec::new();
     let mut push = |raw: &str| {
-        let trimmed = raw.trim_end_matches(|c: char| matches!(c, '.' | ',' | ';' | ':' | '!' | '?' | ')' | ']'));
+        let trimmed = raw.trim_end_matches(['.', ',', ';', ':', '!', '?', ')', ']']);
         if !trimmed.is_empty() && !found.iter().any(|existing| existing == trimmed) {
             found.push(trimmed.to_owned());
         }
@@ -497,9 +536,7 @@ fn is_within_any_root(candidate: &str, roots: &[PathBuf]) -> bool {
 fn normalize_path_for_compare(path: &Path) -> Option<Vec<String>> {
     let resolved = dunce::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
     let text = resolved.to_string_lossy();
-    let stripped = text
-        .strip_prefix(r"\\?\")
-        .unwrap_or(text.as_ref());
+    let stripped = text.strip_prefix(r"\\?\").unwrap_or(text.as_ref());
     let parsed = Path::new(stripped);
     let mut parts = Vec::new();
     for component in parsed.components() {

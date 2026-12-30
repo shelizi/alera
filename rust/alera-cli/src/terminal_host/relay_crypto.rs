@@ -173,10 +173,12 @@ impl RelaySession {
             peer_account,
             runtime_id,
             client_id,
-            initiator_static,
-            responder_static,
-            initiator_ephemeral,
-            responder_ephemeral,
+            TranscriptKeys {
+                initiator_static,
+                responder_static,
+                initiator_ephemeral,
+                responder_ephemeral,
+            },
             nonce,
         );
         let transcript_hash = Sha256::digest(&transcript);
@@ -348,14 +350,18 @@ fn confirmation_label(direction: u8) -> &'static [u8] {
     }
 }
 
-fn transcript(
-    peer_account: Option<&str>,
-    runtime_id: &str,
-    client_id: &str,
+struct TranscriptKeys {
     initiator_static: [u8; KEY_BYTES],
     responder_static: [u8; KEY_BYTES],
     initiator_ephemeral: [u8; KEY_BYTES],
     responder_ephemeral: [u8; KEY_BYTES],
+}
+
+fn transcript(
+    peer_account: Option<&str>,
+    runtime_id: &str,
+    client_id: &str,
+    keys: TranscriptKeys,
     nonce: &[u8],
 ) -> Vec<u8> {
     let mut result = Vec::with_capacity(128 + runtime_id.len() + client_id.len());
@@ -371,10 +377,10 @@ fn transcript(
     result.extend_from_slice(runtime_id.as_bytes());
     result.extend_from_slice(&(client_id.len() as u16).to_be_bytes());
     result.extend_from_slice(client_id.as_bytes());
-    result.extend_from_slice(&initiator_static);
-    result.extend_from_slice(&responder_static);
-    result.extend_from_slice(&initiator_ephemeral);
-    result.extend_from_slice(&responder_ephemeral);
+    result.extend_from_slice(&keys.initiator_static);
+    result.extend_from_slice(&keys.responder_static);
+    result.extend_from_slice(&keys.initiator_ephemeral);
+    result.extend_from_slice(&keys.responder_ephemeral);
     result.extend_from_slice(nonce);
     result
 }

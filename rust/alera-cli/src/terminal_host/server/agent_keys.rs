@@ -75,7 +75,10 @@ impl ServerActor {
             .capture_management_terminal_target(workspace, tab_id, handle, false)
             .await?;
         let screen = self.snapshot_rendered_screen(handle)?;
-        let running = self.sessions.get(handle).is_some_and(|session| session.running());
+        let running = self
+            .sessions
+            .get(handle)
+            .is_some_and(|session| session.running());
         let roots = self.allowed_project_roots().await?;
         let decision = classify_screen(&screen, &roots);
         let mut reply = json!({
@@ -146,7 +149,9 @@ impl ServerActor {
         }
 
         match decision {
-            ScreenDecision::Blocked { reason: blocked, .. } => {
+            ScreenDecision::Blocked {
+                reason: blocked, ..
+            } => {
                 return Err(HostError::state(blocked));
             }
             ScreenDecision::DismissOnly { reason: blocked } if !is_dismiss_only(keys) => {
@@ -201,7 +206,10 @@ impl ServerActor {
         let mut after = current;
         let mut waited = 0u64;
         while waited < POST_KEY_MAX_WAIT_MS
-            && self.sessions.get(handle).is_some_and(|session| session.running())
+            && self
+                .sessions
+                .get(handle)
+                .is_some_and(|session| session.running())
         {
             tokio::time::sleep(Duration::from_millis(POST_KEY_POLL_MS)).await;
             waited += POST_KEY_POLL_MS;

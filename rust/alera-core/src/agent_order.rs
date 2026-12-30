@@ -37,7 +37,9 @@ pub fn validate_agent_order(entries: &[AgentOrderEntry]) -> Result<(), String> {
                 return Err("Model id must be a non-empty string without outer whitespace.".into());
             }
             if !chooses_launch_model(canonical) {
-                return Err(format!("{canonical} does not support choosing a launch model."));
+                return Err(format!(
+                    "{canonical} does not support choosing a launch model."
+                ));
             }
             if !valid_launch_model(model) {
                 return Err(format!("Invalid launch model id for {canonical}: {model}."));
@@ -45,9 +47,7 @@ pub fn validate_agent_order(entries: &[AgentOrderEntry]) -> Result<(), String> {
         }
         if let Some(effort) = entry.effort.as_deref() {
             if effort.is_empty() || effort != effort.trim() {
-                return Err(
-                    "Effort must be a non-empty string without outer whitespace.".into(),
-                );
+                return Err("Effort must be a non-empty string without outer whitespace.".into());
             }
             let allowed = launch_efforts(canonical);
             if !allowed.contains(&effort) {
@@ -119,7 +119,9 @@ mod tests {
         let max_entries: Vec<_> = (0..MAX_AGENT_ORDER_ENTRIES)
             .map(|i| json!({"agent": "claude", "model": format!("model-{i}")}))
             .collect();
-        assert!(validate_agent_order_json(&Value::Array(max_entries.clone())));
+        assert!(validate_agent_order_json(&Value::Array(
+            max_entries.clone()
+        )));
         let mut too_many = max_entries;
         too_many.push(json!({"agent": "codex"}));
         assert!(!validate_agent_order_json(&Value::Array(too_many)));

@@ -44,7 +44,9 @@ impl ServerActor {
         let store = &self.runtime_store;
         let day = today(now);
         let limit = store.bot_wakes_a_day().await?;
-        let used = store.bot_wake_and_reminder_batches_since(&bot.id, day).await?;
+        let used = store
+            .bot_wake_and_reminder_batches_since(&bot.id, day)
+            .await?;
         let name = &bot.name;
         let wait =
             "wait until tomorrow or until you raise the limit in the settings of the group chat.";

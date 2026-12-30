@@ -280,15 +280,15 @@ ALERA_SUMMARY
         let filler = "Normal detail line about refactored formatting and comments.\n".repeat(35);
         let phrase_unfinished = "還有項目沒有結束，需補驗 git merge";
         let phrase_decision = "請使用者選擇是否保留舊設定欄位";
-        let report = format!(
-            "Intro.\nALERA_SUMMARY\n{filler}{phrase_unfinished}\n{phrase_decision}\n"
-        );
+        let report =
+            format!("Intro.\nALERA_SUMMARY\n{filler}{phrase_unfinished}\n{phrase_decision}\n");
         let extracted = extract_worker_summary(&report);
         assert!(extracted.marker_found);
         assert!(extracted.too_long);
         assert!(extracted.summary.is_none());
 
-        let fallback = "Intro.\n[...]\n還有項目沒有結束，需補驗 git merge\n請使用者選擇是否保留舊設定欄位\n";
+        let fallback =
+            "Intro.\n[...]\n還有項目沒有結束，需補驗 git merge\n請使用者選擇是否保留舊設定欄位\n";
         let block = report_block_for_lead(
             Some(&report),
             Some(fallback),
@@ -321,8 +321,9 @@ ALERA_SUMMARY
 
     #[test]
     fn falls_back_plainly_without_summary_marker() {
-        let block = report_block_for_lead(Some("All green"), Some("All green"), Some(9), false, false)
-            .unwrap();
+        let block =
+            report_block_for_lead(Some("All green"), Some("All green"), Some(9), false, false)
+                .unwrap();
         assert!(block.contains("No ALERA_SUMMARY (9 bytes)."));
         assert!(block.contains("All green"));
     }

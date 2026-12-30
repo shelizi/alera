@@ -238,7 +238,9 @@ pub use room_store::{
     RoomTarget, RoomTargetKind, MAX_ROOM_TEXT_BYTES,
 };
 pub use management_session_store::{ManagementSessionRecord, ManagementStoredEvent};
-pub use merge_batch_store::{MergeBatch, MergeBatchBranch, MergeCheck, MergeCheckKind};
+pub use merge_batch_store::{
+    MergeBatch, MergeBatchBranch, MergeCheck, MergeCheckKind, NewMergeCheck,
+};
 pub use models::*;
 pub use orchestration_dispatch_store::{
     WorkerDoneOutcome, WorkerDoneResult, ORCHESTRATION_CIRCUIT_BREAKER_THRESHOLD,

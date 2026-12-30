@@ -1,11 +1,11 @@
 use super::actor_test_harness::{local_client, test_actor};
+use super::agent_key_screen::{classify_screen, render_terminal_screen, ScreenDecision};
 use super::bot_quota_recovery::{QUOTA_MENU_WORKER, QUOTA_WAIT_WORKER, RESUME_PROMPT};
 use super::bot_wake_queue_tests::{sent, tick, waking};
 use super::bot_worker_dispatch_tests::Fixture;
 use super::bot_worker_tracking_tests::{hook, working};
 use super::first_agent_message::{check_prompt_blockers, QUOTA_MENU};
 use super::quota_screen::parse_reset_time;
-use super::agent_key_screen::{classify_screen, render_terminal_screen, ScreenDecision};
 use crate::terminal_host::buffer::ScrollbackBuffer;
 use crate::terminal_host::client::ClientHandle;
 use crate::terminal_host::orchestration::agent_presence::{AgentPresence, AgentPresenceState};
@@ -409,7 +409,11 @@ async fn accepted_reassigned_and_user_stopped_assignments_never_auto_resume() {
         .process_quota_pauses(Utc::now() + Duration::minutes(5))
         .await;
     assert!(typed3().is_none());
-    assert!(store3.bot_quota_pause("assignment").await.unwrap().is_none());
+    assert!(store3
+        .bot_quota_pause("assignment")
+        .await
+        .unwrap()
+        .is_none());
 }
 
 #[tokio::test]
@@ -532,7 +536,11 @@ async fn quota_pause_survives_host_restart_and_resumes_only_once() {
         )
         .await
         .unwrap();
-    let item = store1.bot_assignment("work-restart").await.unwrap().unwrap();
+    let item = store1
+        .bot_assignment("work-restart")
+        .await
+        .unwrap()
+        .unwrap();
     let reset_time = parse_reset_time("Resets in 2 minutes", now).unwrap().0;
     assert!(actor1
         .detect_and_record_quota_pause(
@@ -740,5 +748,8 @@ async fn quota_menu_on_row_one_is_detected_and_never_receives_enter() {
     let stored_msg = store.room_message(&message.id).await.unwrap().unwrap();
     assert_eq!(stored_msg.delivery, Some(RoomDelivery::Queued));
     assert_eq!(stored_msg.problem.as_deref(), Some(QUOTA_MENU_WORKER));
-    assert!(typed().is_none(), "must never send Enter into a row-one quota menu");
+    assert!(
+        typed().is_none(),
+        "must never send Enter into a row-one quota menu"
+    );
 }

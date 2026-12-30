@@ -1,9 +1,7 @@
 use super::super::room_delivery::UNHEARD_WORKER;
 use super::{fresh, hook, id, target, tool};
 use crate::terminal_host::server::room_delivery_tests::{page, state};
-use alera_core::runtime::{
-    BotAssignmentAccepter, BotAssignmentEvent, BotWakeCause, RoomDelivery,
-};
+use alera_core::runtime::{BotAssignmentAccepter, BotAssignmentEvent, BotWakeCause, RoomDelivery};
 use chrono::Utc;
 use serde_json::json;
 
@@ -101,12 +99,19 @@ async fn propose_agent_message_queues_for_busy_asking_typing_phone_and_unheard_a
     assert!(first_msg["problem"].as_str().unwrap().contains("phone"));
 
     // Clearing the phone draft delivers "one" once; "two" waits while typing.
-    fixture.actor.rooms.warm.note_input("recipient", b"\r", false);
+    fixture
+        .actor
+        .rooms
+        .warm
+        .note_input("recipient", b"\r", false);
     fixture.actor.handle_room_tick(Utc::now()).await;
     let (bytes, _) = typed().unwrap();
     assert!(String::from_utf8(bytes).unwrap().contains("one"));
     assert!(typed().is_none());
-    assert_eq!(state(&fixture, &first_msg).await, Some(RoomDelivery::Sending));
+    assert_eq!(
+        state(&fixture, &first_msg).await,
+        Some(RoomDelivery::Sending)
+    );
 
     let first_id = first["messageId"].as_str().unwrap().to_owned();
     fixture
@@ -129,9 +134,13 @@ async fn propose_agent_message_queues_for_busy_asking_typing_phone_and_unheard_a
     session.agent_identity.first_message_start = None;
     session.agent_identity.unheard = true;
     let mut typed = session.capture_test_input();
-    let queued = tool(&mut unheard, "alera.propose_agent_message", propose("after"))
-        .await
-        .unwrap();
+    let queued = tool(
+        &mut unheard,
+        "alera.propose_agent_message",
+        propose("after"),
+    )
+    .await
+    .unwrap();
     assert_eq!(queued["kind"], "messageQueued", "{queued}");
     assert_eq!(queued["reason"], UNHEARD_WORKER);
     assert!(typed().is_none());
@@ -261,9 +270,13 @@ async fn close_and_agent_exit_notify_bot_while_restart_preserves_queue() {
     let mut restart = fresh("agy").await;
     restart.actor.rooms.enabled = true;
     hook(&mut restart, "agy", &native, "PreInvocation", "").await;
-    let sending = tool(&mut restart, "alera.propose_agent_message", propose("In flight"))
-        .await
-        .unwrap();
+    let sending = tool(
+        &mut restart,
+        "alera.propose_agent_message",
+        propose("In flight"),
+    )
+    .await
+    .unwrap();
     let queued = tool(&mut restart, "alera.propose_agent_message", propose("Next"))
         .await
         .unwrap();
@@ -271,22 +284,42 @@ async fn close_and_agent_exit_notify_bot_while_restart_preserves_queue() {
     let queued_id = queued["messageId"].as_str().unwrap();
     let store = restart.actor.runtime_store.clone();
     store
-        .move_room_message(sending_id, RoomDelivery::Queued, RoomDelivery::Sending, None)
+        .move_room_message(
+            sending_id,
+            RoomDelivery::Queued,
+            RoomDelivery::Sending,
+            None,
+        )
         .await
         .unwrap();
     restart.actor.dispose().await;
     // dispose() must not fail queued messages.
     assert_eq!(
-        store.room_message(queued_id).await.unwrap().unwrap().delivery,
+        store
+            .room_message(queued_id)
+            .await
+            .unwrap()
+            .unwrap()
+            .delivery,
         Some(RoomDelivery::Queued)
     );
     store.settle_interrupted_room_messages().await.unwrap();
     assert_eq!(
-        store.room_message(sending_id).await.unwrap().unwrap().delivery,
+        store
+            .room_message(sending_id)
+            .await
+            .unwrap()
+            .unwrap()
+            .delivery,
         Some(RoomDelivery::Uncertain)
     );
     assert_eq!(
-        store.room_message(queued_id).await.unwrap().unwrap().delivery,
+        store
+            .room_message(queued_id)
+            .await
+            .unwrap()
+            .unwrap()
+            .delivery,
         Some(RoomDelivery::Queued)
     );
 }

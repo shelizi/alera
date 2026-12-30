@@ -205,6 +205,20 @@ fn commit_id(valid: &str) -> bool {
     valid.len() == 40 && valid.bytes().all(|byte| byte.is_ascii_hexdigit())
 }
 
+/// Fields recorded for one check on a branch in a merge batch.
+pub struct NewMergeCheck<'a> {
+    pub batch_id: &'a str,
+    pub branch_name: &'a str,
+    pub kind: MergeCheckKind,
+    pub passed: bool,
+    pub actor: &'a str,
+    pub recorded_by_bot_id: &'a str,
+    pub recorded_by_name: &'a str,
+    pub commit: &'a str,
+    pub note: Option<&'a str>,
+    pub now: DateTime<Utc>,
+}
+
 impl RuntimeStore {
     pub async fn create_merge_batch(
         &self,
@@ -323,19 +337,19 @@ impl RuntimeStore {
             .collect()
     }
 
-    pub async fn record_merge_check(
-        &self,
-        batch_id: &str,
-        branch_name: &str,
-        kind: MergeCheckKind,
-        passed: bool,
-        actor: &str,
-        recorded_by_bot_id: &str,
-        recorded_by_name: &str,
-        commit: &str,
-        note: Option<&str>,
-        now: DateTime<Utc>,
-    ) -> Result<MergeCheck> {
+    pub async fn record_merge_check(&self, input: NewMergeCheck<'_>) -> Result<MergeCheck> {
+        let NewMergeCheck {
+            batch_id,
+            branch_name,
+            kind,
+            passed,
+            actor,
+            recorded_by_bot_id,
+            recorded_by_name,
+            commit,
+            note,
+            now,
+        } = input;
         let actor = actor.trim();
         let note = note.map(str::trim).filter(|note| !note.is_empty());
         let commit = commit.trim().to_ascii_lowercase();

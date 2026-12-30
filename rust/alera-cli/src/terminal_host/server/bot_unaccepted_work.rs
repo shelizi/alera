@@ -142,8 +142,12 @@ impl ServerActor {
         }
         let mut next: Option<DateTime<Utc>> = None;
         let mut look = |at: DateTime<Utc>| next = Some(next.map_or(at, |known| known.min(at)));
-        let mut chats: Vec<(String, String, Vec<(ReminderKind, BotAssignment, DateTime<Utc>, Duration)>)> =
-            Vec::new();
+        type ChatReminderBatch = (
+            String,
+            String,
+            Vec<(ReminderKind, BotAssignment, DateTime<Utc>, Duration)>,
+        );
+        let mut chats: Vec<ChatReminderBatch> = Vec::new();
         for entry in pending {
             let Some(since) = entry.since else {
                 // Its notice is still on its way.

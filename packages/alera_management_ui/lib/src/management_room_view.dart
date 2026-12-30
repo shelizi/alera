@@ -1539,7 +1539,8 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
                         Icons.arrow_upward,
                         'Move Up',
                         index > 0
-                            ? () => unawaited(_rooms.moveTodo(todo.id, index - 1))
+                            ? () =>
+                                  unawaited(_rooms.moveTodo(todo.id, index - 1))
                             : null,
                       ),
                       action(
@@ -1547,7 +1548,8 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
                         Icons.arrow_downward,
                         'Move Down',
                         index + 1 < todos.length
-                            ? () => unawaited(_rooms.moveTodo(todo.id, index + 1))
+                            ? () =>
+                                  unawaited(_rooms.moveTodo(todo.id, index + 1))
                             : null,
                       ),
                       action(

@@ -8,7 +8,6 @@ pub(in super::super) fn tree(path: &str, project: &str, main: bool) -> Worktree 
         spelled: spelled(path),
         workspace_id: Some(name.clone()),
         name,
-        branch: None,
         project_id: project.into(),
         project: project.to_uppercase(),
         main,

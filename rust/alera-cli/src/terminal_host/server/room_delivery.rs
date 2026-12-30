@@ -54,6 +54,10 @@ fn step_id(chat: &str, sequence: i64) -> String {
         .to_string()
 }
 
+#[cfg(test)]
+type DispatchProfileLookup =
+    std::sync::Arc<dyn Fn(&str) -> Option<alera_core::runtime::AgentProfile> + Send + Sync>;
+
 #[derive(Default)]
 pub(super) struct RoomCourier {
     /// On once this Host has settled what the last one left.
@@ -82,8 +86,7 @@ pub(super) struct RoomCourier {
     pub(super) quota_lookup: Option<std::sync::Arc<dyn super::bot_dispatch_order::QuotaExhaustedLookup>>,
     /// Deterministic profile lookup override for dispatch order unit tests.
     #[cfg(test)]
-    pub(super) dispatch_profile_lookup:
-        Option<std::sync::Arc<dyn Fn(&str) -> Option<alera_core::runtime::AgentProfile> + Send + Sync>>,
+    pub(super) dispatch_profile_lookup: Option<DispatchProfileLookup>,
     pub(super) live: super::room_live_replies::LiveReplies,
     pub(super) begun: super::attachment_content::Begun,
     pub(super) updates: super::room_updates::RoomUpdates,
