@@ -240,7 +240,7 @@ impl Workbench {
     /// Graph or accepting a typed revspec. Popup callers defer dismissal first.
     /// One viewport per status-bar Popover session.
     pub(super) fn render_status_branch_popover(
-        &self, label: String, window: &Window, cx: &mut Context<Self>,
+        &self, window: &Window, cx: &mut Context<Self>,
     ) -> gpui::AnyElement {
         use gpui_kit::component::popover::Popover;
         let mode = GitGraphBranchPickerMode::StatusSwitch;
@@ -249,16 +249,11 @@ impl Workbench {
         let viewport = self.git_status_branch_picker_viewport.clone();
         let open = self.git_branch_picker_mode == Some(mode)
             && viewport.as_ref().is_some_and(|viewport| viewport.is_active());
-        // The workspace model's branch was captured at open. Use the fresh
-        // Git snapshot so this footer reflects an in-place checkout.
-        let label = self.git_snapshot.as_ref()
-            .filter(|snapshot| snapshot.repository_root.as_path() == self.git_root())
-            .map(|snapshot| snapshot.branch.clone())
-            .unwrap_or(label);
+        let label = self.status_branch_label();
         // Classic's branch menu is 288 x 300.
         let width = (f32::from(window.viewport_size().width) - 24.).clamp(1., 288.);
         let height = (f32::from(window.viewport_size().height) - 64.).clamp(120., 300.);
-        let switching = self.git_action_busy || self.worktree_busy;
+        let switching = self.status_branch_busy();
         let tooltip = format!("{}: {label}", tr(self.settings_menu_locale, "Current Branch"));
         let trigger = Button::new("status-branch-picker")
             .ghost()
@@ -338,6 +333,18 @@ impl Workbench {
             .child(popup)
             .context_menu(Self::status_branch_menu(cx.entity().downgrade(), label, generation))
             .into_any_element()
+    }
+
+    /// The workspace model's branch was captured at open. Use the fresh Git
+    /// snapshot so the status bar reflects an in-place checkout.
+    pub(super) fn status_branch_label(&self) -> String {
+        self.git_snapshot.as_ref()
+            .filter(|snapshot| snapshot.repository_root.as_path() == self.git_root())
+            .map_or_else(|| self.model.branch().to_owned(), |snapshot| snapshot.branch.clone())
+    }
+
+    pub(super) fn status_branch_busy(&self) -> bool {
+        self.git_action_busy || self.worktree_busy
     }
 
     pub(super) fn open_git_center_branch_picker(

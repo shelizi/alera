@@ -2137,6 +2137,15 @@ impl Scenario {
             }
             return Ok(self.step >= smoke::STEPS);
         }
+        if std::env::var("ALERA_GPUI_GRAPH_SMOKE_SUITE").as_deref() == Ok("status-bar") {
+            use crate::native_status_bar::smoke;
+            match smoke::advance(self.step, entity, window, cx) {
+                Ok(true) => { self.step += 1; self.waited = 0; }
+                Ok(false) => { self.waited += 1; if self.waited > 100 { return Err(format!("status bar step {} timed out", self.step)); } }
+                Err(error) => return Err(format!("status bar step {}: {error}", self.step)),
+            }
+            return Ok(self.step >= smoke::STEPS);
+        }
         // Shows `section` or `section/search` until the screenshot run ends it.
         if std::env::var("ALERA_GPUI_GRAPH_SMOKE_SUITE").as_deref() == Ok("settings-view") {
             if self.step == 0 {

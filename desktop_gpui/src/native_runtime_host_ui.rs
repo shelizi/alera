@@ -2,6 +2,7 @@
 //! `RuntimeHostStatusBarControl`.
 use alera_gpui_desktop::workbench_toast::ToastTone;
 use super::*;
+use crate::native_status_bar::StatusBar;
 use alera_gpui_desktop::runtime_host_status::{
     build_label, chip_label, chip_tone, version_label, HostStartup, RuntimeHostSnapshot, RuntimeHostStop,
     RuntimeHostTone,
@@ -42,6 +43,11 @@ impl RuntimeHostUi {
     /// A start or stop that is under way.
     pub(super) fn is_busy(&self) -> bool {
         self.busy
+    }
+
+    /// The panel is on screen, opened by a click or by the pointer.
+    pub(super) fn is_open(&self) -> bool {
+        self.pinned || self.hovered
     }
 
     /// For an app the user opened, which needs a Host for nearly everything.
@@ -93,7 +99,7 @@ fn tone_color(tone: RuntimeHostTone) -> u32 {
     }
 }
 
-impl Workbench {
+impl StatusBar {
     pub(super) fn refresh_runtime_host_if_due(&mut self, cx: &mut Context<Self>) {
         let stopped = self.runtime_host_ui.snapshot.as_ref()
             .is_some_and(|snapshot| !snapshot.running && snapshot.error.is_none());
@@ -113,7 +119,7 @@ impl Workbench {
         if self.runtime_host_ui.loading || self.runtime_host_ui.busy {
             return;
         }
-        let Some(bridge) = self.runtime_bridge.clone() else {
+        let Some(bridge) = self.runtime_bridge(cx) else {
             self.runtime_host_ui.last_refresh = Some(Instant::now());
             let missing = RuntimeHostSnapshot {
                 error: Some("Alera CLI not found".into()),
@@ -148,7 +154,8 @@ impl Workbench {
                         elapsed_ms,
                     );
                 }
-                let quitting = view.runtime_quit_under_way();
+                let quitting = view.workbench.upgrade()
+                    .is_some_and(|workbench| workbench.read(cx).runtime_quit_under_way());
                 let ui = &mut view.runtime_host_ui;
                 ui.loading = false;
                 ui.last_refresh = Some(Instant::now());
@@ -176,7 +183,7 @@ impl Workbench {
 
     /// The failure opens the panel, which has the reason and another try.
     fn start_runtime_host_with_app(&mut self, cx: &mut Context<Self>) {
-        let Some(bridge) = self.runtime_bridge.clone().filter(|_| !self.runtime_host_ui.busy)
+        let Some(bridge) = self.runtime_bridge(cx).filter(|_| !self.runtime_host_ui.busy)
         else {
             return;
         };
@@ -205,7 +212,7 @@ impl Workbench {
         self.runtime_host_ui.action_error = failure.map(|error| error.to_string());
         if !self.runtime_host_ui.start_failed {
             // The Host brings back its tabs, and the saved layout waits for them.
-            self.refresh_terminals(cx);
+            self.update_workbench(cx, |view, cx| view.refresh_terminals(cx));
         }
     }
 
@@ -215,7 +222,7 @@ impl Workbench {
         if self.runtime_host_ui.busy {
             return;
         }
-        let Some(bridge) = self.runtime_bridge.clone() else { return; };
+        let Some(bridge) = self.runtime_bridge(cx) else { return; };
         self.runtime_host_ui.busy = true;
         self.runtime_host_ui.startup = HostStartup::Settled;
         self.runtime_host_ui.starting = action == RuntimeHostAction::Start;
@@ -235,8 +242,11 @@ impl Workbench {
                 let reason = match result {
                     Ok(reason) => reason,
                     Err(error) => {
-                        view.show_toast(ToastTone::Error, error.to_string(), cx);
-                        view.runtime_host_ui.action_error = Some(error.to_string());
+                        let error = error.to_string();
+                        view.runtime_host_ui.action_error = Some(error.clone());
+                        view.update_workbench(cx, move |view, cx| {
+                            view.show_toast(ToastTone::Error, error, cx);
+                        });
                         None
                     }
                 };
@@ -261,7 +271,7 @@ impl Workbench {
         self.runtime_host_ui.pinned = false;
         self.runtime_host_ui.hovered = false;
         let owner = cx.entity().downgrade();
-        let locale = self.settings_menu_locale;
+        let locale = self.inputs.locale;
         window.open_alert_dialog(cx, move |dialog, _, _| {
             let owner = owner.clone();
             dialog
@@ -289,11 +299,11 @@ impl Workbench {
         let ui = &self.runtime_host_ui;
         let snapshot = ui.snapshot.as_ref();
         let (label, tone) = if ui.starting {
-            (tr(self.settings_menu_locale, "Starting Runtime"), RuntimeHostTone::Muted)
+            (tr(self.inputs.locale, "Starting Runtime"), RuntimeHostTone::Muted)
         } else if ui.start_failed {
-            (tr(self.settings_menu_locale, "Runtime Not Started"), RuntimeHostTone::Error)
+            (tr(self.inputs.locale, "Runtime Not Started"), RuntimeHostTone::Error)
         } else {
-            (tr(self.settings_menu_locale, &chip_label(snapshot)), chip_tone(snapshot))
+            (tr(self.inputs.locale, &chip_label(snapshot)), chip_tone(snapshot))
         };
         let color = tone_color(tone);
         let trigger = Button::new("runtime-host-chip")
@@ -344,7 +354,7 @@ impl Workbench {
     }
 
     fn render_runtime_host_panel(&self, cx: &mut Context<Self>) -> gpui::AnyElement {
-        let locale = self.settings_menu_locale;
+        let locale = self.inputs.locale;
         let ui = &self.runtime_host_ui;
         let fallback = RuntimeHostSnapshot::default();
         let status = ui.snapshot.as_ref().unwrap_or(&fallback);

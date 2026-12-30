@@ -29,7 +29,7 @@ fn show_perf_quotas(used: u64, entity: &Entity<Workbench>, cx: &mut App) {
     let rows = ["claude", "codex", "kimi", "grok"].map(|provider| serde_json::json!({
         "provider":provider,"accountId":"default","status":"ok","windows":windows(used)}));
     let rows = alera_gpui_desktop::agent_quota::parse_quota_snapshots(&serde_json::json!({"snapshots":rows})).unwrap();
-    entity.update(cx, |view, cx| {
+    entity.read(cx).status_bar.clone().update(cx, |view, cx| {
         view.quota_snapshots = rows;
         cx.notify();
     });
@@ -37,7 +37,7 @@ fn show_perf_quotas(used: u64, entity: &Entity<Workbench>, cx: &mut App) {
 
 /// The refresh button of the quotas turns while they are loading.
 fn show_perf_spinner(loading: bool, entity: &Entity<Workbench>, cx: &mut App) {
-    entity.update(cx, |view, cx| {
+    entity.read(cx).status_bar.clone().update(cx, |view, cx| {
         view.quota_loading = loading;
         cx.notify();
     });

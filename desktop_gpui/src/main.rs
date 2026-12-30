@@ -121,6 +121,7 @@ mod native_sidebar_tab_order_ui;
 mod native_sidebar_view_options;
 mod native_skill_install_ui;
 mod native_spinner;
+mod native_status_bar;
 mod native_tab_file_actions;
 mod native_terminal_attachments_ui;
 mod native_terminal_create_queue_ui;
@@ -176,7 +177,6 @@ use alera_gpui_desktop::agent_navigation_queue::{
 use alera_gpui_desktop::agent_profiles::{
     matching_agent_handle, AgentProfileRow, LaunchedAgentTab,
 };
-use alera_gpui_desktop::agent_quota::{AgentUsageSummary, QuotaSnapshot};
 use alera_gpui_desktop::agent_status_notifications::{
     enabled_notice_sessions, validated_agent_navigation_pane_target,
     validated_agent_navigation_target, AgentNavigationTarget, AgentNotificationDelivery,
@@ -1420,24 +1420,7 @@ struct Workbench {
     scratch_tabs_refresh_loading: bool,
     scratch_tabs_refresh_request: u64,
     scratch_tabs_last_refresh: Instant,
-    runtime_host_ui: native_runtime_host_ui::RuntimeHostUi,
-    quota_snapshots: Vec<QuotaSnapshot>,
-    quota_loading: bool,
-    quota_error: Option<String>,
-    quota_last_refresh: Instant,
-    quota_request: u64,
-    quota_enabled_order: Option<Vec<String>>,
-    quota_popover_open: bool,
-    quota_popover_account: Option<String>,
-    quota_hover_target: Option<native_agent_quota_ui::QuotaHoverTarget>,
-    quota_usage_open: bool,
-    quota_usage_days: u8,
-    quota_usage_loading: bool,
-    quota_usage_error: Option<String>,
-    monitor: native_resource_ui::Monitor,
-    quota_usage_summary: Option<AgentUsageSummary>,
-    quota_usage_request: u64,
-    quota_usage_profiles: alera_gpui_desktop::usage_profiles::UsageProfilePanel,
+    status_bar: Entity<native_status_bar::StatusBar>,
     mcp_ui_bridge: Option<NativeMcpUiBridge>,
     mcp_ui_window_id: String,
     mcp_ui_status: String,
@@ -14989,7 +14972,7 @@ impl Workbench {
                     // thread: fast while Settings is open, bounded otherwise.
                     let settings_refresh_secs =
                         alera_gpui_desktop::agent_quota::shared_quota_pin_poll_seconds(
-                            view.settings_section.is_some(), view.quota_surface_visible(),
+                            view.settings_section.is_some(), view.status_bar.read(cx).quota_surface_visible(),
                         );
                     if view.settings_shared_last_refresh.elapsed()
                         >= Duration::from_secs(settings_refresh_secs)
@@ -15004,14 +14987,7 @@ impl Workbench {
                     {
                         view.refresh_agent_hook_switches(cx);
                     }
-                    let quota_interval = if view.quota_error.is_some() { 45 }
-                        else { alera_gpui_desktop::agent_quota::REFRESH_INTERVAL_SECS };
-                    if !view.quota_loading
-                        && view.quota_last_refresh.elapsed() >= Duration::from_secs(quota_interval)
-                    {
-                        view.refresh_agent_quotas(false, None, cx);
-                    }
-                    view.refresh_runtime_host_if_due(cx);
+                    view.poll_status_bar(cx);
                     view.poll_shared_git_favorites_if_due(cx);
                     if view.native_settings.editor_autosave_enabled {
                         let debounce = view.settings_extra_values
@@ -15523,7 +15499,6 @@ impl Render for Workbench {
         } else {
             None
         };
-        let branch = self.model.branch().to_owned();
         let workspace_root = self.model.root().to_path_buf();
 
         let agent_inventory_current = !self.terminals.session_list_is_stale();
@@ -18011,29 +17986,7 @@ impl Render for Workbench {
                     ))
                     .child(self.render_projects_rail(cx)),
             )
-            .child({
-                #[cfg(all(feature = "workbench-graph-smoke", debug_assertions))]
-                let _status_bar_timer =
-                    native_render_metrics::timer(native_render_metrics::Cost::StatusBarRender);
-                div()
-                    .h(px(STATUS_BAR_HEIGHT))
-                    .flex_shrink_0()
-                    .min_w_0()
-                    .overflow_hidden()
-                    .flex()
-                    .items_center()
-                    .bg(rgb(TOOLBAR))
-                    .border_t_1()
-                    .border_color(rgb(BORDER))
-                    .text_sm()
-                    .text_color(rgb(MUTED))
-                    .child(self.render_native_quota_status(window, cx))
-                    .child(self.render_status_branch_popover(branch, window, cx))
-                    .child(self.resource_chip(window, cx))
-                    .child(self.render_keep_alive_chip(cx))
-                    .child(self.render_runtime_host_chip(cx))
-                    .child(self.render_management_entry(cx))
-            })
+            .child(self.render_status_bar(cx))
             .when(self.global_agent_inspector.is_some(), |root| {
                 root.child(native_global_agents_ui::inspector_overlay(self, cx))
             })
@@ -19104,38 +19057,10 @@ fn workbench_state(
         detached_host_window: None,
         detached_host_ticket: 0,
         runtime_bridge,
-        // Tests of the input share the desktop of the user.
-        runtime_host_ui: if quiet || std::env::var_os("ALERA_GPUI_ISOLATED_INPUT_MARKER").is_some()
-        {
-            Default::default()
-        } else {
-            native_runtime_host_ui::RuntimeHostUi::starting_the_host()
+        status_bar: {
+            let workbench = cx.weak_entity();
+            cx.new(|_| native_status_bar::StatusBar::new(workbench, quiet))
         },
-        quota_snapshots: Vec::new(),
-        quota_loading: false,
-        quota_error: None,
-        quota_last_refresh: Instant::now()
-            .checked_sub(Duration::from_secs(
-                alera_gpui_desktop::agent_quota::REFRESH_INTERVAL_SECS,
-            ))
-            .unwrap_or_else(Instant::now),
-        quota_request: 0,
-        quota_enabled_order: None,
-        // Test-only: show a *live Host* overview on launch
-        // when the Windows remote mouse cannot reach the
-        // small status-bar target. No effect in release.
-        quota_popover_open: cfg!(all(feature = "quota-visual-fixture", debug_assertions))
-            && std::env::var("ALERA_GPUI_QUOTA_LIVE_PREVIEW_OPEN").as_deref() == Ok("1"),
-        quota_popover_account: None,
-        quota_hover_target: None,
-        quota_usage_open: false,
-        quota_usage_days: 7,
-        quota_usage_loading: false,
-        quota_usage_error: None,
-        monitor: Default::default(),
-        quota_usage_summary: None,
-        quota_usage_request: 0,
-        quota_usage_profiles: Default::default(),
         mcp_ui_bridge: None,
         mcp_ui_window_id: NativeMcpUiBridge::new_window_id(),
         mcp_ui_status: "Waiting for existing Runtime Host".into(),
@@ -19410,7 +19335,8 @@ fn workbench_state(
         workbench.defer_preview_session_restore(startup_started, cx);
         workbench.restore_host_create_journal();
         workbench.refresh_shared_desktop_settings(cx);
-        workbench.refresh_agent_quotas(false, None, cx);
+        workbench.refresh_agent_quotas(cx);
     }
+    workbench.follow_with_status_bar(cx);
     workbench
 }

@@ -25,7 +25,8 @@ pub(crate) fn advance(
     window: &mut Window,
     cx: &mut App,
 ) -> Result<bool, String> {
-    let handle = entity.read(cx).monitor.scroll.clone();
+    let bar = entity.read(cx).status_bar.clone();
+    let handle = bar.read(cx).monitor.scroll.clone();
     let wheel = |lines: f32, window: &mut Window, cx: &mut App| {
         let position = handle.bounds().center();
         window.dispatch_event(
@@ -42,7 +43,7 @@ pub(crate) fn advance(
         );
     };
     match step {
-        0 => entity.update(cx, |view, cx| {
+        0 => bar.update(cx, |view, cx| {
             view.monitor.busy = true;
             view.monitor.sample = Some(reading(40));
             view.show_resources(true, true, cx);
@@ -61,12 +62,12 @@ pub(crate) fn advance(
                 return Ok(false);
             }
             // A new reading, and even a moment with none, keep the position.
-            entity.update(cx, |view, cx| {
+            bar.update(cx, |view, cx| {
                 view.monitor.sample = None;
                 cx.notify();
             });
             window.draw(cx).clear(cx);
-            entity.update(cx, |view, cx| {
+            bar.update(cx, |view, cx| {
                 view.monitor.sample = Some(reading(39));
                 cx.notify();
             });
@@ -85,7 +86,7 @@ pub(crate) fn advance(
             if std::env::var_os("ALERA_GPUI_GRAPH_SMOKE_CAPTURE_WAIT").is_some() {
                 return Ok(false);
             }
-            entity.update(cx, |view, cx| view.close_resources(cx));
+            bar.update(cx, |view, cx| view.close_resources(cx));
         }
         _ => return Ok(false),
     }
