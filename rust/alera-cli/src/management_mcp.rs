@@ -1270,7 +1270,7 @@ mod tests {
     fn catalog_has_only_inventory_and_reviewed_actions() {
         let tools = catalog();
         let tools = tools["tools"].as_array().unwrap();
-        assert_eq!(tools.len(), 68);
+        assert_eq!(tools.len(), 70);
         assert!(ExtraRequest::parse("alera.list_agent_quotas", &json!({})).is_ok());
         assert!(ExtraRequest::parse("alera.list_agent_quotas", &json!({"token": "x"})).is_err());
         for tool in tools {
@@ -1297,6 +1297,7 @@ mod tests {
                         | "alera.delete_schedule"
                         | "alera.upsert_todo"
                         | "alera.delete_todo"
+                        | "alera.set_agent_model"
                 )
             {
                 assert_eq!(tool["annotations"]["readOnlyHint"], false);

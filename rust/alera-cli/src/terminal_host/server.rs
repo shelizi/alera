@@ -60,6 +60,8 @@ mod agent_hook_watch;
 mod agent_hook_settings;
 mod agent_identity_probe;
 mod agent_models;
+mod agent_model_switch;
+mod agent_model_switch_plan;
 mod claude_interrupt;
 mod agent_profile_catalog_requests;
 mod agent_profile_launch_requests;
@@ -302,6 +304,8 @@ mod lead_schedule_tools;
 mod lead_todo_requests;
 #[cfg(test)]
 mod lead_todo_and_timer_tests;
+#[cfg(test)]
+mod agent_model_switch_tests;
 mod host_problems;
 mod acceptance_check_lookup;
 mod management_lookups;

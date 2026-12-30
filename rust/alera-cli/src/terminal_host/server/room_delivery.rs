@@ -91,6 +91,7 @@ pub(super) struct RoomCourier {
     /// The Bots that waited for an approval at the last look.
     pub(super) waiting: Vec<serde_json::Value>,
     pub(super) models: super::agent_models::AgentModels,
+    pub(super) model_switches: super::agent_model_switch::PendingModelSwitches,
     timer: Option<tokio::task::JoinHandle<()>>,
 }
 
@@ -271,6 +272,7 @@ impl ServerActor {
             }
         }
         self.follow_lead_work().await?;
+        self.tick_model_switches().await;
         self.look_at_titles_of_bots().await?;
         let chats = store.room_chats().await?;
         self.rooms.unnamed.retain(|chat, _| {
@@ -284,6 +286,7 @@ impl ServerActor {
         let open = store.open_room_messages().await?;
         let active = open.iter().any(|message| !holds.contains_key(&message.id))
             || !store.open_room_recalls().await?.is_empty()
+            || !self.rooms.model_switches.is_empty()
             || chats.iter().any(|chat| {
                 self.is_in_turn(&chat.chat_id) || !self.is_history_saved(&chat.chat_id)
             });
@@ -897,6 +900,10 @@ impl ServerActor {
             }
             if let Some(id) = id.strip_prefix(RECALL) {
                 return self.finish_worker_recall(id, error.as_deref()).await;
+            }
+            if let Some(id) = id.strip_prefix(super::agent_model_switch::MODEL_SWITCH) {
+                self.finish_model_switch_write(id, error.as_deref()).await;
+                return Ok(());
             }
             let Some(message) = self.runtime_store.room_message(id).await? else {
                 return Ok(());

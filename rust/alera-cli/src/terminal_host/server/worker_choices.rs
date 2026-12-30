@@ -104,6 +104,22 @@ pub(crate) struct HeldStart {
     payload: Value,
 }
 
+impl HeldStart {
+    pub(super) fn new(
+        client_id: u64,
+        request_id: i64,
+        request_type: String,
+        payload: Value,
+    ) -> Self {
+        Self {
+            client_id,
+            request_id,
+            request_type,
+            payload,
+        }
+    }
+}
+
 impl ServerActor {
     /// Checks a choice against what the Agent offers. The answer is what the
     /// user should hear about it.

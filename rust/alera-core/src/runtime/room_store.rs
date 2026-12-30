@@ -1147,6 +1147,36 @@ impl RuntimeStore {
         Ok(())
     }
 
+    /// Posts a Bot-authored status note for one assignment without creating a
+    /// requirement or mimicking a worker report.
+    #[allow(clippy::too_many_arguments)]
+    pub async fn post_room_assignment_note(
+        &self,
+        bot: &str,
+        name: &str,
+        project_id: Option<&str>,
+        workspace_id: Option<&str>,
+        assignment_id: &str,
+        text: &str,
+        now: DateTime<Utc>,
+    ) -> Result<()> {
+        let mut tx = self.pool().begin_with("BEGIN IMMEDIATE").await?;
+        sqlx::query("INSERT INTO roomMessages(id,projectId,workspaceId,author,authorId,authorName,text,assignmentId,createdAt) VALUES(?,NULLIF(?,''),NULLIF(?,''),'bot',?,?,?,?,?)")
+            .bind(uuid::Uuid::new_v4().to_string())
+            .bind(project_id.unwrap_or_default())
+            .bind(workspace_id.unwrap_or_default())
+            .bind(bot)
+            .bind(name)
+            .bind(text)
+            .bind(assignment_id)
+            .bind(format_timestamp(now))
+            .execute(&mut *tx)
+            .await?;
+        prune(&mut tx, project_id).await?;
+        tx.commit().await?;
+        Ok(())
+    }
+
     pub async fn room_chats(&self) -> Result<Vec<RoomChat>> {
         sqlx::query("SELECT * FROM roomChats")
             .fetch_all(self.pool())

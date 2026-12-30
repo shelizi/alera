@@ -4913,5 +4913,40 @@
     "無法更新待辦清單，請再試一次。",
     "无法更新待办清单，请重试。",
     "ToDo リストを更新できませんでした。再試行してください。"
+  ],
+  "Model change for {title}: {changes} ({outcome}).": [
+    "已調整「{title}」：{changes}（{outcome}）。",
+    "已调整“{title}”：{changes}（{outcome}）。",
+    "「{title}」を変更：{changes}（{outcome}）。"
+  ],
+  "model {model}": [
+    "模型 {model}",
+    "模型 {model}",
+    "モデル {model}"
+  ],
+  "effort {effort}": [
+    "思考程度 {effort}",
+    "思考程度 {effort}",
+    "思考レベル {effort}"
+  ],
+  "confirmed": [
+    "已確認",
+    "已确认",
+    "確認済み"
+  ],
+  "sent, unconfirmed": [
+    "已送出，未確認",
+    "已发送，未确认",
+    "送信済み（未確認）"
+  ],
+  "saved for next start": [
+    "已存供下次啟動使用",
+    "已存供下次启动使用",
+    "次回起動用に保存済み"
+  ],
+  "failed: {reason}": [
+    "失敗：{reason}",
+    "失败：{reason}",
+    "失敗：{reason}"
   ]
 }
