@@ -1,0 +1,3711 @@
+{
+  "version": 1,
+  "entries": [
+    {
+      "source": "Abort Merge?",
+      "translations": {
+        "classic": "要中止合併嗎？",
+        "web": "要中止合併嗎？",
+        "gpui": "中止合併？"
+      }
+    },
+    {
+      "source": "Aborting restores the repository to its pre-merge state.",
+      "translations": {
+        "classic": "中止合併會將 Repository 還原至合併前的狀態。",
+        "gpui": "中止後，儲存庫會回到合併前的狀態。"
+      }
+    },
+    {
+      "source": "Accept Current",
+      "translations": {
+        "classic": "採用目前變更",
+        "gpui": "接受目前版本"
+      }
+    },
+    {
+      "source": "Accept Incoming",
+      "translations": {
+        "classic": "採用傳入變更",
+        "gpui": "接受傳入版本"
+      }
+    },
+    {
+      "source": "Action",
+      "translations": {
+        "classic": "動作",
+        "mobile": "操作",
+        "gpui": "動作"
+      }
+    },
+    {
+      "source": "Active",
+      "translations": {
+        "mobile": "作用中",
+        "web": "作用中",
+        "gpui": "啟用中"
+      }
+    },
+    {
+      "source": "Active Quota Host",
+      "translations": {
+        "classic": "目前配額 Host",
+        "gpui": "作用中的配額 Host"
+      }
+    },
+    {
+      "source": "Active Workspaces Only",
+      "translations": {
+        "mobile": "僅顯示作用中的工作區",
+        "web": "僅顯示作用中的工作區",
+        "gpui": "僅顯示活躍的工作區"
+      }
+    },
+    {
+      "source": "Add a project before configuring workspace setup.",
+      "translations": {
+        "classic": "請先新增專案，再設定工作區。",
+        "gpui": "請先新增專案，再設定工作區初始化。"
+      }
+    },
+    {
+      "source": "Add project-specific agent instructions",
+      "translations": {
+        "classic": "新增專案專屬的 Agent 指示",
+        "mobile": "新增專案專用的 Agent 指示",
+        "gpui": "新增專案專屬的 Agent 指示"
+      }
+    },
+    {
+      "source": "Add Tag",
+      "translations": {
+        "classic": "新增 Tag",
+        "gpui": "新增標籤"
+      }
+    },
+    {
+      "source": "Add Tag…",
+      "translations": {
+        "classic": "新增 Tag…",
+        "gpui": "新增標籤…"
+      }
+    },
+    {
+      "source": "Added",
+      "translations": {
+        "classic": "新增時間",
+        "mobile": "新增",
+        "web": "新增時間",
+        "gpui": "新增時間"
+      }
+    },
+    {
+      "source": "Agent",
+      "translations": {
+        "classic": "Agent",
+        "mobile": "代理",
+        "web": "Agent",
+        "gpui": "Agent"
+      }
+    },
+    {
+      "source": "Agent Default",
+      "translations": {
+        "classic": "Agent 預設值",
+        "mobile": "代理預設",
+        "web": "代理預設",
+        "gpui": "Agent 預設值"
+      }
+    },
+    {
+      "source": "Agent default",
+      "translations": {
+        "classic": "Agent 預設值",
+        "mobile": "代理預設值"
+      }
+    },
+    {
+      "source": "Agent profile cloned",
+      "translations": {
+        "classic": "Agent Profile 已複製",
+        "gpui": "Agent 設定檔已複製"
+      }
+    },
+    {
+      "source": "Agent profile saved",
+      "translations": {
+        "classic": "Agent Profile 已儲存",
+        "gpui": "Agent 設定檔已儲存"
+      }
+    },
+    {
+      "source": "Agent Profiles Skill",
+      "translations": {
+        "classic": "Agent Profiles 技能",
+        "gpui": "Agent Profiles Skill"
+      }
+    },
+    {
+      "source": "Agents",
+      "translations": {
+        "classic": "代理程式",
+        "mobile": "Agents",
+        "web": "Agent",
+        "gpui": "代理程式"
+      }
+    },
+    {
+      "source": "AI Dictation",
+      "translations": {
+        "classic": "AI 聽寫",
+        "mobile": "AI 語音輸入",
+        "gpui": "AI 聽寫"
+      }
+    },
+    {
+      "source": "Alera builds the interactive command from these agent-specific settings.",
+      "translations": {
+        "classic": "Alera 會依這些 Agent 專屬設定建立互動式指令。",
+        "gpui": "Alera 會依這些 Agent 專屬設定組合互動式命令。"
+      }
+    },
+    {
+      "source": "Alera CLI Command",
+      "translations": {
+        "classic": "Alera CLI 指令",
+        "mobile": "Alera CLI 指令",
+        "gpui": "Alera CLI 命令"
+      }
+    },
+    {
+      "source": "Alera CLI Skill",
+      "translations": {
+        "classic": "Alera CLI 技能",
+        "mobile": "Alera CLI Skill",
+        "gpui": "Alera CLI Skill"
+      }
+    },
+    {
+      "source": "Alera Orchestration Skill",
+      "translations": {
+        "classic": "Alera 協調技能",
+        "mobile": "Alera 協調 Skill",
+        "gpui": "Alera Orchestration Skill"
+      }
+    },
+    {
+      "source": "Alias and profile are required.",
+      "translations": {
+        "classic": "別名與 Profile 為必填。",
+        "mobile": "必須輸入別名及設定檔。",
+        "gpui": "別名與 Profile 為必填。"
+      }
+    },
+    {
+      "source": "Alias and profile must be unique.",
+      "translations": {
+        "classic": "別名與 Profile 不可重複。",
+        "mobile": "別名及設定檔不可重複。",
+        "gpui": "別名與 Profile 不可重複。"
+      }
+    },
+    {
+      "source": "All Branches",
+      "translations": {
+        "classic": "所有 Branch",
+        "web": "所有分支",
+        "gpui": "所有分支"
+      }
+    },
+    {
+      "source": "All changed files",
+      "translations": {
+        "classic": "所有變更檔案",
+        "mobile": "所有變更的檔案"
+      }
+    },
+    {
+      "source": "All changes",
+      "translations": {
+        "classic": "全部",
+        "web": "全部變更",
+        "gpui": "全部"
+      }
+    },
+    {
+      "source": "Allow Codex to search the web.",
+      "translations": {
+        "classic": "允許 Codex 搜尋網頁。",
+        "gpui": "允許 Codex 搜尋網路。"
+      }
+    },
+    {
+      "source": "Allow tools and paths without individual prompts.",
+      "translations": {
+        "classic": "允許工具與路徑，不逐項提示。",
+        "gpui": "允許工具與路徑，不需逐項提示。"
+      }
+    },
+    {
+      "source": "Also notify when an agent finishes. Most agents report the end of a turn, not the end of a task, so this notifies on every reply.",
+      "translations": {
+        "classic": "Agent 完成時也通知。多數 Agent 回報的是一個回合結束而非整個工作結束，因此每次回覆都會通知。",
+        "gpui": "Agent 完成時也發出通知。多數 Agent 回報的是一輪對話結束，而非整個工作結束，因此每次回覆都可能通知。"
+      }
+    },
+    {
+      "source": "Always required because removal closes all tabs, stops running processes, and discards unsaved changes.",
+      "translations": {
+        "classic": "此確認一律必要，因為移除會關閉所有分頁、停止執行中的程序並捨棄未儲存變更。",
+        "gpui": "移除會關閉所有分頁、停止執行中的程序並捨棄未儲存變更，因此一律需要確認。"
+      }
+    },
+    {
+      "source": "Amend",
+      "translations": {
+        "classic": "修改 Commit",
+        "gpui": "修改"
+      }
+    },
+    {
+      "source": "Amend Commit",
+      "translations": {
+        "classic": "修改 Commit",
+        "gpui": "修改上次提交"
+      }
+    },
+    {
+      "source": "Amp Hooks",
+      "translations": {
+        "classic": "Amp 狀態 Hook",
+        "gpui": "Amp Hooks"
+      }
+    },
+    {
+      "source": "Antigravity Hooks",
+      "translations": {
+        "classic": "Antigravity 狀態 Hook",
+        "gpui": "Antigravity Hooks"
+      }
+    },
+    {
+      "source": "API Token",
+      "translations": {
+        "classic": "API Token",
+        "mobile": "API 權杖",
+        "gpui": "API Token"
+      }
+    },
+    {
+      "source": "App Language",
+      "translations": {
+        "classic": "應用程式語言",
+        "mobile": "介面語言",
+        "gpui": "應用程式語言"
+      }
+    },
+    {
+      "source": "Applies only while Codex is in plan mode, which is entered with Shift+Tab or /plan. Codex has no way to start there.",
+      "translations": {
+        "classic": "僅在 Codex 進入 Plan 模式時套用；可用 Shift+Tab 或 /plan 進入，Codex 無法直接以此模式啟動。",
+        "gpui": "僅在 Codex 進入 Plan Mode 時套用；可透過 Shift+Tab 或 /plan 進入。Codex 無法直接以此模式啟動。"
+      }
+    },
+    {
+      "source": "Apply To Device",
+      "translations": {
+        "classic": "套用到裝置",
+        "mobile": "套用至裝置"
+      }
+    },
+    {
+      "source": "Applying...",
+      "translations": {
+        "mobile": "正在套用…",
+        "gpui": "正在套用..."
+      }
+    },
+    {
+      "source": "Approve",
+      "translations": {
+        "classic": "核准",
+        "mobile": "核准",
+        "web": "核准",
+        "gpui": "批准"
+      }
+    },
+    {
+      "source": "Approve Exact Revision",
+      "translations": {
+        "classic": "核准指定版本",
+        "mobile": "只核准此版本",
+        "gpui": "核准指定版本"
+      }
+    },
+    {
+      "source": "Archive Workspace?",
+      "translations": {
+        "classic": "封存工作區？",
+        "mobile": "要封存工作區嗎？",
+        "web": "封存工作區？"
+      }
+    },
+    {
+      "source": "Ask Management Agent...",
+      "translations": {
+        "classic": "詢問管理代理…",
+        "mobile": "詢問管理代理…",
+        "web": "詢問管理代理…",
+        "gpui": "詢問管理 Agent…"
+      }
+    },
+    {
+      "source": "Audit",
+      "translations": {
+        "classic": "稽核",
+        "mobile": "稽核紀錄",
+        "gpui": "稽核"
+      }
+    },
+    {
+      "source": "Audited Draft Test",
+      "translations": {
+        "classic": "稽核草稿測試",
+        "mobile": "測試草稿並留下稽核紀錄",
+        "gpui": "稽核草稿測試"
+      }
+    },
+    {
+      "source": "Auto-detect uses public hosts. Select GitHub for GitHub Enterprise Server.",
+      "translations": {
+        "classic": "自動偵測會使用公開 Host；GitHub Enterprise Server 請選擇 GitHub。",
+        "gpui": "自動偵測只使用公開 Host。GitHub Enterprise Server 請選擇 GitHub。"
+      }
+    },
+    {
+      "source": "Automation catalog imported as drafts",
+      "translations": {
+        "classic": "自動化 Catalog 已以草稿匯入",
+        "mobile": "已將自動化清單匯入為草稿",
+        "gpui": "自動化 Catalog 已以草稿匯入"
+      }
+    },
+    {
+      "source": "Background Opacity",
+      "translations": {
+        "classic": "背景不透明度",
+        "gpui": "背景透明度"
+      }
+    },
+    {
+      "source": "Base",
+      "translations": {
+        "classic": "基底 (Base)",
+        "mobile": "基準",
+        "gpui": "基底 (Base)"
+      }
+    },
+    {
+      "source": "Base URL",
+      "translations": {
+        "classic": "Base URL",
+        "mobile": "基礎網址",
+        "gpui": "Base URL"
+      }
+    },
+    {
+      "source": "Blinking Cursor",
+      "translations": {
+        "classic": "閃爍游標",
+        "gpui": "游標閃爍"
+      }
+    },
+    {
+      "source": "Both sides changed this value. Choose what to keep.",
+      "translations": {
+        "classic": "本機與遠端都修改了此值，請選擇要保留哪一個。",
+        "mobile": "兩端都修改了此值，請選擇要保留的值。"
+      }
+    },
+    {
+      "source": "Bottom Left",
+      "translations": {
+        "classic": "左下",
+        "gpui": "左下角"
+      }
+    },
+    {
+      "source": "Bottom Right",
+      "translations": {
+        "classic": "右下",
+        "gpui": "右下角"
+      }
+    },
+    {
+      "source": "Branch \"{branch}\" was not fully merged. Force deletion removes the branch reference and cannot be undone.",
+      "translations": {
+        "classic": "分支「{branch}」尚未完全合併。強制刪除會移除分支參照，且無法復原。",
+        "gpui": "分支「{branch}」尚未完全合併。強制刪除會移除此分支，且無法復原。"
+      }
+    },
+    {
+      "source": "Branch Name",
+      "translations": {
+        "classic": "Branch 名稱",
+        "mobile": "分支名稱",
+        "web": "分支名稱",
+        "gpui": "分支名稱"
+      }
+    },
+    {
+      "source": "Bypass both approval prompts and sandbox isolation.",
+      "translations": {
+        "classic": "同時略過核准提示與沙盒隔離。",
+        "gpui": "同時略過核准提示與 Sandbox 隔離。"
+      }
+    },
+    {
+      "source": "Cache Savings",
+      "translations": {
+        "classic": "快取節省",
+        "gpui": "快取節省金額"
+      }
+    },
+    {
+      "source": "Cancel Active",
+      "translations": {
+        "classic": "取消目前執行",
+        "mobile": "取消執行中的作業",
+        "gpui": "取消目前執行"
+      }
+    },
+    {
+      "source": "Cancel review",
+      "translations": {
+        "classic": "取消審查",
+        "mobile": "取消檢查"
+      }
+    },
+    {
+      "source": "Cannot run this action from detached HEAD.",
+      "translations": {
+        "classic": "無法在 detached HEAD 狀態執行此操作。",
+        "gpui": "HEAD 分離時無法執行此操作。"
+      }
+    },
+    {
+      "source": "Catalog JSON must be an object.",
+      "translations": {
+        "mobile": "清單 JSON 必須是物件。",
+        "gpui": "目錄 JSON 必須是物件。"
+      }
+    },
+    {
+      "source": "Change Shortcut",
+      "translations": {
+        "classic": "變更快速鍵",
+        "gpui": "變更快捷鍵"
+      }
+    },
+    {
+      "source": "Changed files",
+      "translations": {
+        "mobile": "變更的檔案",
+        "gpui": "變更檔案"
+      }
+    },
+    {
+      "source": "Changes",
+      "translations": {
+        "mobile": "異動",
+        "web": "異動",
+        "gpui": "變更"
+      }
+    },
+    {
+      "source": "Check Again",
+      "translations": {
+        "classic": "重新檢查",
+        "mobile": "立即重新檢查",
+        "web": "重新檢查",
+        "gpui": "立即重新檢查"
+      }
+    },
+    {
+      "source": "Check Delivery",
+      "translations": {
+        "classic": "檢查傳送狀態",
+        "mobile": "確認是否已送達"
+      }
+    },
+    {
+      "source": "Check Environment",
+      "translations": {
+        "classic": "檢查環境",
+        "mobile": "檢查環境變數"
+      }
+    },
+    {
+      "source": "Check whether each configured variable exists without reading its secret value.",
+      "translations": {
+        "classic": "檢查各已設定的環境變數是否存在，不讀取其 Secret 值。",
+        "gpui": "只檢查各設定變數是否存在，不讀取其 Secret 值。"
+      }
+    },
+    {
+      "source": "Checking...",
+      "translations": {
+        "classic": "檢查中…",
+        "mobile": "檢查中…",
+        "web": "檢查中…",
+        "gpui": "檢查中..."
+      }
+    },
+    {
+      "source": "Checkout Commit",
+      "translations": {
+        "classic": "Checkout 此 Commit",
+        "gpui": "簽出此提交"
+      }
+    },
+    {
+      "source": "Checkout Commit?",
+      "translations": {
+        "classic": "要簽出此 Commit 嗎？",
+        "gpui": "要簽出此提交嗎？"
+      }
+    },
+    {
+      "source": "Checkout Remote Branch",
+      "translations": {
+        "classic": "Checkout 遠端 Branch",
+        "mobile": "簽出遠端分支",
+        "gpui": "簽出遠端分支"
+      }
+    },
+    {
+      "source": "Cherry pick was aborted because of conflicts.",
+      "translations": {
+        "classic": "Cherry-pick 因衝突而中止。",
+        "gpui": "因發生衝突，已中止 Cherry pick。"
+      }
+    },
+    {
+      "source": "Choose A Value",
+      "translations": {
+        "classic": "選擇一個值",
+        "mobile": "選擇值"
+      }
+    },
+    {
+      "source": "Choose what to do with active runs.",
+      "translations": {
+        "classic": "選擇如何處理目前執行中的工作。",
+        "mobile": "選擇如何處理執行中的作業。",
+        "gpui": "選擇如何處理目前執行中的工作。"
+      }
+    },
+    {
+      "source": "Choose which usage sources appear for the active workspace host.",
+      "translations": {
+        "classic": "選擇目前工作區 Host 要顯示哪些用量來源。",
+        "gpui": "選擇作用中工作區 Host 要顯示哪些用量來源。"
+      }
+    },
+    {
+      "source": "Circuit Failure Threshold",
+      "translations": {
+        "classic": "Circuit 失敗門檻",
+        "mobile": "觸發熔斷的失敗次數",
+        "gpui": "Circuit 失敗門檻"
+      }
+    },
+    {
+      "source": "Circuit Open (Seconds)",
+      "translations": {
+        "classic": "Circuit 開啟時間（秒）",
+        "mobile": "熔斷暫停時間（秒）",
+        "gpui": "Circuit 開啟時間（秒）"
+      }
+    },
+    {
+      "source": "Claude Code Hooks",
+      "translations": {
+        "classic": "Claude Code 狀態 Hook",
+        "gpui": "Claude Code Hooks"
+      }
+    },
+    {
+      "source": "Claude Default in Usage",
+      "translations": {
+        "classic": "在用量中顯示 Claude 預設帳號",
+        "gpui": "在 Usage 顯示 Claude 預設帳號"
+      }
+    },
+    {
+      "source": "Claude Default Quotas",
+      "translations": {
+        "classic": "Claude 預設帳號配額",
+        "mobile": "Claude 預設額度",
+        "gpui": "Claude 預設帳號配額"
+      }
+    },
+    {
+      "source": "Clean Up",
+      "translations": {
+        "classic": "整理",
+        "mobile": "整理文字",
+        "gpui": "整理"
+      }
+    },
+    {
+      "source": "Clear Parent Workspace",
+      "translations": {
+        "classic": "清除父工作區",
+        "mobile": "清除上層工作區",
+        "web": "清除父工作區",
+        "gpui": "清除父工作區"
+      }
+    },
+    {
+      "source": "Clear Source Control Root",
+      "translations": {
+        "classic": "清除原始碼控制根目錄",
+        "gpui": "清除原始檔控制根目錄"
+      }
+    },
+    {
+      "source": "CLI used for AI Assist jobs.",
+      "translations": {
+        "classic": "AI Assist 工作使用的 CLI。",
+        "gpui": "AI Assist 工作所使用的 CLI。"
+      }
+    },
+    {
+      "source": "Clone",
+      "translations": {
+        "classic": "建立副本",
+        "mobile": "複製",
+        "gpui": "建立副本"
+      }
+    },
+    {
+      "source": "Close Unsaved Editor?",
+      "translations": {
+        "classic": "關閉未儲存的編輯器？",
+        "gpui": "要關閉未儲存的編輯器嗎？"
+      }
+    },
+    {
+      "source": "Close Unsaved Editors?",
+      "translations": {
+        "classic": "關閉未儲存的編輯器分頁？",
+        "gpui": "要關閉未儲存的編輯器嗎？"
+      }
+    },
+    {
+      "source": "Codex Hooks",
+      "translations": {
+        "classic": "Codex 狀態 Hook",
+        "gpui": "Codex Hooks"
+      }
+    },
+    {
+      "source": "Command",
+      "translations": {
+        "classic": "指令",
+        "gpui": "命令"
+      }
+    },
+    {
+      "source": "Command Palette",
+      "translations": {
+        "classic": "指令面板",
+        "web": "指令面板",
+        "gpui": "命令面板"
+      }
+    },
+    {
+      "source": "Command Preview",
+      "translations": {
+        "classic": "指令預覽",
+        "gpui": "命令預覽"
+      }
+    },
+    {
+      "source": "Commands run from the new linked workspace.",
+      "translations": {
+        "classic": "從新的 linked workspace 執行的指令。",
+        "gpui": "在新建立的連結工作區中執行的命令。"
+      }
+    },
+    {
+      "source": "Commit",
+      "translations": {
+        "classic": "Commit",
+        "mobile": "提交",
+        "web": "Commit",
+        "gpui": "提交"
+      }
+    },
+    {
+      "source": "Commit & Push",
+      "translations": {
+        "classic": "Commit 並 Push",
+        "web": "Commit 並 Push",
+        "gpui": "提交並推送"
+      }
+    },
+    {
+      "source": "Commit & Sync",
+      "translations": {
+        "classic": "Commit 並同步",
+        "web": "Commit 並同步",
+        "gpui": "提交並同步"
+      }
+    },
+    {
+      "source": "Commit Actions",
+      "translations": {
+        "classic": "Commit 操作",
+        "gpui": "提交操作"
+      }
+    },
+    {
+      "source": "Commit Amend",
+      "translations": {
+        "classic": "修改上一筆 Commit",
+        "gpui": "修改上次提交"
+      }
+    },
+    {
+      "source": "Commit Changes...",
+      "translations": {
+        "classic": "Commit 變更...",
+        "gpui": "提交變更..."
+      }
+    },
+    {
+      "source": "Commit Graph",
+      "translations": {
+        "classic": "Commit 圖譜",
+        "web": "Commit 圖譜",
+        "gpui": "提交圖"
+      }
+    },
+    {
+      "source": "Commit Hash",
+      "translations": {
+        "classic": "Commit 雜湊值",
+        "gpui": "提交雜湊"
+      }
+    },
+    {
+      "source": "Commit Subject",
+      "translations": {
+        "classic": "Commit 主旨",
+        "gpui": "提交主旨"
+      }
+    },
+    {
+      "source": "Commits",
+      "translations": {
+        "web": "Commits",
+        "gpui": "提交紀錄"
+      }
+    },
+    {
+      "source": "Compact",
+      "translations": {
+        "classic": "縮小",
+        "mobile": "精簡",
+        "web": "縮小",
+        "gpui": "縮小"
+      }
+    },
+    {
+      "source": "Compact review and CI status for workspaces backed by a hosted Git repository.",
+      "translations": {
+        "classic": "為使用託管 Git Repository 的工作區顯示精簡的審查與 CI 狀態。",
+        "gpui": "顯示由託管 Git Repository 支援之工作區的精簡檢閱與 CI 狀態。"
+      }
+    },
+    {
+      "source": "Compare Files with Current Branch",
+      "translations": {
+        "classic": "與目前分支比較檔案差異",
+        "gpui": "與目前分支比較檔案"
+      }
+    },
+    {
+      "source": "Compare With Branch",
+      "translations": {
+        "mobile": "與分支比較",
+        "gpui": "與指定分支比較"
+      }
+    },
+    {
+      "source": "Compare With Branch...",
+      "translations": {
+        "classic": "與分支比較…",
+        "gpui": "與指定分支比較…"
+      }
+    },
+    {
+      "source": "Compare with Branch...",
+      "translations": {
+        "classic": "與其他分支比較…",
+        "gpui": "與分支比較..."
+      }
+    },
+    {
+      "source": "Completed",
+      "translations": {
+        "classic": "完成時間",
+        "mobile": "已完成",
+        "web": "已完成",
+        "gpui": "已完成"
+      }
+    },
+    {
+      "source": "Configure environment variable names for the active workspace host.",
+      "translations": {
+        "classic": "設定目前工作區 Host 使用的環境變數名稱。",
+        "gpui": "設定作用中工作區 Host 使用的環境變數名稱。"
+      }
+    },
+    {
+      "source": "Configure the agent, model, reasoning and instructions for this prompt.",
+      "translations": {
+        "classic": "設定此 Prompt 使用的 Agent、模型、推理強度與指示。",
+        "gpui": "設定此提示詞使用的 Agent、模型、推理與指示。"
+      }
+    },
+    {
+      "source": "Confirm Project Removal",
+      "translations": {
+        "classic": "確認移除專案",
+        "mobile": "移除專案前確認",
+        "web": "確認移除專案",
+        "gpui": "確認移除專案"
+      }
+    },
+    {
+      "source": "Confirm Workspace Removal",
+      "translations": {
+        "classic": "確認移除工作區",
+        "mobile": "移除工作區前確認",
+        "web": "確認移除工作區",
+        "gpui": "確認移除工作區"
+      }
+    },
+    {
+      "source": "Confirmation prompts for destructive workspace actions.",
+      "translations": {
+        "classic": "破壞性工作區操作的確認提示。",
+        "gpui": "針對破壞性工作區操作顯示確認提示。"
+      }
+    },
+    {
+      "source": "Connected through your Alera account. Disable Remote Access to disconnect these devices.",
+      "translations": {
+        "classic": "這些裝置透過你的 Alera 帳號連線；停用遠端存取即可中斷連線。",
+        "gpui": "透過你的 Alera 帳號連線。停用「遠端存取」即可中斷這些裝置。"
+      }
+    },
+    {
+      "source": "Context",
+      "translations": {
+        "classic": "Context",
+        "mobile": "上下文",
+        "gpui": "Context"
+      }
+    },
+    {
+      "source": "Continue Active",
+      "translations": {
+        "classic": "繼續目前執行",
+        "mobile": "讓執行中的作業繼續",
+        "gpui": "繼續目前執行"
+      }
+    },
+    {
+      "source": "Copy Branch Name",
+      "translations": {
+        "classic": "複製 Branch 名稱",
+        "web": "複製分支名稱",
+        "gpui": "複製 Branch 名稱"
+      }
+    },
+    {
+      "source": "Copy Commit Hash",
+      "translations": {
+        "classic": "複製 Commit Hash",
+        "gpui": "複製提交雜湊"
+      }
+    },
+    {
+      "source": "Copy Commit Subject",
+      "translations": {
+        "classic": "複製 Commit 主旨",
+        "gpui": "複製提交主旨"
+      }
+    },
+    {
+      "source": "Copy Tag Name",
+      "translations": {
+        "classic": "複製 Tag 名稱",
+        "gpui": "複製標籤名稱"
+      }
+    },
+    {
+      "source": "Could not paste clipboard image.",
+      "translations": {
+        "classic": "無法貼上剪貼簿圖片。",
+        "gpui": "無法貼上剪貼簿中的圖片。"
+      }
+    },
+    {
+      "source": "Create Branch",
+      "translations": {
+        "classic": "建立 Branch",
+        "gpui": "建立分支"
+      }
+    },
+    {
+      "source": "Create Branch Here",
+      "translations": {
+        "classic": "在此建立 Branch",
+        "web": "在此建立分支",
+        "gpui": "在此建立分支"
+      }
+    },
+    {
+      "source": "Create Branch Here…",
+      "translations": {
+        "classic": "在此建立 Branch…",
+        "gpui": "在此建立分支…"
+      }
+    },
+    {
+      "source": "Create Local Branch",
+      "translations": {
+        "classic": "新增本機分支",
+        "web": "新增本機分支",
+        "gpui": "新增分支"
+      }
+    },
+    {
+      "source": "Creates a new commit that reverts the changes in {commit} \"{subject}\".",
+      "translations": {
+        "classic": "將建立新的 Commit，還原 {commit}「{subject}」造成的變更。",
+        "gpui": "會建立一個新提交，還原 {commit}「{subject}」的變更。"
+      }
+    },
+    {
+      "source": "Creating...",
+      "translations": {
+        "web": "建立中...",
+        "gpui": "正在建立…"
+      }
+    },
+    {
+      "source": "Credential Availability",
+      "translations": {
+        "classic": "憑證可用狀態",
+        "gpui": "憑證可用性"
+      }
+    },
+    {
+      "source": "Credential Environment",
+      "translations": {
+        "classic": "憑證環境",
+        "mobile": "憑證環境變數",
+        "gpui": "憑證環境變數"
+      }
+    },
+    {
+      "source": "Current Branch",
+      "translations": {
+        "classic": "目前 Branch",
+        "mobile": "目前分支",
+        "web": "目前分支",
+        "gpui": "目前 Branch"
+      }
+    },
+    {
+      "source": "Current branch",
+      "translations": {
+        "mobile": "目前分支",
+        "gpui": "目前 Branch"
+      }
+    },
+    {
+      "source": "Cursor Hooks",
+      "translations": {
+        "classic": "Cursor 狀態 Hook",
+        "gpui": "Cursor Hooks"
+      }
+    },
+    {
+      "source": "Cursor Opacity",
+      "translations": {
+        "classic": "游標不透明度",
+        "gpui": "游標透明度"
+      }
+    },
+    {
+      "source": "Daily Activity",
+      "translations": {
+        "classic": "每日活動",
+        "gpui": "每日用量"
+      }
+    },
+    {
+      "source": "Days without activity before a workspace moves to the Archived section. Set to 0 to keep workspaces listed.",
+      "translations": {
+        "classic": "工作區連續未活動達指定天數後移至「已封存」區段。設為 0 可讓工作區持續顯示。",
+        "gpui": "工作區多久未活動後移至「已封存」區段。設為 0 可讓工作區持續顯示。"
+      }
+    },
+    {
+      "source": "Declare a profile to let a run dispatch work to it.",
+      "translations": {
+        "classic": "建立 Profile，讓執行工作可以派送給它。",
+        "gpui": "建立設定檔，讓執行工作可以派送給它。"
+      }
+    },
+    {
+      "source": "Default terminal typography for new sessions.",
+      "translations": {
+        "classic": "新工作階段的預設終端機字型設定。",
+        "gpui": "新終端機工作階段的預設字型設定。"
+      }
+    },
+    {
+      "source": "Delete Branch",
+      "translations": {
+        "classic": "刪除 Branch",
+        "web": "刪除分支",
+        "gpui": "刪除分支"
+      }
+    },
+    {
+      "source": "Delete Branch?",
+      "translations": {
+        "classic": "要刪除此分支嗎？",
+        "gpui": "要刪除分支嗎？"
+      }
+    },
+    {
+      "source": "Delete Remote Branch",
+      "translations": {
+        "classic": "刪除遠端 Branch",
+        "gpui": "刪除遠端分支"
+      }
+    },
+    {
+      "source": "Delete Tag?",
+      "translations": {
+        "classic": "要刪除 Tag 嗎？",
+        "gpui": "要刪除標籤嗎？"
+      }
+    },
+    {
+      "source": "Delete the local tag \"{tag}\"?",
+      "translations": {
+        "classic": "要刪除本機 Tag「{tag}」嗎？",
+        "gpui": "要刪除本機標籤「{tag}」嗎？"
+      }
+    },
+    {
+      "source": "Delete {branch} on {remote}?",
+      "translations": {
+        "classic": "要從 {remote} 刪除分支 {branch} 嗎？",
+        "gpui": "要刪除 {remote} 上的 {branch} 嗎？"
+      }
+    },
+    {
+      "source": "Deleted",
+      "translations": {
+        "classic": "已刪除",
+        "mobile": "刪除"
+      }
+    },
+    {
+      "source": "Description",
+      "translations": {
+        "classic": "說明",
+        "mobile": "描述",
+        "web": "說明",
+        "gpui": "說明"
+      }
+    },
+    {
+      "source": "Detached HEAD",
+      "translations": {
+        "mobile": "分離 HEAD",
+        "web": "分離 HEAD",
+        "gpui": "分離的 HEAD"
+      }
+    },
+    {
+      "source": "Detaches HEAD at {commit} \"{subject}\". Commits made in this state do not belong to a branch.",
+      "translations": {
+        "classic": "會在 {commit}「{subject}」進入 detached HEAD 狀態；此後的 Commit 不屬於任何分支。",
+        "gpui": "會將 HEAD 分離到 {commit}「{subject}」。在此狀態下的提交不屬於任何分支。"
+      }
+    },
+    {
+      "source": "Devin Hooks",
+      "translations": {
+        "classic": "Devin 狀態 Hook",
+        "gpui": "Devin Hooks"
+      }
+    },
+    {
+      "source": "Disable Grok Build web search and web fetch tools.",
+      "translations": {
+        "classic": "停用 Grok Build 的網頁搜尋與網頁擷取工具。",
+        "gpui": "停用 Grok Build 的網路搜尋與 Web Fetch 工具。"
+      }
+    },
+    {
+      "source": "Disable Shortcut",
+      "translations": {
+        "classic": "停用快速鍵",
+        "gpui": "停用快捷鍵"
+      }
+    },
+    {
+      "source": "Disable Web Search",
+      "translations": {
+        "classic": "停用網頁搜尋",
+        "gpui": "停用網路搜尋"
+      }
+    },
+    {
+      "source": "Disabled",
+      "translations": {
+        "classic": "已停用",
+        "mobile": "已停用",
+        "web": "停用",
+        "gpui": "已停用"
+      }
+    },
+    {
+      "source": "Discard All Changes?",
+      "translations": {
+        "classic": "要捨棄所有變更嗎？",
+        "gpui": "捨棄所有變更？"
+      }
+    },
+    {
+      "source": "Done",
+      "translations": {
+        "classic": "完成",
+        "mobile": "完成",
+        "web": "完成",
+        "gpui": "已完成"
+      }
+    },
+    {
+      "source": "Draw how many agents are waiting for review onto the tray icon itself. Linux only; macOS and Windows show that count on the Dock or taskbar.",
+      "translations": {
+        "classic": "直接在系統匣圖示上顯示等待審查的 Agent 數量。僅限 Linux；macOS 與 Windows 會在 Dock 或工作列顯示。",
+        "gpui": "直接在系統匣圖示顯示等待檢閱的 Agent 數量。僅限 Linux；macOS 與 Windows 會顯示在 Dock 或工作列。"
+      }
+    },
+    {
+      "source": "Drop Commit",
+      "translations": {
+        "classic": "移除 Commit",
+        "gpui": "移除提交"
+      }
+    },
+    {
+      "source": "Drop Commit?",
+      "translations": {
+        "classic": "要移除此 Commit 嗎？",
+        "gpui": "要移除此提交嗎？"
+      }
+    },
+    {
+      "source": "Drop was aborted because of conflicts.",
+      "translations": {
+        "classic": "移除 Commit 因衝突而中止。",
+        "gpui": "因發生衝突，已中止移除提交。"
+      }
+    },
+    {
+      "source": "Duration",
+      "translations": {
+        "classic": "時間長度",
+        "mobile": "時長",
+        "web": "時間長度",
+        "gpui": "時間長度"
+      }
+    },
+    {
+      "source": "Effective Policy",
+      "translations": {
+        "classic": "生效政策",
+        "mobile": "生效的政策",
+        "gpui": "生效政策"
+      }
+    },
+    {
+      "source": "Enable AI Dictation",
+      "translations": {
+        "classic": "啟用 AI 聽寫",
+        "mobile": "啟用 AI 語音輸入",
+        "gpui": "啟用 AI 聽寫"
+      }
+    },
+    {
+      "source": "Enable the Antigravity sandbox.",
+      "translations": {
+        "classic": "啟用 Antigravity 沙盒。",
+        "gpui": "啟用 Antigravity Sandbox。"
+      }
+    },
+    {
+      "source": "Endpoint",
+      "translations": {
+        "classic": "Endpoint",
+        "mobile": "端點",
+        "gpui": "Endpoint"
+      }
+    },
+    {
+      "source": "Exact Model ID",
+      "translations": {
+        "classic": "精確模型 ID",
+        "gpui": "指定模型 ID"
+      }
+    },
+    {
+      "source": "Exact Persona",
+      "translations": {
+        "classic": "精確 Persona",
+        "gpui": "指定 Persona"
+      }
+    },
+    {
+      "source": "Expand panel",
+      "translations": {
+        "classic": "展開面板",
+        "mobile": "放大面板",
+        "web": "放大面板",
+        "gpui": "展開面板"
+      }
+    },
+    {
+      "source": "Expires In",
+      "translations": {
+        "classic": "有效時間",
+        "gpui": "到期時間"
+      }
+    },
+    {
+      "source": "Expires in {time}",
+      "translations": {
+        "classic": "{time}後過期",
+        "mobile": "有效時間剩餘 {time}",
+        "gpui": "{time} 後到期"
+      }
+    },
+    {
+      "source": "Fetch",
+      "translations": {
+        "classic": "Fetch",
+        "mobile": "擷取",
+        "web": "Fetch",
+        "gpui": "擷取遠端"
+      }
+    },
+    {
+      "source": "Files copied from the main worktree. Gitignored matches from .worktreeinclude are copied too.",
+      "translations": {
+        "classic": "從主 Worktree 複製的檔案；.worktreeinclude 中符合但被 Git 忽略的檔案也會複製。",
+        "gpui": "從主要 Worktree 複製檔案；`.worktreeinclude` 中符合但被 Gitignore 的檔案也會複製。"
+      }
+    },
+    {
+      "source": "Files to exclude",
+      "translations": {
+        "classic": "要排除的檔案",
+        "mobile": "排除的檔案",
+        "gpui": "要排除的檔案"
+      }
+    },
+    {
+      "source": "Files to include",
+      "translations": {
+        "classic": "要包含的檔案",
+        "mobile": "包含的檔案",
+        "gpui": "要包含的檔案"
+      }
+    },
+    {
+      "source": "Filter changed files",
+      "translations": {
+        "classic": "篩選變更檔案",
+        "mobile": "篩選異動檔案",
+        "web": "篩選變更檔案",
+        "gpui": "篩選變更檔案"
+      }
+    },
+    {
+      "source": "Find",
+      "translations": {
+        "classic": "查找",
+        "mobile": "查找",
+        "web": "查找",
+        "gpui": "尋找"
+      }
+    },
+    {
+      "source": "Find in Files",
+      "translations": {
+        "classic": "在檔案中尋找",
+        "web": "在檔案中尋找",
+        "gpui": "在檔案中搜尋"
+      }
+    },
+    {
+      "source": "Find in Terminal",
+      "translations": {
+        "classic": "在終端機中尋找",
+        "web": "在終端機中尋找",
+        "gpui": "在終端機中搜尋"
+      }
+    },
+    {
+      "source": "Find References",
+      "translations": {
+        "classic": "尋找引用",
+        "web": "尋找參照",
+        "gpui": "尋找參照"
+      }
+    },
+    {
+      "source": "Find references for the symbol at the editor cursor.",
+      "translations": {
+        "classic": "尋找編輯器游標所在符號的引用。",
+        "gpui": "尋找游標所在符號的參照。"
+      }
+    },
+    {
+      "source": "Finished",
+      "translations": {
+        "classic": "已結束",
+        "mobile": "已結束",
+        "web": "已完成",
+        "gpui": "已結束"
+      }
+    },
+    {
+      "source": "Fit",
+      "translations": {
+        "mobile": "適合畫面",
+        "gpui": "符合寬度"
+      }
+    },
+    {
+      "source": "Five-field Cron",
+      "translations": {
+        "classic": "五欄 Cron",
+        "mobile": "五欄 Cron 表達式",
+        "gpui": "五欄 Cron"
+      }
+    },
+    {
+      "source": "Font Family",
+      "translations": {
+        "classic": "字型家族",
+        "gpui": "字型"
+      }
+    },
+    {
+      "source": "Force Delete Branch?",
+      "translations": {
+        "classic": "要強制刪除此分支嗎？",
+        "gpui": "要強制刪除分支嗎？"
+      }
+    },
+    {
+      "source": "Force Parallel",
+      "translations": {
+        "classic": "強制平行執行",
+        "mobile": "強制並行",
+        "gpui": "強制平行執行"
+      }
+    },
+    {
+      "source": "Full path to git-bash.exe used when Windows Terminal is unavailable. Leave blank to auto-detect Git for Windows.",
+      "translations": {
+        "classic": "Windows Terminal 無法使用時所用 git-bash.exe 的完整路徑。留空會自動偵測 Git for Windows。",
+        "gpui": "Windows Terminal 無法使用時所使用的 git-bash.exe 完整路徑。留空會自動偵測 Git for Windows。"
+      }
+    },
+    {
+      "source": "Generate text for source control, workspaces, and agent conversations.",
+      "translations": {
+        "classic": "為原始碼控制、工作區與 Agent 對話產生文字。",
+        "gpui": "為版本控制、工作區與 Agent 對話產生文字。"
+      }
+    },
+    {
+      "source": "Git History",
+      "translations": {
+        "mobile": "Git 歷程",
+        "gpui": "Git 歷史紀錄"
+      }
+    },
+    {
+      "source": "Git hosting provider used for pull requests and checks.",
+      "translations": {
+        "classic": "Pull Request 與檢查使用的 Git 託管 Provider。",
+        "gpui": "Pull Request 與檢查所使用的 Git 託管 Provider。"
+      }
+    },
+    {
+      "source": "GitHub Copilot Hooks",
+      "translations": {
+        "classic": "GitHub Copilot 狀態 Hook",
+        "gpui": "GitHub Copilot Hooks"
+      }
+    },
+    {
+      "source": "Go to Definition",
+      "translations": {
+        "classic": "跳至定義",
+        "web": "跳到定義",
+        "gpui": "跳至定義"
+      }
+    },
+    {
+      "source": "Go to Implementation",
+      "translations": {
+        "classic": "跳至實作",
+        "web": "跳到實作",
+        "gpui": "跳至實作"
+      }
+    },
+    {
+      "source": "Go to Last Tab",
+      "translations": {
+        "classic": "前往最後一個分頁",
+        "web": "前往最後一個分頁",
+        "gpui": "切換至最後分頁"
+      }
+    },
+    {
+      "source": "Go to Line",
+      "translations": {
+        "web": "前往行號",
+        "gpui": "前往行"
+      }
+    },
+    {
+      "source": "Go to Tab 1",
+      "translations": {
+        "classic": "前往分頁 1",
+        "web": "前往分頁 1",
+        "gpui": "切換至分頁 1"
+      }
+    },
+    {
+      "source": "Go to Tab 2",
+      "translations": {
+        "classic": "前往分頁 2",
+        "web": "前往分頁 2",
+        "gpui": "切換至分頁 2"
+      }
+    },
+    {
+      "source": "Go to Tab 3",
+      "translations": {
+        "classic": "前往分頁 3",
+        "web": "前往分頁 3",
+        "gpui": "切換至分頁 3"
+      }
+    },
+    {
+      "source": "Go to Tab 4",
+      "translations": {
+        "classic": "前往分頁 4",
+        "web": "前往分頁 4",
+        "gpui": "切換至分頁 4"
+      }
+    },
+    {
+      "source": "Go to Tab 5",
+      "translations": {
+        "classic": "前往分頁 5",
+        "web": "前往分頁 5",
+        "gpui": "切換至分頁 5"
+      }
+    },
+    {
+      "source": "Go to Tab 6",
+      "translations": {
+        "classic": "前往分頁 6",
+        "web": "前往分頁 6",
+        "gpui": "切換至分頁 6"
+      }
+    },
+    {
+      "source": "Go to Tab 7",
+      "translations": {
+        "classic": "前往分頁 7",
+        "web": "前往分頁 7",
+        "gpui": "切換至分頁 7"
+      }
+    },
+    {
+      "source": "Go to Tab 8",
+      "translations": {
+        "classic": "前往分頁 8",
+        "web": "前往分頁 8",
+        "gpui": "切換至分頁 8"
+      }
+    },
+    {
+      "source": "Grok Build Hooks",
+      "translations": {
+        "classic": "Grok Build 狀態 Hook",
+        "gpui": "Grok Build Hooks"
+      }
+    },
+    {
+      "source": "Hard",
+      "translations": {
+        "classic": "Hard",
+        "web": "Hard",
+        "gpui": "Hard（捨棄變更）"
+      }
+    },
+    {
+      "source": "Heartbeat Interval (Seconds)",
+      "translations": {
+        "classic": "Heartbeat 間隔（秒）",
+        "mobile": "心跳間隔（秒）",
+        "gpui": "Heartbeat 間隔（秒）"
+      }
+    },
+    {
+      "source": "Hide hidden items",
+      "translations": {
+        "classic": "不顯示隱藏項目",
+        "gpui": "隱藏隱藏項目"
+      }
+    },
+    {
+      "source": "Hide Merged Graph",
+      "translations": {
+        "classic": "隱藏已合併 Branch 圖形",
+        "web": "隱藏已合併分支圖形",
+        "gpui": "隱藏已合併的圖形"
+      }
+    },
+    {
+      "source": "Hide Merged Names",
+      "translations": {
+        "classic": "隱藏已合併 Branch 名稱",
+        "web": "隱藏已合併分支名稱",
+        "gpui": "隱藏已合併的名稱"
+      }
+    },
+    {
+      "source": "History",
+      "translations": {
+        "classic": "歷史記錄",
+        "mobile": "歷程",
+        "gpui": "歷史記錄"
+      }
+    },
+    {
+      "source": "History, shell startup and double-click selection behavior.",
+      "translations": {
+        "classic": "歷史紀錄、Shell 啟動與雙擊選取行為。",
+        "gpui": "歷程、Shell 啟動與雙擊選取行為。"
+      }
+    },
+    {
+      "source": "History: {file}",
+      "translations": {
+        "mobile": "歷史：{file}",
+        "web": "歷程：{file}",
+        "gpui": "歷史：{file}"
+      }
+    },
+    {
+      "source": "Hold the handle for 0.5s to reorder",
+      "translations": {
+        "classic": "長按把手 0.5 秒，再拖曳排序",
+        "web": "按住把手 0.5 秒即可重新排序",
+        "gpui": "長按把手 0.5 秒，再拖曳排序"
+      }
+    },
+    {
+      "source": "Host Scrollback Size",
+      "translations": {
+        "classic": "Host 回捲大小",
+        "gpui": "Host Scrollback 大小"
+      }
+    },
+    {
+      "source": "How Alera reacts while agents are running.",
+      "translations": {
+        "classic": "設定 Agent 執行期間 Alera 的行為。",
+        "gpui": "設定 Agent 執行時 Alera 的行為。"
+      }
+    },
+    {
+      "source": "How much detail is written to the log files.",
+      "translations": {
+        "classic": "設定寫入 Log 檔案的詳細程度。",
+        "gpui": "設定寫入 Log 的詳細程度。"
+      }
+    },
+    {
+      "source": "How this agent is launched for a dispatched task.",
+      "translations": {
+        "classic": "設定此 Agent 接收派送工作時的啟動方式。",
+        "gpui": "設定此 Agent 接收到派送工作時的啟動方式。"
+      }
+    },
+    {
+      "source": "Improving Transcript",
+      "translations": {
+        "classic": "正在改善轉錄內容",
+        "mobile": "改善逐字稿中"
+      }
+    },
+    {
+      "source": "Include the default Claude account in Usage independently of quota polling.",
+      "translations": {
+        "classic": "不受配額輪詢影響，獨立決定是否在「用量」中包含預設 Claude 帳號。",
+        "gpui": "不受配額輪詢設定影響，獨立決定是否在 Usage 顯示預設 Claude 帳號。"
+      }
+    },
+    {
+      "source": "Install or update CLI and orchestration skills. Reapplies selected status hooks.",
+      "translations": {
+        "classic": "安裝或更新 CLI 與協調 Skills，並重新套用已選取的狀態 Hook。",
+        "gpui": "安裝或更新 CLI 與 Orchestration Skills，並重新套用已選擇的狀態 Hooks。"
+      }
+    },
+    {
+      "source": "Install or update orchestration and reapply selected status hooks.",
+      "translations": {
+        "classic": "安裝或更新協調功能，並重新套用已選取的狀態 Hook。",
+        "gpui": "安裝或更新 Orchestration，並重新套用已選擇的狀態 Hooks。"
+      }
+    },
+    {
+      "source": "Installed on this device.",
+      "translations": {
+        "classic": "已安裝在此裝置。",
+        "mobile": "已安裝於此裝置。",
+        "gpui": "已安裝在此裝置。"
+      }
+    },
+    {
+      "source": "Instructions",
+      "translations": {
+        "classic": "指示",
+        "mobile": "預設指令",
+        "web": "預設指令",
+        "gpui": "指示"
+      }
+    },
+    {
+      "source": "Keep Alera in the menu extra (macOS), notification area (Windows), or status bar (Ubuntu). Closing the window hides it; Quit from the tray or the app menu exits.",
+      "translations": {
+        "classic": "讓 Alera 保留在 menu extra（macOS）、通知區域（Windows）或狀態列（Ubuntu）。關閉視窗只會隱藏程式；從系統匣或應用程式選單選擇結束才會退出。",
+        "gpui": "讓 Alera 保留在 macOS 選單列、Windows 通知區或 Ubuntu 狀態列。關閉視窗只會隱藏；從系統匣或應用程式選單選擇結束才會退出。"
+      }
+    },
+    {
+      "source": "Keep All Local",
+      "translations": {
+        "classic": "全部保留本機版本",
+        "mobile": "全部保留本機",
+        "gpui": "全部保留本機版本"
+      }
+    },
+    {
+      "source": "Keep All Remote",
+      "translations": {
+        "classic": "全部保留遠端版本",
+        "mobile": "全部保留遠端"
+      }
+    },
+    {
+      "source": "Keep Computer Awake",
+      "translations": {
+        "classic": "防止電腦休眠",
+        "gpui": "保持電腦喚醒"
+      }
+    },
+    {
+      "source": "Keep Computer Awake While Agents Are Working",
+      "translations": {
+        "classic": "Agent 工作時防止電腦休眠",
+        "gpui": "Agent 工作時保持電腦喚醒"
+      }
+    },
+    {
+      "source": "Keep Local",
+      "translations": {
+        "classic": "保留本機版本",
+        "mobile": "保留本機",
+        "gpui": "保留本機版本"
+      }
+    },
+    {
+      "source": "Keep Remote",
+      "translations": {
+        "classic": "保留遠端版本",
+        "mobile": "保留遠端"
+      }
+    },
+    {
+      "source": "Kimi API Key Variable",
+      "translations": {
+        "classic": "Kimi API Key 環境變數",
+        "mobile": "Kimi API 金鑰變數",
+        "gpui": "Kimi API Key 變數"
+      }
+    },
+    {
+      "source": "Language Intelligence",
+      "translations": {
+        "classic": "語言智慧",
+        "gpui": "語言智慧功能"
+      }
+    },
+    {
+      "source": "Leave the app-launched sidecar running after a clean quit. Persistent CLI runtimes are never stopped by quitting, and unexpected exits always leave the host up.",
+      "translations": {
+        "classic": "應用程式正常結束後仍讓其啟動的 sidecar 保持執行。持久化 CLI Runtime 不會因結束應用程式而停止，非預期退出也會保留 Host。",
+        "gpui": "正常結束應用程式後，保留由應用程式啟動的 Sidecar。持久型 CLI Runtime 不會因退出而停止，非預期退出也會保留 Host。"
+      }
+    },
+    {
+      "source": "Let terminal applications replace the system clipboard.",
+      "translations": {
+        "classic": "允許終端機應用程式取代系統剪貼簿內容。",
+        "gpui": "允許終端機應用程式覆寫系統剪貼簿。"
+      }
+    },
+    {
+      "source": "Lifecycle of the local runtime host that owns terminal sessions.",
+      "translations": {
+        "classic": "管理終端機工作階段的本機 Runtime Host 生命週期。",
+        "gpui": "管理終端機工作階段之本機 Runtime Host 的生命週期。"
+      }
+    },
+    {
+      "source": "Link",
+      "translations": {
+        "classic": "連結",
+        "mobile": "綁定"
+      }
+    },
+    {
+      "source": "Link Existing Pull Request",
+      "translations": {
+        "classic": "連結現有 Pull Request",
+        "mobile": "綁定既有 PR"
+      }
+    },
+    {
+      "source": "Local agent CLIs run short background jobs from source control and workspace context.",
+      "translations": {
+        "classic": "本機 Agent CLI 會依原始碼控制與工作區 Context 執行短時間背景工作。",
+        "gpui": "本機 Agent CLI 會利用版本控制與工作區 Context 執行短時間背景工作。"
+      }
+    },
+    {
+      "source": "Managed hooks let terminal tabs show agent state.",
+      "translations": {
+        "classic": "受管理的 Hook 可讓終端機分頁顯示 Agent 狀態。",
+        "gpui": "受管理的 Hooks 可讓終端機分頁顯示 Agent 狀態。"
+      }
+    },
+    {
+      "source": "Managed Workspace",
+      "translations": {
+        "classic": "受管理工作區",
+        "mobile": "受管理的工作區",
+        "gpui": "受管理工作區"
+      }
+    },
+    {
+      "source": "Map Imported Targets",
+      "translations": {
+        "classic": "對應匯入目標",
+        "mobile": "對應匯入的目標",
+        "gpui": "對應匯入目標"
+      }
+    },
+    {
+      "source": "Mark All as Read",
+      "translations": {
+        "classic": "全部標為已讀",
+        "mobile": "全部標示為已讀",
+        "web": "全部標為已讀",
+        "gpui": "全部標為已讀"
+      }
+    },
+    {
+      "source": "Mark as read",
+      "translations": {
+        "mobile": "標示為已讀",
+        "gpui": "標為已讀"
+      }
+    },
+    {
+      "source": "Mark as unread",
+      "translations": {
+        "mobile": "標示為未讀",
+        "gpui": "標為未讀"
+      }
+    },
+    {
+      "source": "Match whole word",
+      "translations": {
+        "classic": "全字符合",
+        "gpui": "全字拼寫須相符"
+      }
+    },
+    {
+      "source": "Maximum Autopilot Continues",
+      "translations": {
+        "classic": "Autopilot 繼續次數上限",
+        "gpui": "Autopilot 自動繼續上限"
+      }
+    },
+    {
+      "source": "Maximum Scheduled Runs (Optional)",
+      "translations": {
+        "classic": "最大排程執行次數（選填）",
+        "mobile": "最多排程執行次數（選填）",
+        "gpui": "最大排程執行次數（選填）"
+      }
+    },
+    {
+      "source": "Merge Commit?",
+      "translations": {
+        "classic": "要合併此 Commit 嗎？",
+        "gpui": "要合併此提交嗎？"
+      }
+    },
+    {
+      "source": "Merge Into Current Branch",
+      "translations": {
+        "classic": "合併到目前 Branch",
+        "web": "合併到目前分支",
+        "gpui": "合併到目前分支"
+      }
+    },
+    {
+      "source": "Merge into Current Branch",
+      "translations": {
+        "classic": "合併到目前 Branch",
+        "gpui": "合併到目前分支"
+      }
+    },
+    {
+      "source": "Merge {branch} into {current}?",
+      "translations": {
+        "classic": "要將 {branch} 合併至 {current} 嗎？",
+        "gpui": "要將 {branch} 合併到 {current} 嗎？"
+      }
+    },
+    {
+      "source": "Merge {commit} into {branch}?",
+      "translations": {
+        "classic": "要將 {commit} 合併至 {branch} 嗎？",
+        "gpui": "要將 {commit} 合併到 {branch} 嗎？"
+      }
+    },
+    {
+      "source": "Merged Branch Visibility",
+      "translations": {
+        "classic": "已合併 Branch 顯示",
+        "web": "已合併分支的顯示方式",
+        "gpui": "已合併分支顯示"
+      }
+    },
+    {
+      "source": "MiniMax API Host Variable",
+      "translations": {
+        "classic": "MiniMax API Host 環境變數",
+        "mobile": "MiniMax API 主機變數",
+        "gpui": "MiniMax API Host 變數"
+      }
+    },
+    {
+      "source": "MiniMax API Key Variable",
+      "translations": {
+        "classic": "MiniMax API Key 環境變數",
+        "mobile": "MiniMax API 金鑰變數",
+        "gpui": "MiniMax API Key 變數"
+      }
+    },
+    {
+      "source": "Misfire",
+      "translations": {
+        "classic": "錯過排程",
+        "mobile": "錯過排程時",
+        "gpui": "錯過排程"
+      }
+    },
+    {
+      "source": "Mixed",
+      "translations": {
+        "classic": "Mixed",
+        "web": "Mixed",
+        "gpui": "Mixed（取消暫存）"
+      }
+    },
+    {
+      "source": "Mobile access unavailable",
+      "translations": {
+        "classic": "無法使用行動裝置存取",
+        "gpui": "行動裝置存取無法使用"
+      }
+    },
+    {
+      "source": "Modified",
+      "translations": {
+        "classic": "修改後",
+        "mobile": "修改",
+        "gpui": "已修改"
+      }
+    },
+    {
+      "source": "Mouse reports sent per wheel step while a TUI owns scrolling.",
+      "translations": {
+        "classic": "TUI 接管捲動時，每格滑鼠滾輪要送出的滑鼠事件數。",
+        "gpui": "TUI 接管捲動時，每個滾輪步進傳送的滑鼠事件數。"
+      }
+    },
+    {
+      "source": "Moves the current branch to {commit} \"{subject}\" and discards all working tree changes. This cannot be undone.",
+      "translations": {
+        "classic": "將目前分支移至 {commit}「{subject}」，並捨棄工作目錄的所有變更。此操作無法復原。",
+        "gpui": "會將目前分支移到 {commit}「{subject}」，並捨棄工作區的所有變更。此操作無法復原。"
+      }
+    },
+    {
+      "source": "Moves the current branch to {commit} \"{subject}\". Staged and working tree changes are kept.",
+      "translations": {
+        "classic": "將目前分支移至 {commit}「{subject}」，保留已暫存及工作目錄變更。",
+        "gpui": "會將目前分支移到 {commit}「{subject}」。保留已暫存與工作區的變更。"
+      }
+    },
+    {
+      "source": "Moves the current branch to {commit} \"{subject}\". Working tree changes are kept but become unstaged.",
+      "translations": {
+        "classic": "將目前分支移至 {commit}「{subject}」，工作目錄變更保留但會取消暫存。",
+        "gpui": "會將目前分支移到 {commit}「{subject}」。工作區變更會保留，但會取消暫存。"
+      }
+    },
+    {
+      "source": "Name new agent conversations from their first prompt or recent context.",
+      "translations": {
+        "classic": "依第一個 Prompt 或最近 Context 為新的 Agent 對話命名。",
+        "gpui": "依第一個提示詞或近期 Context 為新的 Agent 對話命名。"
+      }
+    },
+    {
+      "source": "Needs You",
+      "translations": {
+        "classic": "需要你處理",
+        "mobile": "需要您處理",
+        "web": "需要你處理",
+        "gpui": "需要你處理"
+      }
+    },
+    {
+      "source": "Neutral",
+      "translations": {
+        "mobile": "中立",
+        "gpui": "中性"
+      }
+    },
+    {
+      "source": "Never",
+      "translations": {
+        "classic": "從未",
+        "web": "永不",
+        "gpui": "從未"
+      }
+    },
+    {
+      "source": "New: {name}",
+      "translations": {
+        "classic": "新啟動：{name}",
+        "mobile": "新名稱：{name}",
+        "web": "新啟動：{name}",
+        "gpui": "新啟動：{name}"
+      }
+    },
+    {
+      "source": "Next",
+      "translations": {
+        "classic": "下一步",
+        "mobile": "下一題",
+        "web": "下一題",
+        "gpui": "下一步"
+      }
+    },
+    {
+      "source": "Next Difference",
+      "translations": {
+        "classic": "下一個差異",
+        "web": "下一處差異"
+      }
+    },
+    {
+      "source": "Next Match",
+      "translations": {
+        "classic": "下一個符合項目",
+        "mobile": "下一個結果",
+        "web": "下一個結果",
+        "gpui": "下一個符合項目"
+      }
+    },
+    {
+      "source": "Next match",
+      "translations": {
+        "classic": "下一個符合項目",
+        "mobile": "下一個符合項目",
+        "gpui": "下一個結果"
+      }
+    },
+    {
+      "source": "No active offers",
+      "translations": {
+        "classic": "目前沒有有效邀請",
+        "gpui": "沒有作用中的配對邀請"
+      }
+    },
+    {
+      "source": "No agent profiles",
+      "translations": {
+        "classic": "尚無 Agent Profile",
+        "gpui": "沒有 Agent 設定檔"
+      }
+    },
+    {
+      "source": "No changes",
+      "translations": {
+        "mobile": "沒有異動",
+        "gpui": "沒有變更"
+      }
+    },
+    {
+      "source": "No commands match",
+      "translations": {
+        "classic": "沒有符合的指令：",
+        "gpui": "沒有符合的指令"
+      }
+    },
+    {
+      "source": "No commits yet",
+      "translations": {
+        "classic": "尚無 Commit",
+        "gpui": "尚無提交"
+      }
+    },
+    {
+      "source": "No copy rules",
+      "translations": {
+        "classic": "尚無複製規則",
+        "mobile": "沒有複製規則",
+        "gpui": "尚無複製規則"
+      }
+    },
+    {
+      "source": "No favorite branch commits",
+      "translations": {
+        "classic": "沒有我的最愛分支提交",
+        "web": "我的最愛分支沒有提交"
+      }
+    },
+    {
+      "source": "No matches",
+      "translations": {
+        "classic": "沒有符合的結果",
+        "mobile": "沒有符合項目",
+        "web": "沒有符合的結果",
+        "gpui": "沒有相符項目"
+      }
+    },
+    {
+      "source": "No matching sessions",
+      "translations": {
+        "classic": "沒有符合的對話",
+        "mobile": "沒有符合的 Session",
+        "web": "沒有符合的對話",
+        "gpui": "沒有符合的對話"
+      }
+    },
+    {
+      "source": "No paired devices",
+      "translations": {
+        "classic": "尚無已配對裝置",
+        "gpui": "沒有已配對裝置"
+      }
+    },
+    {
+      "source": "No Parent",
+      "translations": {
+        "classic": "無父工作區",
+        "mobile": "沒有上層工作區"
+      }
+    },
+    {
+      "source": "No projects",
+      "translations": {
+        "classic": "尚無專案",
+        "mobile": "沒有專案",
+        "gpui": "沒有專案"
+      }
+    },
+    {
+      "source": "No quota data",
+      "translations": {
+        "web": "沒有額度資料",
+        "gpui": "沒有配額資料"
+      }
+    },
+    {
+      "source": "Not shown in Usage",
+      "translations": {
+        "classic": "不顯示於用量",
+        "gpui": "不顯示於 Usage"
+      }
+    },
+    {
+      "source": "Only the first changed files are shown.",
+      "translations": {
+        "classic": "只顯示前面一部分變更的檔案。",
+        "mobile": "只顯示前面一部分變更的檔案。",
+        "web": "只顯示前面的變更檔案。",
+        "gpui": "只顯示前面一部分變更的檔案。"
+      }
+    },
+    {
+      "source": "Open",
+      "translations": {
+        "classic": "開啟",
+        "mobile": "開啟中",
+        "web": "開啟",
+        "gpui": "開啟"
+      }
+    },
+    {
+      "source": "Open Comment Location",
+      "translations": {
+        "classic": "開啟留言位置",
+        "mobile": "開啟留言對應位置",
+        "gpui": "開啟留言位置"
+      }
+    },
+    {
+      "source": "Open Commit Graph",
+      "translations": {
+        "classic": "開啟 Commit 圖譜",
+        "web": "開啟 Commit 圖譜",
+        "gpui": "開啟提交圖"
+      }
+    },
+    {
+      "source": "Open in Browser",
+      "translations": {
+        "classic": "在瀏覽器中開啟",
+        "mobile": "在瀏覽器開啟",
+        "web": "在瀏覽器中開啟",
+        "gpui": "在瀏覽器中開啟"
+      }
+    },
+    {
+      "source": "Open source file",
+      "translations": {
+        "classic": "開啟來源檔",
+        "gpui": "開啟原始檔案"
+      }
+    },
+    {
+      "source": "Open Usage",
+      "translations": {
+        "classic": "開啟用量",
+        "gpui": "查看用量"
+      }
+    },
+    {
+      "source": "Open with Default Application",
+      "translations": {
+        "classic": "使用預設應用程式開啟",
+        "gpui": "使用系統預設程式開啟"
+      }
+    },
+    {
+      "source": "Open Workspace in External Editor",
+      "translations": {
+        "classic": "在外部編輯器中開啟工作區",
+        "gpui": "使用外部編輯器開啟工作區"
+      }
+    },
+    {
+      "source": "OpenCode 2 Hooks",
+      "translations": {
+        "classic": "OpenCode 2 狀態 Hook",
+        "gpui": "OpenCode 2 Hooks"
+      }
+    },
+    {
+      "source": "OpenCode Hooks",
+      "translations": {
+        "classic": "OpenCode 狀態 Hook",
+        "gpui": "OpenCode Hooks"
+      }
+    },
+    {
+      "source": "Optional expected name for the new device.",
+      "translations": {
+        "classic": "新裝置的選用預期名稱。",
+        "gpui": "新裝置的預期名稱（選填）。"
+      }
+    },
+    {
+      "source": "Optional prompt guidance.",
+      "translations": {
+        "classic": "選用的 Prompt 指引。",
+        "gpui": "選用的提示詞指引。"
+      }
+    },
+    {
+      "source": "Overlap",
+      "translations": {
+        "classic": "重疊處理",
+        "mobile": "執行重疊時",
+        "gpui": "重疊處理"
+      }
+    },
+    {
+      "source": "Override a supported agent CLI executable on this device. Leave a path blank to use the default command from PATH.",
+      "translations": {
+        "classic": "覆寫此裝置上支援的 Agent CLI 執行檔。路徑留空會使用 PATH 中的預設指令。",
+        "gpui": "覆寫此裝置上支援的 Agent CLI 執行檔。路徑留空則使用 PATH 中的預設命令。"
+      }
+    },
+    {
+      "source": "Override the global agent for this prompt.",
+      "translations": {
+        "classic": "為此 Prompt 覆寫全域 Agent。",
+        "gpui": "針對此提示詞覆寫全域 Agent。"
+      }
+    },
+    {
+      "source": "Parallel",
+      "translations": {
+        "mobile": "並行",
+        "gpui": "平行"
+      }
+    },
+    {
+      "source": "Parent Workspace",
+      "translations": {
+        "classic": "父工作區",
+        "mobile": "上層工作區"
+      }
+    },
+    {
+      "source": "Paste into this folder",
+      "translations": {
+        "mobile": "貼上至此資料夾",
+        "gpui": "貼到此資料夾"
+      }
+    },
+    {
+      "source": "pending",
+      "translations": {
+        "classic": "待處理",
+        "mobile": "待處理",
+        "web": "等待中",
+        "gpui": "待處理"
+      }
+    },
+    {
+      "source": "Pi Hooks",
+      "translations": {
+        "classic": "Pi 狀態 Hook",
+        "gpui": "Pi Hooks"
+      }
+    },
+    {
+      "source": "Picture",
+      "translations": {
+        "classic": "圖示",
+        "mobile": "圖示",
+        "web": "圖示",
+        "gpui": "頭像"
+      }
+    },
+    {
+      "source": "Pin Workspace Tree",
+      "translations": {
+        "classic": "釘選工作區樹",
+        "mobile": "釘選工作區樹狀結構",
+        "web": "釘選工作區樹",
+        "gpui": "釘選工作區樹"
+      }
+    },
+    {
+      "source": "Pinned",
+      "translations": {
+        "classic": "釘選",
+        "mobile": "已釘選",
+        "web": "已釘選",
+        "gpui": "釘選"
+      }
+    },
+    {
+      "source": "Plan Mode Reasoning Effort",
+      "translations": {
+        "classic": "Plan 模式推理強度",
+        "gpui": "Plan Mode 推理強度"
+      }
+    },
+    {
+      "source": "Pop",
+      "translations": {
+        "mobile": "Pop（套用並移除）",
+        "gpui": "取出"
+      }
+    },
+    {
+      "source": "Precheck Command (Optional)",
+      "translations": {
+        "classic": "前置檢查指令（選填）",
+        "mobile": "預檢指令（選填）",
+        "gpui": "前置檢查指令（選填）"
+      }
+    },
+    {
+      "source": "Precheck Timeout (Seconds)",
+      "translations": {
+        "classic": "前置檢查逾時（秒）",
+        "mobile": "預檢逾時（秒）",
+        "gpui": "前置檢查逾時（秒）"
+      }
+    },
+    {
+      "source": "Prevents idle sleep and display sleep while Alera is running. Closing the lid still follows this device's power settings.",
+      "translations": {
+        "classic": "Alera 執行期間防止閒置休眠與顯示器休眠；闔上上蓋仍依此裝置的電源設定運作。",
+        "gpui": "Alera 執行時防止閒置睡眠與螢幕休眠。闔上螢幕仍依裝置電源設定處理。"
+      }
+    },
+    {
+      "source": "Previous Difference",
+      "translations": {
+        "classic": "上一個差異",
+        "web": "上一處差異"
+      }
+    },
+    {
+      "source": "Previous Match",
+      "translations": {
+        "classic": "上一個符合項目",
+        "mobile": "上一個結果",
+        "web": "上一個結果",
+        "gpui": "上一個符合項目"
+      }
+    },
+    {
+      "source": "Previous match",
+      "translations": {
+        "classic": "上一個符合項目",
+        "mobile": "上一個符合項目",
+        "gpui": "上一個結果"
+      }
+    },
+    {
+      "source": "Project instructions appended to prompts that start an agent.",
+      "translations": {
+        "classic": "附加到啟動 Agent Prompt 的專案指示。",
+        "gpui": "附加到啟動 Agent 提示詞後方的專案指示。"
+      }
+    },
+    {
+      "source": "Project workspaces slept",
+      "translations": {
+        "classic": "專案工作區已休眠",
+        "gpui": "專案的工作區已休眠"
+      }
+    },
+    {
+      "source": "Prompt template contains an unmatched closing delimiter.",
+      "translations": {
+        "classic": "提示詞範本包含未配對的結束分隔符。",
+        "mobile": "提示詞範本有未配對的結束符號。",
+        "gpui": "提示範本包含未配對的結尾分隔符。"
+      }
+    },
+    {
+      "source": "Prompt template contains an unterminated variable.",
+      "translations": {
+        "classic": "提示詞範本包含未結束的變數。",
+        "mobile": "提示詞範本中的變數未閉合。",
+        "gpui": "提示範本包含未結束的變數。"
+      }
+    },
+    {
+      "source": "Publish Branch",
+      "translations": {
+        "classic": "發佈分支",
+        "web": "發佈分支",
+        "gpui": "發布分支"
+      }
+    },
+    {
+      "source": "Pull",
+      "translations": {
+        "classic": "Pull",
+        "mobile": "拉取",
+        "web": "Pull",
+        "gpui": "拉取"
+      }
+    },
+    {
+      "source": "Pull Branch",
+      "translations": {
+        "classic": "拉取此分支",
+        "web": "Pull 分支",
+        "gpui": "拉取此分支"
+      }
+    },
+    {
+      "source": "Pull into Current Branch",
+      "translations": {
+        "classic": "Pull 到目前 Branch",
+        "mobile": "拉取至目前分支",
+        "gpui": "拉取到目前分支"
+      }
+    },
+    {
+      "source": "Pull Requests",
+      "translations": {
+        "classic": "Pull Requests",
+        "mobile": "Pull Request",
+        "web": "Pull Requests",
+        "gpui": "Pull Requests"
+      }
+    },
+    {
+      "source": "Pull stopped with merge conflicts. Resolve them to finish the merge.",
+      "translations": {
+        "classic": "Pull 發生合併衝突，請解決衝突以完成合併。",
+        "gpui": "拉取時發生合併衝突。請解決衝突以完成合併。"
+      }
+    },
+    {
+      "source": "Push",
+      "translations": {
+        "classic": "Push",
+        "mobile": "推送",
+        "web": "Push",
+        "gpui": "推送"
+      }
+    },
+    {
+      "source": "Push Branch",
+      "translations": {
+        "classic": "推送此分支",
+        "web": "Push 分支",
+        "gpui": "推送此分支"
+      }
+    },
+    {
+      "source": "Push Tag",
+      "translations": {
+        "classic": "Push Tag",
+        "gpui": "推送標籤"
+      }
+    },
+    {
+      "source": "Query the default Claude account separately from configured CCS profiles.",
+      "translations": {
+        "classic": "將預設 Claude 帳號與已設定的 CCS Profile 分開查詢。",
+        "gpui": "將預設 Claude 帳號與已設定的 CCS Profiles 分開查詢。"
+      }
+    },
+    {
+      "source": "Queue",
+      "translations": {
+        "classic": "排入佇列",
+        "mobile": "加入佇列",
+        "gpui": "排入佇列"
+      }
+    },
+    {
+      "source": "Queue Cap (Maximum 10)",
+      "translations": {
+        "classic": "佇列上限（最多 10）",
+        "mobile": "佇列容量（最多 10）",
+        "gpui": "佇列上限（最多 10）"
+      }
+    },
+    {
+      "source": "Queued",
+      "translations": {
+        "classic": "已排入佇列",
+        "mobile": "已排入佇列",
+        "web": "排隊中",
+        "gpui": "排隊中"
+      }
+    },
+    {
+      "source": "Quota refresh failed",
+      "translations": {
+        "web": "額度重新整理失敗",
+        "gpui": "重新整理配額失敗"
+      }
+    },
+    {
+      "source": "Quotas",
+      "translations": {
+        "classic": "配額",
+        "mobile": "額度",
+        "gpui": "配額"
+      }
+    },
+    {
+      "source": "Re-read the login shell PATH so tools installed since the runtime started resolve in new terminals.",
+      "translations": {
+        "classic": "重新讀取 Login Shell 的 PATH，讓 Runtime 啟動後新安裝的工具可在新終端機中解析。",
+        "gpui": "重新讀取 Login Shell 的 PATH，讓 Runtime 啟動後新安裝的工具可在新終端機中找到。"
+      }
+    },
+    {
+      "source": "Realtime Model",
+      "translations": {
+        "classic": "Realtime 模型",
+        "mobile": "即時模型",
+        "gpui": "Realtime 模型"
+      }
+    },
+    {
+      "source": "Rebase",
+      "translations": {
+        "classic": "Rebase",
+        "mobile": "重定基底",
+        "web": "Rebase",
+        "gpui": "Rebase"
+      }
+    },
+    {
+      "source": "Rebase Current Branch Onto This Commit",
+      "translations": {
+        "classic": "將目前 Branch Rebase 到此 Commit",
+        "gpui": "將目前分支 Rebase 到此提交"
+      }
+    },
+    {
+      "source": "Rebase was aborted because of conflicts.",
+      "translations": {
+        "classic": "Rebase 因衝突而中止。",
+        "gpui": "因發生衝突，已中止 Rebase。"
+      }
+    },
+    {
+      "source": "Rebase {branch} onto {commit} \"{subject}\". This rewrites the current branch history.",
+      "translations": {
+        "classic": "要將 {branch} Rebase 到 {commit}「{subject}」。這會重寫目前分支的歷史紀錄。",
+        "gpui": "會將 {branch} Rebase 到 {commit}「{subject}」。這會改寫目前分支的歷史。"
+      }
+    },
+    {
+      "source": "Recent",
+      "translations": {
+        "mobile": "最近使用",
+        "web": "最近使用",
+        "gpui": "最近活動"
+      }
+    },
+    {
+      "source": "Refresh Commits",
+      "translations": {
+        "classic": "重新整理 Commits",
+        "web": "重新整理 Commits",
+        "gpui": "重新整理提交"
+      }
+    },
+    {
+      "source": "Refresh Worktrees",
+      "translations": {
+        "classic": "重新整理工作樹",
+        "gpui": "重新整理 Worktree"
+      }
+    },
+    {
+      "source": "Refreshing quotas",
+      "translations": {
+        "web": "正在重新整理額度",
+        "gpui": "正在重新整理配額"
+      }
+    },
+    {
+      "source": "Register the Alera command on PATH for terminals and agents.",
+      "translations": {
+        "classic": "將 Alera 指令註冊到 PATH，供終端機與 Agent 使用。",
+        "gpui": "將 Alera 命令註冊到 PATH，供終端機與 Agent 使用。"
+      }
+    },
+    {
+      "source": "Register the CLI command and install agent instructions.",
+      "translations": {
+        "classic": "註冊 CLI 指令並安裝 Agent 指示。",
+        "gpui": "註冊 CLI 命令並安裝 Agent 操作指引。"
+      }
+    },
+    {
+      "source": "Remove Queued Message",
+      "translations": {
+        "classic": "移除佇列訊息",
+        "mobile": "移除排隊訊息"
+      }
+    },
+    {
+      "source": "Remove Token",
+      "translations": {
+        "classic": "移除 Token",
+        "mobile": "移除權杖",
+        "gpui": "移除 Token"
+      }
+    },
+    {
+      "source": "Removes {commit} \"{subject}\" from the current branch. This cannot be undone.",
+      "translations": {
+        "classic": "這會從目前分支移除 {commit}「{subject}」，且無法復原。",
+        "gpui": "會從目前分支移除 {commit}「{subject}」。此操作無法復原。"
+      }
+    },
+    {
+      "source": "Rename Branch...",
+      "translations": {
+        "classic": "重新命名 Branch...",
+        "gpui": "重新命名分支..."
+      }
+    },
+    {
+      "source": "Replace in file",
+      "translations": {
+        "classic": "在檔案中取代",
+        "gpui": "取代檔案內全部符合項目"
+      }
+    },
+    {
+      "source": "Replace match",
+      "translations": {
+        "classic": "取代符合項目",
+        "gpui": "取代此項目"
+      }
+    },
+    {
+      "source": "Replace saved token",
+      "translations": {
+        "classic": "替換已儲存的 Token",
+        "mobile": "取代已儲存的權杖"
+      }
+    },
+    {
+      "source": "Replace Token",
+      "translations": {
+        "classic": "替換 Token",
+        "mobile": "取代權杖",
+        "gpui": "替換 Token"
+      }
+    },
+    {
+      "source": "Research models and design, manage, and validate quota-aware Agent Profiles.",
+      "translations": {
+        "classic": "研究模型，並設計、管理及驗證具配額感知能力的 Agent Profiles。",
+        "gpui": "研究模型，並設計、管理與驗證具配額感知能力的 Agent Profiles。"
+      }
+    },
+    {
+      "source": "Reset Current Branch Here",
+      "translations": {
+        "classic": "在此重設目前 Branch",
+        "gpui": "在此重設目前分支"
+      }
+    },
+    {
+      "source": "Reset to Default",
+      "translations": {
+        "classic": "重設為預設值",
+        "gpui": "還原預設"
+      }
+    },
+    {
+      "source": "Restore Defaults",
+      "translations": {
+        "classic": "還原預設值",
+        "gpui": "恢復預設值"
+      }
+    },
+    {
+      "source": "Resume",
+      "translations": {
+        "classic": "繼續執行",
+        "mobile": "繼續",
+        "web": "繼續",
+        "gpui": "繼續執行"
+      }
+    },
+    {
+      "source": "Resume Latest Session",
+      "translations": {
+        "classic": "繼續最近的工作階段",
+        "gpui": "繼續最近工作階段"
+      }
+    },
+    {
+      "source": "Resume Queue",
+      "translations": {
+        "classic": "繼續佇列",
+        "mobile": "恢復佇列"
+      }
+    },
+    {
+      "source": "Retry Backoff (Seconds)",
+      "translations": {
+        "classic": "重試退避（秒）",
+        "mobile": "重試等待時間（秒）",
+        "gpui": "重試退避（秒）"
+      }
+    },
+    {
+      "source": "Retry Pending Upload",
+      "translations": {
+        "classic": "重試待上傳項目",
+        "mobile": "重試待處理上傳",
+        "gpui": "重試待上傳項目"
+      }
+    },
+    {
+      "source": "Revert",
+      "translations": {
+        "classic": "還原",
+        "mobile": "反轉提交",
+        "gpui": "還原"
+      }
+    },
+    {
+      "source": "Revert Commit",
+      "translations": {
+        "classic": "Revert 此 Commit",
+        "web": "Revert 此 Commit",
+        "gpui": "還原此提交"
+      }
+    },
+    {
+      "source": "Revert Commit?",
+      "translations": {
+        "classic": "要還原此 Commit 嗎？",
+        "gpui": "要還原此提交嗎？"
+      }
+    },
+    {
+      "source": "Review",
+      "translations": {
+        "classic": "檢視",
+        "mobile": "確認",
+        "web": "確認",
+        "gpui": "檢視"
+      }
+    },
+    {
+      "source": "Review Changes",
+      "translations": {
+        "classic": "檢視變更",
+        "mobile": "檢視異動",
+        "gpui": "檢視變更"
+      }
+    },
+    {
+      "source": "Review Mode",
+      "translations": {
+        "classic": "審查模式",
+        "gpui": "檢閱模式"
+      }
+    },
+    {
+      "source": "Run Latest Once",
+      "translations": {
+        "classic": "執行最新版本一次",
+        "mobile": "只執行最新的一次",
+        "gpui": "執行最新版本一次"
+      }
+    },
+    {
+      "source": "Run Precheck",
+      "translations": {
+        "classic": "執行前置檢查",
+        "mobile": "先執行預檢",
+        "gpui": "執行前置檢查"
+      }
+    },
+    {
+      "source": "Run quota commands locally or through the installed Alera runtime for this workspace.",
+      "translations": {
+        "classic": "在本機或透過此工作區已安裝的 Alera 執行環境執行配額指令。",
+        "gpui": "在本機或透過此工作區已安裝的 Alera Runtime 執行配額命令。"
+      }
+    },
+    {
+      "source": "Runtime",
+      "translations": {
+        "classic": "執行環境",
+        "mobile": "Runtime",
+        "gpui": "執行環境"
+      }
+    },
+    {
+      "source": "Sandbox",
+      "translations": {
+        "classic": "沙盒",
+        "gpui": "Sandbox"
+      }
+    },
+    {
+      "source": "Sandbox Devin exec-tool processes where supported.",
+      "translations": {
+        "classic": "在支援的平台上，將 Devin exec-tool 程序置於沙盒中執行。",
+        "gpui": "在支援的平台上將 Devin exec-tool 程序置於 Sandbox。"
+      }
+    },
+    {
+      "source": "Save Token",
+      "translations": {
+        "classic": "儲存 Token",
+        "mobile": "儲存權杖",
+        "gpui": "儲存 Token"
+      }
+    },
+    {
+      "source": "Save unsaved editor buffers before changing Git",
+      "translations": {
+        "classic": "變更 Git 前請先儲存未儲存的編輯器內容",
+        "gpui": "變更 Git 前請先儲存未儲存的編輯內容"
+      }
+    },
+    {
+      "source": "Saving...",
+      "translations": {
+        "mobile": "儲存中…",
+        "gpui": "正在儲存..."
+      }
+    },
+    {
+      "source": "Scrollback Lines",
+      "translations": {
+        "classic": "回捲行數",
+        "gpui": "Scrollback 行數"
+      }
+    },
+    {
+      "source": "Search changed files",
+      "translations": {
+        "mobile": "搜尋變更的檔案",
+        "gpui": "搜尋變更檔案"
+      }
+    },
+    {
+      "source": "Search the active terminal scrollback.",
+      "translations": {
+        "classic": "搜尋目前終端機的捲動緩衝內容。",
+        "gpui": "搜尋目前終端機的歷史內容。"
+      }
+    },
+    {
+      "source": "Seconds to keep detached running sessions alive after the app closes.",
+      "translations": {
+        "classic": "應用程式關閉後，分離且仍執行中的工作階段保持存活的秒數。",
+        "gpui": "應用程式關閉後，分離且仍在執行的工作階段繼續存活的秒數。"
+      }
+    },
+    {
+      "source": "Seconds to keep the host alive after the app closes with no running sessions.",
+      "translations": {
+        "classic": "應用程式關閉且沒有執行中工作階段後，Host 保持存活的秒數。",
+        "gpui": "應用程式關閉且沒有執行中工作階段時，Host 繼續存活的秒數。"
+      }
+    },
+    {
+      "source": "Select",
+      "translations": {
+        "classic": "選擇",
+        "mobile": "選取",
+        "gpui": "請選擇"
+      }
+    },
+    {
+      "source": "Select a known agent persona or enter an exact name.",
+      "translations": {
+        "classic": "選擇已知的 Agent Persona，或輸入精確名稱。",
+        "gpui": "選擇已知的 Agent Persona，或輸入確切名稱。"
+      }
+    },
+    {
+      "source": "Select Branch",
+      "translations": {
+        "classic": "選擇 Branch",
+        "mobile": "選擇分支"
+      }
+    },
+    {
+      "source": "Select the eighth tab in the active pane.",
+      "translations": {
+        "classic": "選取目前窗格中的第八個分頁。",
+        "gpui": "選取目前窗格中的第 8 個分頁。"
+      }
+    },
+    {
+      "source": "Select the fifth tab in the active pane.",
+      "translations": {
+        "classic": "選取目前窗格中的第五個分頁。",
+        "gpui": "選取目前窗格中的第 5 個分頁。"
+      }
+    },
+    {
+      "source": "Select the first tab in the active pane.",
+      "translations": {
+        "classic": "選取目前窗格中的第一個分頁。",
+        "gpui": "選取目前窗格中的第 1 個分頁。"
+      }
+    },
+    {
+      "source": "Select the fourth tab in the active pane.",
+      "translations": {
+        "classic": "選取目前窗格中的第四個分頁。",
+        "gpui": "選取目前窗格中的第 4 個分頁。"
+      }
+    },
+    {
+      "source": "Select the second tab in the active pane.",
+      "translations": {
+        "classic": "選取目前窗格中的第二個分頁。",
+        "gpui": "選取目前窗格中的第 2 個分頁。"
+      }
+    },
+    {
+      "source": "Select the seventh tab in the active pane.",
+      "translations": {
+        "classic": "選取目前窗格中的第七個分頁。",
+        "gpui": "選取目前窗格中的第 7 個分頁。"
+      }
+    },
+    {
+      "source": "Select the sixth tab in the active pane.",
+      "translations": {
+        "classic": "選取目前窗格中的第六個分頁。",
+        "gpui": "選取目前窗格中的第 6 個分頁。"
+      }
+    },
+    {
+      "source": "Select the third tab in the active pane.",
+      "translations": {
+        "classic": "選取目前窗格中的第三個分頁。",
+        "gpui": "選取目前窗格中的第 3 個分頁。"
+      }
+    },
+    {
+      "source": "Selection Color",
+      "translations": {
+        "classic": "選取顏色",
+        "gpui": "選取範圍顏色"
+      }
+    },
+    {
+      "source": "Send",
+      "translations": {
+        "classic": "送出",
+        "mobile": "傳送",
+        "web": "送出",
+        "gpui": "傳送"
+      }
+    },
+    {
+      "source": "Sessions",
+      "translations": {
+        "classic": "工作階段",
+        "mobile": "對話",
+        "web": "對話",
+        "gpui": "工作階段"
+      }
+    },
+    {
+      "source": "Set Parent Workspace",
+      "translations": {
+        "classic": "設定父工作區",
+        "mobile": "設定上層工作區",
+        "web": "設定父工作區",
+        "gpui": "設定父工作區"
+      }
+    },
+    {
+      "source": "Set the left-to-right order of enabled providers in the status bar.",
+      "translations": {
+        "classic": "設定狀態列中已啟用 Provider 由左到右的顯示順序。",
+        "gpui": "設定已啟用 Provider 在狀態列由左至右的順序。"
+      }
+    },
+    {
+      "source": "Settings unavailable",
+      "translations": {
+        "mobile": "無法取得設定",
+        "gpui": "無法使用設定"
+      }
+    },
+    {
+      "source": "Setup",
+      "translations": {
+        "classic": "設定",
+        "mobile": "前置作業",
+        "gpui": "設定"
+      }
+    },
+    {
+      "source": "Setup Commands",
+      "translations": {
+        "classic": "Setup 指令",
+        "mobile": "設定指令",
+        "gpui": "設定命令"
+      }
+    },
+    {
+      "source": "Show Dock Badge",
+      "translations": {
+        "classic": "顯示 Dock 徽章",
+        "gpui": "顯示 Dock／工作列徽章"
+      }
+    },
+    {
+      "source": "Show draft, ready, running, failed, merged, and closed state beside each workspace. Alera batches GitHub workspaces into one refresh per repository.",
+      "translations": {
+        "classic": "在各工作區旁顯示草稿、就緒、執行中、失敗、已合併與已關閉狀態。Alera 會依 Repository 批次重新整理 GitHub 工作區。",
+        "gpui": "在每個工作區旁顯示草稿、就緒、執行中、失敗、已合併與已關閉狀態。Alera 會依 Repository 合併 GitHub 工作區的重新整理。"
+      }
+    },
+    {
+      "source": "Show how many agents are waiting for review on the Dock, taskbar, or Ubuntu Dock.",
+      "translations": {
+        "classic": "在 Dock、工作列或 Ubuntu Dock 顯示等待審查的 Agent 數量。",
+        "gpui": "在 Dock、工作列或 Ubuntu Dock 顯示等待檢閱的 Agent 數量。"
+      }
+    },
+    {
+      "source": "Show in Usage",
+      "translations": {
+        "classic": "顯示於用量",
+        "gpui": "顯示於 Usage"
+      }
+    },
+    {
+      "source": "Show native notifications when an agent needs attention. Bursts are grouped into one notification.",
+      "translations": {
+        "classic": "Agent 需要注意時顯示原生通知；短時間大量事件會合併為一則通知。",
+        "gpui": "Agent 需要注意時顯示原生通知；短時間大量通知會合併成一則。"
+      }
+    },
+    {
+      "source": "Show one native notification when a pull request enters a failed-check state. Enabling this keeps the lightweight monitor active while Alera is hidden.",
+      "translations": {
+        "classic": "Pull Request 進入檢查失敗狀態時顯示一則原生通知。啟用後，即使 Alera 隱藏仍會保持輕量監控運作。",
+        "gpui": "Pull Request 進入檢查失敗狀態時顯示一次原生通知。啟用後，即使 Alera 隱藏仍會維持輕量監控。"
+      }
+    },
+    {
+      "source": "Show or hide the prompt composer for the active terminal.",
+      "translations": {
+        "classic": "顯示或隱藏目前終端機的提示詞輸入區。",
+        "gpui": "顯示或隱藏目前終端機的提示詞編輯器。"
+      }
+    },
+    {
+      "source": "Show Terminal Composer By Default",
+      "translations": {
+        "classic": "預設顯示終端機輸入區",
+        "gpui": "預設顯示終端機 Composer"
+      }
+    },
+    {
+      "source": "Show the folder holding the app log files.",
+      "translations": {
+        "classic": "顯示存放應用程式 Log 檔案的資料夾。",
+        "gpui": "顯示保存應用程式 Log 的資料夾。"
+      }
+    },
+    {
+      "source": "Signals the orchestrator reads when planning a run.",
+      "translations": {
+        "classic": "協調器規劃執行時會讀取的訊號。",
+        "gpui": "Orchestrator 規劃執行時會讀取的訊號。"
+      }
+    },
+    {
+      "source": "Skip Permissions",
+      "translations": {
+        "classic": "略過權限",
+        "gpui": "略過權限檢查"
+      }
+    },
+    {
+      "source": "Sleep Workspace?",
+      "translations": {
+        "mobile": "要讓工作區進入休眠嗎？",
+        "web": "要讓工作區進入休眠嗎？",
+        "gpui": "要讓工作區休眠嗎？"
+      }
+    },
+    {
+      "source": "Slug",
+      "translations": {
+        "classic": "Slug",
+        "mobile": "代稱",
+        "gpui": "Slug"
+      }
+    },
+    {
+      "source": "Soft",
+      "translations": {
+        "classic": "Soft",
+        "web": "Soft",
+        "gpui": "Soft（保留所有變更）"
+      }
+    },
+    {
+      "source": "Sort Projects By",
+      "translations": {
+        "mobile": "專案排序依據",
+        "web": "專案排序依據",
+        "gpui": "專案排序方式"
+      }
+    },
+    {
+      "source": "Source Branch",
+      "translations": {
+        "classic": "來源 Branch",
+        "mobile": "來源分支",
+        "gpui": "來源 Branch"
+      }
+    },
+    {
+      "source": "Source Control",
+      "translations": {
+        "classic": "原始碼控制",
+        "mobile": "原始碼控制",
+        "web": "原始碼控制",
+        "gpui": "版本控制"
+      }
+    },
+    {
+      "source": "Source Key To Local Id JSON",
+      "translations": {
+        "classic": "來源 Key 到本機 ID 的 JSON",
+        "mobile": "來源鍵對應本機 ID 的 JSON",
+        "gpui": "來源 Key 到本機 ID 的 JSON"
+      }
+    },
+    {
+      "source": "Speech Processing",
+      "translations": {
+        "classic": "語音處理",
+        "mobile": "語音文字處理",
+        "gpui": "語音處理"
+      }
+    },
+    {
+      "source": "Stage",
+      "translations": {
+        "classic": "暫存",
+        "mobile": "暫存",
+        "web": "暫存",
+        "gpui": "階段"
+      }
+    },
+    {
+      "source": "Start Dictation",
+      "translations": {
+        "classic": "開始聽寫",
+        "mobile": "開始語音輸入"
+      }
+    },
+    {
+      "source": "Stash description (optional)",
+      "translations": {
+        "mobile": "Stash 描述（選填）",
+        "gpui": "暫藏說明（選填）"
+      }
+    },
+    {
+      "source": "Stash popped",
+      "translations": {
+        "classic": "已套用 Stash",
+        "mobile": "已套用並移除 Stash"
+      }
+    },
+    {
+      "source": "Status Hooks",
+      "translations": {
+        "classic": "狀態 Hook",
+        "mobile": "狀態 Hooks",
+        "gpui": "狀態 Hook"
+      }
+    },
+    {
+      "source": "Stop Dictation",
+      "translations": {
+        "classic": "停止聽寫",
+        "mobile": "停止語音輸入"
+      }
+    },
+    {
+      "source": "Stop Recording",
+      "translations": {
+        "classic": "停止錄製",
+        "mobile": "停止錄音",
+        "gpui": "停止錄製"
+      }
+    },
+    {
+      "source": "Stopping…",
+      "translations": {
+        "classic": "停止中…",
+        "mobile": "正在停止…",
+        "web": "停止中…",
+        "gpui": "正在停止…"
+      }
+    },
+    {
+      "source": "Subscription default",
+      "translations": {
+        "classic": "訂閱預設值",
+        "mobile": "訂閱預設",
+        "gpui": "訂閱預設值"
+      }
+    },
+    {
+      "source": "Switch to Branch",
+      "translations": {
+        "classic": "切換到 Branch",
+        "web": "切換到分支",
+        "gpui": "切換到分支"
+      }
+    },
+    {
+      "source": "Switched to {branch}",
+      "translations": {
+        "classic": "已切換至 {branch}",
+        "mobile": "已切換到 {branch}"
+      }
+    },
+    {
+      "source": "System On-Device",
+      "translations": {
+        "classic": "系統裝置端",
+        "mobile": "系統裝置端辨識",
+        "gpui": "系統裝置端"
+      }
+    },
+    {
+      "source": "Tab Size",
+      "translations": {
+        "classic": "Tab 寬度",
+        "mobile": "縮排寬度",
+        "gpui": "Tab 寬度"
+      }
+    },
+    {
+      "source": "Tag Name",
+      "translations": {
+        "classic": "Tag 名稱",
+        "mobile": "標籤名稱",
+        "gpui": "標籤名稱"
+      }
+    },
+    {
+      "source": "Tag name",
+      "translations": {
+        "classic": "Tag 名稱",
+        "mobile": "標籤名稱"
+      }
+    },
+    {
+      "source": "Take Back",
+      "translations": {
+        "classic": "取回",
+        "mobile": "收回",
+        "web": "收回",
+        "gpui": "取回"
+      }
+    },
+    {
+      "source": "Target",
+      "translations": {
+        "classic": "目標",
+        "mobile": "執行目標",
+        "gpui": "目標"
+      }
+    },
+    {
+      "source": "Thanks for starring Alera",
+      "translations": {
+        "classic": "感謝你為 Alera 加星",
+        "gpui": "感謝你在 GitHub 為 Alera 加星"
+      }
+    },
+    {
+      "source": "The current branch will be replayed onto \"{branch}\".",
+      "translations": {
+        "classic": "這會將目前分支的 Commit 重放至「{branch}」。",
+        "gpui": "目前分支的提交會重新套用到「{branch}」之上。"
+      }
+    },
+    {
+      "source": "The host quotes these arguments for the actual platform shell.",
+      "translations": {
+        "classic": "Host 會依實際平台 Shell 對這些參數加上適當引號。",
+        "gpui": "Host 會依實際平台 Shell 正確引用這些參數。"
+      }
+    },
+    {
+      "source": "The message could not be saved. Your edit is still here.",
+      "translations": {
+        "classic": "無法儲存訊息，你的編輯內容仍保留在這裡。",
+        "mobile": "無法儲存訊息，編輯內容仍保留在此。"
+      }
+    },
+    {
+      "source": "This creates a merge or fast-forward on the current branch.",
+      "translations": {
+        "classic": "這會在目前分支建立合併 Commit，或執行快轉合併。",
+        "gpui": "會在目前分支上建立合併提交或快轉。"
+      }
+    },
+    {
+      "source": "This deletes the remote branch and cannot be undone.",
+      "translations": {
+        "classic": "這會刪除遠端分支，且無法復原。",
+        "gpui": "會刪除遠端分支，且無法復原。"
+      }
+    },
+    {
+      "source": "This permanently discards all staged, unstaged and untracked changes in this workspace.",
+      "translations": {
+        "classic": "這會永久捨棄此工作區所有已暫存、未暫存及未追蹤的變更。",
+        "gpui": "會永久捨棄此工作區中所有已暫存、未暫存與未追蹤的變更。"
+      }
+    },
+    {
+      "source": "This runtime does not report relay connection health.",
+      "translations": {
+        "classic": "此執行環境未回報轉發連線狀態。",
+        "gpui": "此執行環境未回報中繼連線狀態。"
+      }
+    },
+    {
+      "source": "This workspace is not a Git repository.",
+      "translations": {
+        "classic": "此工作區不是 Git Repository。",
+        "gpui": "此工作區不是 Git 儲存庫。"
+      }
+    },
+    {
+      "source": "Timed Out",
+      "translations": {
+        "mobile": "逾時",
+        "gpui": "已逾時"
+      }
+    },
+    {
+      "source": "Toggle Terminal Composer",
+      "translations": {
+        "classic": "切換終端機輸入區",
+        "gpui": "切換終端機輸入編輯器"
+      }
+    },
+    {
+      "source": "Top Left",
+      "translations": {
+        "classic": "左上",
+        "gpui": "左上角"
+      }
+    },
+    {
+      "source": "Top Right",
+      "translations": {
+        "classic": "右上",
+        "gpui": "右上角"
+      }
+    },
+    {
+      "source": "Transcription",
+      "translations": {
+        "classic": "轉錄",
+        "mobile": "語音轉文字",
+        "gpui": "轉錄"
+      }
+    },
+    {
+      "source": "Transcription Engine",
+      "translations": {
+        "classic": "轉錄引擎",
+        "mobile": "語音轉文字引擎",
+        "gpui": "轉錄引擎"
+      }
+    },
+    {
+      "source": "Tray icon and dock or taskbar badge while Alera is running.",
+      "translations": {
+        "classic": "Alera 執行期間的系統匣圖示與 Dock 或工作列徽章。",
+        "gpui": "Alera 執行時的系統匣圖示與 Dock／工作列徽章。"
+      }
+    },
+    {
+      "source": "Trust the workspace without an interactive prompt.",
+      "translations": {
+        "classic": "不顯示互動提示並信任工作區。",
+        "gpui": "不顯示互動提示，直接信任工作區。"
+      }
+    },
+    {
+      "source": "Try Again",
+      "translations": {
+        "classic": "再試一次",
+        "mobile": "重試",
+        "web": "重試",
+        "gpui": "再試一次"
+      }
+    },
+    {
+      "source": "Two-row tabs",
+      "translations": {
+        "classic": "雙層分頁模式",
+        "gpui": "雙列分頁"
+      }
+    },
+    {
+      "source": "Unavailable",
+      "translations": {
+        "mobile": "無法連線",
+        "web": "無法使用",
+        "gpui": "無法使用"
+      }
+    },
+    {
+      "source": "Unlink Pull Request",
+      "translations": {
+        "classic": "解除連結 Pull Request",
+        "mobile": "解除 PR 綁定"
+      }
+    },
+    {
+      "source": "Unpin Workspace Tree",
+      "translations": {
+        "classic": "取消釘選工作區樹",
+        "mobile": "取消釘選工作區樹狀結構",
+        "web": "取消釘選工作區樹",
+        "gpui": "取消釘選工作區樹"
+      }
+    },
+    {
+      "source": "Unsaved changes will be discarded before reloading from disk.",
+      "translations": {
+        "classic": "重新從磁碟載入前，未儲存的變更將會被捨棄。",
+        "gpui": "從磁碟重新載入前將捨棄未儲存的變更。"
+      }
+    },
+    {
+      "source": "Unstaged",
+      "translations": {
+        "classic": "已取消暫存",
+        "mobile": "未暫存",
+        "web": "未暫存",
+        "gpui": "未暫存"
+      }
+    },
+    {
+      "source": "Use an Alera-managed Codex runtime home with status hooks.",
+      "translations": {
+        "classic": "使用由 Alera 管理、含狀態 Hook 的 Codex runtime home。",
+        "gpui": "使用由 Alera 管理且包含狀態 Hooks 的 Codex Runtime Home。"
+      }
+    },
+    {
+      "source": "Use As Source Control Root",
+      "translations": {
+        "classic": "設為原始碼控制根目錄",
+        "gpui": "設為原始檔控制根目錄"
+      }
+    },
+    {
+      "source": "Use regular expression",
+      "translations": {
+        "classic": "使用正規表示式",
+        "gpui": "使用規則運算式"
+      }
+    },
+    {
+      "source": "Use the platform speech service, which may process audio online.",
+      "translations": {
+        "classic": "使用平台語音服務；音訊可能在線上處理。",
+        "mobile": "使用可能在線上處理音訊的平台語音服務。",
+        "gpui": "使用平台語音服務；音訊可能在線上處理。"
+      }
+    },
+    {
+      "source": "Verifying downloaded model...",
+      "translations": {
+        "classic": "正在驗證下載的模型…",
+        "mobile": "正在驗證已下載模型…",
+        "gpui": "正在驗證下載的模型…"
+      }
+    },
+    {
+      "source": "Versioned JSON Catalog",
+      "translations": {
+        "classic": "版本化 JSON Catalog",
+        "mobile": "含版本的 JSON 清單",
+        "gpui": "版本化 JSON Catalog"
+      }
+    },
+    {
+      "source": "Vertical spacing for terminal rows.",
+      "translations": {
+        "classic": "終端機列的垂直間距。",
+        "gpui": "終端機文字列的垂直間距。"
+      }
+    },
+    {
+      "source": "View Diff",
+      "translations": {
+        "classic": "檢視 Diff",
+        "web": "檢視 Diff",
+        "gpui": "檢視差異"
+      }
+    },
+    {
+      "source": "View File History",
+      "translations": {
+        "classic": "檢視檔案歷史紀錄",
+        "mobile": "檢視檔案歷程",
+        "web": "檢視檔案歷程",
+        "gpui": "檢視檔案歷史紀錄"
+      }
+    },
+    {
+      "source": "Web Search",
+      "translations": {
+        "classic": "網頁搜尋",
+        "gpui": "網路搜尋"
+      }
+    },
+    {
+      "source": "Working",
+      "translations": {
+        "classic": "處理中",
+        "mobile": "執行中",
+        "web": "處理中",
+        "gpui": "工作中"
+      }
+    },
+    {
+      "source": "You",
+      "translations": {
+        "classic": "你",
+        "mobile": "您",
+        "web": "你",
+        "gpui": "你"
+      }
+    },
+    {
+      "source": "Z.ai API Key Variable",
+      "translations": {
+        "classic": "Z.ai API Key 環境變數",
+        "mobile": "Z.ai API 金鑰變數",
+        "gpui": "Z.ai API Key 變數"
+      }
+    },
+    {
+      "source": "Z.ai Base URL Variable",
+      "translations": {
+        "classic": "Z.ai Base URL 環境變數",
+        "mobile": "Z.ai 基礎網址變數",
+        "gpui": "Z.ai Base URL 變數"
+      }
+    },
+    {
+      "source": "{count} changed files",
+      "translations": {
+        "classic": "{count} 個檔案已變更",
+        "mobile": "{count} 個檔案變更",
+        "web": "{count} 個檔案已變更",
+        "gpui": "{count} 個檔案有變更"
+      }
+    },
+    {
+      "source": "{count} failed",
+      "translations": {
+        "classic": "{count} 個失敗",
+        "mobile": "{count} 項失敗",
+        "web": "{count} 個失敗",
+        "gpui": "{count} 個失敗"
+      }
+    },
+    {
+      "source": "{count} findings",
+      "translations": {
+        "classic": "{count} 項審查結果",
+        "mobile": "發現 {count} 個問題"
+      }
+    },
+    {
+      "source": "{count} pending",
+      "translations": {
+        "classic": "{count} 項待處理",
+        "mobile": "{count} 項待處理",
+        "web": "{count} 項待處理",
+        "gpui": "{count} 個待處理"
+      }
+    },
+    {
+      "source": "{count} queued",
+      "translations": {
+        "classic": "{count} 則排隊中",
+        "mobile": "{count} 則待傳送",
+        "web": "{count} 則排隊中",
+        "gpui": "{count} 則排隊中"
+      }
+    },
+    {
+      "source": "{provider} Quotas",
+      "translations": {
+        "mobile": "{provider} 額度",
+        "gpui": "{provider} 配額"
+      }
+    }
+  ]
+}

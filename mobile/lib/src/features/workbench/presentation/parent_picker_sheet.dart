@@ -3,7 +3,7 @@ import 'package:alera_mobile/src/app/theme/alera_tokens.dart';
 import 'package:alera_mobile/src/features/runtime/domain/project_summary.dart';
 import 'package:alera_mobile/src/features/runtime/domain/workspace_summary.dart';
 import 'package:alera_mobile/src/features/workbench/application/workspace_listing_tree.dart';
-import 'package:alera_mobile/src/features/workbench/domain/workspace_parent_selection_order.dart';
+import 'package:alera_management/alera_management.dart';
 import 'package:flutter/material.dart';
 
 /// Picks a parent workspace for [child]. Pops with the chosen workspace id.
