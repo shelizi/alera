@@ -65,7 +65,7 @@ void main() {
   });
   test('todo detail actions have Traditional Chinese translations', () {
     const locale = Locale('zh', 'TW');
-    expect(managementTranslate(locale, 'Details'), '細節');
+    expect(managementTranslate(locale, 'Details'), '詳細資料');
     expect(
       managementTranslate(locale, 'Show details for {title}', {
         'title': '檢查建置',

@@ -39,7 +39,7 @@ pub(super) fn chat_text(locale: UiLocale, source: &str) -> String {
             "编辑 {count} 个文件",
             "{count} 件のファイルを編集",
         ],
-        "Details" => ["詳細內容", "详细内容", "詳細"],
+        "Details" => ["詳細資料", "详细信息", "詳細"],
         "Thinking" => ["思考中", "思考中", "思考中"],
         "The details could not be loaded." => ["無法載入詳細內容。", "无法加载详细内容。", "詳細を読み込めませんでした。"],
         "The Agent reported no details." => ["Agent 沒有回報詳細內容。", "Agent 没有报告详细内容。", "Agent から詳細の報告はありません。"],
