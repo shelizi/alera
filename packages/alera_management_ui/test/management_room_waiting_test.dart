@@ -43,6 +43,20 @@ class Waiting extends Rooms {
       end(request['questionId'] as String, {'how': 'notNeeded'});
       return const {'closed': true};
     };
+    host.answers['resolveBotCreationQuestion'] = (request) {
+      resolved.add(request);
+      final question = _of(request['questionId']);
+      question['open'] = false;
+      question['answers'] = [
+        request['approved'] == true ? [0] : [1],
+      ];
+      publish();
+      return {
+        'kind': request['approved'] == true
+            ? 'botCreated'
+            : 'botCreationCancelled',
+      };
+    };
     publish();
   }
   bool shows = false;
@@ -58,6 +72,7 @@ class Waiting extends Rooms {
   ];
   final sent = <ManagementJson>[];
   final dismissed = <ManagementJson>[];
+  final resolved = <ManagementJson>[];
   List<ManagementJson> bots = const [];
   List<String> features = const ['waiting', 'ownAnswers'];
 
@@ -92,6 +107,45 @@ class Waiting extends Rooms {
           'items': [
             {
               'question': 'Push main?',
+              'multiple': false,
+              'options': [
+                {'label': 'Agree', 'description': ''},
+                {'label': "Don't", 'description': ''},
+              ],
+            },
+          ],
+        },
+      },
+    );
+    publish();
+  }
+
+  void askBot({bool defaults = false}) {
+    say(
+      'Create Helper?',
+      id: 'bot-preview',
+      more: {
+        'author': 'bot',
+        'authorId': bot,
+        'authorName': 'Scout',
+        'question': <String, Object?>{
+          'open': true,
+          'confirm': {
+            'affects': 'The Bot will be saved.',
+            'botCreation': {
+              'botId': 'new-bot',
+              'homeSessionId': 'new-chat',
+              'name': 'Helper',
+              'purpose': defaults ? '' : 'Review changes',
+              'avatar': defaults ? 'bot' : 'review',
+              'provider': 'codex',
+              if (!defaults) 'model': 'gpt-5.2-codex',
+              if (!defaults) 'effort': 'high',
+            },
+          },
+          'items': [
+            {
+              'question': 'Create Helper?',
               'multiple': false,
               'options': [
                 {'label': 'Agree', 'description': ''},
@@ -208,6 +262,67 @@ void main() {
     await settle(tester);
     expect(rooms.sent.last['own'], ['Tomorrow']);
     expect(rooms.sent.last['choices'], [<int>[]]);
+    await close(tester);
+  });
+
+  for (final phone in [false, true]) {
+    testWidgets(
+      'a Bot preview uses the explicit creation control, phone $phone',
+      (tester) async {
+        rooms.askBot();
+        await open(tester, phone: phone);
+        await tester.tap(find.byKey(line));
+        await settle(tester);
+        await tester.tap(find.text('Scout · Create Helper?').last);
+        await settle(tester);
+        expect(find.text('Bot Setup Preview'), findsOne);
+        expect(find.text('Name: Helper'), findsOne);
+        expect(find.text('Purpose / Instructions: Review changes'), findsOne);
+        expect(find.text('Agent: Codex'), findsOne);
+        expect(find.text('Model: gpt-5.2-codex'), findsOne);
+        expect(find.text('Thinking Level: high'), findsOne);
+        expect(find.text('Avatar: review'), findsOne);
+        expect(find.byKey(dismiss), findsNothing);
+        await tester.tap(find.byKey(agree));
+        await settle(tester);
+        expect(rooms.resolved.single['questionId'], 'bot-preview');
+        expect(rooms.resolved.single['approved'], isTrue);
+        expect(rooms.sent, isEmpty);
+        expect(find.text('Bot Created.'), findsOne);
+        await close(tester);
+      },
+    );
+  }
+
+  testWidgets('a Bot preview shows the frozen Agent defaults', (tester) async {
+    rooms.askBot(defaults: true);
+    await open(tester);
+    await tester.tap(find.byKey(line));
+    await settle(tester);
+    await tester.tap(find.text('Scout · Create Helper?').last);
+    await settle(tester);
+    expect(find.text('Purpose / Instructions: None.'), findsOne);
+    expect(find.text('Model: Agent Default'), findsOne);
+    expect(find.text('Thinking Level: Agent Default'), findsOne);
+    expect(find.text('Avatar: bot'), findsOne);
+    await close(tester);
+  });
+
+  testWidgets('a read-only phone cannot confirm a Bot preview', (tester) async {
+    rooms.askBot();
+    await open(tester, phone: true, readOnly: true);
+    await tester.tap(find.byKey(line));
+    await settle(tester);
+    await tester.tap(find.text('Scout · Create Helper?').last);
+    await settle(tester);
+    expect(find.byKey(agree), findsNothing);
+    expect(find.byKey(refuse), findsNothing);
+    expect(find.byKey(dismiss), findsNothing);
+    expect(
+      find.text('A user with room control must confirm this Bot setup.'),
+      findsOne,
+    );
+    expect(rooms.resolved, isEmpty);
     await close(tester);
   });
 

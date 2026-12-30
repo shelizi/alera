@@ -232,8 +232,8 @@ pub(super) fn save_choice(path: &Path, id: &str, value: &str) -> std::io::Result
     std::fs::write(path, serde_json::to_vec(&choices)?)
 }
 
-/// Adapters may forget a model on load. An advertised value is reapplied; a
-/// choice the adapter no longer offers is ignored.
+/// Reapplies a Bot's frozen defaults when advertised. Stale per-chat picks are
+/// ignored, while a stale Bot default makes the chat fail to start.
 pub(super) async fn restore_choices<R: AsyncRead + Unpin, W: AsyncWrite + Unpin>(
     session: &mut AcpSession<R, W>,
     persistence: &SessionPersistence,
@@ -241,9 +241,41 @@ pub(super) async fn restore_choices<R: AsyncRead + Unpin, W: AsyncWrite + Unpin>
     let Some(path) = persistence.choices.clone() else {
         return Ok(Vec::new());
     };
-    let choices = tokio::task::spawn_blocking(move || read_choices(&path))
+    let mut choices = tokio::task::spawn_blocking(move || read_choices(&path))
         .await
         .unwrap_or_default();
+    let bots = persistence
+        .store
+        .management_bots()
+        .await
+        .map_err(|_| AcpError::Storage)?;
+    let bot = bots.owner(&persistence.id);
+    let bot_model = bot.and_then(|bot| bot.model.as_deref());
+    let bot_effort = bot.and_then(|bot| bot.effort.as_deref());
+    let saved_effort_id = session
+        .config_options()
+        .iter()
+        .find(|option| option.category == "thought_level")
+        .map(|option| option.id.clone());
+    let bot_effort_required = bot_effort.is_some()
+        && !saved_effort_id
+            .as_ref()
+            .is_some_and(|id| choices.contains_key(id));
+    let mut bot_model_required = false;
+    if let Some(model) = bot_model {
+        let option = session
+            .config_options()
+            .iter()
+            .find(|option| known_options::is_model(option))
+            .ok_or(AcpError::InvalidState)?;
+        if !choices.contains_key(&option.id) {
+            if !option.options.iter().any(|choice| choice.value == model) {
+                return Err(AcpError::InvalidState);
+            }
+            choices.insert(option.id.clone(), model.to_owned());
+            bot_model_required = true;
+        }
+    }
     let mut updates = Vec::new();
     // Another model may offer other choices, so it comes first.
     let models = session.config_options().iter();
@@ -258,13 +290,41 @@ pub(super) async fn restore_choices<R: AsyncRead + Unpin, W: AsyncWrite + Unpin>
             .config_options()
             .iter()
             .any(|option| option.id == id && option.current_value != value);
-        if !differs || !acp::management_config_allows(session.config_options(), &id, &value) {
+        if !differs {
+            continue;
+        }
+        if !acp::management_config_allows(session.config_options(), &id, &value) {
+            if bot_model_required
+                && session
+                    .config_options()
+                    .iter()
+                    .any(|option| known_options::is_model(option) && option.id == id)
+            {
+                return Err(AcpError::InvalidState);
+            }
             continue;
         }
         match session.set_config_option(&id, &value).await {
             Ok((_, more)) => updates.extend(more),
+            Err(AcpError::InvalidState) if bot_model_required => {
+                return Err(AcpError::InvalidState);
+            }
             Err(AcpError::InvalidState) => {}
             Err(error) => return Err(error),
+        }
+    }
+    if let Some(effort) = bot_effort.filter(|_| bot_effort_required) {
+        let option = session
+            .config_options()
+            .iter()
+            .find(|option| option.category == "thought_level")
+            .ok_or(AcpError::InvalidState)?;
+        if !option.options.iter().any(|choice| choice.value == effort) {
+            return Err(AcpError::InvalidState);
+        }
+        if option.current_value != effort {
+            let (_, more) = session.set_config_option(&option.id, effort).await?;
+            updates.extend(more);
         }
     }
     Ok(updates)
@@ -421,5 +481,111 @@ mod tests {
         assert_eq!(read_choices(&path)["model"], "fast");
         std::fs::write(&path, b"broken").unwrap();
         assert!(read_choices(&path).is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_new_bot_chat_applies_its_model_and_thinking_level() {
+        use crate::management_acp_transport::AcpWire;
+        use tokio::io::{duplex, split, AsyncBufReadExt, AsyncWriteExt, BufReader};
+
+        async fn read_rpc<R: AsyncRead + Unpin>(reader: &mut BufReader<R>) -> Value {
+            let mut line = String::new();
+            assert!(reader.read_line(&mut line).await.unwrap() > 0);
+            serde_json::from_str(&line).unwrap()
+        }
+        async fn write_rpc<W: AsyncWrite + Unpin>(writer: &mut W, message: Value) {
+            writer
+                .write_all(format!("{}\n", message).as_bytes())
+                .await
+                .unwrap();
+        }
+        fn options(model: &str, effort: &str) -> Value {
+            json!([
+                {"id":"model","name":"Model","category":"model","type":"select",
+                    "currentValue":model,"options":[{"value":"m1","name":"One"},{"value":"m2","name":"Two"}]},
+                {"id":"effort","name":"Thinking Level","category":"thought_level","type":"select",
+                    "currentValue":effort,"options":[{"value":"low","name":"Low"},{"value":"high","name":"High"}]}
+            ])
+        }
+
+        let directory = tempfile::tempdir().unwrap();
+        let store = alera_core::runtime::RuntimeStore::open(directory.path())
+            .await
+            .unwrap();
+        let bot_id = uuid::Uuid::new_v4().to_string();
+        let session_id = uuid::Uuid::new_v4().to_string();
+        store
+            .edit_management_bots(None, |all| {
+                all.bots.push(alera_core::runtime::ManagementBot {
+                    id: bot_id,
+                    name: "Review Bot".into(),
+                    session_ids: vec![session_id.clone()],
+                    model: Some("m2".into()),
+                    effort: Some("high".into()),
+                    ..Default::default()
+                });
+                Ok(())
+            })
+            .await
+            .unwrap();
+        let persistence = SessionPersistence {
+            store,
+            id: session_id,
+            gate: Arc::new(tokio::sync::Mutex::new(())),
+            choices: Some(directory.path().join("choices.json")),
+            folder: directory.path().to_owned(),
+        };
+
+        let (client, adapter) = duplex(65536);
+        let (read, write) = split(client);
+        let (adapter_read, mut adapter_write) = split(adapter);
+        let mut adapter_read = BufReader::new(adapter_read);
+        let mock = tokio::spawn(async move {
+            let init = read_rpc(&mut adapter_read).await;
+            write_rpc(
+                &mut adapter_write,
+                json!({"jsonrpc":"2.0","id":init["id"],"result":{"protocolVersion":1}}),
+            )
+            .await;
+            let open = read_rpc(&mut adapter_read).await;
+            assert_eq!(open["method"], "session/new");
+            write_rpc(
+                &mut adapter_write,
+                json!({"jsonrpc":"2.0","id":open["id"],"result":{
+                    "sessionId":"bot-native","configOptions":options("m1","low")
+                }}),
+            )
+            .await;
+            let model = read_rpc(&mut adapter_read).await;
+            assert_eq!(model["method"], "session/set_config_option");
+            assert_eq!(model["params"]["configId"], "model");
+            assert_eq!(model["params"]["value"], "m2");
+            write_rpc(
+                &mut adapter_write,
+                json!({"jsonrpc":"2.0","id":model["id"],"result":{
+                    "configOptions":options("m2","low")
+                }}),
+            )
+            .await;
+            let effort = read_rpc(&mut adapter_read).await;
+            assert_eq!(effort["method"], "session/set_config_option");
+            assert_eq!(effort["params"]["configId"], "effort");
+            assert_eq!(effort["params"]["value"], "high");
+            write_rpc(
+                &mut adapter_write,
+                json!({"jsonrpc":"2.0","id":effort["id"],"result":{
+                    "configOptions":options("m2","high")
+                }}),
+            )
+            .await;
+        });
+        let mut session = AcpSession::initialize(AcpWire::new(read, write), "test")
+            .await
+            .unwrap();
+        session.open(directory.path(), &[], None).await.unwrap();
+        restore_choices(&mut session, &persistence).await.unwrap();
+        mock.await.unwrap();
+        assert_eq!(session.config_options()[0].current_value, "m2");
+        assert_eq!(session.config_options()[1].current_value, "high");
     }
 }

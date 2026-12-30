@@ -1,8 +1,13 @@
 use super::bot_work_requests_tests::tool;
 use super::bot_worker_dispatch_tests::Fixture;
 use super::bot_worker_tracking_tests::{hook, working};
-use super::room_delivery_tests::{answer, call, page, post, prompts, room, state};
+use super::room_delivery_tests::{
+    add_phone, answer, call, from_phone, let_phone, page, post, prompts, room, room_with, state,
+};
 use crate::agent_status::AgentHookEvent;
+use crate::management_agent::known_options;
+use crate::management_bot_instructions::conversation_folder;
+use alera_core::management_acp::ManagementProvider;
 use alera_core::runtime::RoomDelivery;
 use serde_json::{json, Value};
 
@@ -23,6 +28,49 @@ async fn choose(fixture: &mut Fixture, asked: &Value, choices: Value) -> Result<
 async fn last(fixture: &mut Fixture) -> Value {
     let page = page(fixture).await;
     page["messages"].as_array().unwrap().last().unwrap().clone()
+}
+
+async fn bot_creation_room(auto_approve: bool) -> (Fixture, std::path::PathBuf) {
+    let mut fixture = room_with(auto_approve).await;
+    let lead = json!({"projectId":"project","botId":fixture.bot});
+    call(&mut fixture, "setRoomLead", lead).await.unwrap();
+    let adapter = fixture.dir.path().join(if cfg!(windows) {
+        "codex-acp.cmd"
+    } else {
+        "codex-acp"
+    });
+    std::fs::write(&adapter, "test adapter").unwrap();
+    let store = fixture.actor.runtime_store.clone();
+    let mut preferences = store.management_preferences().await.unwrap();
+    preferences
+        .preferences
+        .adapter_paths
+        .insert("codex".into(), adapter.to_string_lossy().into_owned());
+    store
+        .compare_and_set_management_preferences(preferences.revision, preferences.preferences)
+        .await
+        .unwrap();
+    let options = serde_json::from_value(json!([
+        {"id":"model","name":"Model","category":"model","currentValue":"m1",
+            "options":[{"value":"m1","name":"Model One"},{"value":"m2","name":"Model Two"}]},
+        {"id":"effort","name":"Thinking Level","category":"thought_level","currentValue":"low",
+            "options":[{"value":"low","name":"Low"},{"value":"high","name":"High"}]}
+    ]))
+    .unwrap();
+    let folder = conversation_folder(&fixture.actor.runtime_dir, &fixture.chat);
+    known_options::write(&folder, ManagementProvider::Codex, &options).unwrap();
+    (fixture, adapter)
+}
+
+fn bot_draft(name: &str) -> Value {
+    json!({"name":name,"purpose":"Review changes","avatar":"review","provider":"codex",
+        "model":"m2","effort":"high"})
+}
+
+async fn propose_bot(fixture: &mut Fixture, name: &str) -> Value {
+    tool(fixture, "alera.propose_bot_creation", bot_draft(name))
+        .await
+        .unwrap()
 }
 
 /// What the Hook of Claude Code says while its question is on screen.
@@ -211,4 +259,338 @@ async fn an_own_answer_reaches_the_bot_as_words_of_the_user() {
     let messages = page(&mut fixture).await["messages"].clone();
     let shown = &messages[messages.as_array().unwrap().len() - 2]["question"];
     assert_eq!(shown["own"], json!(["DuckDB as well"]));
+}
+
+#[tokio::test]
+async fn bot_creation_requires_the_room_control_in_direct_and_manual_modes() {
+    for auto_approve in [true, false] {
+        let (mut fixture, _) = bot_creation_room(auto_approve).await;
+        let result = propose_bot(&mut fixture, "Review Bot").await;
+        let question_id = result["questionId"].as_str().unwrap().to_owned();
+        assert_eq!(
+            fixture
+                .actor
+                .runtime_store
+                .management_bots()
+                .await
+                .unwrap()
+                .bots
+                .len(),
+            1
+        );
+        let asked = fixture
+            .actor
+            .runtime_store
+            .room_questions(&question_id)
+            .await
+            .unwrap()
+            .unwrap();
+        assert!(asked.open);
+        let draft = asked.confirm.unwrap().bot_creation.unwrap();
+        assert_eq!(draft.name, "Review Bot");
+        assert_eq!(draft.purpose, "Review changes");
+        assert_eq!(draft.avatar, "review");
+        assert_eq!(draft.provider, "codex");
+        assert_eq!(draft.model.as_deref(), Some("m2"));
+        assert_eq!(draft.effort.as_deref(), Some("high"));
+
+        let legacy = json!({"messageId":id(),"questionId":question_id,"choices":[[0]]});
+        assert!(call(&mut fixture, "answerRoomQuestion", legacy)
+            .await
+            .is_err());
+        let dismiss = json!({"messageId":id(),"questionId":question_id,"text":"Not needed."});
+        assert!(call(&mut fixture, "dismissRoomQuestion", dismiss)
+            .await
+            .is_err());
+        let fake_agent = fixture
+            .actor
+            .handle_management_agent_request(
+                2,
+                "managementAgent.resolveBotCreationQuestion",
+                &json!({"messageId":id(),"questionId":question_id,"approved":true}),
+            )
+            .await;
+        assert!(fake_agent.is_err());
+        assert!(tool(
+            &mut fixture,
+            "alera.resolve_bot_creation_question",
+            json!({
+                "questionId":question_id,"approved":true
+            })
+        )
+        .await
+        .is_err());
+        assert_eq!(
+            fixture
+                .actor
+                .runtime_store
+                .management_bots()
+                .await
+                .unwrap()
+                .bots
+                .len(),
+            1
+        );
+
+        let decide = |message_id: String| {
+            json!({"messageId":message_id,
+            "questionId":question_id,"approved":true})
+        };
+        let created = call(&mut fixture, "resolveBotCreationQuestion", decide(id()))
+            .await
+            .unwrap();
+        assert_eq!(created["kind"], "botCreated");
+        let all = fixture.actor.runtime_store.management_bots().await.unwrap();
+        assert_eq!(all.bots.len(), 2);
+        let bot = all
+            .bots
+            .iter()
+            .find(|bot| bot.name == "Review Bot")
+            .unwrap();
+        assert_eq!(
+            (bot.model.as_deref(), bot.effort.as_deref()),
+            (Some("m2"), Some("high"))
+        );
+
+        let replayed = call(&mut fixture, "resolveBotCreationQuestion", decide(id()))
+            .await
+            .unwrap();
+        assert_eq!(replayed["replayed"], true);
+        assert_eq!(
+            fixture
+                .actor
+                .runtime_store
+                .management_bots()
+                .await
+                .unwrap()
+                .bots
+                .len(),
+            2
+        );
+    }
+}
+
+#[tokio::test]
+async fn omitted_bot_settings_are_frozen_to_the_values_shown_in_preview() {
+    let (mut fixture, _) = bot_creation_room(true).await;
+    let result = tool(
+        &mut fixture,
+        "alera.propose_bot_creation",
+        json!({"name":"Default Bot"}),
+    )
+    .await
+    .unwrap();
+    let asked = fixture
+        .actor
+        .runtime_store
+        .room_questions(result["questionId"].as_str().unwrap())
+        .await
+        .unwrap()
+        .unwrap();
+    let preview = asked.confirm.unwrap().bot_creation.unwrap();
+    assert_eq!(preview.name, "Default Bot");
+    assert_eq!(preview.purpose, "");
+    assert_eq!(preview.avatar, "bot");
+    assert_eq!(preview.provider, "codex");
+    assert_eq!(preview.model.as_deref(), Some("m1"));
+    assert_eq!(preview.effort.as_deref(), Some("low"));
+}
+
+#[tokio::test]
+async fn only_the_current_group_chat_lead_can_propose_a_bot() {
+    let (mut fixture, _) = bot_creation_room(true).await;
+    let other_bot = id();
+    let other_chat = id();
+    fixture
+        .actor
+        .runtime_store
+        .create_management_session(&other_chat, ManagementProvider::Codex, "Other", true)
+        .await
+        .unwrap();
+    fixture
+        .actor
+        .runtime_store
+        .edit_management_bots(None, |all| {
+            all.bots.push(alera_core::runtime::ManagementBot {
+                id: other_bot.clone(),
+                name: "Other".into(),
+                session_ids: vec![other_chat.clone()],
+                own_session_ids: vec![other_chat.clone()],
+                ..Default::default()
+            });
+            Ok(())
+        })
+        .await
+        .unwrap();
+    fixture
+        .actor
+        .runtime_store
+        .set_room_chat(&other_bot, &other_chat)
+        .await
+        .unwrap();
+    let (generation, token) = fixture
+        .actor
+        .management_agent
+        .test_named_capability(&other_chat);
+    let request = json!({"generation":generation,"capability":token,
+        "tool":"alera.propose_bot_creation","arguments":bot_draft("Wrong Lead")});
+    let refused = fixture
+        .actor
+        .handle_management_mcp_request(2, "managementMcp.call", &request)
+        .await;
+    assert!(refused.is_err());
+    assert_eq!(
+        fixture
+            .actor
+            .runtime_store
+            .management_bots()
+            .await
+            .unwrap()
+            .bots
+            .len(),
+        2
+    );
+}
+
+#[tokio::test]
+async fn a_removed_agent_leaves_the_bot_preview_open_without_creating_it() {
+    let (mut fixture, adapter) = bot_creation_room(true).await;
+    let question_id = propose_bot(&mut fixture, "Review Bot").await["questionId"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    std::fs::remove_file(adapter).unwrap();
+    let decision = json!({"messageId":id(),"questionId":question_id,"approved":true});
+    let refused = call(&mut fixture, "resolveBotCreationQuestion", decision).await;
+    assert!(refused
+        .unwrap_err()
+        .contains("no longer available on this computer"));
+    assert_eq!(
+        fixture
+            .actor
+            .runtime_store
+            .management_bots()
+            .await
+            .unwrap()
+            .bots
+            .len(),
+        1
+    );
+    assert!(
+        fixture
+            .actor
+            .runtime_store
+            .room_questions(&question_id)
+            .await
+            .unwrap()
+            .unwrap()
+            .open
+    );
+}
+
+#[tokio::test]
+async fn a_removed_model_leaves_the_bot_preview_open_without_creating_it() {
+    let (mut fixture, _) = bot_creation_room(true).await;
+    let question_id = propose_bot(&mut fixture, "Review Bot").await["questionId"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let folder = conversation_folder(&fixture.actor.runtime_dir, &fixture.chat);
+    let options = serde_json::from_value(json!([
+        {"id":"model","name":"Model","category":"model","currentValue":"m1",
+            "options":[{"value":"m1","name":"Model One"}]},
+        {"id":"effort","name":"Thinking Level","category":"thought_level","currentValue":"low",
+            "options":[{"value":"low","name":"Low"}]}
+    ]))
+    .unwrap();
+    known_options::write(&folder, ManagementProvider::Codex, &options).unwrap();
+
+    let decision = json!({"messageId":id(),"questionId":question_id,"approved":true});
+    let refused = call(&mut fixture, "resolveBotCreationQuestion", decision).await;
+    assert!(refused
+        .unwrap_err()
+        .contains("model is no longer available"));
+    assert_eq!(
+        fixture
+            .actor
+            .runtime_store
+            .management_bots()
+            .await
+            .unwrap()
+            .bots
+            .len(),
+        1
+    );
+    assert!(
+        fixture
+            .actor
+            .runtime_store
+            .room_questions(&question_id)
+            .await
+            .unwrap()
+            .unwrap()
+            .open
+    );
+}
+
+#[tokio::test]
+async fn cancelling_bot_creation_reports_the_result_to_the_lead() {
+    let (mut fixture, _) = bot_creation_room(false).await;
+    let question_id = propose_bot(&mut fixture, "Review Bot").await["questionId"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let decision = json!({"messageId":id(),"questionId":question_id,"approved":false});
+    let result = call(&mut fixture, "resolveBotCreationQuestion", decision)
+        .await
+        .unwrap();
+    assert_eq!(result["kind"], "botCreationCancelled");
+    assert_eq!(
+        fixture
+            .actor
+            .runtime_store
+            .management_bots()
+            .await
+            .unwrap()
+            .bots
+            .len(),
+        1
+    );
+    assert!(page(&mut fixture).await["messages"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|message| message["replyTo"] == question_id
+            && message["text"] == "Bot creation for \"Review Bot\" was cancelled."));
+}
+
+#[tokio::test]
+async fn a_phone_user_can_confirm_a_bot_preview() {
+    let (mut fixture, _) = bot_creation_room(false).await;
+    add_phone(&mut fixture).await;
+    let_phone(
+        &fixture,
+        alera_core::runtime::ManagementMobileAccess::Control,
+    )
+    .await;
+    let question_id = propose_bot(&mut fixture, "Review Bot").await["questionId"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let decision = json!({"messageId":id(),"questionId":question_id,"approved":true});
+    let result = from_phone(&mut fixture, "resolveBotCreationQuestion", decision)
+        .await
+        .unwrap();
+    assert_eq!(result["kind"], "botCreated");
+    assert_eq!(
+        fixture
+            .actor
+            .runtime_store
+            .management_bots()
+            .await
+            .unwrap()
+            .bots
+            .len(),
+        2
+    );
 }

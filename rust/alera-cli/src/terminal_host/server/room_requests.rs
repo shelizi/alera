@@ -45,6 +45,7 @@ const FEATURES: &[&str] = &[
     "severalBots",
     "review",
     "waiting",
+    "botCreationPreview",
     "todos",
 ];
 /// Decided at the computer only, so a phone is not told about it.
@@ -62,6 +63,7 @@ pub(super) fn is_room_request(method: &str) -> bool {
             | "managementAgent.roomRelations"
             | "managementAgent.postRoomMessage"
             | "managementAgent.answerRoomQuestion"
+            | "managementAgent.resolveBotCreationQuestion"
             | "managementAgent.dismissRoomQuestion"
             | "managementAgent.cancelRoomMessage"
             | "managementAgent.retryRoomMessage"
@@ -330,6 +332,9 @@ impl ServerActor {
             "managementAgent.answerRoomQuestion" => {
                 let message = self.answer_room_question(parse(payload)?).await?;
                 self.show_message(&message).await
+            }
+            "managementAgent.resolveBotCreationQuestion" => {
+                self.resolve_bot_creation_question(parse(payload)?).await
             }
             "managementAgent.dismissRoomQuestion" => self.dismiss_question(parse(payload)?).await,
             "managementAgent.startRoomWorker" => {

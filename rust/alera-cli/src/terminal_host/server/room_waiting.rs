@@ -144,6 +144,21 @@ impl ServerActor {
     pub(super) async fn dismiss_question(&mut self, request: NotNeeded) -> HostResult<Value> {
         let text = check_text(&request.message_id, &request.text)?;
         let (question, work) = self.question_message(&request.question_id).await?;
+        if self
+            .runtime_store
+            .room_questions(&request.question_id)
+            .await
+            .map_err(stored)?
+            .is_some_and(|asked| {
+                asked
+                    .confirm
+                    .is_some_and(|confirm| confirm.bot_creation.is_some())
+            })
+        {
+            return Err(HostError::state(
+                "This Bot preview needs the confirmation control in a supported app.",
+            ));
+        }
         let work = match work {
             Some(work) if !work.is_of_a_bot() => {
                 return Err(HostError::state(

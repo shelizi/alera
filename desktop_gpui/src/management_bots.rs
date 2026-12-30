@@ -38,6 +38,10 @@ pub struct BotProfile {
     /// Agent for new chats. Existing chats keep theirs.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub provider: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub effort: Option<String>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub pinned: bool,
     /// The conversations created for this Bot. Earlier versions also linked
@@ -131,6 +135,8 @@ fn validate(profiles: &[BotProfile]) -> io::Result<()> {
                 .all(|id| valid_session_id(id) && sessions.insert(id))
             || !profile.avatar.as_deref().is_none_or(valid_key)
             || !profile.provider.as_deref().is_none_or(valid_key)
+            || !profile.model.as_deref().is_none_or(valid_key)
+            || !profile.effort.as_deref().is_none_or(valid_key)
             || profile
                 .home_session_id
                 .as_ref()

@@ -3,8 +3,10 @@
 use super::management_action_requests::action_error;
 use super::room_requests::{check_text, stored};
 use super::ServerActor;
+use crate::management_bot_instructions::conversation_folder;
 use crate::management_room_mcp::message_link;
 use crate::terminal_host::host_error::{HostError, HostResult};
+use alera_core::management_acp::ManagementProvider;
 use alera_core::runtime::{
     BotAssignment, NewRoomMessage, RoomAsk, RoomAuthor, RoomMessage, RoomQuestion, RoomTargetKind,
 };
@@ -23,6 +25,14 @@ pub(super) struct Answer {
     /// What the user wrote for a question. An older app sends none.
     #[serde(default)]
     own: Vec<Option<String>>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(super) struct BotCreationDecision {
+    question_id: String,
+    message_id: String,
+    approved: bool,
 }
 
 impl ServerActor {
@@ -62,6 +72,20 @@ impl ServerActor {
         request: Answer,
     ) -> HostResult<RoomMessage> {
         let store = self.runtime_store.clone();
+        if store
+            .room_questions(&request.question_id)
+            .await
+            .map_err(stored)?
+            .is_some_and(|asked| {
+                asked
+                    .confirm
+                    .is_some_and(|confirm| confirm.bot_creation.is_some())
+            })
+        {
+            return Err(HostError::state(
+                "This Bot preview needs the confirmation control in a supported app.",
+            ));
+        }
         let closing = store.closing_agent(&request.question_id).await;
         if let Some(agent) = closing.map_err(stored)? {
             if !request.own.is_empty() {
@@ -135,6 +159,170 @@ impl ServerActor {
         }
         self.look_at_rooms();
         Ok(message)
+    }
+
+    pub(super) async fn resolve_bot_creation_question(
+        &mut self,
+        request: BotCreationDecision,
+    ) -> HostResult<Value> {
+        let store = self.runtime_store.clone();
+        let asked = store
+            .room_questions(&request.question_id)
+            .await
+            .map_err(stored)?
+            .ok_or_else(|| HostError::state("Bot preview not found."))?;
+        let proposal = asked
+            .confirm
+            .as_ref()
+            .and_then(|confirm| confirm.bot_creation.as_ref())
+            .cloned()
+            .ok_or_else(|| HostError::state("Bot preview not found."))?;
+        let question = store
+            .room_message(&request.question_id)
+            .await
+            .map_err(stored)?
+            .ok_or_else(|| HostError::state("Bot preview not found."))?;
+        if question.author != RoomAuthor::Bot {
+            return Err(HostError::unauthorized(
+                "Only a Bot can own a Bot creation preview.",
+            ));
+        }
+        let was_approved = asked
+            .answers
+            .as_ref()
+            .and_then(|answers| answers.first())
+            .is_some_and(|choices| choices.as_slice() == [0]);
+        if request.approved && asked.open {
+            let provider: ManagementProvider = serde_json::from_value(json!(&proposal.provider))
+                .map_err(|_| HostError::state("The selected Agent is no longer valid."))?;
+            self.validate_bot_creation_settings(
+                provider,
+                &proposal.home_session_id,
+                proposal.model.as_deref(),
+                proposal.effort.as_deref(),
+            )
+            .await?;
+        }
+
+        let text = if request.approved {
+            format!("Bot \"{}\" was created.", proposal.name)
+        } else {
+            format!("Bot creation for \"{}\" was cancelled.", proposal.name)
+        };
+        let text = check_text(&request.message_id, &text)?;
+        let kind = match question.author {
+            RoomAuthor::Bot => RoomTargetKind::Bot,
+            RoomAuthor::Worker => RoomTargetKind::Assignment,
+            RoomAuthor::User => return Err(HostError::state("Bot preview not found.")),
+        };
+        let author = question.author_id.clone().unwrap_or_default();
+        let (target, _) = self.room_target(kind, author, &text).await?;
+        let (message, new) = store
+            .answer_bot_creation_question(
+                NewRoomMessage {
+                    id: request.message_id,
+                    project_id: question.project_id,
+                    workspace_id: question.workspace_id,
+                    text,
+                    reply_to: Some(request.question_id),
+                    target: Some(target),
+                    ..Default::default()
+                },
+                request.approved,
+                Utc::now(),
+            )
+            .await
+            .map_err(stored)?;
+
+        let confirmed = store
+            .room_questions(&question.id)
+            .await
+            .map_err(stored)?
+            .and_then(|asked| asked.answers)
+            .and_then(|answers| answers.first().cloned())
+            .is_some_and(|choices| choices.as_slice() == [0]);
+        let mut chat_ready = false;
+        if confirmed && (asked.open || was_approved) {
+            let provider: ManagementProvider = serde_json::from_value(json!(&proposal.provider))
+                .map_err(|_| HostError::state("The selected Agent is no longer valid."))?;
+            let create = CreateSession {
+                bot_id: proposal.bot_id.clone(),
+                management_session_id: proposal.home_session_id.clone(),
+                provider: Some(provider),
+                title: None,
+            };
+            chat_ready = true;
+            if let Err(error) = self.create_bot_session(&create).await {
+                tracing::warn!("confirmed Bot chat is not ready: {error}");
+                chat_ready = false;
+            }
+        }
+        self.notice_room(question.project_id.as_deref());
+        if new {
+            if let Err(error) = self.send_room_message_now(&message.id, true).await {
+                tracing::warn!("Bot creation result waits for the lead: {error}");
+            }
+        }
+        self.look_at_rooms();
+        Ok(
+            json!({"kind": if confirmed { "botCreated" } else { "botCreationCancelled" },
+            "botId": proposal.bot_id, "questionId": question.id, "replayed": !new,
+            "chatReady": chat_ready}),
+        )
+    }
+
+    async fn validate_bot_creation_settings(
+        &self,
+        provider: ManagementProvider,
+        session_id: &str,
+        model: Option<&str>,
+        effort: Option<&str>,
+    ) -> HostResult<()> {
+        let preferences = self
+            .runtime_store
+            .management_preferences()
+            .await
+            .map_err(stored)?
+            .preferences;
+        let configured = preferences
+            .adapter_paths
+            .get(&provider)
+            .map(std::path::PathBuf::from);
+        let ready = tokio::task::spawn_blocking(move || {
+            crate::management_native::resolve_launch(provider, configured, None).is_some()
+        })
+        .await
+        .map_err(|_| HostError::state("Agent availability could not be checked."))?;
+        if !ready {
+            return Err(HostError::state(
+                "The selected Agent is no longer available on this computer.",
+            ));
+        }
+        let option_folder = conversation_folder(&self.runtime_dir, session_id);
+        let options = crate::management_agent::known_options::read(&option_folder, provider);
+        if let Some(model) = model {
+            let offered = options
+                .iter()
+                .find(|option| crate::management_agent::known_options::is_model(option))
+                .is_some_and(|option| option.options.iter().any(|choice| choice.value == model));
+            if !offered {
+                return Err(HostError::state(
+                    "The Agent's model is no longer available. Nothing was created.",
+                ));
+            }
+        }
+        if let Some(effort) = effort {
+            let offered = options
+                .iter()
+                .find(|option| option.category == "thought_level")
+                .is_some_and(|option| option.options.iter().any(|choice| choice.value == effort));
+            if !offered {
+                return Err(HostError::state(
+                    "The Agent's thinking level is no longer available. Nothing was created.",
+                ));
+            }
+        }
+        Ok(())
     }
 
     async fn answer_peer_stop_question(

@@ -54,6 +54,7 @@ const mobileManagementControls = {
   'cancelRoomMessage',
   'retryRoomMessage',
   'answerRoomQuestion',
+  'resolveBotCreationQuestion',
   'dismissRoomQuestion',
   'pinRoomMessage',
   'stopRoomAnswer',

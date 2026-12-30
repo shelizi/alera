@@ -2955,4 +2955,23 @@ const managementStrings = <String, List<String>>{
     '权限维持关闭，这些任务会继续执行。',
     'アクセスはオフのままにし、これらのタスクは継続します。',
   ],
+  'Bot Setup Preview': ['Bot 設定預覽', 'Bot 设置预览', 'Bot 設定のプレビュー'],
+  'Name: {value}': ['名稱：{value}', '名称：{value}', '名前：{value}'],
+  'Purpose / Instructions: None.': ['用途／指令：未指定。', '用途／指令：未指定。', '目的／指示：指定なし。'],
+  'Purpose / Instructions: {value}': [
+    '用途／指令：{value}',
+    '用途／指令：{value}',
+    '目的／指示：{value}',
+  ],
+  'Agent: {value}': ['Agent：{value}', 'Agent：{value}', 'Agent：{value}'],
+  'Model: {value}': ['模型：{value}', '模型：{value}', 'モデル：{value}'],
+  'Thinking Level: {value}': ['思考程度：{value}', '思考程度：{value}', '思考レベル：{value}'],
+  'Avatar: {value}': ['頭像：{value}', '头像：{value}', 'アバター：{value}'],
+  'Bot Created.': ['Bot 已建立。', 'Bot 已创建。', 'Bot を作成しました。'],
+  'Bot Creation Cancelled.': ['已取消建立 Bot。', '已取消创建 Bot。', 'Bot の作成をキャンセルしました。'],
+  'A user with room control must confirm this Bot setup.': [
+    '這項 Bot 設定必須由具備聊天室控制權的使用者確認。',
+    '这项 Bot 设置必须由具备聊天室控制权的用户确认。',
+    'この Bot 設定は、ルームを操作できるユーザーの確認が必要です。',
+  ],
 };

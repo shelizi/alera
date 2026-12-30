@@ -155,6 +155,9 @@ impl ServerActor {
             } => self.rename_work(generation, &assignment_id, &title).await,
             WorkRequest::ListBots => self.list_bots(generation).await,
             WorkRequest::AssignBot(work) => self.assign_bot(generation, work).await,
+            WorkRequest::ProposeBotCreation(draft) => {
+                self.propose_bot_creation(generation, draft).await
+            }
             WorkRequest::CreateMergeBatch { title, project_id } => {
                 self.create_merge_batch(generation, title, project_id).await
             }

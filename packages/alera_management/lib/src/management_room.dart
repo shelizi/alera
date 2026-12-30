@@ -80,6 +80,44 @@ typedef ManagementRoomQuestion = ({
   List<ManagementRoomOption> options,
 });
 
+final class ManagementRoomBotCreationPreview {
+  const ManagementRoomBotCreationPreview({
+    required this.name,
+    required this.purpose,
+    required this.avatar,
+    required this.provider,
+    this.model,
+    this.effort,
+  });
+
+  final String name;
+  final String purpose;
+  final String avatar;
+  final String provider;
+  final String? model;
+  final String? effort;
+
+  static ManagementRoomBotCreationPreview? fromJson(Object? json) {
+    if (json is! Map ||
+        json['name'] is! String ||
+        json['purpose'] is! String ||
+        json['avatar'] is! String ||
+        json['provider'] is! String ||
+        (json['model'] != null && json['model'] is! String) ||
+        (json['effort'] != null && json['effort'] is! String)) {
+      return null;
+    }
+    return ManagementRoomBotCreationPreview(
+      name: json['name'] as String,
+      purpose: json['purpose'] as String,
+      avatar: json['avatar'] as String,
+      provider: json['provider'] as String,
+      model: json['model'] as String?,
+      effort: json['effort'] as String?,
+    );
+  }
+}
+
 /// What is chosen so far for a [ManagementRoomQuestions], and which question is
 /// on screen. The page after the last one shows all answers.
 class ManagementRoomChoices {
@@ -104,6 +142,7 @@ class ManagementRoomQuestions {
     this.answers,
     this.own,
     this.affects,
+    this.botCreation,
     this.ended,
     this.open = false,
   });
@@ -134,6 +173,12 @@ class ManagementRoomQuestions {
     }
     final answers = json['answers'];
     final own = json['own'];
+    final confirm = json['confirm'];
+    final rawBotCreation = confirm is Map ? confirm['botCreation'] : null;
+    final botCreation = ManagementRoomBotCreationPreview.fromJson(
+      rawBotCreation,
+    );
+    if (rawBotCreation != null && botCreation == null) return null;
     return ManagementRoomQuestions(
       items: items,
       answers: answers is List && answers.length == items.length
@@ -149,6 +194,7 @@ class ManagementRoomQuestions {
         {'affects': final String affects} => affects,
         _ => null,
       },
+      botCreation: botCreation,
       ended: switch (json['ended']) {
         final Map<Object?, Object?> ended => (
           how: ManagementRoomQuestionEnd.values
@@ -173,6 +219,9 @@ class ManagementRoomQuestions {
 
   /// What agreeing to it changes. Null unless it only asks to agree.
   final String? affects;
+
+  /// Frozen Host draft requiring the Bot preview action RPC.
+  final ManagementRoomBotCreationPreview? botCreation;
 
   /// Why nobody has to answer it any more.
   final ManagementRoomQuestionEnded? ended;
@@ -1305,6 +1354,17 @@ extension ManagementRoomRequests on ManagementAgentClient {
     'messageId': id,
     'questionId': questionId,
     'text': text,
+  });
+
+  /// Accepts or cancels a frozen Bot preview through an explicit app action.
+  Future<void> resolveBotCreationQuestion({
+    required String id,
+    required String questionId,
+    required bool approved,
+  }) => request('resolveBotCreationQuestion', {
+    'messageId': id,
+    'questionId': questionId,
+    'approved': approved,
   });
 
   Future<void> retryRoomMessage(String id) =>
