@@ -34,6 +34,203 @@ fn valid_display_name(value: &Value, max_len: usize) -> bool {
     })
 }
 
+fn valid_peer_risk_marker(value: &Value) -> bool {
+    value.as_str().is_some_and(|s| {
+        !s.is_empty()
+            && s.len() <= 128
+            && s.bytes()
+                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b':' | b'-' | b'_'))
+    })
+}
+
+fn valid_optional_id_list(value: Option<&Value>) -> bool {
+    match value {
+        Some(Value::Null) => true,
+        Some(Value::Array(items)) if items.len() <= 256 => {
+            items.iter().all(|item| valid_id(item, 256))
+        }
+        _ => false,
+    }
+}
+
+fn valid_peer_access_settings(value: &Value) -> bool {
+    let Some(obj) = value.as_object() else {
+        return false;
+    };
+    const KEYS: [&str; 5] = ["enabled", "projectIds", "profiles", "maxConcurrent", "dailyLimit"];
+    if obj.len() != KEYS.len() || obj.keys().any(|key| !KEYS.contains(&key.as_str())) {
+        return false;
+    }
+    if !obj["enabled"].is_boolean() {
+        return false;
+    }
+    if !obj["projectIds"]
+        .as_array()
+        .is_some_and(|items| items.len() <= 256 && items.iter().all(|id| valid_id(id, 256)))
+    {
+        return false;
+    }
+    if !obj["profiles"].as_object().is_some_and(|profiles| {
+        profiles.len() <= 256
+            && profiles.iter().all(|(id, risks)| {
+                valid_id(&Value::String(id.clone()), 256)
+                    && risks
+                        .as_array()
+                        .is_some_and(|items| items.len() <= 64 && items.iter().all(valid_peer_risk_marker))
+            })
+    }) {
+        return false;
+    }
+    let concurrent_ok = obj["maxConcurrent"]
+        .as_u64()
+        .is_some_and(|n| (1..=8).contains(&n));
+    let daily_ok = obj["dailyLimit"]
+        .as_u64()
+        .is_some_and(|n| (1..=200).contains(&n));
+    concurrent_ok && daily_ok
+}
+
+fn project_peer_access_status(data: &Value) -> Option<Value> {
+    let settings = data.get("settings")?.as_object()?;
+    let projected_settings = json!({
+        "enabled": settings.get("enabled")?.as_bool()?,
+        "projectIds": settings.get("projectIds")?.as_array()?,
+        "profiles": settings.get("profiles")?.as_object()?,
+        "maxConcurrent": settings.get("maxConcurrent")?.as_u64()?,
+        "dailyLimit": settings.get("dailyLimit")?.as_u64()?,
+    });
+    let relay_state = data
+        .get("relay")
+        .and_then(|relay| relay.get("state"))
+        .and_then(Value::as_str)
+        .unwrap_or("disabled");
+    let projects: Vec<Value> = data
+        .get("projects")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(|item| {
+            Some(json!({
+                "id": item.get("id")?.as_str()?,
+                "name": item.get("name")?.as_str()?,
+            }))
+        })
+        .collect();
+    let profiles: Vec<Value> = data
+        .get("profiles")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(|item| {
+            let risks: Vec<Value> = item
+                .get("risks")
+                .and_then(Value::as_array)
+                .into_iter()
+                .flatten()
+                .filter_map(|risk| risk.as_str().map(|s| Value::String(s.to_owned())))
+                .collect();
+            Some(json!({
+                "id": item.get("id")?.as_str()?,
+                "name": item.get("name")?.as_str()?,
+                "agentType": item.get("agentType")?.as_str()?,
+                "risks": risks,
+            }))
+        })
+        .collect();
+    // Omit publicKey so key material never crosses the native RPC bridge.
+    let sources: Vec<Value> = data
+        .get("sources")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(|item| {
+            Some(json!({
+                "runtimeId": item.get("runtimeId")?.as_str()?,
+                "name": item.get("name")?.as_str()?,
+                "state": item.get("state")?.as_str()?,
+                "projectIds": item.get("projectIds").cloned().unwrap_or(Value::Null),
+                "profileIds": item.get("profileIds").cloned().unwrap_or(Value::Null),
+                "approvedAt": item.get("approvedAt")?.as_str()?,
+                "lastSeenAt": item.get("lastSeenAt").cloned().unwrap_or(Value::Null),
+            }))
+        })
+        .collect();
+    let question = match data.get("question") {
+        Some(Value::Object(q)) => json!({
+            "runtimeId": q.get("runtimeId")?.as_str()?,
+            "name": q.get("name")?.as_str()?,
+            "requestId": q.get("requestId")?.as_str()?,
+            "code": q.get("code")?.as_str()?,
+            "expiresAt": q.get("expiresAt")?.as_str()?,
+        }),
+        _ => Value::Null,
+    };
+    let mut out = json!({
+        "settings": projected_settings,
+        "open": data.get("open").and_then(Value::as_bool).unwrap_or(false),
+        "cloudEnabled": data.get("cloudEnabled").and_then(Value::as_bool).unwrap_or(false),
+        "signedIn": data.get("signedIn").and_then(Value::as_bool).unwrap_or(false),
+        "relay": { "state": relay_state },
+        "projects": projects,
+        "profiles": profiles,
+        "sources": sources,
+        "question": question,
+    });
+    if let Some(target) = out.as_object_mut() {
+        if let Some(active) = data.get("activeWork").and_then(Value::as_array) {
+            let items: Vec<Value> = active
+                .iter()
+                .filter_map(|item| {
+                    Some(json!({
+                        "assignmentId": item.get("assignmentId")?.as_str()?,
+                        "title": item.get("title").and_then(Value::as_str),
+                    }))
+                })
+                .collect();
+            target.insert("activeWork".into(), Value::Array(items));
+        }
+        if let Some(action) = data.get("activeWorkAction") {
+            if action.is_null() || action.is_string() {
+                target.insert("activeWorkAction".into(), action.clone());
+            }
+        }
+        if let Some(stopped) = data.get("stoppedAssignmentIds").and_then(Value::as_array) {
+            let ids: Vec<Value> = stopped
+                .iter()
+                .filter_map(|id| id.as_str().map(|s| Value::String(s.to_owned())))
+                .collect();
+            target.insert("stoppedAssignmentIds".into(), Value::Array(ids));
+        }
+        if let Some(question_id) = data.get("activeWorkQuestionId").and_then(Value::as_str) {
+            target.insert(
+                "activeWorkQuestionId".into(),
+                Value::String(question_id.to_owned()),
+            );
+        }
+    }
+    Some(out)
+}
+
+fn project_peer_access_audit(data: &Value) -> Option<Value> {
+    let items: Vec<Value> = data
+        .get("items")?
+        .as_array()?
+        .iter()
+        .filter_map(|item| {
+            Some(json!({
+                "at": item.get("at")?.as_str()?,
+                "runtimeId": item.get("runtimeId")?.as_str()?,
+                "name": item.get("name")?.as_str()?,
+                "action": item.get("action")?.as_str()?,
+                "workId": item.get("workId").cloned().unwrap_or(Value::Null),
+                "outcome": item.get("outcome")?.as_str()?,
+                "reason": item.get("reason").cloned().unwrap_or(Value::Null),
+            }))
+        })
+        .collect();
+    Some(json!({ "items": items }))
+}
+
 fn validate_envelope(value: &Value) -> Result<(u64, &str, &Value)> {
     let obj = value
         .as_object()
@@ -87,6 +284,11 @@ fn validate_envelope(value: &Value) -> Result<(u64, &str, &Value)> {
         "project.rename" => &["id", "name"],
         "projectConfig.effective" | "projectConfig.remove" => &["projectId"],
         "projectConfig.upsert" => &["projectId", "config"],
+        "peerAccess.status" | "peerAccess.audit" => &[],
+        "peerAccess.update" => &["expected", "settings", "activeWork"],
+        "peerAccess.answer" => &["requestId", "code", "agreed"],
+        "peerAccess.limitSource" => &["runtimeId", "projectIds", "profileIds"],
+        "peerAccess.revoke" | "peerAccess.forgetSource" => &["runtimeId", "activeWork"],
         _ => return Err(anyhow!("Unsupported RPC method")),
     };
     if fields.keys().any(|key| !allowed.contains(&key.as_str())) {
@@ -275,6 +477,44 @@ fn validate_envelope(value: &Value) -> Result<(u64, &str, &Value)> {
                 return Err(anyhow!("Invalid project config upsert payload"));
             }
         }
+        "peerAccess.update" => {
+            if !valid_peer_access_settings(&payload["expected"])
+                || !valid_peer_access_settings(&payload["settings"])
+            {
+                return Err(anyhow!("Invalid peer access settings payload"));
+            }
+            if let Some(action) = fields.get("activeWork") {
+                if !matches!(action.as_str(), Some("stop" | "keep")) {
+                    return Err(anyhow!("Invalid peer access activeWork action"));
+                }
+            }
+        }
+        "peerAccess.answer" => {
+            let code_ok = payload["code"]
+                .as_str()
+                .is_some_and(|s| s.len() == 6 && s.bytes().all(|b| b.is_ascii_digit()));
+            if !valid_id(&payload["requestId"], 128) || !code_ok || !payload["agreed"].is_boolean() {
+                return Err(anyhow!("Invalid peer access answer payload"));
+            }
+        }
+        "peerAccess.limitSource" => {
+            if !valid_id(&payload["runtimeId"], 128)
+                || !valid_optional_id_list(fields.get("projectIds"))
+                || !valid_optional_id_list(fields.get("profileIds"))
+            {
+                return Err(anyhow!("Invalid peer source limit payload"));
+            }
+        }
+        "peerAccess.revoke" | "peerAccess.forgetSource" => {
+            if !valid_id(&payload["runtimeId"], 128) {
+                return Err(anyhow!("Invalid peer source runtimeId"));
+            }
+            if let Some(action) = fields.get("activeWork") {
+                if !matches!(action.as_str(), Some("stop" | "keep")) {
+                    return Err(anyhow!("Invalid peer access activeWork action"));
+                }
+            }
+        }
         _ => {}
     }
     Ok((id, method, payload))
@@ -316,6 +556,13 @@ fn translate_method(method: &str) -> &'static str {
         "projectConfig.effective" => "projectConfig.effective",
         "projectConfig.remove" => "projectConfig.remove",
         "projectConfig.upsert" => "projectConfig.upsert",
+        "peerAccess.status" => "peerAccess.status",
+        "peerAccess.audit" => "peerAccess.audit",
+        "peerAccess.update" => "peerAccess.update",
+        "peerAccess.answer" => "peerAccess.answer",
+        "peerAccess.limitSource" => "peerAccess.limitSource",
+        "peerAccess.revoke" => "peerAccess.revoke",
+        "peerAccess.forgetSource" => "peerAccess.forgetSource",
         _ => unreachable!("validated allowlist"),
     }
 }
@@ -333,6 +580,15 @@ fn project_response(method: &str, data: Value) -> Result<Value, (&'static str, &
                 Err(("invalid_response", "Invalid resource snapshot"))
             }
         }
+        "peerAccess.status"
+        | "peerAccess.update"
+        | "peerAccess.answer"
+        | "peerAccess.limitSource"
+        | "peerAccess.revoke"
+        | "peerAccess.forgetSource" => project_peer_access_status(&data)
+            .ok_or(("invalid_response", "Invalid peer access status response")),
+        "peerAccess.audit" => project_peer_access_audit(&data)
+            .ok_or(("invalid_response", "Invalid peer access audit response")),
         _ => Ok(data),
     }
 }
@@ -534,6 +790,86 @@ mod tests {
         assert!(validate_envelope(&json!({"id":12,"method":"status.get","payload":{"extra":true}})).is_err());
         assert!(validate_envelope(&json!({"id":13,"method":"resize","payload":{"sessionId":"s-1","cols":10,"rows":24}})).is_err());
         assert!(validate_envelope(&json!({"id":14,"method":"resources.snapshot","payload":{"appPid":0,"intervalMs":2000}})).is_err());
+
+        let valid_settings = json!({
+            "enabled": true,
+            "projectIds": ["proj-1"],
+            "profiles": {"prof-1": ["bypassPermissions"]},
+            "maxConcurrent": 2,
+            "dailyLimit": 20
+        });
+        assert!(validate_envelope(&json!({"id":20,"method":"peerAccess.status","payload":{}})).is_ok());
+        assert!(validate_envelope(&json!({"id":21,"method":"peerAccess.audit","payload":{}})).is_ok());
+        assert!(validate_envelope(&json!({"id":22,"method":"peerAccess.update","payload":{"expected":valid_settings,"settings":valid_settings,"activeWork":"stop"}})).is_ok());
+        assert!(validate_envelope(&json!({"id":23,"method":"peerAccess.answer","payload":{"requestId":"req-1","code":"123456","agreed":true}})).is_ok());
+        assert!(validate_envelope(&json!({"id":24,"method":"peerAccess.limitSource","payload":{"runtimeId":"rt-1","projectIds":["proj-1"],"profileIds":null}})).is_ok());
+        assert!(validate_envelope(&json!({"id":25,"method":"peerAccess.revoke","payload":{"runtimeId":"rt-1","activeWork":"keep"}})).is_ok());
+        assert!(validate_envelope(&json!({"id":26,"method":"peerAccess.forgetSource","payload":{"runtimeId":"rt-1"}})).is_ok());
+
+        // Reject wildcard methods, extra fields, out-of-range limits, bad codes, and bad activeWork.
+        assert!(validate_envelope(&json!({"id":27,"method":"peerHosts.dispatch","payload":{}})).is_err());
+        assert!(validate_envelope(&json!({"id":28,"method":"peerAccess.status","payload":{"extra":true}})).is_err());
+        assert!(validate_envelope(&json!({"id":29,"method":"peerAccess.answer","payload":{"requestId":"req-1","code":"12ab56","agreed":true}})).is_err());
+        assert!(validate_envelope(&json!({"id":30,"method":"peerAccess.revoke","payload":{"runtimeId":"rt-1","activeWork":"drop"}})).is_err());
+        assert!(validate_envelope(&json!({"id":31,"method":"peerAccess.limitSource","payload":{"runtimeId":"rt-1","projectIds":["proj-1"]}})).is_err());
+        let mut bad_settings = valid_settings.clone();
+        bad_settings["maxConcurrent"] = json!(9);
+        assert!(validate_envelope(&json!({"id":32,"method":"peerAccess.update","payload":{"expected":valid_settings,"settings":bad_settings}})).is_err());
+        let mut extra_settings = valid_settings.clone();
+        extra_settings["token"] = json!("secret");
+        assert!(validate_envelope(&json!({"id":33,"method":"peerAccess.update","payload":{"expected":valid_settings,"settings":extra_settings}})).is_err());
+    }
+
+    #[test]
+    fn peer_access_projections_strip_keys_tokens_and_paths() {
+        let status = json!({
+            "settings": {
+                "enabled": false,
+                "projectIds": ["p1"],
+                "profiles": {"a1": ["skipPermissions"]},
+                "maxConcurrent": 2,
+                "dailyLimit": 20,
+                "secret": "drop"
+            },
+            "open": false,
+            "cloudEnabled": true,
+            "signedIn": true,
+            "relay": {"state": "connected", "token": "relay-secret", "endpoint": "wss://secret"},
+            "projects": [{"id": "p1", "name": "Repo", "path": "C:/secret/repo"}],
+            "profiles": [{"id": "a1", "name": "Agent", "agentType": "claude", "risks": ["skipPermissions"], "command": "secret-cmd"}],
+            "sources": [{"runtimeId": "rt-2", "name": "Laptop", "publicKey": "base64-pubkey", "state": "allowed", "projectIds": null, "profileIds": null, "approvedAt": "2026-12-30T00:00:00Z", "lastSeenAt": null}],
+            "question": null,
+            "activeWork": [{"assignmentId": "w1", "title": "Fix", "workspacePath": "C:/secret/ws"}],
+            "activeWorkAction": "stop",
+            "stoppedAssignmentIds": ["w1"]
+        });
+        let projected = project_response("peerAccess.status", status).unwrap();
+        let text = projected.to_string();
+        assert!(!text.contains("base64-pubkey"));
+        assert!(!text.contains("publicKey"));
+        assert!(!text.contains("relay-secret"));
+        assert!(!text.contains("C:/secret"));
+        assert!(!text.contains("secret-cmd"));
+        assert!(!text.contains("\"secret\""));
+        assert_eq!(projected["relay"], json!({"state": "connected"}));
+        assert_eq!(projected["sources"][0]["runtimeId"], "rt-2");
+        assert_eq!(projected["stoppedAssignmentIds"], json!(["w1"]));
+
+        let audit = json!({
+            "items": [{
+                "at": "2026-12-30T00:00:00Z",
+                "runtimeId": "rt-2",
+                "name": "Laptop",
+                "action": "peerAccess.revoke",
+                "workId": "w1",
+                "outcome": "ok",
+                "reason": null,
+                "path": "C:/secret/path"
+            }]
+        });
+        let projected_audit = project_response("peerAccess.audit", audit).unwrap();
+        assert!(!projected_audit.to_string().contains("C:/secret"));
+        assert_eq!(projected_audit["items"][0]["action"], "peerAccess.revoke");
     }
 
     #[test]

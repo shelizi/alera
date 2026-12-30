@@ -115,6 +115,7 @@ mod native_updates_ui;
 mod native_pull_request_ui;
 mod native_archive_sweep_ui;
 mod native_account_mobile_ui;
+mod native_peer_access_ui;
 mod native_remote_hosts_ui;
 mod native_quota_settings_ui;
 mod native_skill_install_ui;
@@ -1350,6 +1351,7 @@ struct Workbench {
     pull_request_ui: native_pull_request_ui::PullRequestUi,
     archive_sweep_ui: native_archive_sweep_ui::ArchiveSweepUi,
     account_mobile_ui: native_account_mobile_ui::AccountMobileUi,
+    peer_access_ui: native_peer_access_ui::PeerAccessUi,
     remote_hosts_ui: native_remote_hosts_ui::RemoteHostsUi,
     quota_settings_ui: native_quota_settings_ui::QuotaSettingsUi,
     skill_install_ui: native_skill_install_ui::SkillInstallUi,
@@ -16856,6 +16858,7 @@ fn workbench_state(start: WorkbenchStart, window: &mut Window, cx: &mut Context<
                             pull_request_ui: Default::default(),
                             archive_sweep_ui: Default::default(),
                             account_mobile_ui: native_account_mobile_ui::AccountMobileUi::new(cx),
+                            peer_access_ui: native_peer_access_ui::PeerAccessUi::new(cx),
                             remote_hosts_ui: native_remote_hosts_ui::RemoteHostsUi::new(cx),
                             quota_settings_ui: native_quota_settings_ui::QuotaSettingsUi::new(cx),
                             skill_install_ui: Default::default(),

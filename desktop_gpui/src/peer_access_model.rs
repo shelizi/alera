@@ -1,0 +1,194 @@
+use std::collections::BTreeSet;
+
+use serde_json::{json, Value};
+
+pub const MIN_PEER_CONCURRENT: u64 = 1;
+pub const MAX_PEER_CONCURRENT: u64 = 8;
+pub const MIN_PEER_DAILY_LIMIT: u64 = 1;
+pub const MAX_PEER_DAILY_LIMIT: u64 = 200;
+
+/// Returns true when every risk reported by a profile is present in `agreed`.
+pub fn profile_consent_complete(risks: &[String], agreed: Option<&BTreeSet<String>>) -> bool {
+    let Some(agreed) = agreed else {
+        return false;
+    };
+    risks.iter().all(|risk| agreed.contains(risk))
+}
+
+/// Returns true when moving from `current` to `next` turns access off or
+/// removes the last allowed project while enabled.
+pub fn is_settings_closing(current: &Value, next: &Value) -> bool {
+    let current_enabled = current["enabled"] == true;
+    let next_enabled = next["enabled"] == true;
+    let current_open = current_enabled
+        && current["projectIds"]
+            .as_array()
+            .is_some_and(|items| !items.is_empty());
+    let next_open = next_enabled
+        && next["projectIds"]
+            .as_array()
+            .is_some_and(|items| !items.is_empty());
+    (current_enabled && !next_enabled) || (current_open && !next_open)
+}
+
+/// Clamp user-entered numeric limits to the Host-enforced bounds.
+pub fn parse_bounded_limit(raw: &str, min: u64, max: u64) -> Option<u64> {
+    let value = raw.trim().parse::<u64>().ok()?;
+    (min..=max).contains(&value).then_some(value)
+}
+
+/// Canonical settings object suitable for `peerAccess.update` comparisons.
+pub fn settings_with_changes(
+    base: &Value,
+    enabled: bool,
+    project_ids: &BTreeSet<String>,
+    profiles: &std::collections::BTreeMap<String, BTreeSet<String>>,
+    max_concurrent: u64,
+    daily_limit: u64,
+) -> Value {
+    let _ = base;
+    let projects: Vec<Value> = project_ids.iter().cloned().map(Value::String).collect();
+    let mut profile_map = serde_json::Map::new();
+    for (id, risks) in profiles {
+        let list: Vec<Value> = risks.iter().cloned().map(Value::String).collect();
+        profile_map.insert(id.clone(), Value::Array(list));
+    }
+    json!({
+        "enabled": enabled,
+        "projectIds": projects,
+        "profiles": Value::Object(profile_map),
+        "maxConcurrent": max_concurrent,
+        "dailyLimit": daily_limit,
+    })
+}
+
+/// Human-readable localization key for a risk marker emitted by the Host.
+pub fn risk_description_key(marker: &str) -> Option<&'static str> {
+    if marker.starts_with("command:") {
+        return Some("Uses a custom launch command that Alera cannot inspect.");
+    }
+    match marker {
+        "unknownAgent" => Some("Uses an unknown agent type whose approvals Alera cannot verify."),
+        "noKnownApprovals" => Some("Does not declare known approval settings."),
+        "bypassApprovalsAndSandbox" => Some("Bypasses approvals and sandbox checks."),
+        "dangerFullAccess" => Some("Grants full unrestricted filesystem and system access."),
+        "neverAsk" => Some("Never asks before running actions."),
+        "bypassPermissions" => Some("Bypasses permission prompts."),
+        "dontAsk" => Some("Runs actions without asking for confirmation."),
+        "allowSkipPermissions" => Some("Allows skipping permission prompts."),
+        "allowAll" => Some("Automatically allows all tool actions."),
+        "autopilot" => Some("Runs autonomously in autopilot mode."),
+        "noAskUser" => Some("Proceeds without asking the user."),
+        "force" => Some("Forces tool execution without approval prompts."),
+        "sandboxDisabled" => Some("Runs with the sandbox disabled."),
+        "trustWorkspace" => Some("Automatically trusts the workspace."),
+        "skipPermissions" => Some("Skips permission checks."),
+        "autoApprove" => Some("Automatically approves actions."),
+        "projectTrust" => Some("Automatically approves project trust prompts."),
+        "dangerous" => Some("Uses dangerous mode without permission prompts."),
+        "smart" => Some("Uses smart auto-approval mode."),
+        "smartApprove" => Some("Automatically approves actions classified as safe."),
+        _ => None,
+    }
+}
+
+pub fn error_message_key(raw: &str) -> Option<&'static str> {
+    if raw.contains("peer_settings_changed") || raw.contains("settings changed in the meantime") {
+        Some("The settings changed in the meantime. Refresh and try again.")
+    } else if raw.contains("project_not_found") || raw.contains("project is gone") {
+        Some("A selected project is no longer available.")
+    } else if raw.contains("profile_not_found") || raw.contains("profile is gone") {
+        Some("A selected agent profile is no longer available.")
+    } else if raw.contains("profile_risks_not_confirmed") {
+        Some("Confirm every risk for each selected agent profile before saving.")
+    } else if raw.contains("pairing_expired") {
+        Some("This pairing request has expired. Start again on the other computer.")
+    } else {
+        None
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::native_i18n::{tr, UiLocale};
+
+    #[test]
+    fn consent_and_closing_checks_match_host_contract() {
+        let risks = vec!["bypassPermissions".to_owned(), "dontAsk".to_owned()];
+        assert!(!profile_consent_complete(&risks, None));
+        let partial = BTreeSet::from(["bypassPermissions".to_owned()]);
+        assert!(!profile_consent_complete(&risks, Some(&partial)));
+        let complete = BTreeSet::from(["bypassPermissions".to_owned(), "dontAsk".to_owned()]);
+        assert!(profile_consent_complete(&risks, Some(&complete)));
+
+        let open = json!({"enabled": true, "projectIds": ["p1"]});
+        let disabled = json!({"enabled": false, "projectIds": ["p1"]});
+        let empty = json!({"enabled": true, "projectIds": []});
+        assert!(is_settings_closing(&open, &disabled));
+        assert!(is_settings_closing(&open, &empty));
+        assert!(!is_settings_closing(&open, &json!({"enabled": true, "projectIds": ["p2"]})));
+    }
+
+    #[test]
+    fn bounded_limit_validates_host_ranges() {
+        assert_eq!(parse_bounded_limit("1", MIN_PEER_CONCURRENT, MAX_PEER_CONCURRENT), Some(1));
+        assert_eq!(parse_bounded_limit("8", MIN_PEER_CONCURRENT, MAX_PEER_CONCURRENT), Some(8));
+        assert_eq!(parse_bounded_limit("9", MIN_PEER_CONCURRENT, MAX_PEER_CONCURRENT), None);
+        assert_eq!(parse_bounded_limit("0", MIN_PEER_DAILY_LIMIT, MAX_PEER_DAILY_LIMIT), None);
+        assert_eq!(parse_bounded_limit("200", MIN_PEER_DAILY_LIMIT, MAX_PEER_DAILY_LIMIT), Some(200));
+        assert_eq!(parse_bounded_limit("201", MIN_PEER_DAILY_LIMIT, MAX_PEER_DAILY_LIMIT), None);
+        assert_eq!(parse_bounded_limit("abc", 1, 8), None);
+    }
+
+    #[test]
+    fn all_risk_markers_and_errors_are_translated() {
+        let markers = [
+            "unknownAgent",
+            "noKnownApprovals",
+            "command:0123456789abcdef",
+            "bypassApprovalsAndSandbox",
+            "dangerFullAccess",
+            "neverAsk",
+            "bypassPermissions",
+            "dontAsk",
+            "allowSkipPermissions",
+            "allowAll",
+            "autopilot",
+            "noAskUser",
+            "force",
+            "sandboxDisabled",
+            "trustWorkspace",
+            "skipPermissions",
+            "autoApprove",
+            "projectTrust",
+            "dangerous",
+            "smart",
+            "smartApprove",
+        ];
+        for marker in markers {
+            let key = risk_description_key(marker).expect(marker);
+            for locale in UiLocale::ALL {
+                let text = tr(locale, key);
+                assert!(!text.trim().is_empty());
+                assert!(!text.contains('—'));
+                if locale != UiLocale::English {
+                    assert_ne!(text, key, "{locale:?} missing {key}");
+                }
+            }
+        }
+        assert_eq!(risk_description_key("unknownCustomMarker"), None);
+        for raw in [
+            "peer_settings_changed",
+            "project_not_found",
+            "profile_not_found",
+            "profile_risks_not_confirmed",
+            "pairing_expired",
+        ] {
+            let key = error_message_key(raw).expect(raw);
+            for locale in &UiLocale::ALL[1..] {
+                assert_ne!(tr(*locale, key), key, "{locale:?} missing {key}");
+            }
+        }
+    }
+}

@@ -1,0 +1,584 @@
+//! Local peer access settings owner for accepting work from other Hosts.
+//! Calls only the existing Host `peerAccess.*` RPCs through `native-rpc-bridge`.
+use super::*;
+use alera_gpui_desktop::peer_access_model::{
+    error_message_key, is_settings_closing, parse_bounded_limit, profile_consent_complete,
+    settings_with_changes, MAX_PEER_CONCURRENT, MAX_PEER_DAILY_LIMIT, MIN_PEER_CONCURRENT,
+    MIN_PEER_DAILY_LIMIT,
+};
+use alera_gpui_desktop::workbench_toast::ToastTone;
+use serde_json::{json, Value};
+use std::collections::{BTreeMap, BTreeSet};
+
+#[path = "native_settings_peer_access_ui.rs"]
+mod settings_ui;
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) enum PendingActiveWork {
+    Disable,
+    SaveDraft,
+    Revoke { runtime_id: String, name: String },
+    Forget { runtime_id: String, name: String },
+}
+
+#[derive(Clone, Debug, Default)]
+pub(super) struct PeerAccessDraft {
+    pub(super) enabled: bool,
+    pub(super) project_ids: BTreeSet<String>,
+    pub(super) profiles: BTreeMap<String, BTreeSet<String>>,
+    pub(super) max_concurrent: u64,
+    pub(super) daily_limit: u64,
+}
+
+impl PeerAccessDraft {
+    pub(super) fn from_value(value: &Value) -> Self {
+        let project_ids = value["projectIds"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(Value::as_str)
+            .map(str::to_owned)
+            .collect();
+        let mut profiles = BTreeMap::new();
+        if let Some(obj) = value["profiles"].as_object() {
+            for (id, risks) in obj {
+                let set = risks
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter_map(Value::as_str)
+                    .map(str::to_owned)
+                    .collect();
+                profiles.insert(id.clone(), set);
+            }
+        }
+        Self {
+            enabled: value["enabled"] == true,
+            project_ids,
+            profiles,
+            max_concurrent: value["maxConcurrent"].as_u64().unwrap_or(2),
+            daily_limit: value["dailyLimit"].as_u64().unwrap_or(20),
+        }
+    }
+
+    pub(super) fn to_value(&self, base: &Value) -> Value {
+        settings_with_changes(
+            base,
+            self.enabled,
+            &self.project_ids,
+            &self.profiles,
+            self.max_concurrent,
+            self.daily_limit,
+        )
+    }
+}
+
+#[derive(Clone, Debug)]
+pub(super) struct SourceLimitDraft {
+    pub(super) runtime_id: String,
+    pub(super) all_projects: bool,
+    pub(super) project_ids: BTreeSet<String>,
+    pub(super) all_profiles: bool,
+    pub(super) profile_ids: BTreeSet<String>,
+}
+
+pub(super) struct PeerAccessUi {
+    pub(super) snapshot: Option<Value>,
+    pub(super) baseline: Option<Value>,
+    pub(super) draft: Option<PeerAccessDraft>,
+    pub(super) busy: bool,
+    pub(super) status_message: String,
+    pub(super) notice_message: String,
+    pub(super) notice_warning: bool,
+    pub(super) error_message: String,
+    pub(super) pending_active_work: Option<PendingActiveWork>,
+    pub(super) source_limit_draft: Option<SourceLimitDraft>,
+    pub(super) audit_expanded: bool,
+    pub(super) audit_loading: bool,
+    pub(super) audit_items: Vec<Value>,
+    pub(super) audit_error: String,
+    pub(super) max_concurrent_input: Entity<QuickOpenInput>,
+    pub(super) daily_limit_input: Entity<QuickOpenInput>,
+}
+
+impl PeerAccessUi {
+    pub(super) fn new(cx: &mut Context<Workbench>) -> Self {
+        let max_concurrent_input = cx.new(|cx| QuickOpenInput::with_placeholder("1-8", cx));
+        let daily_limit_input = cx.new(|cx| QuickOpenInput::with_placeholder("1-200", cx));
+        cx.observe(&max_concurrent_input, |_, _, cx| cx.notify()).detach();
+        cx.observe(&daily_limit_input, |_, _, cx| cx.notify()).detach();
+        Self {
+            snapshot: None,
+            baseline: None,
+            draft: None,
+            busy: false,
+            status_message: String::new(),
+            notice_message: String::new(),
+            notice_warning: false,
+            error_message: String::new(),
+            pending_active_work: None,
+            source_limit_draft: None,
+            audit_expanded: false,
+            audit_loading: false,
+            audit_items: Vec::new(),
+            audit_error: String::new(),
+            max_concurrent_input,
+            daily_limit_input,
+        }
+    }
+
+    pub(super) fn is_dirty(&self) -> bool {
+        let (Some(base), Some(draft)) = (&self.baseline, &self.draft) else {
+            return false;
+        };
+        draft.to_value(base) != *base
+    }
+
+    fn install_snapshot(&mut self, value: Value, force_draft: bool, cx: &mut Context<Workbench>) {
+        let settings = value["settings"].clone();
+        let dirty = self.is_dirty();
+        self.baseline = Some(settings.clone());
+        if force_draft || !dirty {
+            let next = PeerAccessDraft::from_value(&settings);
+            let concurrent = next.max_concurrent.to_string();
+            let daily = next.daily_limit.to_string();
+            self.max_concurrent_input
+                .update(cx, |input, cx| input.set_query(&concurrent, cx));
+            self.daily_limit_input
+                .update(cx, |input, cx| input.set_query(&daily, cx));
+            self.draft = Some(next);
+        }
+        self.snapshot = Some(value);
+    }
+
+    fn format_error(&self, locale: UiLocale, raw: &str) -> String {
+        if let Some(key) = error_message_key(raw) {
+            return tr(locale, key);
+        }
+        tr_message(locale, raw)
+    }
+
+    fn apply_active_work_notice(&mut self, locale: UiLocale, result: &Value) {
+        match result["activeWorkAction"].as_str() {
+            Some("stop") => {
+                let count = result["stoppedAssignmentIds"]
+                    .as_array()
+                    .map(Vec::len)
+                    .unwrap_or(0)
+                    .to_string();
+                self.notice_message =
+                    tr(locale, "Stopped {count} active task(s).").replace("{count}", &count);
+                self.notice_warning = false;
+            }
+            Some("keep") => {
+                let count = result["activeWork"]
+                    .as_array()
+                    .map(Vec::len)
+                    .unwrap_or(0)
+                    .to_string();
+                self.notice_message =
+                    tr(locale, "Kept {count} active task(s) running.").replace("{count}", &count);
+                self.notice_warning = false;
+            }
+            Some("asked") => {
+                self.notice_message = tr(
+                    locale,
+                    "Asked in the group chat whether to stop or keep active work.",
+                );
+                self.notice_warning = false;
+            }
+            Some("failed") => {
+                self.notice_message = tr(
+                    locale,
+                    "Access was updated, but handling active work failed. Check recent activity and the group chat.",
+                );
+                self.notice_warning = true;
+            }
+            _ => {
+                self.notice_message = tr(locale, "Changes saved.");
+                self.notice_warning = false;
+            }
+        }
+    }
+}
+
+impl Workbench {
+    pub(super) fn refresh_peer_access(&mut self, cx: &mut Context<Self>) {
+        if self.peer_access_ui.busy {
+            return;
+        }
+        let Some(bridge) = self
+            .runtime_bridge
+            .clone()
+            .or_else(|| RuntimeCliBridge::discover().ok())
+        else {
+            self.peer_access_ui.snapshot = None;
+            self.peer_access_ui.status_message = "Local Runtime Host unavailable.".into();
+            cx.notify();
+            return;
+        };
+        self.peer_access_ui.busy = true;
+        self.peer_access_ui.error_message.clear();
+        self.peer_access_ui.status_message = "Reading local Host settings…".into();
+        cx.notify();
+        cx.spawn(async move |owner, cx| {
+            let result = cx
+                .background_spawn(async move { bridge.peer_access_status() })
+                .await;
+            let _ = owner.update(cx, |view, cx| {
+                let state = &mut view.peer_access_ui;
+                state.busy = false;
+                match result {
+                    Ok(value) => {
+                        state.install_snapshot(value, false, cx);
+                        state.status_message.clear();
+                    }
+                    Err(error) => {
+                        state.snapshot = None;
+                        state.status_message = error.to_string();
+                    }
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    pub(super) fn refresh_peer_audit(&mut self, cx: &mut Context<Self>) {
+        if self.peer_access_ui.audit_loading {
+            return;
+        }
+        let Some(bridge) = self
+            .runtime_bridge
+            .clone()
+            .or_else(|| RuntimeCliBridge::discover().ok())
+        else {
+            self.peer_access_ui.audit_error = "Local Runtime Host unavailable.".into();
+            cx.notify();
+            return;
+        };
+        self.peer_access_ui.audit_loading = true;
+        self.peer_access_ui.audit_error.clear();
+        cx.notify();
+        cx.spawn(async move |owner, cx| {
+            let result = cx
+                .background_spawn(async move { bridge.peer_access_audit() })
+                .await;
+            let _ = owner.update(cx, |view, cx| {
+                let state = &mut view.peer_access_ui;
+                state.audit_loading = false;
+                match result {
+                    Ok(value) => {
+                        state.audit_items = value["items"]
+                            .as_array()
+                            .cloned()
+                            .unwrap_or_default();
+                    }
+                    Err(error) => {
+                        state.audit_error = error.to_string();
+                    }
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    pub(super) fn sync_peer_limit_inputs(&mut self, cx: &mut Context<Self>) -> bool {
+        let locale = self.settings_menu_locale;
+        let concurrent_raw = self.peer_access_ui.max_concurrent_input.read(cx).query().to_owned();
+        let daily_raw = self.peer_access_ui.daily_limit_input.read(cx).query().to_owned();
+        let Some(concurrent) =
+            parse_bounded_limit(&concurrent_raw, MIN_PEER_CONCURRENT, MAX_PEER_CONCURRENT)
+        else {
+            self.peer_access_ui.error_message =
+                tr(locale, "Maximum remote tasks running at the same time (1 to 8).");
+            cx.notify();
+            return false;
+        };
+        let Some(daily) = parse_bounded_limit(&daily_raw, MIN_PEER_DAILY_LIMIT, MAX_PEER_DAILY_LIMIT)
+        else {
+            self.peer_access_ui.error_message =
+                tr(locale, "Maximum remote tasks accepted per day (1 to 200).");
+            cx.notify();
+            return false;
+        };
+        if let Some(draft) = self.peer_access_ui.draft.as_mut() {
+            draft.max_concurrent = concurrent;
+            draft.daily_limit = daily;
+        }
+        true
+    }
+
+    pub(super) fn run_peer_update(
+        &mut self,
+        expected: Value,
+        settings: Value,
+        active_work: Option<&'static str>,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(bridge) = self
+            .runtime_bridge
+            .clone()
+            .or_else(|| RuntimeCliBridge::discover().ok())
+        else {
+            return;
+        };
+        let mut payload = json!({
+            "expected": expected,
+            "settings": settings,
+        });
+        if let Some(action) = active_work {
+            payload["activeWork"] = Value::String(action.to_owned());
+        }
+        self.peer_access_ui.pending_active_work = None;
+        self.run_peer_mutation(bridge, "peerAccess.update", payload, true, cx);
+    }
+
+    pub(super) fn request_peer_save(&mut self, cx: &mut Context<Self>) {
+        if self.peer_access_ui.busy || !self.sync_peer_limit_inputs(cx) {
+            return;
+        }
+        let (Some(expected), Some(draft)) = (
+            self.peer_access_ui.baseline.clone(),
+            self.peer_access_ui.draft.clone(),
+        ) else {
+            return;
+        };
+        let next = draft.to_value(&expected);
+        if is_settings_closing(&expected, &next) {
+            self.peer_access_ui.pending_active_work = Some(PendingActiveWork::SaveDraft);
+            cx.notify();
+            return;
+        }
+        self.run_peer_update(expected, next, None, cx);
+    }
+
+    pub(super) fn resolve_peer_active_work(
+        &mut self,
+        action: Option<&'static str>,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(pending) = self.peer_access_ui.pending_active_work.take() else {
+            return;
+        };
+        let Some(bridge) = self
+            .runtime_bridge
+            .clone()
+            .or_else(|| RuntimeCliBridge::discover().ok())
+        else {
+            cx.notify();
+            return;
+        };
+        match pending {
+            PendingActiveWork::Disable => {
+                let Some(expected) = self.peer_access_ui.baseline.clone() else {
+                    return;
+                };
+                let mut next = expected.clone();
+                next["enabled"] = Value::Bool(false);
+                self.run_peer_update(expected, next, action, cx);
+            }
+            PendingActiveWork::SaveDraft => {
+                let (Some(expected), Some(draft)) = (
+                    self.peer_access_ui.baseline.clone(),
+                    self.peer_access_ui.draft.clone(),
+                ) else {
+                    return;
+                };
+                let next = draft.to_value(&expected);
+                self.run_peer_update(expected, next, action, cx);
+            }
+            PendingActiveWork::Revoke { runtime_id, .. } => {
+                let mut payload = json!({ "runtimeId": runtime_id });
+                if let Some(decision) = action {
+                    payload["activeWork"] = Value::String(decision.to_owned());
+                }
+                self.run_peer_mutation(bridge, "peerAccess.revoke", payload, false, cx);
+            }
+            PendingActiveWork::Forget { runtime_id, .. } => {
+                let mut payload = json!({ "runtimeId": runtime_id });
+                if let Some(decision) = action {
+                    payload["activeWork"] = Value::String(decision.to_owned());
+                }
+                self.run_peer_mutation(bridge, "peerAccess.forgetSource", payload, false, cx);
+            }
+        }
+    }
+
+    pub(super) fn answer_peer_question(
+        &mut self,
+        request_id: String,
+        code: String,
+        agreed: bool,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(bridge) = self
+            .runtime_bridge
+            .clone()
+            .or_else(|| RuntimeCliBridge::discover().ok())
+        else {
+            return;
+        };
+        let payload = json!({
+            "requestId": request_id,
+            "code": code,
+            "agreed": agreed,
+        });
+        self.run_peer_mutation(bridge, "peerAccess.answer", payload, false, cx);
+    }
+
+    pub(super) fn save_peer_source_limits(&mut self, cx: &mut Context<Self>) {
+        let Some(limit) = self.peer_access_ui.source_limit_draft.take() else {
+            return;
+        };
+        let Some(bridge) = self
+            .runtime_bridge
+            .clone()
+            .or_else(|| RuntimeCliBridge::discover().ok())
+        else {
+            return;
+        };
+        let project_ids = if limit.all_projects {
+            Value::Null
+        } else {
+            Value::Array(limit.project_ids.into_iter().map(Value::String).collect())
+        };
+        let profile_ids = if limit.all_profiles {
+            Value::Null
+        } else {
+            Value::Array(limit.profile_ids.into_iter().map(Value::String).collect())
+        };
+        let payload = json!({
+            "runtimeId": limit.runtime_id,
+            "projectIds": project_ids,
+            "profileIds": profile_ids,
+        });
+        self.run_peer_mutation(bridge, "peerAccess.limitSource", payload, false, cx);
+    }
+
+    pub(super) fn run_peer_mutation(
+        &mut self,
+        bridge: RuntimeCliBridge,
+        method: &'static str,
+        payload: Value,
+        reset_draft: bool,
+        cx: &mut Context<Self>,
+    ) {
+        if self.peer_access_ui.busy {
+            return;
+        }
+        self.peer_access_ui.busy = true;
+        self.peer_access_ui.error_message.clear();
+        self.peer_access_ui.notice_message.clear();
+        cx.notify();
+        cx.spawn(async move |owner, cx| {
+            let result = cx
+                .background_spawn(async move { bridge.peer_access_call(method, payload) })
+                .await;
+            let _ = owner.update(cx, |view, cx| {
+                let locale = view.settings_menu_locale;
+                let state = &mut view.peer_access_ui;
+                state.busy = false;
+                match result {
+                    Ok(value) => {
+                        state.apply_active_work_notice(locale, &value);
+                        state.install_snapshot(value, reset_draft, cx);
+                        let warning = state.notice_warning;
+                        let notice = state.notice_message.clone();
+                        view.show_toast(
+                            if warning {
+                                ToastTone::Error
+                            } else {
+                                ToastTone::Success
+                            },
+                            notice,
+                            cx,
+                        );
+                        if view.peer_access_ui.audit_expanded {
+                            view.refresh_peer_audit(cx);
+                        }
+                    }
+                    Err(error) => {
+                        let msg = state.format_error(locale, &error.to_string());
+                        state.error_message = msg.clone();
+                        view.show_toast(ToastTone::Error, msg, cx);
+                    }
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    pub(super) fn toggle_peer_profile_consent(
+        &mut self,
+        profile_id: String,
+        profile_name: String,
+        risks: Vec<String>,
+        force_review: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.peer_access_ui.busy {
+            return;
+        }
+        let Some(draft) = self.peer_access_ui.draft.as_mut() else {
+            return;
+        };
+        if !force_review && draft.profiles.contains_key(&profile_id) {
+            draft.profiles.remove(&profile_id);
+            self.peer_access_ui.error_message.clear();
+            cx.notify();
+            return;
+        }
+        if risks.is_empty() {
+            draft.profiles.insert(profile_id, BTreeSet::new());
+            self.peer_access_ui.error_message.clear();
+            cx.notify();
+            return;
+        }
+        let locale = self.settings_menu_locale;
+        let intro = tr(
+            locale,
+            "\"{name}\" reports the following permissions or risks. Only allow it if you trust approved computers to run it without these safeguards:",
+        )
+        .replace("{name}", &profile_name);
+        let lines: Vec<String> = risks
+            .iter()
+            .map(|marker| {
+                let text = alera_gpui_desktop::peer_access_model::risk_description_key(marker)
+                    .map(|key| format!("{} ({marker})", tr(locale, key)))
+                    .unwrap_or_else(|| marker.clone());
+                format!("- {text}")
+            })
+            .collect();
+        let message = format!("{intro}\n\n{}", lines.join("\n"));
+        let consent_risks = risks;
+        crate::native_settings_resource_layout::confirm_settings_action(
+            tr(locale, "Confirm Agent Profile Risks"),
+            message,
+            tr(locale, "I Understand And Allow"),
+            tr(locale, "Cancel"),
+            true,
+            move |view, _, cx| {
+                if let Some(draft) = view.peer_access_ui.draft.as_mut() {
+                    draft
+                        .profiles
+                        .insert(profile_id.clone(), consent_risks.iter().cloned().collect());
+                    view.peer_access_ui.error_message.clear();
+                    cx.notify();
+                }
+            },
+            window,
+            cx,
+        );
+    }
+
+    pub(super) fn peer_profile_is_consented(&self, id: &str, risks: &[String]) -> bool {
+        self.peer_access_ui
+            .draft
+            .as_ref()
+            .is_some_and(|draft| profile_consent_complete(risks, draft.profiles.get(id)))
+    }
+}

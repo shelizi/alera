@@ -28,6 +28,7 @@ fn classic_settings_category_icon(id: &str) -> UiIcon {
         "keyboard" => UiIcon::Keyboard,
         "projects" => UiIcon::Folder,
         "mobileDevices" => UiIcon::Smartphone,
+        "peerAccess" => UiIcon::Globe,
         "remoteHosts" => UiIcon::Server,
         _ => UiIcon::Settings,
     }
