@@ -799,6 +799,29 @@ fn search_step(
                 "a link to an old message does nothing",
             );
         }
+        7 => {
+            let old = panel.rooms.page.messages.first().unwrap().clone();
+            panel.open_room_search(window, cx);
+            panel.open_room_search_result(&old, window, cx);
+            check(
+                panel.room_panel() == rooms_board::RoomPanel::Messages,
+                "a search result stays covered",
+            );
+        }
+        8 => {
+            let focused = panel
+                .room_draft()
+                .is_some_and(|draft| draft.read(cx).focus_handle(cx).is_focused(window));
+            check(focused, "a search result does not return focus to the composer");
+            panel.open_room_search(window, cx);
+        }
+        9 => window.dispatch_keystroke(gpui::Keystroke::parse("escape").unwrap(), cx),
+        10 => {
+            let focused = panel
+                .room_draft()
+                .is_some_and(|draft| draft.read(cx).focus_handle(cx).is_focused(window));
+            check(focused, "Escape does not return focus to the composer");
+        }
         _ => {}
     });
     page.update(cx, |_, cx| cx.notify());
@@ -809,7 +832,7 @@ fn search_step(
 #[test]
 #[ignore = "requires Windows GPUI; run alone with kit-interaction-smoke"]
 fn native_room_search_hidden_window() {
-    run_steps("room-search", 7, view("ready"), transcript(), search_step);
+    run_steps("room-search", 11, view("ready"), transcript(), search_step);
 }
 
 fn projects_step(

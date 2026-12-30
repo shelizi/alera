@@ -165,6 +165,17 @@ impl NativeManagementPanel {
         }
     }
 
+    pub(super) fn open_room_search_result(
+        &mut self,
+        message: &RoomMessage,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.open_message(message, cx);
+        self.rooms.focus = true;
+        self.focus_room(window, cx);
+    }
+
     /// The fields also tell about a moved caret.
     fn search_typed(&mut self, cx: &mut Context<Self>) {
         let search = &mut self.rooms.search;
@@ -425,8 +436,8 @@ impl NativeManagementPanel {
             let lines = found.iter().rev().enumerate().map(|(index, message)| {
                 let line = self.message_line(("room-found", index), message, 3);
                 let message = message.clone();
-                line.on_click(cx.listener(move |panel, _, _, cx| {
-                    panel.open_message(&message, cx);
+                line.on_click(cx.listener(move |panel, _, window, cx| {
+                    panel.open_room_search_result(&message, window, cx);
                 }))
             });
             let lines = lines.collect::<Vec<_>>();
@@ -455,12 +466,14 @@ impl NativeManagementPanel {
         };
         div()
             .id("management-room-search-panel")
-            .capture_action(cx.listener(|panel, _: &Escape, _, cx| {
+            .capture_action(cx.listener(|panel, _: &Escape, window, cx| {
                 // The list of projects closes first, by itself.
                 if panel.rooms.projects.open.is_some() {
                     return;
                 }
                 panel.show_room_panel(RoomPanel::Messages, cx);
+                panel.rooms.focus = true;
+                panel.focus_room(window, cx);
                 cx.stop_propagation();
             }))
             .flex_1()
