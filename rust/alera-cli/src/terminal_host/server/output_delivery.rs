@@ -164,6 +164,9 @@ impl ServerActor {
     /// Sends a Relay client what it missed in pieces, as far as it has room, and
     /// resumes it after the last one. Returns whether it got everything, or None
     /// when only a snapshot helps. The output batch has to be flushed before.
+    ///
+    /// `outputCatchUp` comes before and after the stale part. Clients that do
+    /// not know the event ignore it.
     fn catch_up_relay_client(&mut self, session_id: &str, client_id: u64) -> Option<bool> {
         loop {
             let session = self.sessions.get_mut(session_id)?;
@@ -172,17 +175,33 @@ impl ServerActor {
                 .delivered_output_cursor(client_id)
                 .filter(|cursor| (base..=end).contains(cursor))?;
             let missed = (end - cursor) as usize;
+            if missed > RELAY_RAW_SNAPSHOT_BYTES {
+                return None;
+            }
+            // Nothing is stale any more once the client has everything.
+            let stale = session.stale_output_end().min(end).saturating_sub(cursor) as usize;
+            if session.sends_stale_output(client_id) != (stale > 0) {
+                let mark = event(
+                    "outputCatchUp",
+                    json!({ "sessionId": session_id, "active": stale > 0 }),
+                );
+                if !self.send_terminal_output(session_id, client_id, mark.into()) {
+                    return Some(false);
+                }
+                self.sessions
+                    .get_mut(session_id)?
+                    .set_sends_stale_output(client_id, stale > 0);
+                continue;
+            }
             if missed == 0 {
                 session.set_output_paused(client_id, false);
                 return Some(true);
             }
-            if missed > RELAY_RAW_SNAPSHOT_BYTES {
-                return None;
-            }
             let start = (cursor - base) as usize;
+            let length = if stale > 0 { stale } else { missed };
             let piece = session
                 .buffer
-                .slice_range(start, start + missed.min(RELAY_OUTPUT_PIECE_BYTES));
+                .slice_range(start, start + length.min(RELAY_OUTPUT_PIECE_BYTES));
             let frame = ClientFrame::Output {
                 session_id: session_id.to_string(),
                 data: piece.into(),
@@ -212,6 +231,8 @@ impl ServerActor {
             return json!({});
         };
         session.set_output_paused(client_id, false);
+        // The client drops the mark together with what the snapshot replaces.
+        session.set_sends_stale_output(client_id, false);
         let (_, end_cursor) = session.output_stream_range();
         session.set_delivered_output_cursor(client_id, end_cursor);
         let mut payload = session.restore_payload(restore_bytes);

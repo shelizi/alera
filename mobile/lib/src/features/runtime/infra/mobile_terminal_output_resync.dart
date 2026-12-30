@@ -21,6 +21,11 @@ mixin MobileRuntimeTerminalOutputResync implements MobileTerminalOutputControl {
   /// what was missed before its reply and everything newer after it.
   final Set<String> _catchingUpOutputs = <String>{};
 
+  /// Sessions whose Host says that what it sends now is old. Over the Relay
+  /// missed output also comes after the reply, or without being asked for. An
+  /// older Host never says so and sends all of it before the reply.
+  final Set<String> _staleOutputs = <String>{};
+
   Future<Map<String, Object?>> _requestMapAtReply(
     String type,
     Map<String, Object?> payload,
@@ -83,8 +88,22 @@ mixin MobileRuntimeTerminalOutputResync implements MobileTerminalOutputControl {
     _catchingUpOutputs.remove(sessionId);
   }
 
+  void _handleOutputCatchUp(Map<String, Object?> payload) {
+    final sessionId = payload['sessionId'];
+    if (sessionId is! String) return;
+    if (payload['active'] == true) {
+      _staleOutputs.add(sessionId);
+    } else {
+      _staleOutputs.remove(sessionId);
+    }
+  }
+
+  void _forgetStaleOutput(String sessionId) => _staleOutputs.remove(sessionId);
+
   MobileTerminalOutputEvent _markCatchUp(MobileTerminalOutputEvent event) =>
-      event.replacesScrollback || !_catchingUpOutputs.contains(event.sessionId)
+      event.replacesScrollback ||
+          !(_catchingUpOutputs.contains(event.sessionId) ||
+              _staleOutputs.contains(event.sessionId))
       ? event
       : MobileTerminalOutputEvent(event.sessionId, event.data, catchesUp: true);
 
@@ -97,6 +116,7 @@ mixin MobileRuntimeTerminalOutputResync implements MobileTerminalOutputControl {
       // The ordered Host reply itself is the snapshot boundary. Emit
       // replacement here, before any later live frame can reach the stream.
       if (payload['delta'] == true) return;
+      _staleOutputs.remove(sessionId);
       final encoded = payload['snapshotBase64'];
       if (encoded is! String) return;
       emitTerminalOutput(

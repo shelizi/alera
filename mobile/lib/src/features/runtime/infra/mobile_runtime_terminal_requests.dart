@@ -85,6 +85,9 @@ mixin MobileRuntimeTerminalRequests
   /// Attaching and detaching both end a pause on the Host.
   void _forgetOutputPause(String sessionId);
 
+  /// Called at the attach reply: what the Host marks after it still counts.
+  void _forgetStaleOutput(String sessionId);
+
   @override
   bool get supportsTerminalHistoryPages =>
       runtimeCapabilities.contains(mobileTerminalHistoryPageCapability);
@@ -213,6 +216,7 @@ mixin MobileRuntimeTerminalRequests
             attachment['delta'] == true) {
           throw const FormatException('Invalid ordered terminal attachment.');
         }
+        _forgetStaleOutput(sessionId);
         handoff = _openTerminalOutputHandoff(sessionId);
       });
       return (payload, handoff);

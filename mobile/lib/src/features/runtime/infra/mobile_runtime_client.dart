@@ -612,6 +612,8 @@ class MobileRuntimeClient._(
         }
       } else if (event == 'outputResyncRequired') {
         handleOutputResyncRequired(payload);
+      } else if (event == 'outputCatchUp') {
+        _handleOutputCatchUp(payload);
       }
       return;
     }

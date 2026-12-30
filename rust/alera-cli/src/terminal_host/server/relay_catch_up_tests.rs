@@ -27,6 +27,10 @@ struct RelayClient {
     lane: mpsc::Receiver<ClientFrame>,
     budget: ClientBudget,
     output: Vec<u8>,
+    /// The part of the output between the marks for stale output.
+    stale: Vec<u8>,
+    in_stale: bool,
+    marks: usize,
     resyncs: usize,
 }
 
@@ -43,7 +47,14 @@ impl RelayClient {
             frames += count;
             if message["event"] == "output" {
                 let data = decode_bytes(message["payload"].get("dataBase64")).unwrap();
+                if self.in_stale {
+                    self.stale.extend(&data);
+                }
                 self.output.extend(data);
+            } else if message["event"] == "outputCatchUp" {
+                assert_eq!(message["payload"]["sessionId"], "s1");
+                self.in_stale = message["payload"]["active"].as_bool().unwrap();
+                self.marks += 1;
             } else {
                 assert_eq!(message["event"], "outputResyncRequired");
                 assert_eq!(message["payload"]["sessionId"], "s1");
@@ -84,6 +95,9 @@ async fn relay_actor(
         lane,
         budget,
         output: Vec::new(),
+        stale: Vec::new(),
+        in_stale: false,
+        marks: 0,
         resyncs: 0,
     };
     (actor, client, control_rx)
@@ -175,6 +189,82 @@ async fn a_client_too_far_behind_is_asked_to_take_a_snapshot() {
     assert_eq!(reply["delta"], false);
     let frames = RelaySendWindow::frames(serde_json::to_vec(&reply).unwrap().len());
     assert!(frames <= 13, "a snapshot has to fit the queue of the Relay");
+}
+
+/// Catches up until the client is live again.
+fn catch_up(actor: &mut ServerActor, client: &mut RelayClient) {
+    for _ in 0..50 {
+        actor.handle_output_resync_tick("s1".into(), RELAY);
+        client.receive();
+        if !actor.sessions["s1"].output_resync_pending(RELAY) {
+            return;
+        }
+    }
+    panic!("the client never caught up");
+}
+
+/// Nobody waits any more for an answer to a query in the old part, but a
+/// program that just started may wait for one in the new part.
+#[tokio::test]
+async fn only_the_stale_part_of_what_was_missed_is_marked() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut actor, mut client, _control) = relay_actor(&dir).await;
+    let session = actor.sessions.get_mut("s1").unwrap();
+    session.mark_output_backpressured(RELAY);
+    let old = burst(300 * 1024 + 7);
+    write(&mut actor, &old);
+    actor.sessions.get_mut("s1").unwrap().age_output();
+    write(&mut actor, b"new");
+
+    catch_up(&mut actor, &mut client);
+
+    assert_eq!(client.stale, old);
+    assert_eq!(client.output, [&old[..], b"new"].concat());
+    assert_eq!(client.marks, 2);
+    assert!(!client.in_stale);
+
+    write(&mut actor, b"live");
+    actor.flush_output_batch("s1");
+    client.receive();
+    assert!(client.output.ends_with(b"newlive"));
+    assert_eq!(client.stale, old);
+}
+
+/// The reply comes before the rest of the pieces, so they need the mark.
+#[tokio::test]
+async fn pieces_after_the_reply_to_a_resume_are_marked() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut actor, mut client, _control) = relay_actor(&dir).await;
+    actor.set_output_paused_for_client("s1", RELAY, true);
+    let old = burst(400 * 1024);
+    write(&mut actor, &old);
+    actor.sessions.get_mut("s1").unwrap().age_output();
+
+    let reply = actor.set_output_paused_for_client("s1", RELAY, false);
+    assert_eq!(reply["delta"], true);
+    assert_eq!(reply["resumed"], false);
+    client.receive();
+    assert!(client.output.len() < old.len());
+    assert!(client.in_stale, "more stale output follows");
+
+    catch_up(&mut actor, &mut client);
+    assert_eq!(client.stale, old);
+    assert!(!client.in_stale);
+}
+
+#[tokio::test]
+async fn a_snapshot_ends_the_stale_part() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut actor, _client, _control) = relay_actor(&dir).await;
+    let session = actor.sessions.get_mut("s1").unwrap();
+    session.mark_output_backpressured(RELAY);
+    session.set_sends_stale_output(RELAY, true);
+    write(&mut actor, &burst(RELAY_RAW_SNAPSHOT_BYTES + 1));
+
+    let reply = actor.set_output_paused_for_client("s1", RELAY, false);
+
+    assert_eq!(reply["delta"], false);
+    assert!(!actor.sessions["s1"].sends_stale_output(RELAY));
 }
 
 /// A terminal that the client paused itself stays paused.

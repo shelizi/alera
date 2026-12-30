@@ -34,6 +34,7 @@ mod io_threads;
 pub(crate) const NOT_TYPED: &str = "revoked before paste";
 mod line_checkpoint;
 mod mode_tracker;
+mod output_age;
 mod output_backpressure;
 mod output_batching;
 pub(super) mod portable_checkpoint;
@@ -218,6 +219,8 @@ pub struct Session {
     /// pause or a full queue leaves it where the client really is. That is what
     /// lets a resume send the gap instead of the whole scrollback.
     delivered_output_cursors: HashMap<u64, u64>,
+    output_age: output_age::OutputAge,
+    stale_output_clients: HashSet<u64>,
     pub(super) buffer: ScrollbackBuffer,
     running: bool,
     exit_code: Option<i32>,
@@ -466,6 +469,8 @@ impl Session {
             output_paused_clients: HashSet::new(),
             output_resync_pending_clients: HashSet::new(),
             delivered_output_cursors: HashMap::new(),
+            output_age: Default::default(),
+            stale_output_clients: HashSet::new(),
             buffer: ScrollbackBuffer::new(max_bytes, initial_scrollback),
             running: true,
             exit_code: None,
@@ -570,6 +575,7 @@ impl Session {
         self.clients.insert(client_id);
         self.output_paused_clients.remove(&client_id);
         self.output_resync_pending_clients.remove(&client_id);
+        self.stale_output_clients.remove(&client_id);
         // The attach reply carries the whole buffer, so the client starts
         // caught up with the stream as it stands right now.
         self.delivered_output_cursors
@@ -679,6 +685,7 @@ impl Session {
         self.clients.insert(client_id);
         self.output_paused_clients.remove(&client_id);
         self.output_resync_pending_clients.remove(&client_id);
+        self.stale_output_clients.remove(&client_id);
         self.delivered_output_cursors.insert(client_id, cursor);
         true
     }
@@ -700,6 +707,7 @@ impl Session {
         self.unscoped_clients.remove(&client_id);
         self.output_paused_clients.remove(&client_id);
         self.output_resync_pending_clients.remove(&client_id);
+        self.stale_output_clients.remove(&client_id);
         self.delivered_output_cursors.remove(&client_id);
     }
 
@@ -760,6 +768,8 @@ impl Session {
         data: Vec<u8>,
     ) -> (Option<u64>, Option<u64>, Option<String>) {
         let start_offset = self.output_stream_bytes;
+        self.output_age
+            .record(std::time::Instant::now(), start_offset);
         self.output_stream_bytes = self.output_stream_bytes.saturating_add(data.len() as u64);
         self.buffer.append(&data);
         self.mode_tracker.feed(start_offset, &data);
