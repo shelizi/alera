@@ -52,7 +52,9 @@ class _FakeMobileClient extends MobileRuntimeClient {
 
   Map<String, Object?> menuResponse;
   final requests = <({String method, Map<String, Object?> payload})>[];
-  final eventStream = StreamController<MobileRuntimeEvent>.broadcast(sync: true);
+  final eventStream = StreamController<MobileRuntimeEvent>.broadcast(
+    sync: true,
+  );
 
   @override
   Stream<MobileRuntimeEvent> get events => eventStream.stream;
@@ -115,8 +117,7 @@ Map<String, Object?> _devinMenu() => {
     'method': 'unsupported',
     'persistsDefaults': false,
     'readsBack': false,
-    'reason':
-        'Devin CLI cannot be verified for reliable in-session switching without altering config.json.',
+    'reason': 'Devin CLI cannot be verified for reliable in-session switching without altering config.json.',
   },
   'available': {
     'models': <Object?>[],
@@ -141,10 +142,7 @@ class _FixedPresence extends AgentPresenceController {
   ];
 }
 
-Future<void> _pumpControl(
-  WidgetTester tester,
-  _FakeMobileClient client,
-) async {
+Future<void> _pumpControl(WidgetTester tester, _FakeMobileClient client) async {
   tester.view.physicalSize = const Size(320, 568);
   tester.view.devicePixelRatio = 1.0;
   addTearDown(tester.view.resetPhysicalSize);
@@ -154,9 +152,8 @@ Future<void> _pumpControl(
     ProviderScope(
       overrides: [
         workspaceClientProvider('host-1').overrideWith((_) async => client),
-        agentPresenceControllerProvider(
-          'host-1',
-        ).overrideWith(_FixedPresence.new),
+        agentPresenceControllerProvider('host-1')
+            .overrideWith(_FixedPresence.new),
       ],
       child: const MaterialApp(
         home: Scaffold(
@@ -189,7 +186,10 @@ void main() {
 
       await tester.tap(find.byKey(const Key('terminal-model-chip')));
       await tester.pumpAndSettle();
-      expect(find.text('Claude Code · Model and Thinking Level'), findsOneWidget);
+      expect(
+        find.text('Claude Code · Model and Thinking Level'),
+        findsOneWidget,
+      );
       expect(find.text('low'), findsOneWidget);
       expect(find.text('high'), findsOneWidget);
       expect(tester.takeException(), isNull);

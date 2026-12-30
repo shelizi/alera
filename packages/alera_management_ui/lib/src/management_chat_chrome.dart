@@ -219,7 +219,13 @@ List<Widget> buildManagementChatBanners(
       ),
     ),
   // Known only from the Host, not while the connection is gone.
-  if (fresh && native && attempted && !canResume && !active && !archived && !recoveryRequired)
+  if (fresh &&
+      native &&
+      attempted &&
+      !canResume &&
+      !active &&
+      !archived &&
+      !recoveryRequired)
     const Padding(
       padding: EdgeInsets.all(8),
       child: ManagementText(
@@ -332,11 +338,7 @@ List<Widget> buildManagementChatTray({
   required VoidCallback onResumeQueue,
 }) => [
   if (tasks.any((task) => task.status != 'completed'))
-    ManagementTasksTray(
-      tasks: tasks,
-      open: tasksOpen,
-      onToggle: onToggleTasks,
-    ),
+    ManagementTasksTray(tasks: tasks, open: tasksOpen, onToggle: onToggleTasks),
   if (status['unread'] case final List<Object?> unread when unread.isNotEmpty)
     ManagementUnreadMessages(
       texts: [

@@ -77,8 +77,7 @@ Map<String, Object?> _devinMenu() => {
     'method': 'unsupported',
     'persistsDefaults': false,
     'readsBack': false,
-    'reason':
-        'Devin CLI cannot be verified for reliable in-session switching without altering config.json.',
+    'reason': 'Devin CLI cannot be verified for reliable in-session switching without altering config.json.',
   },
   'available': {
     'models': <Object?>[],
@@ -140,7 +139,10 @@ void main() {
 
       await tester.tap(find.byKey(const Key('terminal-model-chip')));
       await tester.pumpAndSettle();
-      expect(find.text('Claude Code · Model and Thinking Level'), findsOneWidget);
+      expect(
+        find.text('Claude Code · Model and Thinking Level'),
+        findsOneWidget,
+      );
       expect(find.text('low'), findsOneWidget);
       expect(find.text('high'), findsOneWidget);
       expect(tester.takeException(), isNull);
@@ -169,9 +171,7 @@ void main() {
 
       host.menuResponse = _devinMenu();
       host.events.add(
-        const RuntimeHostEvent('terminalModelChanged', {
-          'sessionId': 'sess-1',
-        }),
+        const RuntimeHostEvent('terminalModelChanged', {'sessionId': 'sess-1'}),
       );
       await tester.pumpAndSettle();
       expect(find.text('Model'), findsOneWidget);

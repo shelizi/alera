@@ -185,9 +185,7 @@ Widget _buildReviewCard(
       );
     }
   } else if (known) {
-    children.add(
-      SelectableText('${workspace['name']} · ${workspace['path']}'),
-    );
+    children.add(SelectableText('${workspace['name']} · ${workspace['path']}'));
     if (kind == 'resumeSession') {
       children.add(
         SelectableText(

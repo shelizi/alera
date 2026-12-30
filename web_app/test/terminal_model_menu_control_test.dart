@@ -13,7 +13,9 @@ class _MenuFixtureClient extends FixtureClient {
 
   Map<String, Object?> menuResponse;
   final requests = <({String method, Map<String, Object?> payload})>[];
-  final eventStream = StreamController<MobileRuntimeEvent>.broadcast(sync: true);
+  final eventStream = StreamController<MobileRuntimeEvent>.broadcast(
+    sync: true,
+  );
 
   @override
   Stream<MobileRuntimeEvent> get events => eventStream.stream;
@@ -76,8 +78,7 @@ Map<String, Object?> _devinMenu() => {
     'method': 'unsupported',
     'persistsDefaults': false,
     'readsBack': false,
-    'reason':
-        'Devin CLI cannot be verified for reliable in-session switching without altering config.json.',
+    'reason': 'Devin CLI cannot be verified for reliable in-session switching without altering config.json.',
   },
   'available': {
     'models': <Object?>[],
@@ -142,7 +143,10 @@ void main() {
 
       await tester.tap(find.byKey(const Key('terminal-model-chip')));
       await tester.pumpAndSettle();
-      expect(find.text('Claude Code · Model and Thinking Level'), findsOneWidget);
+      expect(
+        find.text('Claude Code · Model and Thinking Level'),
+        findsOneWidget,
+      );
       expect(find.text('low'), findsOneWidget);
       expect(find.text('high'), findsOneWidget);
       expect(tester.takeException(), isNull);

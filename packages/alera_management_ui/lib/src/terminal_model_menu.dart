@@ -228,12 +228,12 @@ class _TerminalModelSheetState extends State<_TerminalModelSheet> {
         context,
         'Waiting: finish typing in the Terminal first.',
       ),
-      'busy' => managementText(
-        context,
-        'Queued until the current turn ends.',
-      ),
+      'busy' => managementText(context, 'Queued until the current turn ends.'),
       _ => switch (pending.status) {
-        'picking' => managementText(context, 'Selecting from the Agent menu...'),
+        'picking' => managementText(
+          context,
+          'Selecting from the Agent menu...',
+        ),
         'applying' => managementText(context, 'Sending switch command...'),
         'confirming' => managementText(context, 'Waiting for confirmation...'),
         _ => managementText(context, 'Queued until the current turn ends.'),
@@ -246,11 +246,9 @@ class _TerminalModelSheetState extends State<_TerminalModelSheet> {
       'confirmed' => managementText(context, 'Confirmed'),
       'sentUnconfirmed' => managementText(context, 'Sent, Unconfirmed'),
       'cancelled' => managementText(context, 'Cancelled'),
-      'failed' => managementText(
-        context,
-        'Switch failed: {reason}',
-        {'reason': result.reason ?? managementText(context, 'Unknown error')},
-      ),
+      'failed' => managementText(context, 'Switch failed: {reason}', {
+        'reason': result.reason ?? managementText(context, 'Unknown error'),
+      }),
       _ => result.status,
     };
   }
@@ -398,8 +396,7 @@ class _TerminalModelSheetState extends State<_TerminalModelSheet> {
                   else
                     DropdownButtonFormField<String>(
                       key: const Key('terminal-model-dropdown'),
-                      initialValue:
-                          state.models.any((m) => m.id == _model)
+                      initialValue: state.models.any((m) => m.id == _model)
                           ? _model
                           : null,
                       isExpanded: true,
@@ -484,7 +481,10 @@ class _TerminalModelSheetState extends State<_TerminalModelSheet> {
                     FilledButton(
                       key: const Key('terminal-model-send'),
                       onPressed:
-                          !_busy && state.canSwitch && hasChange && state.pending == null
+                          !_busy &&
+                              state.canSwitch &&
+                              hasChange &&
+                              state.pending == null
                           ? _submit
                           : null,
                       child: Text(managementText(context, 'Send')),

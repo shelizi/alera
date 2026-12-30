@@ -144,10 +144,7 @@ class ManagementAgentClient {
     String id, {
     String? botId,
   }) async {
-    final result = await request('deleteLeadTodo', {
-      'botId': ?botId,
-      'id': id,
-    });
+    final result = await request('deleteLeadTodo', {'botId': ?botId, 'id': id});
     return [
       for (final row in managementItems(result['items'] ?? const []))
         ?ManagementLeadTodo.fromJson(row),

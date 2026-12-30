@@ -326,7 +326,8 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
   final _recall = ManagementRecall();
 
   /// Set once per turn, so the clock never jumps between two polls.
-  ({String turn, DateTime at})? get _turnStarted => _draftController.turnStarted;
+  ({String turn, DateTime at})? get _turnStarted =>
+      _draftController.turnStarted;
   late final ManagementChatDraftController _draftController;
 
   /// A finished request is being confirmed. Nothing is known to be wrong.
@@ -430,65 +431,66 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
       canRead: () => _canRead,
       refresh: _refresh,
     );
-    _draftController = ManagementChatDraftController(
-      client: () => widget.client,
-      memory: () => _memory,
-      draft: _draft,
-      draftFocus: _draftFocus,
-      suggestions: _suggestions,
-      recall: _recall,
-      mounted: () => mounted,
-      disposed: () => _disposed,
-      touch: () => _touch,
-      canControl: () => _canControl,
-      busy: () => _busy,
-      fresh: () => _fresh,
-      settling: () => _settling,
-      configPending: () => _configPending,
-      historyCaughtUp: () => _historyCaughtUp,
-      working: () => _working,
-      phase: () => _phase,
-      sessionId: () => _sessionId,
-      generation: () => _generation,
-      turn: () => _turn,
-      selectionEpoch: () => _selectionEpoch,
-      scope: () => _scope,
-      status: () => _status,
-      view: () => _view,
-      record: () => _record,
-      cache: () => _cache,
-      isCurrent: _isCurrent,
-      findFiles: widget.platform.findFiles,
-      run: _run,
-      refresh: _refresh,
-      syncDraft: _syncDraft,
-      forgetTranscript: _forgetTranscript,
-      scrollToLatest: _scrollToLatest,
-      markForceFollow: () => _forceFollow = true,
-      resetPlaceForFollow: () {
-        _place.restoring = false;
-        _place.setFollowing(true);
-      },
-      applyLiveView: (value) => _fresh = value,
-      onError: (message) => _error = message,
-      onListDirty: () => _listDirty = true,
-      onForkOpened: (target, title) {
-        final open = widget.platform.openChat;
-        if (open != null) {
-          open(target, title);
-        } else {
-          _queuedNavigationId = target;
-        }
-      },
-      preparedId: () => _preparedId,
-      setPreparedId: (value) => _preparedId = value,
-      preparing: () => _preparing,
-      setPreparing: (value) => _preparing = value,
-      setState: setState,
-    )..bindViewStatusUpdater((view, status) {
-      _view = view;
-      _status = status;
-    });
+    _draftController =
+        ManagementChatDraftController(
+          client: () => widget.client,
+          memory: () => _memory,
+          draft: _draft,
+          draftFocus: _draftFocus,
+          suggestions: _suggestions,
+          recall: _recall,
+          mounted: () => mounted,
+          disposed: () => _disposed,
+          touch: () => _touch,
+          canControl: () => _canControl,
+          busy: () => _busy,
+          fresh: () => _fresh,
+          settling: () => _settling,
+          configPending: () => _configPending,
+          historyCaughtUp: () => _historyCaughtUp,
+          working: () => _working,
+          phase: () => _phase,
+          sessionId: () => _sessionId,
+          generation: () => _generation,
+          turn: () => _turn,
+          selectionEpoch: () => _selectionEpoch,
+          scope: () => _scope,
+          status: () => _status,
+          view: () => _view,
+          record: () => _record,
+          cache: () => _cache,
+          isCurrent: _isCurrent,
+          findFiles: widget.platform.findFiles,
+          run: _run,
+          refresh: _refresh,
+          syncDraft: _syncDraft,
+          forgetTranscript: _forgetTranscript,
+          scrollToLatest: _scrollToLatest,
+          markForceFollow: () => _forceFollow = true,
+          resetPlaceForFollow: () {
+            _place.restoring = false;
+            _place.setFollowing(true);
+          },
+          applyLiveView: (value) => _fresh = value,
+          onError: (message) => _error = message,
+          onListDirty: () => _listDirty = true,
+          onForkOpened: (target, title) {
+            final open = widget.platform.openChat;
+            if (open != null) {
+              open(target, title);
+            } else {
+              _queuedNavigationId = target;
+            }
+          },
+          preparedId: () => _preparedId,
+          setPreparedId: (value) => _preparedId = value,
+          preparing: () => _preparing,
+          setPreparing: (value) => _preparing = value,
+          setState: setState,
+        )..bindViewStatusUpdater((view, status) {
+          _view = view;
+          _status = status;
+        });
     _settingsController =
         ManagementChatSettingsController(
           client: widget.client,
@@ -885,9 +887,8 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
 
   Future<void> _fork(ManagementMessage message) => _draftController.fork(
     message,
-    (truncated) => managementText(context, '{title} (Fork)', {
-      'title': truncated,
-    }),
+    (truncated) =>
+        managementText(context, '{title} (Fork)', {'title': truncated}),
   );
 
   void _sendNow(String id, int index) => _draftController.sendNow(id, index);
@@ -2016,7 +2017,8 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
     canOpen: widget.platform.openWorker != null,
     canControl: _canControl,
     toggleRow: _toggleRow,
-    onOpen: (item) => () => unawaited(_openWorker(item)),
+    onOpen: (item) =>
+        () => unawaited(_openWorker(item)),
     onReply: _replyAbout,
     onStop: (item) => unawaited(_work!.stop(item)),
   );

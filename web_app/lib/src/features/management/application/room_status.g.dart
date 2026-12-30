@@ -127,18 +127,18 @@ abstract class _$RoomStatus extends $Notifier<ManagementRoomState?> {
   }
 }
 
-/// What the pinned group chat counts: new messages, or the workers that wait
+/// What the pinned group chat counts: new messages, or what waits
 /// for the user when those are more.
 
 @ProviderFor(roomBadge)
 final roomBadgeProvider = RoomBadgeFamily._();
 
-/// What the pinned group chat counts: new messages, or the workers that wait
+/// What the pinned group chat counts: new messages, or what waits
 /// for the user when those are more.
 
 final class RoomBadgeProvider extends $FunctionalProvider<int, int, int>
     with $Provider<int> {
-  /// What the pinned group chat counts: new messages, or the workers that wait
+  /// What the pinned group chat counts: new messages, or what waits
   /// for the user when those are more.
   RoomBadgeProvider._({
     required RoomBadgeFamily super.from,
@@ -191,9 +191,9 @@ final class RoomBadgeProvider extends $FunctionalProvider<int, int, int>
   }
 }
 
-String _$roomBadgeHash() => r'26da8f9245e0f374e7ec5b050d4586b90f0fe7d5';
+String _$roomBadgeHash() => r'75a00fb5de469ffb0b4b385982be9a9be992cd70';
 
-/// What the pinned group chat counts: new messages, or the workers that wait
+/// What the pinned group chat counts: new messages, or what waits
 /// for the user when those are more.
 
 final class RoomBadgeFamily extends $Family
@@ -207,7 +207,7 @@ final class RoomBadgeFamily extends $Family
         isAutoDispose: true,
       );
 
-  /// What the pinned group chat counts: new messages, or the workers that wait
+  /// What the pinned group chat counts: new messages, or what waits
   /// for the user when those are more.
 
   RoomBadgeProvider call(String runtimeId) =>

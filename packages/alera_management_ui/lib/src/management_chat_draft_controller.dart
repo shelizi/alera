@@ -676,7 +676,10 @@ final class ManagementChatDraftController {
 
   /// Marks answers that arrive while the chat is open, so they are revealed at
   /// an even pace. Saved history is simply there.
-  void noticeAnswers(List<ManagementMessage> messages, Map<String, int> revealed) {
+  void noticeAnswers(
+    List<ManagementMessage> messages,
+    Map<String, int> revealed,
+  ) {
     final keys = {
       for (final message in messages)
         if (message.kind == 'assistant') ?message.key,
@@ -740,16 +743,17 @@ final class ManagementChatDraftController {
     return true;
   }
 
-  void insertNewLine(void Function(TextEditingValue Function(TextEditingValue)) edit) =>
-      edit((value) {
-        final selection = value.selection.isValid
-            ? value.selection
-            : TextSelection.collapsed(offset: value.text.length);
-        return TextEditingValue(
-          text: value.text.replaceRange(selection.start, selection.end, '\n'),
-          selection: TextSelection.collapsed(offset: selection.start + 1),
-        );
-      });
+  void insertNewLine(
+    void Function(TextEditingValue Function(TextEditingValue)) edit,
+  ) => edit((value) {
+    final selection = value.selection.isValid
+        ? value.selection
+        : TextSelection.collapsed(offset: value.text.length);
+    return TextEditingValue(
+      text: value.text.replaceRange(selection.start, selection.end, '\n'),
+      selection: TextSelection.collapsed(offset: selection.start + 1),
+    );
+  });
 
   /// Sends what is written before the running turn is over. With an empty
   /// composer it is the first message that waits.
@@ -774,9 +778,7 @@ final class ManagementChatDraftController {
     final epoch = _selectionEpoch();
     final files = [
       for (final file in draftMessage.attachments)
-        file.ready
-            ? file
-            : await _client().upload(id, const Uuid().v4(), file),
+        file.ready ? file : await _client().upload(id, const Uuid().v4(), file),
     ];
     if (!_isCurrent(id, epoch) || !_canControl()) return false;
     final message = ManagementDraftMessage(

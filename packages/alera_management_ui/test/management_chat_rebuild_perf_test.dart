@@ -7,84 +7,79 @@ import 'package:flutter_test/flutter_test.dart';
 import 'management_chat_flow_test.dart' show Host, chat, close, wait;
 
 void main() {
-  testWidgets('measures rebuilds while streaming chunks into the last message', (
-    tester,
-  ) async {
-    final host = Host();
-    for (var i = 1; i <= 5; i++) {
-      host.events.add({
-        'kind': 'userPrompt',
-        'text': 'History prompt $i',
-      });
-      host.say('History answer $i.');
-      host.end();
-    }
-    host.events.add({
-      'kind': 'userPrompt',
-      'text': 'Current prompt',
-    });
-    host.phase = 'running';
-    host.turn = 'turn-stream';
-    host.elapsed = 500;
-    host.say('Stream start');
+  testWidgets(
+    'measures rebuilds while streaming chunks into the last message',
+    (tester) async {
+      final host = Host();
+      for (var i = 1; i <= 5; i++) {
+        host.events.add({'kind': 'userPrompt', 'text': 'History prompt $i'});
+        host.say('History answer $i.');
+        host.end();
+      }
+      host.events.add({'kind': 'userPrompt', 'text': 'Current prompt'});
+      host.phase = 'running';
+      host.turn = 'turn-stream';
+      host.elapsed = 500;
+      host.say('Stream start');
 
-    await tester.pumpWidget(chat(host));
-    await wait(tester, 1500);
-    expect(find.textContaining('Stream start'), findsOneWidget);
+      await tester.pumpWidget(chat(host));
+      await wait(tester, 1500);
+      expect(find.textContaining('Stream start'), findsOneWidget);
 
-    var panelBuilds = 0;
-    var earlierUserBuilds = 0;
-    var earlierAnswerBuilds = 0;
-    var lastAnswerBuilds = 0;
-    var revealBuilds = 0;
-    final pollsBefore = host.requests
-        .where((request) => request.$1 == 'sessionStatus')
-        .length;
+      var panelBuilds = 0;
+      var earlierUserBuilds = 0;
+      var earlierAnswerBuilds = 0;
+      var lastAnswerBuilds = 0;
+      var revealBuilds = 0;
+      final pollsBefore = host.requests
+          .where((request) => request.$1 == 'sessionStatus')
+          .length;
 
-    debugOnRebuildDirtyWidget = (element, _) {
-      final widget = element.widget;
-      if (widget is ManagementAgentPanel) {
-        panelBuilds++;
-      } else if (widget is ManagementUserBubble &&
-          widget.text.startsWith('History prompt ')) {
-        earlierUserBuilds++;
-      } else if (widget is ManagementAnswer) {
-        if (widget.text.startsWith('History answer ')) {
-          earlierAnswerBuilds++;
-        } else {
-          lastAnswerBuilds++;
+      debugOnRebuildDirtyWidget = (element, _) {
+        final widget = element.widget;
+        if (widget is ManagementAgentPanel) {
+          panelBuilds++;
+        } else if (widget is ManagementUserBubble &&
+            widget.text.startsWith('History prompt ')) {
+          earlierUserBuilds++;
+        } else if (widget is ManagementAnswer) {
+          if (widget.text.startsWith('History answer ')) {
+            earlierAnswerBuilds++;
+          } else {
+            lastAnswerBuilds++;
+          }
+        } else if (widget is ManagementTextReveal) {
+          revealBuilds++;
         }
-      } else if (widget is ManagementTextReveal) {
-        revealBuilds++;
+      };
+      try {
+        for (var chunk = 1; chunk <= 6; chunk++) {
+          host.say(' chunk $chunk');
+          await wait(tester, 200);
+        }
+        await wait(tester, 800);
+      } finally {
+        debugOnRebuildDirtyWidget = null;
       }
-    };
-    try {
-      for (var chunk = 1; chunk <= 6; chunk++) {
-        host.say(' chunk $chunk');
-        await wait(tester, 200);
-      }
-      await wait(tester, 800);
-    } finally {
-      debugOnRebuildDirtyWidget = null;
-    }
 
-    final polls =
-        host.requests
-            .where((request) => request.$1 == 'sessionStatus')
-            .length -
-        pollsBefore;
-    debugPrint(
-      'PERF_STREAM: panel=$panelBuilds earlierUser=$earlierUserBuilds '
-      'earlierAnswer=$earlierAnswerBuilds lastAnswer=$lastAnswerBuilds '
-      'textReveal=$revealBuilds polls=$polls',
-    );
-    expect(panelBuilds, 0);
-    expect(earlierUserBuilds, 0);
-    expect(earlierAnswerBuilds, 0);
-    expect(lastAnswerBuilds, 6);
-    expect(find.textContaining('chunk 6'), findsOneWidget);
-    await close(tester);
-  });
+      final polls =
+          host.requests
+              .where((request) => request.$1 == 'sessionStatus')
+              .length -
+          pollsBefore;
+      debugPrint(
+        'PERF_STREAM: panel=$panelBuilds earlierUser=$earlierUserBuilds '
+        'earlierAnswer=$earlierAnswerBuilds lastAnswer=$lastAnswerBuilds '
+        'textReveal=$revealBuilds polls=$polls',
+      );
+      expect(panelBuilds, 0);
+      expect(earlierUserBuilds, 0);
+      expect(earlierAnswerBuilds, 0);
+      expect(lastAnswerBuilds, 6);
+      expect(find.textContaining('chunk 6'), findsOneWidget);
+      await close(tester);
+    },
+  );
 
   for (final phone in [false, true]) {
     final label = phone ? 'PHONE' : 'DESKTOP';

@@ -45,11 +45,7 @@ void main() {
       'sessionInstanceId': 7,
       'agentType': 'codex',
       'agentName': 'Codex',
-      'current': {
-        'model': 'gpt-5.2',
-        'effort': 'high',
-        'source': 'transcript',
-      },
+      'current': {'model': 'gpt-5.2', 'effort': 'high', 'source': 'transcript'},
       'supported': {
         'model': true,
         'effort': true,
@@ -101,9 +97,7 @@ void main() {
       MaterialApp(
         home: ManagementLocaleScope(
           locale: const Locale('zh', 'TW'),
-          child: Scaffold(
-            body: TerminalModelChip(state: null, onTap: () {}),
-          ),
+          child: Scaffold(body: TerminalModelChip(state: null, onTap: () {})),
         ),
       ),
     );
@@ -120,8 +114,7 @@ void main() {
       sessionInstanceId: 1,
       agentType: 'devin',
       agentName: 'Devin',
-      supportReason:
-          'Devin CLI cannot be verified for reliable in-session switching without altering config.json.',
+      supportReason: 'Devin CLI cannot be verified for reliable in-session switching without altering config.json.',
     );
     await tester.pumpWidget(
       MaterialApp(
@@ -231,7 +224,10 @@ void main() {
                 load: () async {
                   loads += 1;
                   return loads == 1
-                      ? _claudeState(currentModel: 'sonnet', modelsWarming: true)
+                      ? _claudeState(
+                          currentModel: 'sonnet',
+                          modelsWarming: true,
+                        )
                       : _claudeState(
                           lastResult: const TerminalModelResult(
                             status: 'sentUnconfirmed',

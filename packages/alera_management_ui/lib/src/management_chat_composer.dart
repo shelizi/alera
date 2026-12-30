@@ -137,7 +137,9 @@ Widget buildManagementComposerFooter(
           key: ValueKey('management-config-${mode.id}'),
           option: mode,
           touch: touch,
-          onChosen: setOption == null ? null : (value) => setOption(mode, value),
+          onChosen: setOption == null
+              ? null
+              : (value) => setOption(mode, value),
         ),
       if (project != null)
         Flexible(

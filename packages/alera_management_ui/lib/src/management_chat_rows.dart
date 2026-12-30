@@ -172,9 +172,7 @@ Widget buildManagementWorkerCards({
         waitingReason: work.waitingReasons[item.id],
         expanded: openReports.contains(item.id),
         onExpanded: (open) => toggleRow(open, () {
-          open
-              ? _remember(openReports, item.id)
-              : openReports.remove(item.id);
+          open ? _remember(openReports, item.id) : openReports.remove(item.id);
         }),
         actions: (
           open: canOpen && item.tabId != null ? onOpen(item) : null,

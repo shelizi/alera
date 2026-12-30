@@ -136,7 +136,9 @@ class _TerminalModelMenuControlState
 
   @override
   Widget build(BuildContext context) {
-    final status = ref.watch(agentStatusByTerminalSessionProvider(widget.sessionId));
+    final status = ref.watch(
+      agentStatusByTerminalSessionProvider(widget.sessionId),
+    );
     if (status == null || _unavailable) return const SizedBox.shrink();
     if (_state == null && !_loading) {
       WidgetsBinding.instance.addPostFrameCallback((_) {

@@ -126,12 +126,12 @@ abstract class _$AgentActivity
   }
 }
 
-/// Every Agent of the Host: open questions, finished work, then running ones.
+/// Every Agent of the Host: open questions, running Agents, then finished work.
 
 @ProviderFor(agentFeed)
 final agentFeedProvider = AgentFeedFamily._();
 
-/// Every Agent of the Host: open questions, finished work, then running ones.
+/// Every Agent of the Host: open questions, running Agents, then finished work.
 
 final class AgentFeedProvider
     extends
@@ -141,7 +141,7 @@ final class AgentFeedProvider
           List<MobileAgentFeedRow>
         >
     with $Provider<List<MobileAgentFeedRow>> {
-  /// Every Agent of the Host: open questions, finished work, then running ones.
+  /// Every Agent of the Host: open questions, running Agents, then finished work.
   AgentFeedProvider._({
     required AgentFeedFamily super.from,
     required String super.argument,
@@ -196,7 +196,7 @@ final class AgentFeedProvider
 
 String _$agentFeedHash() => r'cb55aafdb9ab2687d35b3088bf86630e35436909';
 
-/// Every Agent of the Host: open questions, finished work, then running ones.
+/// Every Agent of the Host: open questions, running Agents, then finished work.
 
 final class AgentFeedFamily extends $Family
     with $FunctionalFamilyOverride<List<MobileAgentFeedRow>, String> {
@@ -209,7 +209,7 @@ final class AgentFeedFamily extends $Family
         isAutoDispose: true,
       );
 
-  /// Every Agent of the Host: open questions, finished work, then running ones.
+  /// Every Agent of the Host: open questions, running Agents, then finished work.
 
   AgentFeedProvider call(String runtimeId) =>
       AgentFeedProvider._(argument: runtimeId, from: this);

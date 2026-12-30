@@ -15,7 +15,12 @@ bool canChangeManagementAgent({
   required bool hasPendingCreate,
   required bool single,
   required String? turn,
-}) => fresh && canControl && !busy && !hasPendingCreate && !(single && turn != null);
+}) =>
+    fresh &&
+    canControl &&
+    !busy &&
+    !hasPendingCreate &&
+    !(single && turn != null);
 
 void Function(ManagementAgentOption, String)? buildManagementOptionSetter({
   required ManagementScope? scope,

@@ -23,7 +23,6 @@ lib/src/features/workbench/presentation/workspace_git_diff_panel_toolbar.dart
 lib/src/features/workbench/presentation/workspace_git_merge_resolution_dialog.dart
 lib/src/features/workbench/presentation/workspace_git_merge_resolution_panes.dart
 lib/src/features/workbench/presentation/workspace_pdf_viewer_surface.dart
-mobile/lib/src/app/localization/mobile_strings.dart
 mobile/lib/src/core/mobile_git_history_trace.dart
 mobile/lib/src/features/accounts/infra/alera_cloud_api.dart
 mobile/lib/src/features/accounts/infra/cloud_server_settings.dart
