@@ -1,6 +1,7 @@
 //! Questions with choices: what a Bot or a worker asks, and what the user
 //! chose. A Bot never waits for the answer, which starts its next turn.
 use super::management_action_requests::action_error;
+use super::management_bot_requests::CreateSession;
 use super::room_requests::{check_text, stored};
 use super::ServerActor;
 use crate::management_bot_instructions::conversation_folder;
@@ -210,6 +211,7 @@ impl ServerActor {
             format!("Bot creation for \"{}\" was cancelled.", proposal.name)
         };
         let text = check_text(&request.message_id, &text)?;
+        let project_id = question.project_id.clone();
         let kind = match question.author {
             RoomAuthor::Bot => RoomTargetKind::Bot,
             RoomAuthor::Worker => RoomTargetKind::Assignment,
@@ -257,7 +259,7 @@ impl ServerActor {
                 chat_ready = false;
             }
         }
-        self.notice_room(question.project_id.as_deref());
+        self.notice_room(project_id.as_deref());
         if new {
             if let Err(error) = self.send_room_message_now(&message.id, true).await {
                 tracing::warn!("Bot creation result waits for the lead: {error}");

@@ -7,7 +7,7 @@ use super::room_delivery_tests::{
 use crate::agent_status::AgentHookEvent;
 use crate::management_agent::known_options;
 use crate::management_bot_instructions::conversation_folder;
-use alera_core::management_acp::ManagementProvider;
+use alera_core::management_acp::{ManagementConfigOption, ManagementProvider};
 use alera_core::runtime::RoomDelivery;
 use serde_json::{json, Value};
 
@@ -42,15 +42,15 @@ async fn bot_creation_room(auto_approve: bool) -> (Fixture, std::path::PathBuf) 
     std::fs::write(&adapter, "test adapter").unwrap();
     let store = fixture.actor.runtime_store.clone();
     let mut preferences = store.management_preferences().await.unwrap();
-    preferences
-        .preferences
-        .adapter_paths
-        .insert("codex".into(), adapter.to_string_lossy().into_owned());
+    preferences.preferences.adapter_paths.insert(
+        ManagementProvider::Codex,
+        adapter.to_string_lossy().into_owned(),
+    );
     store
         .compare_and_set_management_preferences(preferences.revision, preferences.preferences)
         .await
         .unwrap();
-    let options = serde_json::from_value(json!([
+    let options: Vec<ManagementConfigOption> = serde_json::from_value(json!([
         {"id":"model","name":"Model","category":"model","currentValue":"m1",
             "options":[{"value":"m1","name":"Model One"},{"value":"m2","name":"Model Two"}]},
         {"id":"effort","name":"Thinking Level","category":"thought_level","currentValue":"low",
@@ -496,7 +496,7 @@ async fn a_removed_model_leaves_the_bot_preview_open_without_creating_it() {
         .unwrap()
         .to_owned();
     let folder = conversation_folder(&fixture.actor.runtime_dir, &fixture.chat);
-    let options = serde_json::from_value(json!([
+    let options: Vec<ManagementConfigOption> = serde_json::from_value(json!([
         {"id":"model","name":"Model","category":"model","currentValue":"m1",
             "options":[{"value":"m1","name":"Model One"}]},
         {"id":"effort","name":"Thinking Level","category":"thought_level","currentValue":"low",

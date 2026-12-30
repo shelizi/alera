@@ -314,16 +314,23 @@ pub(super) async fn restore_choices<R: AsyncRead + Unpin, W: AsyncWrite + Unpin>
         }
     }
     if let Some(effort) = bot_effort.filter(|_| bot_effort_required) {
-        let option = session
+        let (option_id, current_value, supports_effort) = session
             .config_options()
             .iter()
             .find(|option| option.category == "thought_level")
+            .map(|option| {
+                (
+                    option.id.clone(),
+                    option.current_value.clone(),
+                    option.options.iter().any(|choice| choice.value == effort),
+                )
+            })
             .ok_or(AcpError::InvalidState)?;
-        if !option.options.iter().any(|choice| choice.value == effort) {
+        if !supports_effort {
             return Err(AcpError::InvalidState);
         }
-        if option.current_value != effort {
-            let (_, more) = session.set_config_option(&option.id, effort).await?;
+        if current_value != effort {
+            let (_, more) = session.set_config_option(&option_id, effort).await?;
             updates.extend(more);
         }
     }
