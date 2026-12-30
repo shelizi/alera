@@ -1,7 +1,5 @@
 part of 'workspace_directory_browser_screen.dart';
 
-const _maxExplorerBatch = 50;
-
 enum _BatchAction { copy, move, rename, recovery }
 
 String _batchLabel(_BatchAction action) => switch (action) {
@@ -103,7 +101,7 @@ List<(String, String)> _batchDestinations(
       final first = name;
       var number = 2;
       while (reserved.contains((directory.isEmpty ? name : '$directory/$name').toLowerCase())) {
-        if (number > _maxExplorerBatch + 100) throw StateError('Too many name collisions.');
+        if (number > maxWorkspaceDirectoryBatch + 100) throw StateError('Too many name collisions.');
         name = selected is _FolderSelection ? '$first $number' : _numberedCopy(first, number);
         number++;
       }

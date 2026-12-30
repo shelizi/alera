@@ -14,6 +14,7 @@ import 'package:alera_mobile/src/features/workbench/application/mobile_workspace
 import 'package:alera_mobile/src/features/workbench/application/mobile_workspace_filename.dart';
 import 'package:alera_mobile/src/features/workbench/application/mobile_workspace_filename_search_state.dart';
 import 'package:alera_mobile/src/features/workbench/application/mobile_workspace_text_duplicate.dart';
+import 'package:alera_mobile/src/features/workbench/application/workspace_directory_selection.dart';
 import 'package:alera_mobile/src/features/workbench/infra/local_workspace_search_history_repository.dart';
 import 'package:alera_mobile/src/features/workbench/infra/local_workspace_directory_places_repository.dart';
 import 'package:alera_mobile/src/features/workbench/domain/mobile_file_size_label.dart';
@@ -242,7 +243,7 @@ class _WorkspaceDirectoryBrowserScreenState
   }
 
   void _changeNameFilter(String name) {
-    if (_copyBusy || _pasteDialogOpen || _showingActions || _selecting ||
+    if (_copyBusy || _pasteDialogOpen || _showingActions || _selection.active ||
         name == _search.query) {
       return;
     }
@@ -295,8 +296,7 @@ class _WorkspaceDirectoryBrowserScreenState
   bool _copyBusy = false;
   bool _pasteDialogOpen = false;
   _ExplorerClipboard? _copied;
-  bool _selecting = false;
-  final Set<String> _selectedPaths = {};
+  final _selection = WorkspaceDirectorySelection();
   bool _restoring = false;
   bool _pageScheduled = false;
   MobileDirectoryScope get _scope =>
@@ -484,7 +484,7 @@ class _WorkspaceDirectoryBrowserScreenState
     final client = _source;
     final directory = _directory;
     if (!_placesAvailable || _changingFavorite || !_verified || _loading ||
-        _copyBusy || _pasteDialogOpen || _selecting || directory.isEmpty ||
+        _copyBusy || _pasteDialogOpen || _selection.active || directory.isEmpty ||
         !validWorkspaceDirectoryPlace(directory) || client == null ||
         !identical(client, _currentSource())) {
       return;
@@ -512,7 +512,7 @@ class _WorkspaceDirectoryBrowserScreenState
   }
 
   Future<void> _openFolderPlaces() async {
-    if (!_placesReady || _copyBusy || _pasteDialogOpen || _selecting ||
+    if (!_placesReady || _copyBusy || _pasteDialogOpen || _selection.active ||
         _changingFavorite || _loading) {
       return;
     }
@@ -567,7 +567,7 @@ class _WorkspaceDirectoryBrowserScreenState
         _loading ||
         _copyBusy ||
         _pasteDialogOpen ||
-        _selecting ||
+        _selection.active ||
         !identical(client, _source)) {
       return;
     }
@@ -607,7 +607,7 @@ class _WorkspaceDirectoryBrowserScreenState
   void _clearFolderFilter() {
     if (_copyBusy ||
         _pasteDialogOpen ||
-        _selecting ||
+        _selection.active ||
         _loading ||
         !_view.hasFilter) {
       return;
@@ -626,7 +626,7 @@ class _WorkspaceDirectoryBrowserScreenState
     if (!_placesReady ||
         _copyBusy ||
         _pasteDialogOpen ||
-        _selecting ||
+        _selection.active ||
         (directory == _directory && !_search.active)) {
       return;
     }
@@ -753,7 +753,7 @@ class _WorkspaceDirectoryBrowserScreenState
   }
 
   Future<void> _entryActions(MobileWorkspaceDirectoryEntry entry) async {
-    if (_selecting || _pasteDialogOpen || _showingActions ||
+    if (_selection.active || _pasteDialogOpen || _showingActions ||
         _copyBusy ||
         _loading ||
         !_verified ||
@@ -1126,67 +1126,43 @@ class _WorkspaceDirectoryBrowserScreenState
     }
   }
 
-  List<MobileWorkspaceDirectoryEntry> get _selectedEntries => [
-    for (final entry in _items)
-      if (_selectedPaths.contains(entry.relativePath)) entry,
-  ];
+  List<MobileWorkspaceDirectoryEntry> get _selectedEntries =>
+      _selection.entriesOf(_items);
 
   void _beginSelection([MobileWorkspaceDirectoryEntry? entry]) {
     if (!_verified || _loading || _copyBusy || _pasteDialogOpen ||
         !identical(_source, _currentSource())) {
       return;
     }
-    setState(() {
-      _selecting = true;
-      _selectedPaths.clear();
-      if (entry != null && _items.contains(entry)) {
-        _selectedPaths.add(entry.relativePath);
-      }
-    });
+    setState(() => _selection.begin(_items.contains(entry) ? entry : null));
   }
 
   void _exitSelection() {
     if (_copyBusy || _pasteDialogOpen) return;
-    setState(() {
-      _selecting = false;
-      _selectedPaths.clear();
-    });
+    setState(_selection.clear);
   }
 
   void _toggleSelection(MobileWorkspaceDirectoryEntry entry) {
-    if (!_selecting || !_verified || _loading || _copyBusy || _pasteDialogOpen ||
+    if (!_selection.active || !_verified || _loading || _copyBusy || _pasteDialogOpen ||
         !_items.contains(entry) || !identical(_source, _currentSource())) {
       return;
     }
-    if (!_selectedPaths.contains(entry.relativePath) && _selectedPaths.length >= _maxExplorerBatch) {
-      _copyNotice(mobileText(context, 'Select at most {limit} items per batch.', {'limit': _maxExplorerBatch}));
+    if (!_selection.toggle(entry)) {
+      _copyNotice(mobileText(context, 'Select at most {limit} items per batch.', {'limit': maxWorkspaceDirectoryBatch}));
       return;
     }
-    setState(() {
-      if (!_selectedPaths.remove(entry.relativePath)) {
-        _selectedPaths.add(entry.relativePath);
-      }
-    });
+    setState(() {});
   }
 
   void _selectLoadedItems() {
-    if (!_selecting || !_verified || _loading || _copyBusy || _pasteDialogOpen ||
+    if (!_selection.active || !_verified || _loading || _copyBusy || _pasteDialogOpen ||
         !identical(_source, _currentSource())) {
       return;
     }
-    final maximum = _items.length < _maxExplorerBatch ? _items.length : _maxExplorerBatch;
-    setState(() {
-      if (_selectedPaths.length == maximum) {
-        _selectedPaths.clear();
-      } else {
-        for (final entry in _items) {
-          if (_selectedPaths.length >= _maxExplorerBatch) break;
-          _selectedPaths.add(entry.relativePath);
-        }
-      }
-    });
-    if (_items.length > _maxExplorerBatch && _selectedPaths.length == _maxExplorerBatch) {
-      _copyNotice(mobileText(context, 'Batch limited to {limit} loaded items.', {'limit': _maxExplorerBatch}));
+    final limited = _selection.toggleAll(_items);
+    setState(() {});
+    if (limited) {
+      _copyNotice(mobileText(context, 'Batch limited to {limit} loaded items.', {'limit': maxWorkspaceDirectoryBatch}));
     }
   }
 
@@ -1195,13 +1171,8 @@ class _WorkspaceDirectoryBrowserScreenState
       _verified && !_loading && identical(_source, client) &&
       identical(_currentSource(), client) && WorkspacePanelScope.routeIsCurrent(context);
 
-  bool _isDirectBatchSelection(List<MobileWorkspaceDirectoryEntry> entries) {
-    final directory = _selectionParent(entries);
-    final prefix = directory.isEmpty ? '' : '$directory/';
-    return entries.every((entry) => isSafeMobileWorkspaceFileName(entry.name) &&
-        entry.relativePath == '$prefix${entry.name}') &&
-        entries.map((entry) => entry.relativePath.toLowerCase()).toSet().length == entries.length;
-  }
+  bool _isDirectBatchSelection(List<MobileWorkspaceDirectoryEntry> entries) =>
+      isDirectWorkspaceSelection(_selectionParent(entries), entries);
 
   Future<void> _selectBatchClipboard({required bool cut}) async {
     final client = _source;
@@ -1209,15 +1180,14 @@ class _WorkspaceDirectoryBrowserScreenState
     final directory = _directory;
     final selected = _selectedEntries;
     final action = cut ? _BatchAction.move : _BatchAction.copy;
-    if (client == null || _copyBusy || _pasteDialogOpen || !_selecting ||
-        selected.isEmpty || selected.length != _selectedPaths.length ||
+    if (client == null || _copyBusy || _pasteDialogOpen || !_selection.active ||
+        selected.isEmpty || selected.length != _selection.count ||
         selected.any((entry) => !_batchSupports(client, entry, action)) ||
         !_isDirectBatchSelection(selected)) {
       return;
     }
     bool current() => _batchScopeCurrent(client, generation, directory) &&
-        _selecting && _selectedPaths.length == selected.length &&
-        selected.every((entry) => _selectedPaths.contains(entry.relativePath) && _items.contains(entry));
+        _selection.holds(selected) && selected.every(_items.contains);
     if (!current()) return;
     _pasteDialogOpen = true;
     setState(() => _copyBusy = true);
@@ -1232,8 +1202,7 @@ class _WorkspaceDirectoryBrowserScreenState
       }
       setState(() {
         _copied = _BatchClipboard(client, items, cut: cut);
-        _selecting = false;
-        _selectedPaths.clear();
+        _selection.clear();
       });
       if (mounted) {
         _copyNotice(
@@ -1257,7 +1226,7 @@ class _WorkspaceDirectoryBrowserScreenState
     final directory = _directory;
     bool current() => identical(_copied, clipboard) &&
         _batchScopeCurrent(client, generation, directory);
-    if (_copyBusy || _pasteDialogOpen || _selecting || !current() ||
+    if (_copyBusy || _pasteDialogOpen || _selection.active || !current() ||
         !clipboard.canPasteInto(directory)) {
       return;
     }
@@ -1289,15 +1258,14 @@ class _WorkspaceDirectoryBrowserScreenState
     final anchor = _directory;
     final selected = _selectedEntries;
     final directory = _selectionParent(selected);
-    if (client == null || _copyBusy || _pasteDialogOpen || !_selecting ||
-        selected.isEmpty || selected.length != _selectedPaths.length ||
+    if (client == null || _copyBusy || _pasteDialogOpen || !_selection.active ||
+        selected.isEmpty || selected.length != _selection.count ||
         selected.any((entry) => !_batchSupports(client, entry, _BatchAction.rename)) ||
         !_isDirectBatchSelection(selected)) {
       return;
     }
     bool current() => _batchScopeCurrent(client, generation, anchor) &&
-        _selecting && _selectedPaths.length == selected.length &&
-        selected.every((entry) => _selectedPaths.contains(entry.relativePath) &&
+        _selection.holds(selected) && selected.every((entry) =>
             _items.contains(entry) && _batchSupports(client, entry, _BatchAction.rename));
     if (!current()) return;
     _pasteDialogOpen = true;
@@ -1337,16 +1305,15 @@ class _WorkspaceDirectoryBrowserScreenState
     final anchor = _directory;
     final selected = _selectedEntries;
     final directory = _selectionParent(selected);
-    if (client == null || _copyBusy || _pasteDialogOpen || !_selecting ||
-        selected.isEmpty || selected.length != _selectedPaths.length ||
+    if (client == null || _copyBusy || _pasteDialogOpen || !_selection.active ||
+        selected.isEmpty || selected.length != _selection.count ||
         selected.any((entry) => !_batchSupports(client, entry, _BatchAction.recovery)) ||
         !_isDirectBatchSelection(selected)) {
       return;
     }
     final crossVolume = client.supportsWorkspaceCrossVolumeTrash;
     bool current() => _batchScopeCurrent(client, generation, anchor) &&
-        _selecting && _selectedPaths.length == selected.length &&
-        selected.every((entry) => _selectedPaths.contains(entry.relativePath) && _items.contains(entry)) &&
+        _selection.holds(selected) && selected.every(_items.contains) &&
         (!crossVolume || client.supportsWorkspaceCrossVolumeTrash);
     if (!current()) return;
     await _reviewAndRunBatch(
@@ -1472,8 +1439,7 @@ class _WorkspaceDirectoryBrowserScreenState
         if (approved) {
           setState(() {
             _copied = null;
-            _selecting = false;
-            _selectedPaths.clear();
+            _selection.clear();
           });
           _invalidateWorkspace();
           if ((_search.active || _directory == directory) &&
@@ -1537,7 +1503,7 @@ class _WorkspaceDirectoryBrowserScreenState
   Widget _selectionBar(MobileRuntimeClient? client, bool verified) {
     final entries = _selectedEntries;
     final enabled = client != null && verified && !_loading && !_copyBusy && !_pasteDialogOpen &&
-        entries.isNotEmpty && entries.length == _selectedPaths.length && _isDirectBatchSelection(entries);
+        entries.isNotEmpty && entries.length == _selection.count && _isDirectBatchSelection(entries);
     bool supports(_BatchAction action) => enabled && entries.every((entry) => _batchSupports(client, entry, action));
     final canZip = enabled && supportsWorkspaceFileHandoff &&
         canZipWorkspaceSelection(_selectionParent(entries), entries, _showHidden);
@@ -1554,8 +1520,8 @@ class _WorkspaceDirectoryBrowserScreenState
             MobileText(
               '{count} selected · max {limit}',
               values: {
-                'count': _selectedPaths.length,
-                'limit': _maxExplorerBatch,
+                'count': _selection.count,
+                'limit': maxWorkspaceDirectoryBatch,
               },
               key: const ValueKey('directory-selection-count'),
             ),
@@ -2762,8 +2728,7 @@ class _WorkspaceDirectoryBrowserScreenState
         _source = _currentSource();
         _search.restart(source: _source, fresh: fresh);
         if (!retain) _items = [];
-        _selectedPaths.clear();
-        _selecting = false;
+        _selection.clear();
         _verified = false;
         _hasMore = false;
       } else {
@@ -2858,8 +2823,7 @@ class _WorkspaceDirectoryBrowserScreenState
       _error = null;
       _requiresFullRefresh = false;
       if (reset) {
-        _selecting = false;
-        _selectedPaths.clear();
+        _selection.clear();
         _verified = false;
         _source = current;
         if (!retain) _items = previous == null ? [] : [...previous.entries];
@@ -3033,7 +2997,7 @@ class _WorkspaceDirectoryBrowserScreenState
     final directory = _directory;
     final generation = _generation;
     if (client == null || !client.supportsWorkspaceUpload || _loading ||
-        _copyBusy || _pasteDialogOpen || _selecting ||
+        _copyBusy || _pasteDialogOpen || _selection.active ||
         !validWorkspaceDirectoryPlace(directory)) {
       return;
     }
@@ -3111,7 +3075,7 @@ class _WorkspaceDirectoryBrowserScreenState
   }
 
   void _activateDirectoryEntry(MobileWorkspaceDirectoryEntry entry) {
-    if (_selecting) {
+    if (_selection.active) {
       _toggleSelection(entry);
     } else if (entry.isDirectory) {
       _navigate(entry.relativePath);
@@ -3175,8 +3139,7 @@ class _WorkspaceDirectoryBrowserScreenState
         anchor == _directory && hidden == _showHidden &&
         identical(client, _source) && identical(client, _currentSource()) &&
         roots.every(_items.contains) &&
-        (!fromSelection || (_selecting && _selectedPaths.length == roots.length &&
-          roots.every((entry) => _selectedPaths.contains(entry.relativePath))));
+        (!fromSelection || _selection.holds(roots));
     if (!current() || !client.supportsWorkspaceZipCreate ||
         !canCreateWorkspaceZipSelection(directory, roots, hidden)) {
       return;
@@ -3219,12 +3182,7 @@ class _WorkspaceDirectoryBrowserScreenState
         identical(client, _source) &&
         identical(client, _currentSource()) &&
         roots.every(_items.contains) &&
-        (!fromSelection ||
-            (_selecting &&
-                _selectedPaths.length == roots.length &&
-                roots.every(
-                  (entry) => _selectedPaths.contains(entry.relativePath),
-                )));
+        (!fromSelection || _selection.holds(roots));
     if (!current() ||
         !supportsWorkspaceFileHandoff ||
         !client.supportsWorkspaceDirectoryBrowse ||
@@ -3436,7 +3394,7 @@ class _WorkspaceDirectoryBrowserScreenState
 
   Widget _listEntry(MobileWorkspaceDirectoryEntry entry, bool verified) {
     final compact =
-        _display == MobileExplorerDisplayMode.compact && !_selecting;
+        _display == MobileExplorerDisplayMode.compact && !_selection.active;
     final details = _search.active
         ? entry.relativePath
         : compact
@@ -3445,17 +3403,17 @@ class _WorkspaceDirectoryBrowserScreenState
     final icon = entry.isDirectory
         ? Icons.folder_outlined
         : workspaceFileIcon(entry.relativePath);
-    if (!_selecting && WorkspacePanelScope.maybeOf(context) != null) {
+    if (!_selection.active && WorkspacePanelScope.maybeOf(context) != null) {
       return _panelEntry(entry, verified, icon: icon, details: details);
     }
     return ListTile(
       key: ValueKey<String>(entry.relativePath),
-      selected: _selecting && _selectedPaths.contains(entry.relativePath),
+      selected: _selection.active && _selection.contains(entry),
       dense: compact,
       visualDensity: compact ? VisualDensity.compact : null,
-      leading: _selecting
+      leading: _selection.active
           ? Checkbox(
-              value: _selectedPaths.contains(entry.relativePath),
+              value: _selection.contains(entry),
               onChanged:
                   verified && !_loading && !_copyBusy && !_pasteDialogOpen
                   ? (_) => _toggleSelection(entry)
@@ -3467,9 +3425,9 @@ class _WorkspaceDirectoryBrowserScreenState
           : Icon(icon),
       title: Text(entry.name, maxLines: 1, overflow: TextOverflow.ellipsis),
       subtitle: details == null ? null : Text(details),
-      trailing: _selecting ? Icon(icon) : _entryMenu(entry, verified),
+      trailing: _selection.active ? Icon(icon) : _entryMenu(entry, verified),
       onLongPress: verified && !_loading && !_copyBusy && !_pasteDialogOpen
-          ? () => _selecting ? _toggleSelection(entry) : _entryActions(entry)
+          ? () => _selection.active ? _toggleSelection(entry) : _entryActions(entry)
           : null,
       onTap: verified && !_copyBusy && !_pasteDialogOpen
           ? () => _activateDirectoryEntry(entry)
@@ -3645,7 +3603,7 @@ class _WorkspaceDirectoryBrowserScreenState
     if (!current() ||
         _copyBusy ||
         _pasteDialogOpen ||
-        _selecting ||
+        _selection.active ||
         !client.supportsNestedGitScope ||
         !validNestedGitPath(path)) {
       return;
@@ -4013,8 +3971,7 @@ class _WorkspaceDirectoryBrowserScreenState
       if (!identical(nextClient, _source)) {
         _search.invalidateCache();
         _search.drop();
-        _selecting = false;
-        _selectedPaths.clear();
+        _selection.clear();
       }
       if (nextClient == null) {
         _thumbnails?.dispose();
@@ -4046,18 +4003,18 @@ class _WorkspaceDirectoryBrowserScreenState
     final canUpload = !searching && verified && client.supportsWorkspaceUpload;
     final canTrash = verified && (client.supportsWorkspaceTextTrash || client.supportsWorkspaceNativeTrash);
     final copied = _copied;
-    final columns = _display == MobileExplorerDisplayMode.grid && !_selecting ? 2 : 1;
+    final columns = _display == MobileExplorerDisplayMode.grid && !_selection.active ? 2 : 1;
     final itemRows = (items.length + columns - 1) ~/ columns;
     final embedded = WorkspacePanelScope.maybeOf(context) != null;
     // The panel bar already has a button for the parent folder.
     final parentRow =
-        !embedded && !searching && !_selecting && _directory.isNotEmpty ? 1 : 0;
+        !embedded && !searching && !_selection.active && _directory.isNotEmpty ? 1 : 0;
     return PopScope(
       canPop: !_copyBusy && !_pasteDialogOpen &&
-          (embedded || (!_selecting && !searching && _directory.isEmpty)),
+          (embedded || (!_selection.active && !searching && _directory.isEmpty)),
       onPopInvokedWithResult: (didPop, _) {
         if (embedded || didPop || _copyBusy || _pasteDialogOpen) return;
-        if (_selecting) {
+        if (_selection.active) {
           _exitSelection();
         } else if (searching) {
           _nameFilter.clear();
@@ -4074,16 +4031,16 @@ class _WorkspaceDirectoryBrowserScreenState
           leadingWidth: embedded ? AleraTokens.minTapTarget : null,
           titleSpacing: !embedded
               ? null
-              : _selecting || (!searching && _directory.isNotEmpty)
+              : _selection.active || (!searching && _directory.isNotEmpty)
               ? 0
               : AleraTokens.space12,
           titleTextStyle: embedded
               ? Theme.of(context).textTheme.titleSmall
               : null,
           title: Text(
-            _selecting
+            _selection.active
                 ? mobileText(context, '{count} selected', {
-                    'count': _selectedPaths.length,
+                    'count': _selection.count,
                   })
                 : searching
                 ? mobileText(context, 'Workspace files')
@@ -4092,7 +4049,7 @@ class _WorkspaceDirectoryBrowserScreenState
                 : _directory.split('/').last,
             overflow: TextOverflow.ellipsis,
           ),
-          leading: _selecting
+          leading: _selection.active
               ? IconButton(
                   tooltip: mobileText(context, 'Exit selection'),
                   onPressed: _copyBusy || _pasteDialogOpen
@@ -4108,7 +4065,7 @@ class _WorkspaceDirectoryBrowserScreenState
                 )
               : null,
           actions: <Widget>[
-            if (_selecting)
+            if (_selection.active)
               IconButton(
                 tooltip: mobileText(context, 'Select loaded items'),
                 onPressed:
@@ -4255,7 +4212,7 @@ class _WorkspaceDirectoryBrowserScreenState
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              if (!_selecting)
+              if (!_selection.active)
                 Padding(
                   padding: const EdgeInsets.fromLTRB(12, 4, 12, 4),
                   child: TextField(
@@ -4301,7 +4258,7 @@ class _WorkspaceDirectoryBrowserScreenState
                     ),
                   ),
                 ),
-              if (!_selecting && !searching && !embedded && canSearchContent)
+              if (!_selection.active && !searching && !embedded && canSearchContent)
                 Padding(
                   padding: const EdgeInsets.fromLTRB(12, 4, 12, 4),
                   child: Wrap(
@@ -4322,7 +4279,7 @@ class _WorkspaceDirectoryBrowserScreenState
                     ],
                   ),
                 ),
-              if (!_selecting &&
+              if (!_selection.active &&
                   !searching &&
                   !(embedded && _directory.isEmpty))
                 Row(
@@ -4362,7 +4319,7 @@ class _WorkspaceDirectoryBrowserScreenState
                 ),
               if (!_placesReady)
                 const LinearProgressIndicator(minHeight: AleraTokens.strokeSm),
-              if (!_selecting && !searching && !_view.isDefault)
+              if (!_selection.active && !searching && !_view.isDefault)
                 Padding(
                   padding: const EdgeInsets.symmetric(horizontal: 12),
                   child: Row(
@@ -4390,7 +4347,7 @@ class _WorkspaceDirectoryBrowserScreenState
                     ],
                   ),
                 ),
-              if (searching && !_selecting && !pendingName)
+              if (searching && !_selection.active && !pendingName)
                 Padding(
                   padding: const EdgeInsets.symmetric(
                     horizontal: 12,
@@ -4433,7 +4390,7 @@ class _WorkspaceDirectoryBrowserScreenState
               Expanded(
                 child: RefreshIndicator(
                   onRefresh: () async {
-                    if (!_copyBusy && !_pasteDialogOpen && !_selecting && !pendingName) {
+                    if (!_copyBusy && !_pasteDialogOpen && !_selection.active && !pendingName) {
                       _search.invalidateCache();
                       await _load(reset: true, freshFilenameSearch: true);
                     }
@@ -4523,7 +4480,7 @@ class _WorkspaceDirectoryBrowserScreenState
             ],
           ),
         ),
-        bottomNavigationBar: _selecting
+        bottomNavigationBar: _selection.active
             ? _selectionBar(client, verified)
             : copied != null && identical(copied.source, client)
             ? SafeArea(
