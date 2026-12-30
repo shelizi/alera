@@ -353,32 +353,31 @@ impl ServerActor {
             .as_deref()
             .filter(|_| self.can_reach(item))
             .and_then(|session| self.agent_presence.get(session));
-        // An app knows only these states, and its work is not done while the
-        // assignment is still running (including right after a message is delivered
-        // or while background work continues).
-        let goes_on = |state| {
-            state == AgentPresenceState::Done
-                && (item.background_until.is_some() || item.state == BotAssignmentState::Running)
-        };
+        // An app knows only these states, and its work is not done while
+        // background work continues or while we wait for a newly delivered
+        // message to start within the expect_bot_worker deadline.
+        let awaiting_start = (item.state == BotAssignmentState::Running)
+            .then_some(item.waiting_since)
+            .flatten()
+            .filter(|since| {
+                chrono::Utc::now()
+                    .signed_duration_since(*since)
+                    .to_std()
+                    .is_ok_and(|waited| waited < super::bot_worker_tracking::ASK_AFTER)
+            });
         match seen {
-            Some(seen) => {
-                let ongoing = goes_on(seen.state);
-                let state = if ongoing {
-                    AgentPresenceState::Working
-                } else {
-                    seen.state
-                };
-                let since = if ongoing && item.background_until.is_none() {
-                    item.updated_at
-                } else {
-                    seen.state_started_at
-                };
-                json!({"state":state.as_str(),"since":since})
+            Some(seen) if seen.state == AgentPresenceState::Done && item.background_until.is_some() => {
+                json!({"state":AgentPresenceState::Working.as_str(),"since":seen.state_started_at})
             }
-            None if item.state == BotAssignmentState::Running => {
-                json!({"state":AgentPresenceState::Working.as_str(),"since":item.updated_at})
-            }
-            None => Value::Null,
+            Some(seen) if seen.state == AgentPresenceState::Done => match awaiting_start {
+                Some(since) => json!({"state":AgentPresenceState::Working.as_str(),"since":since}),
+                None => json!({"state":seen.state.as_str(),"since":seen.state_started_at}),
+            },
+            Some(seen) => json!({"state":seen.state.as_str(),"since":seen.state_started_at}),
+            None => match awaiting_start {
+                Some(since) => json!({"state":AgentPresenceState::Working.as_str(),"since":since}),
+                None => Value::Null,
+            },
         }
     }
 }

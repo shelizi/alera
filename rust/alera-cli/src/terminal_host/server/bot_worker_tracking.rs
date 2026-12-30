@@ -10,7 +10,7 @@ use chrono::{DateTime, Utc};
 use std::time::Duration;
 
 /// Many approvals are answered within seconds, and each notice costs a turn.
-const ASK_AFTER: Duration = Duration::from_secs(60);
+pub(super) const ASK_AFTER: Duration = Duration::from_secs(60);
 /// Claude Code tells itself in a prompt when background work is done. What it
 /// does then is new work only when it takes longer than a closing remark.
 const REMARK: chrono::Duration = chrono::Duration::minutes(2);
@@ -198,7 +198,8 @@ impl ServerActor {
                 || seen.is_some_and(|seen| now - seen.state_started_at < REMARK));
         let asked = asked.filter(|asked| !is_background_notice(asked));
         if status.state == AgentPresenceState::Working {
-            // A subagent may still say something after its Agent has ended.
+            // Subagent hooks and short background-work remarks do not start new work;
+            // any other Working status on accepted work shows up right away.
             if status.beside {
                 return Ok(());
             }
