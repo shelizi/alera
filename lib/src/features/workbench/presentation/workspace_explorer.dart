@@ -122,6 +122,7 @@ class const WorkspaceExplorer({
   final ValueChanged<String>? onOpenFileBeside,
   final ValueChanged<String>? onOpenFilePermanently,
   final ValueChanged<String>? onOpenFileInAlera,
+  final DateTime Function() now = DateTime.now,
   required final Future<void> Function(
     String oldRelativePath,
     String newRelativePath,
@@ -1002,7 +1003,7 @@ class _WorkspaceExplorerState extends ConsumerState<WorkspaceExplorer> {
       final path = entry.relativePath;
       widget.onOpenFile(path);
       final onOpenPermanently = widget.onOpenFilePermanently;
-      final now = DateTime.now();
+      final now = widget.now();
       if (onOpenPermanently != null &&
           _lastOpenedFilePath == path &&
           _lastOpenedFileAt != null &&

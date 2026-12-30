@@ -259,8 +259,10 @@ Future<ProviderContainer> _container(
         MemoryCloudAccountRepository(),
       ),
       appLifecycleControllerProvider.overrideWith(() => lifecycle),
-      hostConnectionProbeIntervalProvider.overrideWithValue(
-        const Duration(hours: 1),
+      hostConnectionControllerProvider(_host).overrideWith(
+        () => HostConnectionController(
+          timing: const HostConnectionTiming(probeInterval: Duration(hours: 1)),
+        ),
       ),
     ],
   );

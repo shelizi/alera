@@ -2,13 +2,21 @@ import 'package:alera_mobile/src/features/accounts/infra/alera_cloud_api.dart';
 import 'package:alera_mobile/src/features/runtime/domain/host_reachability.dart';
 import 'package:alera_mobile/src/features/runtime/domain/host_retry_policy.dart';
 
+typedef HostRetryDelay = Duration Function(
+  int attempt,
+  Object failure,
+  bool immediate,
+);
+
 /// A monotonic retry schedule; lifecycle and wall-clock changes cannot
 /// shorten a server-imposed Retry-After.
 final class HostRetryWindow {
-  HostRetryWindow({Duration Function()? elapsed})
-    : _elapsed = elapsed ?? _monotonicClock();
+  HostRetryWindow({Duration Function()? elapsed, HostRetryDelay? retryDelay})
+    : _elapsed = elapsed ?? _monotonicClock(),
+      _retryDelay = retryDelay ?? _defaultRetryDelay;
 
   final Duration Function() _elapsed;
+  final HostRetryDelay _retryDelay;
   int _index = 0;
   Duration? _retryAt;
   Duration? _serverRetryAt;
@@ -34,7 +42,7 @@ final class HostRetryWindow {
       return;
     }
     final now = _elapsed();
-    _retryAt = now + hostRetryDelay(_index, failure, immediate: immediate);
+    _retryAt = now + _retryDelay(_index, failure, immediate);
     if (_index < 5) _index++;
     if (failure is AleraCloudException) {
       final minimum = failure.retryAfter;
@@ -94,4 +102,10 @@ final class HostRetryWindow {
     final clock = Stopwatch()..start();
     return () => clock.elapsed;
   }
+
+  static Duration _defaultRetryDelay(
+    int attempt,
+    Object failure,
+    bool immediate,
+  ) => hostRetryDelay(attempt, failure, immediate: immediate);
 }

@@ -220,8 +220,12 @@ final class _Fixture {
           MemoryCloudAccountRepository(),
         ),
         appLifecycleControllerProvider.overrideWith(() => lifecycle),
-        hostConnectionProbeIntervalProvider.overrideWithValue(
-          const Duration(hours: 1),
+        hostConnectionControllerProvider(_host).overrideWith(
+          () => HostConnectionController(
+            timing: const HostConnectionTiming(
+              probeInterval: Duration(hours: 1),
+            ),
+          ),
         ),
         networkPathChangesProvider.overrideWith((ref) => changes.stream),
       ],

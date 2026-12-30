@@ -5,6 +5,7 @@ class const _InteractiveTerminalView({
   required final _XtermTerminalSessionHandle session,
   required final bool autofocus,
   required final bool showCodeBlockCopyButton,
+  final DateTime Function() now = DateTime.now,
   final FocusOnKeyEventCallback? onKeyEvent,
 }) extends StatefulWidget {
   @override
@@ -129,17 +130,18 @@ class _InteractiveTerminalViewState extends State<_InteractiveTerminalView> {
     }
     final last = _lastCopyRefreshAt;
     if (last != null) {
-      final wait = _outputCopyRefreshInterval - DateTime.now().difference(last);
+      final now = widget.now();
+      final wait = _outputCopyRefreshInterval - now.difference(last);
       if (wait > Duration.zero) {
         _outputCopyRefreshTimer = Timer(wait, () {
           _outputCopyRefreshTimer = null;
-          _lastCopyRefreshAt = DateTime.now();
+          _lastCopyRefreshAt = widget.now();
           _scheduleCopyButtonsRefresh();
         });
         return;
       }
     }
-    _lastCopyRefreshAt = DateTime.now();
+    _lastCopyRefreshAt = widget.now();
     _scheduleCopyButtonsRefresh();
   }
 

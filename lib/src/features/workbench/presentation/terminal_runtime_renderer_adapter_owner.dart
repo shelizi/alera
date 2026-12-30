@@ -6,10 +6,13 @@ part of 'terminal_runtime.dart';
 final class TerminalRuntimeRendererAdapterOwner {
   TerminalRuntimeRendererAdapterOwner({
     ExternalUriLauncher? externalUriLauncher,
+    DateTime Function() now = DateTime.now,
   }) : _externalUriLauncher =
-           externalUriLauncher ?? UrlLauncherExternalUriLauncher();
+           externalUriLauncher ?? UrlLauncherExternalUriLauncher(),
+       _now = now;
 
   final ExternalUriLauncher _externalUriLauncher;
+  final DateTime Function() _now;
 
   ExternalUriLauncher get externalUriLauncher => _externalUriLauncher;
 
@@ -151,6 +154,7 @@ final class TerminalRuntimeRendererAdapterOwner {
       autofocus: autofocus,
       onKeyEvent: onKeyEvent,
       showCodeBlockCopyButton: session._settings.showCodeBlockCopyButton,
+      now: _now,
     );
   }
 

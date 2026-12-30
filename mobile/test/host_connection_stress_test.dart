@@ -123,15 +123,21 @@ void main() {
   test('Sustained heartbeat traffic retains one live socket and stops on disposal', () async {
     final gateway = await DirectRuntimeGateway.start(response: (_, _) => {});
     addTearDown(gateway.dispose);
-    final fixture = await _Fixture.start({'runtime-1': gateway.endpoint});
+    final fixture = await _Fixture.start(
+      {'runtime-1': gateway.endpoint},
+      timing: const HostConnectionTiming(
+        probeInterval: Duration(milliseconds: 5),
+        stableConnectionDuration: Duration(milliseconds: 300),
+      ),
+    );
     final provider = hostConnectionControllerProvider('runtime-1');
     final original = await fixture.container.read(provider.future);
     final elapsed = Stopwatch()..start();
-    await Future<void>.delayed(const Duration(seconds: 32));
+    await Future<void>.delayed(const Duration(seconds: 3));
     final probes = gateway.requests
         .where((request) => request['type'] == 'mobile.status.get')
         .length;
-    expect(elapsed.elapsed, greaterThanOrEqualTo(const Duration(seconds: 30)));
+    expect(elapsed.elapsed, greaterThanOrEqualTo(const Duration(seconds: 3)));
     expect(probes, greaterThanOrEqualTo(150));
     expect(gateway.sockets, hasLength(1));
     expect(
@@ -142,7 +148,7 @@ void main() {
     fixture.subscriptions['runtime-1']!.close();
     await gateway.waitForSocketClose(0).timeout(const Duration(seconds: 5));
     final requests = gateway.requests.length;
-    await Future<void>.delayed(const Duration(milliseconds: 500));
+    await Future<void>.delayed(const Duration(milliseconds: 100));
     expect(gateway.requests, hasLength(requests));
     expect(original.debugPendingRequestCount, 0);
     expect(original.isConnectionUsable, isFalse);
@@ -205,6 +211,7 @@ final class _Fixture {
   static Future<_Fixture> start(
     Map<String, String> endpoints, {
     RelayCloudFixture? relay,
+    HostConnectionTiming? timing,
   }) async {
     final repository = MemoryHostRepository();
     for (final entry in endpoints.entries) {
@@ -223,6 +230,9 @@ final class _Fixture {
     final lifecycle = ControlledAppLifecycle(AppLifecycleState.resumed);
     final paths = StreamController<NetworkPathChange?>.broadcast();
     addTearDown(paths.close);
+    final connectionTiming =
+        timing ??
+        const HostConnectionTiming(probeInterval: Duration(milliseconds: 100));
     final container = ProviderContainer(
       overrides: [
         hostRepositoryProvider.overrideWithValue(repository),
@@ -248,9 +258,10 @@ final class _Fixture {
         ],
         appLifecycleControllerProvider.overrideWith(() => lifecycle),
         networkPathChangesProvider.overrideWith((ref) => paths.stream),
-        hostConnectionProbeIntervalProvider.overrideWithValue(
-          const Duration(milliseconds: 100),
-        ),
+        for (final hostId in endpoints.keys)
+          hostConnectionControllerProvider(hostId).overrideWith(
+            () => HostConnectionController(timing: connectionTiming),
+          ),
       ],
     );
     addTearDown(container.dispose);

@@ -281,16 +281,19 @@ void _registerWorkspaceExplorerFileTreeTests() {
       ];
     final opened = <String>[];
     final kept = <String>[];
+    var now = DateTime.utc(2026, 12, 30);
 
     await _pumpExplorer(
       tester,
       service,
       onOpenFile: opened.add,
       onOpenFilePermanently: kept.add,
+      now: () => now,
     );
 
     await tester.tap(find.text('readme.md'));
     await tester.pump();
+    now = now.add(const Duration(milliseconds: 299));
     await tester.tap(find.text('readme.md'));
     await tester.pump();
 

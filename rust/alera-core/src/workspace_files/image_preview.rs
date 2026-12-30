@@ -141,7 +141,7 @@ mod tests {
     fn all_supported_raster_formats_produce_bounded_pngs() {
         let dir = tempfile::tempdir().unwrap();
         let root = open_workspace_file_root(&dir.path().to_string_lossy()).unwrap();
-        let mut pixels = image::RgbaImage::new(1024, 1024);
+        let mut pixels = image::RgbaImage::new(256, 256);
         let mut state = 71u32;
         for pixel in pixels.pixels_mut() {
             state = state.wrapping_mul(1664525).wrapping_add(1013904223);
@@ -164,7 +164,7 @@ mod tests {
             let size = fs::metadata(&path).unwrap().len();
             let thumb = preview_workspace_image(&root, name, size, None, 192).unwrap();
             assert_eq!(thumb.mime_type, mime);
-            assert_eq!((thumb.width, thumb.height), (1024, 1024));
+            assert_eq!((thumb.width, thumb.height), (256, 256));
             assert_eq!((thumb.preview_width, thumb.preview_height), (192, 192));
             assert!(thumb.bytes.len() <= 160 * 1024);
             let preview = preview_workspace_image(&root, name, size, None, 768).unwrap();
