@@ -152,6 +152,10 @@ class ManagementRoomsController extends ChangeNotifier {
   /// Whether the Host can do it, such as `attachments`.
   bool offers(String feature) => _state?.features.contains(feature) ?? false;
 
+  /// The remembered fuzzy-search choice on a Host that supports it.
+  bool get fuzzySearch =>
+      offers('fuzzySearch') && (_state?.fuzzySearch ?? false);
+
   /// What the Agent of a Bot takes after a `/`.
   Future<List<ManagementCommand>> commands(String bot) async =>
       managementCommands(await client.roomCommands(bot));

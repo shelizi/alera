@@ -265,6 +265,7 @@ mod tests {
             author_id: None,
             author_name: String::new(),
             text: text.into(),
+            search_matches: Vec::new(),
             reply_to: None,
             event: None,
             assignment_id: None,

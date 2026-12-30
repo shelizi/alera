@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:alera_management/alera_management.dart';
+import 'package:flutter/foundation.dart' show defaultTargetPlatform, kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -36,6 +37,7 @@ import 'management_room_pins.dart';
 import 'management_room_place.dart';
 import 'management_room_relations.dart';
 import 'management_room_search.dart';
+import 'management_room_search_shortcut_scope.dart';
 import 'management_room_question.dart';
 import 'management_room_waiting.dart';
 import 'management_room_work.dart';
@@ -86,6 +88,7 @@ class ManagementRoomView extends StatefulWidget {
     this.hasPastedFiles,
     this.composerBuilder,
     this.runCommand,
+    this.searchShortcutLabel,
   });
   final ManagementRoomsController controller;
 
@@ -130,6 +133,7 @@ class ManagementRoomView extends StatefulWidget {
     String command,
   )?
   runCommand;
+  final String? searchShortcutLabel;
 
   @override
   State<ManagementRoomView> createState() => _ManagementRoomViewState();
@@ -526,6 +530,40 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
     _giveUp();
     setState(() => _panel = panel);
     _messages.currentState?.attend();
+    if (panel == _Panel.search) _focusSearchAfterFrame();
+  }
+
+  void _focusSearchAfterFrame() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && _panel == _Panel.search) _looked.focusAndSelectAll();
+    });
+  }
+
+  void _openSearch() {
+    if (_panel != _Panel.search) {
+      _show(_Panel.search);
+      return;
+    }
+    _focusSearchAfterFrame();
+  }
+
+  void _closeSearch() {
+    _show(null);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _focus.requestFocus();
+    });
+  }
+
+  KeyEventResult _mobileAndWebRoomSearchKey(FocusNode _, KeyEvent event) {
+    if ((!kIsWeb && !widget.touch) ||
+        event is! KeyDownEvent ||
+        event.logicalKey != LogicalKeyboardKey.keyF ||
+        !(HardwareKeyboard.instance.isControlPressed ||
+            HardwareKeyboard.instance.isMetaPressed)) {
+      return KeyEventResult.ignored;
+    }
+    _openSearch();
+    return KeyEventResult.handled;
   }
 
   void _draftChanged() {
@@ -1323,7 +1361,7 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
         state: _looked,
         touch: widget.touch,
         onOpen: (message) => unawaited(_find(message)),
-        onClose: () => _show(null),
+        onClose: _closeSearch,
       ),
       _Panel.relations => ManagementRoomRelations(
         key: ValueKey('management-relations-$_related'),
@@ -1474,7 +1512,14 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
           ),
       ],
     );
-    final linked = ManagementMessageLinks(onOpen: _peek, child: view);
+    final linked = Focus(
+      canRequestFocus: false,
+      onKeyEvent: _mobileAndWebRoomSearchKey,
+      child: ManagementRoomSearchShortcutScope(
+        onFind: _openSearch,
+        child: ManagementMessageLinks(onOpen: _peek, child: view),
+      ),
+    );
     if (!widget.touch) return linked;
     final onScreen =
         Visibility.of(context) && TickerMode.valuesOf(context).enabled;
@@ -1550,7 +1595,8 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
                         Icons.arrow_upward,
                         'Move Up',
                         index > 0
-                            ? () => unawaited(_rooms.moveTodo(todo.id, index - 1))
+                            ? () =>
+                                  unawaited(_rooms.moveTodo(todo.id, index - 1))
                             : null,
                       ),
                       action(
@@ -1558,7 +1604,8 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
                         Icons.arrow_downward,
                         'Move Down',
                         index + 1 < todos.length
-                            ? () => unawaited(_rooms.moveTodo(todo.id, index + 1))
+                            ? () =>
+                                  unawaited(_rooms.moveTodo(todo.id, index + 1))
                             : null,
                       ),
                       action(
@@ -1727,7 +1774,9 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
     final size = widget.touch ? 40.0 : 28.0;
     return IconButton(
       key: ValueKey('management-room-panel-${panel.name}'),
-      tooltip: managementText(context, label),
+      tooltip: panel == _Panel.search
+          ? '${managementText(context, label)} (${widget.searchShortcutLabel ?? (defaultTargetPlatform == TargetPlatform.macOS ? '⌘F' : 'Ctrl+F')})'
+          : managementText(context, label),
       isSelected: open,
       iconSize: 16,
       padding: EdgeInsets.zero,

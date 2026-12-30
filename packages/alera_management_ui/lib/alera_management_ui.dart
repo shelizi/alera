@@ -67,6 +67,7 @@ export 'src/management_lead_starter.dart';
 export 'src/management_room_agents_controller.dart';
 export 'src/management_room_agents_panel.dart' show managementRoomAgentProblem;
 export 'src/management_place_line.dart';
+export 'src/management_room_search_shortcut_scope.dart';
 export 'src/management_review_buttons.dart'
     show ManagementReviewOpener, ManagementReviewView;
 export 'src/management_review_page.dart';
@@ -4595,6 +4596,7 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
     hasPastedFiles: widget.platform.hasPastedFiles,
     composerBuilder: widget.composerBuilder,
     runCommand: widget.platform.runCommand,
+    searchShortcutLabel: widget.platform.roomSearchShortcutLabel,
   );
 
   /// How a link leads from a chat to a message of the group chat. Null where

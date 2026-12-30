@@ -111,6 +111,7 @@ impl NativeManagementPanel {
             self.rooms.relations.is_none() && self.room_panel() == RoomPanel::Messages;
         let pins = uncovered.then(|| self.room_pins(cx)).flatten();
         div()
+            .key_context("AleraManagementRoom")
             .flex_1()
             .min_w_0()
             .min_h_0()
@@ -270,7 +271,12 @@ impl NativeManagementPanel {
         let shown = self.room_panel();
         let search = self.room_can("search").then(|| {
             let here = shown == RoomPanel::Search;
-            let label = self.t("Search Messages");
+            let shortcut = if cfg!(target_os = "macos") {
+                "⌘F"
+            } else {
+                "Ctrl+F"
+            };
+            let label = format!("{} ({shortcut})", self.t("Search Messages"));
             icon_button("management-room-search", UiIcon::Search, label, here).on_click(
                 cx.listener(move |panel, _, window, cx| match here {
                     true => panel.show_room_panel(RoomPanel::Messages, cx),

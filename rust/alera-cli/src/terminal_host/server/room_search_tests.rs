@@ -3,7 +3,7 @@ use super::bot_worker_tracking_tests::{hook, working};
 use super::room_attachments_tests::upload;
 use super::room_delivery_tests::{add_phone, call, from_phone, let_phone, post, room};
 use alera_core::runtime::ManagementMobileAccess;
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 
 fn texts(answer: &Value) -> Vec<String> {
     let messages = answer["messages"].as_array().unwrap().iter();
@@ -70,6 +70,63 @@ async fn messages_are_found_by_words_author_project_and_time() {
     ] {
         assert!(find(wrong.clone()).await.is_err(), "{wrong}");
     }
+}
+
+#[tokio::test]
+async fn fuzzy_search_ranks_exact_first_and_keeps_its_snapshot() {
+    let mut fixture = working("codex").await;
+    fixture.actor.rooms.enabled = true;
+    post(&mut fixture, "release exact", json!({"note":true}))
+        .await
+        .unwrap();
+    post(&mut fixture, "relase typo", json!({"note":true}))
+        .await
+        .unwrap();
+
+    let first = call(
+        &mut fixture,
+        "searchRoomMessages",
+        json!({"text":"release","fuzzy":true,"limit":1}),
+    )
+    .await
+    .unwrap();
+    assert_eq!(texts(&first), ["release exact"]);
+    assert_eq!(first["hasMore"], true);
+    assert_eq!(first["messages"][0]["searchMatches"], json!([[0, 7]]));
+    let snapshot = first["searchSnapshot"].as_i64().unwrap();
+    let offset = first["nextSearchOffset"].as_u64().unwrap();
+
+    post(&mut fixture, "release arrived later", json!({"note":true}))
+        .await
+        .unwrap();
+    let next = call(
+        &mut fixture,
+        "searchRoomMessages",
+        json!({"text":"release","fuzzy":true,"limit":1,
+            "searchSnapshot":snapshot,"searchOffset":offset}),
+    )
+    .await
+    .unwrap();
+    assert_eq!(texts(&next), ["relase typo"]);
+    assert_eq!(next["messages"][0]["searchMatches"], json!([[0, 6]]));
+    assert_eq!(next["hasMore"], false);
+}
+
+#[tokio::test]
+async fn fuzzy_search_preference_is_shared_with_read_only_phones() {
+    let mut fixture = room().await;
+    call(&mut fixture, "setRoomSearchFuzzy", json!({"enabled":true}))
+        .await
+        .unwrap();
+    add_phone(&mut fixture).await;
+    let_phone(&fixture, ManagementMobileAccess::ReadOnly).await;
+    let rooms = from_phone(&mut fixture, "rooms", json!({})).await.unwrap();
+    assert_eq!(rooms["room"]["fuzzySearch"], true);
+
+    let disabled = from_phone(&mut fixture, "setRoomSearchFuzzy", json!({"enabled":false}));
+    disabled.await.unwrap();
+    let rooms = call(&mut fixture, "rooms", json!({})).await.unwrap();
+    assert_eq!(rooms["room"]["fuzzySearch"], false);
 }
 
 #[tokio::test]

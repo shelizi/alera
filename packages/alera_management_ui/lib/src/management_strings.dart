@@ -1893,6 +1893,13 @@ const managementStrings = <String, List<String>>{
   'Anyone': ['所有人', '所有人', '全員'],
   'All Workers': ['所有工作 Agent', '所有工作 Agent', 'すべての作業 Agent'],
   'Search Messages': ['搜尋訊息', '搜索消息', 'メッセージを検索'],
+  'Fuzzy Search': ['模糊搜尋', '模糊搜索', 'あいまい検索'],
+  'Search results are limited for speed. Refine your query to see older messages.':
+      [
+        '為了維持搜尋速度，結果數量有限。請縮小搜尋範圍以查看更早的訊息。',
+        '为保持搜索速度，结果数量有限。请缩小搜索范围以查看更早的消息。',
+        '検索速度を保つため、結果数を制限しています。条件を絞ると、より古いメッセージを確認できます。',
+      ],
   'Words in a message': ['訊息中的文字', '消息中的文字', 'メッセージ内の言葉'],
   'The search did not work. Try again.': [
     '搜尋失敗，請再試一次。',

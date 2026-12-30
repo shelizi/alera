@@ -417,6 +417,7 @@ pub(super) fn request_route_policy(request_type: &str) -> RequestRoutePolicy {
         | "mobile.management.roomChangeDiff"
         | "mobile.management.roomReview"
         | "mobile.management.searchRoomMessages"
+        | "mobile.management.setRoomSearchFuzzy"
         | "mobile.management.markRoomRead"
         | "mobile.management.setRoomLiveReplies"
         | "mobile.management.setRoomUndo"

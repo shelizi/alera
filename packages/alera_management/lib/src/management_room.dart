@@ -291,6 +291,7 @@ class ManagementRoomMessage {
     this.terminal,
     this.shows,
     this.citations = const {},
+    this.searchMatches = const [],
   });
 
   static ManagementRoomMessage? fromJson(ManagementJson json) {
@@ -314,6 +315,15 @@ class ManagementRoomMessage {
         author: author,
         authorName: json['authorName'] as String? ?? '',
         text: text,
+        searchMatches: [
+          if (json['searchMatches'] case final List<Object?> ranges)
+            for (final range in ranges)
+              if (range is List &&
+                  range.length == 2 &&
+                  range[0] is int &&
+                  range[1] is int)
+                (range[0] as int, range[1] as int),
+        ],
         workspaceId: json['workspaceId'] as String?,
         authorId: json['authorId'] as String?,
         replyTo: json['replyTo'] as String?,
@@ -449,6 +459,9 @@ class ManagementRoomMessage {
   final ManagementRoomAuthor author;
   final String authorName;
   final String text;
+
+  /// Unicode scalar ranges matched by fuzzy room search.
+  final List<(int, int)> searchMatches;
   final String? workspaceId;
   final String? authorId;
   final String? replyTo;
@@ -638,6 +651,9 @@ class ManagementRoomPage {
   const ManagementRoomPage({
     this.messages = const [],
     this.hasMore = false,
+    this.searchSnapshot,
+    this.nextSearchOffset,
+    this.searchLimited = false,
     this.workers = const [],
     this.reachable = const {},
     this.chats = const {},
@@ -656,6 +672,9 @@ class ManagementRoomPage {
           ?ManagementRoomMessage.fromJson(item),
       ],
       hasMore: json['hasMore'] == true,
+      searchSnapshot: json['searchSnapshot'] as int?,
+      nextSearchOffset: json['nextSearchOffset'] as int?,
+      searchLimited: json['searchLimited'] == true,
       workers: [for (final item in work) ?ManagementAssignment.fromJson(item)],
       reachable: {
         for (final item in work)
@@ -697,6 +716,9 @@ class ManagementRoomPage {
   /// Oldest first.
   final List<ManagementRoomMessage> messages;
   final bool hasMore;
+  final int? searchSnapshot;
+  final int? nextSearchOffset;
+  final bool searchLimited;
 
   /// The work these messages speak of and the workers that can be written to,
   /// as they are now.
@@ -908,6 +930,7 @@ class ManagementRoomState {
     this.keepWarm,
     this.live = const [],
     this.features = const {},
+    this.fuzzySearch = false,
     this.pins = const [],
     this.questions = const [],
     this.waiting = const [],
@@ -968,6 +991,7 @@ class ManagementRoomState {
       if (json['features'] case final List<Object?> features)
         ...features.whereType<String>(),
     },
+    fuzzySearch: json['fuzzySearch'] == true,
     pins: [
       for (final item in managementItems(json['pins'] ?? const []))
         ?ManagementRoomMessage.fromJson(item),
@@ -1073,6 +1097,7 @@ class ManagementRoomState {
 
   /// What this Host can do, such as `attachments`. Everything else is hidden.
   final Set<String> features;
+  final bool fuzzySearch;
 
   /// The newest pin first. Long ones are cut.
   final List<ManagementRoomMessage> pins;

@@ -37,6 +37,7 @@ class ManagementChatPlatform {
     this.exportFile,
     this.exportLabel,
     this.runCommand,
+    this.roomSearchShortcutLabel,
   });
 
   final Future<List<ManagementAttachment>> Function()? pickFiles;
@@ -135,6 +136,9 @@ class ManagementChatPlatform {
     String command,
   )?
   runCommand;
+
+  /// The effective shortcut for room search, for the search button tooltip.
+  final String? roomSearchShortcutLabel;
 }
 
 /// A file of a message that is open in a tab.

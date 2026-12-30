@@ -189,6 +189,23 @@ void main() {
   );
 
   group('resolveAction', () {
+    test('routes Mod+F through the focused group chat command', () {
+      final resolver = KeybindingResolver(
+        settings: .defaults,
+        platform: .windows,
+      );
+      expect(
+        resolver
+            .resolveAction(_down(.keyF), const KeyModifierState(control: true))
+            ?.id,
+        KeyboardActionId.findInRoom,
+      );
+      expect(
+        keybindingDefinitionsById[KeyboardActionId.findInRoom]!.sameKeysAs,
+        KeyboardActionId.findInTerminal,
+      );
+    });
+
     test('matches the right action on macOS', () {
       final resolver = KeybindingResolver(
         settings: .defaults,

@@ -100,6 +100,8 @@ class KeyboardActionIdMapper extends EnumMapper<KeyboardActionId> {
         return KeyboardActionId.navigateForward;
       case r'findInFiles':
         return KeyboardActionId.findInFiles;
+      case r'findInRoom':
+        return KeyboardActionId.findInRoom;
       case r'findInTerminal':
         return KeyboardActionId.findInTerminal;
       case r'toggleTerminalComposer':
@@ -182,6 +184,8 @@ class KeyboardActionIdMapper extends EnumMapper<KeyboardActionId> {
         return r'navigateForward';
       case KeyboardActionId.findInFiles:
         return r'findInFiles';
+      case KeyboardActionId.findInRoom:
+        return r'findInRoom';
       case KeyboardActionId.findInTerminal:
         return r'findInTerminal';
       case KeyboardActionId.toggleTerminalComposer:

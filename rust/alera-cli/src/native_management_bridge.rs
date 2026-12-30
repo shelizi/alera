@@ -128,10 +128,11 @@ fn check_scope(method: &str, payload: &Value) -> Result<()> {
         "roomBoard" => (&["projectId"], false, false),
         "stopRoomAnswer" => (&["botId"], false, false),
         "searchRoomMessages" => (
-            &["text", "author", "projectId", "from", "until", "beforeSequence", "limit"],
+            &["text", "author", "projectId", "from", "until", "beforeSequence", "fuzzy", "searchSnapshot", "searchOffset", "limit"],
             false,
             false,
         ),
+        "setRoomSearchFuzzy" => (&["enabled"], false, false),
         "pinRoomMessage" => (&["messageId", "pinned"], false, false),
         "roomChangeDiff" => (&["messageId", "path"], false, false),
         "roomReview" => (
@@ -440,7 +441,7 @@ mod tests {
         use crate::terminal_host::mobile_management_fields;
         let methods = [
             "rooms", "roomMessages", "roomBoard", "roomAgents", "roomRelations", "roomCommands",
-            "roomChangeDiff", "roomReview", "roomAgentModels", "roomLeadOptions", "searchRoomMessages",
+            "roomChangeDiff", "roomReview", "roomAgentModels", "roomLeadOptions", "searchRoomMessages", "setRoomSearchFuzzy",
             "pinRoomMessage", "postRoomMessage", "answerRoomQuestion", "dismissRoomQuestion", "startRoomWorker",
             "cancelRoomMessage", "retryRoomMessage", "sendRoomMessageNow", "recallRoomMessage",
             "followRoomAgent", "unfollowRoomAgent", "askLeadToCheck",
