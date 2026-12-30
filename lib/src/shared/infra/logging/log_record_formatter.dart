@@ -1,6 +1,6 @@
 import 'dart:convert';
 
-import 'package:alera/src/shared/infra/logging/log_redaction.dart';
+import 'package:alera_shared/log_redaction.dart';
 
 /// Serializes a log record as one JSON object per line.
 ///

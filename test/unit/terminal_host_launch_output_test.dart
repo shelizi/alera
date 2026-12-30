@@ -1,7 +1,7 @@
 import 'dart:convert';
 
 import 'package:alera/src/features/workbench/infra/terminal_host/terminal_host_process_launcher.dart';
-import 'package:alera/src/shared/infra/logging/log_redaction.dart';
+import 'package:alera_shared/log_redaction.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {

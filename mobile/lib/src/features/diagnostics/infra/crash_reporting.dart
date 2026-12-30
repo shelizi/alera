@@ -1,7 +1,7 @@
 import 'dart:async';
 
-import 'package:alera_mobile/src/core/logging/log_redaction.dart';
 import 'package:alera_mobile/src/features/runtime/domain/host_reachability.dart';
+import 'package:alera_shared/log_redaction.dart';
 import 'package:flutter/foundation.dart';
 import 'package:sentry_flutter/sentry_flutter.dart';
 

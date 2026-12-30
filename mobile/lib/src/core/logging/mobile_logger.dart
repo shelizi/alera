@@ -2,8 +2,8 @@ import 'dart:async';
 import 'dart:io' as io;
 
 import 'package:alera_mobile/src/core/logging/log_record_formatter.dart';
-import 'package:alera_mobile/src/core/logging/log_redaction.dart';
 import 'package:alera_mobile/src/core/logging/rotating_log_sink.dart';
+import 'package:alera_shared/log_redaction.dart';
 import 'package:flutter/foundation.dart';
 import 'package:logging/logging.dart';
 import 'package:path/path.dart' as p;

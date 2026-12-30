@@ -6,12 +6,12 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:alera_mobile/src/features/runtime/infra/mobile_runtime_client.dart';
-import 'package:alera_mobile/src/features/runtime/domain/review_comment_task_list.dart';
 import 'package:alera_mobile/src/features/workbench/application/mobile_hosted_review_task_actions.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_hosted_reviews_screen.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/mobile_git_patch_view.dart';
 import 'package:alera_mobile/src/features/workbench/application/mobile_hosted_review_comment_actions.dart';
 import 'package:alera_mobile/src/features/workbench/application/mobile_hosted_review_comment_pager.dart';
+import 'package:alera_shared/review_comment_task_list.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 

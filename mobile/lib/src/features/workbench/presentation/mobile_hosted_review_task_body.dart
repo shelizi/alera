@@ -1,5 +1,5 @@
 import 'package:alera_mobile/src/app/localization/mobile_localizations.dart';
-import 'package:alera_mobile/src/features/runtime/domain/review_comment_task_list.dart';
+import 'package:alera_shared/review_comment_task_list.dart';
 import 'package:flutter/material.dart';
 
 /// Renders the same task markers as Classic. Other Markdown remains selectable

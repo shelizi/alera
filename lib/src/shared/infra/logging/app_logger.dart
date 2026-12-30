@@ -2,7 +2,7 @@ import 'dart:async';
 import 'dart:io' as io;
 
 import 'package:alera/src/shared/infra/logging/log_record_formatter.dart';
-import 'package:alera/src/shared/infra/logging/log_redaction.dart';
+import 'package:alera_shared/log_redaction.dart';
 import 'package:alera/src/shared/infra/logging/rotating_log_sink.dart';
 import 'package:alera/src/shared/infra/performance/startup_trace.dart';
 import 'package:logging/logging.dart';

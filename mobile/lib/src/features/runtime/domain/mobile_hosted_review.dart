@@ -1,6 +1,6 @@
 import 'dart:convert';
 
-import 'package:alera_mobile/src/features/runtime/domain/review_comment_task_list.dart';
+import 'package:alera_shared/review_comment_task_list.dart';
 
 import 'package:alera_mobile/src/features/runtime/domain/workspace_summary.dart';
 import 'package:alera_mobile/src/features/runtime/domain/workspace_tab_summary.dart';

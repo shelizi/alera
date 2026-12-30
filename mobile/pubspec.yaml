@@ -37,6 +37,8 @@ dependencies:
     path: ../packages/alera_management
   alera_management_ui:
     path: ../packages/alera_management_ui
+  alera_shared:
+    path: ../packages/alera_shared
   flutter:
     sdk: flutter
   flutter_localizations:
