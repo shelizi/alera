@@ -944,9 +944,11 @@ mod confirm_audit_tests {
     async fn revoke_and_disable_handle_only_affected_active_peer_work() {
         let (_dir, mut actor, _output) = actor().await;
         let store = actor.runtime_store.clone();
-        let mut settings = PeerAccessSettings::default();
-        settings.enabled = true;
-        settings.project_ids.insert("project".into());
+        let settings = PeerAccessSettings {
+            enabled: true,
+            project_ids: ["project".to_owned()].into_iter().collect(),
+            ..Default::default()
+        };
         store.set_peer_access_settings(&settings).await.unwrap();
         store
             .approve_peer_source("account", "source-a", "Laptop A", "key")
@@ -1035,16 +1037,18 @@ mod confirm_audit_tests {
     async fn active_work_failure_still_cuts_connections_and_audits() {
         let (_dir, mut actor, _output) = actor().await;
         let store = actor.runtime_store.clone();
-        let mut settings = PeerAccessSettings::default();
-        settings.enabled = true;
-        settings.project_ids.insert("project".into());
+        let settings = PeerAccessSettings {
+            enabled: true,
+            project_ids: ["project".to_owned()].into_iter().collect(),
+            ..Default::default()
+        };
         store.set_peer_access_settings(&settings).await.unwrap();
         store
             .approve_peer_source("account", "source-a", "Laptop A", "key")
             .await
             .unwrap();
         seed_peer_assignment(&store, "account", "source-a", "cmd-a", "Task A").await;
-        let mut sub = actor.account_push.peer_access.subscribe();
+        let sub = actor.account_push.peer_access.subscribe();
         actor.account_push.relay_task = Some(tokio::spawn(std::future::pending()));
         // Force ask_to_stop_peer_work to fail after closing access.
         sqlx::query("DROP TABLE roomPeerStopQuestions")
@@ -1076,9 +1080,11 @@ mod confirm_audit_tests {
     async fn signed_out_close_still_finds_active_peer_work() {
         let (_dir, mut actor, _output) = actor_with_account(false).await;
         let store = actor.runtime_store.clone();
-        let mut settings = PeerAccessSettings::default();
-        settings.enabled = true;
-        settings.project_ids.insert("project".into());
+        let settings = PeerAccessSettings {
+            enabled: true,
+            project_ids: ["project".to_owned()].into_iter().collect(),
+            ..Default::default()
+        };
         store.set_peer_access_settings(&settings).await.unwrap();
         let task_a = seed_peer_assignment(&store, "account", "source-a", "cmd-a", "Task A").await;
         let mut off = settings.clone();

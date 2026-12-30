@@ -162,7 +162,7 @@ fn rejects_symlinks_and_junctions() {
     #[cfg(windows)]
     {
         let junction = holder_root.join("linkdir");
-        let status = std::process::Command::new("cmd")
+        let status = alera_core::child_process::windowless_command("cmd")
             .args([
                 "/c",
                 "mklink",
@@ -313,9 +313,11 @@ async fn report_picture_survives_source_delete_dedups_desktop_ignores_user_and_c
             10,
             Some(answer),
             &[],
-            alera_core::runtime::RoomDelivery::Answered,
-            None,
-            Utc::now(),
+            alera_core::runtime::RoomAnswerPostOptions {
+                state: alera_core::runtime::RoomDelivery::Answered,
+                step: None,
+                now: Utc::now(),
+            },
         )
         .await
         .unwrap()

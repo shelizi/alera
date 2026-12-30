@@ -222,10 +222,12 @@ fn run_removal_isolation(worker_mode: bool) {
         if message["event"] == "exit" && message["payload"]["sessionId"] == "keep-pty" {
             panic!("unrelated PTY exited during deletion: {message}");
         }
-        if message["payload"]["sessionId"] == "keep-pty" && collect_output(&message, &mut output) {
-            if !removed && String::from_utf8_lossy(&output).contains("GOT:INFLIGHT") {
-                output_during_removal = true;
-            }
+        if message["payload"]["sessionId"] == "keep-pty"
+            && collect_output(&message, &mut output)
+            && !removed
+            && String::from_utf8_lossy(&output).contains("GOT:INFLIGHT")
+        {
+            output_during_removal = true;
         }
         match message["id"].as_i64() {
             Some(id) if id == removal => {

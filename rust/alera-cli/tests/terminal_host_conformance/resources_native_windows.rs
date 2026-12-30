@@ -237,7 +237,7 @@ Wait-Flag 'stop.trigger'
     }));
     assert_eq!(reply["running"], true);
     // The real Host owns the shell; the Native example only observes it.
-    let status = std::process::Command::new(example)
+    let status = alera_core::child_process::windowless_command(example)
         .arg(env!("CARGO_BIN_EXE_alera")).arg(root).status();
     // Clean up exactly this private fixture, including on test failure.
     let _ = std::fs::write(root.join("stop.trigger"), b"1");

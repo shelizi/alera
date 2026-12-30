@@ -754,7 +754,16 @@ mod tests {
             combined
         };
 
-        let cases: &[(&str, &[u8], &[u8], u16, u16, &[(&str, &[u8], &'static str)])] = &[
+        type Followup = (&'static str, &'static [u8], &'static str);
+        type CapturedScreen = (
+            &'static str,
+            &'static [u8],
+            &'static [u8],
+            u16,
+            u16,
+            &'static [Followup],
+        );
+        let cases: &[CapturedScreen] = &[
             (
                 "agy",
                 include_bytes!("first_message_samples/agy-idle.ansi"),

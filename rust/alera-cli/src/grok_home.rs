@@ -89,7 +89,7 @@ fn path_launchers(environment: &BTreeMap<String, String>) -> Vec<PathBuf> {
                 .map(move |extension| directory.join(format!("grok{extension}")))
         })
         .filter(|candidate| candidate.is_file())
-        .map(|candidate| dunce::canonicalize(candidate).unwrap_or(candidate))
+        .map(|candidate| dunce::canonicalize(&candidate).unwrap_or(candidate))
         .collect()
 }
 

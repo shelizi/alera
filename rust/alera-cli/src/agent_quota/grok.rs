@@ -594,4 +594,4 @@ fn grok_timestamp(value: &str) -> Option<chrono::DateTime<chrono::Utc>> {
 
 #[cfg(test)]
 #[path = "grok_tests.rs"]
-mod tests;
+mod grok_tests;

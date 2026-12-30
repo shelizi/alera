@@ -432,7 +432,7 @@ fn drawn_lines(text: &str, size: Option<(u16, u16)>) -> Vec<String> {
         if matches!(part, Part::Char(ch) if !ch.is_control()) {
             written += 1;
         }
-        terminal.process(rest[..size].as_bytes());
+        terminal.process(&rest.as_bytes()[..size]);
         rest = &rest[size..];
     }
     look(terminal.screen(), &mut shown);

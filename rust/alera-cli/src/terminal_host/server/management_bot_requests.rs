@@ -216,8 +216,7 @@ impl ServerActor {
             avatar: Some(draft.avatar.clone()),
             provider: draft
                 .provider
-                .map(|provider| serde_json::to_value(provider).ok())
-                .flatten()
+                .and_then(|provider| serde_json::to_value(provider).ok())
                 .and_then(|provider| provider.as_str().map(str::to_owned)),
             ..Default::default()
         };

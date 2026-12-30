@@ -340,6 +340,13 @@ pub struct RoomAnswer {
     pub about: Option<String>,
 }
 
+#[derive(Clone, Copy, Debug)]
+pub struct RoomAnswerPostOptions<'a> {
+    pub state: RoomDelivery,
+    pub step: Option<&'a str>,
+    pub now: DateTime<Utc>,
+}
+
 #[derive(Clone, Copy, Debug, Default)]
 pub struct RoomPage<'a> {
     /// Without one, all messages.
@@ -1254,7 +1261,13 @@ impl RuntimeStore {
         now: DateTime<Utc>,
     ) -> Result<bool> {
         Ok(self
-            .post_room_answer_ids(chat, until, answer, questions, state, step, now)
+            .post_room_answer_ids(
+                chat,
+                until,
+                answer,
+                questions,
+                RoomAnswerPostOptions { state, step, now },
+            )
             .await?
             .is_some())
     }
@@ -1265,9 +1278,7 @@ impl RuntimeStore {
         until: i64,
         answer: Option<RoomAnswer>,
         questions: &[String],
-        state: RoomDelivery,
-        step: Option<&str>,
-        now: DateTime<Utc>,
+        options: RoomAnswerPostOptions<'_>,
     ) -> Result<Option<Vec<String>>> {
         let mut tx = self.pool().begin_with("BEGIN IMMEDIATE").await?;
         let moved = sqlx::query(
@@ -1283,22 +1294,29 @@ impl RuntimeStore {
         }
         let pinned: Option<String> =
             sqlx::query_scalar("SELECT pinnedAt FROM roomPins WHERE messageId=?")
-                .bind(step)
+                .bind(options.step)
                 .fetch_optional(&mut *tx)
                 .await?;
         // The last thing it said turned out to be its answer.
         sqlx::query("DELETE FROM roomMessages WHERE id=?")
-            .bind(step)
+            .bind(options.step)
             .execute(&mut *tx)
             .await?;
-        let last = settle_answered(&mut tx, questions, state).await?;
+        let last = settle_answered(&mut tx, questions, options.state).await?;
         let work = works_of(&mut tx, questions).await?;
         if !work.is_empty() {
             // The end of work is its report, and is not said a second time.
             let said = answer.as_ref().map_or("", |answer| answer.text.as_str());
             let mut ids = Vec::new();
             for work in &work {
-                end_work_turn(&mut tx, work, said, state == RoomDelivery::Answered, now).await?;
+                end_work_turn(
+                    &mut tx,
+                    work,
+                    said,
+                    options.state == RoomDelivery::Answered,
+                    options.now,
+                )
+                .await?;
                 if pinned.is_some() {
                     sqlx::query("INSERT OR IGNORE INTO roomPins(messageId,pinnedAt) SELECT id,?1 FROM roomMessages WHERE assignmentId=?2 ORDER BY sequence DESC LIMIT 1")
                         .bind(&pinned)
@@ -1330,7 +1348,7 @@ impl RuntimeStore {
             };
             let id = uuid::Uuid::new_v4().to_string();
             let to = quoted.as_ref().map(|quoted| quoted.id.clone());
-            insert_answer(&mut tx, &id, chat, answer, quoted, now).await?;
+            insert_answer(&mut tx, &id, chat, answer, quoted, options.now).await?;
             note(&mut tx, &id, RoomNoticeKind::Reply).await?;
             keep_also_answered(&mut tx, &id, questions, to.as_deref()).await?;
             if pinned.is_some() {

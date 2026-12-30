@@ -309,7 +309,7 @@ mod tests {
         );
         assert_eq!(actor.sessions.len(), 1);
         for (_, mut session) in actor.sessions.drain() {
-            let _ = session.terminate(true, &actor.history, 1024);
+            let _ = session.terminate(true, &actor.history, 1024).await;
         }
         store
             .limit_peer_source("account", "source", Some(&Default::default()), None)

@@ -263,6 +263,6 @@ async fn an_approved_worker_starts_once_and_is_tracked() {
     assert_eq!(fixture.actor.sessions.len(), 1);
     assert_eq!(fixture.assignments().await.len(), 1);
     for (_, mut session) in fixture.actor.sessions.drain() {
-        let _ = session.terminate(true, &fixture.actor.history, 1024);
+        let _ = session.terminate(true, &fixture.actor.history, 1024).await;
     }
 }

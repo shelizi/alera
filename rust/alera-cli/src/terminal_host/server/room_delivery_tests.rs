@@ -568,7 +568,7 @@ async fn a_person_starts_a_worker_that_reports_to_the_room_only() {
         .await
         .unwrap();
     for (_, mut session) in fixture.actor.sessions.drain() {
-        let _ = session.terminate(true, &fixture.actor.history, 1024);
+        let _ = session.terminate(true, &fixture.actor.history, 1024).await;
     }
 }
 

@@ -15,8 +15,8 @@ use crate::management_actions::Outcome;
 use crate::management_room_mcp::message_link;
 use crate::terminal_host::session::NOT_TYPED;
 use alera_core::runtime::{
-    group_chat_title, BotAssignment, BotAssignmentState, ManagementBots, RoomAnswer, RoomChat,
-    RoomDelivery, RoomMessage, RoomTargetKind,
+    group_chat_title, BotAssignment, BotAssignmentState, ManagementBots, RoomAnswer,
+    RoomAnswerPostOptions, RoomChat, RoomDelivery, RoomMessage, RoomTargetKind,
 };
 use anyhow::Result;
 use chrono::{DateTime, Utc};
@@ -492,7 +492,13 @@ impl ServerActor {
                 let step = turn.step.map(|step| step_id(&chat.chat_id, step));
                 let step = step.as_deref();
                 let Some(ids) = store
-                    .post_room_answer_ids(&chat, turn.until, answer, &answered, state, step, now)
+                    .post_room_answer_ids(
+                        &chat,
+                        turn.until,
+                        answer,
+                        &answered,
+                        RoomAnswerPostOptions { state, step, now },
+                    )
                     .await?
                 else {
                     return Ok(());
@@ -573,7 +579,7 @@ impl ServerActor {
             Err(error) => {
                 return self
                     .refuse_room_errand(message, recall, &error.to_string())
-                    .await
+                    .await;
             }
         };
         // Another conversation never got it.

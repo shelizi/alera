@@ -30,7 +30,7 @@ pub(in crate::terminal_host::server) fn grok_terminal_route_for_tab(
     grok_terminal_route(launcher, environment)
 }
 
-pub(super) fn portable_grok_home_for_launcher(
+pub(crate) fn portable_grok_home_for_launcher(
     launcher: &Path,
     environment: &BTreeMap<String, String>,
 ) -> Option<PathBuf> {
@@ -47,7 +47,7 @@ pub(super) fn portable_grok_home_for_launcher(
     }
 }
 
-pub(super) fn portable_grok_installation_root_for_launcher(
+pub(crate) fn portable_grok_installation_root_for_launcher(
     launcher: &Path,
     environment: &BTreeMap<String, String>,
 ) -> Option<PathBuf> {
