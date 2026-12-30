@@ -11,8 +11,6 @@ import 'src/management_bot_work_controller.dart';
 import 'src/management_agent_options.dart';
 import 'src/management_agent_picker.dart';
 import 'src/management_adapter_labels.dart';
-import 'src/management_attachments.dart';
-import 'src/management_cache_time.dart';
 import 'src/management_colors.dart';
 import 'src/management_composer_editor.dart';
 import 'src/management_available_agents.dart';
@@ -21,6 +19,7 @@ import 'src/management_chat_name.dart';
 export 'src/management_chat_name.dart';
 import 'src/management_chat_platform.dart';
 import 'src/management_chat_cards.dart';
+import 'src/management_chat_composer.dart';
 import 'src/management_chat_rows.dart';
 import 'src/management_chat_settings.dart';
 import 'src/management_chat_settings_controller.dart';
@@ -33,21 +32,17 @@ import 'src/management_message_links.dart';
 import 'src/management_message_rows.dart';
 import 'src/management_next_message.dart';
 import 'src/management_permission_card.dart';
-import 'src/management_picture_paste.dart';
 import 'src/management_host_reason.dart';
 import 'src/management_native_problem.dart';
-import 'src/management_project_tag.dart';
 import 'src/management_queue_cards.dart';
 import 'src/management_room_entrance.dart';
 import 'src/management_recall.dart';
 import 'src/management_room_view.dart';
 import 'src/management_room_peek.dart';
 import 'src/management_rooms_controller.dart';
-import 'src/management_send_button.dart';
 import 'src/management_session_chrome.dart';
 import 'src/management_session_dialogs.dart';
 import 'src/management_suggestions.dart';
-import 'src/management_transcript_line.dart';
 import 'src/management_transcript_rows.dart';
 import 'src/management_transcript_scroll.dart';
 import 'src/management_unread_line.dart';
@@ -2684,84 +2679,28 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
   );
 
   /// Attachments and permissions at the left, who answers at the right.
-  Widget _composerFooter(ManagementScope? scope, bool archived) {
-    final options = ManagementAgentOption.listFrom(_status['configOptions']);
-    final model = options.where((o) => o.isModel).firstOrNull;
-    final effort = options.where((o) => o.isEffort).firstOrNull;
-    final mode = options
-        .where((o) => o.isMode && o.choices.length > 1)
-        .firstOrNull;
-    final setOption = _setOption(archived);
-    final provider = _record?['provider'];
-    final agent = managementProviderName(provider);
-    final size = _touch ? 40.0 : 28.0;
-    return Row(
-      children: [
-        if (widget.platform.pickFiles != null && _view['chatVersion'] == 1)
-          IconButton(
-            tooltip: managementText(context, 'Attach Files'),
-            iconSize: 18,
-            padding: EdgeInsets.zero,
-            constraints: BoxConstraints.tightFor(width: size, height: size),
-            style: IconButton.styleFrom(
-              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-              foregroundColor: Theme.of(context).colorScheme.onSurfaceVariant,
-            ),
-            onPressed: _canControl && !archived
-                ? () => unawaited(_takeFiles(widget.platform.pickFiles!))
-                : null,
-            icon: const Icon(Icons.add),
-          ),
-        if (mode != null)
-          ManagementModeButton(
-            key: ValueKey('management-config-${mode.id}'),
-            option: mode,
-            touch: _touch,
-            onChosen: setOption == null
-                ? null
-                : (value) => setOption(mode, value),
-          ),
-        if (_memory.project(_sessionId ?? '') case final about?)
-          Flexible(
-            child: ManagementProjectTag(
-              name: about.name,
-              onRemove: () =>
-                  setState(() => _memory.saveProject(_sessionId!, null)),
-            ),
-          ),
-        const SizedBox(width: 6),
-        Expanded(
-          child: Align(
-            alignment: Alignment.centerRight,
-            child: Builder(
-              builder: (anchor) => ManagementModelPill(
-                key: const ValueKey('management-quick-agent'),
-                agent: agent,
-                icon: provider is String
-                    ? widget.platform.agentIcon?.call(provider, 12)
-                    : null,
-                model: model?.valueName,
-                effort: effort?.valueName,
-                tooltip: [
-                  managementText(context, 'Agent: {agent}', {'agent': agent}),
-                  if (model == null) _modelUnavailable,
-                ].join('\n'),
-                touch: _touch,
-                onPressed: () => unawaited(_openPicker(anchor, archived)),
-              ),
-            ),
-          ),
-        ),
-        ManagementContextRing(usage: _status['usage']),
-        if (ManagementCache.fromJson(_view['cache']) case final cache?)
-          Flexible(
-            child: ManagementCacheTime(cache: cache, sized: !_touch),
-          ),
-        const SizedBox(width: 4),
-        _primaryAction(scope),
-      ],
-    );
-  }
+  Widget _composerFooter(ManagementScope? scope, bool archived) =>
+      buildManagementComposerFooter(
+        context,
+        status: _status,
+        view: _view,
+        provider: _record?['provider'],
+        archived: archived,
+        touch: _touch,
+        canControl: _canControl,
+        hasPickFiles: widget.platform.pickFiles != null,
+        onPickFiles: widget.platform.pickFiles == null
+            ? null
+            : () => unawaited(_takeFiles(widget.platform.pickFiles!)),
+        setOption: _setOption(archived),
+        project: _memory.project(_sessionId ?? ''),
+        onRemoveProject: () =>
+            setState(() => _memory.saveProject(_sessionId!, null)),
+        agentIcon: widget.platform.agentIcon,
+        modelUnavailable: _modelUnavailable,
+        onOpenPicker: (anchor) => _openPicker(anchor, archived),
+        primaryAction: _primaryAction(scope),
+      );
 
   /// [titled] where nothing else on screen names it.
   Widget _roomView({bool titled = false}) => ManagementRoomView(
@@ -3664,98 +3603,25 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
                   ),
                   child: ManagementColumn(
                     child: _composer(
-                      Container(
-                        padding: const EdgeInsets.all(6),
-                        decoration: BoxDecoration(
-                          color: Theme.of(context)
-                              .colorScheme
-                              .surfaceContainerHighest,
-                          borderRadius: BorderRadius.circular(14),
-                          border: Border.all(
-                            color: Theme.of(context).colorScheme.outline,
-                          ),
+                      buildManagementComposerBox(
+                        context,
+                        editing: _editing != null,
+                        busy: _busy,
+                        onCancelEdit: _stopEditing,
+                        attached: _attached,
+                        localFiles: !_mobile,
+                        picturesAsLinks: _status['imagesSupported'] == false,
+                        onRemoveAttachment: (item) => setState(
+                          () => _memory.saveAttachments(id, [
+                            for (final kept in _attached)
+                              if (!identical(kept, item)) kept,
+                          ]),
                         ),
-                        child: Material(
-                          type: MaterialType.transparency,
-                          child: Column(
-                            mainAxisSize: MainAxisSize.min,
-                            crossAxisAlignment: CrossAxisAlignment.stretch,
-                            children: [
-                              if (_editing != null)
-                                Padding(
-                                  padding: const EdgeInsets.fromLTRB(
-                                    8,
-                                    2,
-                                    2,
-                                    0,
-                                  ),
-                                  child: Row(
-                                    children: [
-                                      Expanded(
-                                        child: ManagementText(
-                                          'Sending replaces this message and removes everything after it. Changed files stay as they are.',
-                                          style: Theme.of(context)
-                                              .textTheme
-                                              .bodySmall,
-                                        ),
-                                      ),
-                                      TextButton(
-                                        onPressed: _busy ? null : _stopEditing,
-                                        child: const ManagementText(
-                                          'Cancel Edit',
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                              if (_attached.isNotEmpty)
-                                Padding(
-                                  padding: const EdgeInsets.fromLTRB(
-                                    6,
-                                    6,
-                                    6,
-                                    0,
-                                  ),
-                                  child: ManagementAttachmentChips(
-                                    items: _attached,
-                                    localFiles: !_mobile,
-                                    picturesAsLinks:
-                                        _status['imagesSupported'] == false,
-                                    onRemove: (item) => setState(
-                                      () => _memory.saveAttachments(id, [
-                                        for (final kept in _attached)
-                                          if (!identical(kept, item)) kept,
-                                      ]),
-                                    ),
-                                  ),
-                                ),
-                              _draftField(id, archived),
-                              if (_configPending ||
-                                  _status['configChangeError'] is String)
-                                Padding(
-                                  padding: const EdgeInsets.fromLTRB(
-                                    8,
-                                    0,
-                                    8,
-                                    4,
-                                  ),
-                                  child: ManagementText(
-                                    _configPending
-                                        ? 'Changing model settings…'
-                                        : _status['configChangeError']
-                                              as String,
-                                    style: Theme.of(context).textTheme.bodySmall
-                                        ?.copyWith(
-                                          color: Theme.of(context)
-                                              .colorScheme
-                                              .onSurfaceVariant,
-                                        ),
-                                  ),
-                                ),
-                              _composerFooter(scope, archived),
-                            ],
-                          ),
-                        ),
+                        draftField: _draftField(id, archived),
+                        configPending: _configPending,
+                        configChangeError:
+                            _status['configChangeError'] as String?,
+                        footer: _composerFooter(scope, archived),
                       ),
                     ),
                   ),
@@ -3790,143 +3656,37 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
     return true;
   }
 
-  Widget _draftField(String id, bool archived) => Focus(
-    canRequestFocus: false,
-    onKeyEvent: (_, event) {
-      final keyboard = HardwareKeyboard.instance;
-      if (_touch ||
-          keyboard.isShiftPressed ||
-          (_draft.value.composing.isValid &&
-              !_draft.value.composing.isCollapsed)) {
-        return KeyEventResult.ignored;
-      }
-      final key = event.logicalKey;
-      if (keyboard.isControlPressed ||
-          keyboard.isAltPressed ||
-          keyboard.isMetaPressed) {
-        if (key != LogicalKeyboardKey.enter) return KeyEventResult.ignored;
-        if (event is KeyDownEvent) {
-          keyboard.isAltPressed ? _newLine() : _interruptAndSend();
-        }
-        return KeyEventResult.handled;
-      }
-      if (_suggestions.items.isNotEmpty && event is! KeyUpEvent) {
-        switch (key) {
-          case LogicalKeyboardKey.arrowUp:
-            _suggestions.move(-1);
-            return KeyEventResult.handled;
-          case LogicalKeyboardKey.arrowDown:
-            _suggestions.move(1);
-            return KeyEventResult.handled;
-          case LogicalKeyboardKey.escape:
-            _suggestions.dismiss();
-            return KeyEventResult.handled;
-          case LogicalKeyboardKey.enter || LogicalKeyboardKey.tab
-              when key == LogicalKeyboardKey.tab ||
-                  !_suggestions.completes(_draft.value):
-            _choose(_suggestions.items[_suggestions.selected]);
-            return KeyEventResult.handled;
-        }
-      }
-      if (_editing != null &&
-          event is KeyDownEvent &&
-          key == LogicalKeyboardKey.escape) {
-        if (!_busy) _stopEditing();
-        return KeyEventResult.handled;
-      }
-      if (event is KeyDownEvent &&
-          key == LogicalKeyboardKey.escape &&
-          _memory.project(id) != null) {
-        setState(() => _memory.saveProject(id, null));
-        return KeyEventResult.handled;
-      }
-      if (event is KeyDownEvent &&
-          key == LogicalKeyboardKey.escape &&
-          _cancelTurn != null) {
-        _cancelTurn!();
-        return KeyEventResult.handled;
-      }
-      if (event is KeyDownEvent &&
-          managementTakesNextMessage(key) &&
-          _takeNextMessage(id)) {
-        return KeyEventResult.handled;
-      }
-      if (event is! KeyUpEvent && key == LogicalKeyboardKey.arrowUp) {
-        return _recallStep(-1);
-      }
-      if (event is! KeyUpEvent && key == LogicalKeyboardKey.arrowDown) {
-        return _recallStep(1);
-      }
-      if (key != LogicalKeyboardKey.enter) return KeyEventResult.ignored;
-      if (event is KeyDownEvent) _submitDraft();
-      return KeyEventResult.handled;
-    },
-    child: Actions(
-      actions: {
-        if (widget.platform.pastedFiles case final files?
-            when _view['chatVersion'] == 1)
-          PasteTextIntent: ManagementPasteFilesAction(
-            files,
-            attach,
-            failed: _pastesPictures
-                ? (error) => _takePictures(() => Future.error(error))
-                : null,
-          ),
-      },
-      // The suggestion goes as soon as something is written.
-      child: ListenableBuilder(
-        listenable: _draft,
-        builder: (context, _) => TextField(
-          key: ValueKey('management-agent-input-$id'),
-          focusNode: _draftFocus,
-          controller: _draft,
-          minLines: 2,
-          maxLines: _touch ? 8 : 14,
-          style: managementBody(context),
-          contentInsertionConfiguration: _pastesPictures
-              ? managementPictureInsertion(_takePictures)
-              : null,
-          contextMenuBuilder: (_, field) => _pastesPictures
-              ? ManagementPasteMenu(
-                  field: field,
-                  hasFiles: widget.platform.hasPastedFiles!,
-                  files: widget.platform.pastedFiles!,
-                  take: _takePictures,
-                )
-              : managementTextMenu(field),
-          enabled:
-              !archived &&
-              (!_mobile || widget.mobileAccess!['canControl'] == true),
-          decoration: InputDecoration(
-            hintText:
-                _nextMessage(id) ??
-                managementText(
-                  context,
-                  _phase == 'cancelling'
-                      ? 'Queue a message to run after the stop'
-                      : widget.platform.findFiles == null
-                      ? 'Ask anything, / for commands'
-                      : _single
-                      ? 'Ask anything, @ or /'
-                      : 'Ask anything, @ to mention files, / for commands',
-                ),
-            suffixIcon: _touch && _nextMessage(id) != null
-                ? ManagementNextMessageButton(
-                    key: const Key('management-chat-suggestion'),
-                    onPressed: () => _takeNextMessage(id),
-                  )
-                : null,
-            filled: false,
-            border: InputBorder.none,
-            enabledBorder: InputBorder.none,
-            focusedBorder: InputBorder.none,
-            disabledBorder: InputBorder.none,
-            contentPadding: const EdgeInsets.fromLTRB(8, 6, 8, 6),
-            isDense: true,
-          ),
-        ),
-      ),
-    ),
+  Widget _draftField(String id, bool archived) => buildManagementDraftField(
+    sessionId: id,
+    draft: _draft,
+    draftFocus: _draftFocus,
+    touch: _touch,
+    single: _single,
+    archived: archived,
+    enabled:
+        !archived && (!_mobile || widget.mobileAccess!['canControl'] == true),
+    chatV1: _view['chatVersion'] == 1,
+    hasFindFiles: widget.platform.findFiles != null,
+    phase: _phase,
+    editing: _editing != null,
+    busy: _busy,
+    hasProject: _memory.project(id) != null,
+    suggestions: _suggestions,
+    onNewLine: _newLine,
+    onInterruptAndSend: _interruptAndSend,
+    onChooseSuggestion: _choose,
+    onStopEditing: _stopEditing,
+    onClearProject: () => setState(() => _memory.saveProject(id, null)),
+    cancelTurn: _cancelTurn,
+    takeNextMessage: () => _takeNextMessage(id),
+    recallStep: _recallStep,
+    onSubmitDraft: _submitDraft,
+    nextMessage: () => _nextMessage(id),
+    pastedFiles: widget.platform.pastedFiles,
+    hasPastedFiles: widget.platform.hasPastedFiles,
+    pastesPictures: _pastesPictures,
+    onAttach: attach,
+    onTakePictures: _takePictures,
   );
 
   bool get _canSendNow =>
@@ -3982,33 +3742,17 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
   }
 
   /// One round button: Send, or Stop while a turn runs and nothing is written.
-  Widget _primaryAction(ManagementScope? scope) => ListenableBuilder(
-    listenable: _draft,
-    builder: (context, _) {
-      final empty = _draft.text.trim().isEmpty && _attached.isEmpty;
-      final stop = empty && (_phase == 'running' || _phase == 'queued');
-      return ManagementSendButton(
-        stops: stop,
-        touch: _touch,
-        sendTooltip: _working && !_touch
-            ? managementText(
-                context,
-                'Queue Message ({shortcut} to interrupt and send)',
-                {
-                  'shortcut': defaultTargetPlatform == TargetPlatform.macOS
-                      ? '⌘ Enter'
-                      : 'Ctrl+Enter',
-                },
-              )
-            : null,
-        onPressed: stop
-            ? _cancelTurn
-            : !empty &&
-                  (_canSubmitDraft || (_editing == null && _canQueueDraft))
-            ? _submitDraft
-            : null,
-      );
-    },
+  Widget _primaryAction(ManagementScope? scope) => buildManagementPrimaryAction(
+    draft: _draft,
+    hasAttachments: _attached.isNotEmpty,
+    phase: _phase,
+    working: _working,
+    touch: _touch,
+    editing: _editing != null,
+    canSubmitDraft: _canSubmitDraft,
+    canQueueDraft: _canQueueDraft,
+    cancelTurn: _cancelTurn,
+    onSubmitDraft: _submitDraft,
   );
 
   @override
