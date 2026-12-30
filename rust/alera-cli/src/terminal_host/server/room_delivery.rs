@@ -37,6 +37,7 @@ const BUSY_WORKER: &str = "Waits until the worker is free.";
 const CHANGING_WORKTREE: &str = "Waits until the change of the worktree is done.";
 pub(super) const UNHEARD_WORKER: &str = "Not sent yet: no Agent has reported from this Terminal since Alera connected to it, so Alera cannot tell whether it takes a message. It is sent as soon as the Agent reports.";
 const INTERRUPTED_WORKER: &str = "Not sent yet: the Agent was interrupted, and its input may still hold text. The message is sent after the next turn in its Terminal.";
+pub(super) const SELF_STOPPED_UNVERIFIED: &str = "Not sent yet: the Agent stopped on its own, and Alera cannot confirm that its input is empty. Check its Terminal.";
 const TYPING_WORKER: &str = "Waits until another message to this Agent is typed.";
 const MOVING_WORKER: &str =
     "Not sent yet: this Terminal is being moved to another worktree or device.";
@@ -947,13 +948,38 @@ impl ServerActor {
             return self.explain_room_message(message, why).await;
         }
         let is_resume = self.is_claimed_quota_resume(&item.id, &message.id).await;
+        let (has_presence, is_interrupted, is_self_stopped) = match self.agent_presence.get(session)
+        {
+            Some(seen) => (
+                true,
+                seen.interrupted == Some(true),
+                self.agent_presence.is_self_stopped(session),
+            ),
+            None => (false, false, false),
+        };
+        if is_interrupted && !is_resume {
+            if !is_self_stopped {
+                let why = self.why_worker_waits(session);
+                return self.explain_room_message(message, why).await;
+            }
+            if let Some(why) = self.self_stopped_wait_reason(session) {
+                return self.explain_room_message(message, why).await;
+            }
+            if store
+                .move_room_message(&message.id, Queued, Sending, None)
+                .await?
+            {
+                self.type_to_room_worker(message, &item).await?;
+                self.notice_room(message.project_id.as_deref());
+            }
+            return Ok(());
+        }
         // Not every Agent reports that it was stopped. Only bypass the idle
         // gate once an Agent has reported (or this is a claimed quota resume
         // with a clean screen) and is not waiting on the user, a phone draft,
         // or another write.
         if item.state == BotAssignmentState::Stopped
-            && (self.agent_presence.get(session).is_some()
-                || (is_resume && self.session_screen_safe_to_resume(session)))
+            && (has_presence || (is_resume && self.session_screen_safe_to_resume(session)))
             && !self.agent_presence.asks_the_user(session)
             && !self.phone_is_writing(session)
             && !self.is_being_typed_into(session)
@@ -1032,9 +1058,69 @@ impl ServerActor {
         } else if self.is_being_typed_into(session) {
             TYPING_WORKER
         } else if presence.is_some_and(|seen| seen.interrupted == Some(true)) {
-            INTERRUPTED_WORKER
+            if self.agent_presence.is_self_stopped(session) {
+                self.self_stopped_wait_reason(session)
+                    .unwrap_or(SELF_STOPPED_UNVERIFIED)
+            } else {
+                INTERRUPTED_WORKER
+            }
         } else {
             BUSY_WORKER
+        }
+    }
+
+    /// Returns `None` only when a self-stopped Agent shows a verified empty
+    /// composer with no blocking menu, draft, or pending write.
+    pub(super) fn self_stopped_wait_reason(&self, session: &str) -> Option<&'static str> {
+        let Some(presence) = self.agent_presence.get(session) else {
+            return Some(UNHEARD_WORKER);
+        };
+        let moving = self.sessions.get(session).is_some_and(|live| {
+            !live.moved_workspace_fence.is_empty() || live.portable_prepare.is_some()
+        });
+        if moving {
+            return Some(MOVING_WORKER);
+        }
+        if self.phone_is_writing(session) {
+            return Some(PHONE_WRITES);
+        }
+        if self.agent_presence.asks_the_user(session) {
+            return Some(ASKING_WORKER);
+        }
+        if self.session_has_quota_menu(session) {
+            return Some(super::bot_quota_recovery::QUOTA_MENU_WORKER);
+        }
+        if self.is_being_typed_into(session) {
+            return Some(TYPING_WORKER);
+        }
+        if presence.state
+            != crate::terminal_host::orchestration::agent_presence::AgentPresenceState::Done
+        {
+            return Some(BUSY_WORKER);
+        }
+        if presence
+            .conversation_id
+            .as_deref()
+            .is_none_or(|id| id.trim().is_empty())
+        {
+            return Some(SELF_STOPPED_UNVERIFIED);
+        }
+        let Some(live) = self.sessions.get(session) else {
+            return Some(SELF_STOPPED_UNVERIFIED);
+        };
+        let Ok(raw) = live.recent_screen_tail(None) else {
+            return Some(SELF_STOPPED_UNVERIFIED);
+        };
+        let agent = alera_core::agent_descriptor::canonical_agent_id(&presence.agent_type)
+            .unwrap_or(&presence.agent_type);
+        match super::first_agent_message::check_idle_prompt_after_agent_error(
+            agent,
+            &raw,
+            live.current_dims,
+        ) {
+            Ok(()) => None,
+            Err(why) if super::first_agent_message::is_screen_blocker(why) => Some(why),
+            Err(_) => Some(SELF_STOPPED_UNVERIFIED),
         }
     }
 

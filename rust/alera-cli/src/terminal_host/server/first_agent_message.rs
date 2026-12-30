@@ -112,6 +112,17 @@ pub(super) fn check_idle_prompt(
     check_prompt(agent, raw, dims, true)
 }
 
+/// Verifies an empty idle composer after the Agent stopped on its own with an
+/// OSC 7501 `state=error`. Blocking states, menus, drafts, and incomplete
+/// paints still fail closed.
+pub(super) fn check_idle_prompt_after_agent_error(
+    agent: &str,
+    raw: &str,
+    dims: (u16, u16),
+) -> Result<(), &'static str> {
+    check_prompt_inner(agent, raw, dims, true, true)
+}
+
 pub(super) fn check_prompt_blockers(raw: &str, dims: (u16, u16)) -> Result<(), &'static str> {
     check_prompt("", raw, dims, false)
 }
@@ -281,8 +292,18 @@ fn check_adjacent_guard(plain: &str) -> Result<(), &'static str> {
 fn check_prompt(
     agent: &str,
     raw: &str,
+    dims: (u16, u16),
+    require_prompt: bool,
+) -> Result<(), &'static str> {
+    check_prompt_inner(agent, raw, dims, require_prompt, false)
+}
+
+fn check_prompt_inner(
+    agent: &str,
+    raw: &str,
     (cols, rows): (u16, u16),
     require_prompt: bool,
+    allow_osc_error: bool,
 ) -> Result<(), &'static str> {
     if cols == 0 || rows == 0 || usize::from(cols) * usize::from(rows) > 128 * 1024 {
         return Err(UNKNOWN);
@@ -328,6 +349,7 @@ fn check_prompt(
                 }
             }
             Some("ready" | "idle") => None,
+            Some("error") if allow_osc_error => None,
             _ => return Err(UNKNOWN),
         }
     } else {

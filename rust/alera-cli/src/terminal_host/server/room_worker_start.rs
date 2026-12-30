@@ -577,6 +577,8 @@ impl ServerActor {
         if queued.is_err() {
             permit.revoke();
             self.agent_presence.revoke_management_input(session);
+        } else {
+            self.agent_presence.clear_self_stopped(session);
         }
         queued.map(|_| ())
     }

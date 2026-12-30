@@ -74,6 +74,7 @@ impl ServerActor {
             ));
         }
         self.agent_presence.invalidate_management_input(&session_id);
+        self.agent_presence.note_user_interrupt(&session_id);
         let session = self
             .sessions
             .get_mut(&session_id)
@@ -366,6 +367,12 @@ impl ServerActor {
             self.rooms
                 .warm
                 .note_input(&session_id, &bytes, deferred_enter);
+        }
+        let pasted = bytes.windows(6).any(|part| part == b"\x1b[200~");
+        if !pasted && super::claude_interrupt::stops_a_turn(&bytes) {
+            self.agent_presence.note_user_interrupt(&session_id);
+        } else if deferred_enter || (!pasted && bytes.contains(&b'\r')) {
+            self.agent_presence.clear_self_stopped(&session_id);
         }
         self.watch_claude_interrupt(&session_id, &bytes);
         if deferred_enter || agent_identity_may_change(&bytes) {

@@ -15,6 +15,7 @@ pub struct NormalizedAgentStatus {
     pub tool_input: Option<String>,
     pub last_assistant_message: Option<String>,
     pub interrupted: Option<bool>,
+    pub self_stopped: bool,
 }
 
 pub fn hook_event_closes_session(event: &AgentHookEvent) -> bool {
@@ -96,6 +97,7 @@ impl NormalizedAgentStatus {
             tool_input: None,
             last_assistant_message: None,
             interrupted: None,
+            self_stopped: false,
         }
     }
 }
@@ -164,6 +166,8 @@ pub fn normalize_hook_event(
     });
     let last_assistant_message = assistant_message(event, &event_name)
         .or_else(|| previous.and_then(|entry| entry.last_assistant_message.clone()));
+    let interrupted = interrupted(event, &event_name, state);
+    let self_stopped = self_stopped(event, &event_name, state, interrupted);
     Some(NormalizedAgentStatus {
         state,
         prompt,
@@ -174,7 +178,8 @@ pub fn normalize_hook_event(
         }),
         tool_input,
         last_assistant_message,
-        interrupted: interrupted(event, &event_name, state),
+        interrupted,
+        self_stopped,
     })
 }
 
@@ -496,6 +501,30 @@ fn interrupted(event: &AgentHookEvent, name: &str, state: AgentPresenceState) ->
         || (event.agent_type == "vibe" && name == "notification")
         || name.contains("Failure");
     interrupted.then_some(true)
+}
+
+/// True only when the provider reported an error or failed turn on its own,
+/// never on explicit user interrupts or cancellations that may leave draft text.
+fn self_stopped(
+    event: &AgentHookEvent,
+    name: &str,
+    state: AgentPresenceState,
+    interrupted: Option<bool>,
+) -> bool {
+    if state != AgentPresenceState::Done || interrupted != Some(true) {
+        return false;
+    }
+    if bool_field(&event.payload, "interrupted") == Some(true)
+        || bool_field(&event.payload, "is_interrupt") == Some(true)
+        || first_string(&event.payload, &["status"]).as_deref() == Some("cancelled")
+        || agy_stop_user_canceled(event, name)
+    {
+        return false;
+    }
+    name.eq_ignore_ascii_case("StopFailure")
+        || (event.agent_type == "vibe"
+            && name == "notification"
+            && event.payload["notification_type"].as_str() == Some("turn_failed"))
 }
 
 // Antigravity reports a cancelled turn as a Stop whose `terminationReason` is

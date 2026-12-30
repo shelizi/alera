@@ -33,7 +33,7 @@ struct Conversation {
 
 /// Esc in its plain and its extended form, and Ctrl+C. Arrow keys and the
 /// mouse begin with the same byte.
-fn stops_a_turn(input: &[u8]) -> bool {
+pub(super) fn stops_a_turn(input: &[u8]) -> bool {
     matches!(input, b"\x1b" | b"\x1b\x1b") || input.starts_with(b"\x1b[27") || input.contains(&3)
 }
 

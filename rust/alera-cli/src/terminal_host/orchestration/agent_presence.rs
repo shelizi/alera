@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::{
     atomic::{AtomicBool, Ordering},
     Arc,
@@ -82,6 +82,8 @@ pub struct AgentPresenceRegistry {
     entries: HashMap<String, AgentPresence>,
     mobile_steer_receipts: HashMap<String, (String, DateTime<Utc>)>,
     management_input_permits: HashMap<String, ManagementInputPermit>,
+    self_stopped: HashSet<String>,
+    user_interrupted: HashSet<String>,
     pub(crate) management_tasks: super::management_task_observer::ManagementTaskObserver,
 }
 
@@ -150,6 +152,8 @@ impl AgentPresenceRegistry {
         state_started_at: DateTime<Utc>,
     ) -> bool {
         self.revoke_management_input(handle);
+        self.self_stopped.remove(handle);
+        self.user_interrupted.remove(handle);
         let was_ready = self
             .entries
             .get(handle)
@@ -181,6 +185,7 @@ impl AgentPresenceRegistry {
         {
             self.management_tasks.invalidate(handle);
         }
+        let old_state = self.entries.get(handle).map(|old| old.state);
         let conversation = self.entries.get(handle).is_some_and(|old| {
             old.agent_type == presence.agent_type && old.conversation_id == presence.conversation_id
         });
@@ -194,7 +199,24 @@ impl AgentPresenceRegistry {
             .get(handle)
             .is_some_and(|entry| entry.state.accepts_injection());
         let is_ready = presence.state.accepts_injection();
+        let next_state = presence.state;
         self.entries.insert(handle.to_string(), presence);
+        if !conversation {
+            self.self_stopped.remove(handle);
+            self.user_interrupted.remove(handle);
+        } else if next_state == AgentPresenceState::Done {
+            if !interrupted {
+                self.self_stopped.remove(handle);
+                self.user_interrupted.remove(handle);
+            }
+        } else if next_state == AgentPresenceState::Working
+            && old_state == Some(AgentPresenceState::Done)
+        {
+            self.self_stopped.remove(handle);
+            self.user_interrupted.remove(handle);
+        } else {
+            self.self_stopped.remove(handle);
+        }
         // A working Agent reports every tool, which must not cut an
         // instruction off between its text and its Enter. An empty agy
         // composer is still Working, so that one paste is held on purpose.
@@ -213,6 +235,10 @@ impl AgentPresenceRegistry {
             .retain(|_, entry| enabled_agents.contains(&entry.agent_type.as_str()));
         self.mobile_steer_receipts
             .retain(|handle, _| self.entries.contains_key(handle));
+        self.self_stopped
+            .retain(|handle| self.entries.contains_key(handle));
+        self.user_interrupted
+            .retain(|handle| self.entries.contains_key(handle));
         self.management_tasks
             .retain(|handle| self.entries.contains_key(handle));
         self.management_input_permits.retain(|handle, permit| {
@@ -228,7 +254,44 @@ impl AgentPresenceRegistry {
         self.management_tasks.remove(handle);
         self.revoke_management_input(handle);
         self.mobile_steer_receipts.remove(handle);
+        self.self_stopped.remove(handle);
+        self.user_interrupted.remove(handle);
         self.entries.remove(handle).is_some()
+    }
+
+    /// Marks the current interrupted `Done` epoch as caused by the Agent
+    /// stopping on its own (provider error or empty error turn), unless the
+    /// user sent Esc/Ctrl+C during this turn.
+    pub(crate) fn mark_self_stopped(&mut self, handle: &str) {
+        if self.user_interrupted.contains(handle) {
+            return;
+        }
+        let eligible = self.entries.get(handle).is_some_and(|entry| {
+            entry.state == AgentPresenceState::Done && entry.interrupted == Some(true)
+        });
+        if eligible {
+            self.self_stopped.insert(handle.to_owned());
+        }
+    }
+
+    pub(crate) fn clear_self_stopped(&mut self, handle: &str) {
+        self.self_stopped.remove(handle);
+    }
+
+    pub(crate) fn is_self_stopped(&self, handle: &str) -> bool {
+        self.self_stopped.contains(handle)
+            && self.entries.get(handle).is_some_and(|entry| {
+                entry.state == AgentPresenceState::Done && entry.interrupted == Some(true)
+            })
+    }
+
+    /// Records an explicit user interrupt so a follow-up error signal from
+    /// that cancellation is never treated as the Agent stopping on its own.
+    pub(crate) fn note_user_interrupt(&mut self, handle: &str) {
+        self.self_stopped.remove(handle);
+        if self.entries.contains_key(handle) {
+            self.user_interrupted.insert(handle.to_owned());
+        }
     }
 
     #[cfg(test)]
