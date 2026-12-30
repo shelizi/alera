@@ -1238,6 +1238,15 @@
       }
     },
     {
+      "source": "From {name}",
+      "translations": {
+        "classic": "來自 {name}",
+        "mobile": "來源：{name}",
+        "web": "來自 {name}",
+        "gpui": "來自 {name}"
+      }
+    },
+    {
       "source": "Full path to git-bash.exe used when Windows Terminal is unavailable. Leave blank to auto-detect Git for Windows.",
       "translations": {
         "classic": "Windows Terminal 無法使用時所用 git-bash.exe 的完整路徑。留空會自動偵測 Git for Windows。",

@@ -192,6 +192,7 @@
 | Font Family | 字型家族 | （未收錄） | （未收錄） | 字型 | 暫不統一，待人工確認 | 待確認 |
 | Force Delete Branch? | 要強制刪除此分支嗎？ | （未收錄） | （未收錄） | 要強制刪除分支嗎？ | 暫不統一，待人工確認 | 待確認 |
 | Force Parallel | 強制平行執行 | 強制並行 | （未收錄） | 強制平行執行 | 建議參考：強制平行執行 | 待確認 |
+| From {name} | 來自 {name} | 來源：{name} | 來自 {name} | 來自 {name} | 建議參考：來自 {name} | 是：手機上傳檔案時指改名前的原檔名，群組聊天指派工來自哪台電腦；意思不同，分別譯為「來源」與「來自」。 |
 | Full path to git-bash.exe used when Windows Terminal is unavailable. Leave blank to auto-detect Git for Windows. | Windows Terminal 無法使用時所用 git-bash.exe 的完整路徑。留空會自動偵測 Git for Windows。 | （未收錄） | （未收錄） | Windows Terminal 無法使用時所使用的 git-bash.exe 完整路徑。留空會自動偵測 Git for Windows。 | 暫不統一，待人工確認 | 待確認 |
 | Generate text for source control, workspaces, and agent conversations. | 為原始碼控制、工作區與 Agent 對話產生文字。 | （未收錄） | （未收錄） | 為版本控制、工作區與 Agent 對話產生文字。 | 暫不統一，待人工確認 | 待確認 |
 | Git History | （未收錄） | Git 歷程 | （未收錄） | Git 歷史紀錄 | 暫不統一，待人工確認 | 待確認 |
