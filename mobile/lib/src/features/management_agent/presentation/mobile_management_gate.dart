@@ -100,6 +100,9 @@ class MobileManagementGateState extends ConsumerState<MobileManagementGate>
   MobileRuntimeClient? _authorizedClient;
   Timer? _timer;
   bool _checking = false;
+
+  /// Whether access changed after the running check was sent.
+  bool _outdated = false;
   bool _foreground = true;
   bool _unsupported = false;
   bool _denied = false;
@@ -141,6 +144,9 @@ class MobileManagementGateState extends ConsumerState<MobileManagementGate>
           _roomChanges.add(event.payload['projectId'] as String?);
         } else if (hasRooms && event.name == 'roomAgentsChanged') {
           _agentChanges.add(null);
+        } else if (event.name == mobileManagementAccessChanged) {
+          _outdated = _checking;
+          unawaited(_checkAccess());
         }
       }, onError: (Object _) {});
     }
@@ -206,19 +212,19 @@ class MobileManagementGateState extends ConsumerState<MobileManagementGate>
         mobileManagementIdentity(host) == mobileManagementIdentity(widget.host);
   }
 
-  void _schedule() {
+  void _schedule(Duration wait) {
     _timer?.cancel();
     if (mounted && _foreground) {
-      _timer = Timer(
-        const Duration(seconds: 3),
-        () => unawaited(_checkAccess()),
-      );
+      _timer = Timer(wait, () => unawaited(_checkAccess()));
     }
   }
 
   Future<void> _checkAccess() async {
     if (!mounted || !_foreground || _checking) return;
     _checking = true;
+    _outdated = false;
+    var capabilities = const <String>{};
+    var answered = false;
     final epoch = _epoch;
     try {
       if (ref.read(pairedHostsControllerProvider).hasError) {
@@ -267,6 +273,8 @@ class MobileManagementGateState extends ConsumerState<MobileManagementGate>
         return;
       }
       if (!identical(_authorizedClient, client)) _followRooms(client);
+      capabilities = client.runtimeCapabilities;
+      answered = true;
       setState(() {
         _access = access;
         _authorizedClient = client;
@@ -293,7 +301,11 @@ class MobileManagementGateState extends ConsumerState<MobileManagementGate>
       }
     } finally {
       _checking = false;
-      _schedule();
+      _schedule(
+        _outdated
+            ? Duration.zero
+            : mobileManagementCheckInterval(capabilities, answered: answered),
+      );
     }
   }
 

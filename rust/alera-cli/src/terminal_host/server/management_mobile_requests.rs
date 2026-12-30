@@ -1,14 +1,14 @@
 //! Explicit mobile Management Agent surface. The desktop's machine-local
 //! policy grants access only to already authenticated mobile identities.
 //! Never forwards desktop adapter paths, arbitrary RPCs or unscoped runs.
+use super::management_access_desk::access_answer;
 use super::{ClientKind, ServerActor};
-use crate::management_native::resolve_launch;
 use crate::terminal_host::host_error::{HostError, HostResult};
 use alera_core::{
     management_acp::ManagementProvider,
     runtime::{
         ManagementMobileAccess, ManagementPreferences, ManagementPreferencesSnapshot,
-        MobileDevicePermission,
+        MobileDevicePermission, RuntimeStore,
     },
 };
 use serde_json::{json, Value};
@@ -437,37 +437,27 @@ fn project_events(page: &mut Value) {
         }
     }
 }
-/// A phone asks for its access every few seconds; searching PATH that often
-/// would be slow on Windows.
-const INSTALLED_FOR: std::time::Duration = std::time::Duration::from_secs(60);
+/// Whether the user still lets this paired device do everything.
+pub(super) async fn require_paired_device(store: &RuntimeStore, id: &str) -> HostResult<()> {
+    store
+        .find_mobile_device(id)
+        .await
+        .map_err(|_| HostError::state("Paired device unavailable."))?
+        .filter(|device| {
+            device.revoked_at.is_none() && device.permission == MobileDevicePermission::FullControl
+        })
+        .map(|_| ())
+        .ok_or_else(denied)
+}
 
 impl ServerActor {
     /// Offering an Agent that cannot start only leads to an error.
     pub(super) async fn installed_providers(
-        &mut self,
+        &self,
         revision: u64,
         preferences: &ManagementPreferences,
     ) -> Vec<ManagementProvider> {
-        if let Some((at, known, found)) = &self.management_agent.installed {
-            if *known == revision && at.elapsed() < INSTALLED_FOR {
-                return found.clone();
-            }
-        }
-        let paths = preferences.adapter_paths.clone();
-        let found = tokio::task::spawn_blocking(move || {
-            ManagementProvider::ALL
-                .into_iter()
-                .filter(|provider| {
-                    let configured = paths.get(provider).map(std::path::PathBuf::from);
-                    resolve_launch(*provider, configured, None).is_some()
-                })
-                .collect::<Vec<_>>()
-        })
-        .await
-        .unwrap_or_default();
-        self.management_agent.installed =
-            Some((tokio::time::Instant::now(), revision, found.clone()));
-        found
+        self.access_desk.installed(revision, preferences).await
     }
 
     async fn require_management_mobile(&self, client_id: u64) -> HostResult<()> {
@@ -489,14 +479,7 @@ impl ServerActor {
                 return Err(denied());
             }
         } else {
-            self.runtime_store
-                .find_mobile_device(id)
-                .await
-                .map_err(|_| HostError::state("Paired device unavailable."))?
-                .filter(|d| {
-                    d.revoked_at.is_none() && d.permission == MobileDevicePermission::FullControl
-                })
-                .ok_or_else(denied)?;
+            require_paired_device(&self.runtime_store, id).await?;
         }
         Ok(())
     }
@@ -533,24 +516,14 @@ impl ServerActor {
             .await?;
         let mode = stored.preferences.mobile_access;
         let review = mode == ManagementMobileAccess::Review;
-        let control = matches!(
-            mode,
-            ManagementMobileAccess::Control | ManagementMobileAccess::Review
-        );
         if method == "access" {
-            let enabled = mode != ManagementMobileAccess::Disabled;
-            let providers = if enabled {
+            let agents = if mode == ManagementMobileAccess::Disabled {
+                Vec::new()
+            } else {
                 self.installed_providers(stored.revision, &stored.preferences)
                     .await
-            } else {
-                Vec::new()
             };
-            return Ok(
-                json!({"enabled":enabled,"mode":mode,"canControl":control,"canReview":review,
-                "defaultProvider":if enabled{json!(stored.preferences.default_provider)}else{Value::Null},
-                "mcpEnabled":enabled&&stored.preferences.mcp_enabled,
-                "providers":providers}),
-            );
+            return Ok(access_answer(&stored.preferences, &agents));
         }
         if method == "roomNotices" {
             return self.room_notices_for(client_id, payload).await;

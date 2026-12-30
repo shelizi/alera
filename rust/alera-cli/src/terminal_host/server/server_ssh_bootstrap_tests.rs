@@ -50,6 +50,7 @@ async fn stale_ssh_bootstrap_progress_is_not_broadcast() {
         agent_presence: AgentPresenceRegistry::default(),
         mcp_ui: Default::default(),
         management_agent: Default::default(),
+        access_desk: Default::default(),
         bot_schedules: Default::default(),
         bot_wakes: Default::default(), rooms: Default::default(),
         session_names: Default::default(),

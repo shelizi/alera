@@ -39,6 +39,14 @@ class _Client extends Fake implements MobileRuntimeClient {
 
   /// Whether the question about access is left without an answer.
   bool silent = false;
+
+  /// Holds back an answer the Host already gave.
+  Future<void>? delay;
+
+  /// Whether the Host says when access changed.
+  bool tellsOfChanges = false;
+  void tellOfChange() =>
+      sent.add(const MobileRuntimeEvent(mobileManagementAccessChanged, {}));
   @override
   bool isConnectionUsable = true;
   final calls = <String>[];
@@ -70,6 +78,7 @@ class _Client extends Fake implements MobileRuntimeClient {
     mobileManagementCapability,
     mobileBotsCapability,
     mobileRoomsCapability,
+    if (tellsOfChanges) mobileManagementAccessEventsCapability,
   };
 
   @override
@@ -83,7 +92,9 @@ class _Client extends Fake implements MobileRuntimeClient {
   ]) async {
     final method = type.replaceFirst('mobile.management.', '');
     calls.add(method);
+    final mode = this.mode;
     if (method == 'access') {
+      if (delay case final delay?) await delay;
       if (failure case final failure?) throw failure;
       if (silent) {
         return Completer<Object?>().future.timeout(timeout!);
@@ -367,6 +378,65 @@ void main() {
     expect(_bot, findsNothing);
     final access = container.read(managementAccessProvider('runtime').notifier);
     await expectLater(access.client.request('sessions'), throwsStateError);
+  });
+
+  _testPage('a Host that tells of changes is asked at once and else rarely', (
+    tester,
+  ) async {
+    final client = _Client('control')..tellsOfChanges = true;
+    await _pump(tester, client, page);
+    client.calls.clear();
+    await tester.pump(const Duration(seconds: 30));
+    await _settle(tester);
+    expect(client.calls, isNot(contains('access')));
+    client
+      ..mode = 'disabled'
+      ..tellOfChange();
+    await _settle(tester);
+    expect(_bot, findsNothing);
+
+    // One that was missed is found later.
+    client.mode = 'control';
+    await tester.pump(const Duration(seconds: 45));
+    await _settle(tester);
+    expect(_bot, findsOneWidget);
+  });
+
+  _testPage('a change during a check is not missed', (tester) async {
+    final client = _Client('control')..tellsOfChanges = true;
+    await _pump(tester, client, page);
+    final answer = Completer<void>();
+    client
+      ..delay = answer.future
+      ..tellOfChange();
+    await _settle(tester);
+    client
+      ..mode = 'disabled'
+      ..tellOfChange()
+      ..delay = null;
+    await _settle(tester);
+    expect(_bot, findsOneWidget);
+    answer.complete();
+    await _settle(tester);
+    expect(_bot, findsNothing);
+  });
+
+  _testPage('a Host that tells of changes is asked again soon after silence', (
+    tester,
+  ) async {
+    final client = _Client('control')..tellsOfChanges = true;
+    final container = await _pump(tester, client, page);
+    bool connected() =>
+        container.read(managementAccessProvider('runtime')).connected;
+    client
+      ..failure = StateError('The runtime host is busy. Retry the request.')
+      ..tellOfChange();
+    await _settle(tester);
+    expect(connected(), isFalse);
+    client.failure = null;
+    await tester.pump(const Duration(seconds: 3));
+    await _settle(tester);
+    expect(connected(), isTrue);
   });
 
   /// Opens the chat of the Bot with an unsent text and a file.

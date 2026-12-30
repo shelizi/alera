@@ -36,6 +36,17 @@ class _Runtime implements MobileRuntimeClient {
 
   /// Thrown instead of the answer to an access check.
   Object? accessFailure;
+
+  /// Holds back an answer the Host already gave.
+  Future<void>? accessDelay;
+
+  /// Whether the Host says when access changed.
+  bool tellsOfChanges = false;
+  final _events = StreamController<MobileRuntimeEvent>.broadcast();
+  void tellOfChange() =>
+      _events.add(const MobileRuntimeEvent(mobileManagementAccessChanged, {}));
+  @override
+  Stream<MobileRuntimeEvent> get events => _events.stream;
   int revision = 1;
   List<Object?> bots = [
     const ManagementBot(
@@ -75,6 +86,7 @@ class _Runtime implements MobileRuntimeClient {
   Set<String> get runtimeCapabilities => {
     mobileManagementCapability,
     if (supported) mobileBotsCapability,
+    if (tellsOfChanges) mobileManagementAccessEventsCapability,
   };
 
   @override
@@ -93,6 +105,8 @@ class _Runtime implements MobileRuntimeClient {
     switch (method) {
       case 'access':
         if (accessFailure case final failure?) throw failure;
+        final mode = this.mode;
+        if (accessDelay case final delay?) await delay;
         return {
           'enabled': mode != 'disabled',
           'mode': mode,
@@ -360,6 +374,62 @@ void main() {
     await _settle(tester);
     expect(find.byType(ManagementAgentPanel), findsNothing);
     expect(find.textContaining('Enable paired mobile'), findsOneWidget);
+  });
+
+  testWidgets('a Host that tells of changes is asked at once and else rarely', (
+    tester,
+  ) async {
+    final runtime = _Runtime()..tellsOfChanges = true;
+    await _pump(tester, runtime);
+    // The first check may belong to a connection that was only just made.
+    await tester.pump(const Duration(seconds: 4));
+    await _settle(tester);
+    runtime.calls.clear();
+    await tester.pump(const Duration(seconds: 30));
+    await _settle(tester);
+    expect(runtime.sent('access'), isEmpty);
+    runtime
+      ..mode = 'disabled'
+      ..tellOfChange();
+    await _settle(tester);
+    expect(_bot, findsNothing);
+    expect(find.textContaining('Enable paired mobile'), findsOneWidget);
+
+    // One that was missed is found later.
+    runtime.mode = 'control';
+    await tester.pump(const Duration(seconds: 45));
+    await _settle(tester);
+    expect(_bot, findsOneWidget);
+
+    runtime
+      ..accessFailure = TimeoutException('no answer')
+      ..tellOfChange();
+    await _settle(tester);
+    runtime
+      ..accessFailure = null
+      ..calls.clear();
+    await tester.pump(const Duration(seconds: 3));
+    await _settle(tester);
+    expect(runtime.sent('access'), hasLength(1));
+  });
+
+  testWidgets('a change during a check is not missed', (tester) async {
+    final runtime = _Runtime()..tellsOfChanges = true;
+    await _pump(tester, runtime);
+    final answer = Completer<void>();
+    runtime
+      ..accessDelay = answer.future
+      ..tellOfChange();
+    await _settle(tester);
+    runtime
+      ..mode = 'disabled'
+      ..tellOfChange()
+      ..accessDelay = null;
+    await _settle(tester);
+    expect(_bot, findsOneWidget);
+    answer.complete();
+    await _settle(tester);
+    expect(_bot, findsNothing);
   });
 
   testWidgets('a long outage keeps the chat and what was typed', (

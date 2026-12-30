@@ -192,8 +192,10 @@ async fn a_lead_can_be_set_up_without_a_bot() {
 async fn find(fixture: &mut Fixture, agents: &[ManagementProvider]) {
     let store = &fixture.actor.runtime_store;
     let revision = store.management_preferences().await.unwrap().revision;
-    let now = tokio::time::Instant::now();
-    fixture.actor.management_agent.installed = Some((now, revision, agents.to_vec()));
+    fixture
+        .actor
+        .access_desk
+        .test_found(revision, agents.to_vec());
 }
 
 #[tokio::test]

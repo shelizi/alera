@@ -173,6 +173,7 @@ impl ServerActor {
                     self.inbox.clone(),
                     self.next_client_id.clone(),
                     tls,
+                    self.access_desk.clone(),
                 ));
                 self.cancel_shutdown_timer();
                 self.broadcast_authenticated(event(

@@ -134,6 +134,7 @@ impl ServerActor {
         let audience = relay_runtime::RelayAudience {
             phones: self.mobile_gateway.is_some(),
             hosts: self.account_push.peer_access.clone(),
+            desk: self.access_desk.clone(),
         };
         if !audience.phones && !audience.hosts.is_open().await {
             return;

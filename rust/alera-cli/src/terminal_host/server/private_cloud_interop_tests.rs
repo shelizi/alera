@@ -224,6 +224,7 @@ async fn private_cloud_host_interop_fixture() {
             actor.inbox.clone(),
             actor.next_client_id.clone(),
             None,
+            actor.access_desk.clone(),
         ),
     );
     assert!(!actor.account_push.private_cloud_enabled);

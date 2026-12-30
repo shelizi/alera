@@ -287,7 +287,7 @@ impl PeerContext {
                 lifetime.expires_at.store(renewed.exp, Ordering::Release);
                 claims = renewed;
                 handle.send_control(ClientFrame::Json(serde_json::json!({ "id": request["id"], "ok": true, "payload": { "expiresAt": claims.exp } })))?;
-            } else {
+            } else if !self.audience.desk.ask(self.numeric_id, &line) {
                 let (accepted, processed) = oneshot::channel();
                 self.inbox.send(ServerCommand::RelayClientLine {
                     generation: self.generation,

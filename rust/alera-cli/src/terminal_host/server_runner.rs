@@ -155,6 +155,7 @@ pub async fn run_terminal_host_server(
         agent_presence: AgentPresenceRegistry::default(),
         mcp_ui: Default::default(),
         management_agent: Default::default(),
+        access_desk: Default::default(),
         bot_schedules: Default::default(), bot_wakes: Default::default(), rooms: Default::default(),
         orchestration_waiters: MessageWaiterRegistry::default(),
         orchestration_delivery_in_flight: HashSet::new(),

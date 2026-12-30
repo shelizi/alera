@@ -2126,6 +2126,8 @@ impl ServerActor {
                 MobileDevicePairingRequestHandler::new(&self.runtime_store)
                     .revoke_device(&id)
                     .await?;
+                // Letting its clients go may take a while.
+                self.access_desk.forget_device(&id);
                 self.dispose_mobile_clients_for_device(&id).await;
                 self.broadcast_authenticated(event("mobileDevicesChanged", json!({})));
                 Ok(json!({}))

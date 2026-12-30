@@ -141,6 +141,7 @@ async fn rebinds_on(host: &str, next_host: &str) {
         agent_presence: AgentPresenceRegistry::default(),
         mcp_ui: Default::default(),
         management_agent: Default::default(),
+        access_desk: Default::default(),
         bot_schedules: Default::default(),
         bot_wakes: Default::default(), rooms: Default::default(),
         session_names: Default::default(),

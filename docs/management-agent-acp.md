@@ -1065,6 +1065,8 @@ to be copied onto the phone.
   The phone cannot change this policy, adapter paths, executable or native
   resume identity, or invoke managementMcp.*. New mobile sessions cannot
   enable MCP beyond the saved Host default.
+- A question about access (`mobile.management.access`) is answered by `AccessDesk` (`management_access_desk.rs`) where the connection is read, not in the queue of the Host, because a request there can wait up to 15 seconds for the database and clients give up after ten. It reads the settings and the paired device itself. Only when that takes longer than two seconds does it answer with the newest settings this Host read or saved, and only to a device that was confirmed on the same connection. Installed Agents come from the last search, which is repeated in the background. The answer never permits anything: every other request still checks device and policy in the database.
+- Capability `mobileManagementAccessEventsV1`: saving the settings, or finding other Agents, sends `managementAccessChanged` without content to every phone and browser that signed in, and they ask again at once. With it they otherwise ask every 45 seconds, and every 3 seconds as long as the last question has no answer. Without it they ask every 3 seconds as before. Revoking a device ends its connections.
 - Capability mobileManagementAgentV1 advertises the surface. The access
   response exposes only the management policy and safe provider choices.
   Mobile session views omit the native provider session ID. Below review
