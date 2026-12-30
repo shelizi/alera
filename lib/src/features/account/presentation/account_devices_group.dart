@@ -55,12 +55,25 @@ class const AccountDevicesGroup({super.key}) extends ConsumerWidget {
         : device.online
         ? 'Online'
         : 'Approved';
+    final unknown = context.tr('Unknown');
+    final ip = device.lastIp ?? unknown;
+    final added = device.createdAt == null
+        ? unknown
+        : formatAccountDeviceTimestamp(device.createdAt!);
+    final lastConnected = device.lastSeenAt == null
+        ? unknown
+        : formatAccountDeviceTimestamp(device.lastSeenAt!);
+    final metadata =
+        '${context.tr('IP')}: $ip · '
+        '${context.tr('Added')}: $added · '
+        '${context.tr('Last connected')}: $lastConnected';
     void review(AccountDeviceAction action) =>
         reviewAccountDevice(context, ref, device, action);
     return AleraSettingRow(
       title: device.name,
       description: [
         '${context.tr(device.platform.label)} · ${context.tr(state)}',
+        metadata,
         if (device.awaitsApproval) device.fingerprint!,
       ].join('\n'),
       child: Wrap(

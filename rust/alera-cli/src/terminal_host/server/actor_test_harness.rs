@@ -39,6 +39,7 @@ impl ClientState {
             mobile_device_name: None,
             cloud_device_id: None,
             relay_client_id: None,
+            peer_ip: None,
             app_version: None,
             follows_notices: None,
         }
@@ -56,6 +57,7 @@ pub(super) fn mobile_client(handle: ClientHandle, device: &str) -> ClientState {
         mobile_device_name: Some(format!("{device} phone")),
         cloud_device_id: Some(format!("cloud-{device}")),
         relay_client_id: None,
+        peer_ip: None,
         app_version: None,
         follows_notices: None,
     }
@@ -72,6 +74,7 @@ pub(super) fn local_client(handle: ClientHandle) -> ClientState {
         mobile_device_name: None,
         cloud_device_id: None,
         relay_client_id: None,
+        peer_ip: None,
         app_version: None,
         follows_notices: None,
     }

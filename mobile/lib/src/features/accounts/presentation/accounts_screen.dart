@@ -12,6 +12,7 @@ import 'package:alera_mobile/src/features/accounts/application/relay_identity_co
 import 'package:alera_mobile/src/features/accounts/presentation/cloud_server_dialog.dart';
 import 'package:alera_mobile/src/features/accounts/domain/cloud_account_session.dart';
 import 'package:alera_mobile/src/features/accounts/domain/runtime_push_preferences.dart';
+import 'package:alera_mobile/src/features/accounts/presentation/account_devices_screen.dart';
 import 'package:alera_mobile/src/features/accounts/presentation/cloud_account_card.dart';
 import 'package:alera_mobile/src/features/hosts/application/paired_hosts_controller.dart';
 import 'package:alera_mobile/src/features/hosts/domain/paired_host_profile.dart';
@@ -266,6 +267,18 @@ class const AccountsScreen({super.key}) extends ConsumerWidget {
                         ),
                     onAction: (action) {
                       switch (action) {
+                        case CloudAccountAction.devices:
+                          final session = sessions[index];
+                          unawaited(
+                            Navigator.of(context).push(
+                              MaterialPageRoute<void>(
+                                builder: (_) => AccountDevicesScreen(
+                                  accountId: session.account.id,
+                                  email: session.account.email,
+                                ),
+                              ),
+                            ),
+                          );
                         case CloudAccountAction.refresh:
                           unawaited(
                             _refreshAccount(

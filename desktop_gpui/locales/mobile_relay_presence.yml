@@ -34,3 +34,18 @@ _version: 2
   zh-TW: "未知"
   zh-CN: "未知"
   ja: "不明"
+"IP":
+  en: "IP"
+  zh-TW: "IP"
+  zh-CN: "IP"
+  ja: "IP"
+"Added":
+  en: "Added"
+  zh-TW: "新增時間"
+  zh-CN: "添加时间"
+  ja: "追加日時"
+"Last connected":
+  en: "Last connected"
+  zh-TW: "最後連線"
+  zh-CN: "最后连接"
+  ja: "最終接続"

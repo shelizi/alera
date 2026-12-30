@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:alera_mobile/remote_client.dart';
 import 'package:alera_web/src/features/account/application/web_account_session.dart';
+import 'package:alera_web/src/features/account/infra/current_device_name.dart';
 import 'package:alera_web/src/features/account/infra/device_identity_store.dart';
 import 'package:alera_web/src/features/account/infra/web_session_store.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
@@ -45,6 +46,7 @@ class WebAccountController extends _$WebAccountController {
         login: login,
         password: password,
         remember: remember,
+        deviceName: currentBrowserDeviceName(),
       ),
     );
   }

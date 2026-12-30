@@ -445,6 +445,7 @@ pub(super) async fn add_phone(fixture: &mut Fixture) {
             permission: MobileDevicePermission::FullControl,
             paired_at: Utc::now(),
             last_seen_at: None,
+            last_ip: None,
             revoked_at: None,
         })
         .await

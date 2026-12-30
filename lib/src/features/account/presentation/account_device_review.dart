@@ -32,12 +32,25 @@ Future<void> reviewAccountDevice(
     ),
   };
   final controller = ref.read(accountDevicesControllerProvider.notifier);
+  final unknown = context.tr('Unknown');
+  final ip = device.lastIp ?? unknown;
+  final added = device.createdAt == null
+      ? unknown
+      : formatAccountDeviceTimestamp(device.createdAt!);
+  final lastConnected = device.lastSeenAt == null
+      ? unknown
+      : formatAccountDeviceTimestamp(device.lastSeenAt!);
+  final metadata =
+      '${context.tr('IP')}: $ip\n'
+      '${context.tr('Added')}: $added\n'
+      '${context.tr('Last connected')}: $lastConnected';
   final confirmed = await showDialog<bool>(
     context: context,
     builder: (_) => AleraConfirmDialog(
       title: title,
       message: [
         '${context.tr(device.platform.label)}: ${device.name}',
+        metadata,
         if (action == .approve) device.fingerprint ?? '',
         context.tr(message),
       ].join('\n\n'),

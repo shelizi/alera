@@ -10,7 +10,7 @@ import 'package:alera_mobile/src/features/accounts/domain/runtime_push_preferenc
 import 'package:alera_mobile/src/features/hosts/domain/paired_host_profile.dart';
 import 'package:flutter/material.dart';
 
-enum CloudAccountAction { refresh, remove }
+enum CloudAccountAction { devices, refresh, remove }
 
 class const CloudAccountCard({
   super.key,
@@ -69,6 +69,10 @@ class const CloudAccountCard({
                   onSelected: onAction,
                   itemBuilder: (_) =>
                       const <PopupMenuEntry<CloudAccountAction>>[
+                        PopupMenuItem<CloudAccountAction>(
+                          value: .devices,
+                          child: MobileText('Devices'),
+                        ),
                         PopupMenuItem<CloudAccountAction>(
                           value: .refresh,
                           child: MobileText('Refresh Account'),

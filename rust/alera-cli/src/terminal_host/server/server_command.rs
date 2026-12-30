@@ -43,6 +43,7 @@ pub enum ServerCommand {
         id: u64,
         handle: ClientHandle,
         kind: ClientKind,
+        peer_ip: Option<String>,
     },
     #[allow(dead_code)]
     RelayClientConnected {

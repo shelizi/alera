@@ -78,6 +78,9 @@ pub(crate) trait RuntimeAuthorizer: Send + Sync {
     async fn admit_lease(&self, _identity: &PeerIdentity, _policy: McpAccess) -> Result<bool, ()> {
         Ok(true)
     }
+    /// Best-effort update of the connected device's source IP and last
+    /// connection timestamp. Implementations must never log `client_ip`.
+    async fn record_connection(&self, _identity: &PeerIdentity, _client_ip: Option<&str>) {}
 }
 
 #[derive(Clone)]
@@ -235,9 +238,14 @@ fn upgrade_credential(headers: &HeaderMap) -> Option<(&str, bool)> {
 async fn upgrade(
     State(state): State<RelayState>,
     Path(runtime): Path<String>,
+    extensions: axum::http::Extensions,
     headers: HeaderMap,
     ws: WebSocketUpgrade,
 ) -> Response {
+    let client_ip = extensions
+        .get::<crate::private_admission::ClientIp>()
+        .and_then(|value| value.0)
+        .map(|ip| ip.to_string());
     let attempt = state.metrics.attempt();
     let Some((token, browser)) = upgrade_credential(&headers) else {
         attempt.reject(Rejection::Credential);
@@ -289,7 +297,17 @@ async fn upgrade(
         .max_write_buffer_size(FRAME_LIMIT + 4096)
         .on_upgrade(move |socket| async move {
             let _slot = slot;
-            serve(socket, state, identity, token, policy, negotiated, attempt).await;
+            serve(
+                socket,
+                state,
+                identity,
+                token,
+                policy,
+                negotiated,
+                attempt,
+                client_ip,
+            )
+            .await;
         })
 }
 
@@ -369,6 +387,7 @@ async fn serve(
     policy: McpAccess,
     negotiated: bool,
     attempt: Attempt,
+    client_ip: Option<String>,
 ) {
     match access(&state, &identity).await {
         Ok(current) if current == policy => {}
@@ -416,6 +435,13 @@ async fn serve(
         }
     };
     let connection = attempt.admit(identity.role);
+    let _ = tokio::time::timeout(
+        POLICY_TIMEOUT,
+        state
+            .authorizer
+            .record_connection(&identity, client_ip.as_deref()),
+    )
+    .await;
     drop(token);
     let mut guard = peer.guard();
     let mut policy_tick =

@@ -87,6 +87,7 @@ impl ServerActor {
                 mobile_device_name: Some("Remote Mobile".to_string()),
                 cloud_device_id: Some(client_id.clone()),
                 relay_client_id: Some(client_id),
+                peer_ip: None,
                 app_version: None,
                 follows_notices: None,
             },

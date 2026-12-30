@@ -604,6 +604,7 @@ mod tests {
                 permission: MobileDevicePermission::FullControl,
                 paired_at: chrono::Utc::now(),
                 last_seen_at: None,
+                last_ip: None,
                 revoked_at: None,
             })
             .await
@@ -934,6 +935,7 @@ mod tests {
                 permission: MobileDevicePermission::FullControl,
                 paired_at: chrono::Utc::now(),
                 last_seen_at: None,
+                last_ip: None,
                 revoked_at: None,
             })
             .await

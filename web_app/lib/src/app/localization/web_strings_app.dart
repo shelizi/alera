@@ -211,4 +211,8 @@ const appStrings = <String, List<String>>{
   'Drop to attach': ['放開以附加檔案', '松开以附加文件', 'ドロップして添付'],
   'Drop to insert the path': ['放開以插入路徑', '松开以插入路径', 'ドロップしてパスを挿入'],
   'Open the group chat': ['開啟群組聊天室', '打开群组聊天室', 'グループチャットを開く'],
+  'Added': ['新增時間', '添加时间', '追加日時'],
+  'IP': ['IP', 'IP', 'IP'],
+  'Last connected': ['最後連線', '最后连接', '最終接続'],
+  'Unknown': ['未知', '未知', '不明'],
 };

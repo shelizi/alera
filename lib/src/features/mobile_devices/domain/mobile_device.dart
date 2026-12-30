@@ -5,6 +5,7 @@ class const MobileDevice({
   required final DateTime pairedAt,
   final String? publicKeyB64,
   final DateTime? lastSeenAt,
+  final String? lastIp,
   final DateTime? revokedAt,
 }) {
   factory fromJson(Map<String, Object?> json) {
@@ -15,6 +16,7 @@ class const MobileDevice({
       permission: _requiredString(json, 'permission'),
       pairedAt: _dateTime(json['pairedAt']),
       lastSeenAt: _optionalDateTime(json['lastSeenAt']),
+      lastIp: _optionalString(json['lastIp']),
       revokedAt: _optionalDateTime(json['revokedAt']),
     );
   }

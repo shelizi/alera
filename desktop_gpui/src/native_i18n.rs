@@ -234,6 +234,8 @@ mod tests {
             "Connected at",
             "Last seen",
             "Unknown",
+            "Added",
+            "Last connected",
         ] {
             assert_eq!(tr(UiLocale::English, source), source);
             for locale in [
@@ -244,6 +246,10 @@ mod tests {
                 assert_ne!(tr(locale, source), source, "{source} {}", locale.tag());
             }
         }
+        assert_eq!(tr(UiLocale::English, "IP"), "IP");
+        assert_eq!(tr(UiLocale::TraditionalChinese, "IP"), "IP");
+        assert_eq!(tr(UiLocale::SimplifiedChinese, "IP"), "IP");
+        assert_eq!(tr(UiLocale::Japanese, "IP"), "IP");
     }
 
     #[test]

@@ -48,20 +48,34 @@ pub(crate) trait PrivateBackend: Send + Sync {
         &self,
         request: CreateAuthTransactionRequest,
     ) -> Result<AuthTransactionResponse, ApiError>;
-    async fn local_login(&self, request: LocalLoginRequest) -> Result<TokenEnvelope, ApiError>;
-    async fn exchange(&self, request: ExchangeAuthRequest) -> Result<TokenEnvelope, ApiError>;
-    async fn refresh(&self, request: RefreshRequest) -> Result<TokenEnvelope, ApiError>;
+    async fn local_login(
+        &self,
+        request: LocalLoginRequest,
+        client_ip: Option<&str>,
+    ) -> Result<TokenEnvelope, ApiError>;
+    async fn exchange(
+        &self,
+        request: ExchangeAuthRequest,
+        client_ip: Option<&str>,
+    ) -> Result<TokenEnvelope, ApiError>;
+    async fn refresh(
+        &self,
+        request: RefreshRequest,
+        client_ip: Option<&str>,
+    ) -> Result<TokenEnvelope, ApiError>;
     async fn revoke(&self, request: RefreshRequest) -> Result<(), ApiError>;
     async fn account(&self, auth: &AuthContext) -> Result<AccountDetail, ApiError>;
     async fn register_identity(
         &self,
         auth: &AuthContext,
         request: RegisterRelayIdentityRequest,
+        client_ip: Option<&str>,
     ) -> Result<RelayIdentityResponse, ApiError>;
     async fn grant(
         &self,
         auth: &AuthContext,
         request: RelayGrantRequest,
+        client_ip: Option<&str>,
     ) -> Result<RelayGrantResponse, ApiError>;
     async fn devices(&self, auth: &AuthContext) -> Result<DeviceList, ApiError>;
     async fn peer_hosts(&self, auth: &AuthContext) -> Result<PeerHostsResponse, ApiError>;
@@ -80,6 +94,7 @@ pub(crate) trait PrivateBackend: Send + Sync {
     async fn redeem_enrollment(
         &self,
         request: RedeemEnrollmentRequest,
+        client_ip: Option<&str>,
     ) -> Result<MobileEnrollmentTokenResponse, ApiError>;
     /// Refuses a session whose device the owner has not approved.
     async fn require_approved(&self, auth: &AuthContext) -> Result<(), ApiError>;
@@ -212,8 +227,16 @@ async fn transaction(
     Ok(Json(s.backend.transaction(request).await?))
 }
 
+fn client_ip(extensions: &axum::http::Extensions) -> Option<String> {
+    extensions
+        .get::<private_admission::ClientIp>()
+        .and_then(|value| value.0)
+        .map(|ip| ip.to_string())
+}
+
 async fn local_login(
     State(s): State<ApiState>,
+    extensions: axum::http::Extensions,
     Json(request): Json<LocalLoginRequest>,
 ) -> Result<Json<TokenEnvelope>, ApiError> {
     if request.client_kind == ClientKind::Runtime && !valid_runtime(&request.client_id) {
@@ -222,21 +245,26 @@ async fn local_login(
             "The runtime ID is invalid.",
         ));
     }
-    Ok(Json(s.backend.local_login(request).await?))
+    let ip = client_ip(&extensions);
+    Ok(Json(s.backend.local_login(request, ip.as_deref()).await?))
 }
 
 async fn exchange(
     State(s): State<ApiState>,
+    extensions: axum::http::Extensions,
     Json(request): Json<ExchangeAuthRequest>,
 ) -> Result<Json<TokenEnvelope>, ApiError> {
-    Ok(Json(s.backend.exchange(request).await?))
+    let ip = client_ip(&extensions);
+    Ok(Json(s.backend.exchange(request, ip.as_deref()).await?))
 }
 
 async fn refresh(
     State(s): State<ApiState>,
+    extensions: axum::http::Extensions,
     Json(request): Json<RefreshRequest>,
 ) -> Result<Json<TokenEnvelope>, ApiError> {
-    Ok(Json(s.backend.refresh(request).await?))
+    let ip = client_ip(&extensions);
+    Ok(Json(s.backend.refresh(request, ip.as_deref()).await?))
 }
 
 async fn revoke(
@@ -257,20 +285,28 @@ async fn account(
 
 async fn register_identity(
     State(s): State<ApiState>,
+    extensions: axum::http::Extensions,
     headers: HeaderMap,
     Json(request): Json<RegisterRelayIdentityRequest>,
 ) -> Result<Json<RelayIdentityResponse>, ApiError> {
     let auth = s.backend.authenticate(&headers, "relay:identity").await?;
-    Ok(Json(s.backend.register_identity(&auth, request).await?))
+    let ip = client_ip(&extensions);
+    Ok(Json(
+        s.backend
+            .register_identity(&auth, request, ip.as_deref())
+            .await?,
+    ))
 }
 
 async fn grant(
     State(s): State<ApiState>,
+    extensions: axum::http::Extensions,
     headers: HeaderMap,
     Json(request): Json<RelayGrantRequest>,
 ) -> Result<Json<RelayGrantResponse>, ApiError> {
     let auth = s.backend.authenticate(&headers, "relay:grant").await?;
-    Ok(Json(s.backend.grant(&auth, request).await?))
+    let ip = client_ip(&extensions);
+    Ok(Json(s.backend.grant(&auth, request, ip.as_deref()).await?))
 }
 
 async fn devices(
@@ -326,9 +362,13 @@ async fn create_enrollment(
 
 async fn redeem_enrollment(
     State(s): State<ApiState>,
+    extensions: axum::http::Extensions,
     Json(request): Json<RedeemEnrollmentRequest>,
 ) -> Result<Json<MobileEnrollmentTokenResponse>, ApiError> {
-    Ok(Json(s.backend.redeem_enrollment(request).await?))
+    let ip = client_ip(&extensions);
+    Ok(Json(
+        s.backend.redeem_enrollment(request, ip.as_deref()).await?,
+    ))
 }
 
 /// Synchronized configuration holds commands and prompts the owner wrote, and

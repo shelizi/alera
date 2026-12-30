@@ -21,6 +21,9 @@ final class const AccountDevice({
   required final AccountDevicePlatform platform,
   required final bool approved,
   required final bool online,
+  final DateTime? createdAt,
+  final DateTime? lastSeenAt,
+  final String? lastIp,
   final String? publicKey,
   final String? fingerprint,
 }) {
@@ -35,6 +38,9 @@ final class const AccountDevice({
       platform: .fromRuntime(json['platform'], host: kind == 'runtime'),
       approved: json['approved'] == true,
       online: json['online'] == true,
+      createdAt: _parseOptionalTimestamp(json['createdAt']),
+      lastSeenAt: _parseOptionalTimestamp(json['lastSeenAt']),
+      lastIp: _parseOptionalText(json['lastIp']),
       publicKey: json['publicKey'] as String?,
       fingerprint: json['fingerprint'] as String?,
     );
@@ -43,6 +49,28 @@ final class const AccountDevice({
   /// A device registers its key while signing in, and only then can be reviewed.
   bool get awaitsApproval =>
       !approved && publicKey != null && fingerprint != null;
+}
+
+DateTime? _parseOptionalTimestamp(Object? value) {
+  if (value is! String || value.trim().isEmpty) return null;
+  return DateTime.tryParse(value)?.toUtc();
+}
+
+String? _parseOptionalText(Object? value) {
+  if (value is! String) return null;
+  final trimmed = value.trim();
+  return trimmed.isEmpty ? null : trimmed;
+}
+
+String formatAccountDeviceTimestamp(DateTime value) {
+  final local = value.toLocal();
+  final date =
+      '${local.year}-${local.month.toString().padLeft(2, '0')}-'
+      '${local.day.toString().padLeft(2, '0')}';
+  final time =
+      '${local.hour.toString().padLeft(2, '0')}:'
+      '${local.minute.toString().padLeft(2, '0')}';
+  return '$date $time';
 }
 
 final class const AccountDeviceReport({
