@@ -44,6 +44,7 @@ import 'src/management_room_view.dart';
 import 'src/management_room_peek.dart';
 import 'src/management_rooms_controller.dart';
 import 'src/management_send_button.dart';
+import 'src/management_session_chrome.dart';
 import 'src/management_session_dialogs.dart';
 import 'src/management_suggestions.dart';
 import 'src/management_tool_detail_view.dart';
@@ -287,36 +288,6 @@ class _ManagementAttentionButtonState extends State<ManagementAttentionButton>
             icon: icon,
           );
   }
-}
-
-/// How much waits for the user in all conversations, beside their icon.
-class _WaitingBadge extends StatelessWidget {
-  const _WaitingBadge({super.key, required this.count, required this.child});
-  final int count;
-  final Widget child;
-
-  @override
-  Widget build(BuildContext context) => count == 0
-      ? child
-      : Semantics(
-          label: managementText(context, '{count} waiting in conversations', {
-            'count': count,
-          }),
-          child: ExcludeSemantics(
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              spacing: 2,
-              children: [
-                child,
-                Badge(
-                  backgroundColor: ManagementColors.waiting,
-                  textColor: ManagementColors.onWaiting,
-                  label: Text(count > 99 ? '99+' : '$count'),
-                ),
-              ],
-            ),
-          ),
-        );
 }
 
 /// On-demand archive pages are kept separate from the frequently refreshed
@@ -2918,95 +2889,32 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
         : _record == null
         ? managementText(context, 'Choose session')
         : managementChatName(context, _recordRow!);
-    return Padding(
-      padding: EdgeInsets.symmetric(
-        horizontal: _touch ? 8 : 4,
-        vertical: _sheet
-            ? 0
-            : _touch
-            ? 4
-            : 1,
+    return ManagementSessionSelector(
+      title: title,
+      status: status,
+      inRoom: _inRoom,
+      touch: _touch,
+      sheet: _sheet,
+      leading: widget.leading,
+      openPlace: widget.openPlace,
+      trailing: widget.trailing,
+      showSessions: _showSessions,
+      waitingCount: _waiting.values.fold(
+        0,
+        (sum, row) => sum + row.pending + row.results,
       ),
-      child: IconButtonTheme(
-        data: IconButtonThemeData(
-          style: _sheet
-              ? IconButton.styleFrom(visualDensity: VisualDensity.compact)
-              : _touch
-              ? null
-              : _compactIconStyle,
-        ),
-        child: Row(
-          children: [
-            if (_sheet) ?widget.leading,
-            Expanded(
-              child: TextButton.icon(
-                key: const Key('management-session-selector'),
-                style: !_touch
-                    ? _compactTextStyle
-                    : _sheet && widget.openPlace != null
-                    // Two lines in the height of one.
-                    ? TextButton.styleFrom(
-                        padding: const EdgeInsets.fromLTRB(12, 4, 16, 4),
-                      )
-                    : null,
-                onPressed: _toggleSessionList,
-                icon: _showSessions
-                    ? const Icon(Icons.arrow_back, size: 18)
-                    : _WaitingBadge(
-                        key: const Key('management-sessions-waiting'),
-                        count: _waiting.values.fold(
-                          0,
-                          (sum, row) => sum + row.pending + row.results,
-                        ),
-                        child: const Icon(Icons.history, size: 18),
-                      ),
-                label: Align(
-                  alignment: Alignment.centerLeft,
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        _showSessions
-                            ? managementText(context, 'Back to conversation')
-                            : title,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                      if (_sheet) ?widget.openPlace,
-                    ],
-                  ),
-                ),
-              ),
-            ),
-            if (status != null) status,
-            if (widget.platform.openRoom case final open? when _inRoom)
-              IconButton(
-                key: const Key('management-room-open-tab'),
-                tooltip: managementText(context, 'Open in a Tab'),
-                onPressed: open,
-                icon: const Icon(Icons.open_in_new, size: 18),
-              ),
-            IconButton(
-              tooltip: managementText(
-                context,
-                _memory.pendingCreate == null
-                    ? 'New session (default Agent)'
-                    : 'Retry creating session',
-              ),
-              onPressed: _busy || !_canControl
-                  ? null
-                  : () => unawaited(_run(() => _create())),
-              icon: const Icon(Icons.add, size: 18),
-            ),
-            if (_sheet && _showSessions)
-              _refreshButton()
-            else if (!_inRoom)
-              _sessionMenu(_record),
-            if (_sheet) ...[..._panelButtons(), ?widget.trailing],
-          ],
-        ),
-      ),
+      iconStyle: _compactIconStyle,
+      textStyle: _compactTextStyle,
+      onToggleSessions: _toggleSessionList,
+      openInTab: _inRoom ? widget.platform.openRoom : null,
+      pendingCreate: _memory.pendingCreate != null,
+      onCreate: _busy || !_canControl
+          ? null
+          : () => unawaited(_run(() => _create())),
+      showRefresh: _sheet && _showSessions,
+      refreshButton: _refreshButton,
+      sessionMenu: () => _sessionMenu(_record),
+      panelButtons: _panelButtons,
     );
   }
 
@@ -3016,104 +2924,44 @@ class _ManagementAgentPanelState extends State<ManagementAgentPanel>
     return "${managementChatName(context, row)}${pending > 0 ? ' · ${managementText(context, '{count} pending', {'count': pending})}' : ''}";
   }
 
-  Widget _sessionMenu(ManagementJson? record) {
-    // Popup routes live outside the mobile ManagementLocaleScope.
-    // Resolve UI labels before the menu is mounted in the Navigator overlay.
-    final locale = managementLocale(context);
-    String label(String source) => managementTranslate(locale, source);
-    return PopupMenuButton<String>(
-      tooltip: managementText(context, 'Session options'),
-      enabled: !_busy,
-      padding: _touch ? const EdgeInsets.all(8) : EdgeInsets.zero,
-      icon: const Icon(Icons.more_vert, size: 18),
-      itemBuilder: (context) => [
-        if (_listed && _canControl && _memory.pendingCreate == null)
-          PopupMenuItem(
-            value: 'newWithOptions',
-            child: Text(label('New session with options')),
-          ),
-        if (record != null && _canControl && _fresh) ...[
-          PopupMenuItem(value: 'rename', child: Text(label('Rename'))),
-          if (_listed)
-            PopupMenuItem(
-              value: 'pin',
-              child: Text(label(record['pinned'] == true ? 'Unpin' : 'Pin')),
-            ),
-          if (_listed)
-            PopupMenuItem(
-              value: 'archive',
-              enabled: _fresh && !_active,
-              child: Text(
-                label(
-                  record['archived'] == true
-                      ? 'Restore archived session'
-                      : 'Archive',
-                ),
-              ),
-            ),
-        ],
-        if (record != null &&
-            _fresh &&
-            _canRead &&
-            record['id'] == _sessionId &&
-            _view['receiptArchiveVersion'] == 1)
-          PopupMenuItem(value: 'find', child: Text(label('Find in Chat'))),
-        if (record != null &&
-            _fresh &&
-            _canRead &&
-            record['id'] == _sessionId &&
-            _view['receiptArchiveVersion'] == 1)
-          PopupMenuItem(
-            value: 'operationHistory',
-            child: Text(label('Operation history')),
-          ),
-        if (_single && widget.platform.removeChat != null)
-          PopupMenuItem(value: 'remove', child: Text(label('Remove Chat'))),
-        if (_listed)
-          CheckedPopupMenuItem(
-            value: 'showArchived',
-            checked: _memory.includeArchived,
-            child: Text(label('Show archived')),
-          ),
-        if (_listed && _memory.pendingCreate != null)
-          PopupMenuItem(
-            value: 'discardCreate',
-            child: Text(label('Discard pending creation')),
-          ),
-      ],
-      onSelected: (operation) {
-        if (operation == 'newWithOptions') {
-          unawaited(_run(() => _create(chooseAgent: true)));
-        } else if (operation == 'find') {
-          _openFind();
-        } else if (operation == 'remove') {
-          widget.platform.removeChat?.call();
-        } else if (operation == 'operationHistory') {
-          if (_fresh &&
-              _canRead &&
-              record?['id'] == _sessionId &&
-              _sessionId != null &&
-              _view['receiptArchiveVersion'] == 1) {
-            _place.remember();
-            setState(() {
-              _showSessions = false;
-              _showReceiptArchive = true;
-            });
-          }
-        } else if (operation == 'showArchived') {
-          setState(() => _memory.includeArchived = !_memory.includeArchived);
-          _listDirty = true;
-          unawaited(_refresh());
-        } else if (operation == 'discardCreate') {
-          setState(() => _memory.pendingCreate = null);
-          _listDirty = true;
-          unawaited(_refresh());
-        } else if (record != null && _canControl && _fresh) {
-          unawaited(_run(() => _editSession(record, operation)));
-        }
-      },
-    );
-  }
+  Widget _sessionMenu(ManagementJson? record) => ManagementSessionMenu(
+    record: record,
+    busy: _busy,
+    touch: _touch,
+    listed: () => _listed,
+    canControl: () => _canControl,
+    pendingCreate: () => _memory.pendingCreate != null,
+    fresh: () => _fresh,
+    active: () => _active,
+    canRead: () => _canRead,
+    sessionId: () => _sessionId,
+    hasReceiptArchive: () => _view['receiptArchiveVersion'] == 1,
+    single: () => _single,
+    canRemove: () => widget.platform.removeChat != null,
+    includeArchived: () => _memory.includeArchived,
+    onNewWithOptions: () => unawaited(_run(() => _create(chooseAgent: true))),
+    onFind: _openFind,
+    onRemove: () => widget.platform.removeChat?.call(),
+    onOperationHistory: () {
+      _place.remember();
+      setState(() {
+        _showSessions = false;
+        _showReceiptArchive = true;
+      });
+    },
+    onToggleArchived: () {
+      setState(() => _memory.includeArchived = !_memory.includeArchived);
+      _listDirty = true;
+      unawaited(_refresh());
+    },
+    onDiscardCreate: () {
+      setState(() => _memory.pendingCreate = null);
+      _listDirty = true;
+      unawaited(_refresh());
+    },
+    onEdit: (operation) =>
+        unawaited(_run(() => _editSession(record!, operation))),
+  );
 
   Future<void> _sessionRowMenu(String id, Offset position) async {
     if (!_fresh || !_canControl || _busy) return;
