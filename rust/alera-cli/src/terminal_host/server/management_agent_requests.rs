@@ -200,6 +200,9 @@ impl ServerActor {
                         HostError::conflict("management_preferences_revision_conflict","Management preferences changed elsewhere. Refresh before retrying.",json!({}))
                     }else{HostError::state("Management preferences could not be stored.")}
                 })?;
+                if stored.revision != revision {
+                    self.access_desk.saved(&stored);
+                }
                 return Ok(json!(stored));
             }
             "managementAgent.providers" => {

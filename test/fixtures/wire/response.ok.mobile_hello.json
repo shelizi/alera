@@ -141,6 +141,7 @@
       "mobileAgentInterruptV1",
       "mobileAgentActivityV1",
       "mobileRoomNoticesV1",
+      "mobileManagementAccessEventsV1",
       "automaticTabTitleV1",
       "workspaceRemovalRequiresCleanV1",
       "workspaceRemovalBranchChoiceV1",

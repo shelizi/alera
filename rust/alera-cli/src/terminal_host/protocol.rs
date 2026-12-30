@@ -295,6 +295,10 @@ pub const RUNTIME_HOST_MOBILE_AGENT_ACTIVITY_CAPABILITY: &str = "mobileAgentActi
 /// A paired phone may ask what the group chat has to tell the user, and hears
 /// when there is more.
 pub const RUNTIME_HOST_MOBILE_ROOM_NOTICES_CAPABILITY: &str = "mobileRoomNoticesV1";
+/// A paired phone or browser hears `managementAccessChanged` when what it may do
+/// with Bots changed, so it need not ask every few seconds.
+pub const RUNTIME_HOST_MOBILE_MANAGEMENT_ACCESS_EVENTS_CAPABILITY: &str =
+    "mobileManagementAccessEventsV1";
 pub const RUNTIME_HOST_AGENT_STATUS_CAPABILITY: &str = "runtimeAgentStatusV1";
 // Advertised once the host writes a rotated log file and reports its directory
 // through `status.get`, so the desktop can collect runtime logs into a

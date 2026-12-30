@@ -19,13 +19,14 @@ use crate::terminal_host::client::{
     ClientFrame, ClientFrameOrdering, ClientHandle, MOBILE_CLIENT_TERMINAL_OUT_QUEUE_CAPACITY,
 };
 use crate::terminal_host::frame_codec::{encode_output_json_payload, encode_output_payload};
-use crate::terminal_host::server::{ClientKind, DisconnectReason, ServerCommand};
+use crate::terminal_host::server::{AccessDesk, ClientKind, DisconnectReason, ServerCommand};
 
 pub fn spawn_mobile_gateway_accept_loop(
     listener: TcpListener,
     inbox: UnboundedSender<ServerCommand>,
     next_client_id: Arc<AtomicU64>,
     tls: Option<TlsAcceptor>,
+    desk: Arc<AccessDesk>,
 ) -> JoinHandle<()> {
     tokio::spawn(async move {
         let handshakes = Arc::new(tokio::sync::Semaphore::new(32));
@@ -48,15 +49,16 @@ pub fn spawn_mobile_gateway_accept_loop(
             let id = next_client_id.fetch_add(1, Ordering::Relaxed);
             let inbox = inbox.clone();
             let tls = tls.clone();
+            let desk = desk.clone();
             connections.spawn(async move {
                 let result = async {
                     if let Some(tls) = tls {
                         let stream =
                             tokio::time::timeout(Duration::from_secs(10), tls.accept(stream))
                                 .await??;
-                        accept_mobile_connection(stream, id, peer_ip, inbox, permit).await
+                        accept_mobile_connection(stream, id, peer_ip, inbox, desk, permit).await
                     } else {
-                        accept_mobile_connection(stream, id, peer_ip, inbox, permit).await
+                        accept_mobile_connection(stream, id, peer_ip, inbox, desk, permit).await
                     }
                 }
                 .await;
@@ -82,6 +84,7 @@ async fn accept_mobile_connection<S: AsyncRead + AsyncWrite + Unpin>(
     id: u64,
     peer_ip: Option<String>,
     inbox: UnboundedSender<ServerCommand>,
+    desk: Arc<AccessDesk>,
     permit: tokio::sync::OwnedSemaphorePermit,
 ) -> anyhow::Result<()> {
     let socket = tokio::time::timeout(Duration::from_secs(10), accept_async(stream)).await??;
@@ -95,7 +98,7 @@ async fn accept_mobile_connection<S: AsyncRead + AsyncWrite + Unpin>(
         kind: ClientKind::Mobile,
         peer_ip,
     })?;
-    mobile_websocket_loop(socket, id, inbox, control_out_rx, terminal_out_rx).await;
+    mobile_websocket_loop(socket, id, inbox, desk, control_out_rx, terminal_out_rx).await;
     Ok(())
 }
 
@@ -103,10 +106,15 @@ async fn mobile_websocket_loop<S: AsyncRead + AsyncWrite + Unpin>(
     socket: tokio_tungstenite::WebSocketStream<S>,
     id: u64,
     inbox: UnboundedSender<ServerCommand>,
+    desk: Arc<AccessDesk>,
     mut control_out_rx: UnboundedReceiver<ClientFrame>,
     mut terminal_out_rx: Receiver<ClientFrame>,
 ) {
     let (mut write, mut read) = socket.split();
+    // False once the Host is gone.
+    let hand_over = |line: String| {
+        desk.ask(id, &line) || inbox.send(ServerCommand::ClientLine { id, line }).is_ok()
+    };
     let mut binary = false;
     let mut ordering = ClientFrameOrdering::default();
     loop {
@@ -154,13 +162,13 @@ async fn mobile_websocket_loop<S: AsyncRead + AsyncWrite + Unpin>(
             inbound = read.next() => {
                 match inbound {
                     Some(Ok(Message::Text(text))) => {
-                        if inbox.send(ServerCommand::ClientLine { id, line: text.to_string() }).is_err() {
+                        if !hand_over(text.to_string()) {
                             break;
                         }
                     }
                     Some(Ok(Message::Binary(bytes))) => {
                         if let Ok(line) = String::from_utf8(bytes.to_vec()) {
-                            if inbox.send(ServerCommand::ClientLine { id, line }).is_err() {
+                            if !hand_over(line) {
                                 break;
                             }
                         }
@@ -336,7 +344,15 @@ mod tests {
         let server = tokio::spawn(async move {
             let (stream, _) = listener.accept().await.unwrap();
             let socket = accept_async(stream).await.unwrap();
-            mobile_websocket_loop(socket, 1, inbox, control_rx, terminal_rx).await;
+            mobile_websocket_loop(
+                socket,
+                1,
+                inbox,
+                Default::default(),
+                control_rx,
+                terminal_rx,
+            )
+            .await;
         });
         let (mut client, _) = connect_async(format!("ws://{address}")).await.unwrap();
 

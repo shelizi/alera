@@ -108,7 +108,6 @@ ManagementDrafts managementDrafts(Ref ref, String runtimeId) {
 /// Bots and the group chat never talk to the Host around it.
 @riverpod
 class ManagementAccess extends _$ManagementAccess {
-  static const _checkEvery = Duration(seconds: 3);
   static const _checkTimeout = Duration(seconds: 10);
 
   final _roomChanges = StreamController<String?>.broadcast();
@@ -117,7 +116,11 @@ class ManagementAccess extends _$ManagementAccess {
   MobileRuntimeClient? _client;
   MobileRuntimeClient? _authorized;
   ManagementJson? _access;
+  Timer? _timer;
   bool _checking = false;
+
+  /// Whether access changed after the running check was sent.
+  bool _outdated = false;
 
   /// Projects whose messages changed, and null when any may have.
   Stream<String?> get roomChanges => _roomChanges.stream;
@@ -156,16 +159,18 @@ class ManagementAccess extends _$ManagementAccess {
       );
     }
     if (client != null) {
-      final timer = Timer.periodic(_checkEvery, (_) => unawaited(check()));
       final events = client.events.listen((event) {
         if (event.name == 'roomsChanged') {
           _roomChanges.add(event.payload['projectId'] as String?);
         } else if (event.name == 'managementSessionChanged') {
           _sessionChanges.add(event.payload['managementSessionId'] as String?);
+        } else if (event.name == mobileManagementAccessChanged) {
+          _outdated = _checking;
+          unawaited(check());
         }
       }, onError: (Object _) {});
       ref.onDispose(() {
-        timer.cancel();
+        _timer?.cancel();
         unawaited(events.cancel());
       });
       unawaited(Future.microtask(check));
@@ -192,7 +197,10 @@ class ManagementAccess extends _$ManagementAccess {
       _publish('Update Alera on the computer to use this here.');
       return;
     }
+    _timer?.cancel();
     _checking = true;
+    _outdated = false;
+    var answered = false;
     try {
       final access = verifiedMobileManagementAccess(
         await client.request(
@@ -202,6 +210,7 @@ class ManagementAccess extends _$ManagementAccess {
         ),
       );
       if (!ref.mounted || !identical(client, _client)) return;
+      answered = true;
       if (access['enabled'] != true) {
         _withdraw();
         _publish(mobileManagementDisabledMessage);
@@ -230,9 +239,19 @@ class ManagementAccess extends _$ManagementAccess {
       _publish('Management access could not be verified.');
     } finally {
       _checking = false;
-      // A connection that arrived meanwhile was turned away above.
-      if (ref.mounted && !identical(client, _client)) {
-        unawaited(Future.microtask(check));
+      if (ref.mounted) {
+        // A connection or change that arrived meanwhile was turned away above.
+        if (_outdated || !identical(client, _client)) {
+          unawaited(Future.microtask(check));
+        } else {
+          _timer = Timer(
+            mobileManagementCheckInterval(
+              client.runtimeCapabilities,
+              answered: answered,
+            ),
+            () => unawaited(check()),
+          );
+        }
       }
     }
   }

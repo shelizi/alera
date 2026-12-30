@@ -181,7 +181,7 @@ impl ServerActor {
         let stored = stored.map_err(super::room_requests::stored)?;
         if request.recheck {
             look_again(&stored.preferences.adapter_paths).await;
-            self.management_agent.installed = None;
+            self.access_desk.forget_agents();
         }
         let installed = self
             .installed_providers(stored.revision, &stored.preferences)
@@ -195,7 +195,7 @@ impl ServerActor {
         };
         let Some(provider) = agent.filter(|_| !early) else {
             // It is looked for again with the next request.
-            self.management_agent.installed = None;
+            self.access_desk.forget_agents();
             let missing = missing_lead(early, stored.preferences.adapter_paths).await;
             if self.rooms.lead.missing != missing {
                 tracing::warn!("the group chat has no lead yet: {missing}");

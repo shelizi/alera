@@ -69,7 +69,7 @@ impl ServerActor {
                     "permission": "fullControl",
                     "pairedAt": presence.map(|(connected, _)| *connected).unwrap_or(chrono::DateTime::UNIX_EPOCH),
                     "connectedAt": presence.map(|(connected, _)| connected),
-                    "lastSeenAt": presence.map(|(_, activity)| activity),
+                    "lastSeenAt": presence.map(|(_, activity)| self.access_desk.last_asked(*numeric_id).max(Some(*activity))),
                     "transport": "relay",
                 }),
             );
@@ -236,6 +236,13 @@ impl ServerActor {
         if let Some(client) = self.clients.get_mut(&client_id) {
             client.authenticated = true;
             client.binary_frames = binary_frames;
+            self.access_desk.admit(
+                client_id,
+                client.handle.clone(),
+                self.runtime_store.clone(),
+                device_id.clone(),
+                client.relay_client_id.is_some(),
+            );
             client.mobile_device_id = Some(device_id);
             client.mobile_device_name = Some(device_name);
             client.cloud_device_id = request

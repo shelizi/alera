@@ -559,8 +559,6 @@ pub struct ManagementAgent {
     /// The conversation that stays open while nobody writes to it.
     kept: Option<String>,
     on_session_changed: Option<Arc<dyn Fn(String) + Send + Sync>>,
-    /// Agents found on this computer, for the preferences they were found with.
-    pub(crate) installed: Option<(tokio::time::Instant, u64, Vec<ManagementProvider>)>,
 }
 
 impl ManagementAgent {

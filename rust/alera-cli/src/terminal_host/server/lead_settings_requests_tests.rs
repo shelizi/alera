@@ -33,8 +33,7 @@ async fn wanting(wanted: LeadAgent) -> Fixture {
     let store = fixture.actor.runtime_store.clone();
     let revision = store.management_preferences().await.unwrap().revision;
     let installed = vec![ManagementProvider::Claude, ManagementProvider::Codex];
-    fixture.actor.management_agent.installed =
-        Some((tokio::time::Instant::now(), revision, installed));
+    fixture.actor.access_desk.test_found(revision, installed);
     let account = LocalAleraAccount {
         account_id: "account".into(),
         email: "user@example.test".into(),
@@ -71,8 +70,7 @@ async fn next_chat(fixture: &mut Fixture) -> (String, ManagementProvider) {
     let store = fixture.actor.runtime_store.clone();
     let revision = store.management_preferences().await.unwrap().revision;
     let installed = vec![ManagementProvider::Claude, ManagementProvider::Codex];
-    fixture.actor.management_agent.installed =
-        Some((tokio::time::Instant::now(), revision, installed));
+    fixture.actor.access_desk.test_found(revision, installed);
     sqlx::query("UPDATE managementSessions SET archived=1 WHERE id=?")
         .bind(&fixture.chat)
         .execute(store.pool())

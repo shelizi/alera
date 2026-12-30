@@ -32,6 +32,7 @@ impl ServerActor {
         else {
             return;
         };
+        self.access_desk.forget(client_id);
         let removed_waiters = self.orchestration_waiters.remove_client(client_id);
         let waiters_removed = removed_waiters.len();
         for waiter in removed_waiters {

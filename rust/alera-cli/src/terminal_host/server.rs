@@ -254,6 +254,7 @@ mod local_native_terminal_checkpoint;
 #[cfg(test)]
 mod managed_workspace_cleanup_tests;
 mod managed_workspace_requests;
+mod management_access_desk;
 mod management_action_requests;
 mod management_agent_requests;
 mod management_bot_requests;
@@ -510,6 +511,7 @@ mod worktree_file_names;
 pub(crate) use disconnect_reason::DisconnectReason;
 pub(crate) use local_native_terminal_checkpoint::portable_grok_home_for_launcher;
 pub(crate) use local_native_terminal_checkpoint::portable_grok_installation_root_for_launcher;
+pub use management_access_desk::AccessDesk;
 #[cfg(test)]
 pub(crate) use management_mobile_requests::mobile_fields as mobile_management_fields;
 pub(crate) use request_route_policy::MobilePromptFileOperation;
@@ -603,6 +605,7 @@ struct ServerActor {
     agent_presence: AgentPresenceRegistry,
     mcp_ui: mcp_ui_requests::McpUiControlState,
     management_agent: crate::management_agent::ManagementAgent,
+    access_desk: Arc<AccessDesk>,
     bot_schedules: management_bot_requests::BotScheduler,
     bot_wakes: bot_wake_queue::BotWakeQueue,
     rooms: room_delivery::RoomCourier,

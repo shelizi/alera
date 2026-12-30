@@ -2,7 +2,7 @@ use super::peer_access::PeerAccess;
 use super::relay_connection::{relay_request, RelayRetryBackoff, CONTROL_PROTOCOL};
 use super::relay_mcp::{McpLink, McpRelayConfig, MCP_CLIENT_ID};
 use super::relay_runtime_auth::{encode, GrantVerifier};
-use super::server::ServerCommand;
+use super::server::{AccessDesk, ServerCommand};
 use super::{client_budget, relay_crypto, relay_runtime_auth, relay_wire};
 use crate::terminal_host::alera_account::{AleraAccountService, RelayGrant};
 use crate::terminal_host::client::{
@@ -58,6 +58,8 @@ pub struct RelayAudience {
     pub phones: bool,
     /// Decides for every connection and request of another Host itself.
     pub hosts: Arc<PeerAccess>,
+    /// Tells phones what they may do.
+    pub desk: Arc<AccessDesk>,
 }
 
 #[cfg(test)]
@@ -69,6 +71,7 @@ impl RelayAudience {
         Self {
             phones: true,
             hosts: Arc::new(PeerAccess::new(store)),
+            desk: Default::default(),
         }
     }
 }

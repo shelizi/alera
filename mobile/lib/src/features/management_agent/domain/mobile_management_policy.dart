@@ -5,6 +5,24 @@ const mobileManagementCapability = 'mobileManagementAgentV1';
 const mobileBotsCapability = 'mobileManagementBotsV1';
 const mobileRoomsCapability = 'mobileManagementRoomsV1';
 const mobileManagementAttentionCapability = 'mobileManagementAttentionV1';
+const mobileManagementAccessEventsCapability = 'mobileManagementAccessEventsV1';
+
+/// Sent by a Host with [mobileManagementAccessEventsCapability] when access may
+/// be different from its last answer.
+const mobileManagementAccessChanged = 'managementAccessChanged';
+
+/// How long to wait before access is verified again. A Host that tells of
+/// changes is only asked in case one was missed, but as often as any other
+/// until it [answered].
+Duration mobileManagementCheckInterval(
+  Set<String> capabilities, {
+  required bool answered,
+}) => Duration(
+  seconds:
+      answered && capabilities.contains(mobileManagementAccessEventsCapability)
+      ? 45
+      : 3,
+);
 
 /// What pages may ask for, by the access it needs. The Host decides the same
 /// again; a method missing here fails before it leaves the phone.

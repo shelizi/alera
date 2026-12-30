@@ -92,8 +92,9 @@ async fn quota_rejection_preserves_message_id_once_and_pauses_until_recovery() {
     let now = Utc::now();
     f.actor.management_agent.test_end_turn(&f.generation);
     let revision = store.management_preferences().await.unwrap().revision;
-    f.actor.management_agent.installed =
-        Some((tokio::time::Instant::now(), revision, vec![Provider::Codex]));
+    f.actor
+        .access_desk
+        .test_found(revision, vec![Provider::Codex]);
     use alera_core::runtime::ManagementStoredEvent;
     let events = [
         ManagementStoredEvent {
@@ -142,11 +143,9 @@ async fn confirmed_quota_switches_one_idle_lead_and_restores_first_only_when_fre
     let store = f.actor.runtime_store.clone();
     let revision = store.management_preferences().await.unwrap().revision;
     f.actor.management_agent = Default::default();
-    f.actor.management_agent.installed = Some((
-        tokio::time::Instant::now(),
-        revision,
-        vec![Provider::Codex, Provider::Claude],
-    ));
+    f.actor
+        .access_desk
+        .test_found(revision, vec![Provider::Codex, Provider::Claude]);
     let view = |left| json!({"agents":[{"agent":"codex","status":"ok","periods":[{"remainingPercent":left}]}]});
     f.actor.rooms.rotation.reading = Some((tokio::time::Instant::now(), view(0)));
     f.actor.rotate_lead(&[], now).await.unwrap();
@@ -305,11 +304,10 @@ async fn failed_switch_skips_candidate_and_keeps_messages_held() {
     let store = f.actor.runtime_store.clone();
     let revision = store.management_preferences().await.unwrap().revision;
     f.actor.management_agent = Default::default();
-    f.actor.management_agent.installed = Some((
-        tokio::time::Instant::now(),
+    f.actor.access_desk.test_found(
         revision,
         vec![Provider::Codex, Provider::Claude, Provider::Grok],
-    ));
+    );
     // Placing a file where management-agent-choices lives makes known_options::prefer fail inside change_lead.
     let blocker = f.actor.runtime_dir.join("management-agent-choices");
     std::fs::create_dir_all(&f.actor.runtime_dir).unwrap();

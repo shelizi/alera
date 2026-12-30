@@ -100,8 +100,8 @@ impl TerminalHostHistoryStore {
             .journal_mode(SqliteJournalMode::Wal)
             .synchronous(SqliteSynchronous::Normal);
         // SQLite runs one worker thread per pooled connection. Output writes
-        // are serialized by SQLite itself; a second connection lets a read or
-        // trim proceed without retaining the default pool of ten threads.
+        // are serialized by SQLite itself; the repository flushes one session
+        // at a time, so the second connection is always there for a read.
         let pool = SqlitePoolOptions::new()
             .max_connections(HISTORY_STORE_MAX_CONNECTIONS)
             .connect_with(options)
