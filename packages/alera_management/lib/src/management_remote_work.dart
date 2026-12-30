@@ -1,0 +1,161 @@
+import 'management_agent_client.dart';
+import 'management_room.dart';
+
+/// Where work runs that was sent to another computer. That computer owns it,
+/// so this is only what it last told.
+class ManagementRemoteWork {
+  const ManagementRemoteWork({
+    required this.runtimeId,
+    required this.hostName,
+    this.projectName = '',
+    this.title = '',
+    this.contact,
+    this.stopping = false,
+    this.stopProblem,
+  });
+
+  static ManagementRemoteWork? fromJson(Object? json) => switch (json) {
+    {'runtimeId': final String runtime, 'hostName': final String host} =>
+      ManagementRemoteWork(
+        runtimeId: runtime,
+        hostName: host,
+        projectName: json['projectName'] as String? ?? '',
+        title: json['title'] as String? ?? '',
+        contact: json['contact'] as String?,
+        stopping: json['stopping'] == true,
+        stopProblem: json['stopProblem'] as String?,
+      ),
+    _ => null,
+  };
+
+  final String runtimeId;
+  final String hostName;
+  final String projectName;
+
+  /// Without the name of the computer, which older apps read in front of it.
+  final String title;
+
+  /// Why nobody knows how it stands now, or null while that is known.
+  final String? contact;
+
+  /// A stop is on its way there.
+  final bool stopping;
+  final String? stopProblem;
+}
+
+/// Another computer of the account that work can be sent to.
+typedef ManagementRoomPeer = ({String runtimeId, String name});
+
+/// A project of another computer that the group chat has work of.
+typedef ManagementRemoteRoom = ({
+  String projectId,
+  String runtimeId,
+  String hostName,
+  String name,
+});
+
+typedef ManagementRemoteWorktree = ({String id, String name});
+typedef ManagementRemoteProfile = ({String id, String name, String agentType});
+typedef ManagementRemoteProject = ({
+  String id,
+  String name,
+  List<ManagementRemoteWorktree> worktrees,
+});
+
+/// What another computer lets this one do, as it said last.
+class ManagementRemoteHost {
+  const ManagementRemoteHost({
+    required this.runtimeId,
+    required this.name,
+    this.looking = false,
+    this.problem,
+    this.projects = const [],
+    this.profiles = const [],
+  });
+
+  factory ManagementRemoteHost.fromJson(ManagementJson json) =>
+      ManagementRemoteHost(
+        runtimeId: json['runtimeId'] as String,
+        name: json['name'] as String? ?? '',
+        looking: json['state'] == 'looking' || json['state'] == 'unknown',
+        problem: json['problem'] as String?,
+        projects: [
+          for (final item in managementItems(json['projects']))
+            if (item['id'] case final String id)
+              (
+                id: id,
+                name: item['name'] as String? ?? '',
+                worktrees: [
+                  for (final tree in managementItems(item['worktrees']))
+                    if (tree['id'] case final String id)
+                      (id: id, name: tree['name'] as String? ?? ''),
+                ],
+              ),
+        ],
+        profiles: [
+          for (final item in managementItems(json['profiles']))
+            if (item['id'] case final String id)
+              (
+                id: id,
+                name: item['name'] as String? ?? '',
+                agentType: item['agentType'] as String? ?? '',
+              ),
+        ],
+      );
+
+  final String runtimeId;
+  final String name;
+
+  /// Whether its answer is still awaited, so the lists may be old.
+  final bool looking;
+
+  /// Why nothing can be sent there now, as a sentence of the Host.
+  final String? problem;
+  final List<ManagementRemoteProject> projects;
+  final List<ManagementRemoteProfile> profiles;
+
+  /// What the group chat calls a project of this computer.
+  String room(String project) => 'peer:$runtimeId:$project';
+}
+
+/// Which Agent starts on another computer, and where.
+typedef ManagementRemoteStart = ({
+  String runtimeId,
+  String projectId,
+  String workspaceId,
+  String profileId,
+});
+
+extension ManagementRemoteRequests on ManagementAgentClient {
+  /// Answers at once with what is known. With [refresh] the other computers
+  /// are asked as well, and the group chat changes once they have answered.
+  Future<List<ManagementRemoteHost>> remoteProjects({
+    required bool refresh,
+  }) async {
+    final json = await request('remoteProjects', {'refresh': refresh});
+    return [
+      for (final host in managementItems(json['hosts']))
+        ManagementRemoteHost.fromJson(host),
+    ];
+  }
+
+  /// Sends [text] to another computer as the task of a new Agent. The same
+  /// [id] starts it once. The answer says only that it is on its way.
+  Future<ManagementRoomMessage?> startRemoteRoomWorker({
+    required String id,
+    required ManagementRemoteStart start,
+    required String text,
+  }) async {
+    final json = await request('startRemoteRoomWorker', {
+      'messageId': id,
+      'runtimeId': start.runtimeId,
+      'projectId': start.projectId,
+      'workspaceId': start.workspaceId,
+      'profileId': start.profileId,
+      'text': text,
+    });
+    return json['message'] is Map
+        ? ManagementRoomMessage.fromJson(managementJson(json['message']))
+        : null;
+  }
+}

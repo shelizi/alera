@@ -1,5 +1,6 @@
 use super::{
     peer_access_requests::{peer_failure, stored},
+    remote_room_work::remote_work_followed,
     ServerActor, ServerCommand,
 };
 use crate::terminal_host::{
@@ -45,7 +46,7 @@ fn outcome_of(error: &HostError) -> (&'static str, Option<String>) {
     (outcome, code)
 }
 
-fn key(account: &str, t: &PeerTarget) -> String {
+pub(super) fn key(account: &str, t: &PeerTarget) -> String {
     json!([account, t.runtime_id, t.public_key]).to_string()
 }
 
@@ -275,7 +276,7 @@ impl ServerActor {
                             .await
                             .unwrap_or_default()
                         {
-                            let _ = exchange(
+                            let result = exchange(
                                 &service,
                                 &store,
                                 account,
@@ -284,6 +285,11 @@ impl ServerActor {
                                 json!({"commandId":id,"after":after}),
                             )
                             .await;
+                            if remote_work_followed(&store, &id, after, &result).await {
+                                if let Some(inbox) = inbox.upgrade() {
+                                    let _ = inbox.send(ServerCommand::RemoteWorkChanged);
+                                }
+                            }
                         }
                     }
                 }

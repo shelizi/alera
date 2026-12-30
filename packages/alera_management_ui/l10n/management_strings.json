@@ -5293,5 +5293,265 @@
     "Worker 正在終端機顯示問題或核准要求。",
     "Worker 正在终端显示问题或批准请求。",
     "Worker がターミナルで質問または承認を表示しています。"
+  ],
+  "The other computer did not approve this one yet.": [
+    "另一台電腦還沒有核准這一台。",
+    "另一台电脑还没有批准这一台。",
+    "相手のコンピューターはまだこのコンピューターを承認していません。"
+  ],
+  "Sign in to Alera to reach the other computer.": [
+    "登入 Alera 才能連到另一台電腦。",
+    "登录 Alera 才能连接另一台电脑。",
+    "相手のコンピューターに接続するには Alera にサインインしてください。"
+  ],
+  "This computer is not connected to the other one any more.": [
+    "這台電腦已經沒有和另一台連線。",
+    "这台电脑已经没有和另一台连接。",
+    "このコンピューターと相手との接続は解除されています。"
+  ],
+  "Files cannot be sent to another computer yet.": [
+    "目前還不能把檔案傳到另一台電腦。",
+    "目前还不能把文件发送到另一台电脑。",
+    "別のコンピューターへのファイル送信にはまだ対応していません。"
+  ],
+  "It is not known yet what the other computer offers. Try again.": [
+    "還不知道另一台電腦提供哪些專案，請再試一次。",
+    "还不知道另一台电脑提供哪些项目，请重试。",
+    "相手のコンピューターが提供する内容がまだわかりません。もう一度お試しください。"
+  ],
+  "The other computer did not confirm this work yet. Try again in a moment.": [
+    "另一台電腦還沒有確認這項工作，請稍後再試。",
+    "另一台电脑还没有确认这项工作，请稍后重试。",
+    "相手のコンピューターがこの作業をまだ確認していません。しばらくしてからもう一度お試しください。"
+  ],
+  "This worker is not active any more.": [
+    "這個 Agent 已經不在工作。",
+    "这个 Agent 已经不在工作。",
+    "この Agent はもう作業していません。"
+  ],
+  "It still works there. Try again.": [
+    "它還在那台電腦上工作，請再試一次。",
+    "它还在那台电脑上工作，请重试。",
+    "まだ相手のコンピューターで作業中です。もう一度お試しください。"
+  ],
+  "Accept this work on the computer it runs on.": [
+    "請在執行這項工作的電腦上驗收。",
+    "请在执行这项工作的电脑上验收。",
+    "この作業は実行しているコンピューターで承認してください。"
+  ],
+  "Work on another computer takes no further messages yet.": [
+    "目前還不能傳後續訊息給另一台電腦上的工作。",
+    "目前还不能给另一台电脑上的工作发送后续消息。",
+    "別のコンピューターの作業への追加メッセージにはまだ対応していません。"
+  ],
+  "Send this again on the computer.": [
+    "請在電腦上重新送出。",
+    "请在电脑上重新发送。",
+    "コンピューターで再送信してください。"
+  ],
+  "Alera closed before it was sent.": [
+    "還沒送出 Alera 就關閉了。",
+    "还没发送 Alera 就关闭了。",
+    "送信前に Alera が終了しました。"
+  ],
+  "It did not reach the other computer.": [
+    "沒有送到另一台電腦。",
+    "没有送达另一台电脑。",
+    "相手のコンピューターに届きませんでした。"
+  ],
+  "The other computer could not start the Agent. Its worktree may be in use.": [
+    "另一台電腦無法啟動 Agent，工作樹可能正在使用中。",
+    "另一台电脑无法启动 Agent，工作树可能正在使用中。",
+    "相手のコンピューターで Agent を起動できませんでした。ワークツリーが使用中の可能性があります。"
+  ],
+  "The other computer could not start the Agent.": [
+    "另一台電腦無法啟動 Agent。",
+    "另一台电脑无法启动 Agent。",
+    "相手のコンピューターで Agent を起動できませんでした。"
+  ],
+  "The task text cannot be given to this Agent.": [
+    "無法把這段工作內容交給這個 Agent。",
+    "无法把这段工作内容交给这个 Agent。",
+    "この作業内容はこの Agent に渡せません。"
+  ],
+  "The other computer is not connected.": [
+    "另一台電腦沒有連線。",
+    "另一台电脑没有连接。",
+    "相手のコンピューターは接続されていません。"
+  ],
+  "The other computer is busy. Try again in a moment.": [
+    "另一台電腦正在忙，請稍後再試。",
+    "另一台电脑正忙，请稍后重试。",
+    "相手のコンピューターは処理中です。しばらくしてからもう一度お試しください。"
+  ],
+  "The other computer does not accept work.": [
+    "另一台電腦沒有開啟接受工作。",
+    "另一台电脑没有开启接受工作。",
+    "相手のコンピューターは作業を受け付けていません。"
+  ],
+  "The other computer refused the connection or needs a newer Alera.": [
+    "另一台電腦拒絕連線，或需要更新 Alera。",
+    "另一台电脑拒绝连接，或需要更新 Alera。",
+    "相手のコンピューターが接続を拒否したか、Alera の更新が必要です。"
+  ],
+  "This computer is not approved in the account yet.": [
+    "這台電腦還沒有在帳號中核准。",
+    "这台电脑还没有在账号中批准。",
+    "このコンピューターはまだアカウントで承認されていません。"
+  ],
+  "The other computer has a new key. Connect to it again.": [
+    "另一台電腦換了新的金鑰，請重新連線。",
+    "另一台电脑换了新的密钥，请重新连接。",
+    "相手のコンピューターのキーが変わりました。もう一度接続してください。"
+  ],
+  "The server needs an update for this.": [
+    "伺服器需要更新才能使用這項功能。",
+    "服务器需要更新才能使用这项功能。",
+    "この機能を使うにはサーバーの更新が必要です。"
+  ],
+  "The server cannot be reached.": [
+    "無法連到伺服器。",
+    "无法连接服务器。",
+    "サーバーに接続できません。"
+  ],
+  "The other computer sent an invalid answer.": [
+    "另一台電腦傳回無法辨識的回應。",
+    "另一台电脑返回了无法识别的响应。",
+    "相手のコンピューターから無効な応答が返されました。"
+  ],
+  "The other computer does not accept work from this one any more.": [
+    "另一台電腦不再接受這一台的工作。",
+    "另一台电脑不再接受这一台的工作。",
+    "相手のコンピューターはこのコンピューターからの作業を受け付けなくなりました。"
+  ],
+  "The other computer does not offer this project any more.": [
+    "另一台電腦不再提供這個專案。",
+    "另一台电脑不再提供这个项目。",
+    "相手のコンピューターはこのプロジェクトを提供しなくなりました。"
+  ],
+  "The other computer does not offer this worktree any more.": [
+    "另一台電腦不再提供這個工作樹。",
+    "另一台电脑不再提供这个工作树。",
+    "相手のコンピューターはこのワークツリーを提供しなくなりました。"
+  ],
+  "The other computer does not offer this Agent any more.": [
+    "另一台電腦不再提供這個 Agent。",
+    "另一台电脑不再提供这个 Agent。",
+    "相手のコンピューターはこの Agent を提供しなくなりました。"
+  ],
+  "The other computer already works on as many tasks as it allows.": [
+    "另一台電腦同時進行的工作已達上限。",
+    "另一台电脑同时进行的工作已达上限。",
+    "相手のコンピューターは同時に実行できる作業数の上限に達しています。"
+  ],
+  "The other computer took as many tasks today as it allows.": [
+    "另一台電腦今天接受的工作已達上限。",
+    "另一台电脑今天接受的工作已达上限。",
+    "相手のコンピューターが今日受け付けられる作業数の上限に達しました。"
+  ],
+  "The other computer has this message with another text.": [
+    "另一台電腦已有同一則訊息，但內容不同。",
+    "另一台电脑已有同一条消息，但内容不同。",
+    "相手のコンピューターには、同じメッセージが別の内容で届いています。"
+  ],
+  "This work cannot be stopped any more.": [
+    "這項工作已經無法停止。",
+    "这项工作已经无法停止。",
+    "この作業はもう停止できません。"
+  ],
+  "The other computer does not know this work.": [
+    "另一台電腦找不到這項工作。",
+    "另一台电脑找不到这项工作。",
+    "相手のコンピューターにこの作業は見つかりません。"
+  ],
+  "The other computer could not answer. Try again in a moment.": [
+    "另一台電腦暫時無法回應，請稍後再試。",
+    "另一台电脑暂时无法响应，请稍后重试。",
+    "相手のコンピューターが応答できませんでした。しばらくしてからもう一度お試しください。"
+  ],
+  "The other computer needs a newer Alera.": [
+    "另一台電腦需要更新 Alera。",
+    "另一台电脑需要更新 Alera。",
+    "相手のコンピューターの Alera を更新する必要があります。"
+  ],
+  "The other computer refused the request.": [
+    "另一台電腦拒絕了這個要求。",
+    "另一台电脑拒绝了这个请求。",
+    "相手のコンピューターが要求を拒否しました。"
+  ],
+  "The work could not be sent to the other computer. Try again.": [
+    "無法把工作送到另一台電腦，請再試一次。",
+    "无法把工作发送到另一台电脑，请重试。",
+    "作業を相手のコンピューターに送信できませんでした。もう一度お試しください。"
+  ],
+  "The other computer could not be asked to stop it. Try again.": [
+    "無法要求另一台電腦停止，請再試一次。",
+    "无法要求另一台电脑停止，请重试。",
+    "相手のコンピューターに停止を要求できませんでした。もう一度お試しください。"
+  ],
+  "Asking the Other Computer\u2026": [
+    "正在向另一台電腦確認…",
+    "正在向另一台电脑确认…",
+    "相手のコンピューターに確認中…"
+  ],
+  "Open On {name}": [
+    "在 {name} 上開啟",
+    "在 {name} 上打开",
+    "{name} で開く"
+  ],
+  "From {name}": [
+    "來自 {name}",
+    "来自 {name}",
+    "{name} から"
+  ],
+  "This is how it stood at {time}.": [
+    "這是 {time} 的狀態。",
+    "这是 {time} 的状态。",
+    "{time} 時点の状態です。"
+  ],
+  "This Alera does not know this state. Update it to see more.": [
+    "這個版本的 Alera 不認識這個狀態，請更新後再查看。",
+    "此版本的 Alera 不认识这个状态，请更新后再查看。",
+    "この Alera では認識できない状態です。更新すると確認できます。"
+  ],
+  "Not stopped: {reason}": [
+    "沒有停止：{reason}",
+    "没有停止：{reason}",
+    "停止していません：{reason}"
+  ],
+  "This Work Is on {name}": [
+    "這項工作在 {name} 上",
+    "这项工作在 {name} 上",
+    "この作業は {name} にあります"
+  ],
+  "Open Alera on {name} to see its Terminal, to answer it or to accept its work.": [
+    "請到 {name} 開啟 Alera，查看終端機、回答問題或驗收工作。",
+    "请到 {name} 打开 Alera，查看终端、回答问题或验收工作。",
+    "ターミナルの確認、質問への回答、作業の承認は、{name} で Alera を開いて行ってください。"
+  ],
+  "It offers no project to this computer.": [
+    "它沒有提供專案給這台電腦。",
+    "它没有向这台电脑提供项目。",
+    "このコンピューターに提供されているプロジェクトはありません。"
+  ],
+  "Start a New Agent on {name}": [
+    "在 {name} 上啟動新的 Agent",
+    "在 {name} 上启动新的 Agent",
+    "{name} で新しい Agent を開始"
+  ],
+  "This Computer": [
+    "這台電腦",
+    "这台电脑",
+    "このコンピューター"
+  ],
+  "Choose an Agent": [
+    "選擇 Agent",
+    "选择 Agent",
+    "Agent を選択"
+  ],
+  "Which Agent starts": [
+    "要啟動的 Agent",
+    "要启动的 Agent",
+    "起動する Agent"
   ]
 }

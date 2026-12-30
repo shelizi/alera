@@ -1,0 +1,541 @@
+//! Work the user sends to another computer from the group chat, and what is
+//! shown of it. The other computer checks every request itself and owns the
+//! work. This one never guesses how it stands there.
+use super::peer_access_requests::{look, peer_failure};
+use super::remote_work::{key, local};
+use super::room_attachments::check_worker_text;
+use super::room_page::{start_of, MAX_START};
+use super::room_requests::{check_text, stored};
+use super::{ServerActor, ServerCommand};
+use crate::terminal_host::host_error::{HostError, HostResult};
+use crate::terminal_host::peer_access::{connection::PeerError, scope::Catalog, shown_name};
+use alera_core::runtime::{
+    BotAssignmentState, NewRemoteRoomWork, PeerTarget, RemoteRoomWork, RoomMessage, RuntimeStore,
+    USER_ASSIGNMENTS,
+};
+use chrono::Utc;
+use serde::Deserialize;
+use serde_json::{json, Value};
+use std::collections::{HashMap, HashSet};
+use std::time::Duration;
+use tokio::time::Instant;
+
+/// A list that was just read is not read again for the next letter.
+const FRESH: Duration = Duration::from_secs(30);
+/// An answer that takes longer does not come any more.
+const LOOKS_FOR: Duration = Duration::from_secs(60);
+/// The work may go on while the wish to stop it is on its way.
+const STOP_TRIES: usize = 3;
+const MAX_OPEN: i64 = 200;
+
+const SIGNED_OUT: &str = "Sign in to Alera to reach the other computer.";
+const NOT_PAIRED: &str = "This computer is not connected to the other one any more.";
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(super) struct StartRemote {
+    message_id: String,
+    runtime_id: String,
+    project_id: String,
+    workspace_id: String,
+    profile_id: String,
+    text: String,
+    attachments: Option<Value>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(super) struct RemoteProjects {
+    /// Also asks the other computers what they offer now.
+    #[serde(default)]
+    refresh: bool,
+}
+
+struct Seen {
+    at: Instant,
+    /// None while the answer is awaited.
+    state: Option<String>,
+}
+
+/// By account and computer.
+#[derive(Default)]
+pub(super) struct RemoteHosts(HashMap<(String, String), Seen>);
+
+/// The computers this one may ask, as the user knows them.
+struct Known {
+    signed_in: bool,
+    targets: Vec<PeerTarget>,
+    names: HashMap<String, String>,
+    keys: HashSet<String>,
+}
+
+fn words(error: &HostError) -> String {
+    match error {
+        HostError::State(text)
+        | HostError::Unauthorized(text)
+        | HostError::Timeout(text)
+        | HostError::Format(text)
+        | HostError::Conflict { message: text, .. } => text.clone(),
+    }
+}
+
+/// Two computers can have the same name. Then the ID tells them apart.
+fn names(targets: &[PeerTarget]) -> HashMap<String, String> {
+    let name = |target: &PeerTarget| shown_name(&target.name);
+    let named = targets.iter().map(|target| {
+        let own = name(target);
+        let same = targets.iter().filter(|other| name(other) == own).count() > 1;
+        let start: String = target.runtime_id.chars().take(4).collect();
+        let shown = if same {
+            format!("{own} ({start})")
+        } else {
+            own
+        };
+        (target.runtime_id.clone(), shown)
+    });
+    named.collect()
+}
+
+fn active(state: &str) -> bool {
+    serde_json::from_value::<BotAssignmentState>(json!(state)).is_ok_and(|state| state.is_active())
+}
+
+/// Why nothing can be sent to a computer in this state, or None.
+fn state_problem(state: &str) -> Option<String> {
+    let error = match state {
+        "allowed" => return None,
+        "waiting" => return Some("The other computer did not approve this one yet.".into()),
+        "offline" => PeerError::Offline,
+        // The connection was not possible, unlike a computer with enough work.
+        "busy" => PeerError::Busy,
+        "notAccepting" => PeerError::NotAccepting,
+        "refusedOrOutdated" => PeerError::Refused,
+        "thisDeviceNotApproved" => PeerError::NotApprovedHere,
+        "keyChanged" => PeerError::KeyChanged,
+        "serverOutdated" => PeerError::ServerOutdated,
+        "serverUnavailable" => PeerError::ServerUnavailable,
+        "invalidAnswer" => PeerError::InvalidAnswer,
+        code => PeerError::Told(code.to_owned()),
+    };
+    Some(words(&peer_failure(&error)))
+}
+
+/// Keeps what became of one look at work on another computer. True when the
+/// group chat shows something else now.
+pub(super) async fn remote_work_followed(
+    store: &RuntimeStore,
+    command: &str,
+    before: i64,
+    result: &HostResult<Value>,
+) -> bool {
+    let followed = async {
+        let Some(work) = store.remote_room_work(command).await? else {
+            return Ok(false);
+        };
+        let mut changed = work.version != before;
+        let problem = result.as_ref().err().map(words);
+        let missing = matches!(result, Err(error) if error.error_code() == Some("not_found"));
+        if missing && work.version == 0 {
+            changed |= store.settle_remote_room_work(command, None).await?;
+        }
+        changed |= store
+            .set_remote_room_contact(command, problem.as_deref())
+            .await?;
+        anyhow::Ok(changed)
+    };
+    followed.await.unwrap_or_else(|error| {
+        tracing::warn!("work on another computer was not updated: {error}");
+        false
+    })
+}
+
+fn show(work: &RemoteRoomWork, known: &Known) -> Value {
+    let host = known.names.get(&work.runtime_id).unwrap_or(&work.host_name);
+    let contact = if !work.open {
+        None
+    } else if !known.signed_in {
+        Some(SIGNED_OUT)
+    } else if !known.keys.contains(&work.target) {
+        Some(NOT_PAIRED)
+    } else {
+        work.contact_problem.as_deref()
+    };
+    // What it did last is not what it does while nobody can ask.
+    let activity = match work.state.as_str() {
+        "running" => "working",
+        "needsInput" => "waiting",
+        _ => "",
+    };
+    let activity = match contact {
+        None if !activity.is_empty() => json!({"state":activity,"since":work.changed_at}),
+        _ => Value::Null,
+    };
+    let updated = work.changed_at.as_ref().unwrap_or(&work.created_at);
+    // An older app shows the title and does not know the rest.
+    json!({"id":work.command,"botId":USER_ASSIGNMENTS,"chatId":"",
+        "title":format!("{host} / {}", work.title),"workerBotId":null,
+        "state":work.state,"projectId":work.project,"workspaceId":"",
+        "workspaceInstanceId":"","createdAt":work.created_at,
+        "workspaceName":work.workspace_name,"profileName":work.profile_name,
+        "followed":false,"agentType":work.agent_type,"tabId":null,"sessionId":null,
+        "canBeTold":false,"canClose":false,"canReopen":false,
+        "updatedAt":updated,"reportedAt":work.reported_at,"endedAt":null,
+        "lastError":null,"acceptedBy":null,"acceptedEvidence":null,"approval":null,
+        "activity":activity,"cache":null,"reportMessageId":work.report_message_id,
+        "remote":{"runtimeId":work.runtime_id,"hostName":host,
+            "projectName":work.project_name,"title":work.title,"contact":contact,
+            "stopping":work.stopping,"stopProblem":work.stop_problem}})
+}
+
+impl ServerActor {
+    /// The account, unless this Host may not reach other computers at all.
+    async fn remote_account(&self) -> HostResult<Option<String>> {
+        if !self.account_push.private_cloud_enabled {
+            return Ok(None);
+        }
+        let account = self.runtime_store.alera_account().await.map_err(stored)?;
+        Ok(account.map(|account| account.account_id))
+    }
+
+    async fn known_hosts(&self) -> HostResult<Known> {
+        let account = self.remote_account().await?;
+        let targets = match &account {
+            Some(account) => self.runtime_store.peer_targets(account).await,
+            None => Ok(Vec::new()),
+        }
+        .map_err(stored)?;
+        let account = account.as_deref();
+        let keys = targets.iter().map(|t| key(account.unwrap_or_default(), t));
+        Ok(Known {
+            signed_in: account.is_some(),
+            names: names(&targets),
+            keys: keys.collect(),
+            targets,
+        })
+    }
+
+    pub(super) async fn is_remote_work(&self, id: &str) -> HostResult<bool> {
+        let found = self.runtime_store.remote_room_work(id).await;
+        Ok(found.map_err(stored)?.is_some())
+    }
+
+    async fn show_remote(&self, found: &[RemoteRoomWork]) -> HostResult<Vec<Value>> {
+        if found.is_empty() {
+            return Ok(Vec::new());
+        }
+        let known = self.known_hosts().await?;
+        Ok(found.iter().map(|work| show(work, &known)).collect())
+    }
+
+    /// What these messages speak of, and what still runs.
+    pub(super) async fn remote_work_in_room(
+        &self,
+        messages: &[RoomMessage],
+        project: Option<&str>,
+    ) -> HostResult<Vec<Value>> {
+        let store = &self.runtime_store;
+        let ids: Vec<&str> = messages
+            .iter()
+            .map(|message| message.assignment_id.as_deref().unwrap_or(&message.id))
+            .collect();
+        let mut found = store.remote_room_work_named(&ids).await.map_err(stored)?;
+        let open = store.latest_remote_room_work(project, true, MAX_OPEN).await;
+        for work in open.map_err(stored)? {
+            if found.iter().all(|known| known.command != work.command) {
+                found.push(work);
+            }
+        }
+        self.show_remote(&found).await
+    }
+
+    pub(super) async fn add_remote_board(
+        &self,
+        shown: &mut Vec<Value>,
+        project: Option<&str>,
+        limit: i64,
+    ) -> HostResult<()> {
+        let store = &self.runtime_store;
+        let found = store.latest_remote_room_work(project, false, limit).await;
+        let found = found.map_err(stored)?;
+        let mut remote = self.show_remote(&found).await?;
+        for (value, work) in remote.iter_mut().zip(&found) {
+            let report = work.report.as_deref();
+            value["report"] = json!(report.map(|text| start_of(text, MAX_START)));
+        }
+        shown.append(&mut remote);
+        Ok(())
+    }
+
+    /// With one computer only, nothing is added.
+    pub(super) async fn add_remote_work(&self, room: &mut Value) -> HostResult<()> {
+        let known = self.known_hosts().await?;
+        if !known.targets.is_empty() {
+            let peers = known.targets.iter();
+            let peers =
+                peers.map(|t| json!({"runtimeId":t.runtime_id,"name":known.names[&t.runtime_id]}));
+            room["peers"] = peers.collect();
+        }
+        let projects = self.runtime_store.remote_room_projects().await;
+        let projects = projects.map_err(stored)?;
+        if !projects.is_empty() {
+            let projects = projects.iter().map(|item| {
+                let host = known.names.get(&item.runtime_id).unwrap_or(&item.host_name);
+                json!({"projectId":item.project,"runtimeId":item.runtime_id,"hostName":host,
+                    "name":item.name})
+            });
+            room["remoteProjects"] = projects.collect();
+        }
+        Ok(())
+    }
+
+    /// Answers at once with what is known. Whoever asked reads it again after
+    /// the next change of the group chat.
+    pub(super) async fn remote_projects(&mut self, request: RemoteProjects) -> HostResult<Value> {
+        let Some(account) = self.remote_account().await? else {
+            return Ok(json!({"hosts":[]}));
+        };
+        let known = self.known_hosts().await?;
+        let seen = &mut self.rooms.remote_hosts.0;
+        seen.retain(|(of, _), _| *of == account);
+        if request.refresh {
+            for target in &known.targets {
+                let id = (account.clone(), target.runtime_id.clone());
+                let recent = seen.get(&id).is_some_and(|seen| {
+                    let long = if seen.state.is_some() {
+                        FRESH
+                    } else {
+                        LOOKS_FOR
+                    };
+                    seen.at.elapsed() < long
+                });
+                if recent {
+                    continue;
+                }
+                let waits = Seen {
+                    at: Instant::now(),
+                    state: None,
+                };
+                seen.insert(id, waits);
+                let service = self.account_push.service.clone();
+                let store = self.runtime_store.clone();
+                let inbox = self.inbox.downgrade();
+                let (account, target) = (account.clone(), target.clone());
+                tokio::spawn(async move {
+                    let runtime_id = target.runtime_id.clone();
+                    let state = match look(&service, &store, &account, target).await {
+                        Ok(seen) => seen["state"].as_str().unwrap_or("offline").to_owned(),
+                        Err(error) => {
+                            tracing::warn!("another computer was not looked at: {error}");
+                            "offline".to_owned()
+                        }
+                    };
+                    if let Some(inbox) = inbox.upgrade() {
+                        let _ = inbox.send(ServerCommand::RemoteHostSeen {
+                            account,
+                            runtime_id,
+                            state,
+                        });
+                    }
+                });
+            }
+        }
+        let hosts = known.targets.iter().map(|target| {
+            let id = (account.clone(), target.runtime_id.clone());
+            let seen = self.rooms.remote_hosts.0.get(&id);
+            let answer = seen.and_then(|seen| seen.state.as_deref());
+            let state = match (seen, answer) {
+                (None, _) => "unknown",
+                (Some(_), None) => "looking",
+                (Some(_), Some("allowed")) => "ready",
+                (Some(_), Some(state)) => state,
+            };
+            let catalog = target.catalog.clone().unwrap_or_default();
+            json!({"runtimeId":target.runtime_id,"name":known.names[&target.runtime_id],
+                "state":state,"problem":answer.and_then(state_problem),
+                "catalogAt":target.catalog_at,
+                "projects":catalog.get("projects").cloned().unwrap_or(json!([])),
+                "profiles":catalog.get("profiles").cloned().unwrap_or(json!([]))})
+        });
+        Ok(json!({"hosts":hosts.collect::<Vec<_>>()}))
+    }
+
+    pub(super) fn remote_host_seen(&mut self, account: String, runtime_id: String, state: String) {
+        let seen = Seen {
+            at: Instant::now(),
+            state: Some(state),
+        };
+        self.rooms
+            .remote_hosts
+            .0
+            .insert((account, runtime_id), seen);
+        self.notice_room(None);
+    }
+
+    async fn remote_target(&self, runtime_id: &str) -> HostResult<(String, PeerTarget, String)> {
+        let account = self.remote_account().await?;
+        let account = account.ok_or_else(|| HostError::state(SIGNED_OUT))?;
+        let mut known = self.known_hosts().await?;
+        let mut targets = known.targets.into_iter();
+        let target = targets
+            .find(|target| target.runtime_id == runtime_id)
+            .ok_or_else(|| HostError::state(NOT_PAIRED))?;
+        let name = known.names.remove(runtime_id).unwrap_or_default();
+        Ok((account, target, name))
+    }
+
+    /// Stored before it leaves, so the answer comes at once and the message
+    /// survives the end of this Host.
+    pub(super) async fn start_remote_room_worker(
+        &mut self,
+        request: StartRemote,
+    ) -> HostResult<RoomMessage> {
+        let files = request.attachments.as_ref();
+        if files.is_some_and(|files| files.as_array().is_none_or(|files| !files.is_empty())) {
+            return Err(HostError::state(
+                "Files cannot be sent to another computer yet.",
+            ));
+        }
+        let text = check_text(&request.message_id, &request.text)?;
+        check_worker_text(&text)?;
+        let (account, target, host) = self.remote_target(&request.runtime_id).await?;
+        let catalog = target.catalog.as_ref();
+        let catalog: Catalog = catalog
+            .and_then(|catalog| serde_json::from_value(catalog.clone()).ok())
+            .ok_or_else(|| {
+                HostError::state("It is not known yet what the other computer offers. Try again.")
+            })?;
+        let gone = |code: &str| HostError::state(state_problem(code).unwrap_or_default());
+        let mut projects = catalog.projects.iter();
+        let project = projects
+            .find(|project| project.id == request.project_id)
+            .ok_or_else(|| gone("project_denied"))?;
+        let mut worktrees = project.worktrees.iter();
+        let worktree = worktrees
+            .find(|worktree| worktree.id == request.workspace_id)
+            .ok_or_else(|| gone("workspace_denied"))?;
+        let mut profiles = catalog.profiles.iter();
+        let profile = profiles
+            .find(|profile| profile.id == request.profile_id)
+            .ok_or_else(|| gone("profile_denied"))?;
+        let body = json!({"commandId":request.message_id,"projectId":project.id,
+            "workspaceId":worktree.id,"profileId":profile.id,"text":text})
+        .to_string();
+        let new = NewRemoteRoomWork {
+            message_id: request.message_id,
+            target: key(&account, &target),
+            runtime_id: target.runtime_id.clone(),
+            project_id: project.id.clone(),
+            host_name: host,
+            project_name: project.name.clone(),
+            workspace_name: worktree.name.clone(),
+            profile_name: profile.name.clone(),
+            agent_type: profile.agent_type.clone(),
+            text,
+            body,
+        };
+        let begun = self
+            .runtime_store
+            .begin_remote_room_work(&new, Utc::now())
+            .await;
+        let (message, first) = begun.map_err(stored)?;
+        if first {
+            self.send_remote_work(account, new.runtime_id, new.message_id, new.body);
+            self.notice_room(None);
+        }
+        Ok(message)
+    }
+
+    /// The same command again, so the other computer never starts it twice.
+    pub(super) async fn retry_remote_work(&mut self, id: &str) -> HostResult<RoomMessage> {
+        let store = self.runtime_store.clone();
+        let missing = || HostError::state("Message not found.");
+        let work = store.remote_room_work(id).await.map_err(stored)?;
+        let work = work.ok_or_else(missing)?;
+        let (account, target, _) = self.remote_target(&work.runtime_id).await?;
+        let body = store.retry_remote_room_work(id, &key(&account, &target));
+        let Some(body) = body.await.map_err(stored)? else {
+            return Err(HostError::state("The message is no longer in that state."));
+        };
+        self.send_remote_work(account, work.runtime_id, id.to_owned(), body);
+        self.notice_room(None);
+        let message = store.room_message(id).await.map_err(stored)?;
+        message.ok_or_else(missing)
+    }
+
+    fn send_remote_work(&self, account: String, runtime_id: String, id: String, body: String) {
+        let service = self.account_push.service.clone();
+        let store = self.runtime_store.clone();
+        let inbox = self.inbox.downgrade();
+        tokio::spawn(async move {
+            let mut body: Value = serde_json::from_str(&body).unwrap_or_default();
+            body["runtimeId"] = json!(runtime_id);
+            let sent = local(&service, &store, &account, "peerHosts.dispatch", body).await;
+            let problem = sent.as_ref().err().map(words);
+            // Does nothing when the other computer already told of the work.
+            let settled = store.settle_remote_room_work(&id, problem.as_deref()).await;
+            if let Err(error) = settled {
+                tracing::error!("a message to another computer was not settled: {error}");
+            }
+            remote_work_followed(&store, &id, 0, &sent).await;
+            if let Some(inbox) = inbox.upgrade() {
+                let _ = inbox.send(ServerCommand::RemoteWorkChanged);
+            }
+        });
+    }
+
+    /// The other computer stops only what stands as this one last saw it.
+    pub(super) async fn stop_remote_work(&mut self, id: &str) -> HostResult<()> {
+        let store = self.runtime_store.clone();
+        let work = store.remote_room_work(id).await.map_err(stored)?;
+        let work = work.ok_or_else(|| HostError::state("Assignment not found"))?;
+        if work.version == 0 {
+            return Err(HostError::state(
+                "The other computer did not confirm this work yet. Try again in a moment.",
+            ));
+        }
+        if !active(&work.state) {
+            return Err(HostError::state("This worker is not active any more."));
+        }
+        let (account, target, _) = self.remote_target(&work.runtime_id).await?;
+        if key(&account, &target) != work.target {
+            return Err(HostError::state(NOT_PAIRED));
+        }
+        if !store.begin_remote_room_stop(id).await.map_err(stored)? {
+            return Ok(());
+        }
+        let service = self.account_push.service.clone();
+        let inbox = self.inbox.downgrade();
+        let id = id.to_owned();
+        tokio::spawn(async move {
+            let mut problem = Some("It still works there. Try again.".to_owned());
+            for _ in 0..STOP_TRIES {
+                let Ok(Some(work)) = store.remote_room_work(&id).await else {
+                    break;
+                };
+                if !active(&work.state) {
+                    problem = None;
+                    break;
+                }
+                let body =
+                    json!({"runtimeId":work.runtime_id,"commandId":id,"version":work.version});
+                let asked = local(&service, &store, &account, "peerHosts.stop", body).await;
+                remote_work_followed(&store, &id, work.version, &asked).await;
+                if let Err(error) = asked {
+                    problem = Some(words(&error));
+                    break;
+                }
+            }
+            if let Ok(Some(work)) = store.remote_room_work(&id).await {
+                problem = problem.filter(|_| active(&work.state));
+            }
+            if let Err(error) = store.end_remote_room_stop(&id, problem.as_deref()).await {
+                tracing::warn!("a stop on another computer was not settled: {error}");
+            }
+            if let Some(inbox) = inbox.upgrade() {
+                let _ = inbox.send(ServerCommand::RemoteWorkChanged);
+            }
+        });
+        self.notice_room(None);
+        Ok(())
+    }
+}

@@ -221,6 +221,19 @@ fn check_scope(method: &str, payload: &Value) -> Result<()> {
             false,
             false,
         ),
+        "startRemoteRoomWorker" => (
+            &[
+                "messageId",
+                "runtimeId",
+                "projectId",
+                "workspaceId",
+                "profileId",
+                "text",
+            ],
+            false,
+            false,
+        ),
+        "remoteProjects" => (&["refresh"], false, false),
         "cancelRoomMessage" | "retryRoomMessage" | "sendRoomMessageNow" | "recallRoomMessage" => {
             (&["messageId"], false, false)
         }

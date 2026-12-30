@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 
 import 'management_agent_picker.dart';
 import 'management_localizations.dart';
+import 'management_remote_hosts.dart';
 import 'management_transcript_line.dart';
 
 typedef ManagementProjectChoice = ({String id, String name, int unread});
@@ -243,7 +244,9 @@ class _ProjectListState extends State<_ProjectList> {
               Expanded(
                 child: Text(
                   row.name,
-                  maxLines: 1,
+                  maxLines: widget.touch && managementIsRemoteProject(row.id)
+                      ? 2
+                      : 1,
                   overflow: TextOverflow.ellipsis,
                   style: managementBody(context),
                 ),

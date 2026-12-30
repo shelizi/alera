@@ -44,6 +44,9 @@ import 'management_room_work.dart';
 import 'management_room_working.dart';
 import 'management_rooms_controller.dart';
 import 'management_project_tag.dart';
+import 'management_remote_draft.dart';
+import 'management_remote_hosts.dart';
+import 'management_remote_work_widgets.dart';
 import 'management_review_buttons.dart';
 import 'management_send_button.dart';
 import 'management_suggestions.dart';
@@ -53,12 +56,26 @@ import 'management_worker_pill.dart';
 
 /// Someone to write to, or a project to write about. A new Agent has the ID of
 /// its profile, and one that is not in the chat yet that of its tab.
-typedef _Offer = ({
-  ManagementRoomTarget target,
-  bool starts,
-  bool project,
-  ManagementRoomAgent? join,
-});
+class _Offer {
+  const _Offer({
+    required this.target,
+    this.starts = false,
+    this.project = false,
+    this.join,
+    this.remote,
+    this.closed,
+  });
+  final ManagementRoomTarget target;
+  final bool starts;
+  final bool project;
+  final ManagementRoomAgent? join;
+
+  /// What it makes of a task for another computer.
+  final ManagementRemoteDraft? remote;
+
+  /// Why it cannot be chosen now.
+  final String? closed;
+}
 
 /// What takes the place of the messages.
 enum _Panel { board, search, agents, relations }
@@ -183,6 +200,13 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
 
   /// The project chosen after a `#`.
   String? _about;
+
+  /// Set when the chosen project is on another computer. Then the message
+  /// starts an Agent there, and has no other recipient.
+  ManagementRemoteDraft? _remote;
+
+  /// The other computers were asked for the name being written now.
+  bool _asked = false;
   ManagementRoomMessage? _replyTo;
 
   /// The worktree dropped on the composer, for an Agent chosen afterwards.
@@ -219,6 +243,7 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
           state == AppLifecycleState.resumed ||
           state == AppLifecycleState.inactive) {
         _rooms.refresh();
+        if (_remote != null) _rooms.lookForRemoteProjects();
       }
     });
     _lifecycle = AppLifecycleListener(onShow: _rooms.refresh);
@@ -323,10 +348,10 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
     final choice = _choiceOf(place);
     if (choice == null) return;
     if (choice.target case final target?) {
-      _take((target: target, starts: false, project: false, join: null));
+      _take(_Offer(target: target));
     } else if (choice.project case final project?) {
       final target = (bot: false, id: project.projectId, name: project.name);
-      _take((target: target, starts: false, project: true, join: null));
+      _take(_Offer(target: target, project: true));
       _dropped = place.workspaceId;
       if (choice.startIn case final worktree?) {
         setState(() {
@@ -373,7 +398,26 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
     _startIn = null;
     _choice = (model: null, effort: null);
     _join = null;
+    _remote = null;
   }
+
+  ManagementRemoteHost? get _remoteHost => switch (_remote) {
+    final remote? => _rooms.remoteHost(remote.runtimeId),
+    null => null,
+  };
+
+  /// Why nothing can be sent to the other computer now.
+  String? get _remoteProblem => _remote?.problem(
+    _remoteHost,
+    files: _takesFiles && _files.items.isNotEmpty,
+  );
+
+  /// Whether a new Agent has everything it needs to start.
+  bool get _canStart => switch (_remote) {
+    final remote? =>
+      _remoteProblem == null && remote.start(_remoteHost) != null,
+    null => !_starts || _startWorktree != null,
+  };
 
   /// On a phone the recipient stands in the text. The lead gets everything
   /// else, so it is only named there when it was chosen by name.
@@ -435,6 +479,7 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
   /// to be set up.
   bool get _leadAnswers =>
       _rooms.canSaveLead &&
+      _remote == null &&
       !_starts &&
       _alsoTo.isEmpty &&
       (_target == null || _target!.bot && _target!.id == _rooms.lead?.id);
@@ -575,17 +620,24 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
   }
 
   void _offer() {
+    final remote = _remote;
     final target = _target ?? _rooms.leadTarget;
     _commands.update(
       _rooms,
       _draft.words,
       // What a command means depends on the one that gets it.
-      !_starts && _alsoTo.isEmpty && target?.bot == true ? target!.id : null,
+      !_starts && remote == null && _alsoTo.isEmpty && target?.bot == true
+          ? target!.id
+          : null,
     );
     final place = _draft.atTag ? null : managementCompletion(_draft.value);
-    final project = _draft.atTag
-        ? null
-        : managementProjectCompletion(_draft.value);
+    final project = _draft.atTag ? null : _projectBeingWritten;
+    if (project == null) {
+      _asked = false;
+    } else if (!_asked && _rooms.peers.isNotEmpty) {
+      _asked = true;
+      _rooms.lookForRemoteProjects();
+    }
     final before = _offered.elementAtOrNull(_selected)?.target.id;
     final toWorker = !_starts && _target?.bot == false;
     if (project != null && !_dismissed && !toWorker) {
@@ -594,11 +646,26 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
       _offered = [
         for (final room in _rooms.rooms)
           if (room.name.toLowerCase().contains(query))
-            (
+            _Offer(
               target: (bot: false, id: room.projectId, name: room.name),
-              starts: false,
               project: true,
-              join: null,
+            ),
+        ..._remoteProjects(project.query),
+      ];
+    } else if (!_dismissed &&
+        place != null &&
+        !place.command &&
+        remote != null) {
+      final query = place.query.toLowerCase();
+      _offered = [
+        for (final agent
+            in _rooms.remoteHost(remote.runtimeId)?.profiles ??
+                const <ManagementRemoteProfile>[])
+          if (agent.name.toLowerCase().contains(query))
+            _Offer(
+              target: (bot: false, id: agent.id, name: agent.name),
+              starts: true,
+              remote: remote.choose(profileId: agent.id),
             ),
       ];
     } else if (_dismissed || place == null || place.command) {
@@ -608,15 +675,12 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
       final query = place.query.toLowerCase();
       _offered = [
         for (final offer in <_Offer>[
-          for (final target in _rooms.targets)
-            (target: target, starts: false, project: false, join: null),
+          for (final target in _rooms.targets) _Offer(target: target),
           ..._joining(query),
           for (final agent in _rooms.agents)
-            (
+            _Offer(
               target: (bot: false, id: agent.id, name: agent.name),
               starts: true,
-              project: false,
-              join: null,
             ),
         ])
           if (offer.target.name.toLowerCase().contains(query) ||
@@ -625,8 +689,48 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
       ];
     }
     final kept = _offered.indexWhere((offer) => offer.target.id == before);
-    _selected = kept < 0 ? 0 : kept;
+    final open = _offered.indexWhere((offer) => offer.closed == null);
+    _selected = kept >= 0 && _offered[kept].closed == null
+        ? kept
+        : open < 0
+        ? 0
+        : open;
   }
+
+  ({String query, int start})? get _projectBeingWritten =>
+      managementHostProjectCompletion(_draft.value, [
+        for (final peer in _rooms.peers) peer.name,
+      ]);
+
+  /// The projects of the other computers, each below its computer. One that
+  /// cannot take work shows what it offered last, but not to be chosen.
+  Iterable<_Offer> _remoteProjects(String query) => [
+    for (final host in _rooms.remoteHosts) ...[
+      if (host.projects.isEmpty &&
+          managementMatchesRemote(query, host.name, ''))
+        _Offer(
+          target: (bot: false, id: host.room(''), name: host.name),
+          project: true,
+          closed:
+              host.problem ??
+              (host.looking
+                  ? 'Checking...'
+                  : 'It offers no project to this computer.'),
+        ),
+      for (final project in host.projects)
+        if (managementMatchesRemote(query, host.name, project.name))
+          _Offer(
+            target: (
+              bot: false,
+              id: host.room(project.id),
+              name: managementRemotePlace(host.name, project.name),
+            ),
+            project: true,
+            remote: ManagementRemoteDraft.of(host, project),
+            closed: host.problem,
+          ),
+    ],
+  ];
 
   /// Kept up to date from the first time somebody is named.
   void _lookForAgents() {
@@ -651,10 +755,8 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
       for (final agent
           in _rooms.openAgents.items ?? const <ManagementRoomAgent>[])
         if (agent.canJoin)
-          (
+          _Offer(
             target: (bot: false, id: agent.tabId, name: agent.name),
-            starts: false,
-            project: false,
             join: agent,
           ),
     ];
@@ -670,7 +772,21 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
       ].where((part) => part.isNotEmpty).join(' · ');
     }
     final target = offer.target;
-    if (offer.project) return '';
+    if (offer.closed case final reason?) return managementText(context, reason);
+    if (offer.remote case final remote?) {
+      if (!offer.project) {
+        return managementText(context, 'Start a New Agent on {name}', {
+          'name': remote.hostName,
+        });
+      }
+      final looking = _rooms.remoteHost(remote.runtimeId)?.looking ?? false;
+      return looking ? managementText(context, 'Checking...') : '';
+    }
+    if (offer.project) {
+      return _rooms.peers.isEmpty
+          ? ''
+          : managementText(context, 'This Computer');
+    }
     if (offer.starts) {
       final agent = _rooms.agents
           .where((agent) => agent.id == target.id)
@@ -714,7 +830,16 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
       _recipients.length < _maxBots;
 
   void _take(_Offer offer) => setState(() {
+    if (offer.remote case final remote?) {
+      _clearRecipient();
+      _about = null;
+      _dropped = null;
+      _remote = remote;
+      _offer();
+      return;
+    }
     if (offer.project) {
+      _remote = null;
       _about = offer.target.id;
       _dropped = null;
     } else {
@@ -744,8 +869,9 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
   });
 
   void _choose(_Offer offer) {
+    if (offer.closed != null) return;
     final start = offer.project
-        ? managementProjectCompletion(_draft.value)?.start
+        ? _projectBeingWritten?.start
         : managementCompletion(_draft.value)?.start;
     final joins = _joins(offer);
     final known = joins && _recipients.any((to) => to.id == offer.target.id);
@@ -757,7 +883,11 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
         _offer();
       });
     }
-    if (start != null && widget.touch && !offer.project && !known) {
+    if (start != null &&
+        widget.touch &&
+        !offer.project &&
+        offer.remote == null &&
+        !known) {
       _draft.address(offer.target.name, start: start, added: joins);
     } else if (start != null) {
       // The choice is shown beside the text, not inside it.
@@ -802,17 +932,20 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
   /// The message shows at once, so the composer is free for the next one.
   void _send() {
     final text = _draft.words.text.trim();
-    if (_empty || !widget.canControl || _starts && _startWorktree == null) {
-      return;
-    }
+    if (_empty || !widget.canControl || !_canStart) return;
+    final remote = _remote;
+    final agent = remote?.profile(_remoteHost);
     final suggested = _rooms.lead?.suggestion;
     final sent = _rooms.post(
       text,
-      project: _project,
-      target: _target,
+      project: remote?.room ?? _project,
+      target: agent == null
+          ? _target
+          : (bot: false, id: agent.id, name: agent.name),
       alsoTo: _alsoTo,
       replyTo: _replyTo?.id,
       startIn: _starts ? _startIn : null,
+      remote: remote?.start(_remoteHost),
       choice: _choice,
       join: _join,
       attachments: _takesFiles ? _files.items : const [],
@@ -1089,7 +1222,7 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
     return ManagementRoomWork.worker(item, (
       // A Bot has no Terminal to close, so its work can be stopped here.
       stop:
-          item.workerBotId != null &&
+          (item.workerBotId != null || item.remote?.stopping == false) &&
               item.state.active &&
               widget.canControl &&
               (widget.canDecide || _rooms.offers('stopWork'))
@@ -1101,7 +1234,9 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
       reopen: decide && item.canReopen && _rooms.offers('reopen')
           ? () => unawaited(_rooms.reopen(item))
           : null,
-      open: item.workerBotId != null
+      open: item.remote != null
+          ? () => unawaited(showManagementRemotePlace(context, item))
+          : item.workerBotId != null
           ? _chatOf(item.workerBotId!)
           : item.tabId == null ||
                 item.canReopen ||
@@ -1125,6 +1260,7 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
 
   bool _takesBack(ManagementRoomMessage message) =>
       _mine(message) &&
+      !managementIsRemoteProject(message.projectId) &&
       message.sent.every((each) => each.takenBack == null) &&
       _rooms.offers('recall') &&
       message.isAny(const {
@@ -1234,7 +1370,10 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
     final told = message.target?.bot == false
         ? _rooms.worker(message.target!.id)
         : null;
-    VoidCallback? open(ManagementAssignment? item) => item?.workerBotId != null
+    final remote = managementIsRemoteProject(message.projectId);
+    VoidCallback? open(ManagementAssignment? item) => item?.remote != null
+        ? () => unawaited(showManagementRemotePlace(context, item!))
+        : item?.workerBotId != null
         ? _chatOf(item!.workerBotId!)
         : item?.tabId == null ||
               item!.state == ManagementAssignmentState.lost ||
@@ -1254,7 +1393,10 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
         }.contains(message.delivery);
     final outgoing = _rooms.isOutgoing(message);
     // Nothing can refer to what the Host does not have.
-    final answers = control && !outgoing ? _replyTarget(message) : null;
+    // The Agent on another computer takes no further messages yet.
+    final answers = control && !outgoing && !remote
+        ? _replyTarget(message)
+        : null;
     final held = message.held;
     final takesBack = control && _takesBack(message);
     return (
@@ -1292,6 +1434,8 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
       retry:
           control &&
               message.isAny(const {ManagementRoomDelivery.failed}) &&
+              // Only the computer itself may send work to another one.
+              (!remote || !_rooms.client.isRemote) &&
               (outgoing ||
                   target?.bot != false ||
                   _rooms.isReachable(target?.id))
@@ -1320,6 +1464,7 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
       stop:
           control &&
               newest &&
+              worker?.remote?.stopping != true &&
               (widget.canDecide || _rooms.offers('stopWork')) &&
               (state?.active ?? false)
           ? () => unawaited(_rooms.stop(worker!))
@@ -1760,6 +1905,7 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
           touch: widget.touch,
           localFiles: widget.localFiles ?? !widget.touch,
           review: _review(message, look.newest),
+          current: look.newest,
           changes: switch (message.changes) {
             final changes? when _rooms.offers('changes') =>
               ManagementRoomChangesCard(
@@ -1853,7 +1999,10 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
                       key: const Key('management-room-project'),
                       tooltip: managementText(context, 'Show one project only'),
                       projects: [
-                        for (final room in _rooms.rooms)
+                        for (final room in [
+                          ..._rooms.rooms,
+                          ..._rooms.remoteRooms,
+                        ])
                           (
                             id: room.projectId,
                             name: room.name,
@@ -2057,7 +2206,13 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
         _ => 0,
       };
       if (step != 0) {
-        setState(() => _selected = (_selected + step) % _offered.length);
+        setState(() {
+          // Over those that cannot be chosen, unless there are only such.
+          for (var tries = 0; tries < _offered.length; tries++) {
+            _selected = (_selected + step) % _offered.length;
+            if (_offered[_selected].closed == null) break;
+          }
+        });
         return KeyEventResult.handled;
       }
       if (key == LogicalKeyboardKey.enter || key == LogicalKeyboardKey.tab) {
@@ -2076,7 +2231,10 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
       return KeyEventResult.handled;
     }
     if (key == LogicalKeyboardKey.escape &&
-        (_target != null || _replyTo != null || _about != null)) {
+        (_target != null ||
+            _replyTo != null ||
+            _about != null ||
+            _remote != null)) {
       setState(() {
         _clearRecipient();
         _about = null;
@@ -2148,6 +2306,17 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
 
   /// The worktree of a new Agent already names its project.
   Widget? _projectChoice(BuildContext context) {
+    if (_remote case final remote?) {
+      return Flexible(
+        child: ManagementProjectTag(
+          name: remote.place,
+          onRemove: () => setState(() {
+            _remote = null;
+            _offer();
+          }),
+        ),
+      );
+    }
     final name = _rooms.ofProject(_project)?.name;
     if (name == null) return null;
     return Flexible(
@@ -2191,6 +2360,10 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
                 ],
                 selected: _selected,
                 touch: widget.touch,
+                unavailable: {
+                  for (final (index, offer) in _offered.indexed)
+                    if (offer.closed != null) index,
+                },
                 onChosen: (item) => _choose(
                   _offered.firstWhere(
                     (offer) => offer.target.id == item.insert,
@@ -2272,6 +2445,17 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
                     ),
                   ),
                 ),
+                if (_remoteProblem case final problem?)
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(8, 2, 8, 2),
+                    child: ManagementText(
+                      problem,
+                      key: const Key('management-remote-problem'),
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: colors.error,
+                      ),
+                    ),
+                  ),
                 LayoutBuilder(
                   builder: (context, size) => _footer(context, size.maxWidth),
                 ),
@@ -2395,6 +2579,46 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
     onPressed: _removeRecipient,
   );
 
+  /// The Agent and the worktree, as the other computer offers them.
+  List<Widget> _remoteChoices(ManagementRemoteDraft remote) {
+    final host = _remoteHost;
+    void choose(ManagementRemoteDraft next) => setState(() {
+      _remote = next;
+      _offer();
+    });
+    return [
+      Flexible(
+        child: ManagementRemoteChoice(
+          key: const Key('management-remote-agent'),
+          items: [
+            for (final agent
+                in host?.profiles ?? const <ManagementRemoteProfile>[])
+              (id: agent.id, name: agent.name),
+          ],
+          chosen: switch (remote.profile(host)) {
+            final agent? => managementText(context, 'New: {name}', {
+              'name': agent.name,
+            }),
+            null => null,
+          },
+          hint: 'Choose an Agent',
+          tooltip: 'Which Agent starts',
+          onChosen: (id) => choose(remote.choose(profileId: id)),
+        ),
+      ),
+      Flexible(
+        child: ManagementRemoteChoice(
+          key: const Key('management-remote-worktree'),
+          items: remote.worktrees(host),
+          chosen: remote.worktree(host)?.name,
+          hint: 'Choose a Worktree',
+          tooltip: 'Where the Agent starts',
+          onChosen: (id) => choose(remote.choose(workspaceId: id)),
+        ),
+      ),
+    ];
+  }
+
   /// Who gets it at the left, and who answers as the lead at the right.
   Widget _footer(BuildContext context, double width) {
     final theme = Theme.of(context);
@@ -2411,13 +2635,25 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
         target != null &&
         target.id != _rooms.leadTarget?.id &&
         _draft.tag == null;
+    final remote = _remote;
     final tellsWho =
-        !widget.touch || name == null || _starts || _join != null || untagged;
+        !widget.touch ||
+        remote != null ||
+        name == null ||
+        _starts ||
+        _join != null ||
+        untagged;
     final tells = tellsWho || _about != null;
     final about = [
       if (!twoLines) ?attach,
       const SizedBox(width: 8),
-      if (!tellsWho) ...[
+      if (remote != null)
+        Expanded(
+          child: Row(
+            children: [..._remoteChoices(remote), ?_projectChoice(context)],
+          ),
+        )
+      else if (!tellsWho) ...[
         if (_about != null) ?_projectChoice(context),
         const Spacer(),
       ] else
@@ -2447,10 +2683,12 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
         ),
       if (_starts) _worktreeChoice(context),
       if (_alsoTo.isNotEmpty && !widget.touch) const SizedBox(width: 8),
-      if (tellsWho && (_startWorktree == null || !_starts))
+      if (remote == null && tellsWho && (_startWorktree == null || !_starts))
         ?_projectChoice(context),
       if (_alsoTo.isEmpty &&
-          (widget.touch ? untagged : target != null || _replyTo != null))
+          (widget.touch
+              ? untagged
+              : target != null || _replyTo != null || remote != null))
         _removeButton(context),
     ];
     // These give way, so the send button always stays in reach.
@@ -2500,9 +2738,7 @@ class _ManagementRoomViewState extends State<ManagementRoomView>
         key: const Key('management-room-send'),
         stops: stop != null,
         touch: widget.touch,
-        onPressed:
-            stop ??
-            (_empty || _starts && _startWorktree == null ? null : _send),
+        onPressed: stop ?? (_empty || !_canStart ? null : _send),
       ),
     );
     if (!twoLines) {

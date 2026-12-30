@@ -373,7 +373,7 @@ class _ManagementRoomSearchState extends State<ManagementRoomSearch> {
               ManagementProjectFilter(
                 key: const ValueKey('management-room-search-project'),
                 projects: [
-                  for (final room in rooms.rooms)
+                  for (final room in [...rooms.rooms, ...rooms.remoteRooms])
                     (id: room.projectId, name: room.name, unread: 0),
                 ],
                 chosen: _state.project ?? '',

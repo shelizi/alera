@@ -346,6 +346,9 @@ mod reconnected_agents;
 #[cfg(test)]
 mod relay_catch_up_tests;
 mod remote_relay;
+mod remote_room_work;
+#[cfg(test)]
+mod remote_room_work_tests;
 mod remote_work;
 mod report_pictures;
 #[cfg(test)]
@@ -659,6 +662,12 @@ impl ServerActor {
                 }
             }
             ServerCommand::PeerPoll => self.poll_peer_work(),
+            ServerCommand::RemoteWorkChanged => self.notice_room(None),
+            ServerCommand::RemoteHostSeen {
+                account,
+                runtime_id,
+                state,
+            } => self.remote_host_seen(account, runtime_id, state),
             ServerCommand::PeerAccessChanged => self.peer_access_changed(),
             ServerCommand::PeerHostAsked {
                 client_id,

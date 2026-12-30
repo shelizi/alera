@@ -4,6 +4,7 @@ import 'management_assignment.dart';
 import 'management_cache.dart';
 import 'management_lead_approval.dart';
 import 'management_lead_todo.dart';
+import 'management_remote_work.dart';
 import 'management_review.dart';
 import 'management_room_agent.dart';
 import 'management_room_updates.dart';
@@ -344,6 +345,7 @@ class ManagementRoomMessage {
     this.shows,
     this.citations = const {},
     this.searchMatches = const [],
+    this.from,
   });
 
   static ManagementRoomMessage? fromJson(ManagementJson json) {
@@ -441,6 +443,7 @@ class ManagementRoomMessage {
         held: json['heldUntil'] != null,
         citations: _citations(json['citations']),
         takenBack: _takenBack(json['recall']),
+        from: json['from'] as String?,
       );
     }
     return null;
@@ -511,6 +514,9 @@ class ManagementRoomMessage {
   final ManagementRoomAuthor author;
   final String authorName;
   final String text;
+
+  /// The computer that asked this one for the work it is about.
+  final String? from;
 
   /// Unicode scalar ranges matched by fuzzy room search.
   final List<(int, int)> searchMatches;
@@ -605,6 +611,7 @@ class ManagementRoomOutgoing {
     this.replyTo,
     this.quote,
     this.startIn,
+    this.remote,
     this.choice = (model: null, effort: null),
     this.join,
     this.attachments = const [],
@@ -628,6 +635,9 @@ class ManagementRoomOutgoing {
 
   /// Where a new Agent of the profile [target] starts with this message.
   final String? startIn;
+
+  /// Set when the new Agent starts on another computer.
+  final ManagementRemoteStart? remote;
   final ManagementWorkerChoice choice;
   final DateTime sentAt;
 
@@ -989,6 +999,8 @@ class ManagementRoomState {
     this.todos = const [],
     this.settingsNews,
     this.leadMissing,
+    this.peers = const [],
+    this.remoteRooms = const [],
     this.source = const {},
   });
 
@@ -1039,6 +1051,24 @@ class ManagementRoomState {
       _ => null,
     },
     keepWarm: ManagementKeepWarm.fromJson(json['keepWarm']),
+    peers: [
+      for (final item in managementItems(json['peers'] ?? const []))
+        if (item['runtimeId'] case final String id)
+          (runtimeId: id, name: item['name'] as String? ?? ''),
+    ],
+    remoteRooms: [
+      for (final item in managementItems(json['remoteProjects'] ?? const []))
+        if (item case {
+          'projectId': final String project,
+          'runtimeId': final String runtime,
+        })
+          (
+            projectId: project,
+            runtimeId: runtime,
+            hostName: item['hostName'] as String? ?? '',
+            name: item['name'] as String? ?? '',
+          ),
+    ],
     features: {
       if (json['features'] case final List<Object?> features)
         ...features.whereType<String>(),
@@ -1144,6 +1174,13 @@ class ManagementRoomState {
   /// found. Null with a lead and for an older Host.
   final ({bool looking, List<ManagementJson> problems})? leadMissing;
 
+  /// The other computers this one may send work to. Empty with one computer
+  /// only, for a phone and for an older Host.
+  final List<ManagementRoomPeer> peers;
+
+  /// The projects of other computers that this chat has work of.
+  final List<ManagementRemoteRoom> remoteRooms;
+
   /// What the Bots are saying right now.
   final List<ManagementRoomLiveReply> live;
 
@@ -1172,6 +1209,7 @@ class ManagementRoomState {
         people.workers
             .where(
               (worker) =>
+                  worker.remote == null &&
                   worker.state == ManagementAssignmentState.needsInput &&
                   !asked.contains(worker.id),
             )

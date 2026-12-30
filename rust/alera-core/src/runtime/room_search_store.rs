@@ -82,7 +82,7 @@ impl RuntimeStore {
     ) -> Result<Vec<RoomMessage>> {
         let author = search.author.map(super::bot_wake_store::to_column);
         let query = if exact_text {
-            sqlx::query("SELECT m.* FROM roomMessages m WHERE (?1 IS NULL OR m.text LIKE ?1 ESCAPE '\\') AND (?2 IS NULL OR m.author=?2) AND (?3 IS NULL OR m.authorId=?3) AND (?4 IS NULL OR EXISTS(SELECT 1 FROM botAssignments a WHERE a.id=m.authorId AND a.agentType=?4)) AND (?5 IS NULL OR m.projectId=?5) AND (?6 IS NULL OR m.createdAt>=?6) AND (?7 IS NULL OR m.createdAt<?7) AND m.sequence<=?8 AND m.id NOT IN (SELECT messageId FROM roomMessageCopies) ORDER BY m.sequence DESC LIMIT ?9")
+            sqlx::query("SELECT m.* FROM roomMessages m WHERE (?1 IS NULL OR m.text LIKE ?1 ESCAPE '\\') AND (?2 IS NULL OR m.author=?2) AND (?3 IS NULL OR m.authorId=?3) AND (?4 IS NULL OR EXISTS(SELECT 1 FROM botAssignments a WHERE a.id=m.authorId AND a.agentType=?4) OR EXISTS(SELECT 1 FROM roomRemoteWork w WHERE w.command=m.authorId AND w.agentType=?4)) AND (?5 IS NULL OR m.projectId=?5 OR IFNULL(m.assignmentId,m.id) IN (SELECT command FROM roomRemoteWork WHERE project=?5)) AND (?6 IS NULL OR m.createdAt>=?6) AND (?7 IS NULL OR m.createdAt<?7) AND m.sequence<=?8 AND m.id NOT IN (SELECT messageId FROM roomMessageCopies) ORDER BY m.sequence DESC LIMIT ?9")
                 .bind(search.text.as_deref().map(containing))
                 .bind(author.transpose()?)
                 .bind(&search.author_id)
@@ -95,7 +95,7 @@ impl RuntimeStore {
                 .fetch_all(self.pool())
                 .await?
         } else {
-            sqlx::query("SELECT m.* FROM roomMessages m WHERE (?1 IS NULL OR m.author=?1) AND (?2 IS NULL OR m.authorId=?2) AND (?3 IS NULL OR EXISTS(SELECT 1 FROM botAssignments a WHERE a.id=m.authorId AND a.agentType=?3)) AND (?4 IS NULL OR m.projectId=?4) AND (?5 IS NULL OR m.createdAt>=?5) AND (?6 IS NULL OR m.createdAt<?6) AND m.sequence<=?7 AND m.id NOT IN (SELECT messageId FROM roomMessageCopies) ORDER BY m.sequence DESC LIMIT ?8")
+            sqlx::query("SELECT m.* FROM roomMessages m WHERE (?1 IS NULL OR m.author=?1) AND (?2 IS NULL OR m.authorId=?2) AND (?3 IS NULL OR EXISTS(SELECT 1 FROM botAssignments a WHERE a.id=m.authorId AND a.agentType=?3) OR EXISTS(SELECT 1 FROM roomRemoteWork w WHERE w.command=m.authorId AND w.agentType=?3)) AND (?4 IS NULL OR m.projectId=?4 OR IFNULL(m.assignmentId,m.id) IN (SELECT command FROM roomRemoteWork WHERE project=?4)) AND (?5 IS NULL OR m.createdAt>=?5) AND (?6 IS NULL OR m.createdAt<?6) AND m.sequence<=?7 AND m.id NOT IN (SELECT messageId FROM roomMessageCopies) ORDER BY m.sequence DESC LIMIT ?8")
                 .bind(author.transpose()?)
                 .bind(&search.author_id)
                 .bind(&search.agent_type)
@@ -115,7 +115,7 @@ impl RuntimeStore {
     /// The newest matches, oldest first like a page of messages.
     pub async fn search_room_messages(&self, search: &RoomSearch) -> Result<Vec<RoomMessage>> {
         let author = search.author.map(super::bot_wake_store::to_column);
-        let mut found = sqlx::query("SELECT m.* FROM roomMessages m WHERE (?1 IS NULL OR m.text LIKE ?1 ESCAPE '\\') AND (?2 IS NULL OR m.author=?2) AND (?3 IS NULL OR m.authorId=?3) AND (?4 IS NULL OR EXISTS(SELECT 1 FROM botAssignments a WHERE a.id=m.authorId AND a.agentType=?4)) AND (?5 IS NULL OR m.projectId=?5) AND (?6 IS NULL OR m.createdAt>=?6) AND (?7 IS NULL OR m.createdAt<?7) AND (?8 IS NULL OR m.sequence<?8) AND m.id NOT IN (SELECT messageId FROM roomMessageCopies) ORDER BY m.sequence DESC LIMIT ?9")
+        let mut found = sqlx::query("SELECT m.* FROM roomMessages m WHERE (?1 IS NULL OR m.text LIKE ?1 ESCAPE '\\') AND (?2 IS NULL OR m.author=?2) AND (?3 IS NULL OR m.authorId=?3) AND (?4 IS NULL OR EXISTS(SELECT 1 FROM botAssignments a WHERE a.id=m.authorId AND a.agentType=?4) OR EXISTS(SELECT 1 FROM roomRemoteWork w WHERE w.command=m.authorId AND w.agentType=?4)) AND (?5 IS NULL OR m.projectId=?5 OR IFNULL(m.assignmentId,m.id) IN (SELECT command FROM roomRemoteWork WHERE project=?5)) AND (?6 IS NULL OR m.createdAt>=?6) AND (?7 IS NULL OR m.createdAt<?7) AND (?8 IS NULL OR m.sequence<?8) AND m.id NOT IN (SELECT messageId FROM roomMessageCopies) ORDER BY m.sequence DESC LIMIT ?9")
             .bind(search.text.as_deref().map(containing))
             .bind(author.transpose()?)
             .bind(&search.author_id)

@@ -239,7 +239,9 @@ class _ManagementRoomPeekState extends State<ManagementRoomPeek> {
           ? null
           : message.question?.open ?? false
           ? ManagementRoomCitationState.asks
-          : report && worker.state == ManagementAssignmentState.reported
+          : report &&
+                worker.remote == null &&
+                worker.state == ManagementAssignmentState.reported
           ? worker.waitsForUser
                 ? ManagementRoomCitationState.reported
                 : ManagementRoomCitationState.checking
@@ -379,6 +381,7 @@ class _ManagementRoomPeekState extends State<ManagementRoomPeek> {
       lastReport: report,
       accepting: report && _rooms.isAccepting(worker!.id),
       notAccepted: report ? _rooms.notAccepted(worker!.id) : null,
+      current: report,
       answers: _rooms.message(message.replyTo),
       choices: switch (message.question) {
         final asked? => widget.memory.roomChoices(

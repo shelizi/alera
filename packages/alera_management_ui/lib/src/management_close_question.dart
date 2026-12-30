@@ -30,6 +30,8 @@ String managementHostWords(BuildContext context, String text) {
     'The lead returned to its first choice after quota recovery.',
     'No lead Agent is available. Messages are queued until quota recovers.',
     'This Bot could not get the new tools of Alera. It goes on in the same conversation with its earlier ones.',
+    'The other computer could not start the Agent.',
+    'The task text cannot be given to this Agent.',
     'This Bot lost its Alera tools during an update. Its program is started again when it is idle and continues the same conversation.',
   }.contains(reason)) {
     return managementText(context, reason) + text.substring(reason.length);

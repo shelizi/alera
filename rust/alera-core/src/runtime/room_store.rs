@@ -18,6 +18,7 @@ use super::{
     room_notice_store::{note, RoomNoticeKind, ROOM_NOTICE_TABLE},
     room_outline_store::ROOM_OUTLINE_TABLE,
     room_question_store::{close, ROOM_QUESTION_COLUMNS, ROOM_QUESTION_TABLE},
+    room_remote_store::settle_unsent,
     room_search_store::ROOM_PIN_TABLE,
     room_shown_store::SHOWN_WORKTREE_TABLE,
     room_terminal_store::ROOM_TERMINAL_TABLE,
@@ -761,7 +762,7 @@ impl RuntimeStore {
 
     /// The newest messages before a point, oldest first.
     pub async fn room_messages(&self, page: RoomPage<'_>) -> Result<Vec<RoomMessage>> {
-        let mut messages = sqlx::query("SELECT * FROM roomMessages WHERE (?1 IS NULL OR projectId=?1) AND (?2 IS NULL OR workspaceId=?2) AND (?3 IS NULL OR sequence<?3) AND id NOT IN (SELECT messageId FROM roomMessageCopies) ORDER BY sequence DESC LIMIT ?4")
+        let mut messages = sqlx::query("SELECT * FROM roomMessages WHERE (?1 IS NULL OR projectId=?1 OR IFNULL(assignmentId,id) IN (SELECT command FROM roomRemoteWork WHERE project=?1)) AND (?2 IS NULL OR workspaceId=?2) AND (?3 IS NULL OR sequence<?3) AND id NOT IN (SELECT messageId FROM roomMessageCopies) ORDER BY sequence DESC LIMIT ?4")
             .bind(page.project).bind(page.workspace).bind(page.before).bind(page.limit)
             .fetch_all(self.pool()).await?
             .iter().map(message).collect::<Result<Vec<_>>>()?;
@@ -1032,8 +1033,11 @@ impl RuntimeStore {
     /// A Host that ended while it sent a message cannot know whether it
     /// arrived.
     pub async fn settle_interrupted_room_messages(&self) -> Result<()> {
+        let mut tx = self.begin_write().await?;
+        settle_unsent(&mut tx).await?;
         sqlx::query("UPDATE roomMessages SET delivery='uncertain',problem='Alera closed while it was sent.' WHERE delivery='sending'")
-            .execute(self.pool()).await?;
+            .execute(&mut *tx).await?;
+        tx.commit().await?;
         sqlx::query("UPDATE roomRecalls SET delivery='uncertain' WHERE delivery='sending'")
             .execute(self.pool())
             .await?;

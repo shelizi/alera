@@ -1,0 +1,233 @@
+use super::actor_test_harness::{local_client, test_actor};
+use super::{ClientHandle, ServerActor};
+use alera_core::runtime::{LocalAleraAccount, NewRemoteRoomWork, RuntimeStore};
+use chrono::{Duration, Utc};
+use serde_json::{json, Value};
+use std::collections::HashMap;
+
+const PROJECT: &str = "peer:1a2b-studio:p1";
+
+fn command() -> String {
+    uuid::Uuid::new_v4().to_string()
+}
+
+/// No test here reaches a server: what would leave is stored, not sent.
+async fn actor(paired: bool) -> (tempfile::TempDir, ServerActor) {
+    let dir = tempfile::tempdir().unwrap();
+    let (client, _output) = ClientHandle::test_channels();
+    let clients = HashMap::from([(1, local_client(client))]);
+    let mut actor = test_actor(&dir, clients, HashMap::new()).await;
+    actor.account_push.private_cloud_enabled = true;
+    if paired {
+        let now = Utc::now();
+        let account = LocalAleraAccount {
+            account_id: "account".into(),
+            email: "peer@example.test".into(),
+            providers: Vec::new(),
+            runtime_id: "laptop".into(),
+            cloud_base_url: "http://127.0.0.1:9".into(),
+            signed_in_at: now,
+            access_token_expires_at: now + Duration::hours(1),
+            push_subscription_count: 0,
+        };
+        let store = &actor.runtime_store;
+        store.set_alera_account(&account).await.unwrap();
+        for (id, name) in [("1a2b-studio", "Studio"), ("9f8e-laptop", "Laptop")] {
+            store
+                .confirm_peer_target("account", id, name, "key")
+                .await
+                .unwrap();
+        }
+        let catalog = json!({"projects":[{"id":"p1","name":"website",
+                "worktrees":[{"id":"w1","name":"main"}]}],
+            "profiles":[{"id":"codex","name":"Codex","agentType":"codex"}],
+            "maxConcurrent":2,"dailyLimit":20});
+        store
+            .save_peer_catalog("account", "1a2b-studio", "key", Some(&catalog))
+            .await
+            .unwrap();
+    }
+    (dir, actor)
+}
+
+async fn begin(store: &RuntimeStore, id: &str) -> String {
+    let target = json!(["account", "1a2b-studio", "key"]).to_string();
+    let work = NewRemoteRoomWork {
+        message_id: id.into(),
+        target: target.clone(),
+        runtime_id: "1a2b-studio".into(),
+        project_id: "p1".into(),
+        host_name: "Studio".into(),
+        project_name: "website".into(),
+        workspace_name: "main".into(),
+        profile_name: "Codex".into(),
+        agent_type: "codex".into(),
+        text: "Fix the page".into(),
+        body: json!({"commandId":id}).to_string(),
+    };
+    store
+        .begin_remote_room_work(&work, Utc::now())
+        .await
+        .unwrap();
+    target
+}
+
+async fn call(actor: &mut ServerActor, method: &str, payload: Value) -> Result<Value, String> {
+    let method = format!("managementAgent.{method}");
+    let answer = Box::pin(actor.dispatch_management_agent(&method, &payload)).await;
+    answer.map_err(|error| error.to_string())
+}
+
+fn event(seq: i64, state: &str) -> Value {
+    json!({"seq":seq,"state":state,"report":null,"truncated":false,"at":"2026-12-30T10:00:00Z"})
+}
+
+#[tokio::test]
+async fn one_computer_alone_says_nothing_of_others() {
+    let (_dir, mut actor) = actor(false).await;
+    let rooms = call(&mut actor, "rooms", json!({})).await.unwrap();
+    assert!(rooms["room"].get("peers").is_none());
+    assert!(rooms["room"].get("remoteProjects").is_none());
+    let hosts = call(&mut actor, "remoteProjects", json!({"refresh":true})).await;
+    assert_eq!(hosts.unwrap(), json!({"hosts":[]}));
+}
+
+#[tokio::test]
+async fn the_list_shows_what_was_known_without_asking() {
+    let (_dir, mut actor) = actor(true).await;
+    let rooms = call(&mut actor, "rooms", json!({})).await.unwrap();
+    let peers = json!([{"runtimeId":"9f8e-laptop","name":"Laptop"},
+        {"runtimeId":"1a2b-studio","name":"Studio"}]);
+    assert_eq!(rooms["room"]["peers"], peers);
+    let list = |hosts: Value| hosts["hosts"][1].clone();
+    let known = call(&mut actor, "remoteProjects", json!({})).await.unwrap();
+    let studio = list(known);
+    assert_eq!(studio["state"], "unknown");
+    assert_eq!(studio["projects"][0]["name"], "website");
+    actor.remote_host_seen("account".into(), "1a2b-studio".into(), "allowed".into());
+    let known = call(&mut actor, "remoteProjects", json!({})).await.unwrap();
+    assert_eq!(list(known)["state"], "ready");
+    actor.remote_host_seen("account".into(), "1a2b-studio".into(), "offline".into());
+    let known = call(&mut actor, "remoteProjects", json!({})).await.unwrap();
+    let studio = list(known);
+    assert_eq!(studio["problem"], "The other computer is not connected.");
+    assert_eq!(studio["projects"][0]["name"], "website");
+}
+
+#[tokio::test]
+async fn what_cannot_be_sent_is_refused_before_it_is_stored() {
+    let (_dir, mut actor) = actor(true).await;
+    let id = command();
+    let good = json!({"messageId":id,"runtimeId":"1a2b-studio","projectId":"p1",
+        "workspaceId":"w1","profileId":"codex","text":"Fix the page"});
+    for (field, value, problem) in [
+        ("attachments", json!([{"path":"a"}]), "Files cannot be sent"),
+        (
+            "runtimeId",
+            json!("other"),
+            "not connected to the other one",
+        ),
+        ("projectId", json!("p2"), "does not offer this project"),
+        ("workspaceId", json!("w2"), "does not offer this worktree"),
+        ("profileId", json!("claude"), "does not offer this Agent"),
+        ("text", json!("x".repeat(4097)), "4096 bytes"),
+    ] {
+        let mut request = good.clone();
+        request[field] = value;
+        let refused = call(&mut actor, "startRemoteRoomWorker", request).await;
+        let refused = refused.unwrap_err();
+        assert!(refused.contains(problem), "{field}: {refused}");
+    }
+    let store = actor.runtime_store.clone();
+    assert!(store.room_message(&id).await.unwrap().is_none());
+    actor.account_push.private_cloud_enabled = false;
+    let refused = call(&mut actor, "startRemoteRoomWorker", good).await;
+    assert!(refused.unwrap_err().contains("Sign in to Alera"));
+}
+
+#[tokio::test]
+async fn the_card_names_the_computer_and_its_last_known_state() {
+    let (_dir, mut actor) = actor(true).await;
+    let store = actor.runtime_store.clone();
+    let id = command();
+    let target = begin(&store, &id).await;
+    let events = [event(1, "preparing"), event(2, "running")];
+    store
+        .save_remote_events(&target, &id, 0, &events)
+        .await
+        .unwrap();
+
+    let page = call(&mut actor, "roomMessages", json!({"projectId":PROJECT})).await;
+    let page = page.unwrap();
+    let messages = page["messages"].as_array().unwrap();
+    assert_eq!(messages.len(), 2);
+    assert!(messages
+        .iter()
+        .all(|message| message["projectId"] == PROJECT));
+    let work = &page["assignments"][0];
+    assert_eq!(work["title"], "Studio / Fix the page");
+    assert_eq!(
+        (&work["state"], &work["canBeTold"]),
+        (&json!("running"), &json!(false))
+    );
+    assert_eq!(work["remote"]["hostName"], "Studio");
+    assert_eq!(work["remote"]["projectName"], "website");
+    assert_eq!(work["activity"]["state"], "working");
+    assert_eq!(work["updatedAt"], "2026-12-30T10:00:00Z");
+
+    // Offline: the last state stays, and nobody claims that it still works.
+    let offline = Some("The other computer is not connected.");
+    store.set_remote_room_contact(&id, offline).await.unwrap();
+    let board = call(&mut actor, "roomBoard", json!({"projectId":PROJECT})).await;
+    let work = board.unwrap()["assignments"][0].clone();
+    assert_eq!(
+        (&work["state"], &work["activity"]),
+        (&json!("running"), &Value::Null)
+    );
+    assert_eq!(work["remote"]["contact"], json!(offline));
+
+    let rooms = call(&mut actor, "rooms", json!({})).await.unwrap();
+    assert_eq!(rooms["room"]["remoteProjects"][0]["projectId"], PROJECT);
+    assert_eq!(rooms["room"]["workers"][0]["id"], json!(id));
+    let elsewhere = call(&mut actor, "roomMessages", json!({"projectId":"p1"})).await;
+    assert_eq!(elsewhere.unwrap()["messages"], json!([]));
+
+    store
+        .confirm_peer_target("account", "1a2b-studio", "Studio", "new key")
+        .await
+        .unwrap();
+    let refused = call(&mut actor, "stopAssignment", json!({"assignmentId":id})).await;
+    assert!(refused
+        .unwrap_err()
+        .contains("not connected to the other one"));
+}
+
+#[tokio::test]
+async fn work_there_takes_no_decision_and_no_message_from_here() {
+    let (_dir, mut actor) = actor(true).await;
+    let store = actor.runtime_store.clone();
+    let id = command();
+    let target = begin(&store, &id).await;
+    let early = call(&mut actor, "stopAssignment", json!({"assignmentId":id})).await;
+    assert!(early.unwrap_err().contains("did not confirm this work yet"));
+    let events = [
+        event(1, "preparing"),
+        event(2, "running"),
+        event(3, "reported"),
+    ];
+    store
+        .save_remote_events(&target, &id, 0, &events)
+        .await
+        .unwrap();
+    let late = call(&mut actor, "stopAssignment", json!({"assignmentId":id})).await;
+    assert!(late.unwrap_err().contains("not active any more"));
+    let accept = json!({"assignmentId":id,"evidence":"Seen"});
+    let accept = call(&mut actor, "acceptAssignment", accept).await;
+    assert!(accept.unwrap_err().contains("on the computer it runs on"));
+    let post = json!({"messageId":command(),"projectId":"","text":"And now?",
+        "target":{"kind":"assignment","id":id}});
+    let post = call(&mut actor, "postRoomMessage", post).await;
+    assert!(post.unwrap_err().contains("takes no further messages yet"));
+    let retry = call(&mut actor, "retryRoomMessage", json!({"messageId":id})).await;
+    assert!(retry.unwrap_err().contains("no longer in that state"));
+}

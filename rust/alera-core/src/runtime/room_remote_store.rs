@@ -1,0 +1,502 @@
+//! Work of this user on another computer, as the group chat shows it. The other
+//! computer owns the work: here is only what the user wrote, which computer got
+//! it, and the events it told. The work has the ID of the message that asked
+//! for it.
+use super::{
+    bot_assignment_models::BotAssignmentState,
+    bot_assignment_store::title,
+    bot_wake_store::from_column,
+    room_notice_store::{note, RoomNoticeKind},
+    room_store::{find, post, prune, shorten, NewRoomMessage, RoomDelivery, RoomMessage},
+    store::format_timestamp,
+    RuntimeStore,
+};
+use anyhow::{ensure, Result};
+use chrono::{DateTime, Utc};
+use serde_json::Value;
+use sqlx::{sqlite::SqliteRow, Row, SqliteConnection};
+use std::collections::HashMap;
+
+/// The project is not one of this computer, so it is never in `roomMessages`.
+pub(super) const ROOM_REMOTE_TABLES: &[&str] = &[
+    "CREATE TABLE IF NOT EXISTS roomRemoteWork (
+        command TEXT PRIMARY KEY,
+        target TEXT NOT NULL,
+        runtimeId TEXT NOT NULL,
+        project TEXT NOT NULL,
+        hostName TEXT NOT NULL,
+        projectName TEXT NOT NULL,
+        workspaceName TEXT NOT NULL,
+        profileName TEXT NOT NULL,
+        agentType TEXT NOT NULL,
+        title TEXT NOT NULL,
+        createdAt TEXT NOT NULL,
+        stopping INTEGER NOT NULL DEFAULT 0,
+        stopProblem TEXT,
+        contactProblem TEXT
+    );",
+    "CREATE INDEX IF NOT EXISTS roomRemoteWorkProjectIdx ON roomRemoteWork(project,createdAt DESC);",
+];
+
+const NOT_SENT: &str = "Alera closed before it was sent.";
+const CLOSED: &str = "Alera closed while it was sent.";
+const NOT_ARRIVED: &str = "It did not reach the other computer.";
+
+/// How a project of another computer is named wherever one of this computer
+/// has its ID. The IDs of projects here are never written like this.
+pub fn remote_project_key(runtime_id: &str, project_id: &str) -> String {
+    format!("peer:{runtime_id}:{project_id}")
+}
+
+/// What the user chose, with the names of that moment.
+#[derive(Clone, Debug)]
+pub struct NewRemoteRoomWork {
+    pub message_id: String,
+    /// The account, the computer and its key.
+    pub target: String,
+    pub runtime_id: String,
+    pub project_id: String,
+    pub host_name: String,
+    pub project_name: String,
+    pub workspace_name: String,
+    pub profile_name: String,
+    pub agent_type: String,
+    pub text: String,
+    /// What the other computer is asked, word for word, also in a retry.
+    pub body: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RemoteRoomWork {
+    pub command: String,
+    pub target: String,
+    pub runtime_id: String,
+    /// See [`remote_project_key`].
+    pub project: String,
+    pub host_name: String,
+    pub project_name: String,
+    pub workspace_name: String,
+    pub profile_name: String,
+    pub agent_type: String,
+    pub title: String,
+    pub created_at: String,
+    pub stopping: bool,
+    pub stop_problem: Option<String>,
+    /// Why the other computer could not be asked the last time.
+    pub contact_problem: Option<String>,
+    /// As the other computer said it, which may be newer than this one.
+    pub state: String,
+    /// Of the last event. None before the first one.
+    pub changed_at: Option<String>,
+    pub reported_at: Option<String>,
+    pub report: Option<String>,
+    pub report_message_id: Option<String>,
+    /// The number of the last event, 0 before the first one.
+    pub version: i64,
+    /// Whether something may still change.
+    pub open: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RemoteRoomProject {
+    pub project: String,
+    pub runtime_id: String,
+    pub host_name: String,
+    pub name: String,
+}
+
+const WORK: &str = "SELECT w.*,
+    m.delivery AS sent,
+    COALESCE(a.pending,0) AS pending,
+    (SELECT event FROM remoteReports r WHERE r.target=w.target AND r.command=w.command ORDER BY seq DESC LIMIT 1) AS lastEvent,
+    (SELECT event FROM remoteReports r WHERE r.target=w.target AND r.command=w.command AND json_extract(event,'$.state')='reported' ORDER BY seq DESC LIMIT 1) AS lastReport,
+    (SELECT id FROM roomMessages e WHERE e.assignmentId=w.command AND e.event='reported' ORDER BY sequence DESC LIMIT 1) AS reportMessageId
+    FROM roomRemoteWork w
+    LEFT JOIN roomMessages m ON m.id=w.command
+    LEFT JOIN remoteAssignments a ON a.target=w.target AND a.command=w.command";
+
+fn text_of(event: &Value, field: &str) -> Option<String> {
+    event[field].as_str().map(str::to_owned)
+}
+
+fn work(row: &SqliteRow) -> Result<RemoteRoomWork> {
+    let event = |column: &str| -> Result<Value> {
+        let text: Option<String> = row.try_get(column)?;
+        Ok(match text {
+            Some(text) => serde_json::from_str(&text)?,
+            None => Value::Null,
+        })
+    };
+    let last = event("lastEvent")?;
+    let report = event("lastReport")?;
+    let sent: Option<String> = row.try_get("sent")?;
+    let pending: bool = row.try_get("pending")?;
+    let state = text_of(&last, "state").unwrap_or_else(|| {
+        match sent.as_deref() {
+            Some("sending") => "preparing",
+            Some("failed") => "failed",
+            _ => "uncertain",
+        }
+        .to_owned()
+    });
+    Ok(RemoteRoomWork {
+        command: row.try_get("command")?,
+        target: row.try_get("target")?,
+        runtime_id: row.try_get("runtimeId")?,
+        project: row.try_get("project")?,
+        host_name: row.try_get("hostName")?,
+        project_name: row.try_get("projectName")?,
+        workspace_name: row.try_get("workspaceName")?,
+        profile_name: row.try_get("profileName")?,
+        agent_type: row.try_get("agentType")?,
+        title: row.try_get("title")?,
+        created_at: row.try_get("createdAt")?,
+        stopping: row.try_get("stopping")?,
+        stop_problem: row.try_get("stopProblem")?,
+        contact_problem: row.try_get("contactProblem")?,
+        open: pending || sent.as_deref() == Some("sending"),
+        state,
+        changed_at: text_of(&last, "at"),
+        reported_at: text_of(&report, "at"),
+        report: text_of(&report, "report"),
+        report_message_id: row.try_get("reportMessageId")?,
+        version: last["seq"].as_i64().unwrap_or(0),
+    })
+}
+
+/// Runs in the transaction that stores a new event of the other computer, so
+/// the group chat can neither miss a report nor tell one twice.
+pub(super) async fn post_remote_event(
+    connection: &mut SqliteConnection,
+    target: &str,
+    command: &str,
+    event: &Value,
+    now: DateTime<Utc>,
+) -> Result<()> {
+    use BotAssignmentState as State;
+    let known: Option<(String, String)> =
+        sqlx::query_as("SELECT title,profileName FROM roomRemoteWork WHERE target=? AND command=?")
+            .bind(target)
+            .bind(command)
+            .fetch_optional(&mut *connection)
+            .await?;
+    let Some((name, profile)) = known else {
+        return Ok(());
+    };
+    let raw = event["state"].as_str().unwrap_or_default();
+    // Any event proves that it arrived.
+    let delivery = if raw == "reported" {
+        "answered"
+    } else {
+        "delivered"
+    };
+    sqlx::query("UPDATE roomMessages SET delivery=?1,problem=NULL WHERE id=?2 AND (delivery IN ('sending','uncertain','failed') OR (?1='answered' AND delivery='delivered'))")
+        .bind(delivery)
+        .bind(command)
+        .execute(&mut *connection)
+        .await?;
+    // A newer Alera may know more states. The work shows them as they are.
+    let Ok(state) = from_column::<State>(raw.to_owned()) else {
+        return Ok(());
+    };
+    if !state.is_active() {
+        sqlx::query("UPDATE roomRemoteWork SET stopping=0,stopProblem=NULL WHERE command=?")
+            .bind(command)
+            .execute(&mut *connection)
+            .await?;
+    }
+    let text = match state {
+        State::Preparing => return Ok(()),
+        State::Running => {
+            let begun: bool = sqlx::query_scalar(
+                "SELECT EXISTS(SELECT 1 FROM roomMessages WHERE assignmentId=? AND event='running')",
+            )
+            .bind(command)
+            .fetch_one(&mut *connection)
+            .await?;
+            if begun {
+                return Ok(());
+            }
+            name
+        }
+        // A long one already says where something is missing.
+        State::Reported => event["report"].as_str().unwrap_or_default().to_owned(),
+        State::Failed if event["code"] == "prompt_not_deliverable" => {
+            "The task text cannot be given to this Agent.".to_owned()
+        }
+        State::Failed => "The other computer could not start the Agent.".to_owned(),
+        State::NeedsInput | State::Accepted | State::Stopped | State::Lost | State::Uncertain => {
+            String::new()
+        }
+    };
+    let id = uuid::Uuid::new_v4().to_string();
+    let stored = sqlx::query("INSERT INTO roomMessages(id,author,authorId,authorName,text,replyTo,event,assignmentId,turnSequence,createdAt) SELECT ?1,'worker',?2,?3,?4,(SELECT id FROM roomMessages WHERE id=?2),?5,?2,?6,?7 WHERE true ON CONFLICT(assignmentId,event,turnSequence) DO NOTHING")
+        .bind(&id)
+        .bind(command)
+        .bind(profile)
+        .bind(shorten(&text))
+        .bind(raw)
+        .bind(event["seq"].as_i64())
+        .bind(format_timestamp(now))
+        .execute(&mut *connection)
+        .await?;
+    if let Some(kind) = RoomNoticeKind::of_event(state).filter(|_| stored.rows_affected() == 1) {
+        note(connection, &id, kind).await?;
+    }
+    prune(connection, None).await
+}
+
+/// Before the other messages of a Host that ended: one that never left is no
+/// message whose fate is unknown.
+pub(super) async fn settle_unsent(connection: &mut SqliteConnection) -> Result<()> {
+    sqlx::query("UPDATE roomMessages SET delivery='failed',problem=? WHERE delivery='sending' AND id IN (SELECT w.command FROM roomRemoteWork w LEFT JOIN remoteAssignments a ON a.target=w.target AND a.command=w.command WHERE COALESCE(a.pending,0)=0)")
+        .bind(NOT_SENT)
+        .execute(&mut *connection)
+        .await?;
+    sqlx::query("UPDATE roomRemoteWork SET stopping=0 WHERE stopping=1")
+        .execute(&mut *connection)
+        .await?;
+    Ok(())
+}
+
+impl RuntimeStore {
+    pub(super) async fn migrate_remote_room_work(&self) -> Result<()> {
+        for statement in ROOM_REMOTE_TABLES {
+            sqlx::query(*statement).execute(self.pool()).await?;
+        }
+        Ok(())
+    }
+
+    /// Stores the message as on its way, before anything leaves this computer.
+    /// False when the same message was stored before.
+    pub async fn begin_remote_room_work(
+        &self,
+        new: &NewRemoteRoomWork,
+        now: DateTime<Utc>,
+    ) -> Result<(RoomMessage, bool)> {
+        let mut tx = self.begin_write().await?;
+        if let Some(known) = find(&mut tx, &new.message_id).await? {
+            let saved: Option<String> = sqlx::query_scalar(
+                "SELECT a.body FROM roomRemoteWork w JOIN remoteAssignments a ON a.target=w.target AND a.command=w.command WHERE w.command=?",
+            )
+            .bind(&new.message_id)
+            .fetch_optional(&mut *tx)
+            .await?;
+            ensure!(
+                saved.as_deref() == Some(new.body.as_str()),
+                "The message ID is already used"
+            );
+            return Ok((known, false));
+        }
+        let message = NewRoomMessage {
+            id: new.message_id.clone(),
+            text: new.text.clone(),
+            ..Default::default()
+        };
+        let (message, _) = post(&mut tx, &message, Some(RoomDelivery::Sending), now).await?;
+        sqlx::query("INSERT INTO remoteAssignments(target,command,body) VALUES(?,?,?)")
+            .bind(&new.target)
+            .bind(&new.message_id)
+            .bind(&new.body)
+            .execute(&mut *tx)
+            .await?;
+        sqlx::query("INSERT INTO roomRemoteWork(command,target,runtimeId,project,hostName,projectName,workspaceName,profileName,agentType,title,createdAt) VALUES(?,?,?,?,?,?,?,?,?,?,?)")
+            .bind(&new.message_id)
+            .bind(&new.target)
+            .bind(&new.runtime_id)
+            .bind(remote_project_key(&new.runtime_id, &new.project_id))
+            .bind(&new.host_name)
+            .bind(&new.project_name)
+            .bind(&new.workspace_name)
+            .bind(&new.profile_name)
+            .bind(&new.agent_type)
+            .bind(title(None, &new.text))
+            .bind(format_timestamp(now))
+            .execute(&mut *tx)
+            .await?;
+        tx.commit().await?;
+        Ok((message, true))
+    }
+
+    /// Takes a message that never arrived up again and returns what to ask.
+    /// None when it is no longer in that state.
+    pub async fn retry_remote_room_work(
+        &self,
+        command: &str,
+        target: &str,
+    ) -> Result<Option<String>> {
+        let mut tx = self.begin_write().await?;
+        let body: Option<String> = sqlx::query_scalar(
+            "SELECT a.body FROM roomRemoteWork w JOIN remoteAssignments a ON a.target=w.target AND a.command=w.command WHERE w.command=? AND a.pending=0 AND NOT EXISTS(SELECT 1 FROM remoteReports r WHERE r.command=w.command)",
+        )
+        .bind(command)
+        .fetch_optional(&mut *tx)
+        .await?;
+        let Some(body) = body else {
+            return Ok(None);
+        };
+        let moved = sqlx::query("UPDATE roomMessages SET delivery='sending',problem=NULL WHERE id=? AND delivery='failed'")
+            .bind(command)
+            .execute(&mut *tx)
+            .await?;
+        if moved.rows_affected() != 1 {
+            return Ok(None);
+        }
+        // The computer may have been paired again with another key.
+        sqlx::query("INSERT OR IGNORE INTO remoteAssignments(target,command,body) VALUES(?,?,?)")
+            .bind(target)
+            .bind(command)
+            .bind(&body)
+            .execute(&mut *tx)
+            .await?;
+        sqlx::query(
+            "UPDATE roomRemoteWork SET target=?,contactProblem=NULL,stopProblem=NULL WHERE command=?",
+        )
+        .bind(target)
+        .bind(command)
+        .execute(&mut *tx)
+        .await?;
+        tx.commit().await?;
+        Ok(Some(body))
+    }
+
+    /// What became of a message the other computer did not confirm: unknown as
+    /// long as it may have arrived, and failed when it surely did not. True
+    /// when something changed.
+    pub async fn settle_remote_room_work(
+        &self,
+        command: &str,
+        problem: Option<&str>,
+    ) -> Result<bool> {
+        let changed = sqlx::query("UPDATE roomMessages SET
+                delivery=CASE WHEN (SELECT a.pending FROM roomRemoteWork w JOIN remoteAssignments a ON a.target=w.target AND a.command=w.command WHERE w.command=roomMessages.id) THEN 'uncertain' ELSE 'failed' END,
+                problem=COALESCE(?2,NULLIF(problem,?3),?4)
+            WHERE id=?1 AND delivery IN ('sending','uncertain')
+                AND EXISTS(SELECT 1 FROM roomRemoteWork WHERE command=?1)
+                AND NOT EXISTS(SELECT 1 FROM remoteReports WHERE command=?1)
+                AND (delivery='sending' OR NOT EXISTS(SELECT 1 FROM roomRemoteWork w JOIN remoteAssignments a ON a.target=w.target AND a.command=w.command WHERE w.command=?1 AND a.pending=1))")
+            .bind(command)
+            .bind(problem)
+            .bind(CLOSED)
+            .bind(NOT_ARRIVED)
+            .execute(self.pool())
+            .await?;
+        Ok(changed.rows_affected() == 1)
+    }
+
+    /// True when it is another problem than before.
+    pub async fn set_remote_room_contact(
+        &self,
+        command: &str,
+        problem: Option<&str>,
+    ) -> Result<bool> {
+        let changed = sqlx::query(
+            "UPDATE roomRemoteWork SET contactProblem=?1 WHERE command=?2 AND contactProblem IS NOT ?1",
+        )
+        .bind(problem)
+        .bind(command)
+        .execute(self.pool())
+        .await?;
+        Ok(changed.rows_affected() == 1)
+    }
+
+    /// False when it is being stopped already, so nobody asks twice.
+    pub async fn begin_remote_room_stop(&self, command: &str) -> Result<bool> {
+        let changed = sqlx::query(
+            "UPDATE roomRemoteWork SET stopping=1,stopProblem=NULL WHERE command=? AND stopping=0",
+        )
+        .bind(command)
+        .execute(self.pool())
+        .await?;
+        Ok(changed.rows_affected() == 1)
+    }
+
+    pub async fn end_remote_room_stop(&self, command: &str, problem: Option<&str>) -> Result<()> {
+        sqlx::query("UPDATE roomRemoteWork SET stopping=0,stopProblem=? WHERE command=?")
+            .bind(problem)
+            .bind(command)
+            .execute(self.pool())
+            .await?;
+        Ok(())
+    }
+
+    pub async fn remote_room_work_named(&self, ids: &[&str]) -> Result<Vec<RemoteRoomWork>> {
+        if ids.is_empty() {
+            return Ok(Vec::new());
+        }
+        let sql =
+            format!("{WORK} WHERE w.command IN (SELECT value FROM json_each(?)) ORDER BY w.createdAt DESC,w.command");
+        sqlx::query(sqlx::AssertSqlSafe(sql))
+            .bind(serde_json::to_string(ids)?)
+            .fetch_all(self.pool())
+            .await?
+            .iter()
+            .map(work)
+            .collect()
+    }
+
+    pub async fn remote_room_work(&self, command: &str) -> Result<Option<RemoteRoomWork>> {
+        Ok(self.remote_room_work_named(&[command]).await?.pop())
+    }
+
+    /// The newest first. `open` is for what may still change.
+    pub async fn latest_remote_room_work(
+        &self,
+        project: Option<&str>,
+        open: bool,
+        limit: i64,
+    ) -> Result<Vec<RemoteRoomWork>> {
+        let sql = format!("{WORK} WHERE (?1 IS NULL OR w.project=?1) AND (?2=0 OR a.pending=1 OR m.delivery='sending') ORDER BY w.createdAt DESC,w.command LIMIT ?3");
+        sqlx::query(sqlx::AssertSqlSafe(sql))
+            .bind(project)
+            .bind(open)
+            .bind(limit)
+            .fetch_all(self.pool())
+            .await?
+            .iter()
+            .map(work)
+            .collect()
+    }
+
+    /// The projects of other computers this one has sent work to.
+    pub async fn remote_room_projects(&self) -> Result<Vec<RemoteRoomProject>> {
+        let rows = sqlx::query("SELECT project,runtimeId,hostName,projectName,MAX(createdAt) FROM roomRemoteWork GROUP BY project ORDER BY hostName,projectName,project")
+            .fetch_all(self.pool())
+            .await?;
+        rows.iter()
+            .map(|row| {
+                Ok(RemoteRoomProject {
+                    project: row.try_get("project")?,
+                    runtime_id: row.try_get("runtimeId")?,
+                    host_name: row.try_get("hostName")?,
+                    name: row.try_get("projectName")?,
+                })
+            })
+            .collect()
+    }
+
+    /// Which computer asked for this work, for work that came from another one.
+    pub async fn peer_work_sources(&self, ids: &[&str]) -> Result<HashMap<String, String>> {
+        if ids.is_empty() {
+            return Ok(HashMap::new());
+        }
+        let rows: Vec<(String, String)> = sqlx::query_as("SELECT c.assignment,s.name FROM peerCommands c JOIN peerSources s ON s.accountId=json_extract(c.source,'$[0]') AND s.runtimeId=json_extract(c.source,'$[1]') WHERE c.assignment IN (SELECT value FROM json_each(?))")
+            .bind(serde_json::to_string(ids)?)
+            .fetch_all(self.pool())
+            .await?;
+        Ok(rows.into_iter().collect())
+    }
+
+    /// The same for the messages such work began with. What the user of this
+    /// computer told the Agent later is not from there.
+    pub async fn peer_message_sources(&self, ids: &[&str]) -> Result<HashMap<String, String>> {
+        if ids.is_empty() {
+            return Ok(HashMap::new());
+        }
+        let rows: Vec<(String, String)> = sqlx::query_as("SELECT m.id,s.name FROM roomMessages m JOIN botAssignments a ON a.id=m.targetId AND a.createdAt=m.createdAt JOIN peerCommands c ON c.assignment=a.id JOIN peerSources s ON s.accountId=json_extract(c.source,'$[0]') AND s.runtimeId=json_extract(c.source,'$[1]') WHERE m.author='user' AND m.id IN (SELECT value FROM json_each(?))")
+            .bind(serde_json::to_string(ids)?)
+            .fetch_all(self.pool())
+            .await?;
+        Ok(rows.into_iter().collect())
+    }
+}

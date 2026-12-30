@@ -1,0 +1,205 @@
+import 'package:alera_management/alera_management.dart';
+import 'package:flutter/material.dart';
+
+import 'management_colors.dart';
+import 'management_localizations.dart';
+import 'management_remote_hosts.dart';
+
+/// The other computer some work belongs to: where it runs, or with [from] who
+/// asked this one for it. Work of this computer has no label.
+class ManagementHostLabel extends StatelessWidget {
+  const ManagementHostLabel(this.name, {super.key, this.from = false});
+  final String name;
+  final bool from;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    return Container(
+      margin: const EdgeInsets.symmetric(horizontal: 4),
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+      decoration: BoxDecoration(
+        border: Border.all(color: colors.outlineVariant),
+        borderRadius: BorderRadius.circular(6),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        spacing: 4,
+        children: [
+          Icon(
+            Icons.computer_outlined,
+            size: 12,
+            color: colors.onSurfaceVariant,
+          ),
+          Flexible(
+            child: Text(
+              from
+                  ? managementText(context, 'From {name}', {'name': name})
+                  : name,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: theme.textTheme.labelMedium,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// What is not known about work on another computer, or keeps it from being
+/// stopped. Empty while everything is as its state says.
+class ManagementRemoteState extends StatelessWidget {
+  const ManagementRemoteState(this.item, {super.key});
+  final ManagementAssignment item;
+
+  static bool of(ManagementAssignment? item) => switch (item?.remote) {
+    final remote? =>
+      remote.stopping ||
+          remote.stopProblem != null ||
+          remote.contact != null ||
+          item!.state == ManagementAssignmentState.unknown,
+    null => false,
+  };
+
+  @override
+  Widget build(BuildContext context) {
+    final remote = item.remote!;
+    final theme = Theme.of(context);
+    final local = MaterialLocalizations.of(context);
+    final heard = item.updatedAt?.toLocal();
+    final time = heard == null
+        ? null
+        : [
+            if (!DateUtils.isSameDay(heard, DateTime.now()))
+              local.formatShortMonthDay(heard),
+            local.formatTimeOfDay(
+              TimeOfDay.fromDateTime(heard),
+              alwaysUse24HourFormat: MediaQuery.alwaysUse24HourFormatOf(
+                context,
+              ),
+            ),
+          ].join(' ');
+    final lines = [
+      if (remote.contact case final problem?) ...[
+        if (time != null)
+          managementText(context, 'This is how it stood at {time}.', {
+            'time': time,
+          }),
+        managementText(context, problem),
+      ],
+      if (item.state == ManagementAssignmentState.unknown)
+        managementText(
+          context,
+          'This Alera does not know this state. Update it to see more.',
+        ),
+      if (remote.stopping) managementText(context, 'Stopping…'),
+      if (remote.stopProblem case final problem? when !remote.stopping)
+        managementText(context, 'Not stopped: {reason}', {
+          'reason': managementText(context, problem),
+        }),
+    ];
+    return Text(
+      lines.join(' '),
+      key: ValueKey('management-remote-state-${item.id}'),
+      style: theme.textTheme.bodySmall?.copyWith(
+        color: ManagementColors.waiting,
+      ),
+    );
+  }
+}
+
+/// Its Terminal is on the other computer, so this only says where to look.
+Future<void> showManagementRemotePlace(
+  BuildContext context,
+  ManagementAssignment item,
+) {
+  final remote = item.remote!;
+  final locale = managementLocale(context);
+  final theme = Theme.of(context);
+  final place = [
+    managementRemotePlace(remote.hostName, remote.projectName),
+    item.workspaceName,
+  ].where((part) => part.isNotEmpty).join(' / ');
+  return showDialog<void>(
+    context: context,
+    builder: (context) => ManagementLocaleScope(
+      locale: locale,
+      child: Theme(
+        data: theme,
+        child: AlertDialog(
+          title: ManagementText(
+            'This Work Is on {name}',
+            values: {'name': remote.hostName},
+          ),
+          content: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 420),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              spacing: 8,
+              children: [
+                SelectableText(place),
+                ManagementText(
+                  'Open Alera on {name} to see its Terminal, to answer it or to accept its work.',
+                  values: {'name': remote.hostName},
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(context).pop(),
+              child: const ManagementText('Close'),
+            ),
+          ],
+        ),
+      ),
+    ),
+  );
+}
+
+/// A worktree or an Agent another computer offers.
+class ManagementRemoteChoice extends StatelessWidget {
+  const ManagementRemoteChoice({
+    super.key,
+    required this.items,
+    required this.chosen,
+    required this.hint,
+    required this.tooltip,
+    required this.onChosen,
+  });
+  final List<({String id, String name})> items;
+
+  /// The name, or null while nothing is chosen.
+  final String? chosen;
+  final String hint;
+  final String tooltip;
+  final ValueChanged<String> onChosen;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return PopupMenuButton<String>(
+      tooltip: managementText(context, tooltip),
+      enabled: items.isNotEmpty,
+      onSelected: onChosen,
+      itemBuilder: (context) => [
+        for (final item in items)
+          PopupMenuItem(value: item.id, child: Text(item.name)),
+      ],
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+        child: Text(
+          chosen ?? managementText(context, hint),
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: theme.textTheme.bodySmall?.copyWith(
+            color: chosen == null ? theme.colorScheme.error : null,
+          ),
+        ),
+      ),
+    );
+  }
+}

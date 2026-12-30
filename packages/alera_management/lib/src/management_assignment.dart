@@ -1,4 +1,5 @@
 import 'management_cache.dart';
+import 'management_remote_work.dart';
 import 'management_session_cache.dart';
 
 enum ManagementAssignmentState {
@@ -90,6 +91,9 @@ class ManagementAssignment {
     this.cache,
     this.leadCheck,
     this.leadCheckProblem,
+    this.remote,
+    this.from,
+    this.stateName = '',
   });
 
   static ManagementAssignment? fromJson(ManagementJson json) {
@@ -99,10 +103,11 @@ class ManagementAssignment {
     };
     DateTime? time(String key) => DateTime.tryParse(text(key));
     if (text('id').isEmpty) return null;
+    final remote = ManagementRemoteWork.fromJson(json['remote']);
     final activity = json['activity'];
     return ManagementAssignment(
       id: text('id'),
-      title: text('title'),
+      title: remote == null ? text('title') : remote.title,
       state: ManagementAssignmentState.values.firstWhere(
         (state) => state.name == json['state'],
         orElse: () => ManagementAssignmentState.unknown,
@@ -160,6 +165,9 @@ class ManagementAssignment {
           .where((check) => check.name == json['leadCheck'])
           .firstOrNull,
       leadCheckProblem: json['leadCheckProblem'] as String?,
+      remote: remote,
+      from: json['from'] as String?,
+      stateName: text('state'),
     );
   }
 
@@ -192,9 +200,18 @@ class ManagementAssignment {
   /// Why the Bot does not hear of it now.
   final String? leadCheckProblem;
 
+  /// Null for the work of this computer.
+  final ManagementRemoteWork? remote;
+
+  /// The computer that asked this one for the work.
+  final String? from;
+
   final String id;
   final String title;
   final ManagementAssignmentState state;
+
+  /// As the Host sent it, for a state this app does not know.
+  final String stateName;
   final String chatId;
   final String projectId;
   final String workspaceId;
@@ -221,8 +238,9 @@ class ManagementAssignment {
   /// it.
   bool get ofUser => botId == 'user';
 
-  /// A report that waits for the user to press a button.
+  /// A report that waits for the user to press a button. Nothing can be decided here about work on another computer.
   bool get waitsForUser =>
+      remote == null &&
       state == ManagementAssignmentState.reported &&
       (leadCheck == ManagementLeadCheck.open || leadCheck == null && ofUser);
 
