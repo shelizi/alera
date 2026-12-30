@@ -17,7 +17,7 @@ pub(super) const REPORT_PICTURES_DIR: &str = "report-pictures";
 pub(super) const MAX_REPORT_PICTURE_BYTES: u64 = 5 * 1024 * 1024;
 pub(super) const MAX_REPORT_PICTURES_PER_MESSAGE: usize = 6;
 pub(super) const MAX_REPORT_PICTURES_TOTAL_BYTES: u64 = 200 * 1024 * 1024;
-const COPY_TIMEOUT: Duration = Duration::from_secs(5);
+const COPY_TIMEOUT: Duration = Duration::from_millis(1500);
 const MAX_CANDIDATES_TRIED: usize = 60;
 const PICTURE_EXTENSIONS: [&str; 6] = ["png", "jpg", "jpeg", "gif", "webp", "bmp"];
 
@@ -37,7 +37,7 @@ fn bounded_text(text: &str) -> &str {
     while !text.is_char_boundary(end) {
         end -= 1;
     }
-    &text[..end]
+    text.get(..end).unwrap_or_default()
 }
 
 fn image_extension(path: &Path) -> Option<String> {
@@ -100,9 +100,14 @@ fn has_forbidden_path_prefix(path: &Path) -> bool {
     false
 }
 
+fn starts_with_file_scheme(raw: &str) -> bool {
+    raw.get(..7)
+        .is_some_and(|prefix| prefix.eq_ignore_ascii_case("file://"))
+}
+
 fn parse_local_file_url(raw: &str) -> Option<PathBuf> {
     let trimmed = raw.trim();
-    if trimmed.len() < 8 || !trimmed[..7].eq_ignore_ascii_case("file://") {
+    if trimmed.len() < 8 || !starts_with_file_scheme(trimmed) {
         return None;
     }
     let normalized = if trimmed.contains(' ') {
@@ -128,12 +133,16 @@ fn extract_markdown_targets(text: &str) -> Vec<String> {
     let mut targets = Vec::new();
     let mut rest = text;
     while let Some(start) = rest.find("![") {
-        let after_bang = &rest[start + 2..];
+        let Some(after_bang) = rest.get(start + 2..) else {
+            break;
+        };
         let Some(close_alt) = after_bang.find("](") else {
             rest = after_bang;
             continue;
         };
-        let after_open = &after_bang[close_alt + 2..];
+        let Some(after_open) = after_bang.get(close_alt + 2..) else {
+            break;
+        };
         let trimmed = after_open.trim_start();
         let target = if let Some(inner) = trimmed.strip_prefix('<') {
             inner.split_once('>').map(|(path, _)| path.trim().to_owned())
@@ -152,11 +161,13 @@ fn extract_markdown_targets(text: &str) -> Vec<String> {
                     _ => {}
                 }
             }
-            let body = trimmed[..end].trim();
+            let body = trimmed.get(..end).unwrap_or_default().trim();
             let stripped = match body.rfind(['"', '\'']) {
                 Some(_) => {
                     let quote_pos = body.find(" \"").or_else(|| body.find(" '"));
-                    quote_pos.map_or(body, |pos| body[..pos].trim())
+                    quote_pos
+                        .and_then(|pos| body.get(..pos))
+                        .map_or(body, str::trim)
                 }
                 None => body,
             };
@@ -177,15 +188,22 @@ fn extract_inline_file_urls(text: &str) -> Vec<String> {
         c.is_whitespace() || "`\"'<>()[]{}|*?「」『』（），。；、！？：【】《》".contains(c)
     };
     let mut offset = 0usize;
-    while let Some(rel) = lower[offset..].find("file://") {
+    while let Some(rel) = lower.get(offset..).and_then(|slice| slice.find("file://")) {
         let start = offset + rel;
-        let tail = &text[start..];
+        let Some(tail) = text.get(start..) else {
+            break;
+        };
         let len = tail.find(delimiters).unwrap_or(tail.len());
-        let piece = bare(&tail[..len]);
-        if !piece.is_empty() {
-            urls.push(piece.to_owned());
+        if let Some(raw_piece) = tail.get(..len) {
+            let piece = bare(raw_piece);
+            if !piece.is_empty() {
+                urls.push(piece.to_owned());
+            }
         }
         offset = start + len.max(7);
+        while offset < text.len() && !text.is_char_boundary(offset) {
+            offset += 1;
+        }
     }
     urls
 }
@@ -195,7 +213,7 @@ fn resolve_candidate(raw: &str, workspace_folder: Option<&Path>) -> Option<PathB
     if trimmed.is_empty() || trimmed.len() > 1024 || trimmed.chars().any(char::is_control) {
         return None;
     }
-    if trimmed.len() >= 7 && trimmed[..7].eq_ignore_ascii_case("file://") {
+    if starts_with_file_scheme(trimmed) {
         return parse_local_file_url(trimmed);
     }
     if has_forbidden_raw_prefix(trimmed) || trimmed.contains("://") {

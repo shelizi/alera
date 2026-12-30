@@ -77,6 +77,44 @@ fn extracts_markdown_file_urls_and_slash_variants_while_rejecting_network_paths(
 }
 
 #[test]
+fn handles_chinese_paths_without_panicking() {
+    let workspace = plain_tempdir("ws");
+    let ws_root = dunce::canonicalize(workspace.path()).unwrap();
+    let rel_img = ws_root.join("測試圖").join("a.png");
+    write_file(&rel_img, PNG);
+
+    // Must not panic when byte index 7 falls inside a multi-byte UTF-8 character.
+    for sample in [
+        "測試圖/a.png",
+        "![中文](測試圖/a.png)",
+        "D:/圖片/a.png",
+        "![中文](D:/圖片/a.png)",
+        "D:\\圖片\\a.png",
+        "![url](file:///D:/圖片/a.png)",
+        "file://圖/a.png",
+        "圖片不足七",
+    ] {
+        let _ = extract_report_images(sample, Some(&ws_root));
+    }
+
+    let found_rel = extract_report_images("測試圖/a.png", Some(&ws_root));
+    assert_eq!(found_rel.len(), 1, "{found_rel:?}");
+    assert_eq!(found_rel[0].path, rel_img);
+
+    let found_md_rel = extract_report_images("![截圖](測試圖/a.png)", Some(&ws_root));
+    assert_eq!(found_md_rel.len(), 1, "{found_md_rel:?}");
+    assert_eq!(found_md_rel[0].path, rel_img);
+
+    let found_abs = extract_report_images("D:/圖片/a.png", None);
+    assert_eq!(found_abs.len(), 1, "{found_abs:?}");
+    assert!(found_abs[0].path.ends_with("a.png"));
+
+    let found_md_abs = extract_report_images("![截圖](D:/圖片/a.png)", None);
+    assert_eq!(found_md_abs.len(), 1, "{found_md_abs:?}");
+    assert!(found_md_abs[0].path.ends_with("a.png"));
+}
+
+#[test]
 fn validates_image_magic_bytes_and_rejects_mismatched_or_secret_files() {
     assert!(matches_image_magic("png", PNG));
     assert!(matches_image_magic("jpg", JPG));

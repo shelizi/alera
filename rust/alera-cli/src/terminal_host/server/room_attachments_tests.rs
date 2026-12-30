@@ -149,6 +149,7 @@ async fn files_must_be_there_and_a_phone_names_no_place() {
             "stopAnswer",
             "changes",
             "search",
+            "fuzzySearch",
             "pins",
             "undo",
             "recall",
