@@ -406,6 +406,11 @@ impl ServerActor {
             }
             "managementAgent.acceptAssignment" => {
                 let request: Accept = parse(payload)?;
+                if self.is_remote_work(&request.assignment_id).await? {
+                    return Err(HostError::state(
+                        "Accept this work on the computer it runs on.",
+                    ));
+                }
                 self.accept(
                     &request.assignment_id,
                     BotAssignmentAccepter::User,
@@ -415,8 +420,13 @@ impl ServerActor {
                 .bot_id
             }
             "managementAgent.stopAssignment" => {
-                self.stop_worker(&parse::<Stop>(payload)?.assignment_id)
-                    .await?
+                let id = parse::<Stop>(payload)?.assignment_id;
+                if self.is_remote_work(&id).await? {
+                    self.stop_remote_work(&id).await?;
+                    alera_core::runtime::USER_ASSIGNMENTS.to_owned()
+                } else {
+                    self.stop_worker(&id).await?
+                }
             }
             _ => return Err(HostError::format("Unknown Bot work request.")),
         };

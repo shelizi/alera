@@ -487,7 +487,7 @@ Classic、手機和網頁共用 `packages/alera_management_ui`，聊天室的部
 - [ ] Rust 的發起端握手和 `Peer` 用戶端
 - [ ] B 的開關、同意、專案和 profile 範圍、撤銷、操作紀錄
 - [ ] 派工、狀態、回報、停止，以及斷線後補上
-- [ ] Classic 和 GPUI 的 `#` 清單、卡片標籤和設定，手機可查看
+- [ ] Classic 和 GPUI 的 `#` 清單、卡片標籤和設定，手機可查看（共用面板的 `#` 清單和卡片標籤已寫好，尚未編譯和測試；GPUI 的部分還沒做，介面見 `docs/peer-access.md` 的 In The Group Chat）
 
 完成標準：在 A 派出一項工作，關閉 A，工作在 B 完成，重新開啟 A 後看到一份回報，而且 B 只啟動過一個 Agent。
 

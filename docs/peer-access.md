@@ -1,6 +1,6 @@
 # Work From Other Computers
 
-This describes how one Host lets another Host of the same account connect, and what it lets it do. An approved computer can dispatch a user task, read its changes and stop it. The desktop UI, lead dispatch and file transfer are separate stages.
+This describes how one Host lets another Host of the same account connect, and what it lets it do. An approved computer can dispatch a user task, read its changes and stop it. The group chat sends such tasks in the shared panel. Lead dispatch, messages to a running task and file transfer are later stages.
 
 ## Words
 
@@ -16,7 +16,7 @@ The computer that gives out work asks for the connection. The accepting computer
 
 - The Host decides alone. A grant of the server only lets the frames through. The approval, the switch, the projects and the profiles are read from the runtime database again for every request, and settings that cannot be read allow nothing.
 - Requests of another Host end in `terminal_host/peer_access/requests.rs`. They MUST NOT reach the dispatcher of phones and apps, and a new kind of request has to be added there by name. Unknown requests and unknown fields are refused.
-- `peer.hello`, `peer.pair.start`, `peer.pair.reveal` and `peer.catalog` are the only requests. The catalog holds IDs and names of the chosen projects, their worktrees and the allowed profiles. It MUST NOT hold a path, branch, command or credential.
+- `peer.hello`, `peer.pair.start`, `peer.pair.reveal` and `peer.catalog` are the only requests besides those of [user work](#user-work). The catalog holds IDs and names of the chosen projects, their worktrees and the allowed profiles. It MUST NOT hold a path, branch, command or credential.
 - A profile whose Agent acts without asking needs its own consent (`scope.rs`). The consent names the risks the user saw. When the profile gets another risk, or another command line, it is not allowed until the user agrees again. A free command line and an Agent without a known approval setting always need it.
 - A source can be limited to fewer projects and profiles than the settings allow, never to more.
 - Another public key under a known ID turns the approval off, even when the old key comes back. Signing out of a computer changes its key.
@@ -58,6 +58,19 @@ These local requests require a desktop client, private cloud access and a confir
 Only `peer.dispatch`, `peer.events` and `peer.stop` cross the encrypted connection for work. The receiver derives the source from the authenticated account, runtime and pinned public key. Dispatch and event reads check the current catalog again. A source that is still approved can stop work it already started after that project or profile leaves the list, or after the list itself closes. Revoked and changed keys are still refused for every request. The same command id for the same account and runtime with a different public key is `command_conflict` and does not start again. Task text from another computer is not placed on the launch command line. The Agent starts with its fixed command, and the task is pasted through the same terminal input path as a message. That path renders control characters as inert text, so they cannot end the paste early. An incompatible launch mechanism is refused with `prompt_not_deliverable` before launch. A new terminal stays in `preparing` for up to 12 seconds while the Host checks the declared Agent process and its idle composer using the first-message guard. The writer checks the process again before paste and before Enter. A new gate, a changed driver or a lost Agent cancels submission. Only the write acknowledgment changes the assignment to `running`. Failed verification produces a `failed` event with code `prompt_not_deliverable`. If a gate appeared after paste, unsubmitted text may remain in the terminal. Sending the same command id again does not paste the task a second time. The computer's own terminal shell is unchanged. It reserves the command in the same transaction as the assignment and room message. The peer mapping identifies the origin while the assignment uses the user worker lifecycle so no local lead is woken. Per-source daily limits use UTC days. `peerHosts.confirm` is recorded in the same audit as the other user decisions.
 
 Changes are recorded in the assignment transaction. The sending Host polls pending assignments after startup and every 15 seconds after the previous pass. It only requests missing events, never a new launch. Event rows are unique by paired target, command and sequence. Remote copies stay separate from local sessions. A report can be followed by further local work, so polling continues until acceptance, failure, loss or stop. The sending Host records `peerHosts.dispatch`, `peerHosts.stop`, `peerHosts.confirm`, and `peerHosts.forget` in the same metadata-only `peerAudit` table (90-day retention, no task body, report, or path).
+
+## In The Group Chat
+
+The Host links a task to the group chat (`room_remote_store.rs`, `server/remote_room_work.rs`), so every app shows the same. The task has the ID of the message that asked for it, and the message is stored before it leaves.
+
+- `managementAgent.rooms` adds `room.peers` (`runtimeId`, `name`) when this computer may ask others, and `room.remoteProjects` (`projectId`, `runtimeId`, `hostName`, `name`) for the projects the chat has work of. Both are left out without any, and `peers` is never sent to a phone. An app MUST show no computer names and MUST NOT ask for `remoteProjects` while `peers` is missing.
+- `managementAgent.remoteProjects` with `refresh` answers at once with `hosts`: `runtimeId`, `name`, `state`, `problem`, `catalogAt`, `projects` with their `worktrees`, and `profiles`. With `refresh: true` it also asks the computers, at most every 30 seconds each. Their state is `looking` until then, and a change of the group chat follows. A `problem` means that nothing can be chosen there, and the lists are what the computer offered last.
+- `managementAgent.startRemoteRoomWorker` takes `messageId`, `runtimeId`, `projectId`, `workspaceId`, `profileId` and `text`. The message comes back as `sending`. Later it is `delivered`, `uncertain` while the other computer has not confirmed it, or `failed` with a `problem`. Only a failed one can be sent again, with `managementAgent.retryRoomMessage` and the same ID.
+- `managementAgent.stopAssignment` stops it. Accepting it, telling it something, taking it back and opening its Terminal are refused here and belong to the computer it runs on.
+- Messages and assignments of remote work have the project ID `peer:<runtimeId>:<projectId>`, which `roomMessages`, `roomBoard` and `searchRoomMessages` take as a filter. The assignment has `remote`: `runtimeId`, `hostName`, `projectName`, `title`, `contact`, `stopping` and `stopProblem`. `contact` says why nobody knows how it stands, and then `updatedAt` is the time of the last known state. `title` beside `remote` begins with the name of the computer for apps that do not know the rest.
+- On the computer that does the work, messages and assignments have `from`, the name of the computer that asked.
+
+`contact`, `problem` and `stopProblem` are English sentences for the user, which the apps translate. A state an app does not know is shown as it came, without buttons.
 
 ## Test With Two Hosts
 

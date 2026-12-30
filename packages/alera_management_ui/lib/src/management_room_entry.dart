@@ -9,6 +9,8 @@ import 'management_file_links.dart';
 import 'management_localizations.dart';
 import 'management_main_button.dart';
 import 'management_markdown.dart';
+import 'management_remote_hosts.dart';
+import 'management_remote_work_widgets.dart';
 import 'management_room_question.dart';
 import 'management_room_sent.dart';
 import 'management_room_working.dart';
@@ -80,6 +82,7 @@ class ManagementRoomEntry extends StatelessWidget {
     this.localFiles = false,
     this.changes,
     this.review,
+    this.current = false,
     this.touch = false,
     this.tools = const [],
     this.folded = false,
@@ -120,6 +123,9 @@ class ManagementRoomEntry extends StatelessWidget {
 
   /// Leads to the worktree it is about.
   final Widget? review;
+
+  /// Whether it is the newest message about [worker].
+  final bool current;
 
   /// Whether it was just looked for.
   final bool marked;
@@ -216,6 +222,16 @@ class ManagementRoomEntry extends StatelessWidget {
 
   bool get _mine => message.author == ManagementRoomAuthor.user;
 
+  /// It is about a project of another computer.
+  bool get _remote => managementIsRemoteProject(message.projectId);
+
+  /// The other computer it has to do with, if there is one.
+  Widget? get _host => switch ((worker?.remote, message.from ?? worker?.from)) {
+    (final remote?, _) => ManagementHostLabel(remote.hostName),
+    (_, final from?) => ManagementHostLabel(from, from: true),
+    _ => null,
+  };
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -229,7 +245,11 @@ class ManagementRoomEntry extends StatelessWidget {
       ('View Report', actions.showReport),
       ('Open Chat', actions.openChat),
       (
-        message.terminal == null ? 'Open Agent' : 'Open Terminal',
+        _remote
+            ? 'Open On {name}'
+            : message.terminal == null
+            ? 'Open Agent'
+            : 'Open Terminal',
         actions.offersWorker && onFold == null ? actions.openWorker : null,
       ),
       ('Automatic Checks', actions.checks),
@@ -259,6 +279,8 @@ class ManagementRoomEntry extends StatelessWidget {
         ? 'Delivered, This Agent Reports No Progress'
         : message.held
         ? 'Sending…'
+        : _remote && message.delivery == ManagementRoomDelivery.uncertain
+        ? 'Asking the Other Computer…'
         : _deliveryLabel(message.delivery);
     final takenBack = _takenBackLabel(message.takenBack);
     // Several Bots get along at their own pace, unless nothing differs yet.
@@ -313,7 +335,7 @@ class ManagementRoomEntry extends StatelessWidget {
                 padding: const EdgeInsets.symmetric(horizontal: 4),
                 child: Text(
                   '# $projectName',
-                  maxLines: 1,
+                  maxLines: touch && _remote ? 2 : 1,
                   overflow: TextOverflow.ellipsis,
                   style: muted,
                 ),
@@ -365,6 +387,8 @@ class ManagementRoomEntry extends StatelessWidget {
         ),
         const SizedBox(width: 8),
       ],
+      if (!below)
+        if (_host case final host?) Flexible(flex: 2, child: host),
       if (progress != null && !touch) progress,
       if (event != null)
         // What happened says more than a long name or project.
@@ -459,13 +483,21 @@ class ManagementRoomEntry extends StatelessWidget {
           if (progress != null && touch)
             Padding(
               padding: const EdgeInsets.only(left: 20),
-              child: Row(children: [progress, ?project]),
+              child: Row(
+                children: [
+                  if (_host case final host?) Flexible(flex: 2, child: host),
+                  progress,
+                  ?project,
+                ],
+              ),
             ),
           if (event != null && worker != null)
             Padding(
               padding: const EdgeInsets.only(left: 20),
               child: Row(
                 children: [
+                  if (below)
+                    if (_host case final host?) Flexible(flex: 2, child: host),
                   Flexible(
                     flex: 3,
                     child: _toWorker(
@@ -520,6 +552,11 @@ class ManagementRoomEntry extends StatelessWidget {
               child: changes,
             ),
           ?review,
+          if (current && ManagementRemoteState.of(worker))
+            Padding(
+              padding: const EdgeInsets.only(left: 20, top: 4),
+              child: ManagementRemoteState(worker!),
+            ),
           if (lastReport && ManagementWorkEvidence.of(worker))
             ManagementWorkEvidence(worker!, words: accepted),
           // What a Bot tells a worker is on its way like a message of the user.
@@ -605,7 +642,10 @@ class ManagementRoomEntry extends StatelessWidget {
                       textStyle: theme.textTheme.labelMedium,
                     ),
                     onPressed: action,
-                    child: ManagementText(label),
+                    child: ManagementText(
+                      label,
+                      values: {'name': worker?.remote?.hostName ?? ''},
+                    ),
                   ),
               ],
             ),
@@ -705,7 +745,12 @@ class ManagementRoomEntry extends StatelessWidget {
       widthFactor: 1,
       heightFactor: 1,
       child: Tooltip(
-        message: managementText(context, 'Open Agent'),
+        message: switch (worker?.remote) {
+          final remote? => managementText(context, 'Open On {name}', {
+            'name': remote.hostName,
+          }),
+          null => managementText(context, 'Open Agent'),
+        },
         child: InkWell(
           onTap: open,
           borderRadius: BorderRadius.circular(4),

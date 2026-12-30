@@ -109,15 +109,16 @@ impl RuntimeStore {
                 earlier: 0,
             });
         };
-        let rows = sqlx::query("SELECT n.sequence,n.kind,n.messageId,COALESCE(m.assignmentId,m.id) AS about,m.authorName,a.title,p.name AS projectName,substr(m.text,1,?3) AS text,m.createdAt,
+        let rows = sqlx::query("SELECT n.sequence,n.kind,n.messageId,COALESCE(m.assignmentId,m.id) AS about,m.authorName,COALESCE(a.title,w.title) AS title,COALESCE(p.name,w.hostName||' / '||w.projectName) AS projectName,substr(m.text,1,?3) AS text,m.createdAt,
                 (m.sequence<=COALESCE((SELECT readSequence FROM roomState WHERE id=1),0)
                  OR m.sequence<=COALESCE(r.readSequence,0)
                  OR EXISTS(SELECT 1 FROM roomQuestions q WHERE q.messageId=m.id AND q.closedAt IS NOT NULL)
-                 OR (m.event='needsInput' AND COALESCE(a.state,'')<>'needsInput')) AS settled
+                 OR (m.event='needsInput' AND COALESCE(a.state,(SELECT json_extract(e.event,'$.state') FROM remoteReports e WHERE e.target=w.target AND e.command=w.command ORDER BY e.seq DESC LIMIT 1),'')<>'needsInput')) AS settled
             FROM roomNotices n JOIN roomMessages m ON m.id=n.messageId
             LEFT JOIN rooms r ON r.projectId=m.projectId
             LEFT JOIN projects p ON p.id=m.projectId
             LEFT JOIN botAssignments a ON a.id=m.assignmentId
+            LEFT JOIN roomRemoteWork w ON w.command=m.assignmentId
             WHERE n.sequence>?1 AND n.sequence<=?4 ORDER BY n.sequence DESC LIMIT ?2")
             .bind(after)
             .bind(limit)

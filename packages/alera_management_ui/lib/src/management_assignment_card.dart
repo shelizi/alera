@@ -38,6 +38,11 @@ typedef ManagementAssignmentActions = ({
 
 /// What to say about [item], which also depends on who checks its result.
 String managementWorkLabel(ManagementAssignment item) => switch (item.state) {
+  // A newer Alera there may know more, and here nobody checks its work.
+  ManagementAssignmentState.unknown
+      when item.remote != null && item.stateName.isNotEmpty =>
+    item.stateName,
+  final state when item.remote != null => managementAssignmentLook(state).$1,
   // Nothing starts for a Bot. It ends what it does before.
   ManagementAssignmentState.preparing when item.workerBotId != null =>
     'Waiting for Its Turn',

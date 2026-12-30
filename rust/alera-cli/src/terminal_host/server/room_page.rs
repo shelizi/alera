@@ -6,8 +6,8 @@ use super::ServerActor;
 use crate::terminal_host::host_error::HostResult;
 use crate::terminal_host::orchestration::agent_presence::AgentPresenceState;
 use alera_core::runtime::{
-    comparable_source_path, BotAssignment, BotAssignmentState, RoomMessage, RoomTargetKind,
-    WorkspaceTabRecord,
+    comparable_source_path, BotAssignment, BotAssignmentState, RemoteRoomWork, RoomMessage,
+    RoomTargetKind, WorkspaceTabRecord,
 };
 use chrono::Utc;
 use serde_json::{json, Value};
@@ -22,6 +22,12 @@ pub(super) const MAX_START: usize = 300;
 
 pub(super) fn start_of(text: &str, limit: usize) -> String {
     text.chars().take(limit).collect()
+}
+
+/// The work a message may be about. The one that asked another computer for
+/// work has the ID of that work.
+fn work_id(message: &RoomMessage) -> &str {
+    message.assignment_id.as_deref().unwrap_or(&message.id)
 }
 
 impl ServerActor {
@@ -112,7 +118,22 @@ impl ServerActor {
             true => HashMap::new(),
             false => store.report_picture_sources(&ids).await.map_err(stored)?,
         };
-        let named_files = self.files_named_in(messages).await?;
+        let remote = self.remote_work_of(messages).await?;
+        let sources = store.peer_message_sources(&ids).await.map_err(stored)?;
+        // What another computer names is not on this one.
+        let own: Vec<RoomMessage>;
+        let own = match remote.is_empty() {
+            true => messages,
+            false => {
+                let messages = messages.iter();
+                own = messages
+                    .filter(|message| !remote.contains_key(work_id(message)))
+                    .cloned()
+                    .collect();
+                own.as_slice()
+            }
+        };
+        let named_files = self.files_named_in(own).await?;
         let key = match files.is_empty() && named_files.is_empty() {
             true => String::new(),
             false => store.attachment_reference_key().await.map_err(stored)?,
@@ -152,6 +173,12 @@ impl ServerActor {
             let mut value = json!(message);
             if message.problem.as_deref() == Some(super::lead_rotation::CONTINUATION) {
                 value["problem"] = Value::Null;
+            }
+            if let Some(work) = remote.get(work_id(message)) {
+                value["projectId"] = json!(work.project);
+            }
+            if let Some(source) = sources.get(&message.id) {
+                value["from"] = json!(source);
             }
             let answered = answered_by(message);
             value["replyTo"] = json!(answered);
@@ -277,7 +304,9 @@ impl ServerActor {
                 && can_be_told(item)
         }));
         found.sort_by(|a, b| (b.created_at, &a.id).cmp(&(a.created_at, &b.id)));
-        self.show_assignments(&found).await
+        let mut shown = self.show_assignments(&found).await?;
+        shown.extend(self.remote_work_in_room(messages, project).await?);
+        Ok(shown)
     }
 
     pub(super) async fn show_assignments(&self, found: &[BotAssignment]) -> HostResult<Vec<Value>> {
@@ -298,9 +327,14 @@ impl ServerActor {
         let mut shown: Vec<Value> = found.iter().map(show).collect();
         let mut checks = self.checks_of(found.iter()).await?;
         let mut titles = self.shown_titles(found).await?;
+        let sources = self.runtime_store.peer_work_sources(&ids).await;
+        let sources = sources.map_err(stored)?;
         for (value, item) in shown.iter_mut().zip(found) {
             if let Some(title) = titles.remove(&item.id) {
                 value["title"] = json!(title);
+            }
+            if let Some(source) = sources.get(&item.id) {
+                value["from"] = json!(source);
             }
             if let Some((state, problem)) = checks.remove(&item.id) {
                 value["leadCheck"] = json!(state);
@@ -308,6 +342,16 @@ impl ServerActor {
             }
         }
         Ok(shown)
+    }
+
+    async fn remote_work_of(
+        &self,
+        messages: &[RoomMessage],
+    ) -> HostResult<HashMap<String, RemoteRoomWork>> {
+        let ids: Vec<&str> = messages.iter().map(work_id).collect();
+        let found = self.runtime_store.remote_room_work_named(&ids).await;
+        let found = found.map_err(stored)?.into_iter();
+        Ok(found.map(|work| (work.command.clone(), work)).collect())
     }
 
     /// Everything the board shows, with the start of each report.
@@ -320,6 +364,8 @@ impl ServerActor {
             let report = item.report.as_deref();
             value["report"] = json!(report.map(|text| start_of(text, MAX_START)));
         }
+        self.add_remote_board(&mut shown, project, MAX_BOARD)
+            .await?;
         Ok(json!({"assignments":shown}))
     }
 

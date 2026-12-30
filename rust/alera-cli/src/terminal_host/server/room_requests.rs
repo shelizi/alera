@@ -68,6 +68,8 @@ pub(super) fn is_room_request(method: &str) -> bool {
             | "managementAgent.cancelRoomMessage"
             | "managementAgent.retryRoomMessage"
             | "managementAgent.startRoomWorker"
+            | "managementAgent.startRemoteRoomWorker"
+            | "managementAgent.remoteProjects"
             | "managementAgent.sendRoomMessageNow"
             | "managementAgent.markRoomRead"
             | "managementAgent.setRoomLiveReplies"
@@ -265,6 +267,7 @@ impl ServerActor {
                 room["waiting"] = json!(self.waiting_bots().await?);
                 room["todos"] = json!(self.room_todos_json().await?);
                 room["keepWarm"] = self.show_keep_warm().await?;
+                self.add_remote_work(&mut room).await?;
                 self.look_at_caches(None);
                 room["wakesADay"] = json!(store.bot_wakes_a_day().await.map_err(stored)?);
                 room["remindMinutes"] =
@@ -341,6 +344,11 @@ impl ServerActor {
                 let message = self.start_room_worker(parse(payload)?).await?;
                 self.show_message(&message).await
             }
+            "managementAgent.startRemoteRoomWorker" => {
+                let message = self.start_remote_room_worker(parse(payload)?).await?;
+                self.show_message(&message).await
+            }
+            "managementAgent.remoteProjects" => self.remote_projects(parse(payload)?).await,
             "managementAgent.sendRoomMessageNow" => {
                 let request: OfMessage = parse(payload)?;
                 let message = self
@@ -353,6 +361,11 @@ impl ServerActor {
                     .await
             }
             "managementAgent.retryRoomMessage" => {
+                let request: OfMessage = parse(payload)?;
+                if self.is_remote_work(&request.message_id).await? {
+                    let message = self.retry_remote_work(&request.message_id).await?;
+                    return self.show_message(&message).await;
+                }
                 self.change_room_message(payload, RoomDelivery::Failed, RoomDelivery::Queued)
                     .await
             }
@@ -587,6 +600,11 @@ impl ServerActor {
                 .map(|bot| bot.name.clone())
                 .ok_or_else(|| HostError::state("This Bot is no longer available."))?,
             RoomTargetKind::Assignment => {
+                if self.is_remote_work(&id).await? {
+                    return Err(HostError::state(
+                        "Work on another computer takes no further messages yet.",
+                    ));
+                }
                 let item = self
                     .runtime_store
                     .bot_assignment(&id)

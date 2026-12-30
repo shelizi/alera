@@ -110,6 +110,21 @@ pub(super) fn peer_failure(error: &PeerError) -> HostError {
             "pairing_refused" => "The other computer refused the request.",
             "pairing_busy" => "The other computer is being asked by another one.",
             "too_many_tries" => "Too many requests. Try again in ten minutes.",
+            "project_denied" => "The other computer does not offer this project any more.",
+            "workspace_denied" => "The other computer does not offer this worktree any more.",
+            "profile_denied" => "The other computer does not offer this Agent any more.",
+            "busy" => "The other computer already works on as many tasks as it allows.",
+            "daily_limit" => "The other computer took as many tasks today as it allows.",
+            "start_refused" => {
+                "The other computer could not start the Agent. Its worktree may be in use."
+            }
+            "prompt_not_deliverable" => "The task text cannot be given to this Agent.",
+            "command_conflict" => "The other computer has this message with another text.",
+            "stop_refused" => "This work cannot be stopped any more.",
+            "not_approved" => "The other computer does not accept work from this one any more.",
+            "not_found" => "The other computer does not know this work.",
+            "unavailable" => "The other computer could not answer. Try again in a moment.",
+            "invalid_request" | "unknown_request" => "The other computer needs a newer Alera.",
             _ => "The other computer refused the request.",
         },
     };
@@ -158,7 +173,7 @@ async fn ask(service: &AleraAccountService, target: &str) -> Result<OutgoingQues
 }
 
 /// Reads again what a confirmed computer offers.
-async fn look(
+pub(super) async fn look(
     service: &AleraAccountService,
     store: &RuntimeStore,
     account: &str,

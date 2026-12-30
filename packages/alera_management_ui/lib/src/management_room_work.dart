@@ -5,6 +5,7 @@ import 'management_assignment_card.dart';
 import 'management_cache_time.dart';
 import 'management_colors.dart';
 import 'management_localizations.dart';
+import 'management_remote_work_widgets.dart';
 import 'management_room_working.dart';
 import 'management_transcript_line.dart';
 
@@ -85,7 +86,10 @@ class _Work extends StatelessWidget {
     final item = work.item;
     final state = item?.state;
     final (label, icon) = work.waits
-        ? ('Waits for Your Answer', Icons.notification_important_outlined)
+        ? (
+            item?.remote == null ? 'Waits for Your Answer' : 'Needs an Answer',
+            Icons.notification_important_outlined,
+          )
         : work.works || state == null
         ? ('Working', Icons.autorenew)
         : (managementWorkLabel(item!), managementAssignmentLook(state).$2);
@@ -272,6 +276,16 @@ class _Work extends StatelessWidget {
                 style: theme.textTheme.bodySmall,
               ),
             ),
+          if (item?.from case final from?)
+            Align(
+              alignment: AlignmentDirectional.centerStart,
+              child: ManagementHostLabel(from, from: true),
+            ),
+          if (ManagementRemoteState.of(item))
+            Padding(
+              padding: const EdgeInsets.only(top: 4),
+              child: ManagementRemoteState(item!),
+            ),
           if (buttons.isNotEmpty)
             Wrap(alignment: WrapAlignment.end, children: buttons),
         ],
@@ -293,7 +307,13 @@ class _Work extends StatelessWidget {
             onPressed: action,
             iconAlignment: IconAlignment.end,
             icon: const Icon(Icons.arrow_outward, size: 12),
-            label: ManagementText(label),
+            label: switch (work.item?.remote) {
+              final remote? => ManagementText(
+                'Open On {name}',
+                values: {'name': remote.hostName},
+              ),
+              null => ManagementText(label),
+            },
           )
         : TextButton(
             style: style,

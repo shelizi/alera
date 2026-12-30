@@ -1,0 +1,446 @@
+import 'package:alera_management/alera_management.dart';
+import 'package:alera_management_ui/alera_management_ui.dart';
+import 'package:alera_management_ui/src/management_remote_draft.dart';
+import 'package:alera_management_ui/src/management_suggestions.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+import 'management_rooms_test.dart' hide main;
+
+const _website = 'peer:studio-id:website';
+
+/// This computer and maybe another one, which can take work.
+class _Hosts {
+  _Hosts({bool other = true, bool phone = false}) {
+    rooms
+      ..settings = false
+      ..unread = 0
+      ..extra = {
+        'features': ['attachments', 'board', 'stopWork'],
+        if (other)
+          'peers': [
+            {'runtimeId': 'studio-id', 'name': 'Studio'},
+          ],
+      };
+    final answers = rooms.host.answers;
+    answers['roomMessages'] = (request) => {
+      'messages': rooms.messages,
+      'hasMore': false,
+      'chats': <Object?>[],
+      'assignments': work,
+    };
+    answers['roomBoard'] = (_) => {'assignments': work};
+    answers['remoteProjects'] = (request) {
+      asked.add(request);
+      return {
+        'hosts': [studio],
+      };
+    };
+    answers['startRemoteRoomWorker'] = (request) {
+      sent.add(request);
+      if (refusal case final reason?) throw StateError(reason);
+      rooms.say(
+        request['text'] as String,
+        id: request['messageId'] as String,
+        project: _website,
+        more: {'author': 'user', 'authorName': 'You', 'delivery': 'sending'},
+      );
+      return {'message': rooms.messages.last};
+    };
+    answers['stopAssignment'] = (request) {
+      stopped.add(request);
+      return const <String, Object?>{};
+    };
+    Future<ManagementJson> request(
+      String method,
+      ManagementJson payload,
+      Duration _,
+    ) async => await answers[method.split('.').last]?.call(payload) ?? const {};
+    client = phone
+        ? ManagementAgentClient.mobile(request)
+        : ManagementAgentClient(request);
+  }
+
+  final rooms = Rooms();
+  final asked = <ManagementJson>[];
+  final sent = <ManagementJson>[];
+  final stopped = <ManagementJson>[];
+  String? refusal;
+  List<ManagementJson> work = [];
+  late final ManagementAgentClient client;
+  late final controller = ManagementRoomsController(
+    client,
+    rooms.changes.stream,
+  )..open('');
+
+  ManagementJson studio = {
+    'runtimeId': 'studio-id',
+    'name': 'Studio',
+    'state': 'ready',
+    'problem': null,
+    'projects': [
+      {
+        'id': 'website',
+        'name': 'Website',
+        'worktrees': [
+          {'id': 'tree', 'name': 'main'},
+        ],
+      },
+    ],
+    'profiles': [
+      {'id': 'claude', 'name': 'Claude', 'agentType': 'claude'},
+      {'id': 'codex', 'name': 'Codex', 'agentType': 'codex'},
+    ],
+  };
+
+  ManagementJson job(String state, [ManagementJson more = const {}]) => {
+    'id': 'job',
+    'botId': 'user',
+    'title': 'Studio / Fix the header',
+    'state': state,
+    'projectId': _website,
+    'workspaceId': '',
+    'workspaceName': 'main',
+    'profileName': 'Claude',
+    'agentType': 'claude',
+    'canBeTold': false,
+    'updatedAt': '2026-12-25T10:00:00Z',
+    'remote': {
+      'runtimeId': 'studio-id',
+      'hostName': 'Studio',
+      'projectName': 'Website',
+      'title': 'Fix the header',
+      'contact': null,
+      'stopping': false,
+      'stopProblem': null,
+      ...more,
+    },
+  };
+
+  void event(String state, String text) => rooms.say(
+    text,
+    project: _website,
+    more: {
+      'author': 'worker',
+      'authorId': 'job',
+      'authorName': 'Claude',
+      'event': state,
+      'assignmentId': 'job',
+    },
+  );
+
+  Future<void> show(
+    WidgetTester tester, {
+    bool touch = false,
+    Future<List<ManagementAttachment>> Function()? pickFiles,
+  }) async {
+    addTearDown(controller.dispose);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: SizedBox(
+            width: touch ? 400 : 760,
+            height: 560,
+            child: ManagementRoomView(
+              controller: controller,
+              memory: rooms.host.memory,
+              touch: touch,
+              canDecide: !touch,
+              pickFiles: pickFiles,
+            ),
+          ),
+        ),
+      ),
+    );
+    await settle(tester);
+  }
+}
+
+final _problem = find.byKey(const Key('management-remote-problem'));
+final _send = find.byKey(const Key('management-room-send'));
+
+Future<void> _enterKey(WidgetTester tester) async {
+  await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+  await settle(tester);
+}
+
+void main() {
+  test('the name of a computer and of a project find it together', () {
+    bool finds(String query) =>
+        managementMatchesRemote(query, 'Mac Studio', 'Website');
+    expect(['', 'web', 'studio', 'mac studio web'].every(finds), isTrue);
+    expect(['studio/', 'studio/web', 'mac / site'].every(finds), isTrue);
+    expect(['studio/app', 'laptop web', 'studio app'].any(finds), isFalse);
+  });
+
+  test('a space belongs to the name only after that of a computer', () {
+    String? query(String text, [List<String> hosts = const ['Studio']]) =>
+        managementHostProjectCompletion(
+          TextEditingValue(
+            text: text,
+            selection: TextSelection.collapsed(offset: text.length),
+          ),
+          hosts,
+        )?.query;
+    expect(query('Fix #studio web'), 'studio web');
+    expect(query('Fix #web'), 'web');
+    expect(query('Fix #app and more'), isNull);
+    expect(query('# Studio web'), isNull);
+    expect(query('Fix #studio web', const []), isNull);
+  });
+
+  test('work on another computer never waits for this user', () {
+    ManagementAssignment read(String state) =>
+        ManagementAssignment.fromJson(_Hosts().job(state))!;
+    expect(read('reported').waitsForUser, isFalse);
+    expect(read('reported').title, 'Fix the header');
+    expect(read('reviewing').state, ManagementAssignmentState.unknown);
+    expect(read('reviewing').stateName, 'reviewing');
+  });
+
+  testWidgets('with one computer nothing is new and nobody is asked', (
+    tester,
+  ) async {
+    final hosts = _Hosts(other: false);
+    await hosts.show(tester);
+    await tester.enterText(input, 'Fix #');
+    await settle(tester);
+    expect(find.text('APP'), findsOneWidget);
+    expect(find.text('SITE'), findsOneWidget);
+    expect(find.text('This Computer'), findsNothing);
+    expect(hosts.asked, isEmpty);
+    await close(tester);
+  });
+
+  testWidgets('a phone never asks other computers', (tester) async {
+    final hosts = _Hosts(phone: true);
+    await hosts.show(tester, touch: true);
+    await tester.enterText(input, 'Fix #');
+    await settle(tester);
+    expect(find.text('This Computer'), findsNothing);
+    expect(hosts.asked, isEmpty);
+    await close(tester);
+  });
+
+  testWidgets('a project of another computer gets the task', (tester) async {
+    final hosts = _Hosts();
+    await hosts.show(tester);
+    expect(hosts.asked, isEmpty);
+    await tester.enterText(input, 'Fix the header #');
+    await settle(tester);
+    expect(hosts.asked, [
+      {'refresh': true},
+    ]);
+    expect(find.text('This Computer'), findsNWidgets(2));
+    expect(find.text('Studio / Website'), findsOneWidget);
+    await tester.enterText(input, 'Fix the header #studio web');
+    await settle(tester);
+    expect(find.text('APP'), findsNothing);
+    await _enterKey(tester);
+    expect(find.text('# Studio / Website'), findsOneWidget);
+    expect(find.text('main'), findsOneWidget);
+
+    // Two Agents are a decision.
+    expect(find.text('Choose an Agent'), findsOneWidget);
+    await _enterKey(tester);
+    expect(hosts.sent, isEmpty);
+    await tester.enterText(input, 'Fix the header @cla');
+    await settle(tester);
+    expect(find.text('Start a New Agent on Studio'), findsOneWidget);
+    await _enterKey(tester);
+    expect(find.text('New: Claude'), findsOneWidget);
+    await _enterKey(tester);
+    final request = hosts.sent.single;
+    expect(request.remove('messageId'), isA<String>());
+    expect(request, {
+      'runtimeId': 'studio-id',
+      'projectId': 'website',
+      'workspaceId': 'tree',
+      'profileId': 'claude',
+      'text': 'Fix the header',
+    });
+    expect(hosts.rooms.posted, isEmpty);
+    expect(hosts.rooms.started, isEmpty);
+    // The next message goes to nobody else by accident.
+    expect(find.text('Choose an Agent'), findsNothing);
+    await close(tester);
+  });
+
+  testWidgets('a computer that cannot take work says why', (tester) async {
+    final hosts = _Hosts();
+    hosts.studio = {
+      ...hosts.studio,
+      'state': 'offline',
+      'problem': 'The other computer is not connected.',
+    };
+    await hosts.show(tester);
+    await tester.enterText(input, 'Fix the header #website');
+    await settle(tester);
+    expect(find.text('Studio / Website'), findsOneWidget);
+    expect(find.text('The other computer is not connected.'), findsOneWidget);
+    await _enterKey(tester);
+    await tester.tap(find.text('Studio / Website'));
+    await settle(tester);
+    expect(find.text('Choose an Agent'), findsNothing);
+    expect(
+      tester.widget<TextField>(input).controller!.text,
+      'Fix the header #website',
+    );
+    await close(tester);
+  });
+
+  testWidgets('a refusal keeps the words and can be tried again', (
+    tester,
+  ) async {
+    final hosts = _Hosts()
+      ..refusal = 'The other computer does not offer this project any more.';
+    hosts.studio['profiles'] = [
+      {'id': 'claude', 'name': 'Claude', 'agentType': 'claude'},
+    ];
+    await hosts.show(tester);
+    await tester.enterText(input, 'Fix the header #website');
+    await settle(tester);
+    await _enterKey(tester);
+    await _enterKey(tester);
+    expect(find.text(hosts.refusal!), findsOneWidget);
+    expect(hosts.controller.messages.single.text, 'Fix the header');
+    hosts.refusal = null;
+    await tester.tap(find.text('Retry'));
+    await settle(tester);
+    // The same message, so it never starts twice.
+    expect(hosts.sent, hasLength(2));
+    expect(hosts.sent.first, hosts.sent.last);
+    await close(tester);
+  });
+
+  testWidgets('files keep the task here and say why', (tester) async {
+    final hosts = _Hosts();
+    hosts.studio['profiles'] = [
+      {'id': 'claude', 'name': 'Claude', 'agentType': 'claude'},
+    ];
+    await hosts.show(
+      tester,
+      pickFiles: () async => [ManagementAttachment.file(r'C:\work\plan.md')],
+    );
+    await tester.enterText(input, 'Fix the header #website');
+    await settle(tester);
+    await _enterKey(tester);
+    expect(_problem, findsNothing);
+    await tester.tap(find.byKey(const Key('management-room-attach')));
+    await settle(tester);
+    expect(
+      find.text('Files cannot be sent to another computer yet.'),
+      findsOneWidget,
+    );
+    await tester.tap(_send, warnIfMissed: false);
+    await settle(tester);
+    expect(hosts.sent, isEmpty);
+    expect(tester.widget<TextField>(input).controller!.text, 'Fix the header ');
+    await tester.tap(find.byTooltip('Remove Attachment'));
+    await settle(tester);
+    expect(_problem, findsNothing);
+    await tester.tap(_send);
+    await settle(tester);
+    expect(hosts.sent, hasLength(1));
+    await close(tester);
+  });
+
+  testWidgets('a card names its computer and can be stopped', (tester) async {
+    final hosts = _Hosts();
+    hosts
+      ..work = [hosts.job('running')]
+      ..event('running', '');
+    await hosts.show(tester);
+    expect(find.text('Studio'), findsOneWidget);
+    expect(find.text('Reply'), findsNothing);
+    await tester.tap(find.text('Open On Studio').first);
+    await settle(tester);
+    expect(find.text('This Work Is on Studio'), findsOneWidget);
+    await tester.tap(find.text('Close'));
+    await settle(tester);
+    await tester.tap(find.text('Stop').first);
+    await settle(tester);
+    expect(hosts.stopped, [
+      {'assignmentId': 'job'},
+    ]);
+
+    // Nobody knows how it stands now, so it only says how it stood.
+    const away = 'The other computer is not connected.';
+    hosts.work = [
+      hosts.job('running', {'contact': away, 'stopping': true}),
+    ];
+    hosts.rooms.changes.add(null);
+    await settle(tester);
+    expect(find.textContaining(away), findsOneWidget);
+    expect(find.textContaining('This is how it stood at'), findsOneWidget);
+    expect(find.textContaining('Stopping…'), findsOneWidget);
+    expect(find.text('Stop'), findsNothing);
+    await close(tester);
+  });
+
+  testWidgets('a report is accepted where the work ran', (tester) async {
+    final hosts = _Hosts();
+    hosts
+      ..work = [hosts.job('reported')]
+      ..event('reported', 'The header is fixed');
+    await hosts.show(tester);
+    expect(find.text('Reported'), findsOneWidget);
+    expect(find.text('Mark as Done'), findsNothing);
+    expect(find.text('Stop'), findsNothing);
+    expect(hosts.controller.reported, isEmpty);
+    await close(tester);
+  });
+
+  testWidgets('a state of a newer Alera shows as it came', (tester) async {
+    final hosts = _Hosts();
+    hosts.work = [hosts.job('reviewing')];
+    await hosts.show(tester);
+    await tester.tap(find.byKey(const Key('management-room-panel-board')));
+    await settle(tester);
+    expect(find.text('reviewing'), findsOneWidget);
+    expect(find.textContaining('does not know this state'), findsOneWidget);
+    expect(find.text('Stop'), findsNothing);
+    await close(tester);
+  });
+
+  testWidgets('a phone stops the work but does not send it again', (
+    tester,
+  ) async {
+    final hosts = _Hosts(phone: true);
+    hosts
+      ..work = [hosts.job('running')]
+      ..rooms.say(
+        'Fix the footer',
+        project: _website,
+        more: {'author': 'user', 'authorName': 'You', 'delivery': 'failed'},
+      )
+      ..event('running', '');
+    await hosts.show(tester, touch: true);
+    expect(find.text('Fix the footer'), findsOneWidget);
+    expect(find.text('Retry'), findsNothing);
+    expect(find.text('Stop'), findsWidgets);
+    await close(tester);
+  });
+
+  testWidgets('work another computer asked for names it', (tester) async {
+    final hosts = _Hosts(other: false);
+    hosts.work = [
+      {...hosts.rooms.work.single, 'state': 'running', 'from': 'Laptop'},
+    ];
+    hosts.rooms.say(
+      '',
+      more: {
+        'author': 'worker',
+        'authorId': worker,
+        'authorName': 'Codex',
+        'event': 'running',
+        'assignmentId': worker,
+        'from': 'Laptop',
+      },
+    );
+    await hosts.show(tester);
+    expect(find.text('From Laptop'), findsOneWidget);
+    await close(tester);
+  });
+}

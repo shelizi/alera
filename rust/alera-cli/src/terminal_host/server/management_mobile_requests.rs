@@ -570,6 +570,13 @@ impl ServerActor {
         {
             return Err(denied());
         }
+        // Only the computer sends work to another one.
+        if method == "retryRoomMessage" {
+            let id = payload["messageId"].as_str().unwrap_or_default();
+            if self.is_remote_work(id).await? {
+                return Err(HostError::state("Send this again on the computer."));
+            }
+        }
         if method == "actionDecision" {
             // Exact named generation and one-time turn/action receipt are
             // verified by the same desktop owner. No replacement payload.
@@ -616,6 +623,7 @@ impl ServerActor {
                 // Accounts are synchronized at the computer.
                 if let Some(room) = result["room"].as_object_mut() {
                     room.remove("settingsNews");
+                    room.remove("peers");
                 }
                 if let Some(features) = result["room"]["features"].as_array_mut() {
                     features.retain(|name| {

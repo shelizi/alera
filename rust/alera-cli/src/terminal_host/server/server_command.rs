@@ -28,6 +28,13 @@ pub enum ServerCommand {
     /// Another computer asks to connect.
     PeerAccessChanged,
     PeerPoll,
+    /// Work of this user on another computer changed.
+    RemoteWorkChanged,
+    RemoteHostSeen {
+        account: String,
+        runtime_id: String,
+        state: String,
+    },
     PeerWork {
         peer: crate::terminal_host::peer_access::PeerIdentity,
         kind: String,

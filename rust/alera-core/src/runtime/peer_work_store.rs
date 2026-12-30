@@ -1,6 +1,7 @@
 use super::{
     bot_assignment_models::BotAssignmentState,
     room_question_store::{keep, written_text, RoomOption, RoomQuestion},
+    room_remote_store::post_remote_event,
     room_store::prune,
     store::format_timestamp,
     RuntimeStore,
@@ -312,8 +313,10 @@ impl RuntimeStore {
         ensure!(saved == body, "Dispatch ID already used");
         Ok(())
     }
+    /// Without what is being sent right now. The other computer may not have it
+    /// yet, and its answer would read as if it never came.
     pub async fn remote_pending(&self, target: &str) -> Result<Vec<(String, i64)>> {
-        Ok(sqlx::query_as("SELECT command,coalesce((SELECT max(seq) FROM remoteReports r WHERE r.target=a.target AND r.command=a.command),0) FROM remoteAssignments a WHERE target=? AND pending=1")
+        Ok(sqlx::query_as("SELECT command,coalesce((SELECT max(seq) FROM remoteReports r WHERE r.target=a.target AND r.command=a.command),0) FROM remoteAssignments a WHERE target=? AND pending=1 AND NOT EXISTS(SELECT 1 FROM roomRemoteWork w JOIN roomMessages m ON m.id=w.command WHERE w.command=a.command AND m.delivery='sending')")
             .bind(target)
             .fetch_all(self.pool()).await?)
     }
@@ -353,13 +356,16 @@ impl RuntimeStore {
                 .checked_add(1)
                 .ok_or_else(|| anyhow::anyhow!("Invalid sequence"))?;
             ensure!(event["seq"].as_i64() == Some(after), "Missing event");
-            sqlx::query("INSERT OR IGNORE INTO remoteReports VALUES(?,?,?,?)")
+            let new = sqlx::query("INSERT OR IGNORE INTO remoteReports VALUES(?,?,?,?)")
                 .bind(target)
                 .bind(id)
                 .bind(after)
                 .bind(event.to_string())
                 .execute(&mut *tx)
                 .await?;
+            if new.rows_affected() == 1 {
+                post_remote_event(&mut tx, target, id, event, Utc::now()).await?;
+            }
         }
         if let Some(last) = events.last() {
             let pending = !matches!(

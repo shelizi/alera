@@ -7,6 +7,7 @@ import 'package:uuid/uuid.dart';
 
 import 'management_host_reason.dart';
 import 'management_available_agents.dart';
+import 'management_remote_hosts.dart';
 import 'management_room_agents_controller.dart';
 import 'management_room_changes_card.dart';
 import 'management_suggestions.dart';
@@ -68,11 +69,13 @@ class ManagementRoomsController extends ChangeNotifier {
     _client = value;
     openAgents.client = value;
     _copies.forget();
+    _remote.forget();
   }
 
   /// Those that are open somewhere, in the chat or not.
   final ManagementRoomAgents openAgents;
   final Future<List<String>> Function()? _agents;
+  late final _remote = ManagementRemoteHosts(() => _client, _notify);
   late final StreamSubscription<String?> _changes;
   List<ManagementRoom> _rooms = const [];
   ManagementRoomState? _state;
@@ -381,7 +384,34 @@ class ManagementRoomsController extends ChangeNotifier {
   }
 
   ManagementRoom? ofProject(String? id) =>
-      _rooms.where((room) => room.projectId == id).firstOrNull;
+      _rooms.where((room) => room.projectId == id).firstOrNull ??
+      (managementIsRemoteProject(id)
+          ? remoteRooms.where((room) => room.projectId == id).firstOrNull ??
+                _remote.room(id)
+          : null);
+
+  /// The projects of other computers this chat has work of.
+  List<ManagementRoom> get remoteRooms => [
+    for (final room in _state?.remoteRooms ?? const <ManagementRemoteRoom>[])
+      managementRemoteRoom(room.projectId, room.hostName, room.name),
+  ];
+
+  /// The other computers this one may send work to. Empty with one computer
+  /// only, and in an app that is not the computer itself.
+  List<ManagementRoomPeer> get peers =>
+      _client.isRemote ? const [] : _state?.peers ?? const [];
+
+  /// What they offer, once somebody looked for it.
+  List<ManagementRemoteHost> get remoteHosts =>
+      peers.isEmpty ? const [] : _remote.hosts;
+  ManagementRemoteHost? remoteHost(String runtimeId) =>
+      peers.isEmpty ? null : _remote.of(runtimeId);
+
+  /// Asks the other computers, if there are any.
+  void lookForRemoteProjects() {
+    if (peers.isNotEmpty) unawaited(_remote.look(refresh: true));
+  }
+
   String? get worktree => _worktree;
 
   /// Oldest first.
@@ -477,7 +507,7 @@ class ManagementRoomsController extends ChangeNotifier {
   /// Worktrees of the workers in the project shown, for the filter.
   Map<String, String> get worktrees => {
     for (final worker in _workers.values)
-      if (worker.projectId == _project)
+      if (worker.projectId == _project && worker.workspaceId.isNotEmpty)
         worker.workspaceId: worker.workspaceName,
   };
 
@@ -594,6 +624,8 @@ class ManagementRoomsController extends ChangeNotifier {
       return;
     }
     await (_roomsReading = _readRooms());
+    // Such as after one of them has answered.
+    if (!_disposed && peers.isNotEmpty) _remote.follow();
   }
 
   Future<void> _readRooms() async {
@@ -1079,16 +1111,22 @@ class ManagementRoomsController extends ChangeNotifier {
     ManagementRoomMessage? reply,
     String? startIn,
     String? chosen,
-  }) =>
-      startWorktrees
-          .where((worktree) => worktree.id == startIn)
-          .firstOrNull
-          ?.projectId ??
-      (target == null || target.bot ? null : _workers[target.id]?.projectId) ??
-      chosen ??
-      reply?.projectId ??
-      _project ??
-      '';
+  }) {
+    final project =
+        startWorktrees
+            .where((worktree) => worktree.id == startIn)
+            .firstOrNull
+            ?.projectId ??
+        (target == null || target.bot
+            ? null
+            : _workers[target.id]?.projectId) ??
+        chosen ??
+        reply?.projectId ??
+        _project ??
+        '';
+    // Nobody on this computer has that project.
+    return managementIsRemoteProject(project) ? '' : project;
+  }
 
   /// The newest message written on this device.
   String? lastSent;
@@ -1096,7 +1134,8 @@ class ManagementRoomsController extends ChangeNotifier {
   /// Shows the message at once and sends it. False when it cannot be sent at
   /// all, so the text stays where it was written. With [startIn], a new Agent
   /// of the profile [target] starts in that worktree and gets the text as its
-  /// task. The Agent [join] is added to the chat before it gets the text.
+  /// task. With [remote] it starts on another computer, and [target] only names
+  /// it. The Agent [join] is added to the chat before it gets the text.
   bool post(
     String text, {
     required String project,
@@ -1104,6 +1143,7 @@ class ManagementRoomsController extends ChangeNotifier {
     List<ManagementRoomTarget> alsoTo = const [],
     String? replyTo,
     String? startIn,
+    ManagementRemoteStart? remote,
     ManagementWorkerChoice choice = (model: null, effort: null),
     ManagementRoomAgent? join,
     List<ManagementAttachment> attachments = const [],
@@ -1112,6 +1152,18 @@ class ManagementRoomsController extends ChangeNotifier {
       _error = 'Choose a project first. The Host is older than this app.';
       _notify();
       return false;
+    }
+    if (remote != null && attachments.isNotEmpty) {
+      _error = 'Files cannot be sent to another computer yet.';
+      _notify();
+      return false;
+    }
+    // Otherwise what was just written would not show.
+    if (_project != null &&
+        (remote != null
+            ? _project != project
+            : managementIsRemoteProject(_project))) {
+      open('');
     }
     final worker = target == null || target.bot ? null : _workers[target.id];
     final answered = message(replyTo);
@@ -1130,6 +1182,7 @@ class ManagementRoomsController extends ChangeNotifier {
           ? null
           : (author: answered.authorName, text: answered.text),
       startIn: startIn,
+      remote: remote,
       choice: choice,
       join: join,
       attachments: attachments,
@@ -1147,7 +1200,7 @@ class ManagementRoomsController extends ChangeNotifier {
     outgoing.problem = null;
     _error = null;
     _notify();
-    if (outgoing.startIn != null) {
+    if (outgoing.startIn != null || outgoing.remote != null) {
       unawaited(_deliver(outgoing));
     } else {
       _line = _line.then((_) => _deliver(outgoing));
@@ -1195,7 +1248,14 @@ class ManagementRoomsController extends ChangeNotifier {
       );
     }
     try {
-      final stored = await (startIn == null
+      final remote = outgoing.remote;
+      final stored = await (remote != null
+          ? client.startRemoteRoomWorker(
+              id: outgoing.id,
+              start: remote,
+              text: outgoing.text,
+            )
+          : startIn == null
           ? client.postRoomMessage(
               id: outgoing.id,
               projectId: outgoing.projectId,
@@ -1229,8 +1289,11 @@ class ManagementRoomsController extends ChangeNotifier {
       }
       _outgoing.remove(outgoing);
       if (!_disposed && _project != null) unawaited(_loadMessages());
-    } catch (_) {
-      outgoing.problem = startIn == null
+    } catch (error) {
+      outgoing.problem = outgoing.remote != null
+          ? managementHostReason(error) ??
+                'The work could not be sent to the other computer. Try again.'
+          : startIn == null
           ? 'The message could not be sent. The recipient may be gone.'
           : outgoing.choice == (model: null, effort: null)
           ? 'The Agent could not start. The worktree may be in use.'
@@ -1334,6 +1397,7 @@ class ManagementRoomsController extends ChangeNotifier {
     return _act(
       () => client.retryRoomMessage(message.id),
       'The message could not be sent. The recipient may be gone.',
+      reasons: worker(message.id)?.remote != null,
     );
   }
 
@@ -1384,7 +1448,9 @@ class ManagementRoomsController extends ChangeNotifier {
   /// Finished work that its Bot, or the user, still checks. The oldest first.
   List<ManagementAssignment> get reported => [
     for (final worker in workers)
-      if (worker.state == ManagementAssignmentState.reported &&
+      // The computer it ran on is where it is checked.
+      if (worker.remote == null &&
+          worker.state == ManagementAssignmentState.reported &&
           (_worktree == null || worker.workspaceId == _worktree))
         worker,
   ]..sort((a, b) => _reportedAt(a).compareTo(_reportedAt(b)));
@@ -1415,9 +1481,12 @@ class ManagementRoomsController extends ChangeNotifier {
         };
   Future<bool> stop(ManagementAssignment item) => _act(
     () => client.stopRoomWork(item.id),
-    item.workerBotId == null
+    item.remote != null
+        ? 'The other computer could not be asked to stop it. Try again.'
+        : item.workerBotId == null
         ? 'The worker could not be stopped. Open its Terminal to check it.'
         : 'The answer could not be stopped. Try again.',
+    reasons: item.remote != null,
   );
 
   /// Answers on their way, and those the Host took but has not caught up with.

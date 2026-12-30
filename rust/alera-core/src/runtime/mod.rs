@@ -114,6 +114,9 @@ mod room_question_store_tests;
 mod room_reading_store;
 #[cfg(test)]
 mod room_reading_store_tests;
+mod room_remote_store;
+#[cfg(test)]
+mod room_remote_store_tests;
 mod room_search_store;
 #[cfg(test)]
 mod room_search_store_tests;
@@ -252,6 +255,9 @@ pub use room_question_store::{
     check_room_ask, check_room_questions, RoomOption, RoomQuestion, RoomQuestions,
 };
 pub use room_reading_store::RoomWorktree;
+pub use room_remote_store::{
+    remote_project_key, NewRemoteRoomWork, RemoteRoomProject, RemoteRoomWork,
+};
 pub use room_search_store::{RoomSearch, MAX_ROOM_PINS, TOO_MANY_ROOM_PINS};
 pub use room_shown_store::ShownWorktree;
 pub use room_store::{

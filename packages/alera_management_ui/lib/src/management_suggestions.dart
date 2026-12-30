@@ -71,6 +71,30 @@ List<ManagementCommand> managementFilterCommands(
   return (query: query, start: before.length - query.length - 1);
 }
 
+/// The same where a project can be on another computer. Its name may have
+/// spaces and may be followed by one, such as in `#studio web`, so a space
+/// belongs to the name only after a word of one of [hosts].
+({String query, int start})? managementHostProjectCompletion(
+  TextEditingValue value,
+  Iterable<String> hosts,
+) {
+  final short = managementProjectCompletion(value);
+  final selection = value.selection;
+  if (short != null || !selection.isValid || !selection.isCollapsed) {
+    return short;
+  }
+  final before = value.text.substring(0, selection.baseOffset);
+  final found = RegExp(r'(?:^|\s)[#＃]([^\s`#＃][^\n`#＃]*)$').firstMatch(before);
+  if (found == null) return null;
+  final query = found.group(1)!;
+  final written = query.toLowerCase();
+  final first = written.split(RegExp(r'[\s/]')).first;
+  final named = hosts
+      .map((host) => host.toLowerCase())
+      .any((host) => host.split(RegExp(r'\s+')).contains(first));
+  return named ? (query: query, start: before.length - query.length - 1) : null;
+}
+
 /// Replaces the text from [start] to the caret and leaves one space after it.
 TextEditingValue managementComplete(
   TextEditingValue value,
@@ -96,11 +120,15 @@ class ManagementSuggestionList extends StatefulWidget {
     required this.selected,
     required this.onChosen,
     required this.touch,
+    this.unavailable = const {},
   });
   final List<ManagementSuggestion> items;
   final int selected;
   final ValueChanged<ManagementSuggestion> onChosen;
   final bool touch;
+
+  /// The places of those that show faintly and cannot be chosen.
+  final Set<int> unavailable;
 
   @override
   State<ManagementSuggestionList> createState() =>
@@ -151,9 +179,10 @@ class _ManagementSuggestionListState extends State<ManagementSuggestionList> {
           itemCount: widget.items.length,
           itemBuilder: (context, index) {
             final item = widget.items[index];
+            final open = !widget.unavailable.contains(index);
             return InkWell(
               canRequestFocus: false,
-              onTap: () => widget.onChosen(item),
+              onTap: open ? () => widget.onChosen(item) : null,
               child: Container(
                 color: index == widget.selected
                     ? colors.primary.withValues(alpha: 0.16)
@@ -167,7 +196,11 @@ class _ManagementSuggestionListState extends State<ManagementSuggestionList> {
                         item.title,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: theme.textTheme.bodyMedium,
+                        style: open
+                            ? theme.textTheme.bodyMedium
+                            : theme.textTheme.bodyMedium?.copyWith(
+                                color: colors.onSurfaceVariant,
+                              ),
                       ),
                     ),
                     const SizedBox(width: 12),

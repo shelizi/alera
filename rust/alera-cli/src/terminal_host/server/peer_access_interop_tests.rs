@@ -556,4 +556,43 @@ async fn exercise_work(laptop: &mut Host, studio: &mut Host) {
             .count(),
         1
     );
+    // The same from the group chat, where both sides show the other one.
+    let id = uuid::Uuid::new_v4().to_string();
+    let start = json!({"messageId":id,"runtimeId":studio.id,"projectId":"shared",
+        "workspaceId":"workspace","profileId":"shared","text":"from the chat"});
+    let sent = laptop
+        .ok("managementAgent.startRemoteRoomWorker", start.clone())
+        .await;
+    assert_eq!(sent["message"]["delivery"], "sending");
+    laptop
+        .ok("managementAgent.startRemoteRoomWorker", start)
+        .await;
+    let mine = json!({"projectId":format!("peer:{}:shared", studio.id)});
+    timeout(Duration::from_secs(40), async {
+        loop {
+            laptop.commands.send(ServerCommand::PeerPoll).unwrap();
+            let page = laptop
+                .ok("managementAgent.roomMessages", mine.clone())
+                .await;
+            let messages = page["messages"].as_array().unwrap();
+            let told = |event: &str| messages.iter().filter(|m| m["event"] == event).count();
+            assert!(told("running") <= 1 && told("reported") <= 1, "{page}");
+            if told("reported") == 1 {
+                assert_eq!(messages[0]["delivery"], "answered");
+                assert_eq!(messages.last().unwrap()["text"], "done");
+                assert_eq!(page["assignments"][0]["state"], "reported");
+                break;
+            }
+            sleep(Duration::from_millis(250)).await;
+        }
+    })
+    .await
+    .unwrap();
+    let work = store.bot_assignments(USER_ASSIGNMENTS).await.unwrap();
+    assert_eq!(work.len(), 2);
+    let page = studio.ok("managementAgent.roomMessages", json!({})).await;
+    let from = page["messages"].as_array().unwrap().iter();
+    let from: Vec<_> = from.filter(|m| m["text"] == "from the chat").collect();
+    assert_eq!(from.len(), 1);
+    assert!(from[0]["from"].is_string(), "{page}");
 }
