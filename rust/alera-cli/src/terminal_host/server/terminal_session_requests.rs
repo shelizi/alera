@@ -11,6 +11,91 @@ use super::terminal_startup_commands::{terminal_session_id, uses_exact_local_ter
 use super::workspace_tab_requests::WorkspaceTabStoreHandler;
 use super::ServerActor;
 
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(super) struct TerminalSessionSnapshot {
+    instance_id: u64,
+    workspace_id: String,
+    tab_id: String,
+    running: bool,
+}
+
+impl TerminalSessionSnapshot {
+    pub(super) fn capture(session: Option<&Session>) -> Option<Self> {
+        session.map(|session| Self {
+            instance_id: session.instance_id(),
+            workspace_id: session.workspace_id.clone(),
+            tab_id: session.tab_id.clone(),
+            running: session.running(),
+        })
+    }
+
+    fn matches(&self, session: &Session) -> bool {
+        self.instance_id == session.instance_id()
+            && self.workspace_id == session.workspace_id
+            && self.tab_id == session.tab_id
+            && self.running == session.running()
+    }
+}
+
+pub(super) fn terminal_session_snapshot_matches(
+    expected: Option<&TerminalSessionSnapshot>,
+    current: Option<&Session>,
+) -> bool {
+    match (expected, current) {
+        (None, None) => true,
+        (Some(expected), Some(current)) => expected.matches(current),
+        _ => false,
+    }
+}
+
+#[derive(Debug)]
+enum MovedTerminalDirectoryFailure {
+    Original,
+    Requested,
+}
+
+async fn canonicalize_moved_terminal_directories(
+    original: String,
+    requested: String,
+) -> HostResult<(std::path::PathBuf, std::path::PathBuf)> {
+    let original_for_error = original.clone();
+    let worker = tokio::task::spawn_blocking(move || {
+        let original_path =
+            dunce::canonicalize(original).map_err(|_| MovedTerminalDirectoryFailure::Original)?;
+        let requested_path =
+            dunce::canonicalize(requested).map_err(|_| MovedTerminalDirectoryFailure::Requested)?;
+        Ok::<_, MovedTerminalDirectoryFailure>((original_path, requested_path))
+    });
+    match worker.await {
+        Ok(Ok(paths)) => Ok(paths),
+        Ok(Err(MovedTerminalDirectoryFailure::Original)) | Err(_) => {
+            Err(HostError::state(format!(
+                "Transferred Terminal original launch directory is unavailable: {original_for_error}. The tab was preserved."
+            )))
+        }
+        Ok(Err(MovedTerminalDirectoryFailure::Requested)) => Err(HostError::state(
+            "Requested Terminal launch directory does not exist; no new process was started.",
+        )),
+    }
+}
+
+fn same_transferred_launch_directory_record(
+    expected: &WorkspaceTabRecord,
+    current: Option<&WorkspaceTabRecord>,
+    original_directory: &str,
+) -> bool {
+    current.is_some_and(|current| {
+        current.id == expected.id
+            && current.kind == "terminal"
+            && current.workspace_id == expected.workspace_id
+            && terminal_session_id(current) == terminal_session_id(expected)
+            && current.payload["lastTerminalTabTransfer"]
+                == expected.payload["lastTerminalTabTransfer"]
+            && current.payload["terminalExecutionWorkingDirectory"].as_str()
+                == Some(original_directory)
+    })
+}
+
 struct TerminalAttachPersistence<'a> {
     runtime_store: &'a RuntimeStore,
     tabs: WorkspaceTabStoreHandler<'a>,
@@ -352,9 +437,11 @@ impl ServerActor {
     /// checkout was later deleted.
     async fn verify_moved_terminal_launch_directory(
         &self,
+        session_id: &str,
+        workspace_id: &str,
         tab_id: &str,
         requested_directory: &str,
-    ) -> HostResult<()> {
+    ) -> HostResult<bool> {
         let tab = self
             .runtime_store
             .find_workspace_tab(tab_id)
@@ -364,14 +451,14 @@ impl ServerActor {
         // persistence. The original-directory guard only applies to a tab
         // with a verified transfer receipt; absence is not a transfer.
         let Some(tab) = tab else {
-            return Ok(());
+            return Ok(false);
         };
         if !tab
             .payload
             .get("lastTerminalTabTransfer")
             .is_some_and(Value::is_object)
         {
-            return Ok(());
+            return Ok(false);
         }
         let original = tab
             .payload
@@ -381,22 +468,30 @@ impl ServerActor {
             .ok_or_else(|| HostError::state(
                 "Transferred terminal lacks its original execution path; refusing to start a shell in another project.",
             ))?;
-        let original_path = dunce::canonicalize(original).map_err(|_| {
-            HostError::state(format!(
-                "Transferred Terminal original launch directory is unavailable: {original}. The tab was preserved."
-            ))
-        })?;
-        let requested_path = dunce::canonicalize(requested_directory).map_err(|_| {
-            HostError::state(
-                "Requested Terminal launch directory does not exist; no new process was started.",
-            )
-        })?;
+        let (original_path, requested_path) = canonicalize_moved_terminal_directories(
+            original.to_owned(),
+            requested_directory.to_owned(),
+        )
+        .await?;
         if original_path != requested_path {
             return Err(HostError::state(
                 "Transferred Terminal must restart in its original execution directory, not the destination project.",
             ));
         }
-        Ok(())
+        // The check only authorizes the transfer receipt and PTY generation it read.
+        self.verify_terminal_attachment_owner(session_id, workspace_id, tab_id)
+            .await?;
+        let current = self
+            .runtime_store
+            .find_workspace_tab(tab_id)
+            .await
+            .map_err(|error| HostError::state(error.to_string()))?;
+        if !same_transferred_launch_directory_record(&tab, current.as_ref(), original) {
+            return Err(HostError::state(
+                "Transferred Terminal metadata changed during launch-directory validation; no new process was started.",
+            ));
+        }
+        Ok(true)
     }
 
     /// Private desktop-created terminal recovery state overrides an old
@@ -489,8 +584,49 @@ impl ServerActor {
             &tab_id,
         );
         if !recoverable {
-            self.verify_moved_terminal_launch_directory(&tab_id, &working_directory)
-                .await?;
+            let session_before_validation =
+                TerminalSessionSnapshot::capture(self.sessions.get(&session_id));
+            if self
+                .verify_moved_terminal_launch_directory(
+                    &session_id,
+                    &workspace_id,
+                    &tab_id,
+                    &working_directory,
+                )
+                .await?
+            {
+                if !terminal_session_snapshot_matches(
+                    session_before_validation.as_ref(),
+                    self.sessions.get(&session_id),
+                ) {
+                    let current = self.sessions.get(&session_id);
+                    if current.is_some_and(|session| {
+                        session.running()
+                            && session.workspace_id == workspace_id
+                            && session.tab_id == tab_id
+                    }) {
+                        self.verify_terminal_attachment_owner(
+                            &session_id,
+                            &workspace_id,
+                            &tab_id,
+                        )
+                        .await?;
+                        return self
+                            .attach_running_terminal(
+                                client_id,
+                                &session_id,
+                                view_lease_id,
+                                resume_cursor,
+                                payload.get("snapshotPrefix"),
+                                snapshot_mode,
+                            )
+                            .await;
+                    }
+                    return Err(HostError::state(
+                        "Terminal session changed while validating its launch directory; no new process was started.",
+                    ));
+                }
+            }
         }
         if let Some(tab) = stored_tab.as_ref().filter(|tab| {
             tab.kind == "terminal" && tab.payload["spawnOnCreate"] == true
@@ -592,8 +728,25 @@ impl ServerActor {
                 ));
             }
         }
-        self.verify_moved_terminal_launch_directory(&tab_id, &working_directory)
-            .await?;
+        let session_before_validation =
+            TerminalSessionSnapshot::capture(self.sessions.get(&session_id));
+        if self
+            .verify_moved_terminal_launch_directory(
+                &session_id,
+                &workspace_id,
+                &tab_id,
+                &working_directory,
+            )
+            .await?
+            && !terminal_session_snapshot_matches(
+                session_before_validation.as_ref(),
+                self.sessions.get(&session_id),
+            )
+        {
+            return Err(HostError::state(
+                "Terminal session changed while validating its launch directory; no new process was started.",
+            ));
+        }
         if !self.sessions.get(&session_id).is_some_and(Session::running)
             && stored_tab.as_ref().is_some_and(|tab| {
                 tab.kind == "terminal" && tab.payload["spawnOnCreate"] == true
@@ -680,13 +833,22 @@ impl ServerActor {
 
 #[cfg(test)]
 mod tests {
+    use std::collections::HashMap;
+
     use alera_core::runtime::{
         AutomationActor, AutomationActorKind, AutomationRun, RuntimeStore, WorkspaceTabRecord,
     };
     use chrono::{Duration, Utc};
     use serde_json::json;
 
-    use super::TerminalAttachPersistence;
+    use crate::terminal_host::client::ClientHandle;
+    use crate::terminal_host::server::actor_test_harness::{local_client, test_actor};
+    use crate::terminal_host::session::Session;
+
+    use super::{
+        TerminalAttachPersistence, TerminalSessionSnapshot,
+        canonicalize_moved_terminal_directories, terminal_session_snapshot_matches,
+    };
 
     fn automation_run(id: &str) -> AutomationRun {
         let now = Utc::now();
@@ -758,5 +920,122 @@ mod tests {
                 .unwrap()
                 .taken_over
         );
+    }
+
+    #[tokio::test]
+    async fn moved_terminal_paths_are_canonicalized_in_background() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().to_string_lossy().into_owned();
+
+        let (original, requested) = canonicalize_moved_terminal_directories(path.clone(), path)
+            .await
+            .unwrap();
+
+        assert_eq!(original, requested);
+    }
+
+    #[tokio::test]
+    async fn moved_terminal_missing_requested_directory_keeps_its_error() {
+        let directory = tempfile::tempdir().unwrap();
+        let original = directory.path().to_string_lossy().into_owned();
+        let requested = directory
+            .path()
+            .join("missing-requested-directory")
+            .to_string_lossy()
+            .into_owned();
+
+        let error = canonicalize_moved_terminal_directories(original, requested)
+            .await
+            .unwrap_err();
+
+        assert_eq!(
+            error.wire_message(),
+            "Requested Terminal launch directory does not exist; no new process was started."
+        );
+    }
+
+    #[tokio::test]
+    async fn moved_terminal_missing_original_directory_keeps_error_precedence() {
+        let directory = tempfile::tempdir().unwrap();
+        let original = directory
+            .path()
+            .join("missing-original-directory")
+            .to_string_lossy()
+            .into_owned();
+        let requested = directory.path().to_string_lossy().into_owned();
+
+        let error = canonicalize_moved_terminal_directories(original.clone(), requested)
+            .await
+            .unwrap_err();
+
+        assert_eq!(
+            error.wire_message(),
+            format!(
+                "Transferred Terminal original launch directory is unavailable: {original}. The tab was preserved."
+            )
+        );
+    }
+
+    #[test]
+    fn session_snapshot_rejects_a_closed_or_replaced_terminal() {
+        let mut session = Session::driver_test_stub("s1", 80, 24);
+        let snapshot = TerminalSessionSnapshot::capture(Some(&session));
+        assert!(terminal_session_snapshot_matches(
+            snapshot.as_ref(),
+            Some(&session)
+        ));
+
+        let _ = session.handle_exit(0);
+        assert!(!terminal_session_snapshot_matches(
+            snapshot.as_ref(),
+            Some(&session)
+        ));
+
+        let replacement = Session::driver_test_stub("s1", 80, 24);
+        assert!(!terminal_session_snapshot_matches(
+            snapshot.as_ref(),
+            Some(&replacement)
+        ));
+    }
+
+    #[tokio::test]
+    async fn duplicate_create_or_attach_request_reuses_the_same_terminal_session() {
+        let directory = tempfile::tempdir().unwrap();
+        let (handle, mut responses) = ClientHandle::test_channels();
+        let session = Session::driver_test_stub("s1", 80, 24);
+        let original_instance = session.instance_id();
+        let mut actor = test_actor(
+            &directory,
+            HashMap::from([(1, local_client(handle))]),
+            HashMap::from([("s1".to_owned(), session)]),
+        )
+        .await;
+        let request = json!({
+            "id": 73,
+            "type": "createOrAttach",
+            "payload": {
+                "sessionId": "s1",
+                "workspaceId": "workspace",
+                "tabId": "tab-s1",
+                "workingDirectory": directory.path().to_string_lossy().into_owned(),
+            },
+        });
+
+        actor.handle_line(1, request.to_string()).await;
+        actor.handle_line(1, request.to_string()).await;
+
+        for _ in 0..2 {
+            let response = responses
+                .recv()
+                .await
+                .expect("duplicate request response")
+                .as_json()
+                .expect("JSON response");
+            assert_eq!(response["id"], 73);
+            assert_eq!(response["ok"], true);
+            assert_eq!(response["payload"]["created"], false);
+        }
+        assert_eq!(actor.sessions.len(), 1);
+        assert_eq!(actor.sessions["s1"].instance_id(), original_instance);
     }
 }
