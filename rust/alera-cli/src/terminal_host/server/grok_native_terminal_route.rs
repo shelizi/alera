@@ -47,6 +47,32 @@ pub(super) fn portable_grok_home_for_launcher(
     }
 }
 
+pub(super) fn portable_grok_installation_root_for_launcher(
+    launcher: &Path,
+    environment: &BTreeMap<String, String>,
+) -> Option<PathBuf> {
+    #[cfg(windows)]
+    {
+        let route = grok_terminal_route(launcher.to_path_buf(), environment)?;
+        if !route.portable {
+            return None;
+        }
+        let launcher = dunce::canonicalize(&route.launcher).ok()?;
+        let directory = launcher.parent()?;
+        let package = if directory.file_name()?.to_str()?.eq_ignore_ascii_case("bin") {
+            directory.parent()?
+        } else {
+            directory
+        };
+        dunce::canonicalize(package).ok()
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = (launcher, environment);
+        None
+    }
+}
+
 #[cfg(windows)]
 fn script_text(path: &Path) -> Option<String> {
     let raw = super::bounded_file(path, 8193)?;

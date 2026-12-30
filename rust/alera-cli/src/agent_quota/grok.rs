@@ -1,3 +1,21 @@
+#[cfg(not(test))]
+use sysinfo::{ProcessRefreshKind, ProcessesToUpdate, System, UpdateKind};
+
+const GROK_RUNNING_REFRESH_REASON: &str =
+    "Grok is running from this installation. Alera left its login untouched; showing the last quota reading.";
+const GROK_LOCKED_REFRESH_REASON: &str =
+    "Grok authentication is busy. Alera did not update the login; showing the last quota reading.";
+const GROK_REFRESH_FAILED_REASON: &str =
+    "Grok authentication could not be refreshed safely. Showing the last quota reading.";
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum GrokRefreshOutcome {
+    Updated,
+    AlreadyCurrent,
+    SkippedWhileRunning,
+    SkippedLocked,
+}
+
 struct GrokAuth {
     issuer_key: String,
     access_token: String,
@@ -17,19 +35,15 @@ impl GrokAuth {
     fn can_refresh(&self) -> bool {
         [&self.refresh_token, &self.oidc_issuer, &self.oidc_client_id]
             .iter()
-            .all(|value| value.as_deref().is_some_and(|value| !value.trim().is_empty()))
+            .all(|value| {
+                value
+                    .as_deref()
+                    .is_some_and(|value| !value.trim().is_empty())
+            })
     }
 }
 
 async fn fetch_grok(configured_executable: Option<&std::path::Path>) -> QuotaSnapshot {
-    let Some(home) = home_dir() else {
-        return QuotaSnapshot::unavailable(
-            "grok",
-            "default",
-            "Grok Build",
-            "Home directory is unavailable",
-        );
-    };
     let Some(root) = crate::grok_home::resolve_grok_home_for_host(configured_executable).await
     else {
         return QuotaSnapshot::unavailable(
@@ -85,24 +99,58 @@ async fn fetch_grok(configured_executable: Option<&std::path::Path>) -> QuotaSna
     let base = base.trim_end_matches('/').to_string();
     let client = reqwest::Client::new();
 
-    // The stored access token expires a few hours after issue; the CLI keeps
-    // the session alive by refreshing on demand, so a stale token here is the
-    // normal case rather than a signed-out one.
     let mut refresh_attempted = false;
-    if auth.expired() && auth.can_refresh() {
-        refresh_attempted = true;
-        let _ = refresh_grok_auth(&client, &auth_path, &mut auth, false).await;
+    if auth.expired() {
+        let installation_root =
+            crate::grok_home::resolve_grok_installation_root_for_host(configured_executable).await;
+        if grok_installation_is_running(installation_root.as_deref()) {
+            return grok_refresh_paused(GROK_RUNNING_REFRESH_REASON);
+        }
+        if auth.can_refresh() {
+            refresh_attempted = true;
+            match refresh_grok_auth(&client, &auth_path, &mut auth, false, || {
+                grok_installation_is_running(installation_root.as_deref())
+            })
+            .await
+            {
+                Ok(GrokRefreshOutcome::Updated | GrokRefreshOutcome::AlreadyCurrent) => {}
+                Ok(GrokRefreshOutcome::SkippedWhileRunning) => {
+                    return grok_refresh_paused(GROK_RUNNING_REFRESH_REASON)
+                }
+                Ok(GrokRefreshOutcome::SkippedLocked) => {
+                    return grok_refresh_paused(GROK_LOCKED_REFRESH_REASON)
+                }
+                Err(_) => return grok_refresh_paused(GROK_REFRESH_FAILED_REASON),
+            }
+        }
     }
 
     let credits_url = format!("{base}/billing?format=credits");
     let mut credits = fetch_grok_billing(&client, &credits_url, &auth).await;
-    if matches!(credits, Ok(None)) && !refresh_attempted && auth.can_refresh() {
-        refresh_attempted = true;
-        if refresh_grok_auth(&client, &auth_path, &mut auth, true)
+    if matches!(credits, Ok(None)) && !refresh_attempted {
+        let installation_root =
+            crate::grok_home::resolve_grok_installation_root_for_host(configured_executable).await;
+        if grok_installation_is_running(installation_root.as_deref()) {
+            return grok_refresh_paused(GROK_RUNNING_REFRESH_REASON);
+        }
+        if auth.can_refresh() {
+            refresh_attempted = true;
+            match refresh_grok_auth(&client, &auth_path, &mut auth, true, || {
+                grok_installation_is_running(installation_root.as_deref())
+            })
             .await
-            .is_ok()
-        {
-            credits = fetch_grok_billing(&client, &credits_url, &auth).await;
+            {
+                Ok(GrokRefreshOutcome::Updated | GrokRefreshOutcome::AlreadyCurrent) => {
+                    credits = fetch_grok_billing(&client, &credits_url, &auth).await;
+                }
+                Ok(GrokRefreshOutcome::SkippedWhileRunning) => {
+                    return grok_refresh_paused(GROK_RUNNING_REFRESH_REASON)
+                }
+                Ok(GrokRefreshOutcome::SkippedLocked) => {
+                    return grok_refresh_paused(GROK_LOCKED_REFRESH_REASON)
+                }
+                Err(_) => return grok_refresh_paused(GROK_REFRESH_FAILED_REASON),
+            }
         }
     }
     if let Ok(Some(data)) = credits {
@@ -130,14 +178,30 @@ async fn fetch_grok(configured_executable: Option<&std::path::Path>) -> QuotaSna
     }
     let billing_url = format!("{base}/billing");
     let mut usage = fetch_grok_billing(&client, &billing_url, &auth).await;
-    if matches!(usage, Ok(None))
-        && !refresh_attempted
-        && auth.can_refresh()
-        && refresh_grok_auth(&client, &auth_path, &mut auth, true)
+    if matches!(usage, Ok(None)) && !refresh_attempted {
+        let installation_root =
+            crate::grok_home::resolve_grok_installation_root_for_host(configured_executable).await;
+        if grok_installation_is_running(installation_root.as_deref()) {
+            return grok_refresh_paused(GROK_RUNNING_REFRESH_REASON);
+        }
+        if auth.can_refresh() {
+            match refresh_grok_auth(&client, &auth_path, &mut auth, true, || {
+                grok_installation_is_running(installation_root.as_deref())
+            })
             .await
-            .is_ok()
-    {
-        usage = fetch_grok_billing(&client, &billing_url, &auth).await;
+            {
+                Ok(GrokRefreshOutcome::Updated | GrokRefreshOutcome::AlreadyCurrent) => {
+                    usage = fetch_grok_billing(&client, &billing_url, &auth).await;
+                }
+                Ok(GrokRefreshOutcome::SkippedWhileRunning) => {
+                    return grok_refresh_paused(GROK_RUNNING_REFRESH_REASON)
+                }
+                Ok(GrokRefreshOutcome::SkippedLocked) => {
+                    return grok_refresh_paused(GROK_LOCKED_REFRESH_REASON)
+                }
+                Err(_) => return grok_refresh_paused(GROK_REFRESH_FAILED_REASON),
+            }
+        }
     }
     let default_data = match usage {
         Ok(Some(value)) => value,
@@ -185,8 +249,99 @@ async fn fetch_grok(configured_executable: Option<&std::path::Path>) -> QuotaSna
 
 async fn read_grok_auth_file(auth_path: &std::path::Path) -> std::io::Result<String> {
     tokio::fs::metadata(auth_path).await?;
-    let _lock = crate::grok_auth_lock::GrokAuthFileLock::acquire(auth_path)?;
-    tokio::fs::read_to_string(auth_path).await
+    for attempt in 0..3 {
+        if let Ok(_lock) = crate::grok_auth_lock::GrokAuthFileLock::acquire(auth_path) {
+            return tokio::fs::read_to_string(auth_path).await;
+        }
+        let raw = tokio::fs::read_to_string(auth_path).await?;
+        if serde_json::from_str::<Value>(&raw).is_ok() || attempt == 2 {
+            return Ok(raw);
+        }
+        tokio::time::sleep(Duration::from_millis(30)).await;
+    }
+    unreachable!("Grok auth read loop always returns on its final attempt")
+}
+
+fn grok_refresh_paused(reason: &str) -> QuotaSnapshot {
+    QuotaSnapshot::unavailable("grok", "default", "Grok Build", reason)
+}
+
+#[cfg(not(test))]
+fn grok_installation_is_running(installation_root: Option<&std::path::Path>) -> bool {
+    let mut system = System::new();
+    system.refresh_processes_specifics(
+        ProcessesToUpdate::All,
+        true,
+        ProcessRefreshKind::nothing()
+            .without_tasks()
+            .with_exe(UpdateKind::Always)
+            .with_cmd(UpdateKind::Always),
+    );
+    system.processes().values().any(|process| {
+        let name = process.name().to_string_lossy();
+        let arguments = process
+            .cmd()
+            .iter()
+            .map(|argument| argument.to_string_lossy().into_owned())
+            .collect::<Vec<_>>();
+        grok_process_matches_installation(&name, process.exe(), &arguments, installation_root)
+    })
+}
+
+#[cfg(test)]
+fn grok_installation_is_running(_installation_root: Option<&std::path::Path>) -> bool {
+    false
+}
+
+fn grok_process_matches_installation(
+    name: &str,
+    executable: Option<&std::path::Path>,
+    arguments: &[String],
+    installation_root: Option<&std::path::Path>,
+) -> bool {
+    let name = name.to_ascii_lowercase();
+    let name_is_grok = std::path::Path::new(&name)
+        .file_stem()
+        .and_then(|stem| stem.to_str())
+        .is_some_and(|stem| stem == "grok");
+    let grok_arguments = arguments
+        .iter()
+        .filter(|argument| argument.to_ascii_lowercase().contains("grok"))
+        .map(std::path::Path::new)
+        .collect::<Vec<_>>();
+    let references_grok = name_is_grok || !grok_arguments.is_empty();
+    if !references_grok {
+        return false;
+    }
+    let Some(root) = installation_root else {
+        return true;
+    };
+    if executable.is_some_and(|path| path_is_within_installation(path, root))
+        || grok_arguments
+            .iter()
+            .any(|path| path_is_within_installation(path, root))
+    {
+        return true;
+    }
+    if name_is_grok && executable.is_none() {
+        return true;
+    }
+    grok_arguments.iter().any(|path| !path.is_absolute())
+}
+
+fn path_is_within_installation(path: &std::path::Path, root: &std::path::Path) -> bool {
+    let path = dunce::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+    let root = dunce::canonicalize(root).unwrap_or_else(|_| root.to_path_buf());
+    let path = path
+        .to_string_lossy()
+        .replace('\\', "/")
+        .to_ascii_lowercase();
+    let root = root
+        .to_string_lossy()
+        .replace('\\', "/")
+        .trim_end_matches('/')
+        .to_ascii_lowercase();
+    path == root || path.starts_with(&format!("{root}/"))
 }
 
 fn select_grok_auth(parsed: &Value) -> Option<GrokAuth> {
@@ -273,8 +428,16 @@ async fn refresh_grok_auth(
     auth_path: &std::path::Path,
     auth: &mut GrokAuth,
     rejected_access_token: bool,
-) -> Result<()> {
-    let raw = read_grok_auth_file(auth_path).await?;
+    is_running: impl FnOnce() -> bool,
+) -> Result<GrokRefreshOutcome> {
+    let _lock = match crate::grok_auth_lock::GrokAuthFileLock::acquire(auth_path) {
+        Ok(lock) => lock,
+        Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
+            return Ok(GrokRefreshOutcome::SkippedLocked)
+        }
+        Err(error) => return Err(error.into()),
+    };
+    let raw = tokio::fs::read_to_string(auth_path).await?;
     let latest: Value = serde_json::from_str(&raw)?;
     let latest_auth =
         select_grok_auth(&latest).ok_or_else(|| anyhow!("Grok auth file has no usable login"))?;
@@ -282,7 +445,7 @@ async fn refresh_grok_auth(
         && (!rejected_access_token || latest_auth.access_token != auth.access_token)
     {
         *auth = latest_auth;
-        return Ok(());
+        return Ok(GrokRefreshOutcome::AlreadyCurrent);
     }
     if latest_auth.issuer_key != auth.issuer_key {
         return Err(anyhow!("Grok auth login changed during refresh"));
@@ -305,7 +468,7 @@ async fn refresh_grok_auth(
         .clone()
         .filter(|value| !value.trim().is_empty())
         .ok_or_else(|| anyhow!("Grok auth entry has no refresh token"))?;
-    let response = client
+    let request = client
         .post(format!("{}/oauth2/token", issuer.trim_end_matches('/')))
         .header(ACCEPT, "application/json")
         .header(CONTENT_TYPE, "application/x-www-form-urlencoded")
@@ -314,9 +477,11 @@ async fn refresh_grok_auth(
             ("refresh_token", consumed_refresh.as_str()),
             ("client_id", client_id),
         ])?)
-        .timeout(FETCH_TIMEOUT)
-        .send()
-        .await?;
+        .timeout(FETCH_TIMEOUT);
+    if is_running() {
+        return Ok(GrokRefreshOutcome::SkippedWhileRunning);
+    }
+    let response = request.send().await?;
     if !response.status().is_success() {
         return Err(anyhow!(
             "Grok token refresh failed (HTTP {})",
@@ -341,10 +506,8 @@ async fn refresh_grok_auth(
         .get("expires_in")
         .and_then(numeric)
         .map(|seconds| chrono::Utc::now() + chrono::Duration::seconds(seconds as i64));
-    // The token endpoint rotates the refresh token, so it must be persisted
-    // for the CLI to keep its session. A failed write still leaves a usable
-    // access token for this fetch.
     match persist_grok_auth(
+        &_lock,
         auth_path,
         &auth.issuer_key,
         &consumed_refresh,
@@ -352,9 +515,9 @@ async fn refresh_grok_auth(
         rotated_refresh.as_deref(),
         expires_at,
     )
-    .await
+    .await?
     {
-        Ok(true) => {
+        true => {
             auth.access_token = access_token;
             if let Some(rotated) = rotated_refresh {
                 auth.refresh_token = Some(rotated);
@@ -362,9 +525,10 @@ async fn refresh_grok_auth(
             if expires_at.is_some() {
                 auth.expires_at = expires_at;
             }
+            Ok(GrokRefreshOutcome::Updated)
         }
-        Ok(false) => {
-            let raw = read_grok_auth_file(auth_path).await?;
+        false => {
+            let raw = tokio::fs::read_to_string(auth_path).await?;
             let latest: Value = serde_json::from_str(&raw)?;
             let latest_auth = select_grok_auth(&latest)
                 .ok_or_else(|| anyhow!("Grok auth file has no usable login"))?;
@@ -372,25 +536,16 @@ async fn refresh_grok_auth(
                 return Err(anyhow!("Grok auth login changed during refresh"));
             }
             *auth = latest_auth;
-        }
-        Err(error) => {
-            tracing::warn!("grok quota: could not persist refreshed token: {error}");
-            auth.access_token = access_token;
-            if let Some(rotated) = rotated_refresh {
-                auth.refresh_token = Some(rotated);
-            }
-            if expires_at.is_some() {
-                auth.expires_at = expires_at;
-            }
+            Ok(GrokRefreshOutcome::AlreadyCurrent)
         }
     }
-    Ok(())
 }
 
 /// Replaces the stored tokens only while the consumed refresh token is still
 /// the persisted one: when the CLI refreshed in parallel it already wrote the
 /// newer set, and overwriting it would strand the rotated credentials.
 async fn persist_grok_auth(
+    _lock: &crate::grok_auth_lock::GrokAuthFileLock,
     auth_path: &std::path::Path,
     issuer_key: &str,
     consumed_refresh: &str,
@@ -398,8 +553,6 @@ async fn persist_grok_auth(
     refresh_token: Option<&str>,
     expires_at: Option<chrono::DateTime<chrono::Utc>>,
 ) -> Result<bool> {
-    let _lock = crate::grok_auth_lock::GrokAuthFileLock::acquire(auth_path)
-        .context("Grok auth file is locked by another process")?;
     let raw = tokio::fs::read_to_string(auth_path).await?;
     let mut parsed: Value = serde_json::from_str(&raw)?;
     let entry = parsed

@@ -198,6 +198,42 @@ pub(crate) async fn resolve_grok_home_for_host(
     }
 }
 
+pub(crate) async fn resolve_grok_installation_root_for_host(
+    configured_executable: Option<&Path>,
+) -> Option<PathBuf> {
+    #[cfg(test)]
+    {
+        let _ = configured_executable;
+        return None;
+    }
+    #[cfg(not(test))]
+    {
+        let mut environment = std::env::vars().collect::<BTreeMap<_, _>>();
+        environment.insert(
+            "PATH".to_string(),
+            crate::login_shell_environment::program_search_path()
+                .await
+                .to_string_lossy()
+                .into_owned(),
+        );
+        if let Some(value) = crate::login_shell_environment::login_shell_variable("GROK_HOME").await
+        {
+            environment.insert("GROK_HOME".to_string(), value);
+        }
+        if let Some(value) = std::env::var_os("PATHEXT") {
+            environment.insert("PATHEXT".to_string(), value.to_string_lossy().into_owned());
+        }
+        let launcher = configured_executable
+            .filter(|launcher| is_grok_launcher(launcher))
+            .map(Path::to_path_buf)
+            .or_else(|| path_launchers(&environment).into_iter().next())?;
+        crate::terminal_host::server::portable_grok_installation_root_for_launcher(
+            &launcher,
+            &environment,
+        )
+    }
+}
+
 pub(crate) fn resolve_grok_homes_for_host() -> Option<Vec<PathBuf>> {
     #[cfg(test)]
     {
