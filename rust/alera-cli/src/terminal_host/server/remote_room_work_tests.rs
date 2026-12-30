@@ -286,6 +286,15 @@ async fn work_there_takes_no_decision_and_no_message_from_here() {
     assert!(retry.unwrap_err().contains("no longer in that state"));
 }
 
+/// Jumps the clock, then lets it run. A paused clock with no other work skips
+/// to the next timer, and taking a database connection waits on a 30 second
+/// one, so every store call stays outside this jump.
+async fn elapse(by: Elapsed) {
+    tokio::time::pause();
+    tokio::time::advance(by).await;
+    tokio::time::resume();
+}
+
 /// A known answer is asked for again only after 30 seconds, and only when the
 /// caller asks to refresh. Reading it does not. While an answer is still
 /// awaited, asking again and not asking both say "looking", so that longer
@@ -293,27 +302,26 @@ async fn work_there_takes_no_decision_and_no_message_from_here() {
 #[tokio::test]
 async fn a_computer_is_asked_again_only_after_the_fresh_interval() {
     let (_dir, mut actor) = actor(true).await;
-    tokio::time::pause();
     actor.remote_host_seen("account".into(), "1a2b-studio".into(), "allowed".into());
     let studio = |list: &Value| host(list, "1a2b-studio");
 
     let known = call(&mut actor, "remoteProjects", json!({})).await.unwrap();
     assert_eq!(studio(&known)["state"], "ready");
 
-    tokio::time::advance(Elapsed::from_secs(29)).await;
+    elapse(Elapsed::from_secs(29)).await;
     let asked = call(&mut actor, "remoteProjects", json!({"refresh": true})).await;
     let asked = asked.unwrap();
     assert_eq!(studio(&asked)["state"], "ready");
     assert_eq!(studio(&asked)["projects"][0]["name"], "website");
 
-    tokio::time::advance(Elapsed::from_secs(2)).await;
+    elapse(Elapsed::from_secs(2)).await;
     let asked = call(&mut actor, "remoteProjects", json!({"refresh": true})).await;
     let asked = asked.unwrap();
     assert_eq!(studio(&asked)["state"], "looking");
     assert_eq!(studio(&asked)["projects"][0]["name"], "website");
 
     actor.remote_host_seen("account".into(), "1a2b-studio".into(), "allowed".into());
-    tokio::time::advance(Elapsed::from_secs(31)).await;
+    elapse(Elapsed::from_secs(31)).await;
     let known = call(&mut actor, "remoteProjects", json!({})).await.unwrap();
     assert_eq!(studio(&known)["state"], "ready");
 }
