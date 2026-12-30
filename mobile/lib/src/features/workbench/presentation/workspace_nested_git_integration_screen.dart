@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:alera_mobile/src/app/localization/mobile_localizations.dart';
 import 'package:alera_mobile/src/features/runtime/infra/mobile_runtime_client.dart';
+import 'package:alera_mobile/src/features/workbench/presentation/mobile_current_scope_guard.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_nested_git_conflict_editor.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_nested_git_recovery_screen.dart';
 import 'package:flutter/material.dart';
@@ -25,8 +26,8 @@ class WorkspaceNestedGitIntegrationScreen extends StatefulWidget {
 }
 
 class _WorkspaceNestedGitIntegrationScreenState
-    extends State<WorkspaceNestedGitIntegrationScreen> {
-  Timer? _guard;
+    extends State<WorkspaceNestedGitIntegrationScreen>
+    with MobileCurrentScopeGuard<WorkspaceNestedGitIntegrationScreen> {
   MobileNestedIntegrationCatalog? _catalog;
   MobileNestedIntegrationReview? _review;
   MobileNestedIntegrationTarget? _target;
@@ -36,8 +37,8 @@ class _WorkspaceNestedGitIntegrationScreenState
   Map<String, String> _manualContents = {};
   String _query = '';
   String? _error, _notice;
-  bool _busy = false, _applying = false, _retired = false, _confirming = false;
-  bool get _current => mounted && !_retired && widget.isCurrent();
+  bool _busy = false, _applying = false, _confirming = false;
+  bool get _current => mounted && !currentScopeRetired && widget.isCurrent();
   bool get _writable =>
       _current &&
       !_busy &&
@@ -50,10 +51,9 @@ class _WorkspaceNestedGitIntegrationScreenState
   @override
   void initState() {
     super.initState();
-    _guard = Timer.periodic(const Duration(milliseconds: 400), (_) {
-      if (!mounted || _retired || widget.isCurrent()) return;
-      setState(() {
-        _retired = true;
+    watchCurrentScope(
+      isCurrent: () => widget.isCurrent(),
+      onScopeLost: () => setState(() {
         _catalog = null;
         _review = null;
         _target = null;
@@ -62,16 +62,9 @@ class _WorkspaceNestedGitIntegrationScreenState
         _busy = false;
         _applying = false;
         _confirming = false;
-      });
-      _guard?.cancel();
-    });
+      }),
+    );
     unawaited(_load(refreshScope: false));
-  }
-
-  @override
-  void dispose() {
-    _guard?.cancel();
-    super.dispose();
   }
 
   Future<void> _load({

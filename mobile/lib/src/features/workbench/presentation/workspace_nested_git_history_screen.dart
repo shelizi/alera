@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:alera_mobile/src/app/localization/mobile_localizations.dart';
 import 'package:alera_mobile/src/features/runtime/infra/mobile_runtime_client.dart';
+import 'package:alera_mobile/src/features/workbench/presentation/mobile_current_scope_guard.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/mobile_git_patch_view.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_nested_git_file_screen.dart';
 import 'package:flutter/material.dart';
@@ -28,38 +29,28 @@ class WorkspaceNestedGitHistoryScreen extends StatefulWidget {
 }
 
 class _WorkspaceNestedGitHistoryScreenState
-    extends State<WorkspaceNestedGitHistoryScreen> {
+    extends State<WorkspaceNestedGitHistoryScreen>
+    with MobileCurrentScopeGuard<WorkspaceNestedGitHistoryScreen> {
   final _pages = <MobileNestedGitHistoryPage>[];
   final _seen = <String>{};
-  Timer? _guard;
-  bool _retired = false;
   bool _busy = true;
   String? _error;
   String _query = '';
 
-  bool get _current => mounted && !_retired && widget.isCurrent();
+  bool get _current => mounted && !currentScopeRetired && widget.isCurrent();
 
   @override
   void initState() {
     super.initState();
-    _guard = Timer.periodic(const Duration(milliseconds: 400), (_) {
-      if (mounted && !_retired && !widget.isCurrent()) {
-        setState(() {
-          _retired = true;
-          _busy = false;
-          _pages.clear();
-          _seen.clear();
-        });
-        _guard?.cancel();
-      }
-    });
+    watchCurrentScope(
+      isCurrent: () => widget.isCurrent(),
+      onScopeLost: () => setState(() {
+        _busy = false;
+        _pages.clear();
+        _seen.clear();
+      }),
+    );
     unawaited(_load(0));
-  }
-
-  @override
-  void dispose() {
-    _guard?.cancel();
-    super.dispose();
   }
 
   Future<void> _load(int offset) async {
@@ -441,36 +432,25 @@ class WorkspaceNestedGitRevisionScreen extends StatefulWidget {
       _NestedRevisionScreenState();
 }
 
-class _NestedRevisionScreenState
-    extends State<WorkspaceNestedGitRevisionScreen> {
-  Timer? _guard;
-  bool _retired = false;
+class _NestedRevisionScreenState extends State<WorkspaceNestedGitRevisionScreen>
+    with MobileCurrentScopeGuard<WorkspaceNestedGitRevisionScreen> {
   bool _loading = true;
   String? _error;
   String _query = '';
   MobileNestedGitRevisionFiles? _files;
-  bool get _current => mounted && !_retired && widget.isCurrent();
+  bool get _current => mounted && !currentScopeRetired && widget.isCurrent();
 
   @override
   void initState() {
     super.initState();
-    _guard = Timer.periodic(const Duration(milliseconds: 400), (_) {
-      if (mounted && !_retired && !widget.isCurrent()) {
-        setState(() {
-          _retired = true;
-          _files = null;
-          _loading = false;
-        });
-        _guard?.cancel();
-      }
-    });
+    watchCurrentScope(
+      isCurrent: () => widget.isCurrent(),
+      onScopeLost: () => setState(() {
+        _files = null;
+        _loading = false;
+      }),
+    );
     unawaited(_load());
-  }
-
-  @override
-  void dispose() {
-    _guard?.cancel();
-    super.dispose();
   }
 
   Future<void> _load() async {
@@ -700,35 +680,24 @@ class _NestedRevisionPatchScreen extends StatefulWidget {
       _NestedRevisionPatchScreenState();
 }
 
-class _NestedRevisionPatchScreenState
-    extends State<_NestedRevisionPatchScreen> {
-  Timer? _guard;
-  bool _retired = false;
+class _NestedRevisionPatchScreenState extends State<_NestedRevisionPatchScreen>
+    with MobileCurrentScopeGuard<_NestedRevisionPatchScreen> {
   bool _loading = true;
   String? _error;
   MobileNestedGitRevisionPatch? _patch;
-  bool get _current => mounted && !_retired && widget.isCurrent();
+  bool get _current => mounted && !currentScopeRetired && widget.isCurrent();
 
   @override
   void initState() {
     super.initState();
-    _guard = Timer.periodic(const Duration(milliseconds: 400), (_) {
-      if (mounted && !_retired && !widget.isCurrent()) {
-        setState(() {
-          _retired = true;
-          _patch = null;
-          _loading = false;
-        });
-        _guard?.cancel();
-      }
-    });
+    watchCurrentScope(
+      isCurrent: () => widget.isCurrent(),
+      onScopeLost: () => setState(() {
+        _patch = null;
+        _loading = false;
+      }),
+    );
     unawaited(_load());
-  }
-
-  @override
-  void dispose() {
-    _guard?.cancel();
-    super.dispose();
   }
 
   Future<void> _load() async {

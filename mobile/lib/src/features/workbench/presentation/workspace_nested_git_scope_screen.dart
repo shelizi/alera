@@ -4,6 +4,7 @@ import 'package:alera_mobile/src/app/localization/mobile_localizations.dart';
 import 'package:alera_mobile/src/features/runtime/application/host_connection_controller.dart';
 import 'package:alera_mobile/src/features/runtime/domain/mobile_codex_workspace.dart';
 import 'package:alera_mobile/src/features/runtime/infra/mobile_runtime_client.dart';
+import 'package:alera_mobile/src/features/workbench/presentation/mobile_current_scope_guard.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/mobile_git_patch_view.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_git_status_screen.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_nested_git_commit_screen.dart';
@@ -42,7 +43,8 @@ class WorkspaceNestedGitScopeScreen extends ConsumerStatefulWidget {
 }
 
 class _WorkspaceNestedGitScopeScreenState
-    extends ConsumerState<WorkspaceNestedGitScopeScreen> {
+    extends ConsumerState<WorkspaceNestedGitScopeScreen>
+    with MobileCurrentScopeGuard<WorkspaceNestedGitScopeScreen> {
   MobileNestedGitScope? _scope;
   bool _loading = false;
   bool _mutating = false;
@@ -93,26 +95,24 @@ class _WorkspaceNestedGitScopeScreenState
       !_writeUnconfirmed &&
       widget.client.supportsNestedGitSubmoduleCheckout &&
       MobileNestedSubmoduleCheckoutReview.canReview(scope);
-  bool _retired = false;
   String? _error;
-  Timer? _guard;
   int _epoch = 0;
-  bool get _current => mounted && !_retired && widget.isCurrent();
+  bool get _current => mounted && !currentScopeRetired && widget.isCurrent();
 
   @override
   void initState() {
     super.initState();
-    _guard = Timer.periodic(
-      const Duration(milliseconds: 400),
-      (_) => _checkScope(),
+    watchCurrentScope(
+      isCurrent: () => widget.isCurrent(),
+      onScopeLost: _retireScope,
     );
     unawaited(_refresh());
   }
 
-  void _checkScope() {
-    if (!mounted || _retired || widget.isCurrent()) return;
+  void _checkScope() => checkCurrentScope();
+
+  void _retireScope() {
     setState(() {
-      _retired = true;
       _epoch++;
       _scope = null;
       _loading = false;
@@ -120,13 +120,6 @@ class _WorkspaceNestedGitScopeScreenState
       _awaitingInteraction = false;
       _error = 'Host or folder changed. Reopen Source Control from Explorer.';
     });
-    _guard?.cancel();
-  }
-
-  @override
-  void dispose() {
-    _guard?.cancel();
-    super.dispose();
   }
 
   Future<void> _refresh() async {
@@ -1300,16 +1293,15 @@ class _NestedGitBranchScreen extends StatefulWidget {
   State<_NestedGitBranchScreen> createState() => _NestedGitBranchScreenState();
 }
 
-class _NestedGitBranchScreenState extends State<_NestedGitBranchScreen> {
-  Timer? _guard;
-  bool _retired = false;
+class _NestedGitBranchScreenState extends State<_NestedGitBranchScreen>
+    with MobileCurrentScopeGuard<_NestedGitBranchScreen> {
   bool _busy = false;
   bool _interacting = false;
   bool _unconfirmed = false;
   String? _notice;
   String _query = '';
   late MobileNestedGitScope _scope;
-  bool get _current => mounted && !_retired && widget.isCurrent();
+  bool get _current => mounted && !currentScopeRetired && widget.isCurrent();
   bool get _writeSupported =>
       (!_scope.readOnly || _scope.linkedBranchCreateSupported) &&
       widget.allowWrites &&
@@ -1326,18 +1318,10 @@ class _NestedGitBranchScreenState extends State<_NestedGitBranchScreen> {
   void initState() {
     super.initState();
     _scope = widget.scope;
-    _guard = Timer.periodic(const Duration(milliseconds: 400), (_) {
-      if (mounted && !_retired && !widget.isCurrent()) {
-        setState(() => _retired = true);
-        _guard?.cancel();
-      }
-    });
-  }
-
-  @override
-  void dispose() {
-    _guard?.cancel();
-    super.dispose();
+    watchCurrentScope(
+      isCurrent: () => widget.isCurrent(),
+      onScopeLost: () => setState(() {}),
+    );
   }
 
   String _label(MobileNestedGitBranchAction action) => switch (action) {
@@ -1573,7 +1557,7 @@ class _NestedGitBranchScreenState extends State<_NestedGitBranchScreen> {
         ],
       ),
       body: SafeArea(
-        child: _retired || !widget.isCurrent()
+        child: currentScopeRetired || !widget.isCurrent()
             ? const Center(
                 child: MobileText(
                   'Repository scope changed. Return to Source Control.',
@@ -1796,34 +1780,24 @@ class _NestedGitPatchScreen extends StatefulWidget {
   State<_NestedGitPatchScreen> createState() => _NestedGitPatchScreenState();
 }
 
-class _NestedGitPatchScreenState extends State<_NestedGitPatchScreen> {
+class _NestedGitPatchScreenState extends State<_NestedGitPatchScreen>
+    with MobileCurrentScopeGuard<_NestedGitPatchScreen> {
   MobileWorkspaceFileDiff? _patch;
-  Timer? _guard;
-  bool _retired = false;
   bool _loading = true;
   String? _error;
-  bool get _current => mounted && !_retired && widget.isCurrent();
+  bool get _current => mounted && !currentScopeRetired && widget.isCurrent();
   @override
   void initState() {
     super.initState();
-    _guard = Timer.periodic(const Duration(milliseconds: 400), (_) {
-      if (mounted && !_retired && !widget.isCurrent()) {
-        setState(() {
-          _retired = true;
-          _loading = false;
-          _patch = null;
-          _error = 'Repository scope changed. Return to Source Control.';
-        });
-        _guard?.cancel();
-      }
-    });
+    watchCurrentScope(
+      isCurrent: () => widget.isCurrent(),
+      onScopeLost: () => setState(() {
+        _loading = false;
+        _patch = null;
+        _error = 'Repository scope changed. Return to Source Control.';
+      }),
+    );
     unawaited(_load());
-  }
-
-  @override
-  void dispose() {
-    _guard?.cancel();
-    super.dispose();
   }
 
   Future<void> _load() async {

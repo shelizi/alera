@@ -3,6 +3,7 @@ import 'dart:convert';
 
 import 'package:alera_mobile/src/app/localization/mobile_localizations.dart';
 import 'package:alera_mobile/src/features/runtime/infra/mobile_runtime_client.dart';
+import 'package:alera_mobile/src/features/workbench/presentation/mobile_current_scope_guard.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_git_stash_preview_screen.dart';
 import 'package:flutter/material.dart';
 
@@ -24,10 +25,10 @@ class WorkspaceNestedGitStashScreen extends StatefulWidget {
 }
 
 class _WorkspaceNestedGitStashScreenState
-    extends State<WorkspaceNestedGitStashScreen> {
+    extends State<WorkspaceNestedGitStashScreen>
+    with MobileCurrentScopeGuard<WorkspaceNestedGitStashScreen> {
   MobileNestedGitStashCatalog? _catalog;
-  Timer? _guard;
-  bool _retired = false, _busy = false, _interacting = false, _applying = false;
+  bool _busy = false, _interacting = false, _applying = false;
   String? _error;
   Widget? _notice;
   String _query = '';
@@ -36,31 +37,23 @@ class _WorkspaceNestedGitStashScreenState
   String? _selectionToken;
   bool get _batchSupported =>
       widget.allowWrites && widget.client.supportsNestedGitStashBatchIgnore;
-  bool get _current => mounted && !_retired && widget.isCurrent();
+  bool get _current => mounted && !currentScopeRetired && widget.isCurrent();
 
   @override
   void initState() {
     super.initState();
-    _guard = Timer.periodic(const Duration(milliseconds: 400), (_) {
-      if (!mounted || _retired || widget.isCurrent()) return;
-      setState(() {
-        _retired = true;
+    watchCurrentScope(
+      isCurrent: () => widget.isCurrent(),
+      onScopeLost: () => setState(() {
         _catalog = null;
         _selected.clear();
         _selecting = false;
         _busy = false;
         _applying = false;
         _interacting = false;
-      });
-      _guard?.cancel();
-    });
+      }),
+    );
     unawaited(_load(refreshScope: false));
-  }
-
-  @override
-  void dispose() {
-    _guard?.cancel();
-    super.dispose();
   }
 
   Future<void> _load({

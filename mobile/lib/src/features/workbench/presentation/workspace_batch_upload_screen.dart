@@ -1,10 +1,9 @@
-import 'dart:async';
-
 import 'package:alera_mobile/src/app/localization/mobile_localizations.dart';
 import 'package:alera_mobile/src/features/runtime/application/host_connection_controller.dart';
 import 'package:alera_mobile/src/features/runtime/infra/mobile_runtime_client.dart';
 import 'package:alera_mobile/src/features/workbench/application/mobile_workspace_batch_upload.dart';
 import 'package:alera_mobile/src/features/workbench/infra/prompt_file_picker.dart';
+import 'package:alera_mobile/src/features/workbench/presentation/mobile_current_scope_guard.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -47,13 +46,12 @@ class _Row {
 }
 
 class _WorkspaceBatchUploadScreenState
-    extends ConsumerState<WorkspaceBatchUploadScreen> {
+    extends ConsumerState<WorkspaceBatchUploadScreen>
+    with MobileCurrentScopeGuard<WorkspaceBatchUploadScreen> {
   late final List<_Row> _rows;
-  Timer? _guard;
   bool _reviewing = false;
   bool _running = false;
   bool _stop = false;
-  bool _retired = false;
   bool _uncertain = false;
   bool _publishing = false;
   bool _finished = false;
@@ -66,7 +64,7 @@ class _WorkspaceBatchUploadScreenState
   int _runConfirmedBytes = 0;
   int _activeBytes = 0;
 
-  bool get _current => mounted && !_retired && widget.isCurrent();
+  bool get _current => mounted && !currentScopeRetired && widget.isCurrent();
   bool get _busy => _reviewing || _running;
   bool get _editable => _current && !_busy && !_uncertain && !_finished;
   List<_Row> get _pending =>
@@ -94,30 +92,27 @@ class _WorkspaceBatchUploadScreenState
           ),
         ),
     ];
-    _guard = Timer.periodic(
-      const Duration(milliseconds: 400),
-      (_) => _checkScope(),
+    watchCurrentScope(
+      isCurrent: () => widget.isCurrent(),
+      onScopeLost: _retireScope,
     );
   }
 
-  void _checkScope() {
-    if (!mounted || _retired || widget.isCurrent()) return;
+  void _checkScope() => checkCurrentScope();
+
+  void _retireScope() {
     setState(() {
-      _retired = true;
       _stop = true;
       if (_publishing) _uncertain = true;
       _notice = _uncertain
           ? 'Upload result is unconfirmed. Refresh the original Host folder.'
           : 'Host or folder changed. No further files will be uploaded.';
     });
-    _guard?.cancel();
   }
 
   @override
   void dispose() {
-    _retired = true;
     _stop = true;
-    _guard?.cancel();
     super.dispose();
   }
 
@@ -584,7 +579,7 @@ class _WorkspaceBatchUploadScreenState
                         ? _progress()
                         : _finished ||
                               _uncertain ||
-                              _retired ||
+                              currentScopeRetired ||
                               (confirmed > 0 && candidates.isEmpty)
                         ? FilledButton(
                             onPressed: () => Navigator.of(context).pop(),

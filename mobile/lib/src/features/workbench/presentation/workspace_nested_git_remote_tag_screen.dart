@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:alera_mobile/src/app/localization/mobile_localizations.dart';
 import 'package:alera_mobile/src/features/runtime/infra/mobile_runtime_client.dart';
+import 'package:alera_mobile/src/features/workbench/presentation/mobile_current_scope_guard.dart';
 import 'package:flutter/material.dart';
 
 class WorkspaceNestedGitRemoteTagScreen extends StatefulWidget {
@@ -22,16 +23,16 @@ class WorkspaceNestedGitRemoteTagScreen extends StatefulWidget {
 }
 
 class _WorkspaceNestedGitRemoteTagScreenState
-    extends State<WorkspaceNestedGitRemoteTagScreen> {
-  Timer? _guard;
+    extends State<WorkspaceNestedGitRemoteTagScreen>
+    with MobileCurrentScopeGuard<WorkspaceNestedGitRemoteTagScreen> {
   List<String> _remotes = const [];
   String? _remote, _error;
   Widget? _notice;
   String _query = '';
   final _searchController = TextEditingController();
   MobileNestedRemoteTagCatalog? _catalog;
-  bool _busy = false, _retired = false, _applying = false, _confirming = false;
-  bool get _current => mounted && !_retired && widget.isCurrent();
+  bool _busy = false, _applying = false, _confirming = false;
+  bool get _current => mounted && !currentScopeRetired && widget.isCurrent();
   bool get _writable =>
       _current &&
       !_busy &&
@@ -42,23 +43,20 @@ class _WorkspaceNestedGitRemoteTagScreenState
   @override
   void initState() {
     super.initState();
-    _guard = Timer.periodic(const Duration(milliseconds: 400), (_) {
-      if (!mounted || _retired || widget.isCurrent()) return;
-      setState(() {
-        _retired = true;
+    watchCurrentScope(
+      isCurrent: () => widget.isCurrent(),
+      onScopeLost: () => setState(() {
         _catalog = null;
         _busy = false;
         _applying = false;
         _confirming = false;
-      });
-      _guard?.cancel();
-    });
+      }),
+    );
     unawaited(_load(initial: true));
   }
 
   @override
   void dispose() {
-    _guard?.cancel();
     _searchController.dispose();
     super.dispose();
   }

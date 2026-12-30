@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:alera_mobile/src/app/localization/mobile_localizations.dart';
 import 'package:alera_mobile/src/features/runtime/infra/mobile_runtime_client.dart';
+import 'package:alera_mobile/src/features/workbench/presentation/mobile_current_scope_guard.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/mobile_git_patch_view.dart';
 import 'package:flutter/material.dart';
 
@@ -27,7 +28,8 @@ class WorkspaceNestedGitFileScreen extends StatefulWidget {
 }
 
 class _WorkspaceNestedGitFileScreenState
-    extends State<WorkspaceNestedGitFileScreen> {
+    extends State<WorkspaceNestedGitFileScreen>
+    with MobileCurrentScopeGuard<WorkspaceNestedGitFileScreen> {
   final _pages = <MobileNestedGitFileHistoryPage>[];
   final _lines = <MobileNestedGitBlameLine>[];
   final _seen = <String>{};
@@ -37,35 +39,25 @@ class _WorkspaceNestedGitFileScreenState
   int _scanned = 0;
   int _epoch = 0;
   bool _busy = false;
-  bool _retired = false;
   bool _truncated = false;
   String? _error;
-  Timer? _guard;
 
-  bool get _current => mounted && !_retired && widget.isCurrent();
+  bool get _current => mounted && !currentScopeRetired && widget.isCurrent();
 
   @override
   void initState() {
     super.initState();
-    _guard = Timer.periodic(const Duration(milliseconds: 400), (_) {
-      if (!mounted || _retired || widget.isCurrent()) return;
-      setState(() {
-        _retired = true;
+    watchCurrentScope(
+      isCurrent: () => widget.isCurrent(),
+      onScopeLost: () => setState(() {
         _epoch++;
         _pages.clear();
         _lines.clear();
         _seen.clear();
         _busy = false;
-      });
-      _guard?.cancel();
-    });
+      }),
+    );
     unawaited(_load());
-  }
-
-  @override
-  void dispose() {
-    _guard?.cancel();
-    super.dispose();
   }
 
   void _switchMode(_Mode mode) {
@@ -383,31 +375,22 @@ class _FileCommitPatchScreen extends StatefulWidget {
   State<_FileCommitPatchScreen> createState() => _FileCommitPatchScreenState();
 }
 
-class _FileCommitPatchScreenState extends State<_FileCommitPatchScreen> {
-  Timer? _guard;
-  bool _retired = false;
+class _FileCommitPatchScreenState extends State<_FileCommitPatchScreen>
+    with MobileCurrentScopeGuard<_FileCommitPatchScreen> {
   bool _failed = false;
   MobileNestedGitRevisionPatch? _patch;
-  bool get _current => mounted && !_retired && widget.isCurrent();
+  bool get _current => mounted && !currentScopeRetired && widget.isCurrent();
 
   @override
   void initState() {
     super.initState();
-    _guard = Timer.periodic(const Duration(milliseconds: 400), (_) {
-      if (!mounted || _retired || widget.isCurrent()) return;
-      setState(() {
-        _retired = true;
+    watchCurrentScope(
+      isCurrent: () => widget.isCurrent(),
+      onScopeLost: () => setState(() {
         _patch = null;
-      });
-      _guard?.cancel();
-    });
+      }),
+    );
     unawaited(_load());
-  }
-
-  @override
-  void dispose() {
-    _guard?.cancel();
-    super.dispose();
   }
 
   Future<void> _load() async {
