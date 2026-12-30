@@ -1,5 +1,6 @@
 //! Persistent, multiplexed pipe to the desktop App-authenticated management CLI.
 //! All requests run off the UI thread. Never automatically retry mutations.
+use crate::management_session_changes::SessionChanges;
 use alera_core::child_process::windowless_command;
 use serde_json::{json, Value};
 use std::{
@@ -24,6 +25,7 @@ pub struct ManagementRelay {
     executable: PathBuf,
     runtime_dir: PathBuf,
     state: Arc<Mutex<RelayState>>,
+    changes: SessionChanges,
 }
 
 impl fmt::Debug for ManagementRelay {
@@ -140,7 +142,11 @@ fn fail_all_pending(pending: &PendingMap, reason: &str) {
 }
 
 impl RelayProcess {
-    fn spawn(executable: &Path, runtime_dir: &Path) -> io::Result<Arc<Self>> {
+    fn spawn(
+        executable: &Path,
+        runtime_dir: &Path,
+        changes: SessionChanges,
+    ) -> io::Result<Arc<Self>> {
         let mut child = windowless_command(executable)
             .arg("native-management-bridge")
             .arg("--runtime-dir")
@@ -161,12 +167,14 @@ impl RelayProcess {
             alive: AtomicBool::new(true),
         });
         let reader_process = Arc::clone(&process);
+        let link = changes.open_link();
         thread::spawn(move || {
             let mut reader = BufReader::new(stdout);
             loop {
                 match read_frame(&mut reader) {
                     Ok(Some(value)) => {
-                        if value.get("event").and_then(Value::as_str) == Some("connectionState") {
+                        if value["event"].is_string() {
+                            changes.note(link, &value);
                             continue;
                         }
                         let Some(id) = value["id"].as_u64() else {
@@ -182,6 +190,7 @@ impl RelayProcess {
                         }
                     }
                     Ok(None) => {
+                        changes.close_link(link);
                         reader_process.alive.store(false, Ordering::Release);
                         fail_all_pending(
                             &reader_process.pending,
@@ -190,6 +199,7 @@ impl RelayProcess {
                         break;
                     }
                     Err(_) => {
+                        changes.close_link(link);
                         reader_process.alive.store(false, Ordering::Release);
                         fail_all_pending(
                             &reader_process.pending,
@@ -276,7 +286,13 @@ impl ManagementRelay {
                 process: None,
                 last_spawn_failure: None,
             })),
+            changes: SessionChanges::default(),
         }
+    }
+
+    /// What the Host said about changed conversations.
+    pub fn changes(&self) -> &SessionChanges {
+        &self.changes
     }
 
     /// The program in use. It stays the same for as long as nothing broke.
@@ -303,10 +319,10 @@ impl ManagementRelay {
                     Arc::clone(existing)
                 } else {
                     guard.process = None;
-                    Self::spawn_locked(&self.executable, &self.runtime_dir, &mut guard)?
+                    self.spawn_locked(&mut guard)?
                 }
             } else {
-                Self::spawn_locked(&self.executable, &self.runtime_dir, &mut guard)?
+                self.spawn_locked(&mut guard)?
             }
         };
         let result = process.request(method, &payload);
@@ -324,11 +340,7 @@ impl ManagementRelay {
         result
     }
 
-    fn spawn_locked(
-        executable: &Path,
-        runtime_dir: &Path,
-        guard: &mut RelayState,
-    ) -> io::Result<Arc<RelayProcess>> {
+    fn spawn_locked(&self, guard: &mut RelayState) -> io::Result<Arc<RelayProcess>> {
         if guard
             .last_spawn_failure
             .is_some_and(|failed_at| failed_at.elapsed() < SPAWN_COOLDOWN)
@@ -338,7 +350,7 @@ impl ManagementRelay {
                 "Management relay reconnecting",
             ));
         }
-        match RelayProcess::spawn(executable, runtime_dir) {
+        match RelayProcess::spawn(&self.executable, &self.runtime_dir, self.changes.clone()) {
             Ok(process) => {
                 guard.last_spawn_failure = None;
                 guard.process = Some(Arc::clone(&process));
@@ -395,6 +407,10 @@ mod tests {
         let first = ManagementRelay::new("alera.exe".into(), "runtime".into());
         let second = first.clone();
         assert!(Arc::ptr_eq(&first.state, &second.state));
+        first.changes.open_link();
+        first.changes.note(1, &json!({"event":"managementSessionChanged",
+            "payload":{"managementSessionId":"a"}}));
+        assert_eq!(second.changes().count(), 1);
         assert!(second.matches(Path::new("alera.exe"), Path::new("runtime")));
     }
 }

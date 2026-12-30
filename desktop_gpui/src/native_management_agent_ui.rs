@@ -33,6 +33,7 @@ pub(crate) use floating::ManagementWindow;
 mod center_smoke;
 mod chat_activity;
 mod chat_branch;
+mod chat_changes;
 mod chat_completion;
 mod chat_content;
 #[cfg(all(test, windows, feature = "kit-interaction-smoke"))]
@@ -293,6 +294,7 @@ pub(super) struct NativeManagementPanel {
     history_due: bool,
     last_list: Option<Instant>,
     last_history: Option<Instant>,
+    changes: chat_changes::ChatChanges,
     include_archived: bool,
     sessions: Vec<Value>,
     selected: Option<String>,
@@ -548,11 +550,11 @@ impl NativeManagementPanel {
                         .update(cx, |panel, cx| {
                             if due {
                                 panel.refresh_attention(cx);
-                                panel.refresh(cx);
+                                panel.follow_chat(true, cx);
                                 panel.refresh_bot_presence(cx);
                                 panel.refresh_rooms(cx);
-                            } else if panel.turn_live() {
-                                panel.refresh(cx);
+                            } else {
+                                panel.follow_chat(false, cx);
                             }
                         })
                         .is_err()
@@ -596,6 +598,7 @@ impl NativeManagementPanel {
             history_due: true,
             last_list: None,
             last_history: None,
+            changes: Default::default(),
             include_archived: false,
             sessions: vec![],
             selected: None,
@@ -1162,6 +1165,7 @@ impl NativeManagementPanel {
         let include = self.include_archived;
         let exact = self.exact_bot_selection;
         let epoch = self.epoch;
+        let changes = self.relay.changes().count();
         self.polling = true;
         cx.spawn(async move |owner, cx| {
             let result = cx
@@ -1185,6 +1189,7 @@ impl NativeManagementPanel {
                             panel.sessions = items;
                             panel.last_list = Some(Instant::now());
                             panel.list_due = false;
+                            panel.changes.list_read(changes);
                         }
                         if poll
                             .session_id
@@ -1239,6 +1244,9 @@ impl NativeManagementPanel {
                         );
                         panel.history_due = poll.more;
                         panel.list_due |= poll.list_failed;
+                        panel
+                            .changes
+                            .chat_read(changes, history && !poll.history_failed && !poll.more);
                         if history && !poll.history_failed {
                             panel.last_history = Some(Instant::now());
                         }

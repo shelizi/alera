@@ -632,6 +632,10 @@ fn connection_event_frame(event: ConnectionEvent) -> Value {
             "reason": reason,
             "elapsedMs": elapsed_ms,
         }),
+        ConnectionEvent::ManagementSessionChanged(id) => json!({
+            "event": "managementSessionChanged",
+            "payload": {"managementSessionId": id},
+        }),
     }
 }
 

@@ -403,6 +403,8 @@ fn connection_event_frame(event: ConnectionEvent) -> Value {
         ConnectionEvent::Connected => json!({
             "event": "connectionState",
             "state": "connected",
+            // An app next to an older bridge must keep asking.
+            "announcesChanges": true,
         }),
         ConnectionEvent::Busy { reason, elapsed_ms } => json!({
             "event": "connectionState",
@@ -415,6 +417,10 @@ fn connection_event_frame(event: ConnectionEvent) -> Value {
             "state": "disconnected",
             "reason": reason,
             "elapsedMs": elapsed_ms,
+        }),
+        ConnectionEvent::ManagementSessionChanged(id) => json!({
+            "event": "managementSessionChanged",
+            "payload": {"managementSessionId": id},
         }),
     }
 }
@@ -514,6 +520,17 @@ mod tests {
     fn validate(value: &Value) -> Result<()> {
         let (_, method, payload) = envelope(value)?;
         check_scope(method, payload)
+    }
+
+    #[test]
+    fn changes_of_the_host_are_passed_on_without_their_content() {
+        let frame = connection_event_frame(ConnectionEvent::Connected);
+        assert_eq!(frame["announcesChanges"], true);
+        let changed = ConnectionEvent::ManagementSessionChanged("a".into());
+        assert_eq!(
+            connection_event_frame(changed),
+            json!({"event":"managementSessionChanged","payload":{"managementSessionId":"a"}})
+        );
     }
 
     /// The Host takes these from a phone, so the GPUI app sends them as well.
