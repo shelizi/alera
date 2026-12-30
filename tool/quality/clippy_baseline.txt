@@ -24,11 +24,10 @@ alera-cli/src/management_acp_transport.rs dead_code 1
 alera-cli/src/management_actions.rs clippy::large_enum_variant 1
 alera-cli/src/management_actions.rs dead_code 1
 alera-cli/src/management_agent.rs clippy::disallowed_methods 1
-alera-cli/src/management_agent.rs clippy::too_many_arguments 1
 alera-cli/src/management_agent.rs dead_code 1
 alera-cli/src/management_native/tests.rs unused_mut 1
 alera-cli/src/mcp.rs dead_code 2
-alera-cli/src/native_rpc_bridge.rs clippy::collapsible_match 2
+alera-cli/src/native_rpc_bridge.rs clippy::collapsible_match 1
 alera-cli/src/runtime_agy_accounts_cli.rs clippy::field_reassign_with_default 1
 alera-cli/src/runtime_host_client/connection_health.rs dead_code 2
 alera-cli/src/runtime_os_identity.rs clippy::needless_return 1
@@ -62,7 +61,6 @@ alera-cli/src/terminal_host/server/bot_work_requests_tests.rs clippy::cloned_ref
 alera-cli/src/terminal_host/server/codex_dictation.rs clippy::manual_is_multiple_of 1
 alera-cli/src/terminal_host/server/codex_resume_identity.rs clippy::disallowed_methods 3
 alera-cli/src/terminal_host/server/external_attach_requests.rs clippy::collapsible_if 1
-alera-cli/src/terminal_host/server/grok_native_terminal_route.rs unused_imports 2
 alera-cli/src/terminal_host/server/host_problems.rs clippy::unnecessary_sort_by 1
 alera-cli/src/terminal_host/server/keep_warm_tests.rs clippy::type_complexity 1
 alera-cli/src/terminal_host/server/management_action_requests.rs clippy::disallowed_methods 1
@@ -92,9 +90,7 @@ alera-cli/src/terminal_host/server/mobile_workspace_git_scope_remote_actions.rs 
 alera-cli/src/terminal_host/server/mobile_workspace_watch.rs clippy::let_unit_value 1
 alera-cli/src/terminal_host/server/orchestration_terminal_requests.rs clippy::items_after_test_module 1
 alera-cli/src/terminal_host/server/private_cloud_interop_tests.rs clippy::too_many_arguments 1
-alera-cli/src/terminal_host/server/pty_events.rs unused_mut 1
 alera-cli/src/terminal_host/server/request_route_policy.rs clippy::enum_variant_names 1
-alera-cli/src/terminal_host/server/room_delivery.rs clippy::collapsible_match 1
 alera-cli/src/terminal_host/server/room_mentioned_files.rs clippy::sliced_string_as_bytes 1
 alera-cli/src/terminal_host/server/runtime_mutation_queue.rs clippy::redundant_closure 1
 alera-cli/src/terminal_host/server/server_command.rs private_interfaces 2
@@ -105,7 +101,6 @@ alera-cli/src/terminal_host/session/portable_checkpoint.rs clippy::disallowed_me
 alera-cli/src/terminal_host/session/portable_checkpoint.rs clippy::manual_div_ceil 2
 alera-cli/src/terminal_host/session/portable_checkpoint.rs clippy::manual_is_multiple_of 1
 alera-cli/src/terminal_host/session/tests.rs clippy::chunks_exact_to_as_chunks 1
-alera-cli/tests/terminal_host_conformance/cli.rs unused_mut 1
 alera-core/src/git/merge_operations.rs clippy::manual_flatten 1
 alera-core/src/git_intraline.rs clippy::single_range_in_vec_init 5
 alera-core/src/git_line_alignment.rs clippy::manual_isolate_lowest_one 1
@@ -135,5 +130,4 @@ alera-core/src/workspace_files/zip_extract.rs clippy::manual_range_contains 1
 src/api/clipboard.rs clippy::items_after_test_module 1
 src/api/git_diff_combined.rs clippy::too_many_arguments 1
 src/api/git_sync_tests.rs clippy::bool_assert_comparison 1
-src/api/process_session.rs clippy::unnecessary_lazy_evaluations 1
 src/api/workspace_search/paths.rs clippy::disallowed_methods 1

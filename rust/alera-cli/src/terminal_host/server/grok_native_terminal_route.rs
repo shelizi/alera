@@ -36,9 +36,9 @@ pub(crate) fn portable_grok_home_for_launcher(
 ) -> Option<PathBuf> {
     #[cfg(windows)]
     {
-        return grok_terminal_route(launcher.to_path_buf(), environment)
+        grok_terminal_route(launcher.to_path_buf(), environment)
             .filter(|route| route.portable)
-            .map(|route| route.home);
+            .map(|route| route.home)
     }
     #[cfg(not(windows))]
     {
@@ -47,6 +47,7 @@ pub(crate) fn portable_grok_home_for_launcher(
     }
 }
 
+#[cfg(not(test))]
 pub(crate) fn portable_grok_installation_root_for_launcher(
     launcher: &Path,
     environment: &BTreeMap<String, String>,

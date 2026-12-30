@@ -380,23 +380,19 @@ fn select_grok_auth(parsed: &Value) -> Option<GrokAuth> {
         })
 }
 
-fn ordered_grok_auth_entries<'a>(
-    entries: &'a serde_json::Map<String, Value>,
-) -> Vec<(&'a String, &'a Value)> {
+fn ordered_grok_auth_entries(entries: &serde_json::Map<String, Value>) -> Vec<(&String, &Value)> {
     let mut xai = entries
         .iter()
         .filter(|(issuer, _)| is_xai_issuer(issuer))
         .collect::<Vec<_>>();
-    xai.sort_by_key(|(issuer, _)| match issuer.trim().to_ascii_lowercase().as_str() {
-        "https://auth.x.ai::session" => 0,
-        "https://auth.x.ai" => 1,
-        _ => 2,
-    });
-    xai.extend(
-        entries
-            .iter()
-            .filter(|(issuer, _)| !is_xai_issuer(issuer)),
+    xai.sort_by_key(
+        |(issuer, _)| match issuer.trim().to_ascii_lowercase().as_str() {
+            "https://auth.x.ai::session" => 0,
+            "https://auth.x.ai" => 1,
+            _ => 2,
+        },
     );
+    xai.extend(entries.iter().filter(|(issuer, _)| !is_xai_issuer(issuer)));
     xai
 }
 
