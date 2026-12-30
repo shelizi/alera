@@ -948,31 +948,53 @@ impl ServerActor {
             return self.explain_room_message(message, why).await;
         }
         let is_resume = self.is_claimed_quota_resume(&item.id, &message.id).await;
-        let (has_presence, is_interrupted, is_self_stopped) = match self.agent_presence.get(session)
-        {
-            Some(seen) => (
-                true,
-                seen.interrupted == Some(true),
-                self.agent_presence.is_self_stopped(session),
-            ),
-            None => (false, false, false),
-        };
+        let (has_presence, is_interrupted, is_self_stopped, interrupted_send_used) =
+            match self.agent_presence.get(session) {
+                Some(seen) => (
+                    true,
+                    seen.interrupted == Some(true),
+                    self.agent_presence.is_self_stopped(session),
+                    self.agent_presence.interrupted_send_used(session),
+                ),
+                None => (false, false, false, false),
+            };
         if is_interrupted && !is_resume {
-            if !is_self_stopped {
-                let why = self.why_worker_waits(session);
-                return self.explain_room_message(message, why).await;
+            if interrupted_send_used {
+                return self.explain_room_message(message, INTERRUPTED_WORKER).await;
             }
-            if let Some(why) = self.self_stopped_wait_reason(session) {
-                return self.explain_room_message(message, why).await;
+            if is_self_stopped {
+                if let Some(why) = self.self_stopped_wait_reason(session) {
+                    return self.explain_room_message(message, why).await;
+                }
+                if store
+                    .move_room_message(&message.id, Queued, Sending, None)
+                    .await?
+                {
+                    self.type_to_room_worker(message, &item).await?;
+                    self.notice_room(message.project_id.as_deref());
+                }
+                return Ok(());
             }
-            if store
-                .move_room_message(&message.id, Queued, Sending, None)
-                .await?
-            {
-                self.type_to_room_worker(message, &item).await?;
-                self.notice_room(message.project_id.as_deref());
+            if matches!(
+                item.state,
+                BotAssignmentState::Running
+                    | BotAssignmentState::Reported
+                    | BotAssignmentState::Accepted
+            ) {
+                if let Some(why) =
+                    self.interrupted_empty_composer_wait_reason(session, false, INTERRUPTED_WORKER)
+                {
+                    return self.explain_room_message(message, why).await;
+                }
+                if store
+                    .move_room_message(&message.id, Queued, Sending, None)
+                    .await?
+                {
+                    self.type_to_room_worker(message, &item).await?;
+                    self.notice_room(message.project_id.as_deref());
+                }
+                return Ok(());
             }
-            return Ok(());
         }
         // Not every Agent reports that it was stopped. Only bypass the idle
         // gate once an Agent has reported (or this is a claimed quota resume
@@ -984,9 +1006,19 @@ impl ServerActor {
             && !self.phone_is_writing(session)
             && !self.is_being_typed_into(session)
         {
+            if self.session_has_quota_menu(session) {
+                return self
+                    .explain_room_message(message, super::bot_quota_recovery::QUOTA_MENU_WORKER)
+                    .await;
+            }
             let since = (Utc::now() - item.updated_at).to_std().unwrap_or_default();
             if !is_resume && since < AFTER_INTERRUPT {
                 return self.explain_room_message(message, INTERRUPTED_WORKER).await;
+            }
+            if !is_resume {
+                if let Some(why) = self.stopped_worker_screen_wait_reason(session) {
+                    return self.explain_room_message(message, why).await;
+                }
             }
             if store
                 .move_room_message(&message.id, Queued, Sending, None)
@@ -1058,11 +1090,14 @@ impl ServerActor {
         } else if self.is_being_typed_into(session) {
             TYPING_WORKER
         } else if presence.is_some_and(|seen| seen.interrupted == Some(true)) {
-            if self.agent_presence.is_self_stopped(session) {
+            if self.agent_presence.interrupted_send_used(session) {
+                INTERRUPTED_WORKER
+            } else if self.agent_presence.is_self_stopped(session) {
                 self.self_stopped_wait_reason(session)
                     .unwrap_or(SELF_STOPPED_UNVERIFIED)
             } else {
-                INTERRUPTED_WORKER
+                self.interrupted_empty_composer_wait_reason(session, false, INTERRUPTED_WORKER)
+                    .unwrap_or(INTERRUPTED_WORKER)
             }
         } else {
             BUSY_WORKER
@@ -1072,6 +1107,15 @@ impl ServerActor {
     /// Returns `None` only when a self-stopped Agent shows a verified empty
     /// composer with no blocking menu, draft, or pending write.
     pub(super) fn self_stopped_wait_reason(&self, session: &str) -> Option<&'static str> {
+        self.interrupted_empty_composer_wait_reason(session, true, SELF_STOPPED_UNVERIFIED)
+    }
+
+    fn interrupted_empty_composer_wait_reason(
+        &self,
+        session: &str,
+        allow_osc_error: bool,
+        unverified_reason: &'static str,
+    ) -> Option<&'static str> {
         let Some(presence) = self.agent_presence.get(session) else {
             return Some(UNHEARD_WORKER);
         };
@@ -1103,24 +1147,57 @@ impl ServerActor {
             .as_deref()
             .is_none_or(|id| id.trim().is_empty())
         {
-            return Some(SELF_STOPPED_UNVERIFIED);
+            return Some(unverified_reason);
         }
         let Some(live) = self.sessions.get(session) else {
-            return Some(SELF_STOPPED_UNVERIFIED);
+            return Some(unverified_reason);
         };
         let Ok(raw) = live.recent_screen_tail(None) else {
-            return Some(SELF_STOPPED_UNVERIFIED);
+            return Some(unverified_reason);
         };
         let agent = alera_core::agent_descriptor::canonical_agent_id(&presence.agent_type)
             .unwrap_or(&presence.agent_type);
-        match super::first_agent_message::check_idle_prompt_after_agent_error(
+        let check = if allow_osc_error {
+            super::first_agent_message::check_idle_prompt_after_agent_error(
+                agent,
+                &raw,
+                live.current_dims,
+            )
+        } else {
+            super::first_agent_message::check_idle_prompt(agent, &raw, live.current_dims)
+        };
+        match check {
+            Ok(()) => None,
+            Err(why) if super::first_agent_message::is_screen_blocker(why) => Some(why),
+            Err(_) => Some(unverified_reason),
+        }
+    }
+
+    /// Guards the legacy `Stopped` bypass against menus and confirmed drafts
+    /// while leaving unrecognizable screens allowed to send.
+    fn stopped_worker_screen_wait_reason(&self, session: &str) -> Option<&'static str> {
+        let Some(live) = self.sessions.get(session) else {
+            return None;
+        };
+        let Ok(raw) = live.recent_screen_tail(None) else {
+            return None;
+        };
+        let agent = self
+            .agent_presence
+            .get(session)
+            .map(|seen| {
+                alera_core::agent_descriptor::canonical_agent_id(&seen.agent_type)
+                    .unwrap_or(&seen.agent_type)
+            })
+            .unwrap_or("");
+        match super::first_agent_message::check_stopped_worker_screen(
             agent,
             &raw,
             live.current_dims,
         ) {
             Ok(()) => None,
             Err(why) if super::first_agent_message::is_screen_blocker(why) => Some(why),
-            Err(_) => Some(SELF_STOPPED_UNVERIFIED),
+            Err(_) => Some(INTERRUPTED_WORKER),
         }
     }
 

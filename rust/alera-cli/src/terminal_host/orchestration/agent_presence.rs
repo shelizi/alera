@@ -84,6 +84,7 @@ pub struct AgentPresenceRegistry {
     management_input_permits: HashMap<String, ManagementInputPermit>,
     self_stopped: HashSet<String>,
     user_interrupted: HashSet<String>,
+    interrupted_sent: HashSet<String>,
     pub(crate) management_tasks: super::management_task_observer::ManagementTaskObserver,
 }
 
@@ -154,6 +155,7 @@ impl AgentPresenceRegistry {
         self.revoke_management_input(handle);
         self.self_stopped.remove(handle);
         self.user_interrupted.remove(handle);
+        self.interrupted_sent.remove(handle);
         let was_ready = self
             .entries
             .get(handle)
@@ -204,18 +206,24 @@ impl AgentPresenceRegistry {
         if !conversation {
             self.self_stopped.remove(handle);
             self.user_interrupted.remove(handle);
+            self.interrupted_sent.remove(handle);
         } else if next_state == AgentPresenceState::Done {
             if !interrupted {
                 self.self_stopped.remove(handle);
                 self.user_interrupted.remove(handle);
+                self.interrupted_sent.remove(handle);
             }
         } else if next_state == AgentPresenceState::Working
             && old_state == Some(AgentPresenceState::Done)
         {
             self.self_stopped.remove(handle);
             self.user_interrupted.remove(handle);
+            self.interrupted_sent.remove(handle);
         } else {
             self.self_stopped.remove(handle);
+            if !interrupted {
+                self.interrupted_sent.remove(handle);
+            }
         }
         // A working Agent reports every tool, which must not cut an
         // instruction off between its text and its Enter. An empty agy
@@ -239,6 +247,8 @@ impl AgentPresenceRegistry {
             .retain(|handle| self.entries.contains_key(handle));
         self.user_interrupted
             .retain(|handle| self.entries.contains_key(handle));
+        self.interrupted_sent
+            .retain(|handle| self.entries.contains_key(handle));
         self.management_tasks
             .retain(|handle| self.entries.contains_key(handle));
         self.management_input_permits.retain(|handle, permit| {
@@ -256,6 +266,7 @@ impl AgentPresenceRegistry {
         self.mobile_steer_receipts.remove(handle);
         self.self_stopped.remove(handle);
         self.user_interrupted.remove(handle);
+        self.interrupted_sent.remove(handle);
         self.entries.remove(handle).is_some()
     }
 
@@ -276,6 +287,27 @@ impl AgentPresenceRegistry {
 
     pub(crate) fn clear_self_stopped(&mut self, handle: &str) {
         self.self_stopped.remove(handle);
+    }
+
+    /// Consumes the single automatic room send allowed during an interrupted
+    /// epoch so follow-up messages wait until the next turn starts.
+    pub(crate) fn note_interrupted_send(&mut self, handle: &str) {
+        self.self_stopped.remove(handle);
+        if self
+            .entries
+            .get(handle)
+            .is_some_and(|entry| entry.interrupted == Some(true))
+        {
+            self.interrupted_sent.insert(handle.to_owned());
+        }
+    }
+
+    pub(crate) fn interrupted_send_used(&self, handle: &str) -> bool {
+        self.interrupted_sent.contains(handle)
+            && self
+                .entries
+                .get(handle)
+                .is_some_and(|entry| entry.interrupted == Some(true))
     }
 
     pub(crate) fn is_self_stopped(&self, handle: &str) -> bool {
@@ -616,6 +648,22 @@ mod tests {
         registry.mark_self_stopped("t1");
         assert!(registry.remove("t1"));
         assert!(!registry.is_self_stopped("t1"));
+
+        // interrupted_sent consumes one send per interrupted epoch and clears on next turn.
+        registry.update_full("t1", seen(Working, None, "one"));
+        registry.update_full("t1", seen(Done, Some(true), "one"));
+        assert!(!registry.interrupted_send_used("t1"));
+        registry.note_interrupted_send("t1");
+        assert!(registry.interrupted_send_used("t1"));
+        registry.update_full("t1", seen(Done, Some(true), "one"));
+        assert!(registry.interrupted_send_used("t1"));
+        registry.update_full("t1", seen(Working, None, "one"));
+        assert!(!registry.interrupted_send_used("t1"));
+        registry.update_full("t1", seen(Done, Some(true), "one"));
+        assert!(!registry.interrupted_send_used("t1"));
+        registry.note_interrupted_send("t1");
+        registry.update_full("t1", seen(Done, None, "one"));
+        assert!(!registry.interrupted_send_used("t1"));
     }
 
     #[test]
