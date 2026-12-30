@@ -24,7 +24,8 @@ class RuntimeWorkbenchRepository(
         WorkbenchScopedTabRemovalRepository,
         WorkbenchObservedTabRemovalRepository,
         WorkbenchViewBoundTabRemovalRepository,
-        WorkbenchTabPinRepository {
+        WorkbenchTabPinRepository,
+        WorkbenchSharedScratchRepository {
   this : _coalescer = coalescer ?? RuntimeChangeCoalescer();
 
   @override
@@ -148,6 +149,70 @@ class RuntimeWorkbenchRepository(
       return null;
     }
     return _tabFromJson(_asMap(payload));
+  }
+
+  bool? _sharedScratchSupported;
+
+  @override
+  Future<bool> supportsSharedScratch() async {
+    final cached = _sharedScratchSupported;
+    if (cached != null) return cached;
+    await _ensureReady();
+    final status = _asMap(await _client.runtimeRequest('status.get'));
+    final capabilities = status['runtimeCapabilities'];
+    final supported = capabilities is List &&
+        capabilities.contains('sharedScratchTabsV1');
+    _sharedScratchSupported = supported;
+    return supported;
+  }
+
+  @override
+  Future<WorkspaceScratchDocument?> readWorkspaceScratch({
+    required String workspaceId,
+    required String tabId,
+  }) async {
+    await _ensureReady();
+    final payload = await _client.runtimeRequest('tab.scratch.read', {
+      'workspaceId': workspaceId,
+      'tabId': tabId,
+    }, runtimeSnapshotRequestTimeout);
+    if (payload == null) return null;
+    return _workspaceScratchFromJson(_asMap(payload));
+  }
+
+  @override
+  Future<WorkspaceScratchDocument> compareAndSetWorkspaceScratch({
+    required String workspaceId,
+    required String tabId,
+    required int expectedRevision,
+    required String content,
+  }) async {
+    await _ensureReady();
+    final payload = await _client.runtimeRequest('tab.scratch.write', {
+      'workspaceId': workspaceId,
+      'tabId': tabId,
+      'expectedRevision': expectedRevision,
+      'content': content,
+    }, runtimeSnapshotRequestTimeout);
+    return _workspaceScratchFromJson(_asMap(payload));
+  }
+
+  @override
+  Stream<WorkspaceScratchDocument?> watchWorkspaceScratch({
+    required String workspaceId,
+    required String tabId,
+  }) {
+    return runtimeSnapshotStream<WorkspaceScratchDocument?>(
+      client: _client,
+      eventNames: const <String>{'workspaceTabsChanged'},
+      readSnapshot: () => readWorkspaceScratch(
+        workspaceId: workspaceId,
+        tabId: tabId,
+      ),
+      coalesceKey: 'scratch:$workspaceId:$tabId',
+      coalescer: _coalescer,
+      matchesScope: runtimeScopeMatcher('workspaceId', workspaceId),
+    );
   }
 
   @override
@@ -428,6 +493,7 @@ WorkspaceTabRecord? _tabFromJson(Map<String, Object?> json) {
   if (kind == null) {
     return null;
   }
+
   return WorkspaceTabRecord(
     id: json['id'] as String,
     workspaceId: json['workspaceId'] as String,
@@ -436,6 +502,26 @@ WorkspaceTabRecord? _tabFromJson(Map<String, Object?> json) {
     createdAt: DateTime.parse(json['createdAt'] as String).toUtc(),
     updatedAt: DateTime.parse(json['updatedAt'] as String).toUtc(),
     payload: _asMap(json['payload']),
+  );
+}
+
+WorkspaceScratchDocument _workspaceScratchFromJson(Map<String, Object?> json) {
+  final workspaceId = json['workspaceId'];
+  final tabId = json['tabId'];
+  final revision = json['revision'];
+  final content = json['content'];
+  if (workspaceId is! String ||
+      tabId is! String ||
+      revision is! int ||
+      revision < 0 ||
+      content is! String) {
+    throw const FormatException('Invalid Host scratch document.');
+  }
+  return WorkspaceScratchDocument(
+    workspaceId: workspaceId,
+    tabId: tabId,
+    revision: revision,
+    content: content,
   );
 }
 

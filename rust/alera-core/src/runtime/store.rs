@@ -18,7 +18,8 @@ use super::{
     CascadePreview, LinkedReview, MobileAccessSettings, MobileDevice, MobileDevicePermission,
     MobilePairingOffer, Project, ProjectConfig, ProjectConfigMap, ProjectConfigRecord, ProjectKind,
     RuntimeSettings, SshAuthKind, SshBootstrapStatus, SshTarget, WorkbenchLayoutRecord, Workspace,
-    WorkspaceKind, WorkspaceRelation, WorkspaceStatus, WorkspaceTabRecord, WorkspaceTag,
+    WorkspaceKind, WorkspaceRelation, WorkspaceScratchDocument, WorkspaceStatus,
+    WorkspaceTabRecord, WorkspaceTag,
 };
 
 pub const RUNTIME_DATABASE_FILE_NAME: &str = "runtime.sqlite";
@@ -28,6 +29,7 @@ const RUNTIME_STORE_MAX_CONNECTIONS: u32 = 4;
 // contend for SQLite's single WAL writer. Await the write lock rather than
 // failing a user-visible orchestration request during a short burst.
 const RUNTIME_STORE_BUSY_TIMEOUT: Duration = Duration::from_secs(15);
+const MAX_WORKSPACE_SCRATCH_BYTES: usize = 256 * 1024;
 
 #[derive(Clone)]
 pub struct RuntimeStore {
@@ -1365,6 +1367,317 @@ impl RuntimeStore {
         row.map(tab_from_row).transpose()
     }
 
+    /// Read a scratch Tab's Host-owned document. A valid untitled Tab without
+    /// a row is the empty revision zero document, which supports safe migration.
+    pub async fn read_workspace_scratch(
+        &self,
+        workspace_id: &str,
+        tab_id: &str,
+    ) -> Result<Option<WorkspaceScratchDocument>> {
+        ensure!(
+            !workspace_id.trim().is_empty()
+                && workspace_id.len() <= 256
+                && valid_scratch_tab_id(tab_id),
+            "workspace_scratch_invalid_identity"
+        );
+        let tab = sqlx::query(
+            "SELECT workspaceId, kind, payloadJson FROM workspaceTabs WHERE id = ?",
+        )
+        .bind(tab_id)
+        .fetch_optional(&self.pool)
+        .await?;
+        let Some(tab) = tab else { return Ok(None) };
+        let stored_workspace: String = tab.try_get("workspaceId")?;
+        let kind: String = tab.try_get("kind")?;
+        let payload: String = tab.try_get("payloadJson")?;
+        let payload: serde_json::Value = serde_json::from_str(&payload)?;
+        if stored_workspace != workspace_id
+            || kind != "editor"
+            || payload.get("untitled") != Some(&serde_json::Value::Bool(true))
+        {
+            return Ok(None);
+        }
+        let row = sqlx::query(
+            "SELECT revision, content FROM workspaceScratchDocuments \
+             WHERE workspaceId = ? AND tabId = ?",
+        )
+        .bind(workspace_id)
+        .bind(tab_id)
+        .fetch_optional(&self.pool)
+        .await?;
+        match row {
+            Some(row) => {
+                let revision: i64 = row.try_get("revision")?;
+                let content: String = row.try_get("content")?;
+                ensure!(revision > 0, "workspace_scratch_invalid_revision");
+                ensure!(content.len() <= MAX_WORKSPACE_SCRATCH_BYTES, "workspace_scratch_too_large");
+                Ok(Some(WorkspaceScratchDocument {
+                    workspace_id: workspace_id.to_owned(),
+                    tab_id: tab_id.to_owned(),
+                    revision: revision as u64,
+                    content,
+                }))
+            }
+            None => Ok(Some(WorkspaceScratchDocument {
+                workspace_id: workspace_id.to_owned(),
+                tab_id: tab_id.to_owned(),
+                revision: 0,
+                content: String::new(),
+            })),
+        }
+    }
+
+    /// Ensure the stable scratch Tab identity exists before the first draft
+    /// write. Existing rows are only accepted if they already are scratch tabs.
+    pub async fn ensure_workspace_scratch_tab(
+        &self,
+        workspace_id: &str,
+        tab_id: &str,
+        title: &str,
+    ) -> Result<WorkspaceTabRecord> {
+        ensure!(!workspace_id.trim().is_empty() && !tab_id.trim().is_empty(), "workspace_scratch_invalid_identity");
+        let title = title.trim();
+        ensure!(
+            !workspace_id.trim().is_empty()
+                && workspace_id.len() <= 256
+                && valid_scratch_tab_id(tab_id),
+            "workspace_scratch_invalid_identity"
+        );
+        ensure!(!title.is_empty() && title.len() <= 512 && !title.chars().any(char::is_control), "workspace_scratch_invalid_title");
+        let mut tx = self.pool.begin_with("BEGIN IMMEDIATE").await?;
+        ensure!(
+            sqlx::query_scalar::<_, bool>("SELECT EXISTS(SELECT 1 FROM workspaces WHERE id = ?)")
+                .bind(workspace_id)
+                .fetch_one(&mut *tx)
+                .await?,
+            "workspace_scratch_workspace_not_found"
+        );
+        if let Some(row) = sqlx::query(
+            "SELECT id, workspaceId, kind, title, createdAt, updatedAt, payloadJson \
+             FROM workspaceTabs WHERE id = ?",
+        )
+        .bind(tab_id)
+        .fetch_optional(&mut *tx)
+        .await?
+        {
+            let tab = tab_from_row(row)?;
+            ensure!(
+                tab.workspace_id == workspace_id
+                    && tab.kind == "editor"
+                    && tab.payload.get("untitled") == Some(&serde_json::Value::Bool(true)),
+                "workspace_scratch_identity_conflict"
+            );
+            tx.rollback().await?;
+            return Ok(tab);
+        }
+        let now = Utc::now();
+        let tab = WorkspaceTabRecord {
+            id: tab_id.to_owned(),
+            workspace_id: workspace_id.to_owned(),
+            kind: "editor".to_owned(),
+            title: title.to_owned(),
+            created_at: now,
+            updated_at: now,
+            payload: serde_json::json!({"untitled": true}),
+        };
+        sqlx::query(
+            "INSERT INTO workspaceTabs (id, workspaceId, kind, title, createdAt, updatedAt, payloadJson) \
+             VALUES (?, ?, ?, ?, ?, ?, ?)",
+        )
+        .bind(&tab.id)
+        .bind(&tab.workspace_id)
+        .bind(&tab.kind)
+        .bind(&tab.title)
+        .bind(format_timestamp(tab.created_at))
+        .bind(format_timestamp(tab.updated_at))
+        .bind(serde_json::to_string(&tab.payload)?)
+        .execute(&mut *tx)
+        .await?;
+        tx.commit().await?;
+        Ok(tab)
+    }
+
+    /// Replace scratch text only when the caller still holds the current Host
+    /// revision. Revision zero creates the first migrated or newly opened row.
+    pub async fn compare_and_set_workspace_scratch(
+        &self,
+        workspace_id: &str,
+        tab_id: &str,
+        expected_revision: u64,
+        content: &str,
+    ) -> Result<WorkspaceScratchDocument> {
+        ensure!(
+            !workspace_id.trim().is_empty()
+                && workspace_id.len() <= 256
+                && valid_scratch_tab_id(tab_id),
+            "workspace_scratch_invalid_identity"
+        );
+        ensure!(content.len() <= MAX_WORKSPACE_SCRATCH_BYTES && !content.contains('\0'), "workspace_scratch_invalid_content");
+        ensure!(expected_revision < i64::MAX as u64, "workspace_scratch_invalid_revision");
+        let mut tx = self.pool.begin_with("BEGIN IMMEDIATE").await?;
+        let tab = sqlx::query(
+            "SELECT workspaceId, kind, payloadJson FROM workspaceTabs WHERE id = ?",
+        )
+        .bind(tab_id)
+        .fetch_optional(&mut *tx)
+        .await?
+        .ok_or_else(|| anyhow::anyhow!("workspace_scratch_not_found"))?;
+        let stored_workspace: String = tab.try_get("workspaceId")?;
+        let kind: String = tab.try_get("kind")?;
+        let payload: String = tab.try_get("payloadJson")?;
+        let payload: serde_json::Value = serde_json::from_str(&payload)?;
+        ensure!(
+            stored_workspace == workspace_id
+                && kind == "editor"
+                && payload.get("untitled") == Some(&serde_json::Value::Bool(true)),
+            "workspace_scratch_identity_conflict"
+        );
+        let current = sqlx::query_scalar::<_, i64>(
+            "SELECT revision FROM workspaceScratchDocuments WHERE workspaceId = ? AND tabId = ?",
+        )
+        .bind(workspace_id)
+        .bind(tab_id)
+        .fetch_optional(&mut *tx)
+        .await?;
+        let current_revision = current.unwrap_or(0);
+        ensure!(current_revision >= 0, "workspace_scratch_invalid_revision");
+        ensure!(current_revision as u64 == expected_revision, "workspace_scratch_revision_conflict");
+        let revision = current_revision + 1;
+        let updated_at = format_timestamp(Utc::now());
+        sqlx::query(
+            "INSERT INTO workspaceScratchDocuments (tabId, workspaceId, revision, content, updatedAt) \
+             VALUES (?, ?, ?, ?, ?) ON CONFLICT(tabId) DO UPDATE SET \
+             workspaceId = excluded.workspaceId, revision = excluded.revision, \
+             content = excluded.content, updatedAt = excluded.updatedAt",
+        )
+        .bind(tab_id)
+        .bind(workspace_id)
+        .bind(revision)
+        .bind(content)
+        .bind(updated_at)
+        .execute(&mut *tx)
+        .await?;
+        tx.commit().await?;
+        Ok(WorkspaceScratchDocument {
+            workspace_id: workspace_id.to_owned(),
+            tab_id: tab_id.to_owned(),
+            revision: revision as u64,
+            content: content.to_owned(),
+        })
+    }
+
+    pub async fn remove_workspace_scratch_tab(
+        &self,
+        workspace_id: &str,
+        tab_id: &str,
+    ) -> Result<bool> {
+        ensure!(
+            !workspace_id.trim().is_empty()
+                && workspace_id.len() <= 256
+                && valid_scratch_tab_id(tab_id),
+            "workspace_scratch_invalid_identity"
+        );
+        let mut tx = self.pool.begin_with("BEGIN IMMEDIATE").await?;
+        let row = sqlx::query(
+            "SELECT workspaceId, kind, payloadJson FROM workspaceTabs WHERE id = ?",
+        )
+        .bind(tab_id)
+        .fetch_optional(&mut *tx)
+        .await?;
+        let Some(row) = row else {
+            tx.rollback().await?;
+            return Ok(false);
+        };
+        let stored_workspace: String = row.try_get("workspaceId")?;
+        let kind: String = row.try_get("kind")?;
+        let payload: String = row.try_get("payloadJson")?;
+        let payload: serde_json::Value = serde_json::from_str(&payload)?;
+        if stored_workspace != workspace_id
+            || kind != "editor"
+            || payload.get("untitled") != Some(&serde_json::Value::Bool(true))
+        {
+            tx.rollback().await?;
+            return Ok(false);
+        }
+        let removed = sqlx::query("DELETE FROM workspaceTabs WHERE id = ? AND workspaceId = ?")
+            .bind(tab_id)
+            .bind(workspace_id)
+            .execute(&mut *tx)
+            .await?
+            .rows_affected()
+            == 1;
+        tx.commit().await?;
+        Ok(removed)
+    }
+
+    pub async fn rename_workspace_scratch_tab(
+        &self,
+        workspace_id: &str,
+        tab_id: &str,
+        expected_title: &str,
+        title: &str,
+    ) -> Result<WorkspaceTabRecord> {
+        ensure!(
+            !workspace_id.trim().is_empty()
+                && workspace_id.len() <= 256
+                && valid_scratch_tab_id(tab_id),
+            "workspace_scratch_invalid_identity"
+        );
+        let expected_title = expected_title.trim();
+        let title = title.trim();
+        ensure!(
+            !expected_title.is_empty()
+                && !title.is_empty()
+                && title.len() <= 512
+                && !title.chars().any(char::is_control),
+            "workspace_scratch_invalid_title"
+        );
+        let mut tx = self.pool.begin_with("BEGIN IMMEDIATE").await?;
+        let row = sqlx::query(
+            "SELECT id, workspaceId, kind, title, createdAt, updatedAt, payloadJson \
+             FROM workspaceTabs WHERE id = ?",
+        )
+        .bind(tab_id)
+        .fetch_optional(&mut *tx)
+        .await?
+        .ok_or_else(|| anyhow::anyhow!("workspace_scratch_not_found"))?;
+        let stored_revision: String = row.try_get("updatedAt")?;
+        let mut tab = tab_from_row(row)?;
+        ensure!(
+            tab.workspace_id == workspace_id
+                && tab.kind == "editor"
+                && tab.payload.get("untitled") == Some(&serde_json::Value::Bool(true)),
+            "workspace_scratch_identity_conflict"
+        );
+        ensure!(tab.title == expected_title, "workspace_scratch_title_conflict");
+        tab.title = title.to_owned();
+        let payload = tab
+            .payload
+            .as_object_mut()
+            .ok_or_else(|| anyhow::anyhow!("workspace_scratch_invalid_payload"))?;
+        payload.insert("manualTitle".to_owned(), serde_json::json!(true));
+        let persisted_at = format_timestamp(std::cmp::max(
+            Utc::now(),
+            tab.updated_at + chrono::Duration::milliseconds(1),
+        ));
+        let updated = sqlx::query(
+            "UPDATE workspaceTabs SET title = ?, updatedAt = ?, payloadJson = ? \
+             WHERE id = ? AND workspaceId = ? AND updatedAt = ?",
+        )
+        .bind(&tab.title)
+        .bind(&persisted_at)
+        .bind(serde_json::to_string(&tab.payload)?)
+        .bind(tab_id)
+        .bind(workspace_id)
+        .bind(stored_revision)
+        .execute(&mut *tx)
+        .await?;
+        ensure!(updated.rows_affected() == 1, "workspace_scratch_title_conflict");
+        tx.commit().await?;
+        tab.updated_at = parse_timestamp(&persisted_at);
+        Ok(tab)
+    }
+
     /// Insert a newly generated default shell only if the Workspace is still
     /// empty. The single SQLite write is the concurrency boundary, not a
     /// preceding list read (which other clients could invalidate).
@@ -1514,6 +1827,14 @@ impl RuntimeStore {
         .bind(serde_json::to_string(&tab.payload)?)
         .execute(&mut *tx)
         .await?;
+        if tab.kind != "editor"
+            || tab.payload.get("untitled") != Some(&serde_json::Value::Bool(true))
+        {
+            sqlx::query("DELETE FROM workspaceScratchDocuments WHERE tabId = ?")
+                .bind(&tab.id)
+                .execute(&mut *tx)
+                .await?;
+        }
         tx.commit().await?;
         Ok(tab)
     }
@@ -2538,6 +2859,14 @@ fn empty_to_none(value: Option<String>) -> Option<String> {
     value.filter(|v| !v.trim().is_empty())
 }
 
+fn valid_scratch_tab_id(id: &str) -> bool {
+    !id.is_empty()
+        && id.len() <= 256
+        && id
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-'))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -2550,6 +2879,120 @@ mod tests {
             store.pool.options().get_max_connections(),
             RUNTIME_STORE_MAX_CONNECTIONS
         );
+    }
+
+    #[tokio::test]
+    async fn scratch_documents_use_compare_and_set_and_follow_tab_lifecycle() {
+        let (_dir, store) = store().await;
+        store
+            .upsert_workspace(workspace("ws-scratch", "project-1"))
+            .await
+            .unwrap();
+        let now = Utc::now();
+        store
+            .upsert_workspace_tab(WorkspaceTabRecord {
+                id: "scratch-1".into(),
+                workspace_id: "ws-scratch".into(),
+                kind: "editor".into(),
+                title: "Untitled 1".into(),
+                created_at: now,
+                updated_at: now,
+                payload: serde_json::json!({"untitled": true}),
+            })
+            .await
+            .unwrap();
+
+        let empty = store
+            .read_workspace_scratch("ws-scratch", "scratch-1")
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(empty.revision, 0);
+        let saved = store
+            .compare_and_set_workspace_scratch("ws-scratch", "scratch-1", 0, "first")
+            .await
+            .unwrap();
+        assert_eq!(saved.revision, 1);
+        let oversized = "x".repeat(MAX_WORKSPACE_SCRATCH_BYTES + 1);
+        assert!(store
+            .compare_and_set_workspace_scratch("ws-scratch", "scratch-1", 1, &oversized)
+            .await
+            .is_err());
+        assert!(store
+            .compare_and_set_workspace_scratch("ws-scratch", "scratch-1", 0, "stale")
+            .await
+            .unwrap_err()
+            .to_string()
+            .contains("workspace_scratch_revision_conflict"));
+        assert_eq!(
+            store
+                .read_workspace_scratch("ws-scratch", "scratch-1")
+                .await
+                .unwrap()
+                .unwrap(),
+            saved
+        );
+        store
+            .rename_workspace_scratch_tab(
+                "ws-scratch",
+                "scratch-1",
+                "Untitled 1",
+                "Shared name",
+            )
+            .await
+            .unwrap();
+        assert!(store
+            .rename_workspace_scratch_tab(
+                "ws-scratch",
+                "scratch-1",
+                "Untitled 1",
+                "Stale rename",
+            )
+            .await
+            .unwrap_err()
+            .to_string()
+            .contains("workspace_scratch_title_conflict"));
+        assert_eq!(
+            store
+                .read_workspace_scratch("ws-scratch", "scratch-1")
+                .await
+                .unwrap()
+                .unwrap()
+                .content,
+            "first"
+        );
+
+        assert!(store
+            .remove_workspace_scratch_tab("ws-scratch", "scratch-1")
+            .await
+            .unwrap());
+        assert!(store
+            .read_workspace_scratch("ws-scratch", "scratch-1")
+            .await
+            .unwrap()
+            .is_none());
+
+        store
+            .upsert_workspace_tab(WorkspaceTabRecord {
+                id: "scratch-converted".into(),
+                workspace_id: "ws-scratch".into(),
+                kind: "editor".into(),
+                title: "saved.txt".into(),
+                created_at: now,
+                updated_at: now,
+                payload: serde_json::json!({"untitled": false, "filePath": "saved.txt"}),
+            })
+            .await
+            .unwrap();
+        assert!(!store
+            .remove_workspace_scratch_tab("ws-scratch", "scratch-converted")
+            .await
+            .unwrap());
+        assert!(store
+            .find_workspace_tab("scratch-converted")
+            .await
+            .unwrap()
+            .is_some());
     }
 
     #[tokio::test]

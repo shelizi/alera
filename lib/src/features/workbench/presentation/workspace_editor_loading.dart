@@ -110,6 +110,7 @@ extension _WorkspaceEditorLoading on _WorkspaceEditorSurfaceState {
         _replaceControllerText(_document.currentText ?? '');
         _loading = false;
         _loadError = null;
+        unawaited(_primeCachedUntitledDraft(widget.tab.id));
       } else {
         unawaited(_loadUntitledDraft(widget.tab.id));
       }
@@ -148,6 +149,48 @@ extension _WorkspaceEditorLoading on _WorkspaceEditorSurfaceState {
     unawaited(_load(restoreScrollPosition: _rememberedEditorScrollPosition()));
   }
 
+  Future<void> _primeCachedUntitledDraft(String tabId) async {
+    try {
+      final priorSyncedContent = _document.sharedScratchSyncedContent;
+      final text = await _drafts.read(tabId);
+      if (!mounted || widget.tab.id != tabId) return;
+      final confirmed = _drafts.confirmedDocument(tabId);
+      if (text != null && text != _controller.text) {
+        if (priorSyncedContent != null &&
+            _controller.text == priorSyncedContent) {
+          _document.acceptUntitled(text);
+          _document.setSharedScratchSyncedContent(confirmed?.content);
+          _replaceControllerText(text);
+          _scheduleOutlineRefresh(immediate: true);
+        } else if (confirmed != null) {
+          await _drafts.preserveConflict(tabId, _controller.text, confirmed);
+          _document.setSharedScratchSyncedContent(confirmed.content);
+          unawaited(_showSharedScratchConflict(tabId));
+        } else if (_isDirty()) {
+          _showToast(
+            'This scratch tab changed in another window. Your text is preserved; refresh before editing again.',
+            tone: .error,
+          );
+        } else {
+          _document.acceptUntitled(text);
+          _document.setSharedScratchSyncedContent(null);
+          _replaceControllerText(text);
+          _scheduleOutlineRefresh(immediate: true);
+        }
+      } else {
+        _document.setSharedScratchSyncedContent(confirmed?.content);
+      }
+      if (_drafts.conflictFor(tabId) != null) {
+        unawaited(_showSharedScratchConflict(tabId));
+      }
+      _watchSharedDraft(tabId);
+    } catch (error) {
+      if (mounted && widget.tab.id == tabId) {
+        _showToast('Scratch refresh failed; local text is preserved: $error', tone: .error);
+      }
+    }
+  }
+
   Future<void> _loadUntitledDraft(String tabId) async {
     final requestId = ++_loadRequestId;
     _loading = true;
@@ -158,9 +201,16 @@ extension _WorkspaceEditorLoading on _WorkspaceEditorSurfaceState {
         return;
       }
       _document.acceptUntitled(text);
+      _document.setSharedScratchSyncedContent(
+        _drafts.confirmedDocument(tabId)?.content,
+      );
       _replaceControllerText(text);
+      _watchSharedDraft(tabId);
       _setEditorState(() => _loading = false);
       _scheduleOutlineRefresh(immediate: true);
+      if (_drafts.conflictFor(tabId) != null) {
+        unawaited(_showSharedScratchConflict(tabId));
+      }
     } catch (error) {
       if (!mounted || requestId != _loadRequestId || widget.tab.id != tabId) {
         return;

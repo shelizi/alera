@@ -106,6 +106,18 @@ pub(super) const RUNTIME_SCHEMA: &[&str] = &[
         payloadJson TEXT NOT NULL DEFAULT '{}'
     );",
     "CREATE INDEX IF NOT EXISTS workspaceTabsWorkspaceIdx ON workspaceTabs(workspaceId, createdAt);",
+    "CREATE TABLE IF NOT EXISTS workspaceScratchDocuments (
+        tabId TEXT PRIMARY KEY,
+        workspaceId TEXT NOT NULL,
+        revision INTEGER NOT NULL,
+        content TEXT NOT NULL,
+        updatedAt TEXT NOT NULL
+    );",
+    "CREATE INDEX IF NOT EXISTS workspaceScratchDocumentsWorkspaceIdx ON workspaceScratchDocuments(workspaceId, tabId);",
+    "CREATE TRIGGER IF NOT EXISTS workspaceScratchDeleteTab
+     AFTER DELETE ON workspaceTabs BEGIN
+        DELETE FROM workspaceScratchDocuments WHERE tabId = OLD.id;
+     END;",
     // Permanent evidence of *explicitly authorized* transferred Tab closure.
     // A crashed Host must never synthesize one of these records from an old
     // Transfer Receipt or an unattached / missing PTY.

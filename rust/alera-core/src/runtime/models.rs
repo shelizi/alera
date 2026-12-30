@@ -127,6 +127,16 @@ pub struct WorkspaceTabRecord {
     pub payload: serde_json::Value,
 }
 
+/// Host-owned text and monotonic revision for one untitled Editor Tab.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct WorkspaceScratchDocument {
+    pub workspace_id: String,
+    pub tab_id: String,
+    pub revision: u64,
+    pub content: String,
+}
+
 /// Per-workspace review intent. With `dismissed = true`, `provider`/`number`
 /// identify the exact review ignored by auto-detection; legacy dismissals may
 /// omit that identity. Otherwise those fields describe the explicitly linked

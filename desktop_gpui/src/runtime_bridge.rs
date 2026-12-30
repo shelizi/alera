@@ -83,6 +83,21 @@ pub struct RuntimeCliBridge {
     rpc_client: crate::native_rpc_client::NativeRpcClient,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HostScratchTab {
+    pub workspace_id: String,
+    pub id: String,
+    pub title: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HostScratchDocument {
+    pub workspace_id: String,
+    pub tab_id: String,
+    pub revision: u64,
+    pub content: String,
+}
+
 impl RuntimeCliBridge {
     pub fn discover() -> io::Result<Self> {
         let configured = std::env::var_os("ALERA_CLI_PATH").filter(|value| !value.is_empty());
@@ -1571,6 +1586,134 @@ impl RuntimeCliBridge {
             Err(error) => return Err(error),
         };
         parse_pin_snapshot(&value, workspace_id)
+    }
+
+    /// Shared scratch methods intentionally do not downgrade to an older
+    /// unguarded CLI route. An older Host reports Unsupported and callers keep
+    /// using their existing local recovery store.
+    pub fn host_scratch_tabs(&self, workspace_id: &str) -> io::Result<Vec<HostScratchTab>> {
+        let value = self.host_scratch_request("tab.list", serde_json::json!({
+            "workspaceId": workspace_id,
+        }))?;
+        let tabs = value.as_array().ok_or_else(|| {
+            io::Error::new(ErrorKind::InvalidData, "Host omitted workspace Tabs")
+        })?;
+        let mut scratch = Vec::new();
+        for tab in tabs {
+            if tab.get("kind").and_then(Value::as_str) != Some("editor")
+                || tab.pointer("/payload/untitled").and_then(Value::as_bool) != Some(true)
+            {
+                continue;
+            }
+            let (Some(id), Some(title)) = (
+                tab.get("id").and_then(Value::as_str),
+                tab.get("title").and_then(Value::as_str),
+            ) else {
+                return Err(io::Error::new(ErrorKind::InvalidData, "Invalid Host scratch Tab"));
+            };
+            scratch.push(HostScratchTab {
+                workspace_id: workspace_id.to_owned(),
+                id: id.to_owned(),
+                title: title.to_owned(),
+            });
+        }
+        Ok(scratch)
+    }
+
+    pub fn host_supports_shared_scratch(&self) -> io::Result<bool> {
+        if !self.has_control_file() {
+            return Ok(false);
+        }
+        let status = match self.host_scratch_request("status.get", serde_json::json!({})) {
+            Ok(status) => status,
+            Err(error) if error.kind() == ErrorKind::Unsupported => return Ok(false),
+            Err(error) => return Err(error),
+        };
+        Ok(status
+            .get("runtimeCapabilities")
+            .and_then(Value::as_array)
+            .is_some_and(|capabilities| {
+                capabilities
+                    .iter()
+                    .any(|capability| capability.as_str() == Some("sharedScratchTabsV1"))
+            }))
+    }
+
+    pub fn host_scratch_ensure(
+        &self,
+        workspace_id: &str,
+        tab_id: &str,
+        title: &str,
+    ) -> io::Result<HostScratchTab> {
+        let value = self.host_scratch_request("tab.scratch.ensure", serde_json::json!({
+            "workspaceId": workspace_id,
+            "tabId": tab_id,
+            "title": title,
+        }))?;
+        parse_host_scratch_tab(&value, workspace_id)
+    }
+
+    pub fn host_scratch_read(
+        &self,
+        workspace_id: &str,
+        tab_id: &str,
+    ) -> io::Result<HostScratchDocument> {
+        let value = self.host_scratch_request("tab.scratch.read", serde_json::json!({
+            "workspaceId": workspace_id,
+            "tabId": tab_id,
+        }))?;
+        parse_host_scratch_document(&value, workspace_id, tab_id)
+    }
+
+    pub fn host_scratch_compare_and_set(
+        &self,
+        workspace_id: &str,
+        tab_id: &str,
+        expected_revision: u64,
+        content: &str,
+    ) -> io::Result<HostScratchDocument> {
+        let value = self.host_scratch_request("tab.scratch.write", serde_json::json!({
+            "workspaceId": workspace_id,
+            "tabId": tab_id,
+            "expectedRevision": expected_revision,
+            "content": content,
+        }))?;
+        parse_host_scratch_document(&value, workspace_id, tab_id)
+    }
+
+    pub fn host_scratch_remove(&self, workspace_id: &str, tab_id: &str) -> io::Result<()> {
+        self.host_scratch_request("tab.scratch.remove", serde_json::json!({
+            "workspaceId": workspace_id,
+            "tabId": tab_id,
+        }))?
+        .as_bool()
+        .ok_or_else(|| io::Error::new(ErrorKind::InvalidData, "Host scratch remove was invalid"))?;
+        Ok(())
+    }
+
+    pub fn host_scratch_rename(
+        &self,
+        workspace_id: &str,
+        tab_id: &str,
+        expected_title: &str,
+        title: &str,
+    ) -> io::Result<HostScratchTab> {
+        let value = self.host_scratch_request("tab.scratch.rename", serde_json::json!({
+            "workspaceId": workspace_id,
+            "tabId": tab_id,
+            "expectedTitle": expected_title,
+            "title": title,
+        }))?;
+        parse_host_scratch_tab(&value, workspace_id)
+    }
+
+    fn host_scratch_request(&self, method: &str, payload: Value) -> io::Result<Value> {
+        if !self.has_control_file() {
+            return Err(io::Error::new(ErrorKind::NotConnected, "Runtime Host is offline"));
+        }
+        self.rpc_client
+            .request(method, payload)
+            .map_err(|error| error.into_io())
     }
 
     /// Never accept a stale/recycled Terminal or persist an optimistic pin.
@@ -3208,6 +3351,54 @@ impl RuntimeCliBridge {
     }
 }
 
+fn parse_host_scratch_tab(value: &Value, workspace_id: &str) -> io::Result<HostScratchTab> {
+    let id = value.get("id").and_then(Value::as_str);
+    let title = value.get("title").and_then(Value::as_str);
+    if value.get("workspaceId").and_then(Value::as_str) != Some(workspace_id)
+        || value.get("kind").and_then(Value::as_str) != Some("editor")
+        || value.pointer("/payload/untitled").and_then(Value::as_bool) != Some(true)
+        || id.is_none_or(|id| !valid_scratch_tab_id(id))
+        || title.is_none_or(|title| title.trim().is_empty() || title.len() > 512)
+    {
+        return Err(io::Error::new(ErrorKind::InvalidData, "Invalid Host scratch Tab"));
+    }
+    Ok(HostScratchTab {
+        workspace_id: workspace_id.to_owned(),
+        id: id.unwrap().to_owned(),
+        title: title.unwrap().to_owned(),
+    })
+}
+
+fn parse_host_scratch_document(
+    value: &Value,
+    workspace_id: &str,
+    tab_id: &str,
+) -> io::Result<HostScratchDocument> {
+    let revision = value.get("revision").and_then(Value::as_u64);
+    let content = value.get("content").and_then(Value::as_str);
+    if value.get("workspaceId").and_then(Value::as_str) != Some(workspace_id)
+        || value.get("tabId").and_then(Value::as_str) != Some(tab_id)
+        || revision.is_none()
+        || content.is_none_or(|text| text.len() > 4 * 1024 * 1024 || text.contains('\0'))
+    {
+        return Err(io::Error::new(ErrorKind::InvalidData, "Invalid Host scratch document"));
+    }
+    Ok(HostScratchDocument {
+        workspace_id: workspace_id.to_owned(),
+        tab_id: tab_id.to_owned(),
+        revision: revision.unwrap(),
+        content: content.unwrap().to_owned(),
+    })
+}
+
+fn valid_scratch_tab_id(id: &str) -> bool {
+    !id.is_empty()
+        && id.len() <= 256
+        && id
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-'))
+}
+
 fn wrap_catalog_list_response(kind: &str, value: Value) -> Value {
     if value.is_array() {
         serde_json::json!({
@@ -4466,6 +4657,40 @@ mod tests {
         assert_eq!(
             wrap_catalog_list_response("projects", cli_shape.clone()),
             cli_shape
+        );
+    }
+
+    #[test]
+    fn host_scratch_replies_accept_classic_tab_ids_and_reject_wrong_scope() {
+        let workspace = "workspace-1";
+        let tab = "36e5ae42-15da-4ba7-8f8b-2ae019b49f1a";
+        let reply = serde_json::json!({
+            "workspaceId": workspace,
+            "id": tab,
+            "kind": "editor",
+            "title": "Shared note",
+            "payload": {"untitled": true}
+        });
+        assert_eq!(parse_host_scratch_tab(&reply, workspace).unwrap().id, tab);
+        assert_eq!(
+            parse_host_scratch_tab(&reply, "another-workspace")
+                .unwrap_err()
+                .kind(),
+            ErrorKind::InvalidData
+        );
+        assert!(!valid_scratch_tab_id("../escape"));
+
+        let document = serde_json::json!({
+            "workspaceId": workspace,
+            "tabId": tab,
+            "revision": 2,
+            "content": "shared text"
+        });
+        assert_eq!(
+            parse_host_scratch_document(&document, workspace, tab)
+                .unwrap()
+                .content,
+            "shared text"
         );
     }
 }

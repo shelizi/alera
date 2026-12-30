@@ -249,6 +249,14 @@ impl Workbench {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if let WorkbenchTabIdentity::Editor {
+            editor_epoch,
+            instance,
+        } = id
+        {
+            self.request_scratch_title_change(*editor_epoch, *instance, window, cx);
+            return;
+        }
         let WorkbenchTabIdentity::Host(target) = id else {
             return;
         };

@@ -6,6 +6,7 @@
 //! internally, with grapheme-aware cursor movements.
 use crate::text_encoding::{DecodedText, TextEncoding};
 use serde::{Deserialize, Serialize};
+use std::cell::{Cell, RefCell};
 use std::collections::VecDeque;
 use std::fs::{self, OpenOptions};
 use std::io::{self, Read, Write};
@@ -16,6 +17,9 @@ use unicode_segmentation::UnicodeSegmentation;
 
 #[path = "editor_scratch.rs"]
 mod scratch_recovery;
+#[path = "editor_shared_scratch.rs"]
+mod shared_scratch;
+pub use shared_scratch::SharedScratchRestore;
 #[path = "editor_comments.rs"]
 mod comments;
 
@@ -77,6 +81,8 @@ const DRAFT_VERSION: u32 = 1;
 #[derive(Debug, Clone)]
 pub struct EditorDraftStore {
     directory: PathBuf,
+    host: Option<crate::runtime_bridge::RuntimeCliBridge>,
+    host_workspace_id: Option<String>,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -97,6 +103,20 @@ impl EditorDraftStore {
     pub fn new(state_root: impl AsRef<Path>) -> Self {
         Self {
             directory: state_root.as_ref().join("editor-drafts"),
+            host: None,
+            host_workspace_id: None,
+        }
+    }
+
+    pub fn with_host(
+        state_root: impl AsRef<Path>,
+        host: crate::runtime_bridge::RuntimeCliBridge,
+        workspace_id: impl Into<String>,
+    ) -> Self {
+        Self {
+            directory: state_root.as_ref().join("editor-drafts"),
+            host: Some(host),
+            host_workspace_id: Some(workspace_id.into()),
         }
     }
 
@@ -344,6 +364,9 @@ pub struct EditorDocument {
     root: PathBuf,
     path: Option<PathBuf>,
     scratch_id: Option<String>,
+    scratch_title: Option<String>,
+    scratch_revision: Cell<u64>,
+    scratch_synced_content: Option<RefCell<String>>,
     content: String,
     original: Option<String>,
     /// How the file is stored on disk, kept by every save.
@@ -389,6 +412,9 @@ impl EditorDocument {
             root,
             path: Some(path),
             scratch_id: None,
+            scratch_title: None,
+            scratch_revision: Cell::new(0),
+            scratch_synced_content: None,
             original: Some(content.clone()),
             content,
             encoding,
@@ -409,6 +435,9 @@ impl EditorDocument {
             root: checked_root(root.as_ref())?,
             path: None,
             scratch_id: Some(scratch_recovery::new_identity()),
+            scratch_title: Some("Untitled".to_owned()),
+            scratch_revision: Cell::new(0),
+            scratch_synced_content: Some(RefCell::new(String::new())),
             content: String::new(),
             original: None,
             encoding: TextEncoding::Utf8,
@@ -435,6 +464,72 @@ impl EditorDocument {
     /// Stable local recovery identity, retained after Save As for cleanup retries.
     pub fn scratch_id(&self) -> Option<&str> {
         self.scratch_id.as_deref()
+    }
+    pub fn scratch_title(&self) -> Option<&str> {
+        self.scratch_title.as_deref()
+    }
+    pub(crate) fn set_scratch_title(&mut self, title: String) {
+        self.scratch_title = Some(title);
+    }
+    pub(crate) fn scratch_revision(&self) -> u64 {
+        self.scratch_revision.get()
+    }
+    pub(crate) fn set_scratch_revision(&self, revision: u64) {
+        self.scratch_revision.set(revision);
+    }
+    pub(crate) fn scratch_synced_content(&self) -> Option<String> {
+        self.scratch_synced_content
+            .as_ref()
+            .map(|content| content.borrow().clone())
+    }
+    pub(crate) fn set_scratch_synced_content(&self, content: &str) {
+        if let Some(synced) = &self.scratch_synced_content {
+            *synced.borrow_mut() = content.to_owned();
+        }
+    }
+
+    pub(crate) fn accept_remote_scratch(&mut self, remote: &EditorDocument) -> bool {
+        if self.scratch_id != remote.scratch_id || self.path.is_some() || remote.path.is_some() {
+            return false;
+        }
+        let title_changed = self.scratch_title != remote.scratch_title;
+        self.scratch_title = remote.scratch_title.clone();
+        if self.content == remote.content {
+            self.scratch_revision.set(remote.scratch_revision.get());
+            self.set_scratch_synced_content(&remote.content);
+            return title_changed;
+        }
+        if self.scratch_synced_content() != Some(self.content.clone()) {
+            return title_changed;
+        }
+        self.content = remote.content.clone();
+        self.scratch_revision.set(remote.scratch_revision.get());
+        self.set_scratch_synced_content(&remote.content);
+        self.selection.start = self.selection.start.min(self.content.len());
+        self.selection.end = self.selection.end.min(self.content.len());
+        self.anchor = None;
+        self.undo_stack.clear();
+        self.redo_stack.clear();
+        true
+    }
+
+    pub(crate) fn accept_confirmed_scratch_write(
+        &mut self,
+        remote: &EditorDocument,
+        confirmed_content: &str,
+    ) -> bool {
+        if self.scratch_id != remote.scratch_id
+            || self.path.is_some()
+            || remote.path.is_some()
+            || remote.content != confirmed_content
+        {
+            return false;
+        }
+        let title_changed = self.scratch_title != remote.scratch_title;
+        self.scratch_title = remote.scratch_title.clone();
+        self.scratch_revision.set(remote.scratch_revision.get());
+        self.set_scratch_synced_content(confirmed_content);
+        title_changed
     }
     pub fn root(&self) -> &Path {
         &self.root
@@ -1436,6 +1531,58 @@ pub fn edge_scroll_offset(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn remote_scratch_updates_clean_text_and_preserves_local_edits() {
+        let root = tempfile::tempdir().unwrap();
+        let identity = "36e5ae42-15da-4ba7-8f8b-2ae019b49f1a";
+        let mut local = EditorDocument::scratch(root.path()).unwrap();
+        local.scratch_id = Some(identity.to_owned());
+        local.content = "base".to_owned();
+        local.set_scratch_revision(1);
+        local.set_scratch_synced_content("base");
+
+        let mut remote = EditorDocument::scratch(root.path()).unwrap();
+        remote.scratch_id = Some(identity.to_owned());
+        remote.content = "new Host text".to_owned();
+        remote.set_scratch_revision(2);
+        remote.set_scratch_synced_content("new Host text");
+        assert!(local.accept_remote_scratch(&remote));
+        assert_eq!(local.content(), "new Host text");
+        assert_eq!(local.scratch_revision(), 2);
+
+        local.replace(None, "local edits").unwrap();
+        remote.content = "newer Host text".to_owned();
+        remote.set_scratch_revision(3);
+        assert!(!local.accept_remote_scratch(&remote));
+        assert_eq!(local.content(), "local editsnew Host text");
+        assert_eq!(local.scratch_revision(), 2);
+    }
+
+    #[test]
+    fn confirmed_local_write_advances_revision_without_replacing_newer_local_text() {
+        let root = tempfile::tempdir().unwrap();
+        let identity = "36e5ae42-15da-4ba7-8f8b-2ae019b49f1a";
+        let mut local = EditorDocument::scratch(root.path()).unwrap();
+        local.scratch_id = Some(identity.to_owned());
+        local.content = "newer local text".to_owned();
+        local.set_scratch_revision(1);
+        local.set_scratch_synced_content("base");
+
+        let mut remote = EditorDocument::scratch(root.path()).unwrap();
+        remote.scratch_id = Some(identity.to_owned());
+        remote.content = "first local snapshot".to_owned();
+        remote.set_scratch_revision(2);
+        remote.set_scratch_synced_content("first local snapshot");
+
+        assert!(!local.accept_confirmed_scratch_write(&remote, "first local snapshot"));
+        assert_eq!(local.content(), "newer local text");
+        assert_eq!(local.scratch_revision(), 2);
+        assert_eq!(
+            local.scratch_synced_content().as_deref(),
+            Some("first local snapshot")
+        );
+    }
 
     #[test]
     fn comment_toggle_is_one_undo_edit_and_keeps_reversed_selection() {

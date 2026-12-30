@@ -28,6 +28,7 @@ import 'package:alera/src/features/language_intelligence/domain/source_location.
 import 'package:alera/src/features/projects/application/project_providers.dart';
 import 'package:alera/src/features/settings/domain/editor_syntax_theme_catalog.dart';
 import 'package:alera/src/features/workbench/application/untitled_draft_store.dart';
+import 'package:alera/src/features/workbench/application/workspace_scratch_drafts.dart';
 import 'package:alera/src/features/workbench/application/workbench_providers.dart';
 import 'package:alera/src/features/workbench/application/editor_autosave_controller.dart';
 import 'package:alera/src/features/workbench/application/workspace_file_preview_kind.dart';
@@ -38,6 +39,7 @@ import 'package:alera/src/features/workbench/domain/workspace.dart';
 import 'package:alera/src/features/workbench/domain/workspace_relative_path.dart';
 import 'package:alera/src/features/workbench/domain/workspace_source_control_scope.dart';
 import 'package:alera/src/features/workbench/domain/workspace_tab_record.dart';
+import 'package:alera/src/features/workbench/application/workbench_repository.dart';
 import 'package:alera/src/features/workbench/presentation/workspace_git_file_compare.dart';
 import 'package:alera/src/features/workbench/presentation/terminal_path_drop.dart';
 import 'package:alera/src/features/workbench/presentation/workspace_editor_save_perf.dart';
@@ -68,6 +70,8 @@ part 'workspace_editor_text_actions.dart';
 part 'workspace_editor_find.dart';
 part 'workspace_editor_occurrences.dart';
 
+enum _SharedScratchConflictChoice { useHost, keepLocal }
+
 class const WorkspaceEditorSurface({
   super.key,
   required final Workspace workspace,
@@ -93,7 +97,9 @@ class _WorkspaceEditorSurfaceState extends ConsumerState<WorkspaceEditorSurface>
   late final ScrollController _verticalScrollController;
   late final ScrollController _horizontalScrollController;
   late WorkspaceEditorFocusNode _focusNode;
-  late final UntitledDraftStore _drafts;
+  late WorkspaceScratchDrafts _drafts;
+  StreamSubscription<WorkspaceScratchDocument?>? _sharedDraftSubscription;
+  bool _sharedDraftConflictShown = false;
   Timer? _draftWriteTimer;
   String get _editorWorkspacePath => widget.tab.externalFilePath == null
       ? widget.workspace.path
@@ -166,7 +172,7 @@ class _WorkspaceEditorSurfaceState extends ConsumerState<WorkspaceEditorSurface>
     _verticalScrollController = ScrollController();
     _horizontalScrollController = ScrollController();
     _focusNode = WorkspaceEditorFocusNode();
-    _drafts = UntitledDraftStore.shared;
+    _drafts = _createDrafts(widget.workspace.id);
     _workspaceFiles = ref.read(workspaceFileServiceProvider);
     _editorSessions = ref.read(editorSessionRegistryProvider);
     _languageIntelligence = ref.read(languageIntelligenceManagerProvider);
@@ -230,12 +236,26 @@ class _WorkspaceEditorSurfaceState extends ConsumerState<WorkspaceEditorSurface>
   @override
   void didUpdateWidget(covariant WorkspaceEditorSurface oldWidget) {
     super.didUpdateWidget(oldWidget);
+    final workspaceChanged = oldWidget.workspace.id != widget.workspace.id;
+    if (oldWidget.tab.id != widget.tab.id || workspaceChanged) {
+      unawaited(_sharedDraftSubscription?.cancel());
+      _sharedDraftSubscription = null;
+      _sharedDraftConflictShown = false;
+    }
+    if (workspaceChanged && oldWidget.tab.isUntitled) {
+      _flushDraftWrite(oldWidget.tab.id);
+    }
+    if (workspaceChanged) {
+      _drafts = _createDrafts(widget.workspace.id);
+    }
     if (oldWidget.tab.id != widget.tab.id ||
         oldWidget.workspace.path != widget.workspace.path ||
         oldWidget.tab.filePath != widget.tab.filePath ||
         oldWidget.tab.externalFilePath != widget.tab.externalFilePath) {
       // `_document` still belongs to the tab being left.
-      if (oldWidget.tab.isUntitled) _flushDraftWrite(oldWidget.tab.id);
+      if (!workspaceChanged && oldWidget.tab.isUntitled) {
+        _flushDraftWrite(oldWidget.tab.id);
+      }
       _rememberEditorViewState();
       _removeNativeSyntaxActivityForPath(oldWidget.tab.filePath);
       unawaited(_closeLanguageIntelligenceDocument());
@@ -258,6 +278,17 @@ class _WorkspaceEditorSurfaceState extends ConsumerState<WorkspaceEditorSurface>
     }
   }
 
+  WorkspaceScratchDrafts _createDrafts(String workspaceId) {
+    final repository = ref.read(workbenchRepositoryProvider);
+    return WorkspaceScratchDrafts(
+      workspaceId: workspaceId,
+      local: UntitledDraftStore.shared,
+      shared: repository is WorkbenchSharedScratchRepository
+          ? repository
+          : null,
+    );
+  }
+
   @override
   void deactivate() {
     // The framework unmounts children before calling dispose(), so by then the
@@ -270,6 +301,7 @@ class _WorkspaceEditorSurfaceState extends ConsumerState<WorkspaceEditorSurface>
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    unawaited(_sharedDraftSubscription?.cancel());
     if (widget.tab.isUntitled) _flushDraftWrite(widget.tab.id);
     _draftWriteTimer?.cancel();
     _selectionOccurrenceTimer?.cancel();
@@ -294,6 +326,117 @@ class _WorkspaceEditorSurfaceState extends ConsumerState<WorkspaceEditorSurface>
     _horizontalScrollController.dispose();
     _focusNode.dispose();
     super.dispose();
+  }
+
+  void _watchSharedDraft(String tabId) {
+    unawaited(_sharedDraftSubscription?.cancel());
+    _sharedDraftSubscription = _drafts.watch(tabId).listen((remote) {
+      if (!mounted || widget.tab.id != tabId || remote == null) return;
+      if (_drafts.isConfirmedLocalWrite(remote)) {
+        _drafts.acceptRemote(remote);
+        _document.setSharedScratchSyncedContent(remote.content);
+        return;
+      }
+      if (remote.content == _controller.text) {
+        _drafts.acceptRemote(remote);
+        _document.setSharedScratchSyncedContent(remote.content);
+        return;
+      }
+      if (_document.matchesSharedScratchSyncedContent(_controller.text)) {
+        _drafts.acceptRemote(remote);
+        _document.acceptUntitled(remote.content);
+        _document.setSharedScratchSyncedContent(remote.content);
+        _replaceControllerText(remote.content);
+        _scheduleOutlineRefresh(immediate: true);
+        return;
+      }
+      _document.setSharedScratchSyncedContent(remote.content);
+      unawaited(
+        _drafts
+            .preserveConflict(tabId, _controller.text, remote)
+            .then((_) => _showSharedScratchConflict(tabId))
+            .catchError((Object error) {
+              if (mounted) {
+                _showToast('Scratch conflict recovery failed: $error', tone: .error);
+              }
+            }),
+      );
+    });
+  }
+
+  Future<void> _showSharedScratchConflict(String tabId) async {
+    if (!mounted || _sharedDraftConflictShown) return;
+    final conflict = _drafts.conflictFor(tabId);
+    if (conflict == null) return;
+    _sharedDraftConflictShown = true;
+    try {
+      final choice = await showDialog<_SharedScratchConflictChoice>(
+        context: context,
+        barrierDismissible: false,
+        builder: (context) => AlertDialog(
+          title: Text(context.tr('Scratch Versions Differ')),
+          content: Text(
+            context.tr(
+              'Both the local and Host versions are saved. Choose which version to use in this tab.',
+            ),
+          ),
+          actions: <Widget>[
+            TextButton(
+              onPressed: () => Navigator.of(context).pop(
+                _SharedScratchConflictChoice.useHost,
+              ),
+              child: Text(context.tr('Use Host Version')),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.of(context).pop(
+                _SharedScratchConflictChoice.keepLocal,
+              ),
+              child: Text(context.tr('Keep Local Version')),
+            ),
+          ],
+        ),
+      );
+      if (!mounted || widget.tab.id != tabId || choice == null) return;
+      if (choice == _SharedScratchConflictChoice.useHost) {
+        final host = await _drafts.resolveConflictUseHost(tabId);
+        if (!mounted || widget.tab.id != tabId) return;
+        _document.acceptUntitled(host.content);
+        _document.setSharedScratchSyncedContent(host.content);
+        _replaceControllerText(host.content);
+        _undoController.clear();
+        _scheduleOutlineRefresh(immediate: true);
+      } else {
+        final saved = await _drafts.resolveConflictKeepLocal(tabId);
+        if (!mounted || widget.tab.id != tabId) return;
+        _document.setSharedScratchSyncedContent(saved.content);
+        _showToast('Local scratch version synchronized', tone: .success);
+      }
+      _refreshStateSafely();
+    } catch (error) {
+      if (mounted && widget.tab.id == tabId) {
+        _showToast('Scratch conflict could not be resolved: $error', tone: .error);
+      }
+    } finally {
+      _sharedDraftConflictShown = false;
+    }
+  }
+
+  Future<void> _writeScratchDraft(String tabId, String content) async {
+    try {
+      await _drafts.write(tabId, content);
+    } catch (_) {
+      if (mounted &&
+          widget.tab.id == tabId &&
+          _drafts.conflictFor(tabId) != null) {
+        unawaited(_showSharedScratchConflict(tabId));
+      }
+      rethrow;
+    }
+    if (mounted && widget.tab.id == tabId) {
+      _document.setSharedScratchSyncedContent(
+        _drafts.confirmedDocument(tabId)?.content,
+      );
+    }
   }
 
   void _handleNativeSyntaxStatus() {
@@ -835,8 +978,7 @@ class _WorkspaceEditorSurfaceState extends ConsumerState<WorkspaceEditorSurface>
     final tabId = widget.tab.id;
     _draftWriteTimer = Timer(const Duration(seconds: 2), () {
       unawaited(
-        _drafts
-            .write(tabId, _controller.text)
+        _writeScratchDraft(tabId, _controller.text)
             .catchError(
               (Object error) =>
                   _showToast('Draft autosave failed: $error', tone: .error),
@@ -850,7 +992,7 @@ class _WorkspaceEditorSurfaceState extends ConsumerState<WorkspaceEditorSurface>
     _draftWriteTimer?.cancel();
     _draftWriteTimer = null;
     unawaited(
-      _drafts.write(tabId, _controller.text).catchError((Object error) {
+      _writeScratchDraft(tabId, _controller.text).catchError((Object error) {
         if (mounted) _showToast('Draft autosave failed: $error', tone: .error);
       }),
     );

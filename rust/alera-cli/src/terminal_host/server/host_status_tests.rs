@@ -7,10 +7,11 @@ use serde_json::{json, Value};
 use super::actor_test_harness::test_actor;
 use crate::terminal_host::control_file::write_control_file;
 
-const CONTROL_FILE: [&str; 54] = [
+const CONTROL_FILE: [&str; 55] = [
     "configurationSyncV1",
     "leadSettingsSyncV1",
     "automaticTabTitleV1",
+    "sharedScratchTabsV1",
     "runtimeStore",
     "aleraAccountV1",
     "cloudPushNotificationsV1",
@@ -64,10 +65,11 @@ const CONTROL_FILE: [&str; 54] = [
     "automationsV1",
 ];
 
-const STATUS: [&str; 58] = [
+const STATUS: [&str; 59] = [
     "configurationSyncV1",
     "leadSettingsSyncV1",
     "automaticTabTitleV1",
+    "sharedScratchTabsV1",
     "runtimeStore",
     "aleraAccountV1",
     "cloudPushNotificationsV1",

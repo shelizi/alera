@@ -50,7 +50,7 @@ const MAX_SAVED_HOST_ID_BYTES: usize = 256;
 pub const SCRATCH_EDITOR_KEY_PREFIX: &str = "@alera-scratch:";
 
 pub fn scratch_layout_key(id: &str) -> Option<String> {
-    if id.len() != 56 || !id.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+    if !valid_scratch_layout_identity(id) {
         return None;
     }
     Some(format!("{SCRATCH_EDITOR_KEY_PREFIX}{id}"))
@@ -58,7 +58,15 @@ pub fn scratch_layout_key(id: &str) -> Option<String> {
 
 pub fn scratch_identity_from_layout_key(key: &str) -> Option<&str> {
     key.strip_prefix(SCRATCH_EDITOR_KEY_PREFIX)
-        .filter(|id| id.len() == 56 && id.bytes().all(|byte| byte.is_ascii_hexdigit()))
+        .filter(|id| valid_scratch_layout_identity(id))
+}
+
+fn valid_scratch_layout_identity(id: &str) -> bool {
+    !id.is_empty()
+        && id.len() <= MAX_SAVED_HOST_ID_BYTES
+        && id
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-'))
 }
 
 /// Editor key for an open file outside the project. Older versions look for
@@ -805,6 +813,9 @@ mod tests {
         assert!(scratch_layout_key(&"a".repeat(57)).is_none());
         assert!(scratch_identity_from_layout_key("file.txt").is_none());
         assert!(scratch_identity_from_layout_key("@alera-scratch:wrong").is_none());
+        let classic_id = "36e5ae42-15da-4ba7-8f8b-2ae019b49f1a";
+        let classic_key = scratch_layout_key(classic_id).unwrap();
+        assert_eq!(scratch_identity_from_layout_key(&classic_key), Some(classic_id));
 
         let mut layout = sample();
         layout.secondary_editors = vec![key.clone()];

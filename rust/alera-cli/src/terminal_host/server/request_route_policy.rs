@@ -1336,6 +1336,10 @@ pub(super) fn request_route_policy(request_type: &str) -> RequestRoutePolicy {
         | "tab.title.generate"
         | "tab.title.cas"
         | "tab.pin.cas"
+        | "tab.scratch.ensure"
+        | "tab.scratch.remove"
+        | "tab.scratch.rename"
+        | "tab.scratch.write"
         | "tab.transfer"
         | "workspace.upsert"
         | "workspaceActivity.remove"
@@ -1688,6 +1692,24 @@ mod tests {
             policy.deferred_write,
             Some(DeferredWriteRoute::ProjectRegister)
         );
+    }
+
+    #[test]
+    fn shared_scratch_mutations_conflict_with_runtime_mutations() {
+        for request_type in [
+            "tab.scratch.ensure",
+            "tab.scratch.remove",
+            "tab.scratch.rename",
+            "tab.scratch.write",
+        ] {
+            let policy = request_route_policy(request_type);
+            assert!(!policy.mobile_allowed, "{request_type}");
+            assert_eq!(
+                policy.runtime_mutation,
+                RuntimeMutationPolicy::Conflicts,
+                "{request_type}"
+            );
+        }
     }
 
     #[test]

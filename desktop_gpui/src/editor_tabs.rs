@@ -9,6 +9,7 @@ use crate::editor_session::{
     CloseEffect, EditorSession, OpenEffect, SaveCommit, DIRTY_SWITCH_REFUSED,
 };
 use crate::text_encoding::TextEncoding;
+use std::collections::HashMap;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -136,6 +137,13 @@ pub struct DetachedEditorTab {
 }
 
 impl EditorTabs {
+    pub fn attach_draft_store(&mut self, store: EditorDraftStore) {
+        for session in &mut self.tabs {
+            session.set_draft_store(Some(store.clone()));
+        }
+        self.drafts = Some(store);
+    }
+
     pub fn drag_identity_at(&self, index: usize) -> Option<EditorTabDragIdentity> {
         let doc = self.tabs.get(index)?.document()?;
         Some(EditorTabDragIdentity {
@@ -399,7 +407,12 @@ impl EditorTabs {
                     .target_path()
                     .and_then(|path| path.file_name())
                     .map(|name| name.to_string_lossy().into_owned())
-                    .unwrap_or_else(|| "Untitled".to_string()),
+                    .or_else(|| {
+                        tab.document()
+                            .and_then(EditorDocument::scratch_title)
+                            .map(ToOwned::to_owned)
+                    })
+                    .unwrap_or_else(|| "Untitled".to_owned()),
                 dirty: tab.document().is_some_and(EditorDocument::is_dirty),
                 armed: tab.discard_armed(),
             })
@@ -442,7 +455,38 @@ impl EditorTabs {
     }
 
     pub fn open_scratch(&mut self, root: &Path) -> io::Result<OpenEffect> {
-        self.push_session(|session| session.open_scratch(root))
+        let effect = self.push_session(|session| session.open_scratch(root))?;
+        if matches!(effect, OpenEffect::Opened { .. }) {
+            self.persist_draft()?;
+        }
+        Ok(effect)
+    }
+
+    pub fn rename_scratch(&mut self, instance: u64, title: &str) -> io::Result<()> {
+        let index = self.index_for_instance(instance).ok_or_else(|| {
+            io::Error::new(io::ErrorKind::NotFound, "Editor tab no longer exists")
+        })?;
+        let document = self.tabs[index].document_mut().ok_or_else(|| {
+            io::Error::new(io::ErrorKind::InvalidInput, "Editor Tab is not scratch")
+        })?;
+        if document.path().is_some() || document.scratch_id().is_none() {
+            return Err(io::Error::new(io::ErrorKind::InvalidInput, "Editor Tab is not scratch"));
+        }
+        if let Some(store) = &self.drafts {
+            store.rename_scratch(document, title)?;
+        } else {
+            document.set_scratch_title(title.trim().to_owned());
+        }
+        self.revision = self.revision.wrapping_add(1);
+        Ok(())
+    }
+
+    pub fn scratch_title_for_instance(&self, instance: u64) -> Option<&str> {
+        let document = self.tabs.get(self.index_for_instance(instance)?)?.document()?;
+        if document.path().is_some() || document.scratch_id().is_none() {
+            return None;
+        }
+        document.scratch_title()
     }
 
     /// Startup hook after selecting a workspace and constructing its draft store.
@@ -482,6 +526,95 @@ impl EditorTabs {
             self.active = Some(0);
         }
         Ok(count)
+    }
+
+    pub fn reconcile_shared_scratch_documents(
+        &mut self,
+        root: &Path,
+        documents: Vec<EditorDocument>,
+        confirmed_local_writes: &HashMap<String, String>,
+    ) -> io::Result<usize> {
+        let Some(store) = self.drafts.clone() else {
+            return Ok(0);
+        };
+        let remote_ids = documents
+            .iter()
+            .filter_map(|doc| doc.scratch_id().map(ToOwned::to_owned))
+            .collect::<std::collections::HashSet<_>>();
+        let new_count = documents
+            .iter()
+            .filter(|doc| {
+                !self.tabs.iter().filter_map(EditorSession::document).any(|open| {
+                    open.root() == doc.root() && open.scratch_id() == doc.scratch_id()
+                })
+            })
+            .count();
+        if self.tabs.len() + new_count > self.capacity {
+            return Err(io::Error::new(io::ErrorKind::InvalidInput, EDITOR_TAB_LIMIT));
+        }
+
+        let mut changed = 0;
+        for index in (0..self.tabs.len()).rev() {
+            let Some(open) = self.tabs[index].document() else {
+                continue;
+            };
+            let Some(id) = open.scratch_id() else {
+                continue;
+            };
+            if open.root() != root || remote_ids.contains(id) {
+                continue;
+            }
+            if open.scratch_synced_content().as_deref() == Some(open.content()) {
+                store.remove_local_scratch(open)?;
+                self.tabs.remove(index);
+                self.tab_instances.remove(index);
+                let active = self.active;
+                self.active = match active {
+                    _ if self.tabs.is_empty() => None,
+                    Some(current) if current > index => Some(current - 1),
+                    Some(current) if current == index => Some(index.min(self.tabs.len() - 1)),
+                    other => other,
+                };
+                changed += 1;
+            } else {
+                store.persist_local_scratch(open)?;
+            }
+        }
+
+        for remote in documents {
+            if let Some(open) = self.tabs.iter_mut().filter_map(EditorSession::document_mut).find(
+                |open| {
+                    open.root() == remote.root() && open.scratch_id() == remote.scratch_id()
+                },
+            ) {
+                let confirmed_content = remote
+                    .scratch_id()
+                    .and_then(|id| confirmed_local_writes.get(id))
+                    .filter(|content| content.as_str() == remote.content());
+                if let Some(content) = confirmed_content {
+                    changed += usize::from(
+                        open.accept_confirmed_scratch_write(&remote, content),
+                    );
+                    if open.content() != remote.content() {
+                        store.persist_local_scratch(open)?;
+                    }
+                } else {
+                    changed += usize::from(open.accept_remote_scratch(&remote));
+                }
+                continue;
+            }
+            self.tabs
+                .push(EditorSession::recovered_scratch(remote, store.clone()));
+            self.tab_instances.push(allocate_tab_instance());
+            if self.active.is_none() {
+                self.active = Some(0);
+            }
+            changed += 1;
+        }
+        if changed > 0 {
+            self.revision = self.revision.wrapping_add(1);
+        }
+        Ok(changed)
     }
 
     pub fn activate(&mut self, index: usize) -> bool {
@@ -1910,6 +2043,16 @@ mod tests {
             first.document().unwrap().scratch_id(),
             Some(scratch_id.as_str())
         );
+    }
+
+    #[test]
+    fn scratch_title_is_renamed_in_the_editor_tab_model() {
+        let workspace = tempfile::tempdir().unwrap();
+        let mut tabs = EditorTabs::new(None);
+        tabs.open_scratch(workspace.path()).unwrap();
+        let instance = tabs.tab_instance_at(0).unwrap();
+        tabs.rename_scratch(instance, "Shared title").unwrap();
+        assert_eq!(tabs.tab_labels()[0].title, "Shared title");
     }
 
     #[test]
