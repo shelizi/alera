@@ -296,7 +296,8 @@ async fn todos_remind_in_order_on_turn_end_and_wait_satisfaction_without_looping
             "title":"Delegated check",
             "content":"Review the worker's result",
             "status":"inProgress",
-            "assignmentId":work_id
+            "assignmentId":work_id,
+            "waitForAssignmentId":work_id
         }),
     )
     .await
@@ -339,7 +340,7 @@ async fn todos_remind_in_order_on_turn_end_and_wait_satisfaction_without_looping
     assert!(
         queued[0].body.contains("1. [Waiting] Wait for build")
             && queued[0].body.contains("2. [Ready to start] Draft summary")
-            && queued[0].body.contains("3. [In progress] Delegated check"),
+            && queued[0].body.contains("3. [Waiting] Delegated check"),
         "{}",
         queued[0].body
     );
@@ -373,6 +374,9 @@ async fn todos_remind_in_order_on_turn_end_and_wait_satisfaction_without_looping
         .contains("1. [Ready to start] Wait for build"));
     assert!(queued[0].body.contains("2. [Ready to start] Draft summary"));
     assert!(queued[0].body.contains("3. [In progress] Delegated check"));
+    assert!(queued[0].body.contains(
+        "3. [In progress] Delegated check\n   Wait condition resolved: Build feature"
+    ));
     assert!(queued[0].body.contains("Review the worker's result"));
 
     // Deliver the reminder and reply ALERA_OK -> not posted to group chat and not re-reminded.

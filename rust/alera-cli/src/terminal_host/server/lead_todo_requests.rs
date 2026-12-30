@@ -199,11 +199,6 @@ fn reminder_body(
                     work.state
                 )),
             )
-        } else if todo.status == LeadTodoStatus::InProgress {
-            (
-                "In progress",
-                Some("Already marked in progress.".to_owned()),
-            )
         } else if let Some(wait_id) = &todo.wait_for_assignment_id {
             let note = assignments.get(wait_id).map_or_else(
                 || format!("Wait condition resolved; assignment {wait_id} is no longer present."),
@@ -219,7 +214,19 @@ fn reminder_body(
                     )
                 },
             );
-            ("Ready to start", Some(note))
+            (
+                if todo.status == LeadTodoStatus::InProgress {
+                    "In progress"
+                } else {
+                    "Ready to start"
+                },
+                Some(note),
+            )
+        } else if todo.status == LeadTodoStatus::InProgress {
+            (
+                "In progress",
+                Some("Already marked in progress.".to_owned()),
+            )
         } else {
             ("Ready to start", None)
         };

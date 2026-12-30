@@ -439,13 +439,17 @@ impl NativeManagementPanel {
                 }),
             );
         let title = if disclosure.can_expand {
+            let tooltip_label = disclosure.label.clone();
             title
                 .id(gpui::SharedString::from(format!(
                     "room-todo-title-{}",
                     todo.id
                 )))
                 .cursor_pointer()
-                .tooltip(disclosure.label)
+                .tooltip(move |window, cx| {
+                    gpui_kit::component::tooltip::Tooltip::new(tooltip_label.clone())
+                        .build(window, cx)
+                })
                 .on_click(on_toggle)
                 .into_any_element()
         } else {

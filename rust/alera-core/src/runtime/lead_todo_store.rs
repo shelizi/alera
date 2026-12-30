@@ -337,7 +337,7 @@ pub fn lead_todo_batch_has_actionable_todo(
     assignments: &HashMap<String, BotAssignment>,
 ) -> bool {
     todos.iter().any(|todo| {
-        todo.status == LeadTodoStatus::Pending
+        todo.status != LeadTodoStatus::Completed
             && !is_active_assignment(todo.wait_for_assignment_id.as_deref(), assignments)
             && !is_active_assignment(todo.assignment_id.as_deref(), assignments)
     })
@@ -413,10 +413,7 @@ impl RuntimeStore {
         patch: LeadTodoPatch,
         now: DateTime<Utc>,
     ) -> Result<(LeadTodo, Vec<LeadTodo>)> {
-        let title = match patch.title.as_deref() {
-            Some(raw) => Some(validate_title(raw)?),
-            None => patch.content.as_deref().map(legacy_title).transpose()?,
-        };
+        let explicit_title = patch.title.as_deref().map(validate_title).transpose()?;
         let content = patch.content.as_deref().map(validate_details).transpose()?;
         let mut tx = self.pool().begin_with("BEGIN IMMEDIATE").await?;
         let mut items = load_todos(&mut tx, bot_id).await?;
@@ -437,7 +434,9 @@ impl RuntimeStore {
         let mut list_changed = existing_pos.is_none();
         let target_id = if let Some(pos) = existing_pos {
             let current = items[pos].clone();
-            let title = title.unwrap_or_else(|| current.title.clone());
+            let title = explicit_title
+                .clone()
+                .unwrap_or_else(|| current.title.clone());
             let content = content.unwrap_or_else(|| current.content.clone());
             let status = patch.status.unwrap_or(current.status);
             let assignment_id = match patch.assignment_id {
@@ -495,7 +494,15 @@ impl RuntimeStore {
             if other.is_some() {
                 bail!("This Bot has no such todo.");
             }
-            let title = title.context("Provide a short title or todo content.")?;
+            let title = match explicit_title {
+                Some(title) => title,
+                None => {
+                    let Some(content) = patch.content.as_deref() else {
+                        bail!("Provide a short title or todo content.");
+                    };
+                    legacy_title(content)?
+                }
+            };
             let content = content.unwrap_or_default();
             let status = patch.status.unwrap_or(LeadTodoStatus::Pending);
             let assignment_id = patch.assignment_id.flatten();
@@ -773,6 +780,39 @@ mod tests {
             .unwrap();
         assert_eq!(detailed.title, "Run release checks");
         assert_eq!(detailed.content, "Verify the build and rollout.");
+
+        let (updated_details, _) = store
+            .upsert_lead_todo(
+                &bot,
+                LeadTodoPatch {
+                    id: Some(detailed.id.clone()),
+                    content: Some("Confirm signer\nCheck package metadata".into()),
+                    ..Default::default()
+                },
+                now,
+            )
+            .await
+            .unwrap();
+        assert_eq!(updated_details.title, "Run release checks");
+        assert_eq!(
+            updated_details.content,
+            "Confirm signer\nCheck package metadata"
+        );
+
+        let (cleared_details, _) = store
+            .upsert_lead_todo(
+                &bot,
+                LeadTodoPatch {
+                    id: Some(detailed.id.clone()),
+                    content: Some(String::new()),
+                    ..Default::default()
+                },
+                now,
+            )
+            .await
+            .unwrap();
+        assert_eq!(cleared_details.title, "Run release checks");
+        assert!(cleared_details.content.is_empty());
 
         let (brief, _) = store
             .upsert_lead_todo(
@@ -1135,5 +1175,64 @@ mod tests {
         let assignments = HashMap::from([(worker.id.clone(), worker)]);
         assert!(plan_lead_todo_reminders(&todos, &assignments, true).is_none());
         assert!(plan_lead_todo_reminders(&todos, &assignments, false).is_none());
+    }
+
+    #[tokio::test]
+    async fn reported_wait_unblocks_in_progress_reminder_once_for_both_trigger_paths() {
+        let (_dir, store) = store().await;
+        let bot = id(1);
+        let now = Utc::now();
+        let worker = reach(&store, 1, 40, &[State::Running]).await;
+        let (todo, _) = store
+            .upsert_lead_todo(
+                &bot,
+                LeadTodoPatch {
+                    title: Some("Review worker result".into()),
+                    status: Some(LeadTodoStatus::InProgress),
+                    assignment_id: Some(Some(worker.id.clone())),
+                    wait_for_assignment_id: Some(Some(worker.id.clone())),
+                    ..Default::default()
+                },
+                now,
+            )
+            .await
+            .unwrap();
+        let active_assignments = HashMap::from([(worker.id.clone(), worker.clone())]);
+        let todos = store.lead_todos(&bot).await.unwrap();
+        assert!(plan_lead_todo_reminders(&todos, &active_assignments, false).is_none());
+        assert!(plan_lead_todo_reminders(&todos, &active_assignments, true).is_none());
+
+        let (reported, _) = store
+            .advance_bot_assignment(
+                &worker.id,
+                BotAssignmentEvent::Reported {
+                    report: Some("Ready for review".into()),
+                },
+                now,
+            )
+            .await
+            .unwrap();
+        let assignments = HashMap::from([(worker.id.clone(), reported)]);
+        let todos = store.lead_todos(&bot).await.unwrap();
+        let event_batch = plan_lead_todo_reminders(&todos, &assignments, false).unwrap();
+        let turn_batch = plan_lead_todo_reminders(&todos, &assignments, true).unwrap();
+        assert_eq!(event_batch.todos[0].id, todo.id);
+        assert_eq!(turn_batch.todos[0].id, todo.id);
+        assert_eq!(event_batch.key, turn_batch.key);
+
+        assert!(store
+            .enqueue_todo_reminder_batch(
+                &event_batch,
+                &assignments,
+                "chat-1",
+                "Open lead todos",
+                "Review worker result; wait condition resolved.",
+                now,
+            )
+            .await
+            .unwrap());
+        let todos = store.lead_todos(&bot).await.unwrap();
+        assert!(plan_lead_todo_reminders(&todos, &assignments, false).is_none());
+        assert!(plan_lead_todo_reminders(&todos, &assignments, true).is_none());
     }
 }
