@@ -22,11 +22,14 @@ pub(super) const ROOM_REPORT_PICTURE_TABLE: &str = "CREATE TABLE IF NOT EXISTS r
 /// In the form the history of a conversation has.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RoomAttachment {
-    /// Set for an upload or a copied report picture.
+    /// Set for an upload, a copied report picture, or a received peer file.
     pub id: Option<String>,
     pub name: String,
     pub path: String,
     pub image: bool,
+    /// True after a received peer file passed its retention window and was removed.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub deleted: bool,
 }
 
 /// Normalizes a source path string for duplicate detection without touching disk.

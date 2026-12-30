@@ -320,6 +320,7 @@ mod output_resume_tests;
 mod peer_access_interop_tests;
 mod peer_access_requests;
 mod peer_dispatch_shell;
+mod peer_files;
 mod peer_startup;
 mod peer_work;
 mod pi_resume_checkpoint;

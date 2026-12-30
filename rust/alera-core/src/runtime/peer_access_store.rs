@@ -133,6 +133,7 @@ pub struct PeerTarget {
     pub catalog: Option<serde_json::Value>,
     pub catalog_at: Option<DateTime<Utc>>,
     pub confirmed_at: DateTime<Utc>,
+    pub features: Vec<String>,
 }
 
 /// Never holds contents or paths.
@@ -180,6 +181,7 @@ fn source(row: &SqliteRow) -> Result<PeerSource> {
 
 fn target(row: &SqliteRow) -> Result<PeerTarget> {
     let catalog: Option<String> = row.try_get("catalog")?;
+    let features: Option<String> = row.try_get("features")?;
     Ok(PeerTarget {
         runtime_id: row.try_get("runtimeId")?,
         name: row.try_get("name")?,
@@ -187,6 +189,9 @@ fn target(row: &SqliteRow) -> Result<PeerTarget> {
         catalog: catalog.and_then(|text| serde_json::from_str(&text).ok()),
         catalog_at: time(row, "catalogAt")?,
         confirmed_at: time(row, "confirmedAt")?.unwrap_or_default(),
+        features: features
+            .and_then(|text| serde_json::from_str(&text).ok())
+            .unwrap_or_default(),
     })
 }
 
@@ -195,6 +200,8 @@ impl RuntimeStore {
         for statement in PEER_ACCESS_SCHEMA {
             sqlx::query(*statement).execute(self.pool()).await?;
         }
+        self.ensure_column("peerTargets", "features", "TEXT")
+            .await?;
         Ok(())
     }
 
@@ -382,10 +389,31 @@ impl RuntimeStore {
         sqlx::query("INSERT INTO peerTargets(accountId,runtimeId,name,publicKey,confirmedAt) VALUES(?,?,?,?,?)
              ON CONFLICT(accountId,runtimeId) DO UPDATE SET name=excluded.name,confirmedAt=excluded.confirmedAt,
                  catalog=CASE WHEN publicKey=excluded.publicKey THEN catalog END,
-                 catalogAt=CASE WHEN publicKey=excluded.publicKey THEN catalogAt END,publicKey=excluded.publicKey")
+                 catalogAt=CASE WHEN publicKey=excluded.publicKey THEN catalogAt END,
+                 features=CASE WHEN publicKey=excluded.publicKey THEN features END,
+                 publicKey=excluded.publicKey")
             .bind(account).bind(runtime).bind(name).bind(key)
             .bind(format_timestamp(Utc::now()))
             .execute(self.pool()).await?;
+        Ok(())
+    }
+
+    pub async fn save_peer_target_features(
+        &self,
+        account: &str,
+        runtime: &str,
+        key: &str,
+        features: &[String],
+    ) -> Result<()> {
+        sqlx::query(
+            "UPDATE peerTargets SET features=? WHERE accountId=? AND runtimeId=? AND publicKey=?",
+        )
+        .bind(serde_json::to_string(features)?)
+        .bind(account)
+        .bind(runtime)
+        .bind(key)
+        .execute(self.pool())
+        .await?;
         Ok(())
     }
 

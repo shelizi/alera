@@ -493,10 +493,21 @@ impl RuntimeStore {
         if ids.is_empty() {
             return Ok(HashMap::new());
         }
-        let rows: Vec<(String, String)> = sqlx::query_as("SELECT m.id,s.name FROM roomMessages m JOIN botAssignments a ON a.id=m.targetId AND a.createdAt=m.createdAt JOIN peerCommands c ON c.assignment=a.id JOIN peerSources s ON s.accountId=json_extract(c.source,'$[0]') AND s.runtimeId=json_extract(c.source,'$[1]') WHERE m.author='user' AND m.id IN (SELECT value FROM json_each(?))")
-            .bind(serde_json::to_string(ids)?)
-            .fetch_all(self.pool())
-            .await?;
+        let rows: Vec<(String, String)> = sqlx::query_as(
+            "SELECT m.id,s.name FROM roomMessages m
+             JOIN botAssignments a ON a.id=m.targetId AND a.createdAt=m.createdAt
+             JOIN peerCommands c ON c.assignment=a.id
+             JOIN peerSources s ON s.accountId=json_extract(c.source,'$[0]') AND s.runtimeId=json_extract(c.source,'$[1]')
+             WHERE m.author='user' AND m.id IN (SELECT value FROM json_each(?1))
+             UNION ALL
+             SELECT p.messageId,s.name FROM peerPendingDispatches p
+             JOIN peerSources s ON s.accountId=json_extract(p.source,'$[0]') AND s.runtimeId=json_extract(p.source,'$[1]')
+             WHERE p.state IN ('waiting','starting','cancelled','failed')
+             AND p.messageId IN (SELECT value FROM json_each(?1))",
+        )
+        .bind(serde_json::to_string(ids)?)
+        .fetch_all(self.pool())
+        .await?;
         Ok(rows.into_iter().collect())
     }
 }

@@ -82,11 +82,15 @@ impl RuntimeStore {
         key: &str,
         command: &str,
     ) -> Result<bool> {
-        let rows: Vec<String> =
-            sqlx::query_scalar("SELECT source FROM peerCommands WHERE command=?")
-                .bind(command)
-                .fetch_all(self.pool())
-                .await?;
+        let rows: Vec<String> = sqlx::query_scalar(
+            "SELECT source FROM peerCommands WHERE command=?
+             UNION ALL
+             SELECT source FROM peerPendingDispatches WHERE command=?",
+        )
+        .bind(command)
+        .bind(command)
+        .fetch_all(self.pool())
+        .await?;
         Ok(rows.into_iter().any(|source| {
             serde_json::from_str::<(String, String, String)>(&source).is_ok_and(
                 |(saved_account, saved_runtime, saved_key)| {
@@ -129,9 +133,13 @@ impl RuntimeStore {
         )
     }
     pub async fn peer_counts(&self, source: &str) -> Result<(i64, i64)> {
-        Ok(sqlx::query_as("SELECT count(*) FILTER(WHERE state IN ('preparing','running','needsInput','uncertain')),count(*) FILTER(WHERE day=date('now')) FROM peerCommands LEFT JOIN botAssignments ON assignment=id WHERE source=?")
+        let (active, today): (i64, i64) = sqlx::query_as("SELECT count(*) FILTER(WHERE state IN ('preparing','running','needsInput','uncertain')),count(*) FILTER(WHERE day=date('now')) FROM peerCommands LEFT JOIN botAssignments ON assignment=id WHERE source=?")
             .bind(source)
-            .fetch_one(self.pool()).await?)
+            .fetch_one(self.pool()).await?;
+        let (pending_active, pending_today): (i64, i64) = sqlx::query_as("SELECT count(*) FILTER(WHERE state IN ('waiting','starting')),count(*) FILTER(WHERE state IN ('waiting','starting') AND date(createdAt)=date('now')) FROM peerPendingDispatches WHERE source=?")
+            .bind(source)
+            .fetch_one(self.pool()).await?;
+        Ok((active + pending_active, today + pending_today))
     }
     /// Active tasks dispatched by one source runtime, or all sources when None.
     /// Pass `account: None` when closing access while signed out.

@@ -1,0 +1,227 @@
+use super::*;
+use std::collections::HashSet;
+
+const PNG_HEADER: &[u8] = b"\x89PNG\r\n\x1a\n\x00\x00\x00\x0dIHDR";
+
+fn temp_dir(prefix: &str) -> tempfile::TempDir {
+    tempfile::Builder::new().prefix(prefix).tempdir().unwrap()
+}
+
+fn sha256_hex(bytes: &[u8]) -> String {
+    hex::encode(Sha256::digest(bytes))
+}
+
+#[test]
+fn sanitizes_traversal_bidi_reserved_unicode_and_duplicate_names() {
+    let mut used = HashSet::new();
+    assert_eq!(sanitize_peer_filename("../../etc/passwd", &mut used), "passwd");
+    assert_eq!(
+        sanitize_peer_filename(r"C:\secret\..\CON.txt", &mut used),
+        "_CON.txt"
+    );
+    assert_eq!(sanitize_peer_filename("...", &mut used), "file");
+    assert_eq!(sanitize_peer_filename("file", &mut used), "file-2");
+    assert_eq!(
+        sanitize_peer_filename("a\u{202e}b:c*d?.png ", &mut used),
+        "a-b-c-d-.png"
+    );
+    assert_eq!(
+        sanitize_peer_filename("測試截圖.png", &mut used),
+        "測試截圖.png"
+    );
+    assert_eq!(
+        sanitize_peer_filename("測試截圖.png", &mut used),
+        "測試截圖-2.png"
+    );
+    let long = format!("{}.png", "圖".repeat(120));
+    let capped = sanitize_peer_filename(&long, &mut used);
+    assert!(capped.ends_with(".png"));
+    assert!(capped.chars().count() <= MAX_FILE_NAME_CHARS);
+}
+
+#[test]
+fn rejects_secret_filenames_and_paths_while_allowing_temp_and_upload_roots() {
+    assert!(is_secret_peer_file(".env", None, None));
+    assert!(is_secret_peer_file(".env.local", None, None));
+    assert!(is_secret_peer_file("prod.env", None, None));
+    assert!(is_secret_peer_file("id_ed25519", None, None));
+    assert!(is_secret_peer_file("server.pem", None, None));
+    assert!(is_secret_peer_file("my-secret-notes.txt", None, None));
+    assert!(is_secret_peer_file("api_key.json", None, None));
+    assert!(is_secret_peer_file("git-credentials", None, None));
+    assert!(is_secret_peer_file(
+        "config",
+        Some(Path::new("C:/repo/.git/config")),
+        None
+    ));
+    assert!(!is_secret_peer_file(
+        "screenshot.png",
+        Some(Path::new("C:/Users/me/AppData/Local/Temp/screenshot.png")),
+        Some(Path::new("C:/Users/me/AppData/Local/Temp"))
+    ));
+    assert!(is_secret_peer_file(
+        "screenshot.png",
+        Some(Path::new("C:/Users/me/AppData/Local/Other/screenshot.png")),
+        None
+    ));
+}
+
+#[test]
+fn writes_chunks_verifies_sha256_and_checks_image_magic_bytes() {
+    let dir = temp_dir("peer-files-test-");
+    let assignment = uuid::Uuid::new_v4().to_string();
+    let message = uuid::Uuid::new_v4().to_string();
+    let file_id = uuid::Uuid::new_v4().to_string();
+    let mut payload = PNG_HEADER.to_vec();
+    payload.extend_from_slice(&vec![0x42u8; 1024]);
+    let digest = sha256_hex(&payload);
+    let split = 200;
+
+    // Out-of-order first chunk is rejected.
+    assert_eq!(
+        write_peer_chunk_and_maybe_finalize(IncomingChunk {
+            runtime_dir: dir.path(),
+            assignment_id: &assignment,
+            message_id: &message,
+            file_id: &file_id,
+            safe_name: "shot.png",
+            expected_size: payload.len() as u64,
+            expected_sha256: &digest,
+            db_received: 0,
+            offset: split as u64,
+            bytes: &payload[split..],
+        }),
+        Err("offset_mismatch")
+    );
+
+    let first = write_peer_chunk_and_maybe_finalize(IncomingChunk {
+        runtime_dir: dir.path(),
+        assignment_id: &assignment,
+        message_id: &message,
+        file_id: &file_id,
+        safe_name: "shot.png",
+        expected_size: payload.len() as u64,
+        expected_sha256: &digest,
+        db_received: 0,
+        offset: 0,
+        bytes: &payload[..split],
+    })
+    .unwrap();
+    assert!(!first.ready);
+    assert_eq!(first.received_bytes, split as u64);
+
+    // Repeating the last chunk with matching bytes is idempotent.
+    let dup = write_peer_chunk_and_maybe_finalize(IncomingChunk {
+        runtime_dir: dir.path(),
+        assignment_id: &assignment,
+        message_id: &message,
+        file_id: &file_id,
+        safe_name: "shot.png",
+        expected_size: payload.len() as u64,
+        expected_sha256: &digest,
+        db_received: split as u64,
+        offset: 0,
+        bytes: &payload[..split],
+    })
+    .unwrap();
+    assert_eq!(dup.received_bytes, split as u64);
+
+    let done = write_peer_chunk_and_maybe_finalize(IncomingChunk {
+        runtime_dir: dir.path(),
+        assignment_id: &assignment,
+        message_id: &message,
+        file_id: &file_id,
+        safe_name: "shot.png",
+        expected_size: payload.len() as u64,
+        expected_sha256: &digest,
+        db_received: split as u64,
+        offset: split as u64,
+        bytes: &payload[split..],
+    })
+    .unwrap();
+    assert!(done.ready);
+    assert!(done.is_image);
+    assert_eq!(std::fs::read(done.abs_path.unwrap()).unwrap(), payload);
+
+    // Spoofed extension fails magic-byte check, so image=false even when hash matches.
+    let bad_png_id = uuid::Uuid::new_v4().to_string();
+    let text = b"not actually a png".to_vec();
+    let bad_done = write_peer_chunk_and_maybe_finalize(IncomingChunk {
+        runtime_dir: dir.path(),
+        assignment_id: &assignment,
+        message_id: &message,
+        file_id: &bad_png_id,
+        safe_name: "fake.png",
+        expected_size: text.len() as u64,
+        expected_sha256: &sha256_hex(&text),
+        db_received: 0,
+        offset: 0,
+        bytes: &text,
+    })
+    .unwrap();
+    assert!(bad_done.ready);
+    assert!(!bad_done.is_image);
+
+    // Hash mismatch removes the .part file and returns hash_mismatch.
+    let mismatch_id = uuid::Uuid::new_v4().to_string();
+    let wrong_hash = sha256_hex(b"other");
+    assert_eq!(
+        write_peer_chunk_and_maybe_finalize(IncomingChunk {
+            runtime_dir: dir.path(),
+            assignment_id: &assignment,
+            message_id: &message,
+            file_id: &mismatch_id,
+            safe_name: "notes.txt",
+            expected_size: 5,
+            expected_sha256: &wrong_hash,
+            db_received: 0,
+            offset: 0,
+            bytes: b"hello",
+        }),
+        Err("hash_mismatch")
+    );
+    let (_, msg_dir) = peer_message_dir(dir.path(), &assignment, &message, false).unwrap();
+    assert!(!msg_dir.join(format!("{mismatch_id}.part")).exists());
+
+    // Cleanup removes only the targeted assignment directory.
+    delete_peer_assignment_dir(dir.path(), &assignment);
+    assert!(!dir.path().join(PEER_FILES_DIR_NAME).join(&assignment).exists());
+}
+
+#[test]
+fn rejects_empty_oversized_and_bad_id_inputs() {
+    let dir = temp_dir("peer-files-limit-");
+    let assignment = uuid::Uuid::new_v4().to_string();
+    let message = uuid::Uuid::new_v4().to_string();
+    let file_id = uuid::Uuid::new_v4().to_string();
+    assert_eq!(
+        write_peer_chunk_and_maybe_finalize(IncomingChunk {
+            runtime_dir: dir.path(),
+            assignment_id: "../escape",
+            message_id: &message,
+            file_id: &file_id,
+            safe_name: "a.txt",
+            expected_size: 1,
+            expected_sha256: &sha256_hex(b"a"),
+            db_received: 0,
+            offset: 0,
+            bytes: b"a",
+        }),
+        Err("invalid_request")
+    );
+    let empty_path = dir.path().join("empty.txt");
+    std::fs::write(&empty_path, b"").unwrap();
+    assert_eq!(
+        prepare_outgoing_peer_file("empty.txt", &empty_path, Some(dir.path())),
+        Err("empty_file")
+    );
+    let ok_path = dir.path().join("ok.txt");
+    std::fs::write(&ok_path, b"hello").unwrap();
+    let prepared = prepare_outgoing_peer_file("ok.txt", &ok_path, Some(dir.path())).unwrap();
+    assert_eq!(prepared.size, 5);
+    assert_eq!(prepared.sha256, sha256_hex(b"hello"));
+    assert_eq!(
+        read_outgoing_peer_chunk("ok.txt", &ok_path, Some(dir.path()), 6, 0),
+        Err("file_changed")
+    );
+}
