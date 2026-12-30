@@ -304,6 +304,20 @@ fn a_profile_that_asks_for_less_needs_its_own_consent() {
     assert_eq!(profile_risks(&safe), set([]));
     let bypass = managed("claude", json!({"permissionMode":"bypassPermissions"}));
     assert_eq!(profile_risks(&bypass), set(["bypassPermissions"]));
+    for (agent, key, mode, risk) in [
+        ("claude", "permissionMode", "auto", "smartApprove"),
+        ("claude", "permissionMode", "acceptEdits", "acceptEdits"),
+        ("grok", "permissionMode", "auto", "smartApprove"),
+        ("cursor", "permissionMode", "autoReview", "smartApprove"),
+        ("devin", "permissionMode", "accept-edits", "acceptEdits"),
+        ("vibe", "approvalPolicy", "accept-edits", "acceptEdits"),
+        ("agy", "mode", "accept-edits", "acceptEdits"),
+    ] {
+        let profile = managed(agent, json!({key: mode}));
+        assert_eq!(profile_risks(&profile), set([risk]), "{agent} {mode}");
+    }
+    let asks = managed("devin", json!({"permissionMode":"auto"}));
+    assert_eq!(profile_risks(&asks), set([]));
     for agent in ["amp", "fx", "pi"] {
         assert_eq!(
             profile_risks(&managed(agent, json!({}))),

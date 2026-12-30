@@ -494,6 +494,7 @@ String? peerRiskDescriptionKey(String marker) {
     'dangerous' => 'Uses dangerous mode without permission prompts.',
     'smart' => 'Uses smart auto-approval mode.',
     'smartApprove' => 'Automatically approves actions classified as safe.',
+    'acceptEdits' => 'Changes files without asking.',
     _ => null,
   };
 }

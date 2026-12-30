@@ -145,6 +145,7 @@ void main() {
       'dangerous',
       'smart',
       'smartApprove',
+      'acceptEdits',
     ];
     const errorCodes = <String>[
       'peer_settings_changed',

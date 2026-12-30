@@ -146,6 +146,7 @@ const Map<String, String> _traditionalChinesePeerAccess = <String, String>{
   'Uses dangerous mode without permission prompts.': '使用危險模式，不顯示權限提示。',
   'Uses smart auto-approval mode.': '使用智慧自動核准模式。',
   'Automatically approves actions classified as safe.': '自動核准判定為安全的操作。',
+  'Changes files without asking.': '不經詢問就變更檔案。',
   'The settings changed in the meantime. Refresh and try again.':
       '設定在這段期間已變更，請重新整理後再試。',
   'A selected project is no longer available.': '所選專案已不存在。',
@@ -300,6 +301,7 @@ const Map<String, String> _simplifiedChinesePeerAccess = <String, String>{
   'Uses dangerous mode without permission prompts.': '使用危险模式，不显示权限提示。',
   'Uses smart auto-approval mode.': '使用智能自动批准模式。',
   'Automatically approves actions classified as safe.': '自动批准判定为安全的操作。',
+  'Changes files without asking.': '不经询问就更改文件。',
   'The settings changed in the meantime. Refresh and try again.':
       '设置在这段期间已更改，请刷新后重试。',
   'A selected project is no longer available.': '所选项目已不存在。',
@@ -453,6 +455,7 @@ const Map<String, String> _japanesePeerAccess = <String, String>{
   'Uses dangerous mode without permission prompts.': '権限プロンプトなしの危険モードを使用します。',
   'Uses smart auto-approval mode.': 'スマート自動承認モードを使用します。',
   'Automatically approves actions classified as safe.': '安全と判定された操作を自動承認します。',
+  'Changes files without asking.': '確認なしでファイルを変更します。',
   'The settings changed in the meantime. Refresh and try again.':
       'その間に設定が変更されました。再読み込みして再試行してください。',
   'A selected project is no longer available.': '選択したプロジェクトが見つかりません。',

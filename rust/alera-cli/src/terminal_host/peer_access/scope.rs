@@ -11,6 +11,18 @@ use std::collections::BTreeSet;
 const MAX_ITEMS: usize = 500;
 const MAX_TEXT: usize = 256;
 
+/// Modes that act without a question in a part of the cases. The risk score of
+/// a profile leaves them out, but nobody sits before an Agent that another
+/// computer started. The third value is what the apps explain.
+const UNASKED_MODES: &[(&str, &str, &str)] = &[
+    ("permissionMode", "auto", "smartApprove"),
+    ("permissionMode", "autoReview", "smartApprove"),
+    ("permissionMode", "acceptEdits", "acceptEdits"),
+    ("permissionMode", "accept-edits", "acceptEdits"),
+    ("approvalPolicy", "accept-edits", "acceptEdits"),
+    ("mode", "accept-edits", "acceptEdits"),
+];
+
 /// Everything in a profile that lets its Agent act without a question, or
 /// about which Alera cannot tell. Empty when the Agent asks as usual.
 pub(crate) fn profile_risks(profile: &AgentProfile) -> BTreeSet<String> {
@@ -27,11 +39,17 @@ pub(crate) fn profile_risks(profile: &AgentProfile) -> BTreeSet<String> {
     if agent.risk_rules.is_empty() || agent.id == "pi" {
         risks.insert("noKnownApprovals".into());
     }
+    let config = profile.managed_config.as_ref();
+    for (key, mode, marker) in UNASKED_MODES {
+        // Devin calls the mode that asks before every change "auto".
+        let asks = agent.id == "devin" && *mode == "auto";
+        let chosen = config.and_then(|c| c.get(*key)).and_then(Value::as_str);
+        if chosen == Some(*mode) && !asks {
+            risks.insert((*marker).into());
+        }
+    }
     for rule in agent.risk_rules {
-        let value = profile
-            .managed_config
-            .as_ref()
-            .and_then(|c| c.get(rule.key));
+        let value = config.and_then(|c| c.get(rule.key));
         let matches = match (rule.expected_bool, rule.expected_str) {
             (Some(expected), _) => value == Some(&Value::Bool(expected)),
             (_, Some(expected)) => value.and_then(Value::as_str) == Some(expected),
