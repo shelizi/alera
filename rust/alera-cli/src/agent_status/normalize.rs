@@ -60,13 +60,26 @@ pub fn hook_event_awaits_input(event: &AgentHookEvent, resumed: bool) -> bool {
         return false;
     }
     match event.agent_type.as_str() {
-        "claude" | "grok" | "vibe" => match event.payload["source"].as_str() {
-            // Grok calls a reopened conversation `load`.
-            Some(source) => matches!(source, "resume" | "load" | "clear"),
-            None => resumed,
-        },
+        "claude" | "grok" | "vibe" | "copilot" | "cursor" | "devin" | "amp" => {
+            match event.payload["source"].as_str() {
+                // Grok calls a reopened conversation `load`.
+                Some(source) => matches!(source, "resume" | "load" | "clear"),
+                None => resumed,
+            }
+        }
+        "pi" => {
+            if event.payload["inputReady"] == false {
+                return false;
+            }
+            match event.payload["source"].as_str() {
+                Some(source) => matches!(source, "resume" | "load" | "clear"),
+                None => event.payload["inputReady"] == true || resumed,
+            }
+        }
         // Its own Hook comes with the first prompt, see `resumed_agent_ready`.
         "codex" => event.payload[AWAITS_INPUT] == true,
+        // `agy` (no SessionStart), `opencode`/`opencode2`, and `fx` emit no
+        // resumable session-start hook that proves an idle composer.
         _ => false,
     }
 }

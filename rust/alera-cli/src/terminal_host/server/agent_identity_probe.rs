@@ -141,6 +141,7 @@ impl ServerActor {
         if changed {
             // An empty payload is the existing "list again" invalidation.
             self.broadcast_authenticated_local(event("agentPresenceChanged", json!({})));
+            self.look_at_rooms();
         }
         if self
             .agent_identity_probe

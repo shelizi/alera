@@ -435,6 +435,9 @@ impl ServerActor {
         }
         self.deliver_pending_agent_prompt(&event.terminal_session_id)
             .await;
+        if awaits_input {
+            self.look_at_rooms();
+        }
     }
 }
 

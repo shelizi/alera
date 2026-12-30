@@ -849,7 +849,26 @@ impl ServerActor {
             return Ok(());
         };
         if !self.is_ready_again(session) {
-            return self.explain_room_message(message, OPENING_WORKER).await;
+            if self.agent_presence.get(session).is_none() {
+                if let Some(live) = self.sessions.get(session) {
+                    match live.first_message_provider() {
+                        Ok(_) => {}
+                        Err(why)
+                            if super::first_agent_message::is_screen_blocker(why)
+                                || live.agent_identity.first_message_sent =>
+                        {
+                            return self.explain_room_message(message, why).await;
+                        }
+                        Err(_) => {
+                            return self.explain_room_message(message, OPENING_WORKER).await;
+                        }
+                    }
+                } else {
+                    return self.explain_room_message(message, OPENING_WORKER).await;
+                }
+            } else {
+                return self.explain_room_message(message, OPENING_WORKER).await;
+            }
         }
         let workspace = match self.management_workspace_target(&item.workspace_id).await {
             Ok(workspace) => workspace,
@@ -868,7 +887,16 @@ impl ServerActor {
             return self.explain_room_message(message, CHANGING_WORKTREE).await;
         }
         if self.may_be_a_plain_shell(session) {
-            return self.explain_room_message(message, UNHEARD_WORKER).await;
+            let live = self.sessions.get(session);
+            let why = live
+                .filter(|live| live.unreported_agent().is_some())
+                .and_then(|live| live.first_message_provider().err())
+                .filter(|why| {
+                    super::first_agent_message::is_screen_blocker(why)
+                        || live.is_some_and(|live| live.agent_identity.first_message_sent)
+                })
+                .unwrap_or(UNHEARD_WORKER);
+            return self.explain_room_message(message, why).await;
         }
         if let Some(why) = self
             .quota_block_reason(session, &item, Some(&message.id))
@@ -937,11 +965,20 @@ impl ServerActor {
             !live.moved_workspace_fence.is_empty() || live.portable_prepare.is_some()
         });
         if presence.is_none() {
-            self.sessions
-                .get(session)
+            let live = self.sessions.get(session);
+            let err = live
                 .filter(|live| live.unreported_agent().is_some())
-                .and_then(|live| live.first_message_provider().err())
-                .unwrap_or(UNHEARD_WORKER)
+                .and_then(|live| live.first_message_provider().err());
+            match err {
+                Some(why)
+                    if super::first_agent_message::is_screen_blocker(why)
+                        || !self.may_be_a_plain_shell(session)
+                        || live.is_some_and(|live| live.agent_identity.first_message_sent) =>
+                {
+                    why
+                }
+                _ => UNHEARD_WORKER,
+            }
         } else if moving {
             MOVING_WORKER
         } else if self.phone_is_writing(session) {
