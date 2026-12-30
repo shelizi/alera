@@ -383,6 +383,29 @@ pub(crate) async fn run(args: RuntimeDirArgs) -> i32 {
     }
 }
 
+/// What the Host says about a file it cannot send begins with the name of the
+/// file, so it need not look like a sentence. A name never holds a path.
+fn file_reason(message: &str) -> Option<String> {
+    const ENDINGS: [&str; 9] = [
+        " is larger than 25 MB and cannot be sent.",
+        " is empty and cannot be sent.",
+        " looks like a secret file and was not sent.",
+        " no longer exists.",
+        " changed while it was being sent. Send it again.",
+        " could not be verified after transfer.",
+        " is not a regular file that can be sent.",
+        " could not be read.",
+        " could not be sent.",
+    ];
+    let message = message.trim();
+    let name = ENDINGS.iter().find_map(|end| message.strip_suffix(end))?;
+    let plain = !name.is_empty()
+        && name.chars().count() <= 255
+        && !name.contains(['/', '\\', ':'])
+        && !name.contains(char::is_control);
+    plain.then(|| message.to_owned())
+}
+
 fn refused(id: u64) -> Value {
     json!({
         "id": id,
@@ -510,7 +533,9 @@ async fn run_checked(args: RuntimeDirArgs) -> Result<()> {
                     };
                     // Only a sentence the Host wrote for the user passes.
                     let reason = match &error {
-                        MultiplexError::HostRejected { message, .. } => reason(message),
+                        MultiplexError::HostRejected { message, .. } => {
+                            reason(message).or_else(|| file_reason(message))
+                        }
                         _ => None,
                     };
                     json!({
@@ -634,6 +659,24 @@ mod tests {
             "attachments":[{"path":"C:/work/notes.txt"}],"unexpected":true
         })))
         .is_err());
+    }
+
+    #[test]
+    fn a_file_problem_passes_with_any_name_but_never_with_a_path() {
+        for text in [
+            "notes.txt is larger than 25 MB and cannot be sent.",
+            "報告.pdf could not be read.",
+        ] {
+            assert_eq!(file_reason(text).as_deref(), Some(text));
+        }
+        for text in [
+            "C:/work/notes.txt could not be read.",
+            "C:\\work\\notes.txt could not be read.",
+            " could not be read.",
+            "notes.txt: os error 5",
+        ] {
+            assert_eq!(file_reason(text), None, "{text}");
+        }
     }
 
     #[test]

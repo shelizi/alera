@@ -5,6 +5,19 @@ use alera_gpui_desktop::management_remote_work::{remote_file_problem, split_remo
 use gpui_kit::component::menu::DropdownMenu as _;
 
 impl NativeManagementPanel {
+    /// Why something was not sent, in the language of the user. What the Host
+    /// says about a file holds its name, which is not translated.
+    pub(super) fn problem_text(&self, problem: &str) -> String {
+        let known = self.t(problem);
+        if known != problem {
+            return known;
+        }
+        match remote_file_problem(problem) {
+            Some((template, name)) => self.tf(template, &[("name", &name)]),
+            None => known,
+        }
+    }
+
     pub(super) fn remote_target_name(&self) -> Option<String> {
         let selected = self.rooms.remote.selected.as_ref()?;
         let host = self.rooms.remote.host(&selected.runtime_id)?;
@@ -306,10 +319,7 @@ impl NativeManagementPanel {
         }
         for file in remote.files.iter().filter(|file| file.state == "failed") {
             let line = match file.problem.as_deref() {
-                Some(problem) => match remote_file_problem(problem) {
-                    Some((template, name)) => self.tf(template, &[("name", &name)]),
-                    None => self.t(problem),
-                },
+                Some(problem) => self.problem_text(problem),
                 None => self.tf("{name} could not be sent.", &[("name", &file.name)]),
             };
             lines.push(line);
