@@ -1067,7 +1067,7 @@ _version: 2
   ja: "Git 自動 Fetch の間隔（分）。既定は 5 分で、Alera の再起動なしに変更が反映されます。"
 "Mistral Vibe Hooks":
   en: "Mistral Vibe Hooks"
-  zh-TW: "Mistral Vibe 狀態 Hook"
+  zh-TW: "Mistral Vibe Hooks"
   zh-CN: "Mistral Vibe Hooks"
   ja: "Mistral Vibe Hooks"
 "Mobile Devices":

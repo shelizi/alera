@@ -463,11 +463,6 @@
     "zh-CN": "管理已批准的电脑。",
     "ja": "承認済みコンピューターを管理します。"
   },
-  "Mistral Vibe Hooks": {
-    "zh-TW": "Mistral Vibe 狀態 Hook",
-    "zh-CN": "Mistral Vibe Hooks",
-    "ja": "Mistral Vibe Hooks"
-  },
   "Metadata only from the past 90 days (up to 200 entries). No prompts, file contents, or paths are recorded.": {
     "zh-TW": "僅保留過去 90 天的中繼資料（最多 200 筆），不記錄提示詞、檔案內容或路徑。",
     "zh-CN": "仅保留过去 90 天的元数据（最多 200 条），不记录提示词、文件内容或路径。",
