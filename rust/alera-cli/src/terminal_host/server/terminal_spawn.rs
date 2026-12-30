@@ -34,6 +34,9 @@ use super::terminal_startup_commands::{
     resume_bare_agent_command_with_settings, saved_pi_resume_id, seed_native_session, tab_agent_type, terminal_session_id,
     user_agent_recovery_allowed, uses_exact_local_terminal_recovery, validate_codex_resume_checkpoint,
 };
+use super::terminal_session_requests::{
+    terminal_session_snapshot_matches, TerminalSessionSnapshot,
+};
 use super::workspace_tab_requests::WorkspaceTabStoreHandler;
 use super::ServerActor;
 
@@ -318,12 +321,42 @@ impl ServerActor {
                 .ok_or_else(|| {
                     HostError::state("Moved terminal lacks its original launch directory; refusing to run in the destination project.")
                 })?;
-            if !std::path::Path::new(original).is_dir() {
+            let original = original.to_owned();
+            let session_before_validation =
+                TerminalSessionSnapshot::capture(self.sessions.get(&session_id));
+            if !directory_exists_in_background(original.clone()).await {
                 return Err(HostError::state(format!(
                     "Moved terminal original launch directory no longer exists: {original}. The tab remains saved."
                 )));
             }
-            original.to_owned()
+            // A valid path cannot authorize a different persisted owner or PTY generation.
+            let current_tab = self
+                .runtime_store
+                .find_workspace_tab(&tab.id)
+                .await
+                .map_err(|error| HostError::state(error.to_string()))?;
+            if !same_spawn_on_create_target(&tab, current_tab.as_ref(), &session_id, &original) {
+                return Err(HostError::state(
+                    "Moved Terminal metadata changed during launch-directory validation; no new process was started.",
+                ));
+            }
+            let current_session = self.sessions.get(&session_id);
+            if current_session.is_some_and(|session| {
+                session.running()
+                    && session.workspace_id == tab.workspace_id
+                    && session.tab_id == tab.id
+            }) {
+                return Ok(None);
+            }
+            if !terminal_session_snapshot_matches(
+                session_before_validation.as_ref(),
+                current_session,
+            ) {
+                return Err(HostError::state(
+                    "Terminal session changed while validating its launch directory; no new process was started.",
+                ));
+            }
+            original
         } else {
             workspace.path.clone()
         };
@@ -1034,6 +1067,31 @@ pub(super) fn spawns_on_create(tab: &WorkspaceTabRecord) -> bool {
         && tab.payload.get("spawnOnCreate").and_then(Value::as_bool) == Some(true)
 }
 
+async fn directory_exists_in_background(path: String) -> bool {
+    tokio::task::spawn_blocking(move || std::path::Path::new(&path).is_dir())
+        .await
+        .unwrap_or(false)
+}
+
+fn same_spawn_on_create_target(
+    expected: &WorkspaceTabRecord,
+    current: Option<&WorkspaceTabRecord>,
+    session_id: &str,
+    original_directory: &str,
+) -> bool {
+    current.is_some_and(|current| {
+        current.id == expected.id
+            && current.kind == "terminal"
+            && current.workspace_id == expected.workspace_id
+            && terminal_session_id(current) == session_id
+            && spawns_on_create(current)
+            && current.payload["lastTerminalTabTransfer"]
+                == expected.payload["lastTerminalTabTransfer"]
+            && current.payload["terminalExecutionWorkingDirectory"].as_str()
+                == Some(original_directory)
+    })
+}
+
 fn apply_host_owned_tab_identity(
     launch: &mut TerminalHostLaunch,
     tab: &WorkspaceTabRecord,
@@ -1081,7 +1139,8 @@ mod tests {
     use serde_json::json;
 
     use super::{
-        apply_host_owned_tab_identity, TerminalSpawnPersistence, TerminalStartupTabPersistence,
+        TerminalSpawnPersistence, TerminalStartupTabPersistence, apply_host_owned_tab_identity,
+        directory_exists_in_background, same_spawn_on_create_target,
     };
     use crate::terminal_host::protocol::TerminalHostLaunch;
 
@@ -1153,6 +1212,60 @@ mod tests {
         assert_eq!(launch.environment["ALERA_WORKSPACE_ID"], "workspace");
         assert_eq!(launch.environment["ALERA_TAB_ID"], "tab");
         assert_eq!(launch.environment["ALERA_TERMINAL_SESSION_ID"], "session");
+    }
+
+    #[tokio::test]
+    async fn moved_terminal_directory_is_checked_off_the_actor_and_missing_is_false() {
+        let directory = tempfile::tempdir().unwrap();
+        let existing = directory.path().to_string_lossy().into_owned();
+        let missing = directory
+            .path()
+            .join("missing-original-directory")
+            .to_string_lossy()
+            .into_owned();
+
+        assert!(directory_exists_in_background(existing).await);
+        assert!(!directory_exists_in_background(missing).await);
+    }
+
+    #[test]
+    fn moved_terminal_spawn_requires_the_same_persisted_owner_after_validation() {
+        let now = Utc::now();
+        let tab = WorkspaceTabRecord {
+            id: "tab".into(),
+            workspace_id: "workspace".into(),
+            kind: "terminal".into(),
+            title: "Terminal".into(),
+            created_at: now,
+            updated_at: now,
+            payload: json!({
+                "terminalSessionId": "session",
+                "spawnOnCreate": true,
+                "lastTerminalTabTransfer": {"id": "transfer-1"},
+                "terminalExecutionWorkingDirectory": "C:/source",
+            }),
+        };
+
+        assert!(same_spawn_on_create_target(
+            &tab,
+            Some(&tab),
+            "session",
+            "C:/source"
+        ));
+        assert!(!same_spawn_on_create_target(
+            &tab,
+            None,
+            "session",
+            "C:/source"
+        ));
+        let mut replaced = tab.clone();
+        replaced.payload["lastTerminalTabTransfer"]["id"] = json!("transfer-2");
+        assert!(!same_spawn_on_create_target(
+            &tab,
+            Some(&replaced),
+            "session",
+            "C:/source"
+        ));
     }
 
     #[tokio::test]
