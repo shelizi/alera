@@ -79,6 +79,7 @@ impl ServerActor {
         {
             return;
         }
+        let beside = super::agent_title_events::child_conversation(&event);
         let binding = self.observe_hook_title(&event).await;
         let (conversation_id, switched, seed) = match &binding {
             HookContextBinding::Ignore => return,
@@ -296,7 +297,6 @@ impl ServerActor {
                 .await;
         }
         if identity.effective_agent_type == event.agent_type && !only_reopened && !awaits_input {
-            let beside = event.payload["agent_id"].is_string();
             let before = self.work_before(&event.terminal_session_id).await;
             let moment = TitleMoment {
                 prompt: fresh_prompt,

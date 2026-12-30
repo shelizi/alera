@@ -379,6 +379,25 @@ fn grok_stop_cancelled_is_marked_interrupted() {
 }
 
 #[test]
+fn grok_subagent_hooks_have_turn_boundaries() {
+    let started = normalize_hook_event(&event("grok", "subagent_start", json!({})), None)
+        .expect("Grok SubagentStart status");
+    assert_eq!(started.state, AgentPresenceState::Working);
+
+    let stopped = normalize_hook_event(
+        &event(
+            "grok",
+            "subagent_end",
+            json!({"lastAssistantMessage":"Child report"}),
+        ),
+        None,
+    )
+    .expect("Grok SubagentStop status");
+    assert_eq!(stopped.state, AgentPresenceState::Done);
+    assert_eq!(stopped.last_assistant_message.as_deref(), Some("Child report"));
+}
+
+#[test]
 fn agy_stop_is_interrupted_only_when_the_user_cancelled() {
     let cancelled = normalize_hook_event(
         &event(

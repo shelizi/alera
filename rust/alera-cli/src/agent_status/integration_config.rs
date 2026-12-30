@@ -214,6 +214,8 @@ fn install_grok(script: &Path, effective_home: Option<&Path>) -> anyhow::Result<
         ("PostToolUse", Some("*")),
         ("PostToolUseFailure", Some("*")),
         ("Notification", None),
+        ("SubagentStart", None),
+        ("SubagentStop", None),
         ("Stop", None),
         ("StopFailure", None),
         ("StopCancelled", None),

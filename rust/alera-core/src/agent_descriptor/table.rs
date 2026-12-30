@@ -297,6 +297,8 @@ const GROK_STATUS: &[AgentStatusNormalizationRule] = &[
     AgentStatusNormalizationRule::new("PreToolUse", AgentStatusState::Working),
     AgentStatusNormalizationRule::new("PostToolUse", AgentStatusState::Working),
     AgentStatusNormalizationRule::new("PostToolUseFailure", AgentStatusState::Working),
+    AgentStatusNormalizationRule::new("SubagentStart", AgentStatusState::Working),
+    AgentStatusNormalizationRule::new("SubagentStop", AgentStatusState::Done),
     AgentStatusNormalizationRule::new("Stop", AgentStatusState::Done),
     AgentStatusNormalizationRule::new("StopFailure", AgentStatusState::Done),
     AgentStatusNormalizationRule::new("StopCancelled", AgentStatusState::Done),

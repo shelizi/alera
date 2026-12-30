@@ -11,6 +11,8 @@ const COMPLETION_EVENTS: &[&str] = &[
     "Stop",
     "StopFailure",
     "StopCancelled",
+    "SubagentStop",
+    "SubagentEnd",
     "SessionEnd",
     "Interrupt",
     "stop",

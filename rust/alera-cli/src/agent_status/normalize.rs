@@ -213,10 +213,11 @@ fn normalize_grok(event: &AgentHookEvent, name: &str) -> Option<AgentPresenceSta
         return None;
     }
     match name {
-        "UserPromptSubmit" | "PreToolUse" | "PostToolUse" | "PostToolUseFailure" => {
-            Some(AgentPresenceState::Working)
+        "UserPromptSubmit" | "PreToolUse" | "PostToolUse" | "PostToolUseFailure"
+        | "SubagentStart" => Some(AgentPresenceState::Working),
+        "SubagentStop" | "Stop" | "StopFailure" | "StopCancelled" | "SessionEnd" => {
+            Some(AgentPresenceState::Done)
         }
-        "Stop" | "StopFailure" | "StopCancelled" | "SessionEnd" => Some(AgentPresenceState::Done),
         _ => None,
     }
 }
@@ -293,6 +294,8 @@ fn normalized_event_name(event: &AgentHookEvent) -> Option<String> {
                 "posttooluse" => "PostToolUse",
                 "posttoolusefailure" => "PostToolUseFailure",
                 "notification" => "Notification",
+                "subagentstart" => "SubagentStart",
+                "subagentstop" | "subagentend" => "SubagentStop",
                 "stop" => "Stop",
                 "stopfailure" => "StopFailure",
                 "stopcancelled" => "StopCancelled",
