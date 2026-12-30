@@ -622,7 +622,7 @@ async fn files_for_another_computer_are_read_beside_the_host() {
         .unwrap();
     let (inbox, mut commands) = tokio::sync::mpsc::unbounded_channel();
     actor.inbox = inbox;
-    actor.clients.get_mut(&1).unwrap().local_role = super::LocalClientRole::App;
+    actor.clients.get_mut(&1).unwrap().local_role = super::client_delivery::LocalClientRole::App;
     let method = "managementAgent.startRemoteRoomWorker";
     let [notes, secret] = ["notes.txt", ".env"].map(|name| dir.path().join(name));
     for (path, sent) in [(notes, true), (secret, false)] {
@@ -643,6 +643,11 @@ async fn files_for_another_computer_are_read_beside_the_host() {
         };
         let answer = actor.finish_remote_files(*request, prepared).await;
         assert_eq!(answer.is_ok(), sent);
+        if let Err(error) = answer {
+            // With a code the apps would not show the reason.
+            assert_eq!(error.error_code(), None);
+            assert!(error.to_string().contains("secret file"));
+        }
         assert_eq!(store.room_message(&id).await.unwrap().is_some(), sent);
         let files = store.remote_outgoing_files(&id).await.unwrap();
         assert_eq!(files.len(), usize::from(sent));

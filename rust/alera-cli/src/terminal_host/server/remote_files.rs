@@ -181,10 +181,8 @@ pub(super) async fn prepare_outgoing_manifest(
     attachments: Vec<RoomAttachment>,
 ) -> HostResult<PreparedFiles> {
     if attachments.len() > PEER_FILES_MAX_PER_MESSAGE {
-        return Err(HostError::conflict(
-            "too_many_files",
+        return Err(HostError::state(
             "A message can send at most 20 files to another computer.",
-            Value::Null,
         ));
     }
     let prepared = tokio::task::spawn_blocking(move || {
@@ -222,9 +220,8 @@ pub(super) async fn prepare_outgoing_manifest(
     })
     .await
     .map_err(|_| HostError::state("Files could not be prepared."))?;
-    prepared.map_err(|(name, code)| {
-        HostError::conflict(code, file_problem_message(&name, code), Value::Null)
-    })
+    // The apps show the user only a reason that comes without a code.
+    prepared.map_err(|(name, code)| HostError::state(file_problem_message(&name, code)))
 }
 
 fn words(error: &HostError) -> String {

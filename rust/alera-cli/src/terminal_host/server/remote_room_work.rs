@@ -566,10 +566,8 @@ impl ServerActor {
             .iter()
             .any(|feature| feature == crate::terminal_host::peer_access::PEER_FILES_FEATURE);
         if !local_files.is_empty() && !supports_files {
-            return Err(HostError::conflict(
-                "attachments_not_supported",
+            return Err(HostError::state(
                 "The other computer does not support receiving files yet. Update Alera there.",
-                Value::Null,
             ));
         }
         let catalog = target.catalog.as_ref();
