@@ -56,7 +56,7 @@ This file applies under `mobile/`. The root `AGENTS.md` also applies; this file 
 ## Diagnostics
 
 - The app writes rotating JSON Lines logs to `<applicationSupport>/logs/` through `MobileLogger` (`lib/src/core/logging/`). Rotation caps are smaller than the desktop's because phone storage is scarcer. See `docs/diagnostics.md` for the shared format and rules.
-- The logging primitives are deliberately duplicated from the desktop rather than shared: `alera_mobile` has no dependency on the root package, and a shared package for a few hundred lines would be more scaffolding than it is worth. Keep the two in sync when either changes.
+- Redaction (`log_redaction.dart`) is shared with the desktop through `packages/alera_shared`, which MUST stay free of `dart:io` because the web client uses it too. The rotating sink and the record formatter are still separate copies: their size limits, flushing and recovery differ, so keep shared rules in sync when either changes.
 - Failures MUST be logged, not swallowed. Turning an error into a `SnackBar` or an `AsyncError` is not a record: the screen changes and it is gone. `MobileRuntimeClient._handleSocketError` is the funnel every transport failure passes through and the most common thing users report.
 - Logs stay on the phone and are shared explicitly through the system share sheet. They are never uploaded to the runtime: a phone worth diagnosing is usually one that cannot reach its host, and no `computer.*`-style log verb belongs on the mobile allowlist.
 - Crash reporting is opt-in, off by default, stored device-locally in `SharedPreferences` because it must be readable at startup before any host connection exists.
