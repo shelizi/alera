@@ -1,0 +1,408 @@
+//! Remote projects, worktree choices and dispatch for the group chat.
+use super::{rooms_recipient::project_trigger, *};
+use alera_gpui_desktop::management_remote_work::{
+    RemoteHost, RemoteProject, RemoteRoomStart, remote_project_matches, split_remote_room_id,
+};
+use gpui_kit::component::menu::DropdownMenu as _;
+use std::time::Duration;
+
+const REMOTE_REFRESH: Duration = Duration::from_secs(30);
+const REMOTE_POLL: Duration = Duration::from_millis(1200);
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(super) struct RemoteSelection {
+    pub runtime_id: String,
+    pub host_name: String,
+    pub room_id: String,
+    pub project_id: String,
+    pub project_name: String,
+    pub workspace_id: Option<String>,
+    pub profile_id: Option<String>,
+}
+
+impl RemoteSelection {
+    fn for_project(host: &RemoteHost, project: &RemoteProject) -> Self {
+        Self {
+            runtime_id: host.runtime_id.clone(),
+            host_name: host.name.clone(),
+            room_id: host.room(project),
+            project_id: project.id.clone(),
+            project_name: project.name.clone(),
+            workspace_id: (project.worktrees.len() == 1).then(|| project.worktrees[0].id.clone()),
+            profile_id: (host.profiles.len() == 1).then(|| host.profiles[0].id.clone()),
+        }
+    }
+
+    fn start(&self) -> Option<RemoteRoomStart> {
+        Some(RemoteRoomStart {
+            runtime_id: self.runtime_id.clone(),
+            project_id: self.project_id.clone(),
+            workspace_id: self.workspace_id.clone()?,
+            profile_id: self.profile_id.clone()?,
+        })
+    }
+}
+
+#[derive(Default)]
+pub(super) struct RemoteChoices {
+    pub hosts: Vec<RemoteHost>,
+    pub selected: Option<RemoteSelection>,
+    pub loading: bool,
+    pub problem: Option<String>,
+    pub query_active: bool,
+    last_refresh: Option<Instant>,
+    last_poll: Option<Instant>,
+}
+
+impl RemoteChoices {
+    fn pending(&self) -> bool {
+        self.problem.is_none()
+            && (self.hosts.is_empty()
+                || self
+                    .hosts
+                    .iter()
+                    .any(|host| matches!(host.state.as_str(), "unknown" | "looking")))
+    }
+
+    pub(super) fn host(&self, runtime_id: &str) -> Option<&RemoteHost> {
+        self.hosts.iter().find(|host| host.runtime_id == runtime_id)
+    }
+}
+
+impl NativeManagementPanel {
+    /// Starts looking only while the user is writing a project reference and
+    /// the Host has confirmed that other computers exist.
+    pub(super) fn watch_remote_project_completion(
+        &mut self,
+        text: &str,
+        caret: Option<usize>,
+        cx: &mut Context<Self>,
+    ) {
+        let active = caret.is_some_and(|caret| project_trigger(text, caret).is_some());
+        self.rooms.remote.query_active = active;
+        if active {
+            self.request_remote_projects(true, cx);
+        }
+    }
+
+    /// The periodic room look also lets a completion notice a peer answer that
+    /// arrived after the initial remoteProjects response.
+    pub(super) fn poll_remote_project_completion(&mut self, cx: &mut Context<Self>) {
+        let remote = &self.rooms.remote;
+        let has_peers = self
+            .rooms
+            .state
+            .as_ref()
+            .is_some_and(|state| !state.peers.is_empty());
+        if !remote.query_active
+            || !has_peers
+            || remote.loading
+            || !remote.pending()
+            || remote
+                .last_poll
+                .is_some_and(|at| at.elapsed() < REMOTE_POLL)
+        {
+            return;
+        }
+        self.request_remote_projects(false, cx);
+    }
+
+    fn request_remote_projects(&mut self, user_refresh: bool, cx: &mut Context<Self>) {
+        let Some(state) = self.rooms.state.as_ref() else {
+            return;
+        };
+        if state.peers.is_empty() || self.rooms.remote.loading {
+            return;
+        }
+        let now = Instant::now();
+        let refresh = user_refresh
+            && self
+                .rooms
+                .remote
+                .last_refresh
+                .is_none_or(|at| at.elapsed() >= REMOTE_REFRESH);
+        if !refresh
+            && self
+                .rooms
+                .remote
+                .last_poll
+                .is_some_and(|at| at.elapsed() < REMOTE_POLL)
+        {
+            return;
+        }
+        self.rooms.remote.loading = true;
+        self.rooms.remote.last_poll = Some(now);
+        if refresh {
+            self.rooms.remote.last_refresh = Some(now);
+        }
+        self.rooms.remote.problem = None;
+        let relay = self.relay.clone();
+        let epoch = self.rooms.epoch;
+        let room = self.rooms.open.clone();
+        cx.spawn(async move |owner, cx| {
+            let answer = cx
+                .background_spawn(async move {
+                    let answer = relay.request("remoteProjects", json!({"refresh":refresh}))?;
+                    let hosts = answer["hosts"].as_array().ok_or_else(|| {
+                        std::io::Error::new(std::io::ErrorKind::InvalidData, "not remote hosts")
+                    })?;
+                    Ok::<_, std::io::Error>(hosts.iter().filter_map(RemoteHost::read).collect())
+                })
+                .await;
+            let _ = owner.update(cx, |panel, cx| {
+                panel.rooms.remote.loading = false;
+                if panel.rooms.epoch != epoch || panel.rooms.open != room {
+                    return;
+                }
+                match answer {
+                    Ok(hosts) => {
+                        panel.rooms.remote.hosts = hosts;
+                        panel.rooms.remote.problem = None;
+                    }
+                    Err(error) => {
+                        panel.rooms.remote.problem = Some(error.to_string());
+                    }
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    pub(super) fn remote_project_offers(&self, wanted: &str) -> Vec<rooms_recipient::RoomOffer> {
+        let Some(state) = self
+            .rooms
+            .state
+            .as_ref()
+            .filter(|state| !state.peers.is_empty())
+        else {
+            return Vec::new();
+        };
+        if self.rooms.remote.hosts.is_empty() {
+            return state
+                .peers
+                .iter()
+                .filter(|peer| remote_project_matches(wanted, &peer.name, ""))
+                .map(|peer| rooms_recipient::RoomOffer {
+                    target: RoomTarget {
+                        bot: false,
+                        id: format!("peer:{}:", peer.runtime_id),
+                        name: peer.name.clone(),
+                    },
+                    detail: self.t("Checking..."),
+                    starts: false,
+                    project: true,
+                    insert: None,
+                    join: None,
+                })
+                .collect();
+        }
+        let mut found = Vec::new();
+        let peers = &state.peers;
+        for host in self
+            .rooms
+            .remote
+            .hosts
+            .iter()
+            .filter(|host| peers.iter().any(|peer| peer.runtime_id == host.runtime_id))
+        {
+            if host.projects.is_empty() && remote_project_matches(wanted, &host.name, "") {
+                found.push(rooms_recipient::RoomOffer {
+                    target: RoomTarget {
+                        bot: false,
+                        id: format!("peer:{}:", host.runtime_id),
+                        name: host.name.clone(),
+                    },
+                    detail: self
+                        .remote_problem_for(&format!("peer:{}:", host.runtime_id))
+                        .map(|reason| self.t(reason))
+                        .unwrap_or_else(|| self.t("It offers no project to this computer.")),
+                    starts: false,
+                    project: true,
+                    insert: None,
+                    join: None,
+                });
+            }
+            for project in &host.projects {
+                if !remote_project_matches(wanted, &host.name, &project.name) {
+                    continue;
+                }
+                found.push(rooms_recipient::RoomOffer {
+                    target: RoomTarget {
+                        bot: false,
+                        id: host.room(project),
+                        name: format!("{} / {}", host.name, project.name),
+                    },
+                    detail: self
+                        .remote_problem_for(&host.room(project))
+                        .map(|reason| self.t(reason))
+                        .unwrap_or_default(),
+                    starts: false,
+                    project: true,
+                    insert: None,
+                    join: None,
+                });
+            }
+        }
+        found
+    }
+
+    pub(super) fn remote_problem_for(&self, room_id: &str) -> Option<String> {
+        let (runtime_id, project_id) = split_remote_room_id(room_id).or_else(|| {
+            let rest = room_id.strip_prefix("peer:")?;
+            let (runtime_id, project_id) = rest.split_once(':')?;
+            (project_id.is_empty()).then_some((runtime_id, project_id))
+        })?;
+        let peer_is_known = self
+            .rooms
+            .state
+            .as_ref()
+            .is_some_and(|state| state.peers.iter().any(|peer| peer.runtime_id == runtime_id));
+        if !peer_is_known {
+            return Some(self.t("The other computer is not connected."));
+        }
+        if let Some(problem) = &self.rooms.remote.problem {
+            return Some(problem.clone());
+        }
+        let Some(host) = self.rooms.remote.host(runtime_id) else {
+            return Some(self.t("Checking..."));
+        };
+        if let Some(problem) = &host.problem {
+            return Some(problem.clone());
+        }
+        if host.state != "ready" {
+            return Some(if matches!(host.state.as_str(), "unknown" | "looking") {
+                self.t("Checking...")
+            } else {
+                self.t("The other computer is not connected.")
+            });
+        }
+        if project_id.is_empty() {
+            return Some(self.t("It offers no project to this computer."));
+        }
+        let Some(project) = host.project(project_id) else {
+            return Some(self.t("It offers no project to this computer."));
+        };
+        if project.worktrees.is_empty() || host.profiles.is_empty() {
+            return Some(self.t("It offers no project to this computer."));
+        }
+        None
+    }
+
+    pub(super) fn select_remote_project(&self, room_id: &str) -> Option<RemoteSelection> {
+        let (runtime_id, project_id) = split_remote_room_id(room_id)?;
+        let host = self.rooms.remote.host(runtime_id)?;
+        let project = host.project(project_id)?;
+        self.remote_problem_for(room_id)
+            .is_none()
+            .then(|| RemoteSelection::for_project(host, project))
+    }
+
+    pub(super) fn remote_start_problem(&self) -> Option<String> {
+        let selected = self.rooms.remote.selected.as_ref()?;
+        if !self.rooms.files.ready.is_empty() {
+            return Some(self.t("Files cannot be sent to another computer yet."));
+        }
+        let Some(host) = self.rooms.remote.host(&selected.runtime_id) else {
+            return Some(self.t("The other computer is not connected."));
+        };
+        if let Some(problem) = self.remote_problem_for(&selected.room_id) {
+            return Some(problem);
+        }
+        let Some(project) = host.project(&selected.project_id) else {
+            return Some(self.t("It offers no project to this computer."));
+        };
+        if selected
+            .workspace_id
+            .as_ref()
+            .is_none_or(|id| project.worktrees.iter().all(|worktree| worktree.id != *id))
+        {
+            return Some(self.t("Choose a Worktree"));
+        }
+        if selected
+            .profile_id
+            .as_ref()
+            .is_none_or(|id| host.profiles.iter().all(|profile| profile.id != *id))
+        {
+            return Some(self.t("Choose an Agent"));
+        }
+        None
+    }
+
+    pub(super) fn remote_start(&self) -> Option<RemoteRoomStart> {
+        if self.remote_start_problem().is_some() {
+            return None;
+        }
+        self.rooms.remote.selected.as_ref()?.start()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn project_completion_keeps_host_and_project_words_together() {
+        let query = "#studio web";
+        assert_eq!(
+            project_trigger(query, query.len()),
+            Some((query, "studio web"))
+        );
+        let host = "#studio/";
+        assert_eq!(project_trigger(host, host.len()), Some((host, "studio/")));
+    }
+
+    #[test]
+    fn remote_selection_defaults_single_worktree_and_agent() {
+        let host = RemoteHost {
+            runtime_id: "studio".into(),
+            name: "Studio".into(),
+            profiles: vec![alera_gpui_desktop::management_remote_work::RemoteProfile {
+                id: "codex".into(),
+                name: "Codex".into(),
+                agent_type: "codex".into(),
+            }],
+            ..Default::default()
+        };
+        let project = RemoteProject {
+            id: "app".into(),
+            name: "Website".into(),
+            worktrees: vec![alera_gpui_desktop::management_remote_work::RemoteWorktree {
+                id: "main".into(),
+                name: "main".into(),
+            }],
+        };
+        let selected = RemoteSelection::for_project(&host, &project);
+        assert_eq!(selected.room_id, "peer:studio:app");
+        assert_eq!(selected.workspace_id.as_deref(), Some("main"));
+        assert_eq!(selected.profile_id.as_deref(), Some("codex"));
+        let mut many_hosts = host.clone();
+        let another_profile = many_hosts.profiles[0].clone();
+        many_hosts.profiles.push(another_profile);
+        let mut many_worktrees = project.clone();
+        let another_worktree = many_worktrees.worktrees[0].clone();
+        many_worktrees.worktrees.push(another_worktree);
+        let many = RemoteSelection::for_project(&many_hosts, &many_worktrees);
+        assert!(many.workspace_id.is_none() && many.profile_id.is_none());
+    }
+
+    #[test]
+    fn remote_selection_requires_both_a_worktree_and_agent() {
+        let mut selected = RemoteSelection {
+            runtime_id: "studio".into(),
+            host_name: "Studio".into(),
+            room_id: "peer:studio:app".into(),
+            project_id: "app".into(),
+            project_name: "Website".into(),
+            ..Default::default()
+        };
+        assert!(selected.start().is_none());
+        selected.workspace_id = Some("main".into());
+        assert!(selected.start().is_none());
+        selected.profile_id = Some("codex".into());
+        let start = selected.start().unwrap();
+        assert_eq!(start.runtime_id, "studio");
+        assert_eq!(start.workspace_id, "main");
+        assert_eq!(start.profile_id, "codex");
+    }
+}

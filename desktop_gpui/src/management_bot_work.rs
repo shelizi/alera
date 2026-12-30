@@ -1,5 +1,6 @@
 //! Work a Bot handed to Agents in Terminals, as the Host reports it.
 use crate::management_cache::Cache;
+use crate::management_remote_work::RemoteWork;
 use serde_json::{json, Value};
 use std::io;
 
@@ -149,6 +150,10 @@ pub struct Assignment {
     pub lead_check: Option<LeadCheck>,
     /// Why the Bot does not hear of it now.
     pub lead_check_problem: Option<String>,
+    /// Work on another computer, with its last known contact state.
+    pub remote: Option<RemoteWork>,
+    /// The computer that sent this assignment to the current Host.
+    pub from: Option<String>,
 }
 
 /// Exactly one request of an Agent that the Host can answer.
@@ -284,6 +289,8 @@ impl Assignment {
                 _ => None,
             },
             lead_check_problem: known("leadCheckProblem"),
+            remote: RemoteWork::read(&value["remote"]),
+            from: known("from"),
             activity: match value["activity"]["state"].as_str() {
                 Some("working") => WorkerActivity::Working,
                 Some("waiting" | "blocked") => WorkerActivity::Waiting,
@@ -497,4 +504,21 @@ fn management_room_work_has_a_place_on_the_board() {
     assert_eq!((of_bot.label(), of_bot.silent), ("Waiting for Its Turn", false));
     let working = json!({"activity":{"state":"working"}});
     assert!(!read("needsInput", working).waits());
+}
+
+#[test]
+fn management_bot_work_reads_remote_host_state_and_inbound_source() {
+    let item = Assignment::read(&json!({
+        "id":"assignment-1","state":"running","projectId":"peer:studio:app",
+        "from":"Laptop","remote":{"runtimeId":"studio","hostName":"Studio",
+            "projectName":"Website","title":"Fix the app","contact":"offline",
+            "stopping":true,"stopProblem":"Could not stop"}
+    })).unwrap();
+    let remote = item.remote.unwrap();
+    assert_eq!(remote.host_name, "Studio");
+    assert_eq!(remote.project_name, "Website");
+    assert_eq!(remote.contact.as_deref(), Some("offline"));
+    assert!(remote.stopping);
+    assert_eq!(remote.stop_problem.as_deref(), Some("Could not stop"));
+    assert_eq!(item.from.as_deref(), Some("Laptop"));
 }

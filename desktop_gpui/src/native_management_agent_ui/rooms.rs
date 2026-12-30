@@ -140,6 +140,7 @@ pub(super) struct NativeRooms {
     /// The newest message that was on screen.
     pub(super) seen: std::cell::Cell<i64>,
     pub choice: CompletionChoice,
+    pub(super) remote: rooms_remote::RemoteChoices,
     /// The Bot that is being given a command, and those it knows.
     pub commands: (Option<String>, Value),
     /// Writing starts as soon as the room is drawn.
@@ -233,6 +234,7 @@ impl Default for NativeRooms {
             source: Default::default(),
             seen: Default::default(),
             choice: CompletionChoice::default(),
+            remote: Default::default(),
             commands: (None, Value::Null),
             focus: false,
             old_suggestion: None,
@@ -474,8 +476,12 @@ impl NativeManagementPanel {
         }
         if id.is_some() && self.rooms.draft.is_none() {
             let draft = cx.new(QuickOpenInput::management_composer);
-            cx.observe(&draft, |panel, _, cx| {
+            cx.observe(&draft, |panel, draft, cx| {
                 panel.load_room_commands(cx);
+                let input = draft.read(cx);
+                let query = input.query().to_owned();
+                let caret = input.caret(cx);
+                panel.watch_remote_project_completion(&query, caret, cx);
                 cx.notify();
             })
             .detach();
@@ -487,18 +493,26 @@ impl NativeManagementPanel {
         self.remember_room_place();
         self.keep_room();
         self.rooms.open = id;
+        self.rooms.remote.query_active = false;
         self.rooms.worktree = None;
         self.rooms.error = None;
         self.restart_room(cx);
+        let draft = self.rooms.draft.clone();
+        if let Some(draft) = draft {
+            let input = draft.read(cx);
+            let query = input.query().to_owned();
+            let caret = input.caret(cx);
+            self.watch_remote_project_completion(&query, caret, cx);
+        }
     }
 
     pub(super) fn room_name(&self, project: &str) -> Option<String> {
-        let room = self
-            .rooms
+        self.rooms
             .list
             .iter()
-            .find(|room| room.project_id == project)?;
-        Some(room.name.clone())
+            .find(|room| room.project_id == project)
+            .map(|room| room.name.clone())
+            .or_else(|| self.remote_room_name(project))
     }
 
     /// Opens the own chat of a Bot from here.
@@ -576,6 +590,7 @@ impl NativeManagementPanel {
         }
         self.refresh_peek(cx);
         self.watch_room();
+        self.poll_remote_project_completion(cx);
         self.refresh_room_agents(cx);
         let listed = self.spreads() || self.mode == Mode::Sessions;
         // The dock counts what is new for the tab, also while it is closed.
@@ -1013,6 +1028,7 @@ impl NativeManagementPanel {
             target: self.rooms.target.clone(),
             also_to: self.rooms.also_to.clone(),
             start_in: self.rooms.start_in.clone().filter(|_| self.rooms.starts),
+            remote: self.remote_start(),
             choice: self.rooms.worker.choice.clone(),
             join: self.rooms.join.clone(),
             attachments: std::mem::take(&mut self.rooms.files.ready),

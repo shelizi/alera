@@ -78,25 +78,34 @@ impl NativeManagementPanel {
             .flex_col()
             .gap(px(2.));
         let project = self.room_name(&message.project_id);
-        let project = project.filter(|_| peeked || self.shows_all_projects()).map(|name| {
-            let id = message.project_id.clone();
-            if peeked {
-                return muted().truncate().child(format!("# {name}")).into_any_element();
-            }
-            muted()
-                .id(gpui::SharedString::from(format!(
-                    "room-project-{}",
-                    message.id
-                )))
-                .truncate()
-                .cursor_pointer()
-                .hover(|style| style.text_color(rgb(TEXT)))
-                .child(format!("# {name}"))
-                .on_click(cx.listener(move |panel, _, _, cx| {
-                    panel.open_room(Some(id.clone()), cx);
-                }))
-                .into_any_element()
-        });
+        let project = project
+            .filter(|_| {
+                peeked
+                    || self.shows_all_projects()
+                    || self.room_host_name(&message.project_id).is_some()
+            })
+            .map(|name| {
+                let id = message.project_id.clone();
+                if peeked {
+                    return muted()
+                        .truncate()
+                        .child(format!("# {name}"))
+                        .into_any_element();
+                }
+                muted()
+                    .id(gpui::SharedString::from(format!(
+                        "room-project-{}",
+                        message.id
+                    )))
+                    .truncate()
+                    .cursor_pointer()
+                    .hover(|style| style.text_color(rgb(TEXT)))
+                    .child(format!("# {name}"))
+                    .on_click(cx.listener(move |panel, _, _, cx| {
+                        panel.open_room(Some(id.clone()), cx);
+                    }))
+                    .into_any_element()
+            });
         // Never cut: without it progress would look like a result.
         let progress = kind == EntryKind::Progress;
         let label = match progress {
@@ -109,8 +118,17 @@ impl NativeManagementPanel {
         });
         // Where there is little room, they get a line of their own.
         let narrow = self.rooms.narrow.get() && label.is_some();
+        let from = message
+            .from
+            .as_deref()
+            .filter(|name| !name.is_empty())
+            .map(|name| {
+                muted()
+                    .child(self.tf("From {name}", &[("name", name)]))
+                    .into_any_element()
+            });
         let about = label.into_iter().map(IntoElement::into_any_element);
-        let about = about.chain(project);
+        let about = about.chain(project).chain(from);
         let about = about.collect::<Vec<_>>();
         let (beside, below) = if narrow { (Vec::new(), about) } else { (about, Vec::new()) };
         let glyph = match message.author {
@@ -212,6 +230,9 @@ impl NativeManagementPanel {
             let title = muted().truncate().text_color(rgb(linked)).child(title);
             let title = to_worker("title", title, cx);
             entry = entry.child(div().max_w_full().min_w_0().flex().pl(px(20.)).child(title));
+            entry = entry.children(self.remote_status_note(worker).map(|note| {
+                muted().pl(px(20.)).text_color(rgb(AGENT_BLOCKED)).child(note)
+            }));
         }
         // The start only repeats the title above.
         let started = message.event == Some(AssignmentState::Running) && worker.is_some();

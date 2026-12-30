@@ -12,7 +12,15 @@ use gpui_kit::component::menu::DropdownMenu as _;
 /// heading has a space there. Chinese and Japanese keyboards also write the
 /// wide sign.
 pub(super) fn project_trigger(text: &str, caret: usize) -> Option<(&str, &str)> {
-    let word = text.get(..caret)?.rsplit(char::is_whitespace).next()?;
+    let before = text.get(..caret)?;
+    let start = before
+        .char_indices()
+        .rev()
+        .find_map(|(index, ch)| matches!(ch, '#' | '＃').then_some(index))?;
+    if start > 0 && !before[..start].chars().next_back()?.is_whitespace() {
+        return None;
+    }
+    let word = &before[start..];
     let name = word.strip_prefix(['#', '＃'])?;
     (!name.contains(['#', '＃', '`'])).then_some((word, name))
 }
@@ -53,6 +61,7 @@ impl NativeManagementPanel {
         self.rooms.worker.choice = Default::default();
         self.rooms.worker.menu = false;
         self.rooms.join = None;
+        self.rooms.remote.selected = None;
     }
 
     /// Everyone the message is for, when somebody was chosen.
@@ -142,6 +151,9 @@ impl NativeManagementPanel {
     /// counts, then that of the answered message, and last the one shown.
     pub(super) fn project_of_message(&self, shown: &str) -> String {
         let rooms = &self.rooms;
+        if let Some(remote) = &rooms.remote.selected {
+            return remote.room_id.clone();
+        }
         if let Some(place) = self.start_worktree().filter(|_| rooms.starts) {
             return place.project_id.clone();
         }
@@ -158,7 +170,8 @@ impl NativeManagementPanel {
     }
 
     pub(super) fn needs_worktree(&self) -> bool {
-        self.rooms.starts && self.start_worktree().is_none()
+        self.rooms.remote.selected.is_some() && self.remote_start_problem().is_some()
+            || self.rooms.starts && self.start_worktree().is_none()
     }
 
     fn room_offers(&self) -> Vec<RoomOffer> {
@@ -229,7 +242,7 @@ impl NativeManagementPanel {
             return Vec::new();
         }
         let rooms = self.rooms.list.iter();
-        rooms
+        let mut found: Vec<_> = rooms
             .filter(|room| room.name.to_lowercase().contains(wanted))
             .map(|room| RoomOffer {
                 target: RoomTarget {
@@ -243,7 +256,9 @@ impl NativeManagementPanel {
                 insert: None,
                 join: None,
             })
-            .collect()
+            .collect();
+        found.extend(self.remote_project_offers(wanted));
+        found
     }
 
     /// The Bot whose Agent gets the command being written.
@@ -384,6 +399,10 @@ impl NativeManagementPanel {
             items.into_iter().nth(index.unwrap_or(selected)),
             self.room_draft().cloned(),
         ) {
+            if self.remote_problem_for(&offer.target.id).is_some() {
+                cx.notify();
+                return true;
+            }
             // The choice is shown beside the text, not inside it.
             let written = offer.insert.as_deref().unwrap_or_default();
             draft.update(cx, |input, cx| {
@@ -394,7 +413,15 @@ impl NativeManagementPanel {
                 return true;
             }
             if offer.project {
-                self.rooms.about = Some(offer.target.id);
+                if let Some(remote) = self.select_remote_project(&offer.target.id) {
+                    self.clear_recipient();
+                    self.rooms.about = Some(remote.room_id.clone());
+                    self.rooms.remote.selected = Some(remote);
+                    self.rooms.starts = false;
+                } else {
+                    self.rooms.remote.selected = None;
+                    self.rooms.about = Some(offer.target.id);
+                }
             } else if self.joins_recipients(&offer) {
                 if self.recipients().all(|target| target.id != offer.target.id) {
                     self.rooms.also_to.push(offer.target);
@@ -451,6 +478,7 @@ impl NativeManagementPanel {
             .tooltip(self.t("Remove Project from Message"))
             .on_click(cx.listener(|panel, _, _, cx| {
                 panel.rooms.about = None;
+                panel.rooms.remote.selected = None;
                 cx.notify();
             }));
         Some(button.into_any_element())

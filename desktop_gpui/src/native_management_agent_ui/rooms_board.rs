@@ -354,6 +354,16 @@ impl NativeManagementPanel {
                 let shown = self.cache_time(id, cache, true, false, cx)?;
                 Some(div().flex().child(shown))
             }))
+            .children(item.from.as_ref().map(|name| {
+                muted().child(self.tf("From {name}", &[("name", name)]))
+            }))
+            .children(
+                self.remote_place_label(item)
+                    .map(|label| muted().child(label))
+            )
+            .children(self.remote_status_note(item).map(|note| {
+                muted().text_color(rgb(AGENT_BLOCKED)).child(note)
+            }))
             .when(!said.is_empty(), |card| {
                 card.child(div().min_w_0().text_xs().line_clamp(3).child(said))
             })

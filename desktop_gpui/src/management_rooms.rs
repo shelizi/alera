@@ -5,6 +5,7 @@ use crate::management_center::{ManagementAttachment, ManagementFileChange};
 use crate::management_citations::{Citation, CitationState};
 use crate::management_room_agents::RoomAgent;
 use crate::management_room_waiting::{RoomQuestionEnd, RoomWaitingBot};
+use crate::management_remote_work::{RemotePeer, RemoteRoom, RemoteRoomStart};
 use crate::message_file_links::{read_file_links, FileLinks};
 use crate::worktree_review::ReviewTarget;
 use serde_json::{json, Value};
@@ -76,6 +77,10 @@ pub struct RoomState {
     pub unread: u64,
     pub read_sequence: i64,
     pub workers: Vec<Assignment>,
+    /// Other computers available for cross-Host dispatch. Empty on older Hosts.
+    pub peers: Vec<RemotePeer>,
+    /// Remote projects that already have group-chat work.
+    pub remote_rooms: Vec<RemoteRoom>,
     /// Workers that take another instruction.
     pub reachable: Vec<String>,
     pub start: RoomStart,
@@ -147,6 +152,30 @@ impl RoomState {
             unread: room["unread"].as_u64().unwrap_or(0),
             read_sequence: room["readSequence"].as_i64().unwrap_or(0),
             workers: work.iter().filter_map(Assignment::read).collect(),
+            peers: room["peers"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(|peer| {
+                    Some(RemotePeer {
+                        runtime_id: known(peer, "runtimeId")?,
+                        name: known(peer, "name").unwrap_or_default(),
+                    })
+                })
+                .collect(),
+            remote_rooms: room["remoteProjects"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(|project| {
+                    Some(RemoteRoom {
+                        project_id: known(project, "projectId")?,
+                        runtime_id: known(project, "runtimeId")?,
+                        host_name: known(project, "hostName").unwrap_or_default(),
+                        name: known(project, "name").unwrap_or_default(),
+                    })
+                })
+                .collect(),
             reachable: reachable(work),
             start: RoomStart::read(&room["start"]),
             shows_relations: room["showsRelations"] == true,
@@ -309,6 +338,8 @@ pub struct RoomMessage {
     pub author: RoomAuthor,
     pub author_id: Option<String>,
     pub author_name: String,
+    /// The computer that asked this Host to do the work.
+    pub from: Option<String>,
     pub text: String,
     pub search_matches: Vec<(usize, usize)>,
     pub reply_to: Option<String>,
@@ -639,6 +670,7 @@ impl RoomMessage {
             },
             author_id: known(value, "authorId"),
             author_name: known(value, "authorName").unwrap_or_default(),
+            from: known(value, "from"),
             text: known(value, "text").unwrap_or_default(),
             search_matches: value["searchMatches"]
                 .as_array()
@@ -1099,6 +1131,8 @@ pub struct RoomDraft {
     pub also_to: Vec<RoomTarget>,
     /// The target is an Agent profile that starts in this worktree.
     pub start_in: Option<String>,
+    /// A new Agent on another computer. It reuses this message ID on retry.
+    pub remote: Option<RemoteRoomStart>,
     pub choice: WorkerChoice,
     /// The target is an Agent that is added to the chat before it is told.
     pub join: Option<RoomAgent>,
@@ -1131,10 +1165,15 @@ impl RoomDraft {
             sequence: UNCONFIRMED,
             id: self.id.clone(),
             project_id: self.project_id.clone(),
-            workspace_id: self.workspace_id.clone(),
+            workspace_id: self
+                .remote
+                .as_ref()
+                .map(|remote| remote.workspace_id.clone())
+                .or_else(|| self.workspace_id.clone()),
             author: RoomAuthor::User,
             author_id: None,
             author_name: "You".into(),
+            from: None,
             text: self.text.clone(),
             search_matches: Vec::new(),
             reply_to: self.reply_to.clone(),
@@ -1163,9 +1202,12 @@ impl RoomDraft {
     }
 
     pub fn method(&self) -> &'static str {
-        match self.start_in {
-            Some(_) => "startRoomWorker",
-            None => "postRoomMessage",
+        if self.remote.is_some() {
+            "startRemoteRoomWorker"
+        } else if self.start_in.is_some() {
+            "startRoomWorker"
+        } else {
+            "postRoomMessage"
         }
     }
 
@@ -1177,13 +1219,18 @@ impl RoomDraft {
             let files = files.filter_map(ManagementAttachment::request);
             request["attachments"] = files.collect();
         }
-        if self.undo && self.start_in.is_none() {
+        if self.undo && self.start_in.is_none() && self.remote.is_none() {
             request["undo"] = json!(true);
         }
         request
     }
 
     fn words(&self) -> Value {
+        if let Some(remote) = &self.remote {
+            return json!({"messageId":self.id,"runtimeId":remote.runtime_id,
+                "projectId":remote.project_id,"workspaceId":remote.workspace_id,
+                "profileId":remote.profile_id,"text":self.text});
+        }
         if let (Some(worktree), Some(agent)) = (&self.start_in, &self.target) {
             let mut request = json!({"messageId":self.id,"projectId":self.project_id,
                 "text":self.text,"workspaceId":worktree,"profileId":agent.id});
