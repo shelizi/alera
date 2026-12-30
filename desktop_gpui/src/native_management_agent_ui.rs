@@ -2213,13 +2213,21 @@ impl Workbench {
         };
         let panel = panel.read(cx);
         let (pending, unread) = panel.attention.counts();
-        ManagementChip { pending, unread, open: panel.open }
+        ManagementChip {
+            pending,
+            unread,
+            open: panel.open,
+        }
     }
 }
 
 impl StatusBar {
     pub(super) fn render_management_entry(&self, cx: &mut Context<Self>) -> gpui::AnyElement {
-        let ManagementChip { pending, unread, open } = self.inputs.management;
+        let ManagementChip {
+            pending,
+            unread,
+            open,
+        } = self.inputs.management;
         let total = pending.saturating_add(unread as u64);
         let label = management_tr(self.inputs.locale, "Management Agent");
         let tooltip = if total > 0 {

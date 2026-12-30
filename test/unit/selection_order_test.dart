@@ -29,7 +29,6 @@ void main() {
       'alera-first',
     ]);
   });
-
 }
 
 Project _project({required String id, required String name}) {
