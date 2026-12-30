@@ -723,6 +723,7 @@ mod tests {
             "alera.list_assignments",
             "alera.get_assignment",
             "alera.accept_assignment",
+            "alera.stop_assignment",
             "alera.keep_assignment_open",
             "alera.list_sent_messages",
             "alera.cancel_sent_message",

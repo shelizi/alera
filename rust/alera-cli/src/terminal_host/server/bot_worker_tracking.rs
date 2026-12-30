@@ -83,6 +83,11 @@ impl ServerActor {
             return self.follow_accepted_work(&item, &status, now).await;
         }
         let under_way = matches!(item.state, State::Running | State::NeedsInput);
+        // Work beside the followed Agent can update its activity, but it is not
+        // the beginning or end of the parent conversation's turn.
+        if status.beside && !under_way {
+            return Ok(());
+        }
         match (&status.questions, status.state) {
             (Some(items), AgentPresenceState::Waiting | AgentPresenceState::Blocked)
                 if under_way =>
@@ -149,7 +154,7 @@ impl ServerActor {
                 }
                 return Ok(());
             }
-            AgentPresenceState::Done if !under_way => return Ok(()),
+            AgentPresenceState::Done if !under_way || status.beside => return Ok(()),
             AgentPresenceState::Done if status.interrupted => BotAssignmentEvent::Stopped,
             AgentPresenceState::Done if status.was_busy || status.report.is_some() => {
                 BotAssignmentEvent::Reported {
@@ -202,6 +207,9 @@ impl ServerActor {
         status: &WorkerStatus<'_>,
         now: DateTime<Utc>,
     ) -> Result<()> {
+        if status.beside {
+            return Ok(());
+        }
         let seen = self.agent_presence.get(status.session);
         // Before the end of a turn it is still known what began it.
         let asked = match (status.prompt, seen) {
