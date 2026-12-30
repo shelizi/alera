@@ -229,6 +229,7 @@ fn check_scope(method: &str, payload: &Value) -> Result<()> {
                 "workspaceId",
                 "profileId",
                 "text",
+                "attachments",
             ],
             false,
             false,
@@ -616,6 +617,23 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn remote_room_worker_accepts_attachments_and_refuses_unknown_fields() {
+        let request = |payload| json!({"id":1,"method":"startRemoteRoomWorker","payload":payload});
+        let fields = json!({
+            "messageId":"message-1","runtimeId":"studio","projectId":"app",
+            "workspaceId":"main","profileId":"codex","text":"Review this file",
+            "attachments":[{"path":"C:/work/notes.txt"}]
+        });
+        assert!(validate(&request(fields)).is_ok());
+        assert!(validate(&request(json!({
+            "messageId":"message-1","runtimeId":"studio","projectId":"app",
+            "workspaceId":"main","profileId":"codex","text":"Review this file",
+            "attachments":[{"path":"C:/work/notes.txt"}],"unexpected":true
+        })))
+        .is_err());
     }
 
     #[test]

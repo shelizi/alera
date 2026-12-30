@@ -28,7 +28,7 @@ fn joined(relay: &ManagementRelay, agent: &RoomAgent) -> Option<String> {
 struct Outgoing {
     draft: RoomDraft,
     sent_at: String,
-    problem: Option<&'static str>,
+    problem: Option<String>,
 }
 
 #[derive(Default)]
@@ -66,7 +66,7 @@ impl RoomOutgoing {
             (project.is_empty() || sent.draft.project_id == project)
                 && (worktree.is_none() || place == worktree)
         });
-        let shown = shown.map(|sent| sent.draft.message(&sent.sent_at, sent.problem));
+        let shown = shown.map(|sent| sent.draft.message(&sent.sent_at, sent.problem.as_deref()));
         page.messages.extend(shown);
     }
 }
@@ -151,8 +151,17 @@ impl NativeManagementPanel {
                         Some(_) if telling.choice == Default::default() => NOT_STARTED,
                         Some(_) => NOT_STARTED_SO,
                     };
+                    let remote = telling.remote.is_some();
                     let sent = relay.request(telling.method(), telling.request());
-                    sent.map_err(|_| failed)
+                    sent.map_err(|error| {
+                        if remote {
+                            alera_gpui_desktop::management_runtime_bridge::host_reason(&error)
+                                .map(str::to_owned)
+                                .unwrap_or_else(|| failed.to_owned())
+                        } else {
+                            failed.to_owned()
+                        }
+                    })
                 })
                 .await;
             let _ = owner.update(cx, |panel, cx| panel.outgoing_answered(&draft, answer, cx));
@@ -163,7 +172,7 @@ impl NativeManagementPanel {
     fn outgoing_answered(
         &mut self,
         draft: &RoomDraft,
-        answer: Result<Value, &'static str>,
+        answer: Result<Value, String>,
         cx: &mut Context<Self>,
     ) {
         let rooms = &mut self.rooms;

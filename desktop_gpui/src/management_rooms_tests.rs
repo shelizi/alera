@@ -419,6 +419,7 @@ fn management_rooms_reads_host_model_detection_choices() {
 
 #[test]
 fn management_rooms_start_remote_work_with_the_same_message_id_on_retry() {
+    use crate::management_center::ManagementAttachment;
     use crate::management_remote_work::RemoteRoomStart;
     let draft = RoomDraft {
         id: "message-1".into(),
@@ -437,15 +438,34 @@ fn management_rooms_start_remote_work_with_the_same_message_id_on_retry() {
         }),
         choice: Default::default(),
         join: None,
-        attachments: Vec::new(),
+        attachments: vec![
+            ManagementAttachment {
+                name: "notes.txt".into(),
+                path: Some("C:/work/notes.txt".into()),
+                id: None,
+                image: false,
+            },
+            ManagementAttachment {
+                name: "Pasted Picture 1.png".into(),
+                path: None,
+                id: Some("picture-upload".into()),
+                image: true,
+            },
+        ],
         undo: true,
     };
     assert_eq!(draft.method(), "startRemoteRoomWorker");
-    assert_eq!(draft.request(), json!({
-        "messageId":"message-1","runtimeId":"studio","projectId":"app",
-        "workspaceId":"main","profileId":"codex","text":"Fix the app"
-    }));
-    assert_eq!(draft.clone().request()["messageId"], "message-1");
+    assert_eq!(
+        draft.request(),
+        json!({
+            "messageId":"message-1","runtimeId":"studio","projectId":"app",
+            "workspaceId":"main","profileId":"codex","text":"Fix the app",
+            "attachments":[{"path":"C:/work/notes.txt"},{"id":"picture-upload"}]
+        })
+    );
+    let retry = draft.clone().request();
+    assert_eq!(retry["messageId"], "message-1");
+    assert_eq!(retry["attachments"], draft.request()["attachments"]);
     assert!(draft.request().get("undo").is_none());
     let message = draft.message("now", None);
     assert_eq!(message.project_id, "peer:studio:app");

@@ -38,6 +38,49 @@ pub struct RemoteWork {
     pub can_check: bool,
     pub stopping: bool,
     pub stop_problem: Option<String>,
+    pub files: Vec<RemoteFile>,
+}
+
+/// A file the other computer is receiving for this work.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
+pub struct RemoteFile {
+    pub file_id: String,
+    pub name: String,
+    pub size: u64,
+    pub sent_bytes: u64,
+    pub state: String,
+    pub problem: Option<String>,
+}
+
+impl RemoteFile {
+    pub fn read(value: &Value) -> Option<Self> {
+        Some(Self {
+            file_id: text(value, "fileId")?,
+            name: text(value, "name")?,
+            size: value["size"].as_u64().unwrap_or(0),
+            sent_bytes: value["sentBytes"]
+                .as_u64()
+                .or_else(|| value["receivedBytes"].as_u64())
+                .unwrap_or(0),
+            state: text(value, "state").unwrap_or_else(|| "pending".into()),
+            problem: text(value, "problem"),
+        })
+    }
+
+    pub fn done(&self) -> bool {
+        matches!(self.state.as_str(), "sent" | "ready")
+    }
+
+    pub fn active(&self) -> bool {
+        matches!(self.state.as_str(), "pending" | "sending" | "receiving")
+    }
+
+    pub fn progress_percent(&self) -> u64 {
+        if self.size == 0 {
+            return 0;
+        }
+        ((u128::from(self.sent_bytes.min(self.size)) * 100) / u128::from(self.size)) as u64
+    }
 }
 
 impl RemoteWork {
@@ -53,6 +96,12 @@ impl RemoteWork {
             can_check: value["canCheck"] == true,
             stopping: value["stopping"] == true,
             stop_problem: text(value, "stopProblem"),
+            files: value["files"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(RemoteFile::read)
+                .collect(),
         })
     }
 }
@@ -91,6 +140,7 @@ pub struct RemoteHost {
     /// `ready`, `looking`, `unknown`, or an unavailable state from the Host.
     pub state: String,
     pub problem: Option<String>,
+    pub supports_attachments: bool,
     pub projects: Vec<RemoteProject>,
     pub profiles: Vec<RemoteProfile>,
 }
@@ -126,6 +176,7 @@ impl RemoteHost {
             name: text(value, "name").unwrap_or_default(),
             state: text(value, "state").unwrap_or_else(|| "unknown".into()),
             problem: text(value, "problem"),
+            supports_attachments: value["supportsAttachments"] == true,
             projects: value["projects"]
                 .as_array()
                 .into_iter()
@@ -148,6 +199,39 @@ impl RemoteHost {
     pub fn room(&self, project: &RemoteProject) -> String {
         project.room_id(&self.runtime_id)
     }
+}
+
+pub const UNSUPPORTED_REMOTE_FILES: &str =
+    "The other computer does not support receiving files yet. Update Alera there.";
+
+/// Whether an attachment makes the selected remote computer unavailable.
+pub fn remote_attachment_problem(
+    supports_attachments: bool,
+    has_attachments: bool,
+) -> Option<&'static str> {
+    (has_attachments && !supports_attachments).then_some(UNSUPPORTED_REMOTE_FILES)
+}
+
+const FILE_PROBLEM_TEMPLATES: [&str; 10] = [
+    "{name} is larger than 25 MB and cannot be sent.",
+    "{name} is empty and cannot be sent.",
+    "{name} looks like a secret file and was not sent.",
+    "{name} no longer exists.",
+    "{name} changed while it was being sent. Send it again.",
+    "The other computer does not have enough storage space for {name}.",
+    "{name} could not be verified after transfer.",
+    "{name} is not a regular file that can be sent.",
+    "{name} could not be read.",
+    "{name} could not be sent.",
+];
+
+/// The shared English key reported by Host and the filename it names.
+pub fn remote_file_problem(text: &str) -> Option<(&'static str, String)> {
+    FILE_PROBLEM_TEMPLATES.iter().find_map(|template| {
+        let (before, after) = template.split_once("{name}")?;
+        let name = text.strip_prefix(before)?.strip_suffix(after)?;
+        (!name.is_empty()).then(|| (*template, name.to_owned()))
+    })
 }
 
 /// A remote Host, project, worktree and Agent selected for dispatch.
@@ -233,11 +317,18 @@ mod tests {
             "runtimeId":"studio",
             "name":"Studio",
             "state":"ready",
+            "supportsAttachments":true,
             "projects":[{"id":"app","name":"Website","worktrees":[{"id":"main","name":"main"}]}],
             "profiles":[{"id":"codex","name":"Codex","agentType":"codex"}]
         }))
         .unwrap();
         assert_eq!(host.state, "ready");
+        assert!(host.supports_attachments);
+        let older_host = RemoteHost::read(&json!({
+            "runtimeId":"older","name":"Older","state":"ready"
+        }))
+        .unwrap();
+        assert!(!older_host.supports_attachments);
         assert_eq!(host.project("app").unwrap().worktrees[0].id, "main");
         assert_eq!(host.profiles[0].agent_type, "codex");
         assert!(RemoteWork::read(&json!({"runtimeId":"studio"})).is_none());
@@ -253,5 +344,53 @@ mod tests {
         assert_eq!(work.contact.as_deref(), Some("offline"));
         assert!(!work.arrived && work.checking && work.can_check);
         assert!(work.stopping);
+    }
+
+    #[test]
+    fn remote_work_reads_attachment_progress_and_file_problems() {
+        let work = RemoteWork::read(&json!({
+            "runtimeId":"studio","hostName":"Studio",
+            "files":[
+                {"fileId":"one","name":"notes.txt","size":100,"sentBytes":55,"state":"sending"},
+                {"fileId":"two","name":"large.zip","size":200,"sentBytes":0,"state":"failed",
+                    "problem":"large.zip is larger than 25 MB and cannot be sent."}
+            ]
+        }))
+        .unwrap();
+        assert_eq!(work.files.len(), 2);
+        assert!(work.files[0].active());
+        assert_eq!(work.files[0].progress_percent(), 55);
+        assert_eq!(
+            work.files[1].problem.as_deref(),
+            Some("large.zip is larger than 25 MB and cannot be sent.")
+        );
+        assert!(!work.files[1].active() && !work.files[1].done());
+    }
+
+    #[test]
+    fn remote_attachment_problems_preserve_the_shared_english_wording() {
+        assert_eq!(
+            remote_attachment_problem(false, true),
+            Some("The other computer does not support receiving files yet. Update Alera there.")
+        );
+        assert_eq!(remote_attachment_problem(false, false), None);
+        assert_eq!(remote_attachment_problem(true, true), None);
+        assert_eq!(
+            remote_file_problem("notes.txt is larger than 25 MB and cannot be sent."),
+            Some((
+                "{name} is larger than 25 MB and cannot be sent.",
+                "notes.txt".into()
+            ))
+        );
+        assert_eq!(
+            remote_file_problem(
+                "The other computer does not have enough storage space for data.zip."
+            ),
+            Some((
+                "The other computer does not have enough storage space for {name}.",
+                "data.zip".into()
+            ))
+        );
+        assert_eq!(remote_file_problem("The transfer failed."), None);
     }
 }

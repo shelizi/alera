@@ -1,7 +1,7 @@
 //! Host labels, location details and choices for remote group-chat work.
 use super::{rooms_recipient, *};
 use alera_gpui_desktop::management_bot_work::Assignment;
-use alera_gpui_desktop::management_remote_work::split_remote_room_id;
+use alera_gpui_desktop::management_remote_work::{remote_file_problem, split_remote_room_id};
 use gpui_kit::component::menu::DropdownMenu as _;
 
 impl NativeManagementPanel {
@@ -290,6 +290,29 @@ impl NativeManagementPanel {
         }
         if remote.checking && remote.arrived {
             lines.push(self.t("Asking the Other Computer…"));
+        }
+        let total_files = remote.files.len();
+        let done_files = remote.files.iter().filter(|file| file.done()).count();
+        if let Some(file) = remote.files.iter().find(|file| file.active()) {
+            if remote.contact.is_none() {
+                let index = done_files.saturating_add(1).min(total_files).to_string();
+                let total = total_files.to_string();
+                let percent = file.progress_percent().to_string();
+                lines.push(self.tf(
+                    "Sending attachment {index}/{total} ({percent}%)",
+                    &[("index", &index), ("total", &total), ("percent", &percent)],
+                ));
+            }
+        }
+        for file in remote.files.iter().filter(|file| file.state == "failed") {
+            let line = match file.problem.as_deref() {
+                Some(problem) => match remote_file_problem(problem) {
+                    Some((template, name)) => self.tf(template, &[("name", &name)]),
+                    None => self.t(problem),
+                },
+                None => self.tf("{name} could not be sent.", &[("name", &file.name)]),
+            };
+            lines.push(line);
         }
         if item.state == AssignmentState::Unknown {
             lines.push(self.t("This Alera does not know this state. Update it to see more."));
