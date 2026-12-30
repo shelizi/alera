@@ -343,8 +343,12 @@ impl ServerActor {
                         .as_deref()
                         .or_else(|| event.payload["hook_event_name"].as_str())
                         .is_some_and(|name| name.eq_ignore_ascii_case("StopFailure")),
-                    // Claude Code names the subagent a Hook comes from.
-                    beside,
+                    // Claude Code names the subagent a Hook comes from; tool
+                    // events stay visible to presence without starting new work.
+                    beside: beside
+                        || event.payload["agent_id"]
+                            .as_str()
+                            .is_some_and(|id| !id.trim().is_empty()),
                 },
                 now,
             )
