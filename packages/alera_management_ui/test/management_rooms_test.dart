@@ -1353,6 +1353,7 @@ void main() {
     tester,
   ) async {
     final orders = <Object?>[];
+    final modelProfiles = <String>[];
     final rooms = Rooms()
       ..lead = bot
       ..leadSettings = {
@@ -1362,6 +1363,21 @@ void main() {
         'provider': 'claude',
         'asksFirst': false,
       };
+    rooms.host.answers['roomAgentModels'] = (request) {
+      modelProfiles.add(request['profileId'] as String);
+      return {
+        'models': [
+          {
+            'id': 'sonnet',
+            'name': 'Sonnet',
+            'efforts': ['high'],
+          },
+        ],
+        'complete': true,
+        'choosesModel': true,
+        'efforts': ['low', 'high'],
+      };
+    };
     rooms.host.answers['setBotDispatchOrder'] = (request) {
       orders.add(request['order']);
       rooms.extra = {...rooms.extra, 'dispatchOrder': request['order']};
@@ -1400,14 +1416,36 @@ void main() {
       tester,
       find.byKey(const Key('management-dispatch-order-add')),
     );
-    await tester.enterText(
+    await tester.pumpAndSettle();
+    expect(modelProfiles.toSet(), {'installed:codex', 'installed:claude'});
+    await tapSeen(
+      tester,
+      find.byKey(const Key('management-dispatch-order-agent-1')),
+    );
+    await tester.pumpAndSettle();
+    await tapSeen(tester, find.text('Grok Build'));
+    await tester.pumpAndSettle();
+    await tapSeen(
+      tester,
+      find.byKey(const Key('management-dispatch-order-agent-1')),
+    );
+    await tester.pumpAndSettle();
+    await tapSeen(tester, find.text('Claude Code'));
+    await tester.pumpAndSettle();
+    expect(modelProfiles, contains('installed:grok'));
+    await tapSeen(
+      tester,
       find.byKey(const Key('management-dispatch-order-model-1')),
-      'sonnet',
     );
-    await tester.enterText(
+    await tester.pumpAndSettle();
+    await tapSeen(tester, find.text('Sonnet'));
+    await tester.pumpAndSettle();
+    await tapSeen(
+      tester,
       find.byKey(const Key('management-dispatch-order-effort-1')),
-      'high',
     );
+    await tester.pumpAndSettle();
+    await tapSeen(tester, find.text('High'));
     await tapSeen(
       tester,
       find.byKey(const Key('management-dispatch-order-up-1')),
@@ -1436,6 +1474,137 @@ void main() {
     expect(orders.last, [
       {'agent': 'claude', 'model': 'sonnet', 'effort': 'high'},
     ]);
+    await close(tester);
+  });
+
+  testWidgets('detected order menus preserve saved values outside the list', (
+    tester,
+  ) async {
+    final orders = <Object?>[];
+    final rooms = Rooms()
+      ..lead = bot
+      ..leadSettings = {
+        'id': bot,
+        'name': 'Scout',
+        'instructions': 'Be brief.',
+        'provider': 'claude',
+        'asksFirst': false,
+      }
+      ..extra = {
+        'features': ['dispatchOrder'],
+        'dispatchOrder': [
+          {
+            'agent': 'codex',
+            'model': 'legacy-model',
+            'effort': 'legacy-effort',
+          },
+        ],
+      };
+    rooms.host.answers['roomAgentModels'] = (_) => {
+      'models': [
+        {
+          'id': 'gpt-5',
+          'name': 'GPT 5',
+          'efforts': ['low', 'high'],
+        },
+      ],
+      'complete': true,
+      'choosesModel': true,
+      'efforts': ['low', 'high'],
+    };
+    rooms.host.answers['setBotDispatchOrder'] = (request) {
+      orders.add(request['order']);
+      return {'saved': true};
+    };
+
+    await openRoom(tester, rooms);
+    await tester.tap(find.byKey(leadButton));
+    await tester.pumpAndSettle();
+
+    expect(
+      tester
+          .widget<DropdownButtonFormField<String>>(
+            find.byKey(const Key('management-dispatch-order-model-0')),
+          )
+          .initialValue,
+      'legacy-model',
+    );
+    expect(
+      tester
+          .widget<DropdownButtonFormField<String>>(
+            find.byKey(const Key('management-dispatch-order-effort-0')),
+          )
+          .initialValue,
+      'legacy-effort',
+    );
+
+    await tester.tap(find.byKey(saveButton));
+    await tester.pumpAndSettle();
+    expect(orders, isEmpty);
+    await close(tester);
+  });
+
+  testWidgets('unsupported model detection exposes the saved manual values', (
+    tester,
+  ) async {
+    final orders = <Object?>[];
+    final rooms = Rooms()
+      ..lead = bot
+      ..leadSettings = {
+        'id': bot,
+        'name': 'Scout',
+        'instructions': 'Be brief.',
+        'provider': 'claude',
+        'asksFirst': false,
+      }
+      ..extra = {
+        'features': ['dispatchOrder'],
+        'dispatchOrder': [
+          {
+            'agent': 'codex',
+            'model': 'legacy-model',
+            'effort': 'legacy-effort',
+          },
+        ],
+      };
+    rooms.host.answers['roomAgentModels'] = (_) =>
+        throw UnsupportedError('roomAgentModels is not available');
+    rooms.host.answers['setBotDispatchOrder'] = (request) {
+      orders.add(request['order']);
+      return {'saved': true};
+    };
+
+    await openRoom(tester, rooms);
+    await tester.tap(find.byKey(leadButton));
+    await tester.pumpAndSettle();
+
+    expect(
+      find.text(
+        'Could not load model choices. This Host may not support model detection; enter values manually.',
+      ),
+      findsOneWidget,
+    );
+    expect(
+      tester
+          .widget<TextField>(
+            find.byKey(const Key('management-dispatch-order-model-0')),
+          )
+          .controller!
+          .text,
+      'legacy-model',
+    );
+    expect(
+      tester
+          .widget<TextField>(
+            find.byKey(const Key('management-dispatch-order-effort-0')),
+          )
+          .controller!
+          .text,
+      'legacy-effort',
+    );
+    await tester.tap(find.byKey(saveButton));
+    await tester.pumpAndSettle();
+    expect(orders, isEmpty);
     await close(tester);
   });
 

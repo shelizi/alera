@@ -2771,6 +2771,26 @@ const managementStrings = <String, List<String>>{
   'Add Agent': ['新增 Agent', '新增 Agent', 'Agent を追加'],
   'Model (Optional)': ['模型（選填）', '模型（选填）', 'モデル（任意）'],
   'Effort (Optional)': ['思考程度（選填）', '思考程度（选填）', '思考レベル（任意）'],
+  'Custom Model…': ['自訂模型…', '自定义模型…', 'モデルを手入力…'],
+  'Custom Thinking Level…': ['自訂思考程度…', '自定义思考程度…', '思考レベルを手入力…'],
+  'Choose From Detected Options': ['從偵測到的選項中選擇', '从检测到的选项中选择', '検出された選択肢から選ぶ'],
+  'Could not load model choices. This Host may not support model detection; enter values manually.':
+      [
+        '無法載入模型選項。此 Host 可能不支援模型偵測；請手動輸入模型與思考程度。',
+        '无法加载模型选项。此 Host 可能不支持模型检测；请手动输入模型和思考程度。',
+        'モデルの選択肢を読み込めませんでした。この Host はモデル検出に対応していない可能性があります。モデルと思考レベルを手入力してください。',
+      ],
+  'This Agent does not support model selection. Existing values are preserved.':
+      [
+        '此 Agent 不支援模型選擇，已儲存的值會保留。',
+        '此 Agent 不支持模型选择，已保存的值会保留。',
+        'この Agent はモデル選択に対応していません。保存済みの値は保持されます。',
+      ],
+  'Some model choices could not be detected. You can enter a custom value.': [
+    '部分模型選項未能偵測到。你可以手動輸入自訂值。',
+    '部分模型选项未能检测到。你可以手动输入自定义值。',
+    '一部のモデル選択肢を検出できませんでした。値を手入力できます。',
+  ],
   'Countdown': ['倒數', '倒计时', 'カウントダウン'],
   'Duration': ['時間長度', '时长', '時間'],
   'Seconds': ['秒', '秒', '秒'],

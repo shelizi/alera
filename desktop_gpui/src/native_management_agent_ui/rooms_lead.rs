@@ -185,6 +185,27 @@ impl NativeManagementPanel {
             report_format: self.report_format(),
             dispatch_order,
         });
+        let model_rows: Vec<_> = self
+            .rooms
+            .lead_form
+            .as_ref()
+            .into_iter()
+            .flat_map(|form| {
+                form.lead_order
+                    .iter()
+                    .flatten()
+                    .map(|row| (true, row.id, row.agent.clone()))
+                    .chain(
+                        form.dispatch_order
+                            .iter()
+                            .flatten()
+                            .map(|row| (false, row.id, row.agent.clone())),
+                    )
+            })
+            .collect();
+        for (lead, row_id, agent) in model_rows {
+            self.load_dispatch_order_models(lead, row_id, agent, cx);
+        }
     }
 
     fn worker_limit(&self) -> Option<u64> {
