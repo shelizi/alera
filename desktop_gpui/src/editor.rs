@@ -24,6 +24,22 @@ pub use shared_scratch::SharedScratchRestore;
 mod comments;
 
 pub const MAX_EDITOR_BYTES: usize = 256 * 1024;
+pub(crate) const MAX_SCRATCH_ID_BYTES: usize = 56;
+
+pub(crate) fn valid_scratch_identity(id: &str) -> bool {
+    let bytes = id.as_bytes();
+    match bytes.len() {
+        MAX_SCRATCH_ID_BYTES => bytes.iter().all(u8::is_ascii_hexdigit),
+        36 => bytes.iter().enumerate().all(|(index, byte)| {
+            if matches!(index, 8 | 13 | 18 | 23) {
+                *byte == b'-'
+            } else {
+                byte.is_ascii_hexdigit()
+            }
+        }),
+        _ => false,
+    }
+}
 
 /// Byte-oriented line offsets used by the native virtualized viewport.
 ///

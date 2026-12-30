@@ -993,7 +993,7 @@ impl NativeEditor {
             ));
         }
         self.tabs.rename_scratch(instance, title)?;
-        self.status = "Scratch tab title changed".into();
+        self.status = tr(self.locale, "Scratch tab title changed");
         cx.notify();
         Ok(())
     }

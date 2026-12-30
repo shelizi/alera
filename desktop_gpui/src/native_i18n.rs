@@ -199,6 +199,37 @@ mod tests {
     }
 
     #[test]
+    fn scratch_tab_titles_and_refresh_errors_are_translated() {
+        for source in [
+            "Scratch Title",
+            "Change Scratch Title",
+            "Tab title changed; reopen the dialog",
+            "Scratch tab title changed",
+        ] {
+            for locale in [
+                UiLocale::TraditionalChinese,
+                UiLocale::SimplifiedChinese,
+                UiLocale::Japanese,
+            ] {
+                assert_ne!(tr(locale, source), source, "{source} {}", locale.tag());
+            }
+        }
+
+        let reason = "permission denied";
+        let source = format!("Scratch tab refresh failed; local text is preserved: {reason}");
+        assert_eq!(tr_message(UiLocale::English, &source), source);
+        for locale in [
+            UiLocale::TraditionalChinese,
+            UiLocale::SimplifiedChinese,
+            UiLocale::Japanese,
+        ] {
+            let translated = tr_message(locale, &source);
+            assert_ne!(translated, source, "{}", locale.tag());
+            assert!(translated.ends_with(reason), "{translated}");
+        }
+    }
+
+    #[test]
     fn mobile_driver_banner_translates_and_keeps_its_placeholder() {
         for source in [
             "{device} is driving this terminal",

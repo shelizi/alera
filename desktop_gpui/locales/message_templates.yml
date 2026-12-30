@@ -1,5 +1,10 @@
 _version: 2
 # editor_ui.rs
+"Scratch tab refresh failed; local text is preserved: {error}":
+  en: "Scratch tab refresh failed; local text is preserved: {error}"
+  zh-TW: "草稿分頁更新失敗，已保留本機文字：{error}"
+  zh-CN: "草稿标签页更新失败，已保留本地文本：{error}"
+  ja: "スクラッチタブを更新できませんでした。ローカルのテキストは保持されています：{error}"
 "Local recovery save failed: {error}":
   en: "Local recovery save failed: {error}"
   zh-TW: "無法儲存本機復原資料：{error}"

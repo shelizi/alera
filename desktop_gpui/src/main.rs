@@ -6999,9 +6999,14 @@ impl Workbench {
                             );
                         }
                         Ok(None) => {}
-                        Err(error) => view.model.set_error_status(format!(
-                            "Scratch tab refresh failed; local text is preserved: {error}"
-                        )),
+                        Err(error) => view.model.set_error_status(
+                            alera_gpui_desktop::native_i18n::tr_message(
+                                view.settings_menu_locale,
+                                &format!(
+                                    "Scratch tab refresh failed; local text is preserved: {error}"
+                                ),
+                            ),
+                        ),
                     }
                 })
             });
@@ -7031,9 +7036,12 @@ impl Workbench {
                 &confirmed_local_writes,
             ) {
                 Ok(_) => self.install_editor(tabs, cx),
-                Err(error) => self.model.set_error_status(format!(
-                    "Scratch tab refresh failed; local text is preserved: {error}"
-                )),
+                Err(error) => self.model.set_error_status(
+                    alera_gpui_desktop::native_i18n::tr_message(
+                        self.settings_menu_locale,
+                        &format!("Scratch tab refresh failed; local text is preserved: {error}"),
+                    ),
+                ),
             }
             if !conflicts.is_empty() {
                 self.model.set_error_status(format!(
@@ -7078,8 +7086,9 @@ impl Workbench {
                     cx,
                 )
             }) {
-                self.model.set_error_status(format!(
-                    "Scratch tab refresh failed; local text is preserved: {error}"
+                self.model.set_error_status(alera_gpui_desktop::native_i18n::tr_message(
+                    self.settings_menu_locale,
+                    &format!("Scratch tab refresh failed; local text is preserved: {error}"),
                 ));
             }
         }
@@ -7094,8 +7103,9 @@ impl Workbench {
                     cx,
                 )
             }) {
-                self.model.set_error_status(format!(
-                    "Scratch tab refresh failed; local text is preserved: {error}"
+                self.model.set_error_status(alera_gpui_desktop::native_i18n::tr_message(
+                    self.settings_menu_locale,
+                    &format!("Scratch tab refresh failed; local text is preserved: {error}"),
                 ));
             }
         }
