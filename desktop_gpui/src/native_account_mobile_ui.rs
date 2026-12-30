@@ -15,13 +15,27 @@ pub(super) struct AccountMobileUi {
     status: String,
     rename_id: Option<String>,
     rename_input: Entity<QuickOpenInput>,
+    mobile_devices_watch_generation: u64,
+    mobile_devices_poll_generation: u64,
+    mobile_devices_polling: bool,
 }
 
 impl AccountMobileUi {
     pub(super) fn new(cx: &mut Context<Workbench>) -> Self {
         let rename_input = cx.new(|cx| QuickOpenInput::with_placeholder("Device name", cx));
         cx.observe(&rename_input, |_,_,cx|cx.notify()).detach();
-        Self {account:None,mobile:None,busy:false,status:String::new(),rename_id:None,rename_input,pairing:pairing_ui::MobilePairingUi::new(cx)}
+        Self {
+            account: None,
+            mobile: None,
+            busy: false,
+            status: String::new(),
+            rename_id: None,
+            rename_input,
+            mobile_devices_watch_generation: 0,
+            mobile_devices_poll_generation: 0,
+            mobile_devices_polling: false,
+            pairing: pairing_ui::MobilePairingUi::new(cx),
+        }
     }
 
     fn install_mobile(&mut self,value:Value,cx:&mut Context<Workbench>){
@@ -34,9 +48,170 @@ impl AccountMobileUi {
     }
 }
 
+fn mobile_devices_watch_active(section: Option<&str>, current: u64, watch: u64) -> bool {
+    section == Some("mobileDevices") && current == watch
+}
+
+fn mobile_devices_refresh_due(
+    section: Option<&str>,
+    current: u64,
+    watch: u64,
+    busy: bool,
+    polling: bool,
+) -> bool {
+    mobile_devices_watch_active(section, current, watch) && !busy && !polling
+}
+
+fn mobile_devices_poll_result_is_current(
+    section: Option<&str>,
+    current_watch: u64,
+    watch: u64,
+    current_poll: u64,
+    poll: u64,
+    busy: bool,
+) -> bool {
+    mobile_devices_watch_active(section, current_watch, watch)
+        && current_poll == poll
+        && !busy
+}
+
 impl Workbench {
+    pub(super) fn stop_mobile_devices_watch(&mut self) {
+        self.account_mobile_ui.mobile_devices_watch_generation = self
+            .account_mobile_ui
+            .mobile_devices_watch_generation
+            .wrapping_add(1);
+        self.invalidate_mobile_devices_poll();
+    }
+
+    pub(super) fn invalidate_mobile_devices_poll(&mut self) {
+        let state = &mut self.account_mobile_ui;
+        state.mobile_devices_poll_generation = state.mobile_devices_poll_generation.wrapping_add(1);
+        state.mobile_devices_polling = false;
+    }
+
+    pub(super) fn start_mobile_devices_watch(&mut self, cx: &mut Context<Self>) {
+        if self.settings_section.as_deref() != Some("mobileDevices") {
+            return;
+        }
+        self.invalidate_mobile_devices_poll();
+        let Some(bridge) = self
+            .runtime_bridge
+            .clone()
+            .or_else(|| RuntimeCliBridge::discover().ok())
+        else {
+            return;
+        };
+        self.account_mobile_ui.mobile_devices_watch_generation = self
+            .account_mobile_ui
+            .mobile_devices_watch_generation
+            .wrapping_add(1);
+        let generation = self.account_mobile_ui.mobile_devices_watch_generation;
+        cx.spawn(async move |owner, cx| {
+            loop {
+                // Native RPC keeps one bridge process alive, but this UI does
+                // not yet subscribe to Host mobile-device change events.
+                cx.background_executor()
+                    .timer(std::time::Duration::from_secs(5))
+                    .await;
+                let active = owner
+                    .update(cx, |view, cx| {
+                        let state = &view.account_mobile_ui;
+                        let active = mobile_devices_watch_active(
+                            view.settings_section.as_deref(),
+                            state.mobile_devices_watch_generation,
+                            generation,
+                        );
+                        let due = mobile_devices_refresh_due(
+                            view.settings_section.as_deref(),
+                            state.mobile_devices_watch_generation,
+                            generation,
+                            state.busy,
+                            state.mobile_devices_polling,
+                        );
+                        if due {
+                            view.refresh_mobile_devices_quiet(generation, bridge.clone(), cx);
+                        }
+                        active
+                    })
+                    .unwrap_or(false);
+                if !active {
+                    break;
+                }
+            }
+        })
+        .detach();
+    }
+
+    fn refresh_mobile_devices_quiet(
+        &mut self,
+        generation: u64,
+        bridge: RuntimeCliBridge,
+        cx: &mut Context<Self>,
+    ) {
+        if !mobile_devices_refresh_due(
+            self.settings_section.as_deref(),
+            self.account_mobile_ui.mobile_devices_watch_generation,
+            generation,
+            self.account_mobile_ui.busy,
+            self.account_mobile_ui.mobile_devices_polling,
+        ) {
+            return;
+        }
+        self.account_mobile_ui.mobile_devices_poll_generation = self
+            .account_mobile_ui
+            .mobile_devices_poll_generation
+            .wrapping_add(1);
+        let poll_generation = self.account_mobile_ui.mobile_devices_poll_generation;
+        self.account_mobile_ui.mobile_devices_polling = true;
+        cx.spawn(async move |owner, cx| {
+            let result = cx
+                .background_spawn(async move { bridge.local_mobile_status_poll() })
+                .await;
+            let _ = owner.update(cx, |view, cx| {
+                let state = &mut view.account_mobile_ui;
+                let current = mobile_devices_poll_result_is_current(
+                    view.settings_section.as_deref(),
+                    state.mobile_devices_watch_generation,
+                    generation,
+                    state.mobile_devices_poll_generation,
+                    poll_generation,
+                    state.busy,
+                );
+                if state.mobile_devices_poll_generation == poll_generation {
+                    state.mobile_devices_polling = false;
+                }
+                let mut changed = false;
+                if current {
+                    if let Ok(mut value) = result {
+                        if value["lanAddresses"].as_array().is_some_and(Vec::is_empty) {
+                            if let Some(addresses) = state.mobile.as_ref()
+                                .and_then(|snapshot| snapshot["lanAddresses"].as_array())
+                            {
+                                value["lanAddresses"] = Value::Array(addresses.clone());
+                            }
+                        }
+                        if state.mobile.as_ref() != Some(&value) {
+                            state.install_mobile(value, cx);
+                            changed = true;
+                        }
+                        if !state.status.is_empty() {
+                            state.status.clear();
+                            changed = true;
+                        }
+                    }
+                }
+                if changed {
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
+    }
+
     pub(super) fn refresh_account_mobile(&mut self, account: bool, cx: &mut Context<Self>) {
         if self.account_mobile_ui.busy { return; }
+        self.invalidate_mobile_devices_poll();
         self.account_mobile_ui.clear_drafts();
         self.account_mobile_ui.pairing.close();
         // Failed Host discovery must not leave an older snapshot visible.
@@ -72,6 +247,7 @@ impl Workbench {
         if self.settings_section.as_deref()!=Some("mobileDevices") || self.account_mobile_ui.busy {return;}
         let Some(bridge)=self.runtime_bridge.clone().or_else(||RuntimeCliBridge::discover().ok())else{return;};
         let Some(snapshot)=self.account_mobile_ui.mobile.clone()else{return;};
+        self.invalidate_mobile_devices_poll();
         self.account_mobile_ui.clear_drafts();
         self.account_mobile_ui.pairing.close();
         self.account_mobile_ui.busy=true;
@@ -164,4 +340,25 @@ impl Workbench {
             self.render_mobile_devices_row(title,cx)
         }
     }
+}
+
+#[cfg(test)]
+#[test]
+fn mobile_devices_refresh_runs_only_while_the_page_is_open_and_idle() {
+    assert!(mobile_devices_watch_active(Some("mobileDevices"), 3, 3));
+    assert!(!mobile_devices_watch_active(Some("account"), 3, 3));
+    assert!(!mobile_devices_watch_active(Some("mobileDevices"), 4, 3));
+    assert!(mobile_devices_refresh_due(Some("mobileDevices"), 3, 3, false, false));
+    assert!(!mobile_devices_refresh_due(Some("mobileDevices"), 3, 3, true, false));
+    assert!(!mobile_devices_refresh_due(Some("mobileDevices"), 3, 3, false, true));
+}
+
+#[cfg(test)]
+#[test]
+fn mobile_devices_poll_results_are_discarded_after_user_operations_or_navigation() {
+    assert!(mobile_devices_poll_result_is_current(Some("mobileDevices"), 3, 3, 8, 8, false));
+    assert!(!mobile_devices_poll_result_is_current(Some("mobileDevices"), 3, 3, 9, 8, false));
+    assert!(!mobile_devices_poll_result_is_current(Some("mobileDevices"), 3, 3, 8, 8, true));
+    assert!(!mobile_devices_poll_result_is_current(Some("account"), 3, 3, 8, 8, false));
+    assert!(!mobile_devices_poll_result_is_current(Some("mobileDevices"), 4, 3, 8, 8, false));
 }

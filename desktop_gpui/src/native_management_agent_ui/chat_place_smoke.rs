@@ -143,11 +143,15 @@ fn chat_step(
                     eprintln!("step {step}: at {now:?} instead of {:?}", BEFORE.get());
                 }
                 check(now.is_some() && now == BEFORE.get(), "the end is followed again by itself");
-                let local = &panel.local[CHAT];
-                local.chat.seen.reader.follow(&local.history_list);
+                // Exercise the same state change as the visible jump button.
+                panel.follow = true;
             }
             10 => {
                 check(ended(panel, cx), "the button does not lead to the end");
+                check(
+                    last_seen(panel, 50),
+                    "jumping to latest leaves the newest message off screen",
+                );
                 panel.set_page_open(false, cx);
                 panel.set_page_open(true, cx);
                 let messages = panel.messages.to_vec();

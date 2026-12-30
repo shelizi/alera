@@ -8,6 +8,15 @@ use alera_gpui_desktop::visual_tokens::{ACCENT, AGENT_BLOCKED};
 use serde_json::{json, Value};
 use std::collections::HashMap;
 
+pub(super) const MODEL_CHIP_HEIGHT: f32 = 26.0;
+pub(super) const MODEL_CHIP_RESERVED_TOP: f32 = TOOLBAR_INSET + MODEL_CHIP_HEIGHT;
+
+fn is_model_menu_agent_type(agent_type: Option<&str>) -> bool {
+    agent_type
+        .and_then(alera_core::agent_descriptor::canonical_agent_id)
+        .is_some()
+}
+
 #[derive(Clone, Debug, Default)]
 struct ModelChoice {
     id: String,
@@ -192,7 +201,10 @@ fn result_text(locale: UiLocale, result: &ModelResult) -> String {
 }
 
 impl Workbench {
-    fn terminal_model_agent_target(&self, pane: PaneSlot) -> Option<TerminalTabContextTarget> {
+    pub(super) fn terminal_model_agent_target(
+        &self,
+        pane: PaneSlot,
+    ) -> Option<TerminalTabContextTarget> {
         let WorkbenchTabIdentity::Host(target) = self.mixed_panes.active_in(pane)? else {
             return None;
         };
@@ -204,7 +216,8 @@ impl Workbench {
         }
         let index = self.terminals.index_for_context(target)?;
         let session = self.terminals.sessions.get(index)?;
-        (session.running && session.agent_type.is_some()).then(|| target.clone())
+        (session.running && is_model_menu_agent_type(session.agent_type.as_deref()))
+            .then(|| target.clone())
     }
 
     fn refresh_terminal_model_menu(
@@ -384,7 +397,7 @@ impl Workbench {
                 .occlude()
                 .cursor_pointer()
                 .px_2()
-                .h(px(26.0))
+                .h(px(MODEL_CHIP_HEIGHT))
                 .rounded_full()
                 .flex()
                 .items_center()
@@ -769,4 +782,13 @@ impl Workbench {
                 .into_any_element(),
         )
     }
+}
+
+#[cfg(test)]
+#[test]
+fn terminal_model_menu_is_limited_to_known_agent_types() {
+    assert!(is_model_menu_agent_type(Some("codex")));
+    assert!(is_model_menu_agent_type(Some("claude")));
+    assert!(!is_model_menu_agent_type(Some("powershell")));
+    assert!(!is_model_menu_agent_type(None));
 }

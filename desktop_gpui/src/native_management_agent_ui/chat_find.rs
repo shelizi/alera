@@ -120,9 +120,28 @@ impl NativeManagementPanel {
         cx.notify();
     }
 
-    pub(super) fn hide_find(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn hide_find(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.find = None;
-        self.focus_new_draft = self.selected.clone();
+        self.focus_new_draft = None;
+        let target = self.selected.clone();
+        let owner = cx.entity().downgrade();
+        window.defer(cx, move |window, cx| {
+            if let (Some(panel), Some(target)) = (owner.upgrade(), target.as_deref()) {
+                panel.update(cx, |panel, cx| {
+                    if panel.open
+                        && panel.mode == Mode::Chat
+                        && panel.find.is_none()
+                        && panel.selected.as_deref() == Some(target)
+                    {
+                        if let Some(local) = panel.local.get(target) {
+                            local.draft.clone().update(cx, |input, cx| {
+                                input.focus_native_form(window, cx);
+                            });
+                        }
+                    }
+                });
+            }
+        });
         cx.notify();
     }
 
@@ -381,7 +400,7 @@ impl NativeManagementPanel {
                     )
                     .child(
                         button("management-find-close", UiIcon::Close, "Close", true)
-                            .on_click(cx.listener(|panel, _, _, cx| panel.hide_find(cx))),
+                            .on_click(cx.listener(|panel, _, window, cx| panel.hide_find(window, cx))),
                     ),
             ),
         )

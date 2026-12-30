@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:alera_mobile/remote_client.dart';
 import 'package:alera_web/src/features/workbench/presentation/terminal_model_menu_control.dart';
+import 'package:alera_web/src/features/workbench/presentation/terminal_pane.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -91,6 +92,63 @@ Map<String, Object?> _devinMenu() => {
 };
 
 void main() {
+  test(
+    'web terminal reserves its model control height only for Agent tabs',
+    () {
+      expect(
+        terminalContentTopPadding(isAgentTerminal: true, searching: false),
+        40,
+      );
+      expect(
+        terminalContentTopPadding(isAgentTerminal: true, searching: true),
+        8,
+      );
+      expect(
+        terminalContentTopPadding(isAgentTerminal: false, searching: false),
+        8,
+      );
+    },
+  );
+
+  testWidgets('web model menu is hidden for a non-Agent terminal', (
+    tester,
+  ) async {
+    final client = _MenuFixtureClient(
+      snapshotOf(
+        projects: [project('p')],
+        workspaces: [workspace('ws-1', project: 'p', main: true)],
+      ),
+      menuResponse: _claudeMenu(),
+    );
+    addTearDown(client.eventStream.close);
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: fixtureOverrides(client),
+        child: MaterialApp(
+          home: Scaffold(
+            body: TerminalModelMenuControl(
+              client: client,
+              runtimeId: fixtureHost,
+              workspaceId: 'ws-1',
+              tabId: 'tab-1',
+              sessionId: 'sess-1',
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const Key('terminal-model-chip')), findsNothing);
+    expect(
+      client.requests.where(
+        (request) => request.method.startsWith('mobile.terminalModel.'),
+      ),
+      isEmpty,
+    );
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets(
     'web model menu displays label, sends switch payload, disables Devin, and avoids narrow overflow',
     (tester) async {

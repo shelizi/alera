@@ -81,15 +81,55 @@ pub(super) fn viewport_probe(
     appearance: TerminalGridAppearance,
     publish: impl FnOnce(Option<(u16, u16)>, &mut App) + 'static,
 ) -> impl IntoElement {
+    viewport_probe_with_top_inset(cell_width, row_height, appearance, 0.0, publish)
+}
+
+fn viewport_probe_with_top_inset(
+    cell_width: f32,
+    row_height: f32,
+    appearance: TerminalGridAppearance,
+    reserved_top: f32,
+    publish: impl FnOnce(Option<(u16, u16)>, &mut App) + 'static,
+) -> impl IntoElement {
     canvas(
         move |_, _, _| (),
         move |bounds, _, window, cx| {
             let clip = window.content_mask().bounds;
             let width = f32::from(bounds.size.width.min(clip.size.width));
             let height = f32::from(bounds.size.height.min(clip.size.height));
-            publish(estimate_terminal_viewport_with_appearance(width, height, cell_width, row_height, appearance), cx);
+            publish(
+                estimate_terminal_viewport_with_top_inset(
+                    width,
+                    height,
+                    cell_width,
+                    row_height,
+                    appearance,
+                    reserved_top,
+                ),
+                cx,
+            );
         },
     ).absolute().inset_0().size_full()
+}
+
+fn estimate_terminal_viewport_with_top_inset(
+    width: f32,
+    height: f32,
+    cell_width: f32,
+    row_height: f32,
+    appearance: TerminalGridAppearance,
+    reserved_top: f32,
+) -> Option<(u16, u16)> {
+    if !reserved_top.is_finite() || reserved_top < 0.0 {
+        return None;
+    }
+    estimate_terminal_viewport_with_appearance(
+        width,
+        (height - reserved_top).max(0.0),
+        cell_width,
+        row_height,
+        appearance,
+    )
 }
 
 pub(super) fn probe(
@@ -104,6 +144,27 @@ pub(super) fn probe(
             observed.borrow_mut().push(TerminalViewportProposal { target, cols, rows });
         }
     })
+}
+
+pub(super) fn probe_with_top_inset(
+    target: Option<TerminalTabContextTarget>,
+    observed: ViewportObservations,
+    cell_width: f32,
+    row_height: f32,
+    appearance: TerminalGridAppearance,
+    reserved_top: f32,
+) -> impl IntoElement {
+    viewport_probe_with_top_inset(
+        cell_width,
+        row_height,
+        appearance,
+        reserved_top,
+        move |size, _| {
+            if let (Some(target), Some((cols, rows))) = (target, size) {
+                observed.borrow_mut().push(TerminalViewportProposal { target, cols, rows });
+            }
+        },
+    )
 }
 
 enum Draw {
@@ -278,6 +339,7 @@ impl RowHit{
     pub(super) fn smoke_bounds(&self)->Option<Bounds<Pixels>>{*self.0.borrow()}
 
     pub(super) fn pointer_sample(&self,position:gpui::Point<Pixels>,row:usize,cell_width:f32,row_height:f32,columns:u16,scale:f32)->Option<alera_gpui_desktop::terminal::TerminalPointerSample>{
+        // Row bounds move with the inset, keeping click, drag, and link samples row-local.
         let column=self.column(position,cell_width,columns)?;
         let bounds=self.0.borrow();
         let bounds=bounds.as_ref()?;
@@ -495,4 +557,41 @@ pub(super) fn row_with_hit(
                     cx.stop_propagation();
                 })
         }))
+}
+
+#[cfg(test)]
+#[test]
+fn terminal_viewport_reserves_space_above_agent_output() {
+    let appearance = TerminalGridAppearance::default();
+    assert_eq!(
+        estimate_terminal_viewport_with_top_inset(400.0, 200.0, 10.0, 20.0, appearance, 0.0),
+        Some((37, 8)),
+    );
+    assert_eq!(
+        estimate_terminal_viewport_with_top_inset(400.0, 200.0, 10.0, 20.0, appearance, 30.0),
+        Some((37, 7)),
+    );
+    assert_eq!(
+        estimate_terminal_viewport_with_top_inset(400.0, 200.0, 10.0, 20.0, appearance, -1.0),
+        None,
+    );
+}
+
+#[cfg(test)]
+#[test]
+fn terminal_pointer_samples_stay_row_local_after_a_reserved_top_inset() {
+    let hit = RowHit::localized(UiLocale::default());
+    *hit.0.borrow_mut() = Some(Bounds::new(
+        point(px(12.0), px(44.0)),
+        size(px(100.0), px(20.0)),
+    ));
+
+    let sample = hit
+        .pointer_sample(point(px(17.0), px(49.0)), 3, 10.0, 20.0, 10, 1.0)
+        .unwrap();
+
+    assert_eq!(sample.row, 3);
+    assert_eq!(sample.column, 0);
+    assert!((sample.x_fraction - 0.5).abs() < 0.001);
+    assert!((sample.y_fraction - 0.25).abs() < 0.001);
 }

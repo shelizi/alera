@@ -272,6 +272,7 @@ impl Workbench {
                         view.cancel_keyboard_recording();
                         view.leave_dictation_settings(cx);
                         view.leave_mobile_pairing_settings();
+                        view.stop_mobile_devices_watch();
                         view.leave_configuration_review();
                         view.settings_section = None;
                         view.settings_kit_dialog_open = false;
@@ -1060,6 +1061,9 @@ impl Workbench {
             self.cancel_explorer_action(cx);
         }
         if self.settings_section.as_deref() != Some(section) {
+            if self.settings_section.as_deref() == Some("mobileDevices") {
+                self.stop_mobile_devices_watch();
+            }
             self.cancel_keyboard_recording();
             if self.settings_section.is_none() {
                 self.cancel_local_dictation(cx);
@@ -1086,7 +1090,10 @@ impl Workbench {
                 self.refresh_account_mobile(true, cx);
                 self.refresh_private_cloud(cx);
             }
-            "mobileDevices" => self.refresh_account_mobile(false, cx),
+            "mobileDevices" => {
+                self.refresh_account_mobile(false, cx);
+                self.start_mobile_devices_watch(cx);
+            }
             "peerAccess" => self.refresh_peer_access(cx),
             "remoteHosts" => self.refresh_remote_hosts(cx),
             "configurationSync" => self.refresh_private_cloud(cx),
@@ -1119,6 +1126,7 @@ impl Workbench {
         self.cancel_keyboard_recording();
         self.leave_dictation_settings(cx);
         self.leave_mobile_pairing_settings();
+        self.stop_mobile_devices_watch();
         self.leave_configuration_review();
         self.settings_section = None;
         self.settings_kit_dialog_open = false;

@@ -6,7 +6,7 @@ use super::{
     validate_catalog_identifier,
 };
 use crate::sidebar_manual_order::SidebarOrderPrefs;
-use serde_json::Value;
+use serde_json::{json, Value};
 use std::io::{self, ErrorKind};
 
 // Each private preference RPC has its own deliberately narrow readback.
@@ -174,4 +174,216 @@ pub(super) fn validate_desktop_settings_response(verb: Option<&str>, response: &
         ));
     }
     Ok(())
+}
+
+fn mobile_safe_text(value: &Value, limit: usize) -> Option<&str> {
+    value
+        .as_str()
+        .filter(|text| !text.trim().is_empty() && text.len() <= limit && !text.chars().any(char::is_control))
+}
+
+fn mobile_optional_text(value: &Value, limit: usize) -> Option<Value> {
+    if value.is_null() {
+        Some(Value::Null)
+    } else {
+        mobile_safe_text(value, limit).map(|text| json!(text))
+    }
+}
+
+fn mobile_optional_timestamp(value: &Value) -> Option<Value> {
+    if value.is_null() {
+        return Some(Value::Null);
+    }
+    let timestamp = mobile_safe_text(value, 64)?;
+    chrono::DateTime::parse_from_rfc3339(timestamp).ok()?;
+    Some(json!(timestamp))
+}
+
+fn mobile_valid_id(id: &str) -> bool {
+    !id.is_empty()
+        && id.len() <= 128
+        && !id.starts_with('-')
+        && id.bytes().all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.'))
+}
+
+/// Keep the native RPC snapshot on the same narrow, credential-free shape as
+/// the settings CLI projection used by older Hosts.
+pub(super) fn project_mobile_status(data: &Value, host_status: &Value) -> io::Result<Value> {
+    let invalid = || io::Error::new(ErrorKind::InvalidData, "Host returned invalid mobile status");
+    let settings = &data["settings"];
+    let mode = settings["endpointMode"].as_str().ok_or_else(invalid)?;
+    let endpoint = settings["netbirdEndpoint"].as_str().ok_or_else(invalid)?;
+    if !matches!(mode, "loopback" | "tailscale" | "netbird" | "lan" | "manual")
+        || !matches!(endpoint, "ip" | "dns" | "interface")
+    {
+        return Err(invalid());
+    }
+    let gateway = json!({
+        "enabled": settings["enabled"].as_bool().ok_or_else(invalid)?,
+        "bindHost": mobile_safe_text(&settings["bindHost"], 256).ok_or_else(invalid)?,
+        "port": settings["port"].as_u64().filter(|port| (1..=65535).contains(port)).ok_or_else(invalid)?,
+        "endpointMode": mode,
+        "netbirdEndpoint": endpoint,
+        "remoteAccessEnabled": settings["remoteAccessEnabled"].as_bool().ok_or_else(invalid)?,
+    });
+
+    let source_devices = data["devices"].as_array().filter(|rows| rows.len() <= 512).ok_or_else(invalid)?;
+    let mut seen = std::collections::HashSet::new();
+    let mut devices = Vec::with_capacity(source_devices.len());
+    for device in source_devices {
+        let id = mobile_safe_text(&device["id"], 128).filter(|id| mobile_valid_id(id)).ok_or_else(invalid)?;
+        if !seen.insert(id) {
+            return Err(invalid());
+        }
+        devices.push(json!({
+            "id": id,
+            "displayName": mobile_safe_text(&device["displayName"], 256).ok_or_else(invalid)?,
+            "permission": mobile_safe_text(&device["permission"], 64).ok_or_else(invalid)?,
+            "pairedAt": mobile_safe_text(&device["pairedAt"], 64).ok_or_else(invalid)?,
+            "lastSeenAt": mobile_optional_text(&device["lastSeenAt"], 64).ok_or_else(invalid)?,
+            "lastIp": mobile_optional_text(&device["lastIp"], 64).ok_or_else(invalid)?,
+            "revokedAt": mobile_optional_text(&device["revokedAt"], 64).ok_or_else(invalid)?,
+        }));
+    }
+
+    let source_pairings = data["activePairings"].as_array().filter(|rows| rows.len() <= 128).ok_or_else(invalid)?;
+    seen.clear();
+    let mut active_pairings = Vec::with_capacity(source_pairings.len());
+    for pairing in source_pairings {
+        let id = mobile_safe_text(&pairing["id"], 128).filter(|id| mobile_valid_id(id)).ok_or_else(invalid)?;
+        if !seen.insert(id) {
+            return Err(invalid());
+        }
+        active_pairings.push(json!({
+            "id": id,
+            "endpoint": mobile_safe_text(&pairing["endpoint"], 512).ok_or_else(invalid)?,
+            "expectedDeviceName": mobile_optional_text(&pairing["expectedDeviceName"], 256).ok_or_else(invalid)?,
+            "expiresAt": mobile_safe_text(&pairing["expiresAt"], 64).ok_or_else(invalid)?,
+        }));
+    }
+
+    let connected_relay_devices = data["connectedRelayDevices"].as_array().and_then(|rows| {
+        if rows.len() > 512 {
+            return None;
+        }
+        let mut relay_ids = std::collections::HashSet::new();
+        rows.iter().map(|device| {
+            let id = mobile_safe_text(&device["id"], 128)?;
+            if device["transport"] != "relay" || !relay_ids.insert(id) {
+                return None;
+            }
+            Some(json!({
+                "displayName": mobile_safe_text(&device["displayName"], 256)?,
+                "connectedAt": mobile_optional_timestamp(&device["connectedAt"] )?,
+                "lastSeenAt": mobile_optional_timestamp(&device["lastSeenAt"] )?,
+            }))
+        }).collect::<Option<Vec<_>>>()
+    });
+    let lan_addresses = match data.get("lanAddresses") {
+        Some(value) => value
+            .as_array()
+            .filter(|rows| rows.len() <= 256)
+            .ok_or_else(invalid)?
+            .iter()
+            .filter_map(Value::as_str)
+            .filter(|address| {
+                address
+                    .parse::<std::net::Ipv4Addr>()
+                    .is_ok_and(|ip| ip.is_private())
+            })
+            .map(str::to_owned)
+            .collect::<Vec<_>>(),
+        None => Vec::new(),
+    };
+    let result = json!({
+        "gateway": gateway,
+        "gatewayRunning": host_status["mobileGatewayEnabled"].as_bool().ok_or_else(invalid)?,
+        "devices": devices,
+        "activePairings": active_pairings,
+        "connectedRelayDevices": connected_relay_devices,
+        "lanAddresses": lan_addresses,
+    });
+    validate_desktop_settings_response(Some("mobile-status"), &result)?;
+    Ok(result)
+}
+
+#[cfg(test)]
+mod mobile_status_projection_tests {
+    use super::*;
+
+    #[test]
+    fn rpc_mobile_snapshot_matches_the_local_settings_projection() {
+        let data = json!({
+            "settings": {
+                "enabled": true,
+                "bindHost": "192.168.1.10",
+                "port": 43127,
+                "endpointMode": "lan",
+                "netbirdEndpoint": "ip",
+                "remoteAccessEnabled": false,
+                "privateKey": "never-forward"
+            },
+            "devices": [{
+                "id": "device-1",
+                "displayName": "Phone",
+                "permission": "fullControl",
+                "pairedAt": "2026-12-30T01:00:00Z",
+                "lastSeenAt": null,
+                "lastIp": "192.168.1.20",
+                "revokedAt": null,
+                "deviceToken": "never-forward"
+            }],
+            "activePairings": [{
+                "id": "offer-1",
+                "endpoint": "wss://example.test/relay",
+                "expectedDeviceName": null,
+                "expiresAt": "2026-12-30T02:00:00Z",
+                "secret": "never-forward"
+            }],
+            "connectedRelayDevices": [{
+                "id": "relay-1",
+                "displayName": "Remote Phone",
+                "transport": "relay",
+                "connectedAt": null,
+                "lastSeenAt": "2026-12-30T01:15:00Z",
+                "deviceToken": "never-forward"
+            }],
+            "lanAddresses": ["192.168.1.10", "203.0.113.8"]
+        });
+        let status = json!({"mobileGatewayEnabled": true});
+
+        let projected = project_mobile_status(&data, &status).unwrap();
+
+        assert_eq!(projected["gatewayRunning"], true);
+        assert_eq!(projected["devices"][0]["displayName"], "Phone");
+        assert_eq!(projected["activePairings"][0]["id"], "offer-1");
+        assert_eq!(projected["connectedRelayDevices"][0]["displayName"], "Remote Phone");
+        assert_eq!(projected["lanAddresses"], json!(["192.168.1.10"]));
+        assert!(projected["devices"][0].get("deviceToken").is_none());
+        assert!(projected["activePairings"][0].get("secret").is_none());
+        assert!(projected["gateway"].get("privateKey").is_none());
+    }
+
+    #[test]
+    fn missing_lan_addresses_defaults_empty_but_wrong_type_fails() {
+        let mut data = json!({
+            "settings": {
+                "enabled": true,
+                "bindHost": "127.0.0.1",
+                "port": 43127,
+                "endpointMode": "loopback",
+                "netbirdEndpoint": "ip",
+                "remoteAccessEnabled": false
+            },
+            "devices": [],
+            "activePairings": []
+        });
+        let status = json!({"mobileGatewayEnabled": false});
+
+        let projected = project_mobile_status(&data, &status).unwrap();
+        assert_eq!(projected["lanAddresses"], json!([]));
+
+        data["lanAddresses"] = json!("192.168.1.10");
+        assert!(project_mobile_status(&data, &status).is_err());
+    }
 }
