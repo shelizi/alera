@@ -624,11 +624,8 @@ impl NativeManagementPanel {
         };
         let recent = |at: Option<Instant>, time| at.is_some_and(|at| at.elapsed() < time);
         let regular_due = !recent(self.rooms.looked, interval);
-        let due = if notice_changed {
-            notice_due
-        } else {
-            regular_due
-        };
+        // A refresh asked for here never waits for the gap between notices.
+        let due = notice_due || regular_due;
         if self.center && !shown
             || !counts && (!self.open || self.mode == Mode::Bots || !(listed || shown))
             || self.rooms.polling

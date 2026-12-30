@@ -336,11 +336,8 @@ impl NativeManagementPanel {
             .bots
             .last_presence
             .is_none_or(|at| at.elapsed() >= interval);
-        let due = if notice_changed {
-            notice_due
-        } else {
-            regular_due
-        };
+        // A refresh asked for here never waits for the gap between notices.
+        let due = notice_due || regular_due;
         if !due {
             return;
         }
