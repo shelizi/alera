@@ -138,7 +138,7 @@ fn attachment(path: &Path) -> Option<RoomAttachment> {
 }
 
 /// Keys, passwords and what programs keep for themselves.
-fn is_secret(path: &Path) -> bool {
+pub(super) fn is_secret(path: &Path) -> bool {
     let hidden = path.components().any(|part| {
         let part = part.as_os_str().to_string_lossy().to_ascii_lowercase();
         part.starts_with('.') && !matches!(part.as_str(), "." | ".github" | ".vscode")

@@ -240,7 +240,7 @@ pub use project_clone_models::*;
 pub use quota_threshold_store::{
     lowest_crossed_threshold, QuotaThresholdAlert, QuotaThresholdCheck, QUOTA_THRESHOLDS,
 };
-pub use room_attachment_store::RoomAttachment;
+pub use room_attachment_store::{comparable_source_path, RoomAttachment};
 pub use room_change_store::{RoomChangedFile, RoomChanges, WorkBaseline};
 pub use room_notice_store::{RoomNotice, RoomNotices};
 pub use room_outline_store::RoomOutline;

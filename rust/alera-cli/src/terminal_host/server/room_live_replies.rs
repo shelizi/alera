@@ -112,7 +112,7 @@ impl ServerActor {
         text: &str,
         said_at: DateTime<Utc>,
     ) {
-        let result: Result<bool> = async {
+        let result: Result<Option<String>> = async {
             let item = self.runtime_store.bot_assignment(assignment).await?;
             // Its report may have come first.
             let works = |item: &BotAssignment| {
@@ -124,16 +124,19 @@ impl ServerActor {
             match item.filter(works) {
                 Some(item) => {
                     self.runtime_store
-                        .post_worker_step(&item, text, said_at, Utc::now())
+                        .post_worker_step_id(&item, text, said_at, Utc::now())
                         .await
                 }
-                None => Ok(false),
+                None => Ok(None),
             }
         }
         .await;
         match result {
-            Ok(true) => self.notice_room(None),
-            Ok(false) => {}
+            Ok(Some(id)) => {
+                self.attach_report_pictures(&id).await;
+                self.notice_room(None);
+            }
+            Ok(None) => {}
             Err(error) => tracing::warn!("the words of a worker were not posted: {error}"),
         }
     }

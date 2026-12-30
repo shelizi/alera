@@ -352,6 +352,9 @@ mod room_approval_tests;
 mod room_attachments;
 #[cfg(test)]
 mod room_attachments_tests;
+mod report_pictures;
+#[cfg(test)]
+mod report_pictures_tests;
 mod room_changes;
 #[cfg(test)]
 mod room_changes_tests;

@@ -48,6 +48,7 @@ impl ServerActor {
             .hold_bot_report(&item.id, report, &status.waiting, until, now)
             .await?;
         if held {
+            self.attach_assignment_report_pictures(&item.id).await;
             self.notice_bot_work(&item.bot_id);
             self.notice_room(Some(&item.project_id));
         }

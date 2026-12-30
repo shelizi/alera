@@ -168,7 +168,10 @@ impl ServerActor {
         let (now_at, new) = store.advance_bot_assignment(&item.id, event, now).await?;
         self.notice_bot_work(&item.bot_id);
         match (item.state, now_at.state) {
-            (_, State::Reported) if new => self.show_work_changes(&now_at).await,
+            (_, State::Reported) if new => {
+                self.attach_assignment_report_pictures(&now_at.id).await;
+                self.show_work_changes(&now_at).await;
+            }
             (State::Reported | State::Stopped, State::Running) => {
                 self.remember_work_start(&now_at).await
             }
@@ -259,6 +262,7 @@ impl ServerActor {
             self.runtime_store
                 .post_accepted_words(&item.id, words, now)
                 .await?;
+            self.attach_assignment_report_pictures(&item.id).await;
             self.notice_room(Some(&item.project_id));
             return Ok(());
         }
@@ -281,6 +285,7 @@ impl ServerActor {
             .await?;
         if let Some(next) = next {
             if next.state == BotAssignmentState::Reported {
+                self.attach_assignment_report_pictures(&next.id).await;
                 self.show_work_changes(&next).await;
             }
             self.notice_bot_work(&next.bot_id);

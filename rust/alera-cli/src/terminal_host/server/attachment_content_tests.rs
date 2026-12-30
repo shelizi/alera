@@ -245,29 +245,40 @@ async fn a_phone_reads_files_an_agent_names_but_none_the_user_names() {
     fixture.actor.rooms.files.settle().await;
     let shown = page(&mut fixture).await;
     let all = shown["messages"].as_array().unwrap();
-    for message in all {
-        let names: Vec<_> = message["namedFiles"].as_array().unwrap().iter().collect();
-        assert_eq!(names.len(), 2, "{message}");
-        assert_eq!((&names[0]["name"], &names[0]["image"]), (&json!("shot.png"), &json!(true)));
-        assert_eq!(names[1]["path"], json!(notes));
-    }
+    let user_names: Vec<_> = all[0]["namedFiles"].as_array().unwrap().iter().collect();
+    assert_eq!(user_names.len(), 2, "{}", all[0]);
+    assert!(all[0].get("attachments").is_none());
+    assert_eq!((&user_names[0]["name"], &user_names[0]["image"]), (&json!("shot.png"), &json!(true)));
+    assert_eq!(user_names[1]["path"], json!(notes));
+
+    // Agent report copies shot.png into attachments and deduplicates it from namedFiles.
+    let answered = all.last().unwrap();
+    assert_eq!(answered["attachments"].as_array().unwrap().len(), 1, "{answered}");
+    assert_eq!((&answered["attachments"][0]["name"], &answered["attachments"][0]["image"]), (&json!("shot.png"), &json!(true)));
+    let agent_names: Vec<_> = answered["namedFiles"].as_array().unwrap().iter().collect();
+    assert_eq!(agent_names.len(), 1, "{answered}");
+    assert_eq!(agent_names[0]["path"], json!(notes));
+
     let seen = from_phone(&mut fixture, "roomMessages", json!({})).await.unwrap();
     assert_eq!(seen["messages"][0]["namedFiles"], json!([]));
+    assert!(seen["messages"][0].get("attachments").is_none());
     let told = seen["messages"].as_array().unwrap().last().unwrap();
-    let files = told["namedFiles"].as_array().unwrap();
+    let files = told["attachments"].as_array().unwrap();
     assert_eq!(files.len(), 1);
     assert_eq!(files[0]["name"], "shot.png");
+    assert_eq!(files[0]["image"], true);
     assert!(files[0].get("path").is_none());
+    assert_eq!(told["namedFiles"], json!([]));
     let request = |message: &Value, file: &Value| json!({"messageId":message["id"],"ref":file["ref"]});
     let part = read(&fixture, PHONE, request(told, &files[0])).await.unwrap();
     assert_eq!(bytes(&part)[1..4], *b"PNG");
     // Neither what the user wrote nor what was left out can be asked for.
-    let answered = all.last().unwrap();
-    for (message, file) in [(&all[0], 0), (answered, 1)] {
+    for (message, file) in [(&all[0], 0), (answered, 0)] {
         let request = request(message, &message["namedFiles"][file]);
         assert!(read(&fixture, PHONE, request).await.is_err());
     }
-    // It is looked at again: another file may be in its place by now.
+    // Overwriting the original does not break the copied report picture attachment.
     std::fs::write(&shot, "hello, not a picture").unwrap();
-    assert!(read(&fixture, PHONE, request(told, &files[0])).await.is_err());
+    let part = read(&fixture, PHONE, request(told, &files[0])).await.unwrap();
+    assert_eq!(bytes(&part)[1..4], *b"PNG");
 }
