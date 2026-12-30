@@ -66,8 +66,7 @@ class _TerminalModelMenuControlState
     final host = ref.read(runtimeHostClientProvider);
     _eventSub = host.runtimeEvents.listen((event) {
       if (event.name != 'terminalModelChanged') return;
-      final payload = event.payload;
-      if (payload is Map && payload['sessionId'] != widget.sessionId) return;
+      if (event.payload['sessionId'] != widget.sessionId) return;
       if (!mounted) return;
       _changes.add(null);
       unawaited(_load());
@@ -122,8 +121,8 @@ class _TerminalModelMenuControlState
         onSubmit: (model, effort) async {
           await host.runtimeRequest('terminalModel.switch', {
             ..._owner,
-            if (model != null) 'model': model,
-            if (effort != null) 'effort': effort,
+            'model': ?model,
+            'effort': ?effort,
           });
           await _load();
         },

@@ -121,8 +121,8 @@ class _TerminalModelMenuControlState
         onSubmit: (model, effort) async {
           await client.requestMap('mobile.terminalModel.switch', {
             ..._owner,
-            if (model != null) 'model': model,
-            if (effort != null) 'effort': effort,
+            'model': ?model,
+            'effort': ?effort,
           });
           await _load(client);
         },
