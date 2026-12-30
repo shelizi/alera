@@ -597,6 +597,7 @@ class EditorDocumentSession({final VoidCallback? _onChanged}) {
   String? loadedRawText;
   String? loadedText;
   String? currentText;
+  String? sharedScratchSyncedContent;
   String? contentToken;
   Object? loadError;
   WorkspaceEditorRevealTarget? pendingReveal;
@@ -638,6 +639,7 @@ class EditorDocumentSession({final VoidCallback? _onChanged}) {
     loadedRawText = '';
     loadedText = '';
     currentText = text;
+    sharedScratchSyncedContent = null;
     contentToken = null;
     encoding = native.WorkspaceTextEncoding.utf8;
     loadError = null;
@@ -645,6 +647,15 @@ class EditorDocumentSession({final VoidCallback? _onChanged}) {
     loadedDocumentVersion = 0;
     currentDocumentVersion = 0;
     _notifyChanged();
+  }
+
+  void setSharedScratchSyncedContent(String? text) {
+    sharedScratchSyncedContent = text;
+  }
+
+  bool matchesSharedScratchSyncedContent(String text) {
+    return sharedScratchSyncedContent != null &&
+        sharedScratchSyncedContent == text;
   }
 
   void acceptLoaded(

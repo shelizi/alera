@@ -109,7 +109,7 @@ extension _WorkspaceEditorSave on _WorkspaceEditorSurfaceState {
     final textBeingSaved = _controller.text;
     _setEditorState(() => _saving = true);
     try {
-      await _drafts.write(tabId, textBeingSaved);
+      await _writeScratchDraft(tabId, textBeingSaved);
       await file.writeAsString(textBeingSaved, flush: true);
       if (!mounted || widget.tab.id != tabId) return;
       final root = p.normalize(p.absolute(widget.workspace.path));
@@ -195,7 +195,7 @@ extension _WorkspaceEditorSave on _WorkspaceEditorSurfaceState {
       _draftWriteTimer?.cancel();
       _draftWriteTimer = null;
       try {
-        await _drafts.write(widget.tab.id, '');
+        await _writeScratchDraft(widget.tab.id, '');
         if (mounted) _showToast('Changes discarded');
       } catch (error) {
         if (mounted) _showToast('Draft autosave failed: $error', tone: .error);

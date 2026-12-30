@@ -7016,6 +7016,7 @@ impl Workbench {
     ) {
         let confirmed_local_writes = refreshed.confirmed_local_writes;
         let documents = refreshed.documents;
+        let conflicts = refreshed.conflicts;
         if self.editor.is_none() && self.secondary_editor.is_none() {
             if documents.is_empty() {
                 return;
@@ -7030,6 +7031,12 @@ impl Workbench {
                 Err(error) => self.model.set_error_status(format!(
                     "Scratch tab refresh failed; local text is preserved: {error}"
                 )),
+            }
+            if !conflicts.is_empty() {
+                self.model.set_error_status(format!(
+                    "Scratch conflict on {}. Local text is kept; the Host version remains available.",
+                    conflicts.join(", ")
+                ));
             }
             return;
         }
@@ -7088,6 +7095,12 @@ impl Workbench {
                     "Scratch tab refresh failed; local text is preserved: {error}"
                 ));
             }
+        }
+        if !conflicts.is_empty() {
+            self.model.set_error_status(format!(
+                "Scratch conflict on {}. Local text is kept; the Host version remains available.",
+                conflicts.join(", ")
+            ));
         }
     }
 

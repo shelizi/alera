@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:alera/src/features/workbench/application/untitled_draft_store.dart';
+import 'package:alera/src/features/workbench/application/workspace_file_service.dart';
 import 'package:alera/src/features/workbench/application/workbench_repository.dart';
 import 'package:alera/src/features/workbench/application/workspace_scratch_drafts.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -18,9 +19,25 @@ void main() {
     if (await support.exists()) await support.delete(recursive: true);
   });
 
+  test('a nonempty classic scratch compares clean against its Host baseline', () {
+    final document = EditorDocumentSession();
+    document.acceptUntitled('existing Host text');
+    document.setSharedScratchSyncedContent('existing Host text');
+
+    expect(document.isDirty, isTrue);
+    expect(
+      document.matchesSharedScratchSyncedContent('existing Host text'),
+      isTrue,
+    );
+    document.acceptUntitled('new Host text');
+    document.setSharedScratchSyncedContent('new Host text');
+    expect(document.currentText, 'new Host text');
+  });
+
   test('migrates a local draft only after Host readback confirms it', () async {
     await local.write('tab-1', 'classic draft');
     final host = _ScratchRepository();
+    host.seed('workspace-1', 'tab-1', '', revision: 0);
     final drafts = WorkspaceScratchDrafts(
       workspaceId: 'workspace-1',
       local: local,
@@ -70,21 +87,109 @@ void main() {
     await expectLater(second.write('tab-1', 'stale update'), throwsA(anything));
     expect(host.document('workspace-1', 'tab-1')?.content, 'first update');
     expect(
+      second.conflictFor('tab-1')?.hostDocument.content,
+      'first update',
+    );
+    expect(
       await UntitledDraftStore(supportDirectory: () async => support).read('tab-1'),
       'stale update',
     );
   });
 
-  test('keeps the local draft when Host migration readback differs', () async {
+  test('opens a local draft and preserves both copies on migration conflict', () async {
     await local.write('tab-1', 'classic draft');
+    final host = _ScratchRepository(corruptReadback: true);
+    host.seed('workspace-1', 'tab-1', '', revision: 0);
     final drafts = WorkspaceScratchDrafts(
       workspaceId: 'workspace-1',
       local: local,
-      shared: _ScratchRepository(corruptReadback: true),
+      shared: host,
     );
 
-    await expectLater(drafts.read('tab-1'), throwsStateError);
+    expect(await drafts.read('tab-1'), 'classic draft');
+    expect(drafts.conflictFor('tab-1')?.localContent, 'classic draft');
     expect(await local.read('tab-1'), 'classic draft');
+  });
+
+  test('opens a true conflict with both local and Host versions preserved', () async {
+    await local.write('tab-1', 'local recovery version');
+    final host = _ScratchRepository();
+    host.seed('workspace-1', 'tab-1', 'Host version', revision: 2);
+    final drafts = WorkspaceScratchDrafts(
+      workspaceId: 'workspace-1',
+      local: local,
+      shared: host,
+    );
+
+    expect(await drafts.read('tab-1'), 'local recovery version');
+    expect(drafts.conflictFor('tab-1')?.hostDocument.content, 'Host version');
+    expect(await local.read('tab-1'), 'local recovery version');
+    expect(host.document('workspace-1', 'tab-1')?.content, 'Host version');
+  });
+
+  test('a failed write is removed after recovery and the tab reopens', () async {
+    final host = _ScratchRepository();
+    host.seed('workspace-1', 'tab-1', 'base', revision: 1);
+    final drafts = WorkspaceScratchDrafts(
+      workspaceId: 'workspace-1',
+      local: local,
+      shared: host,
+    );
+    expect(await drafts.read('tab-1'), 'base');
+
+    host.online = false;
+    await expectLater(drafts.write('tab-1', 'offline edit'), throwsStateError);
+    expect(await local.read('tab-1'), 'offline edit');
+
+    host.online = true;
+    await drafts.write('tab-1', 'offline edit');
+    expect(await local.read('tab-1'), isNull);
+    final reopened = WorkspaceScratchDrafts(
+      workspaceId: 'workspace-1',
+      local: local,
+      shared: host,
+    );
+    expect(await reopened.read('tab-1'), 'offline edit');
+  });
+
+  test('consecutive writes use the revision from the preceding write', () async {
+    final host = _ScratchRepository(writeDelay: const Duration(milliseconds: 10));
+    host.seed('workspace-1', 'tab-1', '', revision: 0);
+    final drafts = WorkspaceScratchDrafts(
+      workspaceId: 'workspace-1',
+      local: local,
+      shared: host,
+    );
+    await drafts.read('tab-1');
+
+    await Future.wait(<Future<void>>[
+      drafts.write('tab-1', 'first snapshot'),
+      drafts.write('tab-1', 'second snapshot'),
+    ]);
+
+    expect(host.expectedRevisions, <int>[0, 1]);
+    expect(host.document('workspace-1', 'tab-1')?.content, 'second snapshot');
+  });
+
+  test('same text at a newer Host revision is not treated as its own write', () async {
+    final host = _ScratchRepository();
+    host.seed('workspace-1', 'tab-1', '', revision: 0);
+    final drafts = WorkspaceScratchDrafts(
+      workspaceId: 'workspace-1',
+      local: local,
+      shared: host,
+    );
+    await drafts.read('tab-1');
+    await drafts.write('tab-1', 'a');
+    final ownWrite = host.document('workspace-1', 'tab-1')!;
+    expect(drafts.isConfirmedLocalWrite(ownWrite), isTrue);
+
+    host.seed('workspace-1', 'tab-1', 'ab', revision: 2);
+    host.seed('workspace-1', 'tab-1', 'a', revision: 3);
+    expect(
+      drafts.isConfirmedLocalWrite(host.document('workspace-1', 'tab-1')!),
+      isFalse,
+    );
   });
 
   test('an older Host leaves the original local draft flow active', () async {
@@ -105,10 +210,14 @@ final class _ScratchRepository implements WorkbenchSharedScratchRepository {
   _ScratchRepository({
     this.supported = true,
     this.corruptReadback = false,
+    this.writeDelay = Duration.zero,
   });
 
   final bool supported;
   final bool corruptReadback;
+  final Duration writeDelay;
+  bool online = true;
+  final List<int> expectedRevisions = <int>[];
   bool _nextReadbackIsCorrupt = false;
   final Map<String, WorkspaceScratchDocument> documents = {};
 
@@ -139,6 +248,7 @@ final class _ScratchRepository implements WorkbenchSharedScratchRepository {
     required String workspaceId,
     required String tabId,
   }) async {
+    if (!online) throw StateError('offline');
     final current = document(workspaceId, tabId);
     if (_nextReadbackIsCorrupt && current != null) {
       _nextReadbackIsCorrupt = false;
@@ -159,6 +269,9 @@ final class _ScratchRepository implements WorkbenchSharedScratchRepository {
     required int expectedRevision,
     required String content,
   }) async {
+    expectedRevisions.add(expectedRevision);
+    if (!online) throw StateError('offline');
+    if (writeDelay > Duration.zero) await Future<void>.delayed(writeDelay);
     final key = _key(workspaceId, tabId);
     final current = documents[key];
     final revision = current?.revision ?? 0;

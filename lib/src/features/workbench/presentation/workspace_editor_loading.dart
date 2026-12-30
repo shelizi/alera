@@ -151,19 +151,37 @@ extension _WorkspaceEditorLoading on _WorkspaceEditorSurfaceState {
 
   Future<void> _primeCachedUntitledDraft(String tabId) async {
     try {
+      final priorSyncedContent = _document.sharedScratchSyncedContent;
       final text = await _drafts.read(tabId);
       if (!mounted || widget.tab.id != tabId) return;
+      final confirmed = _drafts.confirmedDocument(tabId);
       if (text != null && text != _controller.text) {
-        if (_isDirty()) {
+        if (priorSyncedContent != null &&
+            _controller.text == priorSyncedContent) {
+          _document.acceptUntitled(text);
+          _document.setSharedScratchSyncedContent(confirmed?.content);
+          _replaceControllerText(text);
+          _scheduleOutlineRefresh(immediate: true);
+        } else if (confirmed != null) {
+          await _drafts.preserveConflict(tabId, _controller.text, confirmed);
+          _document.setSharedScratchSyncedContent(confirmed.content);
+          unawaited(_showSharedScratchConflict(tabId));
+        } else if (_isDirty()) {
           _showToast(
             'This scratch tab changed in another window. Your text is preserved; refresh before editing again.',
             tone: .error,
           );
         } else {
           _document.acceptUntitled(text);
+          _document.setSharedScratchSyncedContent(null);
           _replaceControllerText(text);
           _scheduleOutlineRefresh(immediate: true);
         }
+      } else {
+        _document.setSharedScratchSyncedContent(confirmed?.content);
+      }
+      if (_drafts.conflictFor(tabId) != null) {
+        unawaited(_showSharedScratchConflict(tabId));
       }
       _watchSharedDraft(tabId);
     } catch (error) {
@@ -183,10 +201,16 @@ extension _WorkspaceEditorLoading on _WorkspaceEditorSurfaceState {
         return;
       }
       _document.acceptUntitled(text);
+      _document.setSharedScratchSyncedContent(
+        _drafts.confirmedDocument(tabId)?.content,
+      );
       _replaceControllerText(text);
       _watchSharedDraft(tabId);
       _setEditorState(() => _loading = false);
       _scheduleOutlineRefresh(immediate: true);
+      if (_drafts.conflictFor(tabId) != null) {
+        unawaited(_showSharedScratchConflict(tabId));
+      }
     } catch (error) {
       if (!mounted || requestId != _loadRequestId || widget.tab.id != tabId) {
         return;
