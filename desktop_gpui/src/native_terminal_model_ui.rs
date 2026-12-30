@@ -200,6 +200,15 @@ fn result_text(locale: UiLocale, result: &ModelResult) -> String {
     }
 }
 
+fn model_menu_session<'a>(
+    handle: &str,
+    sessions: &'a [TerminalSession],
+) -> Option<&'a TerminalSession> {
+    let session = sessions.iter().find(|session| session.handle == handle)?;
+    (session.running && is_model_menu_agent_type(session.agent_type.as_deref()))
+        .then_some(session)
+}
+
 impl Workbench {
     pub(super) fn terminal_model_agent_target(
         &self,
@@ -214,10 +223,7 @@ impl Workbench {
         {
             return None;
         }
-        let index = self.terminals.index_for_context(target)?;
-        let session = self.terminals.sessions.get(index)?;
-        (session.running && is_model_menu_agent_type(session.agent_type.as_deref()))
-            .then(|| target.clone())
+        model_menu_session(&target.handle, &self.terminals.sessions).map(|_| target.clone())
     }
 
     fn refresh_terminal_model_menu(
@@ -781,6 +787,51 @@ impl Workbench {
                 )
                 .into_any_element(),
         )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::model_menu_session;
+    use alera_gpui_desktop::terminal::TerminalSession;
+
+    fn session(handle: &str, agent_type: Option<&str>, running: bool) -> TerminalSession {
+        TerminalSession {
+            handle: handle.into(),
+            workspace_id: "workspace".into(),
+            tab_id: format!("tab-{handle}"),
+            running,
+            agent_type: agent_type.map(str::to_owned),
+            agent_state: None,
+            interrupted: false,
+            agent_state_started_at: None,
+            agent_updated_at: None,
+            agent_context: None,
+            builtin_mcp_status: None,
+            display_agent_type: None,
+        }
+    }
+
+    #[test]
+    fn model_button_uses_the_active_handle_when_session_order_differs() {
+        let sessions = [
+            session("codex-session", Some("codex"), true),
+            session("shell-session", None, true),
+            session("claude-session", Some("claude"), true),
+            session("closed-session", Some("codex"), false),
+        ];
+        let tab_switches = [
+            ("shell-session", None),
+            ("claude-session", Some("claude-session")),
+            ("codex-session", Some("codex-session")),
+            ("closed-session", None),
+        ];
+        for (active, expected) in tab_switches {
+            assert_eq!(
+                model_menu_session(active, &sessions).map(|session| session.handle.as_str()),
+                expected
+            );
+        }
     }
 }
 
