@@ -248,7 +248,9 @@ fn vibe_turns_report_prompt_waits_and_final_reply() {
         );
         assert_eq!(status.as_ref().map(|value| value.state), expected, "{kind}");
         if expected == Some(AgentPresenceState::Done) {
-            assert_eq!(status.unwrap().interrupted, Some(true));
+            let status = status.unwrap();
+            assert_eq!(status.interrupted, Some(true), "{kind}");
+            assert_eq!(status.self_stopped, kind == "turn_failed", "{kind}");
         }
     }
     let end = normalize_hook_event(
@@ -360,6 +362,7 @@ fn codex_interrupt_is_marked_interrupted() {
 
     assert_eq!(status.state, AgentPresenceState::Done);
     assert_eq!(status.interrupted, Some(true));
+    assert!(!status.self_stopped);
 }
 
 #[test]
@@ -376,6 +379,28 @@ fn grok_stop_cancelled_is_marked_interrupted() {
 
     assert_eq!(status.state, AgentPresenceState::Done);
     assert_eq!(status.interrupted, Some(true));
+    assert!(!status.self_stopped);
+}
+
+#[test]
+fn stop_failure_is_self_stopped_unless_explicitly_cancelled() {
+    for agent in ["claude", "grok"] {
+        let failed = normalize_hook_event(&event(agent, "StopFailure", json!({})), None)
+            .expect("StopFailure status");
+        assert_eq!(failed.state, AgentPresenceState::Done, "{agent}");
+        assert_eq!(failed.interrupted, Some(true), "{agent}");
+        assert!(failed.self_stopped, "{agent}");
+
+        for payload in [
+            json!({"interrupted": true}),
+            json!({"is_interrupt": true}),
+            json!({"status": "cancelled"}),
+        ] {
+            let cancelled = normalize_hook_event(&event(agent, "StopFailure", payload), None)
+                .expect("cancelled StopFailure status");
+            assert!(!cancelled.self_stopped, "{agent}");
+        }
+    }
 }
 
 #[test]
@@ -438,6 +463,7 @@ fn agy_stop_is_interrupted_only_when_the_user_cancelled() {
     .expect("AGY cancelled Stop status");
     assert_eq!(cancelled.state, AgentPresenceState::Done);
     assert_eq!(cancelled.interrupted, Some(true));
+    assert!(!cancelled.self_stopped);
 
     let completed = normalize_hook_event(
         &event(
@@ -450,6 +476,7 @@ fn agy_stop_is_interrupted_only_when_the_user_cancelled() {
     .expect("AGY completed Stop status");
     assert_eq!(completed.state, AgentPresenceState::Done);
     assert_eq!(completed.interrupted, None);
+    assert!(!completed.self_stopped);
 }
 
 #[test]

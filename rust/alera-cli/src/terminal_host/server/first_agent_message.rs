@@ -1234,4 +1234,64 @@ mod tests {
             }
         }
     }
+
+    #[test]
+    fn self_stopped_check_allows_osc_error_only_on_verified_empty_composer() {
+        let idle = include_bytes!("first_message_samples/devin-idle.ansi");
+        let trust = include_bytes!("first_message_samples/devin-trust.ansi");
+        let with_osc = |base: &[u8], osc: &str| {
+            let mut raw = base.to_vec();
+            raw.extend_from_slice(osc.as_bytes());
+            String::from_utf8_lossy(&raw).into_owned()
+        };
+        let error_screen = with_osc(
+            idle,
+            "\x1b]7501;state=error:reason=Model returned no response\x07",
+        );
+        assert_eq!(
+            check_idle_prompt("devin", &error_screen, (80, 24)),
+            Err(UNKNOWN)
+        );
+        assert_eq!(
+            check_idle_prompt_after_agent_error("devin", &error_screen, (80, 24)),
+            Ok(())
+        );
+
+        let mut draft = error_screen.clone();
+        draft.push_str("\x1b[mhalf typed");
+        assert_eq!(
+            check_idle_prompt_after_agent_error("devin", &draft, (80, 24)),
+            Err(UNKNOWN)
+        );
+        for osc in [
+            "\x1b]7501;state=blocked:kind=permission\x07",
+            "\x1b]7501;state=waiting\x07",
+        ] {
+            let blocked = with_osc(idle, osc);
+            assert_eq!(
+                check_idle_prompt_after_agent_error("devin", &blocked, (80, 24)),
+                Err(CONFIRM)
+            );
+        }
+        let trust_screen = with_osc(trust, "\x1b]7501;state=error\x07");
+        assert_eq!(
+            check_idle_prompt_after_agent_error("devin", &trust_screen, (80, 24)),
+            Err(TRUST)
+        );
+        for (text, expected) in [
+            ("Please sign in", LOGIN),
+            (
+                "Rate limit exceeded\r\n> 1. Upgrade to Pro\r\n2. Switch model",
+                QUOTA_MENU,
+            ),
+            ("Do you want to proceed?", CONFIRM),
+        ] {
+            let screen = format!("{error_screen}\x1b[16;1H\x1b[K{text}\x1b[13;3H");
+            assert_eq!(
+                check_idle_prompt_after_agent_error("devin", &screen, (80, 24)),
+                Err(expected),
+                "{text}"
+            );
+        }
+    }
 }

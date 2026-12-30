@@ -564,6 +564,61 @@ mod tests {
     }
 
     #[test]
+    fn self_stopped_clears_on_send_new_turn_or_user_interrupt() {
+        use AgentPresenceState::{Done, Working};
+        let seen = |state, interrupted, conversation: &str| AgentPresence {
+            agent_type: "devin".into(),
+            state,
+            state_started_at: Utc::now(),
+            updated_at: Utc::now(),
+            prompt: String::new(),
+            tool_name: None,
+            tool_input: None,
+            last_assistant_message: None,
+            interrupted,
+            context: AgentContextOverview::default(),
+            conversation_id: Some(conversation.into()),
+        };
+        let mut registry = AgentPresenceRegistry::default();
+        registry.update_full("t1", seen(Working, None, "one"));
+        registry.update_full("t1", seen(Done, Some(true), "one"));
+        registry.mark_self_stopped("t1");
+        assert!(registry.is_self_stopped("t1"));
+
+        // Duplicate interrupted Done keeps self_stopped; explicit clear removes it.
+        registry.update_full("t1", seen(Done, Some(true), "one"));
+        assert!(registry.is_self_stopped("t1"));
+        registry.clear_self_stopped("t1");
+        assert!(!registry.is_self_stopped("t1"));
+
+        // User interrupt during Working survives intermediate Working updates
+        // and prevents a follow-up error signal from marking self_stopped.
+        registry.update_full("t1", seen(Working, None, "one"));
+        registry.note_user_interrupt("t1");
+        registry.update_full("t1", seen(Working, None, "one"));
+        registry.update_full("t1", seen(Done, Some(true), "one"));
+        registry.mark_self_stopped("t1");
+        assert!(!registry.is_self_stopped("t1"));
+
+        // A new turn starting from Done clears user_interrupted.
+        registry.update_full("t1", seen(Working, None, "one"));
+        registry.update_full("t1", seen(Done, Some(true), "one"));
+        registry.mark_self_stopped("t1");
+        assert!(registry.is_self_stopped("t1"));
+
+        // Normal Done, conversation switch, and remove clear self_stopped.
+        registry.update_full("t1", seen(Done, None, "one"));
+        assert!(!registry.is_self_stopped("t1"));
+        registry.update_full("t1", seen(Done, Some(true), "one"));
+        registry.mark_self_stopped("t1");
+        registry.update_full("t1", seen(Done, Some(true), "two"));
+        assert!(!registry.is_self_stopped("t1"));
+        registry.mark_self_stopped("t1");
+        assert!(registry.remove("t1"));
+        assert!(!registry.is_self_stopped("t1"));
+    }
+
+    #[test]
     fn remove_clears_presence() {
         let mut registry = AgentPresenceRegistry::default();
         registry.update("t1", "claude".into(), AgentPresenceState::Waiting);

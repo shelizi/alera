@@ -842,3 +842,6 @@ async fn a_message_to_a_bot_can_name_its_project() {
         (&json!("Look"), &json!("project"))
     );
 }
+
+#[path = "self_stopped_delivery_tests.rs"]
+mod self_stopped_tests;
