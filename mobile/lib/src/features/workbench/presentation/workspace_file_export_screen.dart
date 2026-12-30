@@ -4,6 +4,7 @@ import 'package:alera_mobile/src/app/localization/mobile_localizations.dart';
 import 'package:alera_mobile/src/features/runtime/application/host_connection_controller.dart';
 import 'package:alera_mobile/src/features/runtime/domain/mobile_codex_workspace.dart';
 import 'package:alera_mobile/src/features/workbench/application/mobile_workspace_file_export.dart';
+import 'package:alera_mobile/src/features/workbench/presentation/mobile_current_scope_guard.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -108,9 +109,9 @@ class WorkspaceFileExportScreen extends ConsumerStatefulWidget {
 }
 
 class _WorkspaceFileExportScreenState
-    extends ConsumerState<WorkspaceFileExportScreen> {
+    extends ConsumerState<WorkspaceFileExportScreen>
+    with MobileCurrentScopeGuard<WorkspaceFileExportScreen> {
   WorkspaceFileExport? _ready;
-  Timer? _guard;
   bool _loading = false;
   bool _handingOff = false;
   bool _closing = false;
@@ -134,9 +135,10 @@ class _WorkspaceFileExportScreenState
   @override
   void initState() {
     super.initState();
-    _guard = Timer.periodic(const Duration(milliseconds: 400), (_) {
-      if (!_current) _invalidate();
-    });
+    watchCurrentScope(
+      isCurrent: () => widget.isCurrent(),
+      onScopeLost: _invalidate,
+    );
   }
 
   Future<void> _cleanup(WorkspaceFileExport? file) async {
@@ -149,7 +151,7 @@ class _WorkspaceFileExportScreenState
 
   void _invalidate() {
     if (!mounted || _closing || _invalidated) return;
-    _guard?.cancel();
+    stopWatchingCurrentScope();
     setState(() {
       _invalidated = true;
       _epoch++;
@@ -166,7 +168,6 @@ class _WorkspaceFileExportScreenState
   void dispose() {
     _closing = true;
     _epoch++;
-    _guard?.cancel();
     final file = _ready;
     _ready = null;
     // A picker that was already authorized owns its retained source until

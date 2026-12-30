@@ -1,11 +1,10 @@
-import 'dart:async';
-
 import 'package:alera_mobile/src/app/localization/mobile_localizations.dart';
 import 'package:alera_mobile/src/features/runtime/domain/mobile_codex_workspace.dart';
 import 'package:alera_mobile/src/features/runtime/domain/mobile_workspace_entry_details.dart';
 import 'package:alera_mobile/src/features/workbench/application/mobile_workspace_image_preview.dart';
 import 'package:alera_mobile/src/features/workbench/application/mobile_workspace_media_preview.dart';
 import 'package:alera_mobile/src/features/workbench/application/mobile_workspace_thumbnail_loader.dart';
+import 'package:alera_mobile/src/features/workbench/presentation/mobile_current_scope_guard.dart';
 import 'package:flutter/material.dart';
 
 enum WorkspaceFileDetailsAction { open, copyPath, copyAbsolutePath, exportFile }
@@ -40,17 +39,16 @@ class WorkspaceFileDetailsSheet extends StatefulWidget {
       _WorkspaceFileDetailsSheetState();
 }
 
-class _WorkspaceFileDetailsSheetState extends State<WorkspaceFileDetailsSheet> {
+class _WorkspaceFileDetailsSheetState extends State<WorkspaceFileDetailsSheet>
+    with MobileCurrentScopeGuard<WorkspaceFileDetailsSheet> {
   MobileWorkspaceThumbnail? _preview;
   bool _loading = false;
   String? _error;
   WorkspaceEntryDetails? _hostDetails;
   bool _detailsBusy = false;
-  bool _retired = false;
   String? _detailsError;
-  Timer? _scopeGuard;
 
-  bool get _current => !_retired && widget.isCurrent();
+  bool get _current => !currentScopeRetired && widget.isCurrent();
 
   MobileWorkspaceDirectoryEntry get _entry => widget.entry;
   bool get _isImage =>
@@ -76,15 +74,13 @@ class _WorkspaceFileDetailsSheetState extends State<WorkspaceFileDetailsSheet> {
   void initState() {
     super.initState();
     if (widget.loadHostDetails != null) {
-      _scopeGuard = Timer.periodic(const Duration(milliseconds: 400), (_) {
-        if (!mounted || _retired || widget.isCurrent()) return;
-        setState(() {
-          _retired = true;
+      watchCurrentScope(
+        isCurrent: () => widget.isCurrent(),
+        onScopeLost: () => setState(() {
           _hostDetails = null;
           _detailsError = 'Host or folder changed. Reopen details.';
-        });
-        _scopeGuard?.cancel();
-      });
+        }),
+      );
     }
     final cached = widget.thumbnail;
     if (cached != null) {
@@ -98,12 +94,6 @@ class _WorkspaceFileDetailsSheetState extends State<WorkspaceFileDetailsSheet> {
         }
       });
     }
-  }
-
-  @override
-  void dispose() {
-    _scopeGuard?.cancel();
-    super.dispose();
   }
 
   Future<void> _loadDetails() async {

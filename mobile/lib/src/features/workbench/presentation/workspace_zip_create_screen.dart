@@ -1,8 +1,7 @@
-import 'dart:async';
-
 import 'package:alera_mobile/src/app/localization/mobile_localizations.dart';
 import 'package:alera_mobile/src/features/runtime/application/host_connection_controller.dart';
 import 'package:alera_mobile/src/features/runtime/infra/mobile_runtime_client.dart';
+import 'package:alera_mobile/src/features/workbench/presentation/mobile_current_scope_guard.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_directory_picker_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -30,20 +29,19 @@ class WorkspaceZipCreateScreen extends ConsumerStatefulWidget {
 }
 
 class _WorkspaceZipCreateScreenState
-    extends ConsumerState<WorkspaceZipCreateScreen> {
+    extends ConsumerState<WorkspaceZipCreateScreen>
+    with MobileCurrentScopeGuard<WorkspaceZipCreateScreen> {
   late final TextEditingController _name;
   late String _directory;
   WorkspaceZipCreateReview? _review;
   WorkspaceZipCreateReceipt? _receipt;
-  Timer? _guard;
   bool _busy = false;
   bool _creating = false;
-  bool _retired = false;
   bool _uncertain = false;
   String? _notice;
   int _epoch = 0;
 
-  bool get _current => mounted && !_retired && widget.isCurrent();
+  bool get _current => mounted && !currentScopeRetired && widget.isCurrent();
   bool get _editable => _current && !_busy && !_uncertain && _receipt == null;
 
   @override
@@ -51,16 +49,16 @@ class _WorkspaceZipCreateScreenState
     super.initState();
     _directory = widget.selection.directory;
     _name = TextEditingController(text: widget.selection.suggestedName);
-    _guard = Timer.periodic(
-      const Duration(milliseconds: 400),
-      (_) => _checkScope(),
+    watchCurrentScope(
+      isCurrent: () => widget.isCurrent(),
+      onScopeLost: _retireScope,
     );
   }
 
-  void _checkScope() {
-    if (!mounted || _retired || widget.isCurrent()) return;
+  void _checkScope() => checkCurrentScope();
+
+  void _retireScope() {
     setState(() {
-      _retired = true;
       _epoch++;
       _review = null;
       if (_creating) _uncertain = true;
@@ -68,14 +66,11 @@ class _WorkspaceZipCreateScreenState
           ? 'ZIP result is unconfirmed. Refresh the original Host.'
           : 'Host or selection changed. Reopen ZIP creation.';
     });
-    _guard?.cancel();
   }
 
   @override
   void dispose() {
-    _retired = true;
     _epoch++;
-    _guard?.cancel();
     _name.dispose();
     super.dispose();
   }
@@ -377,7 +372,7 @@ class _WorkspaceZipCreateScreenState
               ),
               Padding(
                 padding: const EdgeInsets.all(12),
-                child: _receipt != null || _uncertain || _retired
+                child: _receipt != null || _uncertain || currentScopeRetired
                     ? FilledButton(
                         onPressed: _busy
                             ? null

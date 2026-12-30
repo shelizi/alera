@@ -1,4 +1,3 @@
-import 'dart:async';
 import 'dart:convert';
 
 import 'package:alera_mobile/src/app/localization/mobile_localizations.dart';
@@ -6,10 +5,11 @@ import 'package:alera_mobile/src/features/runtime/application/host_connection_co
 import 'package:alera_mobile/src/features/runtime/infra/mobile_runtime_client.dart';
 import 'package:alera_mobile/src/features/workbench/application/mobile_workspace_filename.dart';
 import 'package:alera_mobile/src/features/workbench/application/prompt_attachment_providers.dart';
+import 'package:alera_mobile/src/features/workbench/infra/local_workspace_directory_places_repository.dart';
 import 'package:alera_mobile/src/features/workbench/infra/prompt_file_picker.dart';
 import 'package:alera_mobile/src/features/workbench/infra/workspace_batch_file_picker.dart';
+import 'package:alera_mobile/src/features/workbench/presentation/mobile_current_scope_guard.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_batch_upload_screen.dart';
-import 'package:alera_mobile/src/features/workbench/infra/local_workspace_directory_places_repository.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -38,22 +38,21 @@ class WorkspaceFileUploadScreen extends ConsumerStatefulWidget {
 }
 
 class _WorkspaceFileUploadScreenState
-    extends ConsumerState<WorkspaceFileUploadScreen> {
+    extends ConsumerState<WorkspaceFileUploadScreen>
+    with MobileCurrentScopeGuard<WorkspaceFileUploadScreen> {
   final _name = TextEditingController();
-  Timer? _guard;
   PromptFile? _source;
   MobileWorkspaceUploadReview? _review;
   MobileWorkspaceUploadReceipt? _receipt;
   bool _busy = false;
   bool _uploading = false;
   bool _committing = false;
-  bool _retired = false;
   bool _uncertain = false;
   int _epoch = 0;
   int _received = 0;
   String? _notice;
 
-  bool get _current => mounted && !_retired && widget.isCurrent();
+  bool get _current => mounted && !currentScopeRetired && widget.isCurrent();
   bool get _validName =>
       isSafeMobileWorkspaceFileName(_name.text) &&
       utf8.encode(_name.text).length <= 255 &&
@@ -71,32 +70,28 @@ class _WorkspaceFileUploadScreenState
   @override
   void initState() {
     super.initState();
-    _guard = Timer.periodic(
-      const Duration(milliseconds: 400),
-      (_) => _checkScope(),
+    watchCurrentScope(
+      isCurrent: () => widget.isCurrent(),
+      onScopeLost: _retireScope,
     );
   }
 
-  void _checkScope() {
-    if (mounted && !_retired && !widget.isCurrent()) {
-      setState(() {
-        _retired = true;
-        _epoch++;
-        _review = null;
-        if (_committing) _uncertain = true;
-        _notice = _uncertain
-            ? 'Upload result is unconfirmed. Refresh the original Host folder before retrying.'
-            : 'Host or folder changed. Reopen the upload screen.';
-      });
-      _guard?.cancel();
-    }
+  void _checkScope() => checkCurrentScope();
+
+  void _retireScope() {
+    setState(() {
+      _epoch++;
+      _review = null;
+      if (_committing) _uncertain = true;
+      _notice = _uncertain
+          ? 'Upload result is unconfirmed. Refresh the original Host folder before retrying.'
+          : 'Host or folder changed. Reopen the upload screen.';
+    });
   }
 
   @override
   void dispose() {
-    _retired = true;
     _epoch++;
-    _guard?.cancel();
     _name.dispose();
     super.dispose();
   }

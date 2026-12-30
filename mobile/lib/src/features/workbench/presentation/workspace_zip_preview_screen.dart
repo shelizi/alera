@@ -1,11 +1,10 @@
-import 'dart:async';
-
 import 'package:alera_mobile/src/app/localization/mobile_localizations.dart';
 import 'package:alera_mobile/src/features/runtime/application/host_connection_controller.dart';
 import 'package:alera_mobile/src/features/runtime/domain/mobile_codex_workspace.dart';
 import 'package:alera_mobile/src/features/runtime/infra/mobile_runtime_client.dart';
-import 'package:alera_mobile/src/features/workbench/presentation/workspace_directory_picker_screen.dart';
 import 'package:alera_mobile/src/features/workbench/infra/local_workspace_directory_places_repository.dart';
+import 'package:alera_mobile/src/features/workbench/presentation/mobile_current_scope_guard.dart';
+import 'package:alera_mobile/src/features/workbench/presentation/workspace_directory_picker_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -35,21 +34,20 @@ class WorkspaceZipPreviewScreen extends ConsumerStatefulWidget {
 }
 
 class _WorkspaceZipPreviewScreenState
-    extends ConsumerState<WorkspaceZipPreviewScreen> {
+    extends ConsumerState<WorkspaceZipPreviewScreen>
+    with MobileCurrentScopeGuard<WorkspaceZipPreviewScreen> {
   late final TextEditingController _name;
   late String _directory;
   WorkspaceZipInventory? _inventory;
   WorkspaceZipDestinationReview? _review;
-  Timer? _guard;
   bool _busy = false;
   bool _extracting = false;
-  bool _retired = false;
   bool _uncertain = false;
   int _epoch = 0;
   String? _created;
   String? _notice;
 
-  bool get _current => mounted && !_retired && widget.isCurrent();
+  bool get _current => mounted && !currentScopeRetired && widget.isCurrent();
   bool get _editable => _current && !_busy && !_uncertain && _created == null;
 
   @override
@@ -62,16 +60,16 @@ class _WorkspaceZipPreviewScreenState
         ? widget.entry.name.substring(0, widget.entry.name.length - 4)
         : 'archive';
     _name = TextEditingController(text: stem);
-    _guard = Timer.periodic(
-      const Duration(milliseconds: 400),
-      (_) => _checkScope(),
+    watchCurrentScope(
+      isCurrent: () => widget.isCurrent(),
+      onScopeLost: _retireScope,
     );
   }
 
-  void _checkScope() {
-    if (!mounted || _retired || widget.isCurrent()) return;
+  void _checkScope() => checkCurrentScope();
+
+  void _retireScope() {
     setState(() {
-      _retired = true;
       _epoch++;
       _review = null;
       if (_extracting) _uncertain = true;
@@ -79,14 +77,11 @@ class _WorkspaceZipPreviewScreenState
           ? 'Extraction result is unconfirmed. Refresh the original Host.'
           : 'Host or folder changed. Reopen the ZIP.';
     });
-    _guard?.cancel();
   }
 
   @override
   void dispose() {
-    _retired = true;
     _epoch++;
-    _guard?.cancel();
     _name.dispose();
     super.dispose();
   }
@@ -425,7 +420,7 @@ class _WorkspaceZipPreviewScreenState
               ),
               Padding(
                 padding: const EdgeInsets.all(12),
-                child: _created != null || _uncertain || _retired
+                child: _created != null || _uncertain || currentScopeRetired
                     ? FilledButton(
                         onPressed: _busy
                             ? null

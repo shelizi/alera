@@ -6,6 +6,7 @@ import 'package:alera_mobile/src/features/runtime/application/host_connection_co
 import 'package:alera_mobile/src/features/runtime/domain/mobile_codex_workspace.dart';
 import 'package:alera_mobile/src/features/workbench/application/mobile_workspace_media_preview.dart';
 import 'package:alera_mobile/src/features/workbench/application/mobile_workspace_media_stream.dart';
+import 'package:alera_mobile/src/features/workbench/presentation/mobile_current_scope_guard.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:just_audio/just_audio.dart';
@@ -38,14 +39,15 @@ class WorkspaceMediaPreviewScreen extends ConsumerStatefulWidget {
 
 class _WorkspaceMediaPreviewScreenState
     extends ConsumerState<WorkspaceMediaPreviewScreen>
-    with WidgetsBindingObserver {
+    with
+        WidgetsBindingObserver,
+        MobileCurrentScopeGuard<WorkspaceMediaPreviewScreen> {
   static final _logger = Logger('WorkspaceMediaPreview');
   WorkspaceMediaPreview? _preview;
   WorkspaceMediaStream? _stream;
   WorkspaceMediaStream? _pendingStream;
   AudioPlayer? _audio;
   VideoPlayerController? _video;
-  Timer? _scopeGuard;
   int _epoch = 0;
   int _received = 0;
   bool _loading = false;
@@ -68,9 +70,10 @@ class _WorkspaceMediaPreviewScreenState
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     // Also fence folder-generation changes that do not replace the connection.
-    _scopeGuard = Timer.periodic(const Duration(milliseconds: 400), (_) {
-      if (!_current) _invalidate();
-    });
+    watchCurrentScope(
+      isCurrent: () => widget.isCurrent(),
+      onScopeLost: _invalidate,
+    );
   }
 
   @override
@@ -140,7 +143,7 @@ class _WorkspaceMediaPreviewScreenState
 
   void _invalidate() {
     if (!mounted || _closing || _invalidated) return;
-    _scopeGuard?.cancel();
+    stopWatchingCurrentScope();
     setState(() {
       _invalidated = true;
       _epoch++;
@@ -153,7 +156,6 @@ class _WorkspaceMediaPreviewScreenState
   void dispose() {
     _closing = true;
     _epoch++;
-    _scopeGuard?.cancel();
     WidgetsBinding.instance.removeObserver(this);
     _retirePlayer();
     super.dispose();

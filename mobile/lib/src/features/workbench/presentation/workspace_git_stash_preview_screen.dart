@@ -1,9 +1,7 @@
 import 'package:alera_mobile/src/app/localization/mobile_localizations.dart';
-
-import 'dart:async';
-
 import 'package:alera_mobile/src/app/theme/alera_tokens.dart';
 import 'package:alera_mobile/src/features/runtime/domain/mobile_codex_workspace.dart';
+import 'package:alera_mobile/src/features/workbench/presentation/mobile_current_scope_guard.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/mobile_git_patch_view.dart';
 import 'package:flutter/material.dart';
 
@@ -29,30 +27,23 @@ class WorkspaceGitStashPreviewScreen extends StatefulWidget {
 }
 
 class _WorkspaceGitStashPreviewScreenState
-    extends State<WorkspaceGitStashPreviewScreen> {
+    extends State<WorkspaceGitStashPreviewScreen>
+    with MobileCurrentScopeGuard<WorkspaceGitStashPreviewScreen> {
   late Future<MobileGitStashPreview> _preview;
   bool _staged = true;
-  Timer? _guard;
-  bool _retired = false;
-  bool get _current => !_retired && (widget.isCurrent?.call() ?? true);
+  bool get _current =>
+      !currentScopeRetired && (widget.isCurrent?.call() ?? true);
 
   @override
   void initState() {
     super.initState();
     _preview = widget.load();
     if (widget.isCurrent != null) {
-      _guard = Timer.periodic(const Duration(milliseconds: 400), (_) {
-        if (!mounted || _retired || _current) return;
-        setState(() => _retired = true);
-        _guard?.cancel();
-      });
+      watchCurrentScope(
+        isCurrent: () => widget.isCurrent?.call() ?? true,
+        onScopeLost: () => setState(() {}),
+      );
     }
-  }
-
-  @override
-  void dispose() {
-    _guard?.cancel();
-    super.dispose();
   }
 
   @override

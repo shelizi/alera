@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:alera_mobile/src/app/localization/mobile_localizations.dart';
 import 'package:alera_mobile/src/features/runtime/infra/mobile_runtime_client.dart';
+import 'package:alera_mobile/src/features/workbench/presentation/mobile_current_scope_guard.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_nested_git_history_screen.dart';
 import 'package:alera_mobile/src/features/workbench/presentation/workspace_nested_git_remote_tag_screen.dart';
 import 'package:flutter/material.dart';
@@ -24,37 +25,29 @@ class WorkspaceNestedGitTagScreen extends StatefulWidget {
 }
 
 class _WorkspaceNestedGitTagScreenState
-    extends State<WorkspaceNestedGitTagScreen> {
+    extends State<WorkspaceNestedGitTagScreen>
+    with MobileCurrentScopeGuard<WorkspaceNestedGitTagScreen> {
   MobileNestedGitTagCatalog? _catalog;
-  Timer? _guard;
-  bool _retired = false, _busy = false, _applying = false, _interacting = false;
+  bool _busy = false, _applying = false, _interacting = false;
   String? _error, _notice;
   String _query = '';
-  bool get _current => mounted && !_retired && widget.isCurrent();
+  bool get _current => mounted && !currentScopeRetired && widget.isCurrent();
   bool get _writable =>
       _current && !_busy && widget.allowWrites && _catalog?.canMutate == true;
 
   @override
   void initState() {
     super.initState();
-    _guard = Timer.periodic(const Duration(milliseconds: 400), (_) {
-      if (!mounted || _retired || widget.isCurrent()) return;
-      setState(() {
-        _retired = true;
+    watchCurrentScope(
+      isCurrent: () => widget.isCurrent(),
+      onScopeLost: () => setState(() {
         _catalog = null;
         _busy = false;
         _applying = false;
         _interacting = false;
-      });
-      _guard?.cancel();
-    });
+      }),
+    );
     unawaited(_load(refreshScope: false));
-  }
-
-  @override
-  void dispose() {
-    _guard?.cancel();
-    super.dispose();
   }
 
   Future<void> _load({

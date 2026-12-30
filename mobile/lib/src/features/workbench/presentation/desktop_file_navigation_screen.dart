@@ -4,6 +4,7 @@ import 'package:alera_mobile/src/app/localization/mobile_localizations.dart';
 import 'package:alera_mobile/src/features/runtime/application/host_connection_controller.dart';
 import 'package:alera_mobile/src/features/runtime/domain/mobile_codex_workspace.dart';
 import 'package:alera_mobile/src/features/runtime/infra/mobile_runtime_client.dart';
+import 'package:alera_mobile/src/features/workbench/presentation/mobile_current_scope_guard.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -30,33 +31,32 @@ class DesktopFileNavigationScreen extends ConsumerStatefulWidget {
 }
 
 class _DesktopFileNavigationScreenState
-    extends ConsumerState<DesktopFileNavigationScreen> {
+    extends ConsumerState<DesktopFileNavigationScreen>
+    with MobileCurrentScopeGuard<DesktopFileNavigationScreen> {
   List<String> _windows = const [];
   String? _window;
   DesktopNavigationAction _action = DesktopNavigationAction.open;
   bool _loading = false;
   bool _submitted = false;
   bool _pending = false;
-  bool _retired = false;
   String? _notice;
-  Timer? _guard;
   int _epoch = 0;
-  bool get _current => mounted && !_retired && widget.isCurrent();
+  bool get _current => mounted && !currentScopeRetired && widget.isCurrent();
 
   @override
   void initState() {
     super.initState();
-    _guard = Timer.periodic(
-      const Duration(milliseconds: 400),
-      (_) => _checkScope(),
+    watchCurrentScope(
+      isCurrent: () => widget.isCurrent(),
+      onScopeLost: _retireScope,
     );
     unawaited(_loadWindows());
   }
 
-  void _checkScope() {
-    if (!mounted || _retired || widget.isCurrent()) return;
+  void _checkScope() => checkCurrentScope();
+
+  void _retireScope() {
     setState(() {
-      _retired = true;
       _epoch++;
       _loading = false;
       _pending = false;
@@ -66,14 +66,11 @@ class _DesktopFileNavigationScreenState
           ? 'Navigation is unconfirmed. Check the original desktop window.'
           : 'Host or file changed. Reopen desktop navigation.';
     });
-    _guard?.cancel();
   }
 
   @override
   void dispose() {
-    _retired = true;
     _epoch++;
-    _guard?.cancel();
     super.dispose();
   }
 
@@ -280,7 +277,7 @@ class _DesktopFileNavigationScreenState
                     ),
                   ],
                   if (_loading) const LinearProgressIndicator(),
-                  if (_notice != null && !_submitted && !_retired)
+                  if (_notice != null && !_submitted && !currentScopeRetired)
                     Padding(
                       padding: const EdgeInsets.symmetric(vertical: 12),
                       child: MobileText(_notice!),
@@ -294,17 +291,18 @@ class _DesktopFileNavigationScreenState
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  if (_pending && !_retired) const LinearProgressIndicator(),
-                  if ((_submitted || _retired) && _notice != null)
+                  if (_pending && !currentScopeRetired)
+                    const LinearProgressIndicator(),
+                  if ((_submitted || currentScopeRetired) && _notice != null)
                     Padding(
                       padding: const EdgeInsets.symmetric(vertical: 8),
                       child: MobileText(_notice!),
                     ),
-                  if (_pending && !_retired)
+                  if (_pending && !currentScopeRetired)
                     const MobileText(
                       'A delivered request may still complete after you leave.',
                     ),
-                  _submitted || _retired
+                  _submitted || currentScopeRetired
                       ? FilledButton(
                           onPressed: () => Navigator.of(context).pop(),
                           child: const MobileText('Done'),
