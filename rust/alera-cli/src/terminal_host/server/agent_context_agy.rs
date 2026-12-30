@@ -178,10 +178,29 @@ fn transcript_stream_file(path: &Path) -> bool {
 }
 
 fn same_transcript_stream(actual: &Path, expected: &Path) -> bool {
+    let actual = dunce::simplified(actual).to_path_buf();
+    let expected = dunce::simplified(expected).to_path_buf();
     actual == expected
-        || (transcript_stream_file(actual)
-            && transcript_stream_file(expected)
+        || (transcript_stream_file(&actual)
+            && transcript_stream_file(&expected)
             && actual.parent().is_some_and(|parent| Some(parent) == expected.parent()))
+}
+
+fn completed_report_from_source(
+    roots: &[PathBuf],
+    native: &str,
+    path: &Path,
+    workspace: &Path,
+    payload: &Value,
+    active_source: Option<&str>,
+) -> Option<String> {
+    if let Some(expected) = active_source {
+        let actual = dunce::canonicalize(path).ok()?;
+        if !same_transcript_stream(&actual, Path::new(expected)) {
+            return None;
+        }
+    }
+    verified_hook_report(roots, native, path, workspace, payload).map(|report| report.text)
 }
 
 fn completed_stop(payload: &Value) -> bool {
@@ -371,20 +390,14 @@ pub(super) async fn completed_agy_report(
     let payload = event.payload.clone();
     let active_source = title.agy_transcript_path;
     tokio::task::spawn_blocking(move || {
-        if let Some(expected) = active_source {
-            let actual = dunce::canonicalize(&path).ok()?;
-            if !same_transcript_stream(&actual, Path::new(&expected)) {
-                return None;
-            }
-        }
-        verified_hook_report(
+        completed_report_from_source(
             &agy_cli_history_roots(),
             &native,
             &path,
             &workspace,
             &payload,
+            active_source.as_deref(),
         )
-        .map(|report| report.text)
     })
     .await
     .ok()
@@ -525,6 +538,60 @@ mod tests {
             verified_hook_source(&roots, NATIVE, &file, &workspace, &payload),
             verified_hook_source(&roots, NATIVE, &other, &workspace, &payload)
         );
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn completed_report_accepts_legacy_prefixed_source_but_rejects_another_account() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("first-account");
+        let other_root = dir.path().join("other-account");
+        let workspace = dir.path().join("workspace");
+        std::fs::create_dir_all(&workspace).unwrap();
+        let file = fixture(&root, NATIVE, &[user(), final_reply("Completed report")]);
+        let other = fixture(&other_root, NATIVE, &[user(), final_reply("Other account")]);
+        let roots = [root, other_root];
+        let payload = json!({
+            "fullyIdle": true,
+            "terminationReason": "model_stop",
+            "workspacePaths": [workspace],
+        });
+        let legacy_source = format!(r"\\?\{}", file.display());
+        assert_eq!(
+            completed_report_from_source(
+                &roots,
+                NATIVE,
+                &file,
+                &workspace,
+                &payload,
+                Some(&legacy_source),
+            )
+            .as_deref(),
+            Some("Completed report")
+        );
+        let other_source = format!(r"\\?\{}", other.display());
+        assert!(completed_report_from_source(
+            &roots,
+            NATIVE,
+            &file,
+            &workspace,
+            &payload,
+            Some(&other_source),
+        )
+        .is_none());
+        let other_file = format!(
+            r"\\?\{}",
+            file.with_file_name("unrelated.jsonl").display()
+        );
+        assert!(completed_report_from_source(
+            &roots,
+            NATIVE,
+            &file,
+            &workspace,
+            &payload,
+            Some(&other_file),
+        )
+        .is_none());
     }
 
     #[test]

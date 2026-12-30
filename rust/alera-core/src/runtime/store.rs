@@ -3520,8 +3520,8 @@ mod tests {
         let now = Utc::now();
         for (id, offset) in [("parent", 0), ("child-a", 1), ("child-b", 2)] {
             let mut value = workspace(id, "p");
-            value.created_at = now.clone() + chrono::Duration::seconds(offset);
-            value.updated_at = value.created_at.clone();
+            value.created_at = now + chrono::Duration::seconds(offset);
+            value.updated_at = value.created_at;
             store.upsert_workspace(value).await.unwrap();
         }
 
@@ -3531,8 +3531,8 @@ mod tests {
                     id: id.to_string(),
                     name: name.to_string(),
                     color: None,
-                    created_at: now.clone(),
-                    updated_at: now.clone(),
+                    created_at: now,
+                    updated_at: now,
                 })
                 .await
                 .unwrap();

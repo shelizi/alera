@@ -6,7 +6,7 @@ use crate::terminal_host::host_error::HostResult;
 use crate::terminal_host::orchestration::agent_context::AgentContextOverview;
 use crate::terminal_host::orchestration::agent_presence::AgentPresenceState;
 
-use super::agent_title_state::AgentTitleState;
+use super::agent_title_state::{same_agy_transcript_path, AgentTitleState};
 use super::codex_resume_identity::same_rollout_source;
 use super::local_native_terminal_checkpoint::{
     grok_hook_id, grok_terminal_hook_checkpoint, LocalNativeTerminalCheckpoint,
@@ -429,7 +429,7 @@ impl ServerActor {
                     && state
                         .agy_transcript_path
                         .as_deref()
-                        .is_some_and(|old| old != source)
+                        .is_some_and(|old| !same_agy_transcript_path(old, source))
                 {
                     return HookContextBinding::Ignore;
                 }
@@ -439,7 +439,7 @@ impl ServerActor {
                         .retired_contexts
                         .get(&key)
                         .and_then(|archived| archived.agy_transcript_path.as_deref());
-                    if archived_source.is_some_and(|old| old != source) {
+                    if archived_source.is_some_and(|old| !same_agy_transcript_path(old, source)) {
                         return HookContextBinding::Ignore;
                     }
                     // Legacy archives did not pin an account/source. Rebuild
@@ -609,3 +609,7 @@ impl ServerActor {
         }
     }
 }
+
+#[cfg(all(test, windows))]
+#[path = "agent_title_events_agy_path_tests.rs"]
+mod agy_path_tests;
