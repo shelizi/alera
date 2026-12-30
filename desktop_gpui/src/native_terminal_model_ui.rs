@@ -209,6 +209,13 @@ fn model_menu_session<'a>(
         .then_some(session)
 }
 
+fn support_reason_text(locale: UiLocale, reason: Option<&str>) -> String {
+    reason.map_or_else(
+        || management_tr(locale, "Live model switching is not supported for this Agent."),
+        |reason| management_tr(locale, reason),
+    )
+}
+
 impl Workbench {
     pub(super) fn terminal_model_agent_target(
         &self,
@@ -480,12 +487,7 @@ impl Workbench {
                         .border_color(rgb(BORDER))
                         .text_xs()
                         .text_color(rgb(MUTED))
-                        .child(snap.support_reason.clone().unwrap_or_else(|| {
-                            management_tr(
-                                locale,
-                                "Live model switching is not supported for this Agent.",
-                            )
-                        })),
+                        .child(support_reason_text(locale, snap.support_reason.as_deref())),
                 );
             } else if snap.persists_defaults {
                 body = body.child(
@@ -792,7 +794,8 @@ impl Workbench {
 
 #[cfg(test)]
 mod tests {
-    use super::model_menu_session;
+    use super::{model_menu_session, support_reason_text};
+    use alera_gpui_desktop::native_i18n::UiLocale;
     use alera_gpui_desktop::terminal::TerminalSession;
 
     fn session(handle: &str, agent_type: Option<&str>, running: bool) -> TerminalSession {
@@ -832,6 +835,17 @@ mod tests {
                 expected
             );
         }
+    }
+
+    #[test]
+    fn host_support_reasons_use_the_management_translation_catalog() {
+        assert_eq!(
+            support_reason_text(
+                UiLocale::TraditionalChinese,
+                Some("Live model switching is not supported for this Agent.")
+            ),
+            "此 Agent 不支援即時切換模型。"
+        );
     }
 }
 

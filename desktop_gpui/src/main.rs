@@ -13290,9 +13290,15 @@ impl Workbench {
                 }
             };
             if let Some(description) = description {
+                let title = self
+                    .terminals
+                    .index_for_context(&target)
+                    .and_then(|index| self.terminals.tabs.get(index))
+                    .map(|tab| tab.title.clone())
+                    .unwrap_or_else(|| tr(locale, "Terminal"));
                 warnings.push(format!(
                     "{}: {}",
-                    target.handle,
+                    title,
                     tr_message(locale, &description)
                 ));
             }
