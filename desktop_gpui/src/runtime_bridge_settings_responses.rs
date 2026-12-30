@@ -279,13 +279,22 @@ pub(super) fn project_mobile_status(data: &Value, host_status: &Value) -> io::Re
             }))
         }).collect::<Option<Vec<_>>>()
     });
-    let lan_addresses = data["lanAddresses"].as_array().filter(|rows| rows.len() <= 256)
-        .ok_or_else(invalid)?
-        .iter()
-        .filter_map(Value::as_str)
-        .filter(|address| address.parse::<std::net::Ipv4Addr>().is_ok_and(|ip| ip.is_private()))
-        .map(str::to_owned)
-        .collect::<Vec<_>>();
+    let lan_addresses = match data.get("lanAddresses") {
+        Some(value) => value
+            .as_array()
+            .filter(|rows| rows.len() <= 256)
+            .ok_or_else(invalid)?
+            .iter()
+            .filter_map(Value::as_str)
+            .filter(|address| {
+                address
+                    .parse::<std::net::Ipv4Addr>()
+                    .is_ok_and(|ip| ip.is_private())
+            })
+            .map(str::to_owned)
+            .collect::<Vec<_>>(),
+        None => Vec::new(),
+    };
     let result = json!({
         "gateway": gateway,
         "gatewayRunning": host_status["mobileGatewayEnabled"].as_bool().ok_or_else(invalid)?,
@@ -353,5 +362,28 @@ mod mobile_status_projection_tests {
         assert!(projected["devices"][0].get("deviceToken").is_none());
         assert!(projected["activePairings"][0].get("secret").is_none());
         assert!(projected["gateway"].get("privateKey").is_none());
+    }
+
+    #[test]
+    fn missing_lan_addresses_defaults_empty_but_wrong_type_fails() {
+        let mut data = json!({
+            "settings": {
+                "enabled": true,
+                "bindHost": "127.0.0.1",
+                "port": 43127,
+                "endpointMode": "loopback",
+                "netbirdEndpoint": "ip",
+                "remoteAccessEnabled": false
+            },
+            "devices": [],
+            "activePairings": []
+        });
+        let status = json!({"mobileGatewayEnabled": false});
+
+        let projected = project_mobile_status(&data, &status).unwrap();
+        assert_eq!(projected["lanAddresses"], json!([]));
+
+        data["lanAddresses"] = json!("192.168.1.10");
+        assert!(project_mobile_status(&data, &status).is_err());
     }
 }

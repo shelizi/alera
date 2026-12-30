@@ -1282,11 +1282,14 @@ mod tests {
         );
         // PTY sizing must now observe the actual scroll viewport, not use
         // the shell-chrome estimate used as the first-frame IME fallback.
-        assert!(source.contains("native_terminal_grid_ui::probe(primary_fit_target.clone()"));
+        assert!(source.contains("native_terminal_grid_ui::probe_with_top_inset(primary_fit_target.clone()"));
+        assert!(source.contains("native_terminal_grid_ui::probe_with_top_inset(mixed_fit_target.clone()"));
         assert!(include_str!("native_workbench_terminal_render.rs").contains("native_terminal_grid_ui::probe(inner_fit_target.clone()"));
         let probe = include_str!("native_terminal_grid_ui.rs");
-        assert!(probe.contains("window.content_mask().bounds"));
-        assert!(probe.contains("estimate_terminal_viewport_with_appearance(width, height, cell_width, row_height, appearance)"));
+        let probe_source = probe.split_whitespace().collect::<Vec<_>>().join(" ");
+        assert!(probe_source.contains("window.content_mask().bounds"));
+        assert!(probe_source.contains("estimate_terminal_viewport_with_top_inset( width, height, cell_width, row_height, appearance, reserved_top,"));
+        assert!(probe_source.contains("estimate_terminal_viewport_with_appearance( width, (height - reserved_top).max(0.0), cell_width, row_height, appearance,"));
     }
 
     #[test]
