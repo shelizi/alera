@@ -234,8 +234,9 @@ final class WorkspaceScratchDrafts {
       workspaceId: workspaceId,
       tabId: tabId,
     );
-    if (remote == null)
+    if (remote == null) {
       throw StateError('The Host scratch tab no longer exists.');
+    }
     await _local.removeLocalCopy(tabId);
     _conflicts.remove(tabId);
     _rememberConfirmed(tabId, remote);
